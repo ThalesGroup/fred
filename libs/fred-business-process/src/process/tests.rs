@@ -30,7 +30,7 @@ phases:
         agent: team/analyste-ao
         inputs: [expected:dce]
         deliverables: [{ key: synthese_dce, name: Synthèse du DCE }]
-        tasks: [Lister les critères de notation, Relever les dates clés]
+        context: Relever les critères de notation et les dates clés.
         review_by: direction
     gate: { type: go_no_go, by: direction, requires: [synthese_dce] }
   - key: memoire
@@ -95,7 +95,7 @@ phases:
       - key: draft
         name: Draft
         deliverables: [{ key: note, name: Note }]
-        tasks: [A, B]
+        context: Draft carefully.
         review_by: lead
       - key: extra
         name: Extra
@@ -170,7 +170,10 @@ fn unreadable_and_unknown_keys_are_located() {
     assert_eq!(report.diagnostics[0].rule, "yaml_syntax");
     assert!(report.diagnostics[0].line.is_some());
 
-    let yaml = SMALL.replace("        tasks: [A, B]", "        taks: [A, B]");
+    let yaml = SMALL.replace(
+        "        context: Draft carefully.",
+        "        contxt: Draft carefully.",
+    );
     let report = parse_process(&yaml, ProcessScope::Team);
     let unknown = find(&report, "unknown_key");
     assert_eq!(unknown.line, Some(13));
@@ -253,14 +256,6 @@ fn blocking_rules() {
             ),
             "document_scope",
             "phases[1].activities[0].inputs[1]",
-        ),
-        (
-            SMALL.replace(
-                "tasks: [A, B]",
-                &format!("tasks: [{}]", vec!["T"; 21].join(", ")),
-            ),
-            "limit_tasks",
-            "phases[0].activities[0].tasks",
         ),
         (
             SMALL.replace(
@@ -369,7 +364,6 @@ fn act(action: ActionKind, target: &str) -> ProcessAction {
     ProcessAction {
         action,
         target: Some(target.into()),
-        task_index: None,
         comment: None,
         document_id: None,
     }
@@ -396,7 +390,6 @@ fn lifecycle_with_roles_and_reopening() {
     assert_eq!(view.current_phase.as_deref(), Some("qualification"));
     assert_eq!(view.phases[0].status, PhaseStatus::Ready);
     assert_eq!(view.phases[1].status, PhaseStatus::Locked);
-    assert_eq!(view.phases[0].activities[0].tasks, [false, false]);
     assert!(
         view.phases[0].activities[0]
             .actions
@@ -410,11 +403,17 @@ fn lifecycle_with_roles_and_reopening() {
         &member,
     )
     .unwrap();
-    let mut task = act(ActionKind::CheckTask, "analyser_dce");
-    task.task_index = Some(1);
-    state = apply_action(&def, &state, &task, &member).unwrap();
+    // Cancel takes the start back, keeping nothing but "to do"; a second cancel conflicts.
+    let cancel = act(ActionKind::CancelActivity, "analyser_dce");
+    let cancelled = apply_action(&def, &state, &cancel, &member).unwrap();
     assert_eq!(
-        apply_action(&def, &state, &task, &member).unwrap_err().kind,
+        derive_view(&def, &cancelled).phases[0].activities[0].status,
+        ActivityStatus::Todo
+    );
+    assert_eq!(
+        apply_action(&def, &cancelled, &cancel, &member)
+            .unwrap_err()
+            .kind,
         RefusalKind::Conflict
     );
     state = apply_action(
@@ -724,11 +723,13 @@ fn state_reconciliation_drops_removed_links() {
         "draft".into(),
         ActivityState {
             status: ActivityProgress::InProgress,
-            tasks: vec![true, false, true],
             validated_by: None,
         },
     );
     let next = reconcile_state(&def, &state);
     assert!(next.deliverables.is_empty());
-    assert_eq!(next.activities["draft"].tasks, [true, false]);
+    assert_eq!(
+        next.activities["draft"].status,
+        ActivityProgress::InProgress
+    );
 }

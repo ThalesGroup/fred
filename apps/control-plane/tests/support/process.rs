@@ -188,6 +188,15 @@ async fn process_team_publication_project_instance_and_decisions() {
     assert_eq!(listed.1[0]["latest_version"], 1, "{listed:?}");
     assert_eq!(listed.1[0]["draft_changed_since_publish"], false);
     assert_eq!(listed.1[0]["phases_count"], 4);
+    // A team offers its published processes before any project exists.
+    let offered = call(
+        "reader",
+        "GET",
+        format!("/spaces/{team}/process/available"),
+        Value::Null,
+    )
+    .await;
+    assert_eq!(offered.1[0]["version"], 1, "{offered:?}");
 
     // Project: association copies the version; refused agents leave the YAML.
     let instance = format!("/spaces/{project}/process");
@@ -332,8 +341,8 @@ async fn process_team_publication_project_instance_and_decisions() {
 
     // Adjustment: the project draft changes, the preview classifies, apply bumps revisions.
     let draft = applied.replace(
-        "tasks: [Faire le plan, Rédiger les réponses, Mettre en forme]",
-        "tasks: [Faire le plan, Rédiger les réponses, Mettre en forme, Relire]",
+        "ton factuel, en citant nos références.",
+        "ton factuel, en citant nos références récentes.",
     );
     let saved = call(
         "editor",

@@ -30,6 +30,7 @@ struct AgentRow {
     logical_name: String,
     display_name: String,
     description: Option<String>,
+    role: Option<String>,
     enabled: bool,
 }
 
@@ -62,7 +63,8 @@ pub(super) async fn resolve(
     // exists (authorization::agent_default_on): the inner join already drops
     // agents of a disabled template, which then resolve as missing.
     let rows: Vec<AgentRow> = sqlx::query_as(
-        "select a.agent_instance_id, a.space_id, a.logical_name, a.display_name, a.description, a.enabled
+        "select a.agent_instance_id, a.space_id, a.logical_name, a.display_name, a.description,
+                a.tuning->>'role' as role, a.enabled
          from agent_instance a join agent_template_policy policy
              on policy.template_id = a.template_id and policy.organization_id = $3
          where a.space_id = any($1) and a.logical_name = any($2)",
@@ -95,6 +97,7 @@ pub(super) async fn resolve(
                     agent_instance_id: None,
                     display_name: spec.map(|s| s.name.clone()),
                     description: spec.map(|s| s.mission.clone()),
+                    role: None,
                     origin,
                     missing: spec.is_none(),
                 },
@@ -112,6 +115,9 @@ pub(super) async fn resolve(
                 agent_instance_id: row.map(|r| r.agent_instance_id),
                 display_name: row.map(|r| r.display_name.clone()),
                 description: row.and_then(|r| r.description.clone()),
+                role: row
+                    .and_then(|r| r.role.clone())
+                    .filter(|role| !role.trim().is_empty()),
                 origin,
                 missing: row.is_none(),
             },

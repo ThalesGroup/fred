@@ -167,6 +167,9 @@ pub struct ResolvedAgent {
     pub display_name: Option<String>,
     #[schema(required = true)]
     pub description: Option<String>,
+    /// The agent's short role line, as on its card; none for an agent still to create.
+    #[schema(required = true)]
+    pub role: Option<String>,
     #[schema(required = true)]
     pub origin: Option<AgentOrigin>,
     /// Unknown, disabled or unreadable here; the activity stays doable without it.
@@ -294,7 +297,6 @@ pub struct ProcessActionRequest {
     pub action: ActionKind,
     /// Activity, phase or deliverable key; omitted for `complete_process`.
     pub target: Option<String>,
-    pub task_index: Option<u32>,
     /// Required for `decide_no_go` and `reopen_phase`.
     #[schema(max_length = 4000)]
     pub comment: Option<String>,

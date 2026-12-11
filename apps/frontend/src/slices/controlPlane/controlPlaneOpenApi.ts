@@ -8284,6 +8284,8 @@ export type ResolvedAgent = {
   origin: AgentOrigin | null;
   /** As written in the YAML, e.g. `team/analyste-ao`. */
   reference: string;
+  /** The agent's short role line, as on its card; none for an agent still to create. */
+  role: string | null;
 };
 export type Severity = "error" | "warning";
 export type ProcessDiagnostic = {
@@ -8312,12 +8314,11 @@ export type LinkedDocument = {
 export type ProcessStatus = "running" | "to_validate" | "done" | "no_go";
 export type ActionKind =
   | "start_activity"
+  | "cancel_activity"
   | "finish_activity"
   | "validate_activity"
   | "reopen_activity"
   | "skip_activity"
-  | "check_task"
-  | "uncheck_task"
   | "validate_phase"
   | "decide_go"
   | "decide_no_go"
@@ -8338,8 +8339,6 @@ export type ActivityView = {
   actions: ActionKind[];
   key: string;
   status: ProcessActivityStatus;
-  /** One flag per declared task. */
-  tasks: boolean[];
   validated_by: string | null;
 };
 export type PhaseStatus = "locked" | "ready" | "in_progress" | "validated" | "go" | "no_go" | "skipped";
@@ -8417,7 +8416,6 @@ export type ProcessActionRequest = {
   request_id: string;
   /** Activity, phase or deliverable key; omitted for `complete_process`. */
   target?: string | null;
-  task_index?: number | null;
 };
 export type ApplyProcessRequest = {
   base_revision: number;

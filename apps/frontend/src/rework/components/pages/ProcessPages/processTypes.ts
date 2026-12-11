@@ -24,6 +24,8 @@ export interface ResolvedProcessAgent {
   agent_instance_id?: string | null;
   display_name: string;
   description?: string | null;
+  /** Short role line shown under the name, as on the Agents page card. */
+  role?: string | null;
   origin: ProcessAgentOrigin;
   /** The ref points at no available agent: the activity stays doable without it. */
   missing?: boolean;
@@ -84,18 +86,13 @@ export type ProcessStatus = "running" | "to_validate" | "done" | "no_go";
 
 export type ProcessActivityAction =
   | "start_activity"
+  | "cancel_activity"
   | "finish_activity"
   | "validate_activity"
   | "reopen_activity"
   | "skip_activity";
 export type ProcessPhaseAction = "validate_phase" | "decide_go" | "decide_no_go" | "skip_phase" | "reopen_phase";
-export type ProcessActionKind =
-  | ProcessActivityAction
-  | ProcessPhaseAction
-  | "check_task"
-  | "uncheck_task"
-  | "complete_process"
-  | "link_deliverable";
+export type ProcessActionKind = ProcessActivityAction | ProcessPhaseAction | "complete_process" | "link_deliverable";
 
 /** The derived view of a project's process: statuses and possible actions, never stored. */
 export interface ProcessViewState {
@@ -117,7 +114,6 @@ export interface ProcessViewState {
     string,
     {
       status: ProcessActivityStatus;
-      tasks: boolean[];
       actions: ProcessActivityAction[];
       validated_by?: string | null;
     }
@@ -131,7 +127,6 @@ export interface ProcessActionInput {
   action: ProcessActionKind;
   /** Phase or activity key; empty for `complete_process`. */
   target: string;
-  task_index?: number;
   comment?: string;
   /** For `link_deliverable`: a project document; absent removes the link. */
   document_id?: string;

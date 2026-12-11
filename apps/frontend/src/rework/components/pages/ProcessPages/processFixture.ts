@@ -36,7 +36,6 @@ phases:
         agent: team/analyste-ao
         inputs: [expected:dce]
         deliverables: [{ key: synthese_dce, name: Synthèse du DCE }]
-        tasks: [Lister les critères de notation, Relever les dates clés]
         review_by: direction
     gate: { type: go_no_go, by: direction, requires: [synthese_dce] }
   - key: memoire
@@ -120,12 +119,12 @@ export const DEMO_VIEW_STATE: ProcessViewState = {
     depot: { status: "locked", done: 0, total: 3, actions: [] },
   },
   activities: {
-    analyser_dce: { status: "done", tasks: [true, true], actions: [], validated_by: "Camille L." },
-    rediger: { status: "in_progress", tasks: [], actions: ["validate_activity"] },
-    bpu: { status: "done", tasks: [], actions: ["reopen_activity"], validated_by: "Camille L." },
-    verifier_ccap: { status: "todo", tasks: [], actions: [] },
-    relire: { status: "todo", tasks: [], actions: [] },
-    deposer: { status: "todo", tasks: [], actions: [] },
+    analyser_dce: { status: "done", actions: [], validated_by: "Camille L." },
+    rediger: { status: "in_progress", actions: ["validate_activity"] },
+    bpu: { status: "done", actions: ["reopen_activity"], validated_by: "Camille L." },
+    verifier_ccap: { status: "todo", actions: [] },
+    relire: { status: "todo", actions: [] },
+    deposer: { status: "todo", actions: [] },
   },
   deliverables: {
     synthese_dce: { document_id: "doc-1", document_name: "Synthese_DCE.docx" },

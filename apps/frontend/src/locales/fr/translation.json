@@ -7652,19 +7652,29 @@
     },
     "projectCreation": {
       "title": "Nouveau projet",
-      "subtitle": "Le projet est créé dans l'équipe {{team}}.",
-      "sectionsAria": "Sections du projet",
-      "sections": {
-        "parameters": "Paramètres",
-        "members": "Membres"
-      },
-      "validation": "Certains champs sont à compléter.",
-      "membersHint": "Ajoutez des membres de l'équipe. Ils deviennent membres du projet ; ajoutez-leur un rôle si besoin. Vous n'êtes membre du projet que si vous vous ajoutez.",
       "ownerRequired": "Le projet doit avoir au moins un responsable.",
       "notEligible": "Une personne choisie n'est plus membre de l'équipe.",
       "failed": "Impossible de créer le projet. Réessayez.",
-      "avatarFailed": "Le projet est créé, mais son avatar n'a pas pu être enregistré. Vous pourrez l'ajouter dans ses paramètres.",
-      "nameRequired": "Saisissez un nom de 180 caractères au plus."
+      "nameRequired": "Saisissez un nom de 180 caractères au plus.",
+      "process": {
+        "label": "Processus métier",
+        "none": "Aucun",
+        "teamSection": "Processus de l'équipe",
+        "agents_one": "{{count}} agent sera créé dans le projet",
+        "agents_other": "{{count}} agents seront créés dans le projet"
+      },
+      "owners": {
+        "label": "Responsables",
+        "hint": "Choisissez parmi les membres de l'équipe. Chaque responsable est aussi éditeur du projet. Les autres membres s'ajoutent ensuite dans les paramètres du projet."
+      },
+      "steps": {
+        "label": "Création en cours",
+        "project": "Création du projet",
+        "process": "Application du processus « {{name}} »",
+        "processAgents_one": "Application du processus « {{name}} » et création de {{count}} agent",
+        "processAgents_other": "Application du processus « {{name}} » et création de {{count}} agents"
+      },
+      "processFailed": "Le projet est créé, mais le processus n'a pas pu être associé. Réessayez depuis la vue d'ensemble."
     },
     "delegatedConversation": {
       "close": "Fermer l'échange",
@@ -8447,8 +8457,7 @@
         "everyone": "Tout le monde",
         "agents_one": "Agent conseillé",
         "agents_other": "Agents conseillés",
-        "deliverables": "Livrables",
-        "tasks": "Tâches",
+        "deliverables": "Livrables attendus",
         "noAgent": "Aucun agent",
         "noDeliverable": "Aucun livrable",
         "remove": "Retirer {{name}}",
@@ -8533,7 +8542,7 @@
         "empty": "Aucun processus métier",
         "emptyHelp": "Associez un processus de l'équipe ou créez celui du projet.",
         "process": "Processus",
-        "adjust": "Ajuster",
+        "adjust": "Ajuster processus",
         "closeEditor": "Fermer l'éditeur",
         "noMember": "sans membre",
         "phases": "Phases",
@@ -8543,19 +8552,13 @@
         "end": "Fin",
         "endName": "Processus terminé",
         "phaseActivities": "Phase {{number}} · ses activités",
-        "canSkip": "peut être ignorée",
-        "decision": "Décision de fin de phase · Go / No-Go",
         "by": "Par {{who}}",
-        "criterion": "Critère : {{criterion}}",
-        "requires": "Livrable requis : {{name}}",
         "comment": "Commentaire",
-        "commentRequired": "Un commentaire est requis",
-        "inputs": "Entrées",
+        "inputs": "Sources",
         "expected": "{{name}} · document attendu",
         "projectDocument": "Document du projet",
-        "tasks": "Tâches · {{done}}/{{total}}",
         "launchAgent": "Lancer l'agent",
-        "deliverables": "Livrables · {{count}}",
+        "deliverables": "Livrables attendus · {{count}}",
         "linked": "Relié · {{name}}",
         "linkDocument": "Relier un document",
         "reviewBy": "À valider par",
@@ -8565,10 +8568,18 @@
         "unlinkDocument": "Retirer le lien",
         "linkTitle": "Relier un document · {{name}}",
         "linkConfirm": "Relier",
-        "linkHelp": "Un seul document du projet."
+        "linkHelp": "Un seul document du projet.",
+        "activitiesFirst": "Validez d’abord toutes les activités obligatoires",
+        "deliverablesFirst": "Associez d’abord : {{names}}",
+        "decidedBy": "Réservé au rôle {{role}}",
+        "noGoHint": "Arrête définitivement le processus",
+        "noGoConfirm": "Êtes-vous certain de vouloir arrêter le processus ? Cette décision est définitive : plus aucune activité ni phase ne pourra avancer.",
+        "gateTitle": "Validation de la phase",
+        "decisionTitle": "Décision Go / No-Go"
       },
       "actions": {
         "start_activity": "Commencer",
+        "cancel_activity": "Annuler",
         "finish_activity": "Terminer",
         "validate_activity": "Valider",
         "reopen_activity": "Rouvrir",
@@ -8624,8 +8635,7 @@
         "task_added": "Tâche ajoutée",
         "agent_removed": "Agent retiré",
         "agent_spec_changed": "Agent modifié",
-        "tasks_changed": "Tâches modifiées",
-        "inputs_changed": "Entrées modifiées",
+        "inputs_changed": "Sources modifiées",
         "process_changed": "Processus modifié",
         "validated_phase_modified": "Phase validée modifiée",
         "phase_removed_with_work": "Phase retirée",
@@ -8652,17 +8662,16 @@
         "roles": "Impossible d'enregistrer les rôles"
       },
       "journal": {
-        "title": "Journal",
+        "title": "Historique",
         "kinds": {
           "associated": "Processus associé",
           "applied": "Changements appliqués",
           "activity_started": "Activité commencée",
+          "activity_cancelled": "Démarrage annulé",
           "activity_finished": "Activité terminée",
           "activity_validated": "Activité validée",
           "activity_reopened": "Activité rouverte",
           "activity_skipped": "Activité ignorée",
-          "task_checked": "Tâche cochée",
-          "task_unchecked": "Tâche décochée",
           "phase_validated": "Phase validée",
           "phase_go": "Go",
           "phase_no_go": "No-Go",
@@ -8670,7 +8679,8 @@
           "phase_reopened": "Phase rouverte",
           "process_completed": "Processus terminé",
           "deliverable_linked": "Livrable relié"
-        }
+        },
+        "close": "Fermer"
       },
       "changeConsequences": {
         "validated_phase_modified": "Cette phase est déjà validée : rouvrez-la avant de la modifier.",
@@ -8685,7 +8695,9 @@
         "title": "Rôles du processus",
         "noMemberFor": "Aucun membre pour le rôle {{role}}",
         "add": "Ajouter un membre au rôle {{role}}",
-        "remove": "Retirer {{name}} du rôle {{role}}"
+        "none": "Personne",
+        "edit": "Éditer les rôles",
+        "close": "Fermer"
       }
     }
   },

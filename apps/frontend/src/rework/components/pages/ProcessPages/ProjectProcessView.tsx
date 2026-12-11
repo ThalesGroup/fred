@@ -10,12 +10,16 @@
 import { Fragment, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import Button from "@shared/atoms/Button/Button";
-import Checkbox from "@shared/atoms/Checkbox/Checkbox";
+import Icon from "@shared/atoms/Icon/Icon";
+import IconButton from "@shared/atoms/IconButton/IconButton";
 import ProgressBar from "@shared/atoms/ProgressBar/ProgressBar";
 import StatusBadge, { type StatusBadgeTone } from "@shared/atoms/StatusBadge/StatusBadge";
 import TextArea from "@shared/atoms/TextArea/TextArea";
-import { ProcessAgentChip, ProcessItem, ProcessItemGroup } from "./ProcessItem";
-import { ProcessRoleLine, UnassignedRoleNotice, type ProcessRoleEditing } from "./ProcessRoleAssign";
+import { Tooltip } from "@shared/atoms/Tooltip/Tooltip";
+import UserAvatar from "@shared/atoms/UserAvatar/UserAvatar";
+import { Dialog } from "@shared/molecules/Dialog/Dialog";
+import { ProcessAgentCard, ProcessItem, ProcessItemGroup } from "./ProcessItem";
+import { ProcessRoleLine, ProcessRoleTag, UnassignedRoleNotice, type ProcessRoleEditing } from "./ProcessRoleAssign";
 import { validatingRoles } from "./processApi";
 import {
   phaseColumns,
@@ -45,6 +49,8 @@ export interface ProjectProcessViewProps {
   roleAssignments: Record<string, string[]>;
   /** Display name of a member id. */
   personName?: (id: string) => string;
+  /** Space the members' profile pictures are read through; initials without it. */
+  spaceId?: string;
   /** In-place role assignment, for a person who can write. */
   roleEditing?: ProcessRoleEditing;
   readOnly?: boolean;
@@ -82,10 +88,31 @@ const PROCESS_TONES: Record<ProcessStatus, StatusBadgeTone> = {
   done: "success",
   no_go: "error",
 };
-// Activities have no order inside a phase: sorted by status instead.
-const ACTIVITY_ORDER: ProcessActivityStatus[] = ["in_progress", "awaiting_validation", "todo", "done", "skipped"];
-const MAIN_ACTIVITY_ACTIONS: ProcessActivityAction[] = ["start_activity", "finish_activity", "validate_activity"];
+type ButtonLook = "primary" | "secondary" | "validate" | "other";
+
+/**
+ * The buttons of an activity, secondary first. To do: Ignorer, Commencer. In progress:
+ * Annuler, Valider (the reviewer's validation when offered, else finishing). Otherwise
+ * Valider stands out and the rest stays discreet.
+ */
+function activityButtons(
+  status: ProcessActivityStatus,
+  actions: ProcessActivityAction[],
+): { action: ProcessActivityAction; look: ButtonLook }[] {
+  const has = (action: ProcessActivityAction) => actions.includes(action);
+  const pick = (...items: [ProcessActivityAction, ButtonLook][]) =>
+    items.filter(([action]) => has(action)).map(([action, look]) => ({ action, look }));
+  if (status === "todo") return pick(["skip_activity", "secondary"], ["start_activity", "primary"]);
+  if (status === "in_progress")
+    return pick(
+      ["cancel_activity", "secondary"],
+      [has("validate_activity") ? "validate_activity" : "finish_activity", "validate"],
+    );
+  return actions.map((action) => ({ action, look: action === "validate_activity" ? "validate" : "other" }));
+}
 const DECISIONS: ProcessPhaseAction[] = ["validate_phase", "decide_go"];
+/** Every decision on a gate, No-Go included: all wait for the required activities. */
+const GATE_DECISIONS: ProcessPhaseAction[] = [...DECISIONS, "decide_no_go"];
 const NEEDS_COMMENT: ProcessPhaseAction[] = ["decide_no_go", "reopen_phase"];
 const DECIDED: ProcessPhaseStatus[] = ["validated", "go", "no_go", "skipped"];
 
@@ -95,6 +122,7 @@ export function ProjectProcessView({
   agents,
   roleAssignments,
   personName = (id) => id,
+  spaceId,
   roleEditing,
   readOnly = false,
   busy = false,
@@ -113,6 +141,7 @@ export function ProjectProcessView({
   const [typed, setTyped] = useState({ key: commentKey, text: "" });
   const comment = typed.key === commentKey ? typed.text : "";
   const setComment = (text: string) => setTyped({ key: commentKey, text });
+  const [deciding, setDeciding] = useState<ProcessPhaseAction | null>(null);
   const strip = useRef<HTMLDivElement | null>(null);
 
   // Centered on the current phase when it opens, without moving the page.
@@ -130,6 +159,7 @@ export function ProjectProcessView({
   const roleName = (key?: string) => definition.roles.find((role) => role.key === key)?.name ?? key;
   const validating = validatingRoles(definition);
   const editing = readOnly ? undefined : roleEditing;
+  const [editingRoles, setEditingRoles] = useState(false);
   const holders = (key: string) => roleAssignments[key] ?? [];
   // A validation waits while its role has no member: it says so, with a way to assign.
   const unassigned = (key: string | null | undefined) =>
@@ -179,7 +209,16 @@ export function ProjectProcessView({
       >
         <span className={styles.cardHead}>
           <span className={styles.kicker}>{t("rework.processes.editor.phase", { number: number.get(phase.key) })}</span>
-          <StatusBadge label={badge.label} tone={badge.tone} />
+          {(view?.status ?? "locked") === "locked" ? (
+            // A locked phase is the common case: a small lock, its word in the tooltip.
+            <Tooltip text={badge.label} asChild>
+              <span className={styles.lock} role="img" aria-label={badge.label}>
+                <Icon category="outlined" type="lock" />
+              </span>
+            </Tooltip>
+          ) : (
+            <StatusBadge label={badge.label} tone={badge.tone} />
+          )}
         </span>
         <span className={styles.cardName}>{phase.name}</span>
         <ProgressBar
@@ -193,9 +232,9 @@ export function ProjectProcessView({
   };
 
   const renderActivity = (activity: ProcessActivity) => {
-    const view = state.activities[activity.key] ?? { status: "todo" as const, tasks: [], actions: [] };
+    const view = state.activities[activity.key] ?? { status: "todo" as const, actions: [] };
     const resolved = activity.agent.map((ref) => resolveAgent(ref, agents, definition.agents));
-    // A decided phase allows no activity action: its tasks are frozen too.
+    // An agent is launched only for an activity someone can still work on.
     const canWork = !readOnly && (view.status === "todo" || view.status === "in_progress") && view.actions.length > 0;
     return (
       <article key={activity.key} className={styles.activity} aria-label={activity.name}>
@@ -219,62 +258,17 @@ export function ProjectProcessView({
             <span className={styles.text}>{activity.inputs.map(inputLabel).join(" · ")}</span>
           </div>
         )}
-        {activity.tasks.length > 0 && (
-          <div className={styles.block}>
-            <span className={styles.kicker}>
-              {t("rework.processes.project.tasks", {
-                done: view.tasks.filter(Boolean).length,
-                total: activity.tasks.length,
-              })}
-            </span>
-            <ul className={styles.tasks}>
-              {activity.tasks.map((task, index) => {
-                const checked = view.tasks[index] === true;
-                return (
-                  <li key={index}>
-                    <label className={`${styles.task} ${checked ? styles.taskDone : ""}`}>
-                      <Checkbox
-                        checked={checked}
-                        disabled={!canWork || busy}
-                        onChange={() =>
-                          act({
-                            action: checked ? "uncheck_task" : "check_task",
-                            target: activity.key,
-                            task_index: index,
-                          })
-                        }
-                      />
-                      <span>{task}</span>
-                    </label>
-                  </li>
-                );
-              })}
-            </ul>
-          </div>
-        )}
         <div className={styles.resources}>
           <ProcessItemGroup
             label={t("rework.processes.editor.agents", { count: resolved.length })}
             empty={t("rework.processes.editor.noAgent")}
           >
             {resolved.map((agent) => (
-              <ProcessItem
+              <ProcessAgentCard
                 key={agent.ref}
-                icon="smart_toy"
-                name={agent.display_name}
-                chip={<ProcessAgentChip agent={agent} context="project" />}
-                secondary={agent.description}
-              >
-                {onLaunchAgent && !agent.missing && agent.agent_instance_id && canWork && (
-                  <button
-                    type="button"
-                    className={styles.textAction}
-                    onClick={() => onLaunchAgent(activity.key, agent)}
-                  >
-                    {t("rework.processes.project.launchAgent")}
-                  </button>
-                )}
-              </ProcessItem>
+                agent={agent}
+                onChat={onLaunchAgent && canWork ? () => onLaunchAgent(activity.key, agent) : undefined}
+              />
             ))}
           </ProcessItemGroup>
           <ProcessItemGroup
@@ -326,30 +320,48 @@ export function ProjectProcessView({
           {activity.review_by && (
             <span className={styles.review}>
               <span className={styles.kicker}>{t("rework.processes.project.reviewBy")}</span>
-              <span className={styles.text}>{roleName(activity.review_by)}</span>
+              <span className={styles.reviewRole}>
+                <span className={`${styles.text} ${styles.reviewRoleName}`} title={roleName(activity.review_by)}>
+                  {roleName(activity.review_by)}
+                </span>
+                {holders(activity.review_by).map((id) => (
+                  <Tooltip key={id} text={personName(id)} asChild>
+                    <span className={styles.reviewAvatar} role="img" aria-label={personName(id)}>
+                      <UserAvatar
+                        name={personName(id)}
+                        size="x-small"
+                        subject={spaceId ? { spaceId, userId: id } : undefined}
+                      />
+                    </span>
+                  </Tooltip>
+                ))}
+              </span>
               {view.validated_by ? (
                 <span className={styles.meta}>
                   {t("rework.processes.project.validatedBy", { name: view.validated_by })}
                 </span>
               ) : (
-                (unassigned(activity.review_by) ?? (
-                  <span className={styles.meta}>{holders(activity.review_by).map(personName).join(", ")}</span>
-                ))
+                unassigned(activity.review_by)
               )}
             </span>
           )}
           {!readOnly && view.actions.length > 0 && (
             <span className={styles.actions}>
-              {view.actions.map((action) => (
+              {activityButtons(view.status, view.actions).map(({ action, look }) => (
                 <Button
                   key={action}
                   size="small"
-                  color="primary"
-                  variant={MAIN_ACTIVITY_ACTIONS.includes(action) ? "filled" : "text"}
+                  color={look === "validate" ? "success" : "primary"}
+                  variant={look === "secondary" ? "outlined" : look === "other" ? "text" : "filled"}
+                  icon={look === "validate" ? { category: "outlined", type: "check" } : undefined}
                   disabled={busy}
                   onClick={() => act({ action, target: activity.key })}
                 >
-                  {t(`rework.processes.actions.${action}`)}
+                  {t(
+                    look === "validate"
+                      ? "rework.processes.actions.validate_activity"
+                      : `rework.processes.actions.${action}`,
+                  )}
                 </Button>
               ))}
             </span>
@@ -363,57 +375,100 @@ export function ProjectProcessView({
     const view = state.phases[phase.key];
     const actions = readOnly ? [] : (view?.actions ?? []);
     const goNoGo = phase.gate?.type === "go_no_go";
-    const lines = [
-      ...(phase.gate?.criteria ?? []).map((criterion) => t("rework.processes.project.criterion", { criterion })),
-      ...(phase.gate?.requires ?? []).map((key) =>
-        t("rework.processes.project.requires", { name: deliverables.get(key)?.name ?? key }),
-      ),
-    ];
+    // Required activities done (or skipped) over required activities: the server's count.
+    const ready = (view?.done ?? 0) >= (view?.total ?? 0);
+    // The gate's decisions always show on an open phase; one the server does not offer
+    // stays disabled, its tooltip saying why. Each opens a dialog for the comment.
+    const open = !readOnly && (view?.status === "ready" || view?.status === "in_progress");
+    const decisions: ProcessPhaseAction[] = open ? (goNoGo ? ["decide_no_go", "decide_go"] : ["validate_phase"]) : [];
+    // Secondary actions first, the positive decision last, at the right edge.
+    const visible = [...actions.filter((action) => !GATE_DECISIONS.includes(action)), ...decisions];
+    const missing = (phase.gate?.requires ?? [])
+      .filter((key) => !state.deliverables[key]?.document_id)
+      .map((key) => deliverables.get(key)?.name ?? key);
+    const whyNot = (action: ProcessPhaseAction) => {
+      if (actions.includes(action)) return undefined;
+      if (!ready) return t("rework.processes.project.activitiesFirst");
+      if (action !== "decide_no_go" && missing.length > 0)
+        return t("rework.processes.project.deliverablesFirst", { names: missing.join(", ") });
+      return t("rework.processes.project.decidedBy", {
+        role: phase.gate?.by ? roleName(phase.gate.by) : t("rework.processes.editor.everyone"),
+      });
+    };
     return (
       <div className={styles.gate}>
-        <span className={styles.kicker}>
-          {goNoGo ? t("rework.processes.project.decision") : t("rework.processes.editor.gate")}
-        </span>
-        <span className={styles.gateBy}>
-          {t("rework.processes.project.by", {
-            who: phase.gate?.by ? roleName(phase.gate.by) : t("rework.processes.editor.everyone"),
-          })}
-        </span>
-        {lines.map((line) => (
-          <span key={line} className={styles.meta}>
-            {line}
-          </span>
-        ))}
-        {view?.comment && <span className={styles.meta}>« {view.comment} »</span>}
-        {!DECIDED.includes(view?.status ?? "locked") && unassigned(phase.gate?.by)}
-        {actions.length > 0 && (
-          <>
-            <TextArea
-              label={t("rework.processes.project.comment")}
-              value={comment}
-              rows={2}
-              onChange={(event) => setComment(event.target.value)}
-            />
-            <span className={styles.actions}>
-              {actions.map((action) => (
-                <Button
-                  key={action}
-                  size="small"
-                  color={action === "decide_no_go" ? "error" : "primary"}
-                  variant={DECISIONS.includes(action) ? "filled" : "outlined"}
-                  disabled={busy || (NEEDS_COMMENT.includes(action) && !comment.trim())}
-                  disabledReason={
-                    NEEDS_COMMENT.includes(action) && !comment.trim()
-                      ? t("rework.processes.project.commentRequired")
-                      : undefined
-                  }
-                  onClick={() => act({ action, target: phase.key, comment: comment.trim() || undefined })}
-                >
-                  {t(`rework.processes.actions.${action}`)}
-                </Button>
-              ))}
+        {/* Title and segments on the left, the buttons centred on the right. */}
+        <span className={styles.gateMain}>
+          <span className={styles.gateTitle}>
+            <span className={styles.gateLabel}>
+              {t(goNoGo ? "rework.processes.project.decisionTitle" : "rework.processes.project.gateTitle")}
             </span>
-          </>
+            <span className={styles.gateBy}>
+              {phase.gate?.by ? roleName(phase.gate.by) : t("rework.processes.editor.everyone")}
+            </span>
+          </span>
+          {/* One segment per activity; green once validated. */}
+          <span className={styles.segments}>
+            {phase.activities.map((activity) => {
+              const status = state.activities[activity.key]?.status ?? "todo";
+              const label = `${activity.name} · ${t(`rework.processes.activityStatus.${status}`)}`;
+              return (
+                <Tooltip key={activity.key} text={label} asChild>
+                  <span className={styles.segment} data-status={status} role="img" aria-label={label} />
+                </Tooltip>
+              );
+            })}
+          </span>
+          {view?.comment && <span className={styles.meta}>« {view.comment} »</span>}
+          {!DECIDED.includes(view?.status ?? "locked") && unassigned(phase.gate?.by)}
+        </span>
+        {visible.length > 0 && (
+          <span className={styles.actions}>
+            {visible.map((action) => (
+              <Button
+                key={action}
+                size="small"
+                color={action === "decide_no_go" ? "error" : DECISIONS.includes(action) ? "success" : "primary"}
+                variant={GATE_DECISIONS.includes(action) ? "filled" : "outlined"}
+                icon={DECISIONS.includes(action) ? { category: "outlined", type: "check" } : undefined}
+                disabled={busy || !actions.includes(action)}
+                disabledReason={whyNot(action)}
+                title={action === "decide_no_go" ? t("rework.processes.project.noGoHint") : undefined}
+                onClick={() => setDeciding(action)}
+              >
+                {t(`rework.processes.actions.${action}`)}
+              </Button>
+            ))}
+          </span>
+        )}
+        {deciding && actions.includes(deciding) && (
+          <Dialog
+            open
+            title={t(`rework.processes.actions.${deciding}`)}
+            confirmLabel={t(`rework.processes.actions.${deciding}`)}
+            confirmColor={deciding === "decide_no_go" ? "error" : DECISIONS.includes(deciding) ? "success" : "primary"}
+            confirmDisabled={NEEDS_COMMENT.includes(deciding) && !comment.trim()}
+            busy={busy}
+            maxWidth={480}
+            onCancel={() => setDeciding(null)}
+            onConfirm={() => {
+              act({ action: deciding, target: phase.key, comment: comment.trim() || undefined });
+              setDeciding(null);
+            }}
+          >
+            <div className={styles.decisionForm}>
+              {deciding === "decide_no_go" && (
+                <span className={styles.text}>{t("rework.processes.project.noGoConfirm")}</span>
+              )}
+              <TextArea
+                label={t("rework.processes.project.comment")}
+                value={comment}
+                rows={3}
+                onChange={(event) => setComment(event.target.value)}
+                required={NEEDS_COMMENT.includes(deciding)}
+              />
+            </div>
+          </Dialog>
         )}
       </div>
     );
@@ -439,24 +494,68 @@ export function ProjectProcessView({
           {definition.roles.length > 0 && (
             <div className={styles.roles} role="group" aria-label={t("rework.processes.roles.title")}>
               {definition.roles.map((role) => (
-                <ProcessRoleLine
+                <ProcessRoleTag
                   key={role.key}
                   role={role}
                   validates={validating.has(role.key)}
                   ids={holders(role.key)}
                   personName={personName}
-                  editing={editing}
                 />
               ))}
             </div>
           )}
         </div>
-        {onAdjust && !readOnly && (
-          <Button size="small" color="primary" variant="outlined" onClick={onAdjust}>
-            {t("rework.processes.project.adjust")}
-          </Button>
-        )}
+        <span className={styles.summaryActions}>
+          {editing && definition.roles.length > 0 && (
+            <IconButton
+              variant="icon"
+              size="medium"
+              color="on-surface-retreat"
+              icon={{ category: "outlined", type: "group" }}
+              title={t("rework.processes.roles.edit")}
+              aria-label={t("rework.processes.roles.edit")}
+              onClick={() => setEditingRoles(true)}
+            />
+          )}
+          {onAdjust && !readOnly && (
+            <Button
+              size="small"
+              color="primary"
+              variant="outlined"
+              icon={{ category: "outlined", type: "edit" }}
+              onClick={onAdjust}
+            >
+              {t("rework.processes.project.adjust")}
+            </Button>
+          )}
+        </span>
       </section>
+
+      {editing && (
+        <Dialog
+          open={editingRoles}
+          title={t("rework.processes.roles.edit")}
+          confirmLabel={t("rework.processes.roles.close")}
+          hideConfirm
+          cancelLabel={t("rework.processes.roles.close")}
+          maxWidth={480}
+          onConfirm={() => setEditingRoles(false)}
+          onCancel={() => setEditingRoles(false)}
+        >
+          <div className={styles.roleForm}>
+            {definition.roles.map((role) => (
+              <ProcessRoleLine
+                key={role.key}
+                role={role}
+                validates={validating.has(role.key)}
+                ids={holders(role.key)}
+                personName={personName}
+                editing={editing}
+              />
+            ))}
+          </div>
+        </Dialog>
+      )}
 
       <section className={styles.band} aria-label={t("rework.processes.project.phases")}>
         <span className={styles.bandHead}>
@@ -494,41 +593,21 @@ export function ProjectProcessView({
       {selectedPhase ? (
         <section className={styles.detail} aria-label={selectedPhase.name}>
           <div className={styles.detailHead}>
+            <span className={styles.phaseNumber} aria-hidden="true">
+              {number.get(selectedPhase.key)}
+            </span>
             <div className={styles.detailTitle}>
               <span className={styles.kicker}>
                 {t("rework.processes.project.phaseActivities", { number: number.get(selectedPhase.key) })}
               </span>
               <h2 className={styles.phaseName}>{selectedPhase.name}</h2>
-              <span className={styles.meta}>
-                {[
-                  selectedPhase.needs.length === 0
-                    ? t("rework.processes.editor.noNeeds")
-                    : t("rework.processes.editor.after", {
-                        phases: selectedPhase.needs
-                          .map((key) => definition.phases.find((phase) => phase.key === key)?.name ?? key)
-                          .join(` ${t("rework.processes.and")} `),
-                      }),
-                  t("rework.processes.project.progress", {
-                    done: state.phases[selectedPhase.key]?.done ?? 0,
-                    total: state.phases[selectedPhase.key]?.total ?? 0,
-                  }),
-                  selectedPhase.optional && t("rework.processes.project.canSkip"),
-                ]
-                  .filter(Boolean)
-                  .join(" · ")}
-              </span>
               {selectedPhase.description && <span className={styles.description}>{selectedPhase.description}</span>}
             </div>
             {renderGate(selectedPhase)}
           </div>
           <div className={styles.activities}>
-            {[...selectedPhase.activities]
-              .sort(
-                (a, b) =>
-                  ACTIVITY_ORDER.indexOf(state.activities[a.key]?.status ?? "todo") -
-                  ACTIVITY_ORDER.indexOf(state.activities[b.key]?.status ?? "todo"),
-              )
-              .map(renderActivity)}
+            {/* The process's own order: a status change never moves a card. */}
+            {selectedPhase.activities.map(renderActivity)}
           </div>
         </section>
       ) : (
@@ -537,11 +616,6 @@ export function ProjectProcessView({
             <div className={styles.activity}>
               <span className={styles.kicker}>{t("rework.processes.project.end")}</span>
               <span className={styles.activityName}>{t("rework.processes.project.endName")}</span>
-              {(definition.completion?.criteria ?? []).map((criterion) => (
-                <span key={criterion} className={styles.meta}>
-                  {t("rework.processes.project.criterion", { criterion })}
-                </span>
-              ))}
               <span className={styles.gateBy}>
                 {t("rework.processes.project.by", {
                   who: definition.completion?.by

@@ -12,6 +12,9 @@ vi.mock("react-i18next", () => ({
     t: (key: string, values?: Record<string, unknown>) => (values ? `${key}:${Object.values(values).join("|")}` : key),
   }),
 }));
+vi.mock("../../../../hooks/useFrontendProperties", () => ({
+  useFrontendProperties: () => ({ agentIconName: "smart_toy" }),
+}));
 import { ProcessEditorView } from "./ProcessEditorView";
 import { ProjectProcessView } from "./ProjectProcessView";
 import { DEMO_AGENTS, DEMO_VIEW_STATE, SPEC_EXAMPLE_YAML } from "./processFixture";
@@ -65,8 +68,8 @@ it("shows the current phase's activities and emits an activity action", () => {
   expect(text).toContain("Rédiger le mémoire");
   expect(text).not.toContain("Établir le BPU");
   expect(text).toContain("rework.processes.project.endName");
-  const validate = [...container.querySelectorAll("button")].find(
-    (button) => button.textContent === "rework.processes.actions.validate_activity",
+  const validate = [...container.querySelectorAll("button")].find((button) =>
+    button.textContent?.endsWith("rework.processes.actions.validate_activity"),
   );
   act(() => validate?.click());
   expect(onAction).toHaveBeenCalledWith({ action: "validate_activity", target: "rediger" });
@@ -102,19 +105,26 @@ it("assigns roles in place and flags a validation whose role has no member", () 
   const text = container.textContent ?? "";
   // The current phase's gate is decided by `direction`, who has no member.
   expect(text).toContain("rework.processes.roles.noMemberFor:Direction commerciale");
-  expect(text).toContain("rework.processes.associate.noMemberValidating");
-  const remove = container.querySelector<HTMLButtonElement>(
-    'button[aria-label="rework.processes.roles.remove:Camille L.|Chef d\'offre"]',
+  // Its label in the summary is flagged too.
+  expect(container.querySelector('[data-unassigned="true"]')?.textContent).toContain("Direction commerciale");
+  // Roles show as labels; the dialog offers one dropdown per role, "Personne" empties it.
+  expect(text).toContain("Camille L.");
+  act(() => container.querySelector<HTMLButtonElement>('button[aria-label="rework.processes.roles.edit"]')?.click());
+  const roleSelect = [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find((button) =>
+    button.textContent?.includes("Camille L."),
   );
-  act(() => remove?.click());
+  act(() => roleSelect?.click());
+  const nobody = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(
+    (option) => option.textContent === "rework.processes.roles.none",
+  );
+  act(() => nobody?.click());
   expect(onAssign).toHaveBeenCalledWith("chef_offre", []);
-  const add = container.querySelectorAll<HTMLButtonElement>(
-    'button[aria-label="rework.processes.roles.add:Direction commerciale"]',
-  );
-  // One in the roles list, one on the gate waiting for it.
-  expect(add.length).toBe(2);
-  const launch = [...container.querySelectorAll("button")].find(
-    (button) => button.textContent === "rework.processes.project.launchAgent",
+  // The gate waiting for `direction` still offers to add a member.
+  expect(
+    container.querySelectorAll('button[aria-label="rework.processes.roles.add:Direction commerciale"]').length,
+  ).toBe(1);
+  const launch = [...container.querySelectorAll("button")].find((button) =>
+    button.getAttribute("aria-label")?.startsWith("rework.agentCard.chat · "),
   );
   act(() => launch?.click());
   expect(onLaunchAgent).toHaveBeenCalledWith("rediger", expect.objectContaining({ agent_instance_id: "agent-1" }));
@@ -136,5 +146,9 @@ it("is read-only without role editing and hides the launch of an agent without i
   );
   expect(container.textContent).toContain("rework.processes.roles.noMemberFor:Direction commerciale");
   expect(container.querySelector('button[aria-label^="rework.processes.roles.add"]')).toBeNull();
-  expect(container.textContent).not.toContain("rework.processes.project.launchAgent");
+  expect(container.querySelector('button[aria-label="rework.processes.roles.edit"]')).toBeNull();
+  const chats = [...container.querySelectorAll<HTMLButtonElement>("button")].filter((button) =>
+    button.getAttribute("aria-label")?.startsWith("rework.agentCard.chat · "),
+  );
+  expect(chats.every((button) => button.disabled)).toBe(true);
 });

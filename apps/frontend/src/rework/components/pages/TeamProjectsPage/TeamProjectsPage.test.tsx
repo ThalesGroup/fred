@@ -25,8 +25,8 @@ vi.mock("@core/hooks/useSpaceAccess", () => ({
   }),
 }));
 vi.mock("./ProjectCreationModal", () => ({
-  default: ({ teamId, teamName, onClose }: { teamId: string; teamName?: string; onClose: () => void }) => (
-    <div data-creation={teamId} data-team-name={teamName}>
+  default: ({ teamId, onClose }: { teamId: string; onClose: () => void }) => (
+    <div data-creation={teamId}>
       <button onClick={onClose}>close</button>
     </div>
   ),
@@ -208,7 +208,6 @@ it("offers project creation to the team's direct Owner only, in a surface that c
   await act(async () => create.click());
   const surface = container.querySelector("[data-creation]")!;
   expect(surface.getAttribute("data-creation")).toBe("team-1");
-  expect(surface.getAttribute("data-team-name")).toBe("Bid");
   await act(async () => surface.querySelector("button")!.click());
   expect(container.querySelector("[data-creation]")).toBeNull();
 });

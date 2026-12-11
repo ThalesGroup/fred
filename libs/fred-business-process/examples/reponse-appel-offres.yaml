@@ -32,7 +32,6 @@ phases:
           - key: synthese_dce
             name: Synthèse du DCE
             description: Critères de notation, dates clés et exigences du DCE, sur une page.
-        tasks: [Lister les critères de notation, Relever les dates clés]
         review_by: direction
     gate: { type: go_no_go, by: direction, requires: [synthese_dce] }
   - key: memoire
@@ -50,7 +49,6 @@ phases:
           - key: memoire
             name: Mémoire technique
             description: Réponse point par point au CCTP, prête à déposer.
-        tasks: [Faire le plan, Rédiger les réponses, Mettre en forme]
         review_by: chef_offre
     gate:
       by: direction

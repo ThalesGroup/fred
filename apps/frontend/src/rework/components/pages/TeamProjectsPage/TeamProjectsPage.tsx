@@ -41,7 +41,6 @@ export default function TeamProjectsPage() {
   });
   const access = useSpaceAccess(teamId ?? "", "manage");
   const mySpaces = useMySpacesQuery().currentData;
-  const team = mySpaces?.find((space) => space.id === teamId);
   const [creating, setCreating] = useState(false);
   const [sort, setSort] = useState<ProjectSort>("created");
   // currentData never carries a previous team's answer; a refetch keeps the cards in place.
@@ -121,9 +120,7 @@ export default function TeamProjectsPage() {
             ),
         )
       )}
-      {creating && teamId && (
-        <ProjectCreationModal teamId={teamId} teamName={team?.name} onClose={() => setCreating(false)} />
-      )}
+      {creating && teamId && <ProjectCreationModal teamId={teamId} onClose={() => setCreating(false)} />}
     </div>
   );
 }

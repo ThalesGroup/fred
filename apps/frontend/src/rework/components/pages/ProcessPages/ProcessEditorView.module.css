@@ -196,26 +196,6 @@
   gap: var(--spacing-s) var(--spacing-l);
 }
 
-.tasks {
-  display: flex;
-  flex-direction: column;
-  gap: var(--spacing-xs);
-}
-
-.taskList {
-  display: flex;
-  flex-direction: column;
-  gap: var(--spacing-3xs);
-  margin: 0;
-  padding-left: var(--spacing-l);
-  color: var(--on-surface);
-  font: var(--font-body-medium);
-}
-
-.taskList li::marker {
-  color: var(--on-surface-retreat);
-}
-
 .gate {
   display: flex;
   flex-wrap: wrap;

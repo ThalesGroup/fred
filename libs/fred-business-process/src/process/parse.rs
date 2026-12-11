@@ -14,7 +14,6 @@ pub const SCHEMA: u32 = 2;
 pub const MAX_TOTAL_CHARS: usize = 100_000;
 pub const MAX_PHASES: usize = 30;
 pub const MAX_ACTIVITIES_PER_PHASE: usize = 30;
-pub const MAX_TASKS_PER_ACTIVITY: usize = 20;
 pub const MAX_CONTEXT_CHARS: usize = 4_000;
 pub const MAX_DESCRIPTION_CHARS: usize = 1_000;
 pub const MAX_INSTRUCTIONS_CHARS: usize = 8_000;
@@ -473,23 +472,6 @@ impl Checker<'_> {
                 self.description(format!("{at}.description"), activity.description.as_deref());
                 if let Some(context) = &activity.context {
                     self.text(format!("{at}.context"), context, Some(MAX_CONTEXT_CHARS));
-                }
-                if activity.tasks.len() > MAX_TASKS_PER_ACTIVITY {
-                    self.error(
-                        format!("{at}.tasks"),
-                        "limit_tasks",
-                        format!("At most {MAX_TASKS_PER_ACTIVITY} tasks per activity."),
-                    );
-                }
-                for (t, task) in activity.tasks.iter().enumerate() {
-                    if task.trim().is_empty() {
-                        self.error(
-                            format!("{at}.tasks[{t}]"),
-                            "empty_name",
-                            "A task needs a text.".into(),
-                        );
-                    }
-                    self.text(format!("{at}.tasks[{t}]"), task, None);
                 }
                 for (d, deliverable) in activity.deliverables.iter().enumerate() {
                     self.name(format!("{at}.deliverables[{d}].name"), &deliverable.name);

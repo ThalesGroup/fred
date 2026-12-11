@@ -117,16 +117,6 @@ export function ProcessEditorView({ definition, agents, readOnly = false, onEdit
               />
             ))}
           </ProcessItemGroup>
-          {activity.tasks.length > 0 && (
-            <div className={styles.tasks}>
-              <span className={styles.kicker}>{t("rework.processes.editor.tasks")}</span>
-              <ul className={styles.taskList}>
-                {activity.tasks.map((task, index) => (
-                  <li key={index}>{task}</li>
-                ))}
-              </ul>
-            </div>
-          )}
         </div>
       </article>
     );

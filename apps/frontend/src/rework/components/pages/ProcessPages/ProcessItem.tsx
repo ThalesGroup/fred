@@ -6,7 +6,10 @@ import { useTranslation } from "react-i18next";
 import Chip from "@shared/atoms/Chip/Chip";
 import Icon from "@shared/atoms/Icon/Icon";
 import IconButton from "@shared/atoms/IconButton/IconButton";
+import AgentChatButton from "@shared/organisms/AgentCard/AgentChatButton";
+import { resolveAgentIcon } from "@shared/utils/agentIcon";
 import type { IconType } from "@shared/utils/Type";
+import { useFrontendProperties } from "../../../../hooks/useFrontendProperties";
 import { AGENT_ORIGIN_COLORS } from "../TeamAgentsPage/agentOrigin";
 import type { ResolvedProcessAgent } from "./processTypes";
 import styles from "./ProcessItem.module.css";
@@ -68,7 +71,12 @@ export function ProcessItemGroup({ label, empty, children }: { label: string; em
   return (
     <div className={styles.group}>
       <span className={styles.kicker}>{label}</span>
-      {children.length > 0 ? children : <span className={styles.none}>{empty}</span>}
+      {children.length > 0 ? (
+        children
+      ) : (
+        // A slim inset slot: visibly a gap, one line high.
+        <span className={styles.none}>{empty}</span>
+      )}
     </div>
   );
 }
@@ -102,5 +110,46 @@ export function ProcessAgentChip({ agent, context }: { agent: ResolvedProcessAge
       title={hint}
       color={AGENT_ORIGIN_COLORS[agent.origin]}
     />
+  );
+}
+
+/**
+ * An activity's agent, laid out like the Agents page card without its
+ * description and info icon: icon, name and role on top, origin chip and the Chat
+ * button below. Without onChat the button shows disabled; a missing agent or
+ * one still to create has no button.
+ */
+export function ProcessAgentCard({ agent, onChat }: { agent: ResolvedProcessAgent; onChat?: () => void }) {
+  const { t } = useTranslation();
+  const { agentIconName } = useFrontendProperties();
+  const reachable = !agent.missing && !!agent.agent_instance_id;
+  const icon = resolveAgentIcon(
+    { display_name: agent.display_name, role: agent.role ?? "", description: agent.description },
+    agentIconName,
+  );
+  return (
+    <div className={styles.agentCard} data-reachable={reachable}>
+      <span className={styles.agentPresentation}>
+        <span className={styles.agentIcon}>
+          <Icon category="outlined" type={icon} />
+        </span>
+        <span className={styles.agentIdentity}>
+          <span className={styles.agentName} title={agent.display_name}>
+            {agent.display_name}
+          </span>
+          {agent.role && (
+            <span className={styles.agentRole} title={agent.role}>
+              {agent.role}
+            </span>
+          )}
+        </span>
+      </span>
+      <span className={styles.agentActions}>
+        <ProcessAgentChip agent={agent} context="project" />
+        {reachable && (
+          <AgentChatButton onClick={onChat} aria-label={`${t("rework.agentCard.chat")} · ${agent.display_name}`} />
+        )}
+      </span>
+    </div>
   );
 }

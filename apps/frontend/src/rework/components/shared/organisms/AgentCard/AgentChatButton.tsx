@@ -18,13 +18,15 @@ import Button from "@shared/atoms/Button/Button.tsx";
 import styles from "./AgentChatButton.module.scss";
 
 interface AgentChatButtonProps {
-  /** Chat route. Without it the button shows disabled. */
+  /** Chat route. Without it (nor onClick) the button shows disabled. */
   to?: string;
+  /** Opens the chat itself, when the caller routes it. */
+  onClick?: () => void;
   "aria-label"?: string;
 }
 
 /** The agent card's "Chat" button, spectrum border on hover; shared with the home page. */
-export default function AgentChatButton({ to, "aria-label": ariaLabel }: AgentChatButtonProps) {
+export default function AgentChatButton({ to, onClick, "aria-label": ariaLabel }: AgentChatButtonProps) {
   const { t } = useTranslation();
   const button = (
     <Button
@@ -33,7 +35,9 @@ export default function AgentChatButton({ to, "aria-label": ariaLabel }: AgentCh
       size="medium"
       icon={{ category: "outlined", type: "reviews" }}
       className={styles.chatButton}
-      disabled={!to}
+      disabled={!to && !onClick}
+      onClick={to ? undefined : onClick}
+      aria-label={to ? undefined : ariaLabel}
     >
       {t("rework.agentCard.chat")}
     </Button>

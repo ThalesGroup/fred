@@ -7652,19 +7652,29 @@
     },
     "projectCreation": {
       "title": "New project",
-      "subtitle": "The project is created in the {{team}} team.",
-      "sectionsAria": "Project sections",
-      "sections": {
-        "parameters": "Settings",
-        "members": "Members"
-      },
-      "validation": "Some fields need attention.",
-      "membersHint": "Add members of the team. They become members of the project; add a role if needed. You are a member of the project only if you add yourself.",
       "ownerRequired": "The project needs at least one owner.",
       "notEligible": "A selected person is no longer a member of the team.",
       "failed": "Could not create the project. Try again.",
-      "avatarFailed": "The project was created, but its avatar could not be saved. You can add it from its settings.",
-      "nameRequired": "Enter a name of up to 180 characters."
+      "nameRequired": "Enter a name of up to 180 characters.",
+      "process": {
+        "label": "Business process",
+        "none": "None",
+        "teamSection": "Team processes",
+        "agents_one": "{{count}} agent will be created in the project",
+        "agents_other": "{{count}} agents will be created in the project"
+      },
+      "owners": {
+        "label": "Owners",
+        "hint": "Choose among the team's members. Each owner is also an editor of the project. Other members are added afterwards in the project settings."
+      },
+      "steps": {
+        "label": "Creating",
+        "project": "Creating the project",
+        "process": "Applying the process “{{name}}”",
+        "processAgents_one": "Applying the process “{{name}}” and creating {{count}} agent",
+        "processAgents_other": "Applying the process “{{name}}” and creating {{count}} agents"
+      },
+      "processFailed": "The project is created, but the process could not be associated. Try again from the overview."
     },
     "delegatedConversation": {
       "close": "Close the exchange",
@@ -8447,8 +8457,7 @@
         "everyone": "Everyone",
         "agents_one": "Advised agent",
         "agents_other": "Advised agents",
-        "deliverables": "Deliverables",
-        "tasks": "Tasks",
+        "deliverables": "Expected deliverables",
         "noAgent": "No agent",
         "noDeliverable": "No deliverable",
         "remove": "Remove {{name}}",
@@ -8533,7 +8542,7 @@
         "empty": "No business process",
         "emptyHelp": "Associate a team process or create the project's own.",
         "process": "Process",
-        "adjust": "Adjust",
+        "adjust": "Adjust process",
         "closeEditor": "Close the editor",
         "noMember": "no member",
         "phases": "Phases",
@@ -8543,19 +8552,13 @@
         "end": "End",
         "endName": "Process complete",
         "phaseActivities": "Phase {{number}} · its activities",
-        "canSkip": "can be skipped",
-        "decision": "End-of-phase decision · Go / No-Go",
         "by": "By {{who}}",
-        "criterion": "Criterion: {{criterion}}",
-        "requires": "Required deliverable: {{name}}",
         "comment": "Comment",
-        "commentRequired": "A comment is required",
         "inputs": "Inputs",
         "expected": "{{name}} · expected document",
         "projectDocument": "Project document",
-        "tasks": "Tasks · {{done}}/{{total}}",
         "launchAgent": "Launch the agent",
-        "deliverables": "Deliverables · {{count}}",
+        "deliverables": "Expected deliverables · {{count}}",
         "linked": "Linked · {{name}}",
         "linkDocument": "Link a document",
         "reviewBy": "To be validated by",
@@ -8565,10 +8568,18 @@
         "unlinkDocument": "Unlink",
         "linkTitle": "Link a document · {{name}}",
         "linkConfirm": "Link",
-        "linkHelp": "One project document."
+        "linkHelp": "One project document.",
+        "activitiesFirst": "Validate every required activity first",
+        "deliverablesFirst": "Link first: {{names}}",
+        "decidedBy": "Only the {{role}} role can decide",
+        "noGoHint": "Stops the process for good",
+        "noGoConfirm": "Are you sure you want to stop the process? This decision is final: no activity or phase will be able to move forward.",
+        "gateTitle": "Phase validation",
+        "decisionTitle": "Go / No-Go decision"
       },
       "actions": {
         "start_activity": "Start",
+        "cancel_activity": "Cancel",
         "finish_activity": "Finish",
         "validate_activity": "Validate",
         "reopen_activity": "Reopen",
@@ -8624,7 +8635,6 @@
         "task_added": "Task added",
         "agent_removed": "Agent removed",
         "agent_spec_changed": "Agent changed",
-        "tasks_changed": "Tasks changed",
         "inputs_changed": "Inputs changed",
         "process_changed": "Process changed",
         "validated_phase_modified": "Validated phase changed",
@@ -8652,17 +8662,16 @@
         "roles": "Could not save the roles"
       },
       "journal": {
-        "title": "Journal",
+        "title": "History",
         "kinds": {
           "associated": "Process associated",
           "applied": "Changes applied",
           "activity_started": "Activity started",
+          "activity_cancelled": "Start cancelled",
           "activity_finished": "Activity finished",
           "activity_validated": "Activity validated",
           "activity_reopened": "Activity reopened",
           "activity_skipped": "Activity skipped",
-          "task_checked": "Task checked",
-          "task_unchecked": "Task unchecked",
           "phase_validated": "Phase validated",
           "phase_go": "Go",
           "phase_no_go": "No-Go",
@@ -8670,7 +8679,8 @@
           "phase_reopened": "Phase reopened",
           "process_completed": "Process completed",
           "deliverable_linked": "Deliverable linked"
-        }
+        },
+        "close": "Close"
       },
       "changeConsequences": {
         "validated_phase_modified": "This phase is already validated: reopen it before changing it.",
@@ -8685,7 +8695,9 @@
         "title": "Process roles",
         "noMemberFor": "No member for role {{role}}",
         "add": "Add a member to role {{role}}",
-        "remove": "Remove {{name}} from role {{role}}"
+        "none": "Nobody",
+        "edit": "Edit roles",
+        "close": "Close"
       }
     }
   },

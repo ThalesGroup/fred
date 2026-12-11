@@ -68,8 +68,8 @@ create table process_event (
     -- One decision per request: a retried request finds its first answer.
     request_id uuid not null,
     kind text not null check (kind in ('associated', 'applied', 'roles_assigned',
-        'activity_started', 'activity_finished', 'activity_validated', 'activity_reopened',
-        'activity_skipped', 'task_checked', 'task_unchecked', 'phase_validated', 'phase_go',
+        'activity_started', 'activity_cancelled', 'activity_finished', 'activity_validated',
+        'activity_reopened', 'activity_skipped', 'phase_validated', 'phase_go',
         'phase_no_go', 'phase_skipped', 'phase_reopened', 'process_completed',
         'deliverable_linked')),
     target text check (char_length(target) <= 64),

@@ -49,7 +49,6 @@ describe("parseProcessYaml", () => {
     const analyse = activity(SPEC_EXAMPLE_YAML, "analyser_dce");
     expect(analyse?.agent).toEqual(["team/analyste-ao"]);
     expect(analyse?.required).toBe(true);
-    expect(analyse?.tasks).toEqual(["Lister les critères de notation", "Relever les dates clés"]);
     expect(activity(SPEC_EXAMPLE_YAML, "deposer")?.agent).toEqual([]);
     expect(phase(SPEC_EXAMPLE_YAML, "memoire")?.optional).toBe(false);
   });

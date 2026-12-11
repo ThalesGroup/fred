@@ -125,8 +125,6 @@ pub struct Activity {
     pub context: Option<String>,
     #[serde(default = "yes", skip_serializing_if = "is_true")]
     pub required: bool,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub tasks: Vec<String>,
 }
 
 /// `agent: team/a` or `agent: [team/a, project/b]`.

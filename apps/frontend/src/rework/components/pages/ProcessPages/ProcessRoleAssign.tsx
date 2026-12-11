@@ -1,14 +1,14 @@
 // Copyright Thales 2026
 // SPDX-License-Identifier: Apache-2.0
 
-// Role holders on the project overview: each role with its members, added or
-// removed in place. A role left without a member is allowed; a validation it
+// Role holders on the project overview: a line of small labels in the
+// summary, and a dialog with one dropdown per role to change them. A role left without a member is allowed; a validation it
 // holds waits, so the validation says so and offers the same add menu.
 
 import { useTranslation } from "react-i18next";
-import Chip from "@shared/atoms/Chip/Chip";
 import Icon from "@shared/atoms/Icon/Icon";
 import IconButtonMenu from "@shared/molecules/IconButtonMenu/IconButtonMenu";
+import Select, { type SelectOption } from "@shared/molecules/Select/Select";
 import type { ProcessMember } from "./processTypes";
 import styles from "./ProjectProcessView.module.css";
 
@@ -60,39 +60,55 @@ interface ProcessRoleLineProps {
   editing?: ProcessRoleEditing;
 }
 
-/** One role, its members as chips; removable and extendable for a writer. */
+/** One role as a dropdown: the role is the label, its holder the value.
+ *  Picking a person replaces the holder; "Personne" leaves the role empty. */
 export function ProcessRoleLine({ role, validates, ids, personName, editing }: ProcessRoleLineProps) {
   const { t } = useTranslation();
-  const empty = ids.length === 0;
+  const holder = ids[0] ?? "";
+  const people = editing?.members ?? ids.map((id) => ({ id, name: personName(id) }));
+  const options: SelectOption<string>[] = [
+    { value: "", key: "none", label: t("rework.processes.roles.none") },
+    ...people.map((member) => ({ value: member.id, key: member.id, label: member.name })),
+  ];
+  // A holder who is no longer a writer still shows, so the value is never blank.
+  if (holder && !people.some((member) => member.id === holder)) {
+    options.push({ value: holder, key: holder, label: personName(holder) });
+  }
   return (
-    <div className={styles.roleLine} data-unassigned={empty && validates}>
-      <span className={styles.roleName}>{role.name}</span>
-      <span className={styles.roleMembers}>
-        {ids.map((id) => (
-          <Chip
-            key={id}
-            label={personName(id)}
-            onRemove={
-              editing && !editing.busy
-                ? () =>
-                    editing.onAssign(
-                      role.key,
-                      ids.filter((item) => item !== id),
-                    )
-                : undefined
-            }
-            removeAriaLabel={t("rework.processes.roles.remove", { name: personName(id), role: role.name })}
-          />
-        ))}
-        {empty && (
-          <span className={validates ? styles.unassigned : styles.meta}>
-            {validates && <Icon category="outlined" type="warning" />}
-            {validates ? t("rework.processes.associate.noMemberValidating") : t("rework.processes.project.noMember")}
-          </span>
-        )}
-        {editing && <RoleAddMenu role={role} ids={ids} editing={editing} />}
-      </span>
+    <div className={styles.roleLine}>
+      <Select<string>
+        size="small"
+        compact
+        label={role.name}
+        options={options}
+        value={holder}
+        disabled={!editing || editing.busy}
+        error={!holder && validates ? t("rework.processes.associate.noMemberValidating") : undefined}
+        onChange={(id) => editing?.onAssign(role.key, id ? [id] : [])}
+      />
     </div>
+  );
+}
+
+interface ProcessRoleTagProps {
+  role: { key: string; name: string };
+  validates: boolean;
+  ids: string[];
+  personName: (id: string) => string;
+}
+
+/** A role over its holders, as one small label; a warning when a validating role has none. */
+export function ProcessRoleTag({ role, validates, ids, personName }: ProcessRoleTagProps) {
+  const { t } = useTranslation();
+  const warn = ids.length === 0 && validates;
+  return (
+    <span className={styles.roleTag} data-unassigned={warn}>
+      <span className={styles.roleTagName}>
+        {warn && <Icon category="outlined" type="warning" />}
+        {role.name}
+      </span>
+      <span>{ids.length > 0 ? ids.map(personName).join(", ") : t("rework.processes.project.noMember")}</span>
+    </span>
   );
 }
 

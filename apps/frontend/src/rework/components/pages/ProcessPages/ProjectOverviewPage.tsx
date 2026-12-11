@@ -13,6 +13,7 @@ import { useNavigate, useParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import Button from "@shared/atoms/Button/Button";
 import { Spinner } from "@shared/atoms/Spinner/Spinner";
+import { Dialog } from "@shared/molecules/Dialog/Dialog";
 import PageEmptyState from "@shared/molecules/PageEmptyState/PageEmptyState";
 import PageHeader from "@shared/molecules/PageHeader/PageHeader";
 import { useToast } from "@shared/molecules/Toast/ToastProvider";
@@ -75,6 +76,7 @@ export default function ProjectOverviewPage() {
   const process = none ? undefined : query.currentData;
   const [mode, setMode] = useState<Mode>("view");
   const [associating, setAssociating] = useState(false);
+  const [showingHistory, setShowingHistory] = useState(false);
   const available = useProcessAvailableQuery({ spaceId }, { skip: !associating, refetchOnMountOrArgChange: true });
   const members = useSpaceMembersQuery({ id: spaceId }, { skip: !spaceId });
   const projectAgents = useListAgentInstancesQuery({ spaceId }, { skip: mode === "view" });
@@ -182,7 +184,6 @@ export default function ProjectOverviewPage() {
         request_id: crypto.randomUUID(),
         action: input.action,
         target: input.target || null,
-        task_index: input.task_index ?? null,
         comment: input.comment ?? null,
         document_id: input.document_id ?? null,
         expected_state_revision: process.state_revision,
@@ -288,7 +289,20 @@ export default function ProjectOverviewPage() {
 
   const editing = mode !== "view";
   const draftReady = parsedDraft.ok && checks.valid && status !== "failed";
-  const headerActions = !editing ? undefined : (
+  const historyAction = process && applied && process.journal.length > 0 && (
+    <Button
+      color="primary"
+      variant="outlined"
+      size="small"
+      icon={{ category: "outlined", type: "history" }}
+      onClick={() => setShowingHistory(true)}
+    >
+      {t("rework.processes.journal.title")}
+    </Button>
+  );
+  const headerActions = !editing ? (
+    historyAction || undefined
+  ) : (
     <>
       <Button color="primary" variant="text" size="small" onClick={() => setMode("view")}>
         {t("rework.processes.project.closeEditor")}
@@ -384,6 +398,7 @@ export default function ProjectOverviewPage() {
           agents={toAgentDirectory(process.agents)}
           roleAssignments={process.role_assignments}
           personName={personName}
+          spaceId={spaceId}
           roleEditing={{ members: roleHolders, onAssign: assignRole, busy: assigning.isLoading }}
           readOnly={!access.allowed}
           busy={acting.isLoading}
@@ -393,13 +408,13 @@ export default function ProjectOverviewPage() {
           onLinkDeliverable={setLinking}
           onUnlinkDeliverable={(key) => runAction({ action: "link_deliverable", target: key })}
         />
-        <ProcessJournal entries={process.journal} labels={labels} personName={personName} />
       </>
     );
   };
 
   return (
-    <div className={styles.page}>
+    // Reading, the page grows with its content so the card's bottom air follows the last card.
+    <div className={`${styles.page} ${styles.overviewPage} ${editing ? "" : styles.growingPage}`}>
       <PageHeader
         title={t("rework.processes.project.title")}
         subtitle={
@@ -438,6 +453,21 @@ export default function ProjectOverviewPage() {
           onCancel={() => setConfirmingOwn(false)}
           onAssociate={(input) => void associateOwn(input)}
         />
+      )}
+      {showingHistory && process && (
+        <Dialog
+          open
+          title={t("rework.processes.journal.title")}
+          confirmLabel=""
+          hideConfirm
+          cancelLabel={t("rework.processes.journal.close")}
+          onConfirm={() => setShowingHistory(false)}
+          onCancel={() => setShowingHistory(false)}
+          maxWidth={600}
+          dividers
+        >
+          <ProcessJournal entries={process.journal} labels={labels} personName={personName} />
+        </Dialog>
       )}
       {linking && process && (
         <LinkDeliverableDialog

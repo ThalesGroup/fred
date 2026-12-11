@@ -251,8 +251,14 @@ pub(super) async fn available_processes(
     AdmittedUser(user): AdmittedUser,
     ApiPath(space_id): ApiPath<Uuid>,
 ) -> AppResult<Json<Vec<AvailableProcess>>> {
-    let space = project(&s, &user, space_id, Permission::Read).await?;
-    let teams = readable_teams(&s, &user, &space).await?;
+    // A team lists its own processes, for a project about to be created in it.
+    let space = authorization::authorize(&s.pool, &user.uid, space_id, Permission::Read).await?;
+    let teams = if space.kind == SpaceKind::Team {
+        vec![space.id]
+    } else {
+        require_kind(&space, SpaceKind::Project)?;
+        readable_teams(&s, &user, &space).await?
+    };
     let rows: Vec<(Uuid, Uuid, String, i32, String, String, String)> = sqlx::query_as(
         "select d.id, d.space_id, s.name, v.version, v.yaml, v.key, v.name
          from process_definition d join space s on s.id = d.space_id
@@ -754,7 +760,6 @@ pub(super) async fn act_on_project_process(
     let request = bp::ProcessAction {
         action: body.action,
         target: body.target.clone(),
-        task_index: body.task_index,
         comment: comment.map(str::to_owned),
         document_id: body.document_id.map(|id| id.to_string()),
     };
@@ -788,7 +793,6 @@ pub(super) async fn act_on_project_process(
         },
         json!({
             "state": state,
-            "task_index": body.task_index,
             "document_id": body.document_id,
             "roles": roles,
         }),

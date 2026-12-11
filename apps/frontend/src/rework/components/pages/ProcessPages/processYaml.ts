@@ -56,7 +56,6 @@ export interface ProcessActivity {
   updates: string[];
   context?: string;
   required: boolean;
-  tasks: string[];
 }
 
 export interface ProcessPhase {
@@ -132,7 +131,6 @@ function toActivity(value: unknown): ProcessActivity {
     updates: asTexts(item.updates),
     context: asText(item.context),
     required: item.required !== false,
-    tasks: asTexts(item.tasks),
   };
 }
 

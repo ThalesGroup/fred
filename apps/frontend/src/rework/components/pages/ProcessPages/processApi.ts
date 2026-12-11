@@ -47,6 +47,7 @@ export function toAgentDirectory(agents: ResolvedAgent[]): Record<string, Resolv
         agent_instance_id: agent.agent_instance_id,
         display_name: agent.display_name ?? lastSegment(agent.reference),
         description: agent.description,
+        role: agent.role,
         origin: agent.origin === "process" ? "to_create" : (agent.origin ?? "team"),
         missing: agent.missing,
       } satisfies ResolvedProcessAgent,
@@ -71,6 +72,7 @@ export function instanceDirectory(
       agent_instance_id: instance.agent_instance_id,
       display_name: instance.display_name,
       description: instance.description || instance.usage_statement || null,
+      role: instance.role || null,
       origin: scope,
       missing: instance.status !== "enabled",
     };
@@ -80,6 +82,7 @@ export function instanceDirectory(
 
 const ACTIVITY_ACTIONS: ProcessActivityAction[] = [
   "start_activity",
+  "cancel_activity",
   "finish_activity",
   "validate_activity",
   "reopen_activity",
@@ -129,7 +132,6 @@ export function toViewState(
           activity.key,
           {
             status: activity.status,
-            tasks: activity.tasks,
             actions: only(ACTIVITY_ACTIONS, activity.actions),
             validated_by: activity.validated_by ? personName(activity.validated_by) : null,
           },
@@ -298,7 +300,6 @@ export function diffProcesses(before: ProcessDefinition | undefined, after: Proc
     if (old.review_by !== updated.review_by || old.required !== updated.required) push("review_changed", updated.name);
     if (!same(old.agent, updated.agent)) push("agent_changed", updated.name);
     if (old.context !== updated.context) push("context_changed", updated.name);
-    if (!same(old.tasks, updated.tasks)) push("tasks_changed", updated.name);
     if (!same(old.inputs, updated.inputs) || !same(old.updates, updated.updates)) push("inputs_changed", updated.name);
     compare(old.deliverables, updated.deliverables, "deliverable_added", "deliverable_removed");
   });

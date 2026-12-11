@@ -35,10 +35,8 @@ it("maps the server view: phase and activity actions, validator name, decision c
         status: "in_progress",
         required_done: 1,
         required_total: 2,
-        actions: ["decide_no_go", "check_task"],
-        activities: [
-          { key: "a1", status: "done", tasks: [true], validated_by: "u1", actions: ["reopen_activity", "check_task"] },
-        ],
+        actions: ["decide_no_go", "start_activity"],
+        activities: [{ key: "a1", status: "done", validated_by: "u1", actions: ["reopen_activity", "decide_go"] }],
       },
     ],
   };
@@ -65,6 +63,7 @@ it("turns process agents into to-create chips and names plan targets", () => {
       agent_instance_id: null,
       display_name: null,
       description: null,
+      role: null,
       origin: "process",
       missing: false,
     },

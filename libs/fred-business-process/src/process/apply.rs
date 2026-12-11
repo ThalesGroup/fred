@@ -45,10 +45,6 @@ fn differs<T: Serialize>(a: &T, b: &T) -> bool {
 
 fn has_work(state: &ProcessState, activity: &Activity) -> bool {
     activity_status(state, activity) != ActivityStatus::Todo
-        || state
-            .activities
-            .get(&activity.key)
-            .is_some_and(|a| a.tasks.iter().any(|done| *done))
 }
 
 fn decided(state: &ProcessState, phase: &Phase) -> bool {
@@ -242,18 +238,13 @@ fn document_keys(def: &ProcessDefinition) -> BTreeSet<&str> {
         .collect()
 }
 
-/// State after an application: links of removed deliverables go, task flags
-/// follow the declared tasks. Work of removed activities and phases stays.
+/// State after an application: links of removed deliverables go. Work of
+/// removed activities and phases stays.
 pub fn reconcile_state(def: &ProcessDefinition, state: &ProcessState) -> ProcessState {
     let mut next = state.clone();
     let documents = document_keys(def);
     next.deliverables
         .retain(|key, _| documents.contains(key.as_str()));
-    for (_, activity) in def.activities() {
-        if let Some(entry) = next.activities.get_mut(&activity.key) {
-            entry.tasks.resize(activity.tasks.len(), false);
-        }
-    }
     next
 }
 

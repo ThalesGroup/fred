@@ -11,6 +11,17 @@
   min-height: 0;
 }
 
+/* Not squeezed to the card height: content longer than the card scrolls with it, and the
+ * card's bottom air comes after the last block instead of under it. */
+.growingPage {
+  flex: 1 0 auto;
+}
+
+/* The overview keeps its process card close to the page header. */
+.overviewPage {
+  gap: var(--spacing-s);
+}
+
 /* The list page keeps its filter tabs close to the title. */
 .listPage {
   gap: var(--spacing-s);
@@ -81,20 +92,6 @@
   flex: 1;
   justify-content: center;
   align-items: center;
-}
-
-.journal {
-  display: flex;
-  flex-direction: column;
-  gap: var(--spacing-xs);
-  border-radius: var(--radius-l);
-  background: var(--surface-container);
-  padding: var(--spacing-m);
-}
-
-.journalTitle {
-  color: var(--on-surface);
-  font: var(--font-title-small);
 }
 
 .journalList {

@@ -61,30 +61,65 @@
   font: var(--font-title-large);
 }
 
+/* Roles as small labels on one line, wrapping only when the row is full. */
 .roles {
   display: flex;
-  flex-direction: column;
-  gap: var(--spacing-2xs);
+  flex-wrap: wrap;
+  gap: var(--spacing-2xs) var(--spacing-xs);
   margin-top: var(--spacing-xs);
 }
 
-.roleLine {
-  display: grid;
-  grid-template-columns: minmax(120px, 200px) minmax(0, 1fr);
-  align-items: center;
-  gap: var(--spacing-s);
-}
-
-.roleName {
+/* Role on top, holder below: narrow enough for every role to fit on one line. */
+.roleTag {
+  display: inline-flex;
+  flex-direction: column;
+  border-radius: var(--radius-s);
+  background-color: var(--surface-container-high);
+  padding: var(--spacing-3xs) var(--spacing-xs);
   color: var(--on-surface);
-  font: var(--font-label-large);
+  font: var(--font-label-medium);
 }
 
-.roleMembers {
+.roleTagName {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacing-3xs);
+  color: var(--on-surface-retreat);
+  font: var(--font-label-small);
+}
+
+.roleTag[data-unassigned="true"] {
+  color: var(--warning);
+}
+
+.roleTag[data-unassigned="true"] .roleTagName {
+  color: inherit;
+}
+
+.summaryActions {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   gap: var(--spacing-xs);
+}
+
+/* A gate decision dialog: an optional warning, then the comment. */
+.decisionForm {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-m);
+  width: 100%;
+}
+
+/* The roles dialog: one dropdown per role, stacked. */
+.roleForm {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-s);
+  width: 100%;
+}
+
+.roleLine {
+  width: 100%;
   min-width: 0;
 }
 
@@ -185,6 +220,12 @@
   gap: var(--spacing-xs);
 }
 
+.lock {
+  display: flex;
+  color: var(--on-surface-retreat);
+  font-size: 1rem;
+}
+
 .cardName {
   overflow: hidden;
   font: var(--font-label-large);
@@ -192,17 +233,36 @@
   white-space: nowrap;
 }
 
+/* The selected phase as one card holding its activities' cards. */
 .detail {
   display: flex;
   flex-direction: column;
   gap: var(--spacing-m);
+  border: 1px solid var(--outline-muted);
+  border-radius: var(--radius-l);
+  background-color: var(--surface-container-low);
+  padding: var(--spacing-m);
 }
 
+/* The phase header, numbered like the editor's phases, straight on the card. */
 .detailHead {
   display: flex;
   flex-wrap: wrap;
   align-items: flex-start;
   gap: var(--spacing-m) var(--spacing-l);
+}
+
+.phaseNumber {
+  display: flex;
+  flex: none;
+  justify-content: center;
+  align-items: center;
+  border-radius: var(--radius-full);
+  background-color: var(--primary);
+  width: var(--spacing-xl);
+  height: var(--spacing-xl);
+  color: var(--on-primary);
+  font: var(--font-label-large-emphasized);
 }
 
 .detailTitle {
@@ -219,20 +279,90 @@
   font: var(--font-title-large);
 }
 
+/* The phase's activities as a row of segments, coloured by status. */
+.segments {
+  display: flex;
+  gap: var(--spacing-3xs);
+  min-width: 0;
+}
+
+.segment {
+  flex: 1;
+  border-radius: var(--radius-full);
+  background-color: var(--surface-container-highest);
+  height: var(--spacing-2xs);
+}
+
+.segment[data-status="in_progress"] {
+  background-color: var(--primary);
+}
+
+.segment[data-status="awaiting_validation"] {
+  background-color: var(--warning);
+}
+
+.segment[data-status="done"] {
+  background-color: var(--success);
+}
+
+.segment[data-status="skipped"] {
+  background-color: var(--outline);
+}
+
 .gate {
   display: flex;
   flex: 0 1 420px;
-  flex-direction: column;
-  gap: var(--spacing-2xs);
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--spacing-xs) var(--spacing-m);
   border: 1px dashed var(--outline);
   border-radius: var(--radius-l);
   padding: var(--spacing-s) var(--spacing-m);
   min-width: 0;
 }
 
+/* "Validation de la phase" with the deciding role right under it. */
+.gateTitle {
+  display: flex;
+  flex-direction: column;
+}
+
+.gateLabel {
+  color: var(--on-surface-retreat);
+  font: var(--font-label-small);
+}
+
 .gateBy {
   color: var(--on-surface);
   font: var(--font-label-large);
+}
+
+/* Title, segments and notes, stacked tight; the buttons sit beside them. */
+.gateMain {
+  display: flex;
+  flex: 1 1 160px;
+  flex-direction: column;
+  gap: var(--spacing-2xs);
+  min-width: 0;
+}
+
+/* The reviewing role, then the avatar of each person holding it. */
+.reviewRole {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-xs);
+  min-width: 0;
+}
+
+.reviewRoleName {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.reviewAvatar {
+  display: flex;
+  flex: none;
 }
 
 .activities {
@@ -247,7 +377,7 @@
   gap: var(--spacing-s);
   border: 1px solid var(--outline-muted);
   border-radius: var(--radius-l);
-  background-color: var(--surface-container);
+  background-color: var(--surface-container-high);
   padding: var(--spacing-m);
   min-width: 0;
 }
@@ -267,28 +397,6 @@
   display: flex;
   flex-direction: column;
   gap: var(--spacing-2xs);
-}
-
-.tasks {
-  display: flex;
-  flex-direction: column;
-  gap: var(--spacing-3xs);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.task {
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-xs);
-  color: var(--on-surface);
-  font: var(--font-body-medium);
-}
-
-.taskDone {
-  color: var(--on-surface-retreat);
-  text-decoration: line-through;
 }
 
 .resources {
@@ -316,11 +424,10 @@
   outline: 2px solid var(--primary);
 }
 
+/* The reviewing role on its own line, the buttons on the next one, on the right. */
 .activityFoot {
   display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  align-items: flex-end;
+  flex-direction: column;
   gap: var(--spacing-s);
   margin-top: auto;
   border-top: 1px solid var(--outline-muted);
@@ -338,6 +445,17 @@
   display: flex;
   flex-wrap: wrap;
   gap: var(--spacing-xs);
+}
+
+/* Gate buttons sit at the card's right edge. */
+.gate .actions {
+  justify-content: flex-end;
+  margin-left: auto;
+}
+
+/* Activity buttons stay on the right, with or without a reviewer beside them. */
+.activityFoot .actions {
+  justify-content: flex-end;
 }
 
 .endGrid {

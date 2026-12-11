@@ -25,8 +25,6 @@ pub struct ProcessState {
 pub struct ActivityState {
     pub status: ActivityProgress,
     #[serde(default)]
-    pub tasks: Vec<bool>,
-    #[serde(default)]
     pub validated_by: Option<String>,
 }
 
@@ -112,12 +110,12 @@ pub enum ActivityStatus {
 #[serde(rename_all = "snake_case")]
 pub enum ActionKind {
     StartActivity,
+    /// Takes back a start: the activity in progress returns to do.
+    CancelActivity,
     FinishActivity,
     ValidateActivity,
     ReopenActivity,
     SkipActivity,
-    CheckTask,
-    UncheckTask,
     ValidatePhase,
     DecideGo,
     DecideNoGo,
@@ -132,12 +130,11 @@ impl ActionKind {
     pub fn event_kind(self) -> &'static str {
         match self {
             Self::StartActivity => "activity_started",
+            Self::CancelActivity => "activity_cancelled",
             Self::FinishActivity => "activity_finished",
             Self::ValidateActivity => "activity_validated",
             Self::ReopenActivity => "activity_reopened",
             Self::SkipActivity => "activity_skipped",
-            Self::CheckTask => "task_checked",
-            Self::UncheckTask => "task_unchecked",
             Self::ValidatePhase => "phase_validated",
             Self::DecideGo => "phase_go",
             Self::DecideNoGo => "phase_no_go",
@@ -149,8 +146,9 @@ impl ActionKind {
     }
 }
 
-const ACTIVITY_ACTIONS: [ActionKind; 5] = [
+const ACTIVITY_ACTIONS: [ActionKind; 6] = [
     ActionKind::StartActivity,
+    ActionKind::CancelActivity,
     ActionKind::FinishActivity,
     ActionKind::ValidateActivity,
     ActionKind::ReopenActivity,
@@ -194,8 +192,6 @@ pub struct PhaseView {
 pub struct ActivityView {
     pub key: String,
     pub status: ActivityStatus,
-    /// One flag per declared task.
-    pub tasks: Vec<bool>,
     #[schema(required = true)]
     pub validated_by: Option<String>,
     pub actions: Vec<ActionKind>,
@@ -218,7 +214,6 @@ pub struct ProcessAction {
     pub action: ActionKind,
     /// Activity, phase or deliverable key; none for `complete_process`.
     pub target: Option<String>,
-    pub task_index: Option<u32>,
     pub comment: Option<String>,
     /// For `link_deliverable`; none removes the link.
     pub document_id: Option<String>,
@@ -300,7 +295,7 @@ fn has_work(state: &ProcessState, activity: &Activity) -> bool {
     state
         .activities
         .get(&activity.key)
-        .is_some_and(|a| a.status != ActivityProgress::Todo || a.tasks.iter().any(|done| *done))
+        .is_some_and(|a| a.status != ActivityProgress::Todo)
 }
 
 pub fn phase_status(state: &ProcessState, phase: &Phase) -> PhaseStatus {
@@ -362,7 +357,6 @@ pub fn derive_view(def: &ProcessDefinition, state: &ProcessState) -> ProcessView
         let request = ProcessAction {
             action,
             target: target.map(str::to_owned),
-            task_index: None,
             comment: Some("-".into()),
             document_id: None,
         };
@@ -394,12 +388,9 @@ pub fn derive_view(def: &ProcessDefinition, state: &ProcessState) -> ProcessView
             .iter()
             .map(|activity| {
                 let stored = state.activities.get(&activity.key);
-                let mut tasks = stored.map(|s| s.tasks.clone()).unwrap_or_default();
-                tasks.resize(activity.tasks.len(), false);
                 ActivityView {
                     key: activity.key.clone(),
                     status: activity_status(state, activity),
-                    tasks,
                     validated_by: stored.and_then(|s| s.validated_by.clone()),
                     actions: ACTIVITY_ACTIONS
                         .into_iter()
@@ -497,12 +488,11 @@ fn check(
     }
     match request.action {
         A::StartActivity
+        | A::CancelActivity
         | A::FinishActivity
         | A::ValidateActivity
         | A::ReopenActivity
-        | A::SkipActivity
-        | A::CheckTask
-        | A::UncheckTask => {
+        | A::SkipActivity => {
             let key = target(request)?;
             let Some((phase, activity)) = def.activity(key) else {
                 return refuse(RefusalKind::NotFound, "Unknown activity.");
@@ -514,6 +504,7 @@ fn check(
             use ActivityStatus as S;
             let ok = match request.action {
                 A::StartActivity => current == S::Todo,
+                A::CancelActivity => current == S::InProgress,
                 A::FinishActivity => matches!(current, S::Todo | S::InProgress),
                 A::ValidateActivity => {
                     if activity.review_by.is_none() {
@@ -527,7 +518,8 @@ fn check(
                 A::ReopenActivity => {
                     matches!(current, S::Done | S::AwaitingValidation | S::Skipped)
                 }
-                A::SkipActivity => {
+                // The arm only lets activity actions in: what is left is a skip.
+                _ => {
                     if activity.required {
                         return refuse(
                             RefusalKind::Invalid,
@@ -535,18 +527,6 @@ fn check(
                         );
                     }
                     matches!(current, S::Todo | S::InProgress)
-                }
-                _ => {
-                    let index = request.task_index.map(|i| i as usize);
-                    let Some(index) = index.filter(|i| *i < activity.tasks.len()) else {
-                        return refuse(RefusalKind::Invalid, "Unknown task.");
-                    };
-                    let checked = state
-                        .activities
-                        .get(key)
-                        .and_then(|a| a.tasks.get(index).copied())
-                        .unwrap_or(false);
-                    current != S::Skipped && checked == (request.action == A::UncheckTask)
                 }
             };
             if ok {
@@ -667,12 +647,11 @@ pub fn apply_action(
     let key = request.target.clone().unwrap_or_default();
     match request.action {
         A::StartActivity
+        | A::CancelActivity
         | A::FinishActivity
         | A::ValidateActivity
         | A::ReopenActivity
-        | A::SkipActivity
-        | A::CheckTask
-        | A::UncheckTask => {
+        | A::SkipActivity => {
             let Some((_, activity)) = def.activity(&key) else {
                 return refuse(RefusalKind::NotFound, "Unknown activity.");
             };
@@ -680,9 +659,9 @@ pub fn apply_action(
                 require_role(actor, activity.review_by.as_deref())?;
             }
             let entry = next.activities.entry(key.clone()).or_default();
-            entry.tasks.resize(activity.tasks.len(), false);
             match request.action {
                 A::StartActivity => entry.status = ActivityProgress::InProgress,
+                A::CancelActivity => entry.status = ActivityProgress::Todo,
                 A::FinishActivity => {
                     entry.status = ActivityProgress::Done;
                     entry.validated_by = None;
@@ -695,13 +674,8 @@ pub fn apply_action(
                     entry.status = ActivityProgress::InProgress;
                     entry.validated_by = None;
                 }
-                A::SkipActivity => entry.status = ActivityProgress::Skipped,
-                _ => {
-                    let index = request.task_index.unwrap_or_default() as usize;
-                    if let Some(task) = entry.tasks.get_mut(index) {
-                        *task = request.action == A::CheckTask;
-                    }
-                }
+                // The arm only lets activity actions in: what is left is a skip.
+                _ => entry.status = ActivityProgress::Skipped,
             }
         }
         A::ValidatePhase | A::DecideGo | A::DecideNoGo => {
