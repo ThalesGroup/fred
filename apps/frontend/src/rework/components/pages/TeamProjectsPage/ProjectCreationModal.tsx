@@ -156,7 +156,7 @@ export default function ProjectCreationModal({ teamId, onClose }: { teamId: stri
       onConfirm={() => void submit()}
       onCancel={onClose}
       busy={busy}
-      maxWidth={600}
+      maxWidth={960}
       dividers
     >
       {steps ? (
@@ -179,31 +179,33 @@ export default function ProjectCreationModal({ teamId, onClose }: { teamId: stri
         </ol>
       ) : (
         <div className={styles.form}>
-          <TextInput
-            label={t("rework.projectParameters.name.label")}
-            size="small"
-            value={name}
-            required
-            error={attempted && !nameValid ? t("rework.projectCreation.nameRequired") : undefined}
-            onChange={(event) => setName(event.target.value)}
-          />
-          <TeamDescriptionField
-            project
-            rows={3}
-            value={description}
-            disabled={false}
-            invalid={(attempted || description !== "") && !descriptionValid}
-            onChange={setDescription}
-          />
-          <div className={styles.field}>
-            <Select<string>
+          <div className={styles.column}>
+            <TextInput
+              label={t("rework.projectParameters.name.label")}
               size="small"
-              label={t("rework.projectCreation.process.label")}
-              options={processOptions}
-              value={processId}
-              onChange={setProcessId}
+              value={name}
+              required
+              error={attempted && !nameValid ? t("rework.projectCreation.nameRequired") : undefined}
+              onChange={(event) => setName(event.target.value)}
             />
-            {chosen && <span className={styles.hint}>{preview(chosen)}</span>}
+            <TeamDescriptionField
+              project
+              rows={3}
+              value={description}
+              disabled={false}
+              invalid={(attempted || description !== "") && !descriptionValid}
+              onChange={setDescription}
+            />
+            <div className={styles.field}>
+              <Select<string>
+                size="small"
+                label={t("rework.projectCreation.process.label")}
+                options={processOptions}
+                value={processId}
+                onChange={setProcessId}
+              />
+              {chosen && <span className={styles.hint}>{preview(chosen)}</span>}
+            </div>
           </div>
           <div className={styles.field}>
             <span className={styles.label}>{t("rework.projectCreation.owners.label")}</span>
@@ -224,7 +226,7 @@ export default function ProjectCreationModal({ teamId, onClose }: { teamId: stri
             )}
           </div>
           {error && (
-            <span role="alert" className={styles.error}>
+            <span role="alert" className={`${styles.error} ${styles.fullRow}`}>
               {error}
             </span>
           )}

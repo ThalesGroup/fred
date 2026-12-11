@@ -3,11 +3,31 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+/* Two columns: the project's identity and process on the left, its owners on the right. */
 .form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: start;
+  gap: var(--spacing-s) var(--spacing-l);
+  min-width: 0;
+}
+
+.column {
   display: flex;
   flex-direction: column;
   gap: var(--spacing-s);
   min-width: 0;
+}
+
+.fullRow {
+  grid-column: 1 / -1;
+}
+
+/* Stacked on a narrow window, in the same reading order. */
+@media (max-width: 767px) {
+  .form {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .field {
