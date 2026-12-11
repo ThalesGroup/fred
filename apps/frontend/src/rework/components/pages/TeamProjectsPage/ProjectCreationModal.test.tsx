@@ -104,11 +104,16 @@ it("proposes the creator as first owner, among the team's members, and no proces
   expect(body().querySelector("[data-options]")?.getAttribute("data-options")).toBe("2");
 });
 
-it("refuses to create without a name, a description and an owner", async () => {
-  await click(button("clear"));
+it("refuses to create without a name or a description", async () => {
   await click(button("rework.create"));
   expect(h.create).not.toHaveBeenCalled();
   expect(body().textContent).toContain("rework.projectCreation.nameRequired");
+});
+
+it("disables creation once the last owner is removed", async () => {
+  await fill();
+  await click(button("clear"));
+  expect(button("rework.create").disabled).toBe(true);
   expect(body().textContent).toContain("rework.projectCreation.ownerRequired");
 });
 

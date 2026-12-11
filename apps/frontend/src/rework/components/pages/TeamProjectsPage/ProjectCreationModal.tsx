@@ -154,6 +154,8 @@ export default function ProjectCreationModal({ teamId, onClose }: { teamId: stri
       title={t("rework.projectCreation.title")}
       confirmLabel={t("rework.create")}
       onConfirm={() => void submit()}
+      // Removing the last owner leaves nobody to manage the project: creation waits for one.
+      confirmDisabled={!hasOwner}
       onCancel={onClose}
       busy={busy}
       maxWidth={960}
@@ -219,7 +221,7 @@ export default function ProjectCreationModal({ teamId, onClose }: { teamId: stri
               disabled={false}
               size="small"
             />
-            {attempted && !hasOwner && (
+            {!hasOwner && (
               <span role="alert" className={styles.error}>
                 {t("rework.projectCreation.ownerRequired")}
               </span>
