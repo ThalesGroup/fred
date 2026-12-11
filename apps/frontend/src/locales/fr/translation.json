@@ -8728,7 +8728,6 @@
         "decisionTitle": "Décision Go / No-Go",
         "openDocument": "Ouvrir le document",
         "inputMissing": "Ce document n'est pas encore associé",
-        "notYet": "Pas encore disponible",
         "skipTitle": "Ignorer « {{name}} »",
         "skipConfirm": "Cette activité ne sera pas faite. Elle compte comme terminée pour la validation de la phase, et ses livrables ne sont plus attendus.",
         "skipReason": "Motif",

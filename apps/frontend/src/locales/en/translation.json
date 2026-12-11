@@ -8728,7 +8728,6 @@
         "decisionTitle": "Go / No-Go decision",
         "openDocument": "Open the document",
         "inputMissing": "This document is not linked yet",
-        "notYet": "Not available yet",
         "skipTitle": "Skip “{{name}}”",
         "skipConfirm": "This activity will not be done. It counts as finished for the phase validation, and its deliverables are no longer expected.",
         "skipReason": "Reason",
