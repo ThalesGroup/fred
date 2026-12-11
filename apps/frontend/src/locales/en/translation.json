@@ -8796,7 +8796,8 @@
       "assistant": {
         "title": "Process assistant",
         "open": "Assistant",
-        "close": "Hide the assistant",
+        "close": "Close the assistant",
+        "resize": "Resize the assistant",
         "placeholder": "Describe what to change…",
         "welcomeTitle": "Describe how you work",
         "welcomeTeam": "The assistant writes the process with you: phases, activities, roles, deliverables and agents. Attach your reference documents; it uses them to make proposals. Each change shows at once in the view.",

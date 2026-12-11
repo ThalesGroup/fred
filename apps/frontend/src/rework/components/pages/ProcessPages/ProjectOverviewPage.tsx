@@ -45,6 +45,7 @@ import {
 import { ApplyToProjectDialog } from "./ApplyToProjectDialog";
 import { AssociateProcessDialog, type AssociateProcessInput } from "./AssociateProcessDialog";
 import { ProcessAssistantPanel } from "./ProcessAssistantPanel";
+import { AssistantToggle, ProcessEditorHead, processEditorStatus } from "./ProcessEditorHead";
 import { ProcessEditorPanel } from "./ProcessEditorPanel";
 import { useProcessAssistant } from "./useProcessAssistant";
 import { ProcessJournal } from "./ProcessJournal";
@@ -65,7 +66,7 @@ import {
 } from "./processApi";
 import { parseProcessYaml } from "./processYaml";
 import type { ProcessActionInput, ProcessDiagnostic, ResolvedProcessAgent } from "./processTypes";
-import { SAVE_STATUS_KEYS, TYPING_PAUSE_MS, useDraftAutosave } from "./useDraftAutosave";
+import { TYPING_PAUSE_MS, useDraftAutosave } from "./useDraftAutosave";
 import styles from "./ProcessPages.module.css";
 
 type Mode = "view" | "edit" | "own";
@@ -351,18 +352,7 @@ export default function ProjectOverviewPage() {
       <Button color="primary" variant="text" size="small" onClick={() => setMode("view")}>
         {t("rework.processes.project.closeEditor")}
       </Button>
-      {mode === "edit" && access.allowed && !assistant.open && (
-        <Button
-          ref={assistant.triggerRef}
-          color="primary"
-          variant="outlined"
-          size="small"
-          icon={{ category: "outlined", type: "auto_awesome", filled: false }}
-          onClick={assistant.show}
-        >
-          {t("rework.processes.assistant.open")}
-        </Button>
-      )}
+      {mode === "edit" && access.allowed && <AssistantToggle assistant={assistant} />}
       {mode === "edit" ? (
         <Button
           color="primary"
@@ -482,17 +472,23 @@ export default function ProjectOverviewPage() {
   return (
     // Reading, the page grows with its content so the card's bottom air follows the last card.
     <div className={`${styles.page} ${styles.overviewPage} ${editing ? "" : styles.growingPage}`}>
-      <PageHeader
-        title={t("rework.processes.project.title")}
-        subtitle={
-          mode === "edit" && access.allowed
-            ? `${t("rework.processes.project.subtitle")} · ${
-                assistant.busy ? t("rework.processes.assistant.working") : t(SAVE_STATUS_KEYS[status])
-              }`
-            : t("rework.processes.project.subtitle")
-        }
-        actions={headerActions}
-      />
+      {editing ? (
+        <ProcessEditorHead
+          title={parsedDraft.definition?.name || applied?.name || t("rework.processes.editor.untitled")}
+          status={processEditorStatus(t, {
+            invalid: draft.trim() !== "" && !(parsedDraft.ok && checks.valid),
+            saveStatus: mode === "edit" && access.allowed ? status : undefined,
+            assistantBusy: assistant.busy,
+          })}
+          actions={headerActions}
+        />
+      ) : (
+        <PageHeader
+          title={t("rework.processes.project.title")}
+          subtitle={t("rework.processes.project.subtitle")}
+          actions={headerActions}
+        />
+      )}
       {renderBody()}
       {associating && available.currentData && (
         <AssociateProcessDialog

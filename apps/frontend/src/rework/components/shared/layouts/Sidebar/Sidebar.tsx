@@ -41,7 +41,7 @@ export default function Sidebar({
   organizationArea?: boolean;
 }) {
   const { pathname } = useLocation();
-  const { collapsed } = useChatNavPanel();
+  const { collapsed, pageFolded } = useChatNavPanel();
   const hideSectionNavigation = useMatches().some(
     ({ handle }) => (handle as { hideSectionNavigation?: boolean } | undefined)?.hideSectionNavigation === true,
   );
@@ -53,7 +53,7 @@ export default function Sidebar({
         className={styles["nav-panel-card"]}
         data-nav-panel
         data-tour={TOUR_ANCHORS.navPanel}
-        hidden={collapsed && isChatRoute(pathname)}
+        hidden={(collapsed && isChatRoute(pathname)) || pageFolded}
       >
         {navigation && !hideSectionNavigation && (
           <WorkingOrganizationRoute silent>

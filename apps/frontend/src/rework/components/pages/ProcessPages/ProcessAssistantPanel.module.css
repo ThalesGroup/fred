@@ -4,13 +4,13 @@
  */
 
 /* Beside the editor pane, which takes the rest of the row. A width animates where
- * a flex share cannot: the editor follows it while the panel unfolds or folds. */
+ * a flex share cannot: the editor follows it while the panel unfolds or folds.
+ * The open width is the dragged one, set inline. */
 .panel {
   display: flex;
   flex: none;
   border-radius: var(--radius-m);
   background-color: var(--surface-container);
-  width: clamp(320px, 32%, 440px);
   min-height: 0;
   overflow: hidden;
 }
@@ -19,6 +19,57 @@
   .panel {
     transition: var(--duration-medium-2) var(--easing-emphasized);
     transition-property: width, margin, opacity, visibility;
+  }
+}
+
+/* Dragged, the width follows the pointer without lagging behind it. */
+.panel[data-dragging] {
+  transition: none;
+}
+
+/* The grip of the chat's viewers, in the row's gap: negative margins take back the
+ * gap on both sides, so the handle covers it exactly. Its bar shows on hover, drag
+ * and keyboard focus. */
+.resizeHandle {
+  display: flex;
+  position: relative;
+  flex: none;
+  justify-content: center;
+  align-items: center;
+  z-index: 1;
+  cursor: col-resize;
+  margin: 0 calc(-1 * var(--spacing-s));
+  width: var(--spacing-s);
+  touch-action: none;
+}
+
+.resizeHandle::before {
+  transition:
+    opacity 0.15s,
+    background-color 0.15s,
+    height 0.15s;
+  border-radius: var(--radius-s);
+  background: var(--outline-variant);
+  width: 4px;
+  height: 40px;
+  content: "";
+}
+
+.resizeHandle:hover::before,
+.resizeHandle:focus-visible::before,
+.resizeHandle[data-dragging]::before {
+  background: var(--primary);
+  height: 56px;
+}
+
+.resizeHandle:focus-visible {
+  outline: none;
+}
+
+/* Touch has no hover: the bar stays, or nothing would say the panel resizes. */
+@media (hover: hover) {
+  .resizeHandle:not([data-dragging], :hover, :focus-visible)::before {
+    opacity: 0;
   }
 }
 

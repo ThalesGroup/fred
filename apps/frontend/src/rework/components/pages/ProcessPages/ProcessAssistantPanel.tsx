@@ -14,6 +14,7 @@ import IconButton from "@shared/atoms/IconButton/IconButton";
 import { Spinner } from "@shared/atoms/Spinner/Spinner";
 import { Tooltip } from "@shared/atoms/Tooltip/Tooltip";
 import ServiceNotice from "@shared/molecules/ServiceNotice/ServiceNotice";
+import { usePaneResize } from "@rework/core/hooks/usePaneResize";
 import type { SessionAttachment } from "@rework/types/attachments";
 import { KeyCloakService } from "../../../../security/KeycloakService";
 import {
@@ -82,6 +83,16 @@ export function ProcessAssistantPanel({ spaceId, processId, open, onClose, onBus
     wasOpen.current = open;
   }, [open]);
 
+  // The boundary with the editor moves like the chat's viewers: same hook, the
+  // width persists for every process editor.
+  const resize = usePaneResize({
+    storageKey: "process-assistant:width",
+    initialWidth: 400,
+    minWidth: 320,
+    maxWidth: 720,
+    paneRef: panelRef,
+  });
+
   // Leaving the editor ends any turn display; the draft lock goes with it.
   useEffect(() => () => onBusyChange(false), [onBusyChange]);
 
@@ -119,51 +130,70 @@ export function ProcessAssistantPanel({ spaceId, processId, open, onClose, onBus
 
   const unavailable = assistant.isError || (!spaces.isFetching && spaces.currentData && !space);
   return (
-    <aside
-      ref={panelRef}
-      className={styles.panel}
-      hidden={!open}
-      tabIndex={-1}
-      aria-label={t("rework.processes.assistant.title")}
-    >
-      <div className={styles.content}>
-        <div className={styles.header}>
-          <Icon category="outlined" type="auto_awesome" />
-          <span className={styles.title}>{t("rework.processes.assistant.title")}</span>
-          <Tooltip text={t("rework.processes.assistant.close")}>
-            <IconButton
-              variant="icon"
-              size="small"
-              color="on-surface-retreat"
-              icon={{ category: "outlined", type: "close" }}
-              aria-label={t("rework.processes.assistant.close")}
-              onClick={onClose}
+    <>
+      {open && (
+        <div
+          className={styles.resizeHandle}
+          role="separator"
+          tabIndex={0}
+          aria-orientation="vertical"
+          aria-label={t("rework.processes.assistant.resize")}
+          aria-valuenow={resize.width}
+          aria-valuemin={resize.min}
+          aria-valuemax={resize.max}
+          data-dragging={resize.dragging || undefined}
+          {...resize.handleProps}
+        />
+      )}
+      <aside
+        ref={panelRef}
+        className={styles.panel}
+        // Inline only while open: folded, the stylesheet's zero width takes over and animates.
+        style={open ? { width: `min(${resize.width}px, 45vw)` } : undefined}
+        data-dragging={resize.dragging || undefined}
+        hidden={!open}
+        tabIndex={-1}
+        aria-label={t("rework.processes.assistant.title")}
+      >
+        <div className={styles.content}>
+          <div className={styles.header}>
+            <Icon category="outlined" type="auto_awesome" />
+            <span className={styles.title}>{t("rework.processes.assistant.title")}</span>
+            <Tooltip text={t("rework.processes.assistant.close")}>
+              <IconButton
+                variant="icon"
+                size="small"
+                color="on-surface-retreat"
+                icon={{ category: "outlined", type: "close" }}
+                aria-label={t("rework.processes.assistant.close")}
+                onClick={onClose}
+              />
+            </Tooltip>
+          </div>
+          {unavailable ? (
+            <div className={styles.notice}>
+              <ServiceNotice
+                icon="error"
+                color="error"
+                title={t("rework.processes.assistant.unavailable")}
+                description={t("rework.processes.assistant.unavailableHelp")}
+              />
+            </div>
+          ) : !embedded || !space || !ready ? (
+            <div className={styles.loading}>
+              <Spinner />
+            </div>
+          ) : (
+            <ManagedChatContent
+              key={`${KeyCloakService.GetSessionIdentity()}:${space.id}:${embedded.agent.agent_instance_id}`}
+              space={space}
+              agentInstanceId={embedded.agent.agent_instance_id}
+              embedded={embedded}
             />
-          </Tooltip>
+          )}
         </div>
-        {unavailable ? (
-          <div className={styles.notice}>
-            <ServiceNotice
-              icon="error"
-              color="error"
-              title={t("rework.processes.assistant.unavailable")}
-              description={t("rework.processes.assistant.unavailableHelp")}
-            />
-          </div>
-        ) : !embedded || !space || !ready ? (
-          <div className={styles.loading}>
-            <Spinner />
-          </div>
-        ) : (
-          <ManagedChatContent
-            key={`${KeyCloakService.GetSessionIdentity()}:${space.id}:${embedded.agent.agent_instance_id}`}
-            space={space}
-            agentInstanceId={embedded.agent.agent_instance_id}
-            embedded={embedded}
-          />
-        )}
-      </div>
-    </aside>
+      </aside>
+    </>
   );
 }
 

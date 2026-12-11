@@ -33,6 +33,7 @@
   height: 100%;
 }
 
+/* The toggle and the title on the left, the status and actions on the right. */
 .editorHead {
   display: flex;
   position: sticky;
@@ -40,13 +41,16 @@
   flex: none;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--spacing-2xs) var(--spacing-s);
+  gap: var(--spacing-2xs) var(--spacing-xs);
   z-index: 1;
   background-color: var(--surface-main);
 }
 
+/* One step under the page header's title: the editor gives the room to its panes. */
 .editorTitle {
+  flex: 1 1 200px;
   margin: 0;
+  min-width: 0;
   overflow: hidden;
   color: var(--on-surface);
   font: var(--font-title-medium);
@@ -54,17 +58,18 @@
   white-space: nowrap;
 }
 
-.editorSubtitle {
-  color: var(--on-surface-retreat);
-  font: var(--font-body-small);
+.editorActions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: var(--spacing-xs);
+  margin-left: auto;
 }
 
-.titleBlock {
-  display: flex;
-  flex: 1 1 260px;
-  flex-direction: column;
-  gap: 0;
-  min-width: 0;
+.editorStatus {
+  color: var(--on-surface-retreat);
+  font: var(--font-body-small);
 }
 
 .title {

@@ -25,13 +25,14 @@ import {
   useProcessSaveDraftMutation,
 } from "../../../../slices/controlPlane/controlPlaneApiEnhancements";
 import { ProcessAssistantPanel } from "./ProcessAssistantPanel";
+import { AssistantToggle, ProcessEditorHead, processEditorStatus } from "./ProcessEditorHead";
 import { ProcessEditorPanel } from "./ProcessEditorPanel";
 import { useProcessAssistant } from "./useProcessAssistant";
 import { PublishProcessDialog } from "./PublishProcessDialog";
 import { diffProcesses, errorStatus, instanceDirectory } from "./processApi";
 import { parseProcessYaml } from "./processYaml";
 import type { ProcessDiagnostic } from "./processTypes";
-import { SAVE_STATUS_KEYS, useDraftAutosave } from "./useDraftAutosave";
+import { useDraftAutosave } from "./useDraftAutosave";
 import styles from "./ProcessPages.module.css";
 
 export default function ProcessEditorPage() {
@@ -157,54 +158,40 @@ export default function ProcessEditorPage() {
 
   return (
     <div className={`${styles.page} ${styles.editorPage}`} data-shell-scroll="contained">
-      <header className={styles.editorHead}>
-        <IconButton
-          variant="icon"
-          size="medium"
-          color="on-surface-retreat"
-          icon={{ category: "outlined", type: "arrow_back" }}
-          title={t("rework.processes.editor.back")}
-          onClick={() => navigate(`/team/${teamId}/processes`)}
-        />
-        <div className={styles.titleBlock}>
-          <h1 className={styles.editorTitle}>
-            {definition?.name || info.name || t("rework.processes.editor.untitled")}
-          </h1>
-          <span className={styles.editorSubtitle}>
-            {[
-              t("rework.processes.editor.draftOf", { version }),
-              definition && checks.valid ? t("rework.processes.editor.valid") : t("rework.processes.editor.invalid"),
-              access.allowed &&
-                (assistant.busy ? t("rework.processes.assistant.working") : t(SAVE_STATUS_KEYS[status])),
-            ]
-              .filter(Boolean)
-              .join(" · ")}
-          </span>
-        </div>
-        {access.allowed && !assistant.open && (
-          <Button
-            ref={assistant.triggerRef}
-            color="primary"
-            variant="outlined"
-            size="small"
-            icon={{ category: "outlined", type: "auto_awesome", filled: false }}
-            onClick={assistant.show}
-          >
-            {t("rework.processes.assistant.open")}
-          </Button>
-        )}
-        {access.offered && (
-          <Button
-            color="primary"
-            variant="filled"
-            size="small"
-            disabled={!canPublish}
-            onClick={() => void openPublish()}
-          >
-            {t("rework.processes.publish.title", { version })}
-          </Button>
-        )}
-      </header>
+      <ProcessEditorHead
+        title={definition?.name || info.name || t("rework.processes.editor.untitled")}
+        status={processEditorStatus(t, {
+          invalid: yaml.trim() !== "" && !(definition && checks.valid),
+          saveStatus: access.allowed ? status : undefined,
+          assistantBusy: assistant.busy,
+        })}
+        leading={
+          <IconButton
+            variant="icon"
+            size="medium"
+            color="on-surface-retreat"
+            icon={{ category: "outlined", type: "arrow_back" }}
+            title={t("rework.processes.editor.back")}
+            onClick={() => navigate(`/team/${teamId}/processes`)}
+          />
+        }
+        actions={
+          <>
+            {access.allowed && <AssistantToggle assistant={assistant} />}
+            {access.offered && (
+              <Button
+                color="primary"
+                variant="filled"
+                size="small"
+                disabled={!canPublish}
+                onClick={() => void openPublish()}
+              >
+                {t("rework.processes.publish.title", { version })}
+              </Button>
+            )}
+          </>
+        }
+      />
       <div className={styles.workspace}>
         <ProcessEditorPanel
           yaml={yaml}

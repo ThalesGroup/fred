@@ -8796,7 +8796,8 @@
       "assistant": {
         "title": "Assistant processus",
         "open": "Assistant",
-        "close": "Masquer l'assistant",
+        "close": "Fermer l'assistant",
+        "resize": "Redimensionner l'assistant",
         "placeholder": "Décrivez ce qu'il faut changer…",
         "welcomeTitle": "Décrivez votre façon de travailler",
         "welcomeTeam": "L'assistant écrit le processus avec vous : phases, activités, rôles, livrables et agents. Joignez vos documents de référence, il s'en sert pour proposer. Chaque modification apparaît aussitôt dans la vue.",
