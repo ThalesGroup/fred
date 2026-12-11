@@ -2519,10 +2519,14 @@ agent icon and bold name, the conversation title, the message date, and an
 excerpt with the matching text in bold. Selecting it opens the matching message
 with a brief highlight. Search includes the current owner's text and code in
 delivered user messages and final replies. The dialog shows up to five results
-per action, reusing already fetched results and scanning up to four history
-pages as needed. Once it shows the last result and has counted the entire
-accessible history, it displays the total number of matching messages. It reports
-when some history is unavailable.
+per action. **Show more results** appears while there are fetched results to show.
+**Search older conversations** continues the scan when only unexplored history
+remains. The initial search scans up to four history pages. On explicit
+continuation the dialog requests up to eight pages and stops starting requests
+after four seconds. It reports how many results were added or when it found no
+new results and more history remains. Once it shows the last result and has
+counted the entire accessible history, it displays the total number of matching
+messages. It reports when some history is unavailable.
 
 ### Delete confirmation in `ChatList` (2026-07-26)
 

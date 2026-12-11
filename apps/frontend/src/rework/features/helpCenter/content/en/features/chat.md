@@ -25,7 +25,9 @@ final replies in the current personal or team space. Each result shows the
 agent, conversation title, and message date. The matching words or phrase appear
 in bold in the excerpt. Select a result to open the matching message with a brief
 highlight. Choose **Show more results** to see up to five more conversations.
-The end of the search shows the total number of matching messages.
+**Search older conversations** continues into older history. The dialog tells you
+when results were added, when there is more history to check, or when the search
+is complete. At the end, it shows the total number of matching messages.
 
 To rename a conversation, click its title and edit it in place. Press Enter or
 leave the field to save, or press Escape to cancel.

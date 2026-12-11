@@ -31,7 +31,9 @@ import styles from "./ConversationSearchDialog.module.css";
 
 const MAX_QUERY_LENGTH = 200;
 const SEARCH_DEBOUNCE_MS = 350;
-const MAX_SCANNED_PAGES_PER_ACTION = 4;
+const MAX_INITIAL_PAGES = 4;
+const MAX_CONTINUATION_PAGES = 8;
+const CONTINUATION_BUDGET_MS = 4000;
 const RESULTS_PER_GROUP = 5;
 const label = "rework.sidebar.chatList.search";
 
@@ -106,6 +108,7 @@ function SearchResults({ teamId, agentsById, query, firstResult, onClose }: Sear
   const active = useRef<ReturnType<typeof search> | null>(null);
   const [page, setPage] = useState<ConversationSearchResponse>();
   const [visibleCount, setVisibleCount] = useState(RESULTS_PER_GROUP);
+  const [countBeforePagination, setCountBeforePagination] = useState<number>();
   const [busy, setBusy] = useState(true);
   const [failure, setFailure] = useState<{ before?: ConversationSearchCursor; targetCount: number }>();
 
@@ -114,11 +117,13 @@ function SearchResults({ teamId, agentsById, query, firstResult, onClose }: Sear
       if (active.current) return;
       setFailure(undefined);
       setBusy(true);
+      const maxPages = before ? MAX_CONTINUATION_PAGES : MAX_INITIAL_PAGES;
+      const deadline = before ? performance.now() + CONTINUATION_BUDGET_MS : Infinity;
       let cursor = before;
       let request: ReturnType<typeof search> | null = null;
       let batch: ConversationSearchResponse | undefined;
       try {
-        for (let scanned = 0; scanned < MAX_SCANNED_PAGES_PER_ACTION; scanned += 1) {
+        for (let scanned = 0; scanned < maxPages; scanned += 1) {
           request = search({ teamId, conversationSearchRequest: { query, before: cursor } });
           active.current = request;
           const response = await request.unwrap();
@@ -127,7 +132,8 @@ function SearchResults({ teamId, agentsById, query, firstResult, onClose }: Sear
           if (
             loadedCount + batch.results.length >= targetCount ||
             !response.next_page ||
-            response.history_unavailable
+            response.history_unavailable ||
+            performance.now() >= deadline
           ) {
             break;
           }
@@ -170,8 +176,9 @@ function SearchResults({ teamId, agentsById, query, firstResult, onClose }: Sear
   const next = page?.next_page ?? undefined;
   const results = page?.results ?? [];
   const visibleResults = results.slice(0, visibleCount);
-  const canShowMore = !failure && (results.length > visibleCount || next != null);
-  const atEnd = page != null && !page.history_unavailable && !canShowMore && !failure;
+  const hasBufferedResults = results.length > visibleCount;
+  const canContinue = !failure && (hasBufferedResults || next != null);
+  const atEnd = page != null && !page.history_unavailable && !canContinue && !failure;
   const total =
     atEnd && results.every((result) => result.matching_messages != null)
       ? results.reduce((sum, result) => sum + (result.matching_messages ?? 0), 0)
@@ -181,21 +188,43 @@ function SearchResults({ teamId, agentsById, query, firstResult, onClose }: Sear
     dateStyle: "short",
     timeStyle: "short",
   });
-  const status = busy
-    ? t(visibleResults.length ? `${label}.loadingMore` : `${label}.loading`)
-    : failure
-      ? t(`${label}.error`)
-      : page?.history_unavailable
-        ? t(`${label}.partial`)
-        : visibleResults.length > 0
-          ? total !== null
-            ? t(`${label}.messageCount`, { count: total })
-            : t(`${label}.matchCount`, { count: visibleResults.length })
-          : t(next ? `${label}.noPageMatches` : `${label}.noMatches`);
+  const issue = failure ? t(`${label}.error`) : page?.history_unavailable ? t(`${label}.partial`) : null;
+  const count = visibleResults.length;
+  const countStatus = count
+    ? total !== null
+      ? t(`${label}.messageCount`, { count: total })
+      : t(`${label}.matchCount`, { count })
+    : null;
+  const hasPaginated = countBeforePagination !== undefined;
+  const added = count - (countBeforePagination ?? count);
+  const searchStatus = hasPaginated
+    ? countStatus
+    : busy
+      ? t(`${label}.loading`)
+      : (issue ?? countStatus ?? t(next ? `${label}.noPageMatches` : `${label}.noMatches`));
+  const paginationStatus = hasPaginated
+    ? busy
+      ? t(`${label}.loadingMore`)
+      : (issue ?? (added > 0 ? t(`${label}.addedCount`, { count: added }) : next ? t(`${label}.noNewMatches`) : null))
+    : null;
+  const endStatus =
+    !busy && atEnd && (count > 0 || hasPaginated) ? t(count ? `${label}.end` : `${label}.noMatches`) : null;
+
+  function showNextGroup() {
+    const targetCount = count + RESULTS_PER_GROUP;
+    setCountBeforePagination(count);
+    if (next && results.length < targetCount) {
+      if (hasBufferedResults) setVisibleCount(results.length);
+      void load(next, targetCount, results.length);
+    } else {
+      setVisibleCount(targetCount);
+    }
+  }
+
   return (
     <div className={styles.results}>
-      <div role="status" className={styles.status}>
-        {status}
+      <div role={hasPaginated ? undefined : "status"} className={searchStatus ? styles.status : undefined}>
+        {searchStatus}
       </div>
       {visibleResults.length > 0 && (
         <ul className={styles.list} aria-label={t(`${label}.results`)}>
@@ -251,7 +280,11 @@ function SearchResults({ teamId, agentsById, query, firstResult, onClose }: Sear
           })}
         </ul>
       )}
-      {(failure || page?.history_unavailable || canShowMore) && (
+      <div role="status" className={paginationStatus || endStatus ? styles.status : undefined}>
+        {paginationStatus && <div>{paginationStatus}</div>}
+        {endStatus && <div>{endStatus}</div>}
+      </div>
+      {(failure || page?.history_unavailable || canContinue) && (
         <div className={styles.actions}>
           {(failure || page?.history_unavailable) && (
             <Button
@@ -260,35 +293,21 @@ function SearchResults({ teamId, agentsById, query, firstResult, onClose }: Sear
               color="primary"
               size="small"
               disabled={busy}
-              onClick={() =>
-                void load(failure?.before, failure?.targetCount ?? visibleCount, failure?.before ? results.length : 0)
-              }
+              onClick={() => {
+                if (!failure?.before) setCountBeforePagination(undefined);
+                void load(failure?.before, failure?.targetCount ?? visibleCount, failure?.before ? results.length : 0);
+              }}
             >
               {t(`${label}.retry`)}
             </Button>
           )}
-          {canShowMore && (
-            <Button
-              type="button"
-              variant="text"
-              color="primary"
-              size="small"
-              disabled={busy}
-              onClick={() => {
-                const targetCount = visibleResults.length + RESULTS_PER_GROUP;
-                if (next && results.length < targetCount) {
-                  void load(next, targetCount, results.length);
-                } else {
-                  setVisibleCount(targetCount);
-                }
-              }}
-            >
-              {t(visibleResults.length ? `${label}.more` : `${label}.continue`)}
+          {canContinue && (
+            <Button type="button" variant="text" color="primary" size="small" disabled={busy} onClick={showNextGroup}>
+              {t(hasBufferedResults ? `${label}.more` : `${label}.continue`)}
             </Button>
           )}
         </div>
       )}
-      {!busy && atEnd && visibleResults.length > 0 && <p className={styles.status}>{t(`${label}.end`)}</p>}
     </div>
   );
 }
