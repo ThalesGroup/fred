@@ -8,6 +8,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use fred_business_process::process::{self as bp, AgentSpec, ProcessDefinition, ProcessDiagnostic};
+use futures::StreamExt;
 use sqlx::{Postgres, Transaction};
 use uuid::Uuid;
 
@@ -16,6 +17,7 @@ use crate::{
     agent_instances::{
         self, CreateAgentInstanceRequest, NewAgentInstance, TuningScalar, TuningValue,
     },
+    agents::{AgentDraftRequest, AgentDraftResult},
     api::AppState,
     auth::CurrentUser,
     authorization,
@@ -67,7 +69,7 @@ pub(super) async fn resolve(
                 a.tuning->>'role' as role, a.enabled
          from agent_instance a join agent_template_policy policy
              on policy.template_id = a.template_id and policy.organization_id = $3
-         where a.space_id = any($1) and a.logical_name = any($2)",
+         where a.space_id = any($1) and a.logical_name = any($2) and a.platform_role is null",
     )
     .bind(&readable)
     .bind(&names)
@@ -183,19 +185,263 @@ pub(super) fn requested<'d>(
     Ok(specs)
 }
 
-/// Template discovery and pod validation, outside any SQL transaction.
+/// The created agent's Engagement text (`usage_statement`). It is what the
+/// organization's information security team reads to assess the agent: its
+/// uses, typical users, data and risks. Only facts the process gives are stated;
+/// what it cannot tell (data sensitivity, recipients, impact) is left for the
+/// creator to confirm, never guessed or understated. French when the person's
+/// browser asks for it, English otherwise.
+fn usage_statement(spec: &AgentSpec, process: &str, project: &str, french: bool) -> String {
+    let mission = spec.mission.trim();
+    let purpose = if mission.is_empty() {
+        spec.name.trim()
+    } else {
+        mission
+    };
+    let lines = if french {
+        [
+            format!("Finalité : {purpose}"),
+            format!(
+                "Contexte : agent créé par le processus « {process} » dans le projet « {project} »."
+            ),
+            "Utilisateurs : les membres du projet, dans le cadre de ce processus.".into(),
+            "Données exploitées : ce que les membres du projet lui transmettent dans ses \
+             conversations (messages, fichiers joints) et les sources activées pour lui dans \
+             le projet."
+                .into(),
+            "Productions : des réponses dans ses conversations, destinées aux membres du projet."
+                .into(),
+            "Risques et impact : une production erronée ou incomplète peut fausser le travail \
+             et les décisions du processus ; des données du projet peuvent apparaître dans ses \
+             réponses ; les membres peuvent s'y fier sans vérifier."
+                .into(),
+            "Garde-fous : une personne du projet vérifie les productions avant de les utiliser \
+             ou de les transmettre."
+                .into(),
+            "À confirmer par le créateur : la sensibilité des données, les destinataires des \
+             productions hors du projet et l'impact d'une erreur pour l'organisation."
+                .into(),
+        ]
+    } else {
+        [
+            format!("Purpose: {purpose}"),
+            format!(
+                "Context: agent created by the process \"{process}\" in the project \"{project}\"."
+            ),
+            "Users: the project's members, as part of this process.".into(),
+            "Data used: what the project's members send in its conversations (messages, \
+             attached files) and the sources enabled for it in the project."
+                .into(),
+            "Outputs: answers in its conversations, for the project's members.".into(),
+            "Risks and impact: a wrong or incomplete output can distort the process's work and \
+             decisions; project data can appear in its answers; members can rely on it \
+             without checking."
+                .into(),
+            "Safeguards: a person in the project checks the outputs before using or sending \
+             them."
+                .into(),
+            "To be confirmed by the creator: the data's sensitivity, who receives the outputs \
+             outside the project, and the impact of an error for the organization."
+                .into(),
+        ]
+    };
+    lines.join("\n")
+}
+
+/// True when the person's browser prefers French.
+fn prefers_french(headers: &axum::http::HeaderMap) -> bool {
+    headers
+        .get(axum::http::header::ACCEPT_LANGUAGE)
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|value| value.trim_start().to_ascii_lowercase().starts_with("fr"))
+}
+
+/// At most this many agents are drafted at once: each draft is one model call.
+const CONCURRENT_DRAFTS: usize = 3;
+
+/// What the creation assistant reads to write one agent: the spec's brief (or its
+/// mission) and the process context. Bounded by the assistant's 4000 characters.
+fn draft_input(spec: &AgentSpec, def: &ProcessDefinition, project: &str) -> String {
+    let reference = format!("process/{}", spec.key);
+    let mut work = Vec::new();
+    for phase in &def.phases {
+        for activity in &phase.activities {
+            let serves = match &activity.agent {
+                Some(bp::AgentRefs::One(one)) => one == &reference,
+                Some(bp::AgentRefs::Many(many)) => many.iter().any(|r| r == &reference),
+                None => false,
+            };
+            if !serves {
+                continue;
+            }
+            let deliverables: Vec<&str> = activity
+                .deliverables
+                .iter()
+                .map(|d| d.name.trim())
+                .collect();
+            work.push(if deliverables.is_empty() {
+                format!("- {} / {}", phase.name.trim(), activity.name.trim())
+            } else {
+                format!(
+                    "- {} / {} (deliverables: {})",
+                    phase.name.trim(),
+                    activity.name.trim(),
+                    deliverables.join(", ")
+                )
+            });
+        }
+    }
+    let brief = spec
+        .brief
+        .as_deref()
+        .map(str::trim)
+        .filter(|b| !b.is_empty())
+        .unwrap_or(spec.mission.trim());
+    let mut lines = vec![
+        brief.to_owned(),
+        String::new(),
+        format!(
+            "Context: the agent \"{}\" ({}) is created by the business process \"{}\" in \
+             the project \"{project}\", a project space where the project's members use it.",
+            spec.name.trim(),
+            spec.mission.trim(),
+            def.name.trim(),
+        ),
+    ];
+    if let Some(description) = def.description.as_deref().map(str::trim) {
+        lines.push(format!("Process: {description}"));
+    }
+    if !work.is_empty() {
+        lines.push("It works in these activities:".into());
+        lines.extend(work);
+    }
+    if !def.expected.is_empty() {
+        let documents: Vec<&str> = def.expected.iter().map(|d| d.name.trim()).collect();
+        lines.push(format!(
+            "Documents the project brings: {}.",
+            documents.join(", ")
+        ));
+    }
+    if let Some(knowledge) = spec.knowledge.as_deref().map(str::trim) {
+        lines.push(format!("Knowledge it relies on: {knowledge}"));
+    }
+    if !spec.skills.is_empty() {
+        lines.push(format!(
+            "Skills the process asks for: {}.",
+            spec.skills.join(", ")
+        ));
+    }
+    truncate(&lines.join("\n"), 4000)
+}
+
+/// The creation request for one spec. An explicit `instructions` wins over the
+/// drafted ones; without a draft, the mission is the prompt and the Engagement is
+/// the generated text. The agent waits disabled: nobody reviewed its Engagement.
+fn creation_request(
+    spec: &AgentSpec,
+    draft: Option<&AgentDraftResult>,
+    generated_usage: String,
+    template_id: Uuid,
+    prompt_key: &str,
+    display_name: String,
+    logical_name: String,
+) -> CreateAgentInstanceRequest {
+    let drafted =
+        |text: Option<&String>| text.map(|v| v.trim().to_owned()).filter(|v| !v.is_empty());
+    let instructions = spec
+        .instructions
+        .clone()
+        .filter(|v| !v.trim().is_empty())
+        .or_else(|| draft.and_then(|d| drafted(Some(&d.system_prompt))))
+        .unwrap_or_else(|| spec.mission.clone());
+    let description = draft
+        .and_then(|d| drafted(d.description.as_ref()))
+        .unwrap_or_else(|| spec.mission.clone());
+    CreateAgentInstanceRequest {
+        powerpoint: None,
+        word_template: None,
+        template_id,
+        display_name,
+        logical_name: Some(logical_name),
+        description: Some(truncate(&description, 500)),
+        role: draft.and_then(|d| drafted(d.role.as_ref())),
+        usage_statement: draft
+            .and_then(|d| drafted(d.usage_statement.as_ref()))
+            .unwrap_or(generated_usage),
+        // Nobody has reviewed the Engagement yet: the agent waits disabled.
+        usage_validated: None,
+        starter_prompts: None,
+        starter_prompts_auto: Some(false),
+        tuning_field_values: Some(BTreeMap::from([(
+            prompt_key.to_owned(),
+            TuningValue::Scalar(TuningScalar::String(instructions)),
+        )])),
+        capability_ids: draft
+            .map(|d| d.capability_ids.clone())
+            .filter(|ids| !ids.is_empty()),
+        capability_config_values: None,
+        recommended_model: None,
+        model_options: None,
+    }
+}
+
+/// One agent drafted by the creation assistant; None when it fails or is not set up.
+async fn draft(
+    s: &AppState,
+    subject: &str,
+    project: Uuid,
+    template_id: Uuid,
+    headers: &axum::http::HeaderMap,
+    key: String,
+    input: AgentDraftRequest,
+) -> Option<AgentDraftResult> {
+    crate::agents::draft_agent(s, subject, project, template_id, headers, input)
+        .await
+        .inspect_err(|error| {
+            tracing::warn!(agent = %key, %error, "process agent created without the creation assistant");
+        })
+        .ok()
+}
+
+/// Drafting, template discovery and pod validation, outside any SQL transaction.
+/// Each agent is written by the organization's creation assistant from its brief;
+/// a failed or unavailable assistant never blocks the creation: the agent then gets
+/// its mission as instructions and the generated Engagement text.
 pub(super) async fn prepare(
     s: &AppState,
     user: &CurrentUser,
     project: &Space,
-    authorization_header: Option<&axum::http::HeaderValue>,
+    headers: &axum::http::HeaderMap,
+    def: &ProcessDefinition,
     specs: &[&AgentSpec],
 ) -> AppResult<Vec<PreparedAgent>> {
+    let authorization_header = headers.get(axum::http::header::AUTHORIZATION);
+    let french = prefers_french(headers);
     if specs.is_empty() {
         return Ok(Vec::new());
     }
     let (template_id, prompt_key) =
         crate::agents::process_agent_template(&s.pool, &s.agent_catalog, project).await?;
+    let language = if french { "fr" } else { "en" };
+    let inputs: Vec<(String, AgentDraftRequest)> = specs
+        .iter()
+        .map(|spec| {
+            (
+                spec.key.clone(),
+                AgentDraftRequest::from_description(
+                    draft_input(spec, def, project.name.trim()),
+                    language,
+                    Some(truncate(spec.name.trim(), 200)),
+                ),
+            )
+        })
+        .collect();
+    let subject = user.uid.as_str();
+    let drafts: Vec<Option<AgentDraftResult>> = futures::stream::iter(inputs)
+        .map(|(key, input)| draft(s, subject, project.id, template_id, headers, key, input))
+        .buffered(CONCURRENT_DRAFTS)
+        .collect()
+        .await;
     let existing: Vec<(String, String)> = sqlx::query_as(
         "select lower(logical_name), lower(display_name) from agent_instance where space_id = $1",
     )
@@ -205,38 +451,50 @@ pub(super) async fn prepare(
     let mut logical: BTreeSet<String> = existing.iter().map(|(l, _)| l.clone()).collect();
     let mut display: BTreeSet<String> = existing.into_iter().map(|(_, d)| d).collect();
     let mut prepared = Vec::new();
-    for spec in specs {
+    for (spec, draft) in specs.iter().zip(&drafts) {
         let logical_name = unique(&spec.key, &logical, 64, "-");
         let display_name = unique(spec.name.trim(), &display, 255, " ");
         logical.insert(logical_name.to_lowercase());
         display.insert(display_name.to_lowercase());
-        let instructions = spec
-            .instructions
-            .clone()
-            .unwrap_or_else(|| spec.mission.clone());
-        let mut body = CreateAgentInstanceRequest {
-            powerpoint: None,
-            word_template: None,
-            template_id,
-            display_name,
-            logical_name: Some(logical_name),
-            description: Some(truncate(&spec.mission, 500)),
-            role: None,
-            usage_statement: spec.mission.clone(),
-            starter_prompts: None,
-            starter_prompts_auto: Some(false),
-            tuning_field_values: Some(BTreeMap::from([(
-                prompt_key.clone(),
-                TuningValue::Scalar(TuningScalar::String(instructions)),
-            )])),
-            capability_ids: None,
-            capability_config_values: None,
-            recommended_model: None,
-            model_options: None,
+        let generated = usage_statement(spec, def.name.trim(), project.name.trim(), french);
+        let request = |draft| {
+            creation_request(
+                spec,
+                draft,
+                generated.clone(),
+                template_id,
+                &prompt_key,
+                display_name.clone(),
+                logical_name.clone(),
+            )
         };
-        let instance =
-            agent_instances::prepare_create(s, user, project.id, authorization_header, &mut body)
-                .await?;
+        let mut body = request(draft.as_ref());
+        let instance = match agent_instances::prepare_create(
+            s,
+            user,
+            project.id,
+            authorization_header,
+            &mut body,
+        )
+        .await
+        {
+            Ok(instance) => instance,
+            // The drafted skills or role may not fit this space: the deterministic
+            // agent is created instead.
+            Err(error) if draft.is_some() => {
+                tracing::warn!(agent = %spec.key, %error, "drafted process agent refused; created without the draft");
+                let mut body = request(None);
+                agent_instances::prepare_create(
+                    s,
+                    user,
+                    project.id,
+                    authorization_header,
+                    &mut body,
+                )
+                .await?
+            }
+            Err(error) => return Err(error),
+        };
         prepared.push(PreparedAgent {
             key: spec.key.clone(),
             instance,
@@ -278,4 +536,148 @@ pub(super) fn rewrite(
     }
     bp::rewrite_agents(yaml, created, &dropped)
         .map_err(|e| AppError::Internal(anyhow::anyhow!("process agent rewrite failed: {e}")))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn spec(mission: &str) -> AgentSpec {
+        AgentSpec {
+            key: "analyst".into(),
+            name: "Analyste".into(),
+            mission: mission.into(),
+            brief: None,
+            instructions: None,
+            skills: Vec::new(),
+            knowledge: None,
+        }
+    }
+
+    #[test]
+    fn usage_statement_states_facts_and_leaves_the_rest_to_confirm() {
+        let text = usage_statement(&spec(" Vérifier le CCAP. "), "Offre", "Projet A", true);
+        assert!(text.starts_with("Finalité : Vérifier le CCAP.\n"));
+        assert!(text.contains("« Offre » dans le projet « Projet A »"));
+        assert!(text.contains("Utilisateurs : les membres du projet"));
+        assert!(text.contains("Risques et impact :"));
+        assert!(text.contains("À confirmer par le créateur :"));
+        let english = usage_statement(&spec("  "), "Bid", "Project A", false);
+        // A blank mission still yields a valid, non-empty purpose.
+        assert!(english.starts_with("Purpose: Analyste\n"));
+        assert!(english.contains("To be confirmed by the creator:"));
+    }
+
+    #[test]
+    fn french_follows_the_browser_preference() {
+        let mut headers = axum::http::HeaderMap::new();
+        assert!(!prefers_french(&headers));
+        headers.insert(
+            axum::http::header::ACCEPT_LANGUAGE,
+            "fr-FR,fr;q=0.9,en;q=0.8".parse().unwrap(),
+        );
+        assert!(prefers_french(&headers));
+        headers.insert(
+            axum::http::header::ACCEPT_LANGUAGE,
+            "en-US,fr;q=0.5".parse().unwrap(),
+        );
+        assert!(!prefers_french(&headers));
+    }
+
+    fn drafted() -> AgentDraftResult {
+        AgentDraftResult {
+            name: Some("Analyste".into()),
+            role: Some("Analyste des risques".into()),
+            description: Some("Relit le CCAP et signale les risques.".into()),
+            usage_statement: Some("Finalité : relire le CCAP.".into()),
+            system_prompt: "Tu relis le CCAP point par point.".into(),
+            capability_ids: vec!["team_wiki".into()],
+        }
+    }
+
+    fn instructions(body: &CreateAgentInstanceRequest) -> &str {
+        match body
+            .tuning_field_values
+            .as_ref()
+            .unwrap()
+            .get("prompts.system")
+        {
+            Some(TuningValue::Scalar(TuningScalar::String(text))) => text,
+            _ => panic!("no instructions"),
+        }
+    }
+
+    fn request(spec: &AgentSpec, draft: Option<&AgentDraftResult>) -> CreateAgentInstanceRequest {
+        creation_request(
+            spec,
+            draft,
+            "generated".into(),
+            Uuid::nil(),
+            "prompts.system",
+            "Analyste".into(),
+            "analyst".into(),
+        )
+    }
+
+    #[test]
+    fn a_draft_writes_the_agent_and_explicit_instructions_win() {
+        let draft = drafted();
+        let body = request(&spec("Vérifier le CCAP."), Some(&draft));
+        assert_eq!(instructions(&body), "Tu relis le CCAP point par point.");
+        assert_eq!(
+            body.description.as_deref(),
+            Some("Relit le CCAP et signale les risques.")
+        );
+        assert_eq!(body.usage_statement, "Finalité : relire le CCAP.");
+        assert_eq!(body.role.as_deref(), Some("Analyste des risques"));
+        assert_eq!(body.capability_ids, Some(vec!["team_wiki".to_owned()]));
+        assert_eq!(body.usage_validated, None);
+
+        let mut explicit = spec("Vérifier le CCAP.");
+        explicit.instructions = Some("Consignes écrites par l'auteur.".into());
+        let body = request(&explicit, Some(&draft));
+        assert_eq!(instructions(&body), "Consignes écrites par l'auteur.");
+        // The rest of the draft still applies.
+        assert_eq!(body.usage_statement, "Finalité : relire le CCAP.");
+    }
+
+    #[test]
+    fn without_a_draft_the_agent_is_the_deterministic_one() {
+        let body = request(&spec("Vérifier le CCAP."), None);
+        assert_eq!(instructions(&body), "Vérifier le CCAP.");
+        assert_eq!(body.description.as_deref(), Some("Vérifier le CCAP."));
+        assert_eq!(body.usage_statement, "generated");
+        assert_eq!(body.role, None);
+        assert_eq!(body.capability_ids, None);
+        assert_eq!(body.usage_validated, None);
+
+        // A draft with blank texts falls back field by field.
+        let mut blank = drafted();
+        blank.system_prompt = "  ".into();
+        blank.usage_statement = Some(" ".into());
+        blank.capability_ids.clear();
+        let body = request(&spec("Vérifier le CCAP."), Some(&blank));
+        assert_eq!(instructions(&body), "Vérifier le CCAP.");
+        assert_eq!(body.usage_statement, "generated");
+        assert_eq!(body.capability_ids, None);
+    }
+
+    #[test]
+    fn the_draft_input_carries_the_brief_and_the_process_context() {
+        let def = bp::parse_process(
+            "schema: 2\nkey: bid\nname: Réponse à appel d'offres\nroles:\n  - { key: lead, name: Chef }\nexpected:\n  - { key: dce, name: DCE }\nagents:\n  - key: analyst\n    name: Analyste\n    mission: Vérifier le CCAP.\n    brief: Relit le CCAP en qualification et rend une note de risques.\nphases:\n  - key: qualification\n    name: Qualification\n    activities:\n      - key: read\n        name: Lire le CCAP\n        agent: process/analyst\n        review_by: lead\n        deliverables: [{ key: note, name: Note de risques }]\n",
+            bp::ProcessScope::Project,
+        )
+        .definition
+        .unwrap();
+        let input = draft_input(&def.agents[0], &def, "Projet A");
+        assert!(input.starts_with("Relit le CCAP en qualification et rend une note de risques.\n"));
+        assert!(input.contains("\"Réponse à appel d'offres\" in the project \"Projet A\""));
+        assert!(input.contains("- Qualification / Lire le CCAP (deliverables: Note de risques)"));
+        assert!(input.contains("Documents the project brings: DCE."));
+        // Without a brief, the mission is what the assistant reads.
+        let mut plain = def.agents[0].clone();
+        plain.brief = None;
+        assert!(draft_input(&plain, &def, "Projet A").starts_with("Vérifier le CCAP.\n"));
+    }
 }

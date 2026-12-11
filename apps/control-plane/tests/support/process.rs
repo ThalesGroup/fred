@@ -1,6 +1,6 @@
 // Copyright Thales 2026
 // SPDX-License-Identifier: Apache-2.0
-use super::support::{IdentityServer, request};
+use super::support::{IdentityServer, request, request_with_headers};
 use control_plane::{
     api::{AppState, routes},
     auth::Authenticator,
@@ -693,4 +693,494 @@ async fn process_team_publication_project_instance_and_decisions() {
         204
     );
     assert_eq!(call("editor", "GET", base, Value::Null).await.0, 404);
+}
+
+/// The process assistant: one platform agent per organization, provisioned on
+/// first use, never listed or chosen, configured by the organization's settings
+/// at each turn; its conversations edit the draft they are linked to, through
+/// its MCP tools. Disposable database only.
+#[tokio::test]
+#[ignore = "needs disposable Postgres"]
+async fn process_assistant_conversations_edit_their_draft() {
+    use axum::{Router as PodRouter, routing::get as pod_get};
+    use control_plane::{
+        agents::{PlatformConfig, RuntimeCatalogSource, template_id},
+        model_catalog, organization_prompt_settings as settings,
+    };
+
+    let pool = super::environment::database::database().await;
+    control_plane::bootstrap::grant_root(&pool, "root")
+        .await
+        .unwrap();
+    let (org, team) = (Uuid::new_v4(), Uuid::new_v4());
+    sqlx::query("insert into space(id,kind,name,organization_id,parent_id) values($1,'organization','Assistant org',$1,null),($2,'team','Assistant team',$1,$1)")
+        .bind(org).bind(team).execute(&pool).await.unwrap();
+    sqlx::query("insert into space_role_grant(space_id,subject,role) values($1,'owner','owner'),($1,'owner','member'),($2,'editor','editor'),($2,'editor','member'),($2,'reader','member')")
+        .bind(org).bind(team).execute(&pool).await.unwrap();
+    let template = template_id(org, "fixture", "fred.github.assistant");
+    control_plane::authorization::set_agent_default_on(
+        &mut pool.acquire().await.unwrap(),
+        org,
+        template,
+        true,
+    )
+    .await
+    .unwrap();
+    sqlx::query("insert into runtime_catalog(runtime_id,reachable) values('fixture',true) on conflict do nothing")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let source: model_catalog::config::ModelSource = serde_json::from_value(json!({"source_id":"assistant-source","revision":1,"enabled":true,"visibility_scope":"fixture-account", "inventory":{"kind":"declared","models":[{"id":"chat","reasoning":true},{"id":"dedicated","reasoning":true}]},"inference":{"credential_binding":"fixture","api_root":"https://inference.invalid/v1","wire":"openai_chat","route":"standard","dialect":"openai","auth":{"kind":"api_key"}}})).unwrap();
+    model_catalog::configure_sources(&pool, std::slice::from_ref(&source))
+        .await
+        .unwrap();
+    model_catalog::refresh(&pool, &source).await.unwrap();
+    sqlx::query("insert into organization_model_source(organization_id,source_id) values($1,'assistant-source')").bind(org).execute(&pool).await.unwrap();
+    sqlx::query("insert into organization_model_policy(organization_id,revision,created_by,updated_by) values($1,1,'owner','owner')").bind(org).execute(&pool).await.unwrap();
+    sqlx::query("insert into organization_model_permission(organization_id,source_id,upstream_model_id,reasoning_enabled) values($1,'assistant-source','chat',true),($1,'assistant-source','dedicated',true)").bind(org).execute(&pool).await.unwrap();
+    sqlx::query("update organization_model_policy set default_source_id='assistant-source',default_upstream_model_id='chat' where organization_id=$1").bind(org).execute(&pool).await.unwrap();
+    let patch: settings::PatchAssistantSettings = serde_json::from_value(json!({"text":"Organization process rules","model":{"source_id":"assistant-source","upstream_model_id":"dedicated"}})).unwrap();
+    settings::save_assistant(
+        &mut pool.acquire().await.unwrap(),
+        org,
+        "owner",
+        settings::Assistant::ProcessAssistant,
+        &patch,
+    )
+    .await
+    .unwrap();
+
+    let pod = PodRouter::new().route(
+        "/agents/templates",
+        pod_get(|| async {
+            axum::Json(json!([{
+                "template_agent_id": "fred.github.assistant", "title": "Generalist",
+                "description": "General", "kind": "react",
+                "default_tuning": {"fields": [{"key":"prompts.system","type":"prompt"}]},
+                "available_capabilities": [{"id":"process_authoring"}, {"id":"document_access"}],
+                "supports_capabilities": true
+            }]))
+        }),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let pod_base = format!("http://{}", listener.local_addr().unwrap());
+    let pod_task = tokio::spawn(async move { axum::serve(listener, pod).await.unwrap() });
+    let identity = IdentityServer::start().await;
+    let mut config: Configuration =
+        serde_yaml_ng::from_str(include_str!("../../config/configuration.yaml")).unwrap();
+    config.security.user.realm_url = identity.realm.clone();
+    config.security.m2m = None;
+    let app = routes(AppState {
+        pool: pool.clone(),
+        auth: Arc::new(
+            Authenticator::start(config.security().unwrap())
+                .await
+                .unwrap(),
+        ),
+        agent_catalog: PlatformConfig {
+            runtime_catalog_sources: vec![RuntimeCatalogSource {
+                runtime_id: "fixture".into(),
+                base_url: pod_base.clone(),
+                public_base_url: Some(pod_base),
+                enabled: true,
+            }],
+            ..Default::default()
+        },
+        history: None,
+        directory: None,
+        content: None,
+        processing: None,
+        onboarding: Default::default(),
+        lifecycle: Default::default(),
+    });
+    let call = |actor: &'static str, method: &'static str, path: String, body: Value| {
+        let app = app.clone();
+        let identity = &identity;
+        async move { request(&app, identity, Some(actor), method, &path, body).await }
+    };
+
+    let created = call(
+        "editor",
+        "POST",
+        format!("/spaces/{team}/processes"),
+        json!({"yaml": EXAMPLE}),
+    )
+    .await;
+    assert_eq!(created.0, 201, "{created:?}");
+    let process = created.1["id"].as_str().unwrap().to_owned();
+    let assistant = format!("/spaces/{team}/process-assistant?process_id={process}");
+    assert_eq!(
+        call("reader", "GET", assistant.clone(), Value::Null)
+            .await
+            .0,
+        403
+    );
+    assert_eq!(
+        call(
+            "editor",
+            "GET",
+            format!("/spaces/{team}/process-assistant"),
+            Value::Null
+        )
+        .await
+        .0,
+        400
+    );
+    let first = call("editor", "GET", assistant.clone(), Value::Null).await;
+    assert_eq!(first.0, 200, "{first:?}");
+    assert!(first.1["session_id"].is_null());
+    assert!(
+        first.1["agent"]["tuning_field_values"]
+            .as_object()
+            .unwrap()
+            .is_empty()
+    );
+    let agent = first.1["agent"]["agent_instance_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert_eq!(first.1["agent"]["space_id"], json!(org));
+    // Provisioned once, whoever comes first.
+    let again = call("editor", "GET", assistant.clone(), Value::Null).await;
+    assert_eq!(again.1["agent"]["agent_instance_id"], json!(agent));
+
+    let opened = call(
+        "editor",
+        "POST",
+        format!("/spaces/{team}/process-assistant/conversations"),
+        json!({"process_id": process}),
+    )
+    .await;
+    assert_eq!(opened.0, 201, "{opened:?}");
+    let session = opened.1["session_id"].as_str().unwrap().to_owned();
+    let resumed = call("editor", "GET", assistant.clone(), Value::Null).await;
+    assert_eq!(resumed.1["session_id"], json!(session));
+
+    // Never listed, never a new ordinary conversation, never in the sidebar.
+    let listed = call(
+        "editor",
+        "GET",
+        format!("/spaces/{team}/agent-instances"),
+        Value::Null,
+    )
+    .await;
+    assert_eq!(listed.0, 200, "{listed:?}");
+    assert!(!listed.1.to_string().contains(&agent), "{listed:?}");
+    let inherited = call(
+        "editor",
+        "GET",
+        format!("/spaces/{team}/agent-instances/inherited"),
+        Value::Null,
+    )
+    .await;
+    assert!(!inherited.1.to_string().contains(&agent), "{inherited:?}");
+    let ordinary = call(
+        "editor",
+        "POST",
+        format!("/spaces/{team}/sessions"),
+        json!({"session_id": Uuid::new_v4(), "agent_instance_id": agent,
+            "agent_configuration_revision": 1, "title": "x"}),
+    )
+    .await;
+    assert_eq!(ordinary.0, 404, "{ordinary:?}");
+    let sidebar = call(
+        "editor",
+        "GET",
+        format!("/spaces/{team}/sessions"),
+        Value::Null,
+    )
+    .await;
+    assert_eq!(sidebar.0, 200, "{sidebar:?}");
+    assert!(!sidebar.1.to_string().contains(&session), "{sidebar:?}");
+    let own = call(
+        "editor",
+        "GET",
+        format!("/spaces/{team}/sessions/{session}"),
+        Value::Null,
+    )
+    .await;
+    assert_eq!(own.0, 200, "{own:?}");
+
+    // The turn takes the organization's instructions, both capabilities, its model.
+    let binding = call(
+        "editor",
+        "GET",
+        format!("/spaces/{team}/agent-instances/{agent}/runtime?conversation={session}"),
+        Value::Null,
+    )
+    .await;
+    assert_eq!(binding.0, 200, "{binding:?}");
+    let configuration = &binding.1["agent"]["configuration"];
+    assert_eq!(
+        configuration["values"]["prompts.system"],
+        "Organization process rules"
+    );
+    assert_eq!(
+        configuration["selected_capability_ids"],
+        json!(["process_authoring", "document_access"])
+    );
+    assert_eq!(binding.1["authorized_space_ids"], json!([team]));
+    assert_eq!(
+        call(
+            "editor",
+            "GET",
+            format!("/spaces/{team}/agent-instances/{agent}/runtime"),
+            Value::Null
+        )
+        .await
+        .0,
+        403
+    );
+    let prepared = call(
+        "editor",
+        "POST",
+        format!("/spaces/{team}/agent-instances/{agent}/prepare-execution?session_id={session}&model_source_id=assistant-source&model_upstream_id=chat"),
+        Value::Null,
+    )
+    .await;
+    assert_eq!(prepared.0, 200, "{prepared:?}");
+    assert_eq!(
+        prepared.1["inference"]["key"]["upstream_model_id"],
+        "dedicated"
+    );
+
+    // Its tools read and edit the linked draft only, at the expected revision.
+    let mcp = format!("/spaces/{team}/process-assistant/mcp?session_id={session}");
+    let transport = [
+        ("host", "control-plane-backend:8222".into()),
+        ("accept", "application/json, text/event-stream".into()),
+        ("mcp-protocol-version", "2025-03-26".into()),
+    ];
+    let tool = |actor: &'static str, name: &'static str, arguments: Value| {
+        let app = app.clone();
+        let identity = &identity;
+        let mcp = mcp.clone();
+        let transport = transport.clone();
+        async move {
+            request_with_headers(
+                &app,
+                identity,
+                Some(actor),
+                "POST",
+                &mcp,
+                json!({"jsonrpc":"2.0","id":1,"method":"tools/call",
+                    "params":{"name":name,"arguments":arguments}}),
+                &transport,
+            )
+            .await
+        }
+    };
+    let read = tool("editor", "read_process", json!({})).await;
+    assert_eq!(read.0, 200, "{read:?}");
+    let content = &read.1["result"]["structuredContent"];
+    assert_eq!(content["revision"], 1, "{read:?}");
+    assert_eq!(content["scope"], "team");
+    assert!(
+        content["format_reference"]
+            .as_str()
+            .unwrap()
+            .contains("op: move")
+    );
+    let refused = tool(
+        "editor",
+        "edit_process",
+        json!({"base_revision": 1, "operations": [{"op":"set","path":"phasess","value":[]}]}),
+    )
+    .await;
+    assert_eq!(refused.1["result"]["isError"], true, "{refused:?}");
+    assert!(refused.1.to_string().contains("phases"), "{refused:?}");
+    let edited = tool(
+        "editor",
+        "edit_process",
+        json!({"base_revision": 1, "operations": [{"op":"set","path":"description","value":"Edited by the assistant"}]}),
+    )
+    .await;
+    assert_eq!(edited.0, 200, "{edited:?}");
+    assert_eq!(
+        edited.1["result"]["structuredContent"]["revision"], 2,
+        "{edited:?}"
+    );
+    let stale = tool(
+        "editor",
+        "edit_process",
+        json!({"base_revision": 1, "operations": [{"op":"remove","path":"description"}]}),
+    )
+    .await;
+    assert_eq!(stale.1["result"]["isError"], true, "{stale:?}");
+    assert!(stale.1.to_string().contains("409"), "{stale:?}");
+    let detail = call(
+        "editor",
+        "GET",
+        format!("/spaces/{team}/processes/{process}"),
+        Value::Null,
+    )
+    .await;
+    assert_eq!(detail.1["draft_revision"], 2);
+    assert!(
+        detail.1["draft_yaml"]
+            .as_str()
+            .unwrap()
+            .contains("Edited by the assistant")
+    );
+    // Another person cannot use this conversation's tools.
+    let foreign = tool("reader", "read_process", json!({})).await;
+    assert!(
+        foreign.0 != 200 || foreign.1["result"]["isError"] == true,
+        "{foreign:?}"
+    );
+    pod_task.abort();
+}
+
+/// Agents a process creates on association carry a generated Engagement nobody
+/// has read yet: they are created disabled, waiting for a person's review.
+#[tokio::test]
+#[ignore = "needs disposable Postgres"]
+async fn process_agents_wait_disabled_for_an_engagement_review() {
+    use axum::{
+        Router as PodRouter,
+        routing::{get as pod_get, post as pod_post},
+    };
+    use control_plane::agents::{PlatformConfig, RuntimeCatalogSource, template_id};
+
+    let pool = super::environment::database::database().await;
+    control_plane::bootstrap::grant_root(&pool, "root")
+        .await
+        .unwrap();
+    let (org, team, project) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+    for (id, kind, parent) in [
+        (org, "organization", None),
+        (team, "team", Some(org)),
+        (project, "project", Some(team)),
+    ] {
+        sqlx::query(
+            "insert into space(id,kind,name,organization_id,parent_id) values($1,$2::text::space_kind,$2,$3,$4)",
+        )
+        .bind(id)
+        .bind(kind)
+        .bind(org)
+        .bind(parent)
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query("insert into space_role_grant(space_id,subject,role) values($1,'editor','member'),($1,'editor','editor')")
+            .bind(id).execute(&pool).await.unwrap();
+    }
+    control_plane::authorization::set_agent_default_on(
+        &mut pool.acquire().await.unwrap(),
+        org,
+        template_id(org, "fixture", "fred.github.assistant"),
+        true,
+    )
+    .await
+    .unwrap();
+    sqlx::query("insert into runtime_catalog(runtime_id,reachable) values('fixture',true) on conflict do nothing")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let pod = PodRouter::new()
+        .route(
+            "/agents/templates",
+            pod_get(|| async {
+                axum::Json(json!([{
+                    "template_agent_id": "fred.github.assistant", "title": "Generalist",
+                    "description": "General", "kind": "react",
+                    "default_tuning": {"fields": [{"key":"prompts.system","type":"prompt"}]},
+                    "available_capabilities": [],
+                    "supports_capabilities": true
+                }]))
+            }),
+        )
+        // The organization's creation assistant writes the agent from its brief.
+        .route(
+            "/agents/creation-assistant/draft",
+            pod_post(|axum::Json(body): axum::Json<Value>| async move {
+                assert!(
+                    body["description"]
+                        .as_str()
+                        .unwrap()
+                        .contains("\"Réponse à appel d'offres\""),
+                    "{body}"
+                );
+                axum::Json(json!({
+                    "name": "Juriste", "role": "Juriste des marchés",
+                    "description": "Relit le CCAP et signale les risques.",
+                    "usage_statement": "Finalité : relire le CCAP des appels d'offres.",
+                    "system_prompt": "Consignes rédigées par l'assistant.",
+                    "capability_ids": []
+                }))
+            }),
+        );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let pod_base = format!("http://{}", listener.local_addr().unwrap());
+    let pod_task = tokio::spawn(async move { axum::serve(listener, pod).await.unwrap() });
+    let identity = IdentityServer::start().await;
+    let mut config: Configuration =
+        serde_yaml_ng::from_str(include_str!("../../config/configuration.yaml")).unwrap();
+    config.security.user.realm_url = identity.realm.clone();
+    config.security.m2m = None;
+    let app = routes(AppState {
+        pool: pool.clone(),
+        auth: Arc::new(
+            Authenticator::start(config.security().unwrap())
+                .await
+                .unwrap(),
+        ),
+        agent_catalog: PlatformConfig {
+            runtime_catalog_sources: vec![RuntimeCatalogSource {
+                runtime_id: "fixture".into(),
+                base_url: pod_base.clone(),
+                public_base_url: Some(pod_base),
+                enabled: true,
+            }],
+            ..Default::default()
+        },
+        history: None,
+        directory: None,
+        content: None,
+        processing: None,
+        onboarding: Default::default(),
+        lifecycle: Default::default(),
+    });
+
+    let associated = request(
+        &app,
+        &identity,
+        Some("editor"),
+        "POST",
+        &format!("/spaces/{project}/process"),
+        json!({"source": {"yaml": EXAMPLE}, "role_assignments": {}, "create_agents": ["juriste_ccap"]}),
+    )
+    .await;
+    assert_eq!(associated.0, 201, "{associated:?}");
+    let agents: Vec<(bool, Option<chrono::DateTime<chrono::Utc>>, String)> = sqlx::query_as(
+        "select enabled, usage_validated_at, tuning->>'usage_statement' from agent_instance where space_id = $1",
+    )
+    .bind(project)
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(agents.len(), 1, "{agents:?}");
+    let (enabled, validated_at, engagement) = &agents[0];
+    assert!(!enabled);
+    assert!(validated_at.is_none());
+    assert!(!engagement.is_empty());
+    // The draft gives the Engagement and the description; the spec's explicit
+    // instructions win over the drafted ones.
+    assert_eq!(engagement, "Finalité : relire le CCAP des appels d'offres.");
+    let (description, instructions): (Option<String>, String) = sqlx::query_as(
+        "select description, tuning->'values'->>'prompts.system' from agent_instance where space_id = $1",
+    )
+    .bind(project)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        description.as_deref(),
+        Some("Relit le CCAP et signale les risques.")
+    );
+    assert!(
+        instructions.starts_with("Tu relis le CCAP"),
+        "{instructions}"
+    );
+    pod_task.abort();
 }

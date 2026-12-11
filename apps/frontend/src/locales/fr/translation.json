@@ -2304,7 +2304,8 @@
         "network": "Impossible de joindre le serveur. Vérifiez votre connexion.",
         "server": "Le serveur n’a pas pu traiter la demande. Réessayez plus tard.",
         "unexpected": "La demande n’a pas pu être traitée.",
-        "capabilityUnavailable": "Une capacité ou connexion sélectionnée est indisponible. Vérifiez sa disponibilité et les autorisations de l'espace."
+        "capabilityUnavailable": "Une capacité ou connexion sélectionnée est indisponible. Vérifiez sa disponibilité et les autorisations de l'espace.",
+        "engagementNotValidated": "Validez d'abord le contenu de l'onglet Engagement de l'agent pour pouvoir l'activer."
       },
       "templateUploadsUnavailable": "L'envoi d'un modèle propre à l'agent n'est pas encore raccordé. Utilisez le modèle partagé de la plateforme ou le modèle intégré."
     },
@@ -3548,6 +3549,8 @@
       },
       "activate": "Activer",
       "catalogWarning": "Dérive de configuration MCP — recréer pour résoudre",
+      "engagementPending": "Engagement à valider",
+      "engagementPendingToggle": "Validez d'abord l'onglet Engagement de l'agent",
       "chat": "Discuter",
       "deactivate": "Désactiver",
       "edit": "Modifier",
@@ -5825,7 +5828,13 @@
           "usageStatement": {
             "label": "Cas d'usage",
             "intro": "Afin de garantir la conformité de votre agent aux normes et règlementations en vigueur, veuillez décrire en détail la raison-d'être de cet agent, ses utilisations envisagées et les risques associés.",
-            "placeholder": "Finalité, utilisateurs cibles, acteurs impactés, données exploitées, productions/livrables, impacts en cas d'erreur de l'agent..."
+            "placeholder": "Finalité, utilisateurs cibles, acteurs impactés, données exploitées, productions/livrables, impacts en cas d'erreur de l'agent...",
+            "review": {
+              "checkbox": "J'ai relu et validé ce contenu",
+              "validatedBy": "Validé par {{user}} le {{date}} à {{time}}",
+              "legacy": "Validé avant la mise en place de la validation",
+              "pending": "Tant que ce contenu n'est pas validé, l'agent reste désactivé."
+            }
           },
           "recommendedModel": {
             "label": "Modèle conseillé",
@@ -5850,19 +5859,20 @@
         "creationAssistant": {
           "open": "Assistant",
           "title": "Assistant de création",
-          "intro": "Décrivez avec vos mots ce que votre agent doit faire : son rôle, sa mission, son public, ses contraintes… L'assistant propose un nom, un rôle, une description, des instructions (le prompt système) et des capacités. Vous choisissez ce que vous gardez.",
+          "intro": "Décrivez avec vos mots ce que votre agent doit faire : son rôle, sa mission, son public, ses contraintes… L'assistant propose un nom, un rôle, une description, des instructions (le prompt système), des capacités et le texte de l'onglet Engagement. Vous choisissez ce que vous gardez.",
           "descriptionLabel": "Ce que doit faire votre agent",
           "descriptionPlaceholder": "Exemple : un assistant pour l'équipe RH qui répond aux questions des salariés sur les congés et la mutuelle à partir de nos documents internes. Ton cordial, réponses courtes, toujours citer le document source. Ne jamais donner d'avis juridique.",
           "generate": "Proposer",
           "loading": "Préparation des propositions…",
           "apply": "Appliquer",
           "editDescription": "Modifier la description",
-          "identityHeading": "Identité proposée",
+          "identityHeading": "Identité et engagement proposés",
           "promptHeading": "Prompt système proposé",
           "fields": {
             "name": "Nom",
             "role": "Rôle",
-            "description": "Description"
+            "description": "Description",
+            "usageStatement": "Engagement"
           },
           "capabilitiesHeading": "Capacités recommandées",
           "noCapabilities": "Aucune capacité recommandée : l'agent répondra avec ses seules instructions.",
@@ -5877,6 +5887,7 @@
               "name": "Nom",
               "role": "Rôle",
               "description": "Description",
+              "usageStatement": "Engagement",
               "capabilities": "Sélection des capacités"
             }
           },
@@ -6204,7 +6215,8 @@
       "tabs": {
         "aria": "Prompts de l'organisation",
         "system": "Prompt commun",
-        "creationAssistant": "Assistant de création"
+        "creationAssistant": "Assistant de création",
+        "processAssistant": "Assistant processus"
       },
       "creationAssistant": {
         "title": "Assistant de création",
@@ -6242,7 +6254,36 @@
       "adoptDefault": "Adopter ce défaut",
       "useDefault": "Copier ce défaut dans l'éditeur",
       "defaultPreview": "Prompt commun par défaut",
-      "loadFailed": "Impossible de charger les prompts de l'organisation."
+      "loadFailed": "Impossible de charger les prompts de l'organisation.",
+      "processAssistant": {
+        "title": "Assistant processus",
+        "badgeDefault": "Par défaut",
+        "badgeCustom": "Personnalisé",
+        "subtitle": "L'assistant processus aide les équipes à écrire leurs processus, dans l'éditeur. Voici les instructions qu'il suit. Il lit et modifie le brouillon ouvert et les fichiers joints à sa conversation.",
+        "hint": "Adaptez les instructions à votre organisation. Restaurer le défaut rétablit le texte de la plateforme et conserve le modèle et le raisonnement.",
+        "viewDefault": "Voir le défaut",
+        "hideDefault": "Masquer le défaut",
+        "empty": "La consigne ne peut pas être vide.",
+        "reset": "Rétablir le texte par défaut",
+        "resetConfirm": {
+          "title": "Rétablir le texte par défaut ?",
+          "message": "Vos instructions personnalisées seront supprimées. L'assistant processus utilisera à nouveau le texte de la plateforme. Le modèle et le raisonnement sont conservés."
+        },
+        "resetDone": "Texte par défaut rétabli.",
+        "resetFailed": "Impossible de rétablir le texte par défaut.",
+        "saved": "Réglages de l'assistant processus enregistrés.",
+        "saveFailed": "Impossible d'enregistrer les réglages de l'assistant processus.",
+        "model": {
+          "label": "Modèle",
+          "default": "Modèle de création par défaut",
+          "missing": "{{id}} (ne peut plus être sélectionné)"
+        },
+        "reasoning": {
+          "label": "Raisonnement",
+          "unsupported": "Le raisonnement n'est pas autorisé pour ce modèle."
+        },
+        "newDefault": "Un texte par défaut plus récent est disponible. Consultez-le, puis enregistrez à nouveau votre texte pour l'acquitter."
+      }
     },
     "wiki": {
       "title": "Wiki",
@@ -8030,7 +8071,7 @@
         },
         "commitments": {
           "title": "Le cas d'usage, puis Créer",
-          "body": "Obligatoire : la finalité de l'agent, ses utilisateurs, les données qu'il exploite et l'impact d'une erreur. Collez notre exemple dans l'onglet Engagement. Cliquez sur Suivant pour mettre Créer en surbrillance, ou directement sur Créer pour créer l'agent.",
+          "body": "Obligatoire : la finalité de l'agent, ses utilisateurs, les données qu'il exploite et l'impact d'une erreur. Collez notre exemple dans l'onglet Engagement, relisez-le et cochez « J'ai relu et validé ce contenu » pour que l'agent soit activé. Cliquez sur Suivant pour mettre Créer en surbrillance, ou directement sur Créer pour créer l'agent.",
           "suggest": {
             "usage": {
               "label": "Cas d'usage",
@@ -8279,7 +8320,7 @@
         },
         "commitments": {
           "title": "Le cas d'usage, puis Créer",
-          "body": "Obligatoire avant de créer l'agent. Collez notre exemple dans l'onglet Engagement. Cliquez sur Suivant pour mettre Créer en surbrillance, ou directement sur Créer pour créer l'agent.",
+          "body": "Obligatoire avant de créer l'agent. Collez notre exemple dans l'onglet Engagement, relisez-le et cochez « J'ai relu et validé ce contenu » pour que l'agent soit activé. Cliquez sur Suivant pour mettre Créer en surbrillance, ou directement sur Créer pour créer l'agent.",
           "suggest": {
             "usage": {
               "label": "Cas d'usage",
@@ -8532,7 +8573,7 @@
         "toConfirm": "À confirmer",
         "direct": "Appliqués sans impact",
         "agentsTitle": "Agents à créer dans le projet",
-        "agentsHelp": "L'assistant les crée dans le projet après votre confirmation. Retirez ceux dont vous ne voulez pas.",
+        "agentsHelp": "Ils sont créés dans le projet après votre confirmation. Leurs instructions sont écrites automatiquement à partir de ce que le processus attend d'eux, et ils restent désactivés jusqu'à la validation de leur engagement. Retirez ceux dont vous ne voulez pas.",
         "noAgent": "Aucun agent ne sera créé.",
         "onlyProject": "Seule la copie du projet change. Les changements sont notés dans le journal du projet.",
         "onlyProjectFrom": "Seule la copie du projet change : le processus {{source}} de l'équipe reste inchangé. Les changements sont notés dans le journal du projet.",
@@ -8736,6 +8777,21 @@
         "none": "Personne",
         "edit": "Éditer les rôles",
         "close": "Fermer"
+      },
+      "assistant": {
+        "title": "Assistant processus",
+        "open": "Assistant",
+        "close": "Masquer l'assistant",
+        "newConversation": "Nouvelle conversation",
+        "welcomeTitle": "Décrivez votre façon de travailler",
+        "welcomeTeam": "L'assistant écrit le processus avec vous : phases, activités, rôles, livrables et agents. Joignez vos documents de référence, il s'en sert pour proposer. Chaque modification apparaît aussitôt dans la vue.",
+        "welcomeProject": "L'assistant adapte le processus de ce projet avec vous. Joignez vos documents, il s'en sert pour proposer. Chaque modification apparaît aussitôt dans la vue ; l'application au projet reste votre décision.",
+        "documentsRead": "Documents lus",
+        "documentPending": "en cours de lecture",
+        "documentUnreadable": "illisible",
+        "working": "L'assistant modifie le brouillon…",
+        "unavailable": "Assistant indisponible",
+        "unavailableHelp": "L'assistant ne peut pas être ouvert ici pour le moment. Vous pouvez continuer à modifier le processus."
       }
     }
   },

@@ -219,7 +219,7 @@ fn item(space: Uuid, instance: &Value) -> String {
     )
 }
 fn creation(template: Uuid, name: &str) -> Value {
-    json!({"template_id":template,"logical_name":Uuid::new_v4().to_string(),"display_name":name,"usage_statement":"Use me"})
+    json!({"template_id":template,"logical_name":Uuid::new_v4().to_string(),"display_name":name,"usage_statement":"Use me","usage_validated":true})
 }
 async fn saved(e: &Env, space: Uuid, instance: &Value) -> storage::AgentInstance {
     storage::get_for_space(
@@ -248,6 +248,108 @@ async fn create(
     .await;
     assert_eq!(status, 201, "{result}");
     result
+}
+
+/// Only an agent whose Engagement a person reviewed can be enabled; the server
+/// stamps the reviewer and its own time, and a changed text needs a new review.
+#[tokio::test]
+#[ignore = "needs Postgres: make test-integration"]
+async fn engagement_review_gates_enabling() {
+    let e = env().await;
+    let (org, team) = org_and_team(&e).await;
+    grant(&e, team.id, Role::Editor, "alice").await;
+    grant(&e, org.id, Role::Member, "bob").await;
+    grant(&e, team.id, Role::Member, "bob").await;
+    grant(&e, team.id, Role::Editor, "bob").await;
+    let identity = support::IdentityServer::start().await;
+    let catalog = Catalog::start().await;
+    let app = app(&e, &identity, &catalog).await;
+    let template = enable(&e, org.id, "custom", true).await;
+    let patch = |actor: &'static str, path: String, body: Value| {
+        let (app, identity) = (&app, &identity);
+        async move { request(app, identity, Some(actor), "PATCH", &path, body).await }
+    };
+
+    // Creation is never refused: an unreviewed agent waits disabled.
+    let mut body = creation(template, "Unreviewed");
+    body.as_object_mut().unwrap().remove("usage_validated");
+    let agent = create(&app, &identity, team.id, body).await;
+    assert_eq!(agent["status"], "disabled");
+    assert_eq!(agent["usage_validated_at"], Value::Null);
+    assert_eq!(agent["usage_validated_by"], Value::Null);
+    let path = item(team.id, &agent);
+    let refused = patch("alice", path.clone(), json!({"status":"enabled"})).await;
+    assert_eq!(refused.0, 409, "{refused:?}");
+    assert_eq!(refused.1["code"], "agent_engagement_not_validated");
+    assert!(!saved(&e, team.id, &agent).await.enabled);
+    // The stamp comes from the server, never from the client.
+    let forged = patch(
+        "alice",
+        path.clone(),
+        json!({"usage_validated_by":"mallory","usage_validated_at":"2020-01-01T00:00:00Z"}),
+    )
+    .await;
+    assert!(matches!(forged.0, 400 | 422), "{forged:?}");
+
+    // Bob reviews and enables in one save.
+    let before = chrono::Utc::now();
+    let reviewed = patch(
+        "bob",
+        path.clone(),
+        json!({"usage_validated":true,"status":"enabled"}),
+    )
+    .await;
+    assert_eq!(reviewed.0, 200, "{reviewed:?}");
+    assert_eq!(reviewed.1["status"], "enabled");
+    assert_eq!(reviewed.1["usage_validated_by"], "bob");
+    let stamp = saved(&e, team.id, &agent).await;
+    assert_eq!(stamp.usage_validated_by.as_deref(), Some("bob"));
+    let stamped_at = stamp.usage_validated_at.unwrap();
+    assert!(stamped_at >= before && stamped_at <= chrono::Utc::now());
+    // Reviewing an unchanged text again keeps the first review.
+    let again = patch("alice", path.clone(), json!({"usage_validated":true})).await;
+    assert_eq!(again.0, 200, "{again:?}");
+    let kept = saved(&e, team.id, &agent).await;
+    assert_eq!(kept.usage_validated_by.as_deref(), Some("bob"));
+    assert_eq!(kept.usage_validated_at, Some(stamped_at));
+
+    // A changed text clears the review and disables the agent.
+    let edited = patch("alice", path.clone(), json!({"usage_statement":"New use"})).await;
+    assert_eq!(edited.0, 200, "{edited:?}");
+    assert_eq!(edited.1["status"], "disabled");
+    assert_eq!(edited.1["usage_validated_at"], Value::Null);
+    assert_eq!(edited.1["usage_validated_by"], Value::Null);
+    // Changing and reviewing the text in one save keeps the agent enabled.
+    assert_eq!(
+        patch(
+            "bob",
+            path.clone(),
+            json!({"usage_validated":true,"status":"enabled"})
+        )
+        .await
+        .0,
+        200
+    );
+    let rewritten = patch(
+        "alice",
+        path.clone(),
+        json!({"usage_statement":"Newer use","usage_validated":true}),
+    )
+    .await;
+    assert_eq!(rewritten.0, 200, "{rewritten:?}");
+    assert_eq!(rewritten.1["status"], "enabled");
+    assert_eq!(rewritten.1["usage_validated_by"], "alice");
+    // Withdrawing the review disables the agent.
+    let withdrawn = patch("alice", path, json!({"usage_validated":false})).await;
+    assert_eq!(withdrawn.0, 200, "{withdrawn:?}");
+    assert_eq!(withdrawn.1["status"], "disabled");
+    assert_eq!(withdrawn.1["usage_validated_at"], Value::Null);
+
+    // Created reviewed: enabled, with its author as the reviewer.
+    let reviewed = create(&app, &identity, team.id, creation(template, "Reviewed")).await;
+    assert_eq!(reviewed["status"], "enabled");
+    assert_eq!(reviewed["usage_validated_by"], "alice");
+    assert!(reviewed["usage_validated_at"].is_string());
 }
 
 #[tokio::test]
@@ -1674,7 +1776,7 @@ async fn session_creation_rechecks_agent_after_concurrent_deletion() {
             loop {
                 let waiting: bool = sqlx::query_scalar(
                     "select exists(select 1 from pg_stat_activity where datname=current_database()
-                     and $1=any(pg_blocking_pids(pid)) and query like 'select space_id from agent_instance%for share')")
+                     and $1=any(pg_blocking_pids(pid)) and query like 'select space_id, platform_role is not null from agent_instance%for share')")
                     .bind(pid).fetch_one(&e.pool).await.unwrap();
                 if waiting { break; }
                 tokio::time::sleep(std::time::Duration::from_millis(10)).await;
@@ -1867,7 +1969,7 @@ async fn conversations_pin_configuration_and_keep_history_after_agent_edits() {
     for (index, patch) in [
         json!({"description":"Changed"}),
         json!({"role":"Another role"}),
-        json!({"usage_statement":"Another use"}),
+        json!({"usage_statement":"Another use","usage_validated":true}),
         json!({"tuning_field_values":{"count":2}}),
         json!({"status":"disabled"}),
         json!({"status":"enabled"}),

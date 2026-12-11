@@ -76,8 +76,10 @@ vi.mock("@shared/molecules/Select/Select.tsx", () => ({
     </select>
   ),
 }));
-vi.mock("./CreationAssistantPane", () => ({
-  default: ({ organizationId }: { organizationId: string }) => <p data-testid="creation-pane">{organizationId}</p>,
+vi.mock("./AssistantPromptPane", () => ({
+  default: ({ organizationId, assistant }: { organizationId: string; assistant: string }) => (
+    <p data-testid={`${assistant}-pane`}>{organizationId}</p>
+  ),
 }));
 import PlatformPromptPage from "./PlatformPromptPage";
 
@@ -274,9 +276,15 @@ describe("organization common prompt", () => {
   });
   it("does not mount the legacy creation assistant during the transition", () => {
     render("org-1", "/admin/platform-prompt?tab=creation-assistant");
-    expect(host.querySelector('[data-testid="creation-pane"]')?.textContent).toBe("org-1");
+    expect(host.querySelector('[data-testid="creation-assistant-pane"]')?.textContent).toBe("org-1");
     expect(h.query).not.toHaveBeenCalled();
     act(() => button("tabs.system").click());
     expect(editor().value).toBe("Common text");
+  });
+  it("opens the process assistant's settings on its own tab", () => {
+    render("org-1", "/admin/platform-prompt?tab=process-assistant");
+    expect(host.querySelector('[data-testid="process-assistant-pane"]')?.textContent).toBe("org-1");
+    act(() => button("tabs.processAssistant").click());
+    expect(host.querySelector('[data-testid="process-assistant-pane"]')).not.toBeNull();
   });
 });

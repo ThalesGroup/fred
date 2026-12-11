@@ -61,6 +61,33 @@ nombre.
   consulter. Sans rattachement, il ne voit aucun document.
 - **Les fonctions** — ce qu'il sait faire au-delà de répondre.
 
+## L'onglet Engagement : relire avant d'activer
+
+L'onglet **Engagement** décrit le **cas d'usage** de l'agent : à quoi il sert,
+pour qui, avec quelles données, et ce qu'une erreur de sa part peut entraîner.
+L'équipe chargée de la sécurité de votre organisation s'appuie sur ce texte.
+L'assistant de création peut vous en proposer un ; un agent créé par un
+processus en reçoit un rédigé automatiquement.
+
+Ce texte doit être **relu par une personne** avant que l'agent puisse servir.
+Sous le texte, cochez **J'ai relu et validé ce contenu**, puis enregistrez :
+
+- À la création, l'agent est créé **activé** si la case est cochée, et
+  **désactivé** sinon. Il n'est jamais bloqué : vous pouvez le relire plus
+  tard.
+- Une fois validé, l'onglet indique **Validé par** la personne qui a coché la
+  case, avec la date et l'heure. Toute personne qui peut modifier l'agent peut
+  le valider.
+- **Modifier le texte** retire la validation : la case se décoche et, si vous
+  enregistrez sans la cocher à nouveau, l'agent est désactivé. Cochez-la avant
+  d'enregistrer pour qu'il reste activé.
+- Tant que le texte n'est pas validé, l'agent ne peut pas être activé : sa
+  carte affiche **Engagement à valider** et **Activer** reste grisé dans son
+  menu **⋮**.
+
+Les agents qui existaient avant cette règle sont considérés comme validés :
+l'onglet indique **Validé avant la mise en place de la validation**.
+
 ## Le modèle de langage conseillé
 
 Dans la section **Général**, **Modèle conseillé** choisit le modèle de langage
@@ -325,6 +352,9 @@ une équipe sans accès au type d'agent ne peut pas être choisie.
 l'équipe qui publie ne lui parviennent pas, et vos modifications ne leur
 parviennent pas non plus. Si le nom est déjà pris, la copie est numérotée,
 par exemple `Analyste (copie 1)`.
+
+La copie arrive **désactivée** : relisez et validez son onglet **Engagement**
+pour pouvoir l'activer (voir plus haut).
 
 Une fois l'import fait, la fenêtre liste, pour chaque équipe, ce qu'il faut y
 régler à nouveau : les bibliothèques, documents et dossiers que l'agent doit

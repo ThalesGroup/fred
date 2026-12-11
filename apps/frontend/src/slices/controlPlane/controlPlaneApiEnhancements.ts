@@ -1008,23 +1008,24 @@ export const enhancedControlPlaneApi = controlPlaneApi.enhanceEndpoints({
       invalidatesTags: (_result, error, { organizationId }) =>
         error ? [] : [{ type: "OrganizationPrompts", id: organizationId }],
     },
-    getCreationAssistantSettings: {
+    getAssistantSettings: {
       providesTags: (_result, _error, { organizationId }) => [
         { type: "OrganizationPrompts", id: organizationId },
         { type: "OrganizationModels", id: organizationId },
       ],
     },
-    patchCreationAssistantSettings: {
+    patchAssistantSettings: {
       extraOptions: { retryUnauthorized: false },
       invalidatesTags: (_result, error, { organizationId }) =>
         error ? [] : [{ type: "OrganizationPrompts", id: organizationId }],
     },
-    resetCreationAssistantPrompt: {
+    resetAssistantPrompt: {
       extraOptions: { retryUnauthorized: false },
       invalidatesTags: (_result, error, { organizationId }) =>
         error ? [] : [{ type: "OrganizationPrompts", id: organizationId }],
     },
     draftAgent: { extraOptions: { retryUnauthorized: false } },
+    processAssistantCreateConversation: { extraOptions: { retryUnauthorized: false } },
     suggestStarterPrompts: { extraOptions: { retryUnauthorized: false } },
     organizationModels: {
       providesTags: (_result, _error, { organizationId }) => [{ type: "OrganizationModels", id: organizationId }],
@@ -1312,9 +1313,9 @@ export const {
   useSpaceAgentTemplatesQuery,
   useOrganizationSupervisionQuery,
   useTeamSupervisionQuery,
-  useGetCreationAssistantSettingsQuery,
-  usePatchCreationAssistantSettingsMutation,
-  useResetCreationAssistantPromptMutation,
+  useGetAssistantSettingsQuery,
+  usePatchAssistantSettingsMutation,
+  useResetAssistantPromptMutation,
   useDraftAgentMutation,
   useSuggestStarterPromptsMutation,
   useGetCommonPromptSettingsQuery,
@@ -1399,6 +1400,8 @@ export const {
   useProcessListQuery,
   useProcessCreateMutation,
   useProcessGetQuery,
+  useProcessAssistantGetQuery,
+  useProcessAssistantCreateConversationMutation,
   useProcessSaveDraftMutation,
   useProcessPublishMutation,
   useProcessValidateMutation,

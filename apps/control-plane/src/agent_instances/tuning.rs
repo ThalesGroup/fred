@@ -772,6 +772,9 @@ mod tests {
             }})),
             created_at: chrono::Utc::now(),
             updated_at: chrono::Utc::now(),
+            platform_role: None,
+            usage_validated_by: None,
+            usage_validated_at: None,
         };
         let (space, instance) = (
             agent.space_id.to_string(),

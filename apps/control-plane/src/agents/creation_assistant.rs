@@ -62,6 +62,9 @@ pub struct AgentDraftRequest {
     #[serde(default)]
     #[schema(max_items = 500)]
     capabilities: Vec<AgentDraftCapabilityCandidate>,
+    /// Server side only: offer every capability the space may enable.
+    #[serde(skip)]
+    offer_all: bool,
 }
 fn default_language() -> String {
     "en".into()
@@ -108,6 +111,22 @@ fn candidates(capabilities: &mut [AgentDraftCapabilityCandidate]) -> AppResult<(
 }
 
 impl AgentDraftRequest {
+    /// A draft request built by the platform: every usable capability is offered.
+    pub(crate) fn from_description(
+        description: String,
+        language: &str,
+        agent_name: Option<String>,
+    ) -> Self {
+        Self {
+            description,
+            language: language.to_owned(),
+            agent_name,
+            agent_role: None,
+            capabilities: Vec::new(),
+            offer_all: true,
+        }
+    }
+
     fn validate(&mut self) -> AppResult<()> {
         text(&mut self.description, 1, 4000)?;
         language(&mut self.language)?;
@@ -124,17 +143,20 @@ impl AgentDraftRequest {
 #[derive(Deserialize, Serialize, ToSchema)]
 pub struct AgentDraftResult {
     #[schema(max_length = 60)]
-    name: Option<String>,
+    pub(crate) name: Option<String>,
     #[schema(max_length = 120)]
-    role: Option<String>,
+    pub(crate) role: Option<String>,
     #[schema(max_length = 300)]
-    description: Option<String>,
-    system_prompt: String,
-    capability_ids: Vec<String>,
+    pub(crate) description: Option<String>,
+    /// Proposed Engagement text (`usage_statement`), for the agent's security review.
+    #[schema(max_length = 2000)]
+    pub(crate) usage_statement: Option<String>,
+    pub(crate) system_prompt: String,
+    pub(crate) capability_ids: Vec<String>,
 }
 
 /// Same picker used for the catalogue and admission. A hidden field is not a draft destination.
-pub(super) fn prompt_key(fields: &[BTreeMap<String, Value>]) -> Option<String> {
+pub(crate) fn prompt_key(fields: &[BTreeMap<String, Value>]) -> Option<String> {
     let editable = |field: &&BTreeMap<String, Value>| {
         field.get("type").and_then(Value::as_str) == Some("prompt")
             && field
@@ -225,12 +247,34 @@ async fn draft(
     AdmittedUser(user): AdmittedUser,
     ApiPath((space_id, template_id)): ApiPath<(Uuid, Uuid)>,
     headers: HeaderMap,
-    ApiJson(mut input): ApiJson<AgentDraftRequest>,
+    ApiJson(input): ApiJson<AgentDraftRequest>,
 ) -> AppResult<Json<AgentDraftResult>> {
+    draft_agent(&s, &user.uid, space_id, template_id, &headers, input)
+        .await
+        .map(Json)
+}
+
+/// Drafts an agent with the organization's creation assistant, for `subject` who
+/// writes in `space_id`. Shared by the agent form and by process application.
+pub(crate) async fn draft_agent(
+    s: &AppState,
+    subject: &str,
+    space_id: Uuid,
+    template_id: Uuid,
+    headers: &HeaderMap,
+    mut input: AgentDraftRequest,
+) -> AppResult<AgentDraftResult> {
     input.validate()?;
-    let (space, template) = target(&s, &user.uid, space_id, template_id).await?;
+    let (space, template) = target(s, subject, space_id, template_id).await?;
     let policy = enablement::Policy::load_for_space(&s.pool, &space).await?;
     let allowed = offered(&template, &policy, &space);
+    if input.offer_all {
+        input.capabilities = template
+            .available_capabilities
+            .iter()
+            .filter_map(candidate)
+            .collect();
+    }
     input
         .capabilities
         .retain(|candidate| allowed.contains(&candidate.id));
@@ -242,10 +286,10 @@ async fn draft(
         )
     };
     let bytes = relay(
-        &s,
+        s,
         &space,
         &template,
-        &headers,
+        headers,
         "creation-assistant/draft",
         serde_json::to_value(&input).map_err(anyhow::Error::from)?,
         "The agent could not be drafted. Your input is unchanged; please try again.",
@@ -253,10 +297,15 @@ async fn draft(
     .await?;
     let mut result: AgentDraftResult = serde_json::from_slice(&bytes).map_err(|_| unavailable())?;
     if result.system_prompt.trim().is_empty()
-        || [&result.name, &result.role, &result.description]
-            .into_iter()
-            .zip([60, 120, 300])
-            .any(|(value, max)| value.as_ref().is_some_and(|v| v.chars().count() > max))
+        || [
+            &result.name,
+            &result.role,
+            &result.description,
+            &result.usage_statement,
+        ]
+        .into_iter()
+        .zip([60, 120, 300, 2000])
+        .any(|(value, max)| value.as_ref().is_some_and(|v| v.chars().count() > max))
     {
         return Err(unavailable());
     }
@@ -268,7 +317,28 @@ async fn draft(
     });
     result.capability_ids.sort();
     result.capability_ids.dedup();
-    Ok(Json(result))
+    Ok(result)
+}
+
+/// A catalogue entry as the assistant reads it: its id, a name and a description.
+fn candidate(entry: &BTreeMap<String, Value>) -> Option<AgentDraftCapabilityCandidate> {
+    let field = |key: &str| {
+        entry
+            .get(key)
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|v| !v.is_empty())
+    };
+    let id = field("id")?;
+    Some(AgentDraftCapabilityCandidate {
+        id: truncate(id, 200),
+        name: truncate(field("name").or(field("label")).unwrap_or(id), 200),
+        description: truncate(field("description").unwrap_or_default(), 1000),
+    })
+}
+
+fn truncate(value: &str, max: usize) -> String {
+    value.chars().take(max).collect()
 }
 
 /// One bounded call to the template's pod with the caller's bearer, for the

@@ -13,17 +13,36 @@ import { normalizeApiError } from "@core/errors/normalizeApiError";
 import { findReservedPromptTag } from "@rework/utils/promptValidation";
 import { modelChoiceKey, parseModelChoice } from "@rework/features/capabilities/modelChoice";
 import {
-  useGetCreationAssistantSettingsQuery,
-  useResetCreationAssistantPromptMutation,
-  usePatchCreationAssistantSettingsMutation,
+  useGetAssistantSettingsQuery,
+  usePatchAssistantSettingsMutation,
+  useResetAssistantPromptMutation,
 } from "../../../../../slices/controlPlane/controlPlaneApiEnhancements";
-import type { PatchCreationAssistant } from "../../../../../slices/controlPlane/controlPlaneOpenApi";
+import type {
+  GetAssistantSettingsApiArg,
+  PatchAssistantSettings,
+} from "../../../../../slices/controlPlane/controlPlaneOpenApi";
+
+export type Assistant = GetAssistantSettingsApiArg["assistant"];
 import styles from "./PlatformPromptPage.module.css";
 
 const MAX_CHARS = 20_000;
-const KEY = "rework.platformPrompt.creationAssistant";
+const KEYS: Record<Assistant, string> = {
+  "creation-assistant": "rework.platformPrompt.creationAssistant",
+  "process-assistant": "rework.platformPrompt.processAssistant",
+};
 
-export default function CreationAssistantPane({ organizationId }: { organizationId: string }) {
+/** Instructions, model and reasoning of an organization's assistant. The creation
+ * assistant's default text comes from each runtime; the process assistant's is the
+ * platform's own. */
+export default function AssistantPromptPane({
+  organizationId,
+  assistant,
+}: {
+  organizationId: string;
+  assistant: Assistant;
+}) {
+  const KEY = KEYS[assistant];
+  const creation = assistant === "creation-assistant";
   const { t } = useTranslation();
   const { showSuccess, showError } = useToast();
   const { showConfirmationDialog } = useConfirmationDialog();
@@ -33,9 +52,9 @@ export default function CreationAssistantPane({ organizationId }: { organization
     isError,
     error,
     refetch,
-  } = useGetCreationAssistantSettingsQuery({ organizationId }, { refetchOnMountOrArgChange: true });
-  const [save, { isLoading: isSaving }] = usePatchCreationAssistantSettingsMutation();
-  const [reset, { isLoading: isResetting }] = useResetCreationAssistantPromptMutation();
+  } = useGetAssistantSettingsQuery({ organizationId, assistant }, { refetchOnMountOrArgChange: true });
+  const [save, { isLoading: isSaving }] = usePatchAssistantSettingsMutation();
+  const [reset, { isLoading: isResetting }] = useResetAssistantPromptMutation();
   const busy = isFetching || isSaving || isResetting;
   const mounted = useRef(true);
   useEffect(() => {
@@ -46,7 +65,10 @@ export default function CreationAssistantPane({ organizationId }: { organization
   }, []);
   const [runtimeId, setRuntimeId] = useState<string>();
   const source = data?.defaults.find((item) => item.runtime_id === runtimeId) ?? data?.defaults[0];
-  const unavailable = !source || source.source_unavailable || source.creation_assistant_prompt === null;
+  const defaultText = creation ? source?.creation_assistant_prompt : data?.builtin_text;
+  const unavailable = creation
+    ? !source || source.source_unavailable || source.creation_assistant_prompt === null
+    : !data?.builtin_text;
   const [editedText, setText] = useState<string>();
   const [editedModel, setModel] = useState<string>();
   const [editedReasoning, setReasoning] = useState<boolean>();
@@ -60,7 +82,7 @@ export default function CreationAssistantPane({ organizationId }: { organization
   };
   // Successful writes refetch canonical values, including the separate text audit.
   useEffect(discard, [data?.text, data?.updated_at, data?.text_updated_at]);
-  const text = editedText ?? data?.text ?? source?.creation_assistant_prompt ?? "";
+  const text = editedText ?? data?.text ?? defaultText ?? "";
   const savedModel = data?.model ? modelChoiceKey(data.model) : "";
   const model = editedModel ?? savedModel;
   const reasoning = editedReasoning ?? data?.reasoning ?? false;
@@ -94,15 +116,14 @@ export default function CreationAssistantPane({ organizationId }: { organization
       : editedText !== undefined && !text.trim()
         ? t(`${KEY}.empty`)
         : undefined;
+  const revisedDates = creation
+    ? (data?.defaults ?? []).map((item) => item.creation_assistant_prompt_revised_at)
+    : [data?.builtin_revised_at];
   const revised =
     data?.text !== null &&
     data?.text_updated_at &&
-    data.defaults.some(
-      (item) =>
-        item.creation_assistant_prompt_revised_at &&
-        item.creation_assistant_prompt_revised_at > data.text_updated_at!.slice(0, 10),
-    );
-  const patch: PatchCreationAssistant = {};
+    revisedDates.some((date) => date && date > data.text_updated_at!.slice(0, 10));
+  const patch: PatchAssistantSettings = {};
   // A text save, even unchanged, explicitly acknowledges a newer shipped prompt.
   if (editedText !== undefined) patch.text = text;
   if (editedModel !== undefined && model !== savedModel) patch.model = model ? parseModelChoice(model) : null;
@@ -113,7 +134,7 @@ export default function CreationAssistantPane({ organizationId }: { organization
   const saveSettings = async () => {
     if (!canSave) return;
     try {
-      await save({ organizationId, patchCreationAssistant: patch }).unwrap();
+      await save({ organizationId, assistant, patchAssistantSettings: patch }).unwrap();
       if (!mounted.current) return;
       discard();
       showSuccess({ summary: t(`${KEY}.saved`) });
@@ -131,7 +152,7 @@ export default function CreationAssistantPane({ organizationId }: { organization
       onConfirm: async () => {
         if (!mounted.current) return;
         try {
-          await reset({ organizationId }).unwrap();
+          await reset({ organizationId, assistant }).unwrap();
           if (!mounted.current) return;
           setText(undefined);
           setServerError(undefined);
@@ -187,21 +208,25 @@ export default function CreationAssistantPane({ organizationId }: { organization
           </Tooltip>
         </div>
       </div>
-      <Select
-        size="small"
-        label={t("rework.platformPrompt.source")}
-        value={source?.runtime_id}
-        options={data.defaults.map((item) => ({
-          key: item.runtime_id,
-          value: item.runtime_id,
-          label: item.runtime_id,
-        }))}
-        onChange={setRuntimeId}
-        disabled={busy}
-        emptyMessage={t("rework.platformPrompt.noSources")}
-      />
-      {unavailable && <p className={styles.warning}>{t("rework.platformPrompt.sourceUnavailable")}</p>}
-      {!!text.trim() && !text.includes("{language}") && <p className={styles.warning}>{t(`${KEY}.missingLanguage`)}</p>}
+      {creation && (
+        <Select
+          size="small"
+          label={t("rework.platformPrompt.source")}
+          value={source?.runtime_id}
+          options={data.defaults.map((item) => ({
+            key: item.runtime_id,
+            value: item.runtime_id,
+            label: item.runtime_id,
+          }))}
+          onChange={setRuntimeId}
+          disabled={busy}
+          emptyMessage={t("rework.platformPrompt.noSources")}
+        />
+      )}
+      {creation && unavailable && <p className={styles.warning}>{t("rework.platformPrompt.sourceUnavailable")}</p>}
+      {creation && !!text.trim() && !text.includes("{language}") && (
+        <p className={styles.warning}>{t(`${KEY}.missingLanguage`)}</p>
+      )}
       {revised && <p className={styles.warning}>{t(`${KEY}.newDefault`)}</p>}
       {data.text !== null && (
         <Button color="primary" variant="text" size="small" onClick={() => setShowDefault(!showDefault)}>
@@ -209,8 +234,8 @@ export default function CreationAssistantPane({ organizationId }: { organization
         </Button>
       )}
       {showDefault && data.text !== null && !unavailable && (
-        <pre className={`${styles.instructionsBody} ${styles.defaultPreview}`} data-testid="creation-assistant-default">
-          {source?.creation_assistant_prompt}
+        <pre className={`${styles.instructionsBody} ${styles.defaultPreview}`} data-testid={`${assistant}-default`}>
+          {defaultText}
         </pre>
       )}
       <div className={styles.editorSlot}>

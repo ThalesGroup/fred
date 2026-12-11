@@ -28,7 +28,7 @@ pub(super) async fn read(
         let (available, created, documents): (String, String, String) = sqlx::query_as(concat!(
             "with scoped as (", collective_spaces!("$1", "$2"), "), agents as (",
             "select a.* from agent_instance a join space s on s.id=a.space_id ",
-            "where a.space_id in (select * from scoped) and s.deletion_id is null) ",
+            "where a.space_id in (select * from scoped) and a.platform_role is null and s.deletion_id is null) ",
             "select (select count(*)::text from agents where enabled), ",
             "(select count(*)::text from agents where created_at >= $3 and created_at < $4 ",
             "and (created_at at time zone 'UTC')::date <> all($5::date[])), ",

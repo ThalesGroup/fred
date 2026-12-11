@@ -26,6 +26,8 @@ export interface ProcessAgentSpec {
   key: string;
   name: string;
   mission?: string;
+  /** What the process expects from the agent; its instructions are written from it. */
+  brief?: string;
   instructions?: string;
   skills: string[];
   knowledge?: string;
@@ -189,6 +191,7 @@ export function parseProcessYaml(text: string): ProcessParseResult {
           key: agent.key,
           name: agent.name,
           mission: asText(agent.item.mission),
+          brief: asText(agent.item.brief),
           instructions: asText(agent.item.instructions),
           skills: asTexts(agent.item.skills),
           knowledge: asText(agent.item.knowledge),

@@ -1,0 +1,442 @@
+//! Targeted edits of a process draft by key path (set, add, remove, move), applied
+//! to the YAML text itself: order, layout and comments of untouched entries stay.
+//! An edit is refused only when the text cannot be read, a path names nothing, or
+//! the result holds an unknown key; otherwise it is kept, with its diagnostics.
+
+use oneyaml::{Document, NodeKind, NodeRef, Path, PathSegment};
+use serde::{Deserialize, Serialize};
+use utoipa::ToSchema;
+
+use super::parse::{
+    MAX_TOTAL_CHARS, ProcessReport, ProcessScope, closest, parse_process, settings,
+};
+
+/// At most this many operations per call.
+pub const MAX_OPERATIONS: usize = 100;
+
+/// The process format, as a writer of process YAML needs it. Rules are enforced by
+/// the parser; this text only guides.
+pub const FORMAT_REFERENCE: &str = "\
+Process YAML, schema 2. Every `key` is English snake_case (a-z, 0-9, _ or -, at most 64), \
+unique in its list; names, descriptions and criteria are written in the team's language.
+
+schema: 2
+key: bid_response                  # the process key
+name: Réponse à appel d'offres
+description: ...                   # optional, 1000 characters at most
+roles:                             # at least one; who reviews or decides
+  - { key: bid_manager, name: Chef d'offre, description: ... }
+expected:                          # optional: documents the project brings
+  - { key: tender_file, name: Dossier de consultation }
+agents:                            # optional: agents the process creates in a project
+  - key: tender_analyst
+    name: Analyste DCE
+    mission: One sentence shown when a person confirms the creation.
+    brief: ...                     # one paragraph, 4000 characters at most: role and phases,
+                                   # inputs, deliverables and their form, tone and constraints,
+                                   # who uses it, main risks; the agent is written from it
+    instructions: ...              # optional override of the written instructions, 8000 at most
+phases:                            # at least one, 30 at most
+  - key: qualification
+    name: Qualification
+    description: ...               # optional
+    needs: [other_phase]           # optional: phases that come before (no cycle)
+    context: ...                   # optional guidance, 4000 characters at most
+    optional: true                 # optional, default false
+    gate:                          # optional: a decision closes the phase
+      type: approval               # approval | go_no_go
+      by: bid_manager              # role key; absent: any member who can write
+      criteria: [Budget validé]
+      requires: [summary]          # deliverable or expected document keys
+    activities:                    # 30 at most per phase, at least one required
+      - key: analyse_tender
+        name: Analyser le DCE
+        description: ...
+        review_by: bid_manager     # optional role key
+        agent: team/analyst        # or a list; organization/, team/, project/ or process/<agents key>
+        inputs: [expected:tender_file, deliverable:summary]   # document:<uuid> in a project only
+        deliverables:
+          - { key: summary, name: Synthèse }
+        updates: [summary]         # deliverables of earlier activities it revises
+        context: ...
+        required: false            # optional, default true
+completion:                        # optional
+  by: bid_manager
+  criteria: [...]
+  deliverables: [summary]
+
+An input refers to a deliverable of an upstream phase or an expected document. \
+Text values hold no template markers ({{, {%, ${).
+
+Operations (edit_process): a path is a key path from the root. List items are named \
+by their key (phases.qualification.activities.analyse_tender.name), by their text in a \
+list of references (phases.chiffrage.needs.qualification), or by position \
+(phases[0].activities[1], as diagnostics write it).
+- {op: set, path, value}: sets a field, creating it when missing.
+- {op: add, path, value, before?}: adds an item to a list (created when missing), \
+before the item `before` names, or at the end.
+- {op: remove, path}: removes a field or a list item.
+- {op: move, path, to?, before?}: moves a list item with its comments into the list \
+`to` (default: its own list), before the item `before` names, or at the end.
+";
+
+/// One change to a process draft. A path is a key path from the root: list items
+/// are named by their `key` (`phases.chiffrage.activities.bpu.name`), by their
+/// text for a list of references (`phases.depot.needs.memoire`), or by position
+/// (`phases[2].activities[0]`, as in diagnostics).
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize, ToSchema)]
+#[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
+pub enum ProcessOperation {
+    /// Sets the value at `path`; a missing field is created.
+    Set {
+        path: String,
+        #[schema(value_type = Object)]
+        value: serde_json::Value,
+    },
+    /// Adds `value` to the list at `path` (created when missing), before the item
+    /// `before` names, or at the end.
+    Add {
+        path: String,
+        #[schema(value_type = Object)]
+        value: serde_json::Value,
+        #[serde(default)]
+        before: Option<String>,
+    },
+    /// Removes the field or list item at `path`.
+    Remove { path: String },
+    /// Moves the list item at `path`, with its comments, into the list `to`
+    /// (default: its own list), before the item `before` names, or at the end.
+    Move {
+        path: String,
+        #[serde(default)]
+        to: Option<String>,
+        #[serde(default)]
+        before: Option<String>,
+    },
+}
+
+/// Why nothing was written.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, ToSchema)]
+pub struct EditRefusal {
+    /// `unreadable_yaml`, `unknown_key`, `unknown_path`, `not_empty`, `invalid_operation`.
+    pub rule: String,
+    /// The path concerned; `.` for the document.
+    pub path: String,
+    pub message: String,
+    /// Closest valid names, for an unknown path segment or key.
+    pub suggestions: Vec<String>,
+    /// Index of the refused operation, when one is.
+    #[schema(required = true)]
+    pub operation: Option<usize>,
+}
+
+#[derive(Debug)]
+pub struct EditOutcome {
+    pub yaml: String,
+    pub report: ProcessReport,
+}
+
+fn refusal(rule: &str, path: &str, message: String) -> EditRefusal {
+    EditRefusal {
+        rule: rule.into(),
+        path: if path.is_empty() {
+            ".".into()
+        } else {
+            path.into()
+        },
+        message,
+        suggestions: Vec::new(),
+        operation: None,
+    }
+}
+
+/// The text of a scalar, or the `key` field of a mapping: what names a list item.
+fn item_name(node: NodeRef<'_>) -> Option<String> {
+    match node.kind() {
+        NodeKind::Scalar => node.as_str().map(|s| s.into_owned()),
+        NodeKind::Mapping => node
+            .get("key")
+            .and_then(|key| key.as_str())
+            .map(|s| s.into_owned()),
+        _ => None,
+    }
+}
+
+fn names(list: NodeRef<'_>) -> Vec<String> {
+    list.as_sequence()
+        .map(|seq| seq.iter().filter_map(item_name).collect())
+        .unwrap_or_default()
+}
+
+/// The position a segment names in a list: an index, or the item so named.
+fn position(list: NodeRef<'_>, segment: &PathSegment, at: &str) -> Result<usize, EditRefusal> {
+    let len = list.as_sequence().map_or(0, |seq| seq.len());
+    match segment {
+        PathSegment::Index(index) if *index < len => Ok(*index),
+        PathSegment::Index(index) => Err(refusal(
+            "unknown_path",
+            at,
+            format!("The list has {len} items; there is no item {index}."),
+        )),
+        PathSegment::Key(name) => {
+            let all = names(list);
+            all.iter().position(|n| n == name).ok_or_else(|| {
+                let mut error = refusal(
+                    "unknown_path",
+                    at,
+                    format!("No item `{name}` in this list."),
+                );
+                error.suggestions = closest(name, all.iter().map(String::as_str));
+                error
+            })
+        }
+        _ => Err(refusal(
+            "unknown_path",
+            at,
+            "Unsupported path segment.".into(),
+        )),
+    }
+}
+
+/// Resolves a key path to the positional path the document understands. Fields
+/// that do not exist yet are kept as written: `set` creates them.
+fn resolve(doc: &Document, path: &str) -> Result<Path, EditRefusal> {
+    let parsed = Path::parse(path.trim()).map_err(|error| {
+        refusal(
+            "invalid_operation",
+            path,
+            format!("Unreadable path: {}.", error.reason()),
+        )
+    })?;
+    let mut resolved = Path::new();
+    for segment in parsed.segments() {
+        let node = doc.get_path(&resolved);
+        match node.map(NodeRef::kind) {
+            Some(NodeKind::Sequence) => {
+                let list = node.expect("checked above");
+                resolved.push_index(position(list, segment, &resolved.to_string())?);
+            }
+            Some(NodeKind::Mapping) | None => match segment {
+                PathSegment::Key(key) => resolved.push_key(key.clone()),
+                _ => {
+                    return Err(refusal(
+                        "unknown_path",
+                        &resolved.to_string(),
+                        "This is not a list.".into(),
+                    ));
+                }
+            },
+            Some(_) => {
+                return Err(refusal(
+                    "unknown_path",
+                    &resolved.to_string(),
+                    "A plain value has no fields.".into(),
+                ));
+            }
+        }
+    }
+    Ok(resolved)
+}
+
+fn existing<'d>(doc: &'d Document, path: &Path, written: &str) -> Result<NodeRef<'d>, EditRefusal> {
+    doc.get_path(path).ok_or_else(|| {
+        let mut error = refusal("unknown_path", written, "Nothing at this path.".into());
+        let mut parent = path.clone();
+        parent.pop();
+        if let Some(PathSegment::Key(key)) = path.segments().last()
+            && let Some(mapping) = doc.get_path(&parent).and_then(NodeRef::as_mapping)
+        {
+            let fields: Vec<String> = mapping
+                .iter()
+                .filter_map(|(k, _)| k.as_str().map(|s| s.into_owned()))
+                .collect();
+            error.suggestions = closest(key, fields.iter().map(String::as_str));
+        }
+        error
+    })
+}
+
+fn list_index(
+    doc: &Document,
+    list: &Path,
+    before: Option<&str>,
+    written: &str,
+) -> Result<usize, EditRefusal> {
+    let node = doc.get_path(list);
+    let len = node
+        .and_then(NodeRef::as_sequence)
+        .map_or(0, |seq| seq.len());
+    match (before, node) {
+        (None, _) => Ok(len),
+        (Some(name), Some(node)) => {
+            let segment = name
+                .parse::<usize>()
+                .map_or_else(|_| PathSegment::Key(name.into()), PathSegment::Index);
+            position(node, &segment, written)
+        }
+        (Some(_), None) => Ok(0),
+    }
+}
+
+fn edit_error(error: impl std::fmt::Display, path: &str) -> EditRefusal {
+    refusal("invalid_operation", path, error.to_string())
+}
+
+fn apply_one(doc: &mut Document, operation: &ProcessOperation) -> Result<(), EditRefusal> {
+    match operation {
+        ProcessOperation::Set { path, value } => {
+            let target = resolve(doc, path)?;
+            if target.is_empty() {
+                return Err(refusal(
+                    "invalid_operation",
+                    path,
+                    "Set a field, not the whole process.".into(),
+                ));
+            }
+            doc.set_path(&target, value)
+                .map_err(|e| edit_error(e, path))?;
+        }
+        ProcessOperation::Add {
+            path,
+            value,
+            before,
+        } => {
+            let list = resolve(doc, path)?;
+            match doc.get_path(&list).map(NodeRef::kind) {
+                None => {
+                    doc.set_path(&list, vec![value])
+                        .map_err(|e| edit_error(e, path))?;
+                }
+                Some(NodeKind::Sequence) => {
+                    let index = list_index(doc, &list, before.as_deref(), path)?;
+                    doc.get_path_mut(&list)
+                        .and_then(|mut node| node.insert_at(index, value).map(|_| ()))
+                        .map_err(|e| edit_error(e, path))?;
+                }
+                Some(_) => {
+                    return Err(refusal(
+                        "invalid_operation",
+                        path,
+                        "This is not a list.".into(),
+                    ));
+                }
+            }
+        }
+        ProcessOperation::Remove { path } => {
+            let target = resolve(doc, path)?;
+            existing(doc, &target, path)?;
+            // The removed entry and its comments are dropped on purpose.
+            drop(doc.remove_path(&target).map_err(|e| edit_error(e, path))?);
+        }
+        ProcessOperation::Move { path, to, before } => {
+            let source = resolve(doc, path)?;
+            existing(doc, &source, path)?;
+            if !matches!(source.segments().last(), Some(PathSegment::Index(_))) {
+                return Err(refusal(
+                    "invalid_operation",
+                    path,
+                    "Only a list item can be moved.".into(),
+                ));
+            }
+            let mut destination = source.clone();
+            destination.pop();
+            if let Some(to) = to {
+                destination = resolve(doc, to)?;
+                if doc.get_path(&destination).map(NodeRef::kind) != Some(NodeKind::Sequence) {
+                    return Err(refusal(
+                        "invalid_operation",
+                        to,
+                        "The destination is not a list.".into(),
+                    ));
+                }
+            }
+            // Item names stay valid after the removal; positions are read after it.
+            let destination_text = destination.to_string();
+            let removed = doc.remove_path(&source).map_err(|e| edit_error(e, path))?;
+            let index = list_index(doc, &destination, before.as_deref(), &destination_text)?;
+            doc.get_path_mut(&destination)
+                .map_err(|e| edit_error(e, path))?
+                .insert_removed_at(index, removed)
+                .map_err(|e| edit_error(e.into_parts().0, path))?;
+        }
+    }
+    Ok(())
+}
+
+fn finish(yaml: String, scope: ProcessScope) -> Result<EditOutcome, EditRefusal> {
+    if yaml.chars().count() > MAX_TOTAL_CHARS {
+        return Err(refusal(
+            "limit_total",
+            ".",
+            format!("The process would exceed {MAX_TOTAL_CHARS} characters."),
+        ));
+    }
+    let report = parse_process(&yaml, scope);
+    if let Some(unknown) = report
+        .diagnostics
+        .iter()
+        .find(|d| matches!(d.rule.as_str(), "unknown_key" | "yaml_syntax"))
+    {
+        let rule = if unknown.rule == "yaml_syntax" {
+            "unreadable_yaml"
+        } else {
+            "unknown_key"
+        };
+        let mut error = refusal(rule, &unknown.path, unknown.message.clone());
+        error.suggestions = unknown.suggestions.clone();
+        return Err(error);
+    }
+    Ok(EditOutcome { yaml, report })
+}
+
+/// Applies `operations` in order, all or nothing.
+pub fn apply_operations(
+    yaml: &str,
+    scope: ProcessScope,
+    operations: &[ProcessOperation],
+) -> Result<EditOutcome, EditRefusal> {
+    if operations.is_empty() || operations.len() > MAX_OPERATIONS {
+        return Err(refusal(
+            "invalid_operation",
+            ".",
+            format!("Give between 1 and {MAX_OPERATIONS} operations."),
+        ));
+    }
+    if yaml.trim().is_empty() {
+        return Err(refusal(
+            "empty_draft",
+            ".",
+            "The draft is empty: write the whole process first.".into(),
+        ));
+    }
+    let mut doc = Document::parse_with(yaml, &settings()).map_err(|error| {
+        refusal(
+            "unreadable_yaml",
+            ".",
+            format!("The current draft cannot be read ({error}); it must be corrected first."),
+        )
+    })?;
+    for (index, operation) in operations.iter().enumerate() {
+        apply_one(&mut doc, operation).map_err(|mut error| {
+            error.operation = Some(index);
+            error
+        })?;
+    }
+    finish(doc.to_string(), scope)
+}
+
+/// Writes a whole process, only over an empty draft (creation, conversion).
+pub fn write_whole(
+    current: &str,
+    yaml: &str,
+    scope: ProcessScope,
+) -> Result<EditOutcome, EditRefusal> {
+    if !current.trim().is_empty() {
+        return Err(refusal(
+            "not_empty",
+            ".",
+            "The draft is not empty: change it with targeted operations.".into(),
+        ));
+    }
+    finish(yaml.to_owned(), scope)
+}

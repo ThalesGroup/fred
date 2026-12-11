@@ -3,7 +3,7 @@
 
 // The one editor (team process or project draft): Vue and YAML tabs on the same
 // YAML text. The Vue tab shows the last valid parse while the YAML is broken.
-// Room is left on the right for the assistant panel (later).
+// The page places the assistant panel on its right.
 
 import { useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";

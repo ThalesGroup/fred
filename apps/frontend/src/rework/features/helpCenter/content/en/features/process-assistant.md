@@ -1,0 +1,61 @@
+---
+title: The process assistant
+order: 35
+description: Write a team process in a conversation, with your documents.
+icon: auto_awesome
+---
+
+# The process assistant
+
+A **process** describes work your team does again and again: its phases, its
+activities, who reviews or decides, the expected deliverables and the agents
+that help. The **process assistant** writes it with you, in a conversation on
+the right of the editor.
+
+## Working with the assistant
+
+Open a team process, or a project's process in edit mode. The assistant shows
+on the right; the **Assistant** button opens it again when it is hidden.
+
+- Describe how you work in your own words. The assistant proposes phases,
+  activities, roles and deliverables, and asks when something is unclear.
+- Each change shows at once in the view and in the process text. While it
+  works, the editor is read-only.
+- The assistant saves the draft even when a rule is broken, then explains
+  what is left to fix.
+- If you edit the draft at the same time, it reads your version again and
+  redoes its change on it: it never overwrites your work.
+
+Publishing the process, applying it to a project and making decisions stay
+with you: the assistant only edits the draft.
+
+## Attaching your documents
+
+Attach your reference documents to the conversation: a procedure, a
+deliverable template, a past file. The **Documents read** bar, above the
+message field, lists what the assistant reads, and flags a document still
+**being read** or **unreadable**.
+
+## One conversation per process
+
+Each draft has its own conversation: reopening the editor brings it back.
+**New conversation** starts another one, without touching the draft.
+
+## The process's agents
+
+For each activity, the assistant first looks for an existing agent of the
+team or the project. When none fits, it proposes a new agent in one sentence.
+Once you accept, it describes it precisely: its role and the phases it
+serves, the documents it uses, the deliverables it produces, the expected
+tone, who uses it and the main risks.
+
+When the process is applied to a project, each new agent's instructions,
+description and Commitments text are written automatically from that description.
+The agents created stay **disabled** until a person reviews and validates
+their [Commitments](/help/en/features/agents#the-commitments-tab-review-before-enabling).
+
+## For administrators
+
+In **Platform prompts**, the **Process assistant** tab sets the assistant's
+instructions and the model it uses. Without a dedicated choice, it follows the
+creation assistant's model, then the organization's default model.

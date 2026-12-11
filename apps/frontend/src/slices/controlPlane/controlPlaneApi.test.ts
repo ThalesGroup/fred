@@ -126,20 +126,29 @@ describe("generated control-plane client", () => {
           })
         : new Response(null, { status: 204 }),
     );
-    const a = store.dispatch(api.endpoints.getCreationAssistantSettings.initiate({ organizationId: "org-a" }));
-    const b = store.dispatch(api.endpoints.getCreationAssistantSettings.initiate({ organizationId: "org-b" }));
+    const a = store.dispatch(
+      api.endpoints.getAssistantSettings.initiate({ organizationId: "org-a", assistant: "creation-assistant" }),
+    );
+    const b = store.dispatch(
+      api.endpoints.getAssistantSettings.initiate({ organizationId: "org-b", assistant: "creation-assistant" }),
+    );
     await Promise.all([a.unwrap(), b.unwrap()]);
     if (method === "PATCH")
       await store
         .dispatch(
-          api.endpoints.patchCreationAssistantSettings.initiate({
+          api.endpoints.patchAssistantSettings.initiate({
             organizationId: "org-a",
-            patchCreationAssistant: { reasoning: true },
+            assistant: "creation-assistant",
+            patchAssistantSettings: { reasoning: true },
           }),
         )
         .unwrap();
     else
-      await store.dispatch(api.endpoints.resetCreationAssistantPrompt.initiate({ organizationId: "org-a" })).unwrap();
+      await store
+        .dispatch(
+          api.endpoints.resetAssistantPrompt.initiate({ organizationId: "org-a", assistant: "creation-assistant" }),
+        )
+        .unwrap();
     await Promise.all(store.dispatch(api.util.getRunningQueriesThunk()));
     expect(fetch.mock.calls.filter(([r]) => r.method === "GET" && r.url.includes("org-a"))).toHaveLength(2);
     expect(fetch.mock.calls.filter(([r]) => r.method === "GET" && r.url.includes("org-b"))).toHaveLength(1);

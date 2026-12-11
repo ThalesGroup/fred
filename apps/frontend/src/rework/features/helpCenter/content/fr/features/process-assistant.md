@@ -1,0 +1,66 @@
+---
+title: L'assistant processus
+order: 35
+description: Écrire un processus de l'équipe en conversation, avec vos documents.
+icon: auto_awesome
+---
+
+# L'assistant processus
+
+Un **processus** décrit un travail que l'équipe refait souvent : ses phases,
+ses activités, qui relit ou décide, les livrables attendus et les agents qui
+aident. L'**assistant processus** l'écrit avec vous, en conversation, à droite
+de l'éditeur.
+
+## Travailler avec l'assistant
+
+Ouvrez un processus de l'équipe, ou le processus d'un projet en modification.
+L'assistant s'affiche à droite ; le bouton **Assistant** le rouvre s'il est
+masqué.
+
+- Décrivez votre façon de travailler avec vos mots. L'assistant propose des
+  phases, des activités, des rôles et des livrables, et pose des questions
+  quand un point n'est pas clair.
+- Chaque modification apparaît aussitôt dans la vue et dans le texte du
+  processus. Pendant qu'il travaille, l'éditeur passe en lecture seule.
+- L'assistant enregistre le brouillon même quand une règle n'est pas
+  respectée, puis explique ce qui reste à corriger.
+- Si vous modifiez le brouillon en même temps, il relit votre version et
+  refait sa modification dessus : il n'écrase jamais votre travail.
+
+Publier le processus, l'appliquer à un projet et prendre les décisions
+restent entre vos mains : l'assistant ne modifie que le brouillon.
+
+## Joindre vos documents
+
+Joignez vos documents de référence à la conversation : une procédure, un
+modèle de livrable, un ancien dossier. La barre **Documents lus**, au-dessus
+du champ de saisie, liste ce que l'assistant lit, et signale un document
+encore **en cours de lecture** ou **illisible**.
+
+## Une conversation par processus
+
+Chaque brouillon a sa conversation : en rouvrant l'éditeur, vous la
+retrouvez. **Nouvelle conversation** en démarre une autre, sans toucher au
+brouillon.
+
+## Les agents du processus
+
+Pour chaque activité, l'assistant cherche d'abord un agent existant de
+l'équipe ou du projet. Quand aucun ne convient, il vous propose un nouvel
+agent en une phrase. Une fois accepté, il le décrit précisément : son rôle et
+les phases qu'il sert, les documents qu'il utilise, les livrables qu'il
+produit, le ton attendu, qui l'utilise et les principaux risques.
+
+Quand le processus est appliqué à un projet, les instructions, la
+description et l'engagement de chaque nouvel agent sont rédigés
+automatiquement à partir de cette description. Les agents créés restent
+**désactivés** jusqu'à ce qu'une personne relise et valide leur
+[engagement](/help/fr/features/agents#l-onglet-engagement-relire-avant-d-activer).
+
+## Pour les administrateurs
+
+Dans **Prompts plateforme**, l'onglet **Assistant processus** règle les
+instructions de l'assistant et le modèle qu'il utilise. Sans choix dédié, il
+suit le modèle de l'assistant de création, puis le modèle par défaut de
+l'organisation.

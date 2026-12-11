@@ -4,14 +4,21 @@
 //! classifies a project's adjustments. Pure: no I/O, no authority.
 
 mod apply;
+mod edit;
 mod model;
 mod parse;
 mod state;
 
 pub use apply::{ApplyChange, ApplyPlan, diff_for_apply, reconcile_state, rewrite_agents};
+pub use edit::{
+    EditOutcome, EditRefusal, FORMAT_REFERENCE, MAX_OPERATIONS, ProcessOperation, apply_operations,
+    write_whole,
+};
 pub use model::*;
 pub use parse::*;
 pub use state::*;
 
+#[cfg(test)]
+mod edit_tests;
 #[cfg(test)]
 mod tests;

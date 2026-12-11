@@ -74,3 +74,45 @@ async def test_workspace_right_is_bound_only_to_trusted_delegation(
 
 def test_runtime_resolution_without_workspace_right_denies_draft_contribution():
     assert WeaverRuntimeResolution.model_fields["can_update_workspace"].default is False
+
+
+@pytest.mark.asyncio
+async def test_process_assistant_tools_come_from_their_own_service(monkeypatch):
+    transports = []
+
+    def transport(url, **kwargs):
+        transports.append(url)
+        return SimpleNamespace(url=url)
+
+    async def read() -> str:
+        """Read the draft."""
+        return "ok"
+
+    tool = StructuredTool.from_function(coroutine=read)
+    inventory = SimpleNamespace(
+        next_cursor=None,
+        tools=[SimpleNamespace(name="read_process")],
+        model_dump_json=lambda: "{}",
+    )
+    client = AsyncMock()
+    client.__aenter__.return_value = client
+    client.list_tools_mcp.return_value = inventory
+    monkeypatch.setattr(business_process_mcp, "Client", lambda *a, **k: client)
+    monkeypatch.setattr(business_process_mcp, "StreamableHttpTransport", transport)
+    monkeypatch.setattr(
+        business_process_mcp, "as_langchain_tool", AsyncMock(return_value=tool)
+    )
+    (loaded,) = await business_process_mcp.load_business_process_tools(
+        control_plane_url="https://control-plane.invalid/control-plane/v1/",
+        space_id="team",
+        session_id="conversation",
+        credentials=static_person_provider("person-token"),
+        can_update_workspace=False,
+        service="process-assistant",
+        server_id="process_authoring",
+    )
+    assert urlsplit(transports[0]).path == (
+        "/control-plane/v1/spaces/team/process-assistant/mcp"
+    )
+    assert loaded.metadata is not None
+    assert loaded.metadata["mcp_trusted_service"] == "process_authoring"

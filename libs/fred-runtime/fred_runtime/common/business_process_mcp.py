@@ -29,14 +29,21 @@ async def load_business_process_tools(
     session_id: str,
     credentials: OutboundCredentialProvider,
     can_update_workspace: bool,
+    service: str = "business-process",
+    server_id: str = "business_process",
 ) -> tuple[BaseTool, ...]:
-    """Use the server's schema, without a second Python business model or catalog."""
+    """Use the server's schema, without a second Python business model or catalog.
+
+    `service` names the native Control Plane surface (`business-process`, or
+    `process-assistant` for the process editor's assistant) and `server_id` the
+    trusted service its tools are tagged with.
+    """
     grant = await credentials.credentials()
     parameters = {**grant.parameters, "session_id": session_id}
     if grant.delegated:
         parameters["can_update_workspace"] = str(can_update_workspace).lower()
     url = grant_query_url(
-        f"{control_plane_url.rstrip('/')}/spaces/{quote(space_id, safe='')}/business-process/mcp",
+        f"{control_plane_url.rstrip('/')}/spaces/{quote(space_id, safe='')}/{service}/mcp",
         parameters,
     )
     client = Client(
@@ -73,10 +80,10 @@ async def load_business_process_tools(
                         ),
                         "metadata": {
                             **(tool.metadata or {}),
-                            MCP_SERVER_ID_METADATA_KEY: "business_process",
+                            MCP_SERVER_ID_METADATA_KEY: server_id,
                             MCP_SERVICE_METADATA_KEY: FredService.CONTROL_PLANE,
                             MCP_DELEGATED_METADATA_KEY: grant.delegated,
-                            "mcp_trusted_service": "business_process",
+                            "mcp_trusted_service": server_id,
                             "mcp_tool_name": candidate.name,
                             MCP_TOOL_DISPLAY_NAME_METADATA_KEY: candidate.name,
                         },

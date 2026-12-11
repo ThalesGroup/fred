@@ -13,6 +13,13 @@ agents:
   - key: juriste_ccap
     name: Juriste marchés publics
     mission: Vérifier les clauses du CCAP et signaler les risques juridiques.
+    brief: >
+      Pendant la qualification, relit le CCAP du dossier de consultation et rend
+      au chef d'offre une note courte qui liste les pénalités, les clauses de
+      responsabilité et les écarts avec nos conditions générales, chacun avec sa
+      référence d'article. Ton factuel et prudent, sans conseil juridique définitif.
+      Utilisé par l'équipe d'offre ; risque principal : une clause manquée ou mal
+      lue qui fausse la décision Go / No-Go.
     instructions: |
       Tu relis le CCAP d'un appel d'offres public. Tu relèves les pénalités,
       les clauses de responsabilité et les écarts avec nos conditions générales.

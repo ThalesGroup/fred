@@ -529,3 +529,8 @@
   font: var(--font-body-medium);
   overflow-wrap: anywhere;
 }
+
+/* The chat inside another page's side panel: the composer takes its width. */
+.embedded {
+  --composer-max-width: 100%;
+}

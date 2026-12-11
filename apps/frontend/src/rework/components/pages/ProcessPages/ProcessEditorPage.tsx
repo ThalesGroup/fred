@@ -5,7 +5,7 @@
 // edited, checked by the server on each save, and published as a new
 // immutable version through F5.
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import Button from "@shared/atoms/Button/Button";
@@ -24,6 +24,7 @@ import {
   useProcessPublishMutation,
   useProcessSaveDraftMutation,
 } from "../../../../slices/controlPlane/controlPlaneApiEnhancements";
+import { ProcessAssistantPanel } from "./ProcessAssistantPanel";
 import { ProcessEditorPanel } from "./ProcessEditorPanel";
 import { PublishProcessDialog } from "./PublishProcessDialog";
 import { diffProcesses, errorStatus, instanceDirectory } from "./processApi";
@@ -52,6 +53,8 @@ export default function ProcessEditorPage() {
   });
   const [publishing, setPublishing] = useState(false);
   const [publishError, setPublishError] = useState<string>();
+  const [assistantOpen, setAssistantOpen] = useState(true);
+  const [assistantBusy, setAssistantBusy] = useState(false);
 
   const { engine, status } = useDraftAutosave(
     (text, base) =>
@@ -80,6 +83,26 @@ export default function ProcessEditorPage() {
     setYaml(detail.draft_yaml);
     setChecks({ valid: detail.draft_valid, diagnostics: detail.diagnostics });
   }
+
+  // A turn starts from the saved draft and the editor waits for it; the
+  // assistant's changes are then reloaded from the server.
+  const wasBusy = useRef(false);
+  const reloadRef = useRef<() => void>(() => undefined);
+  reloadRef.current = () =>
+    void query
+      .refetch()
+      .unwrap()
+      .then(load)
+      .catch(() => undefined);
+  const onAssistantBusy = useCallback(
+    (busy: boolean) => {
+      setAssistantBusy(busy);
+      if (busy && !wasBusy.current) void engine.flush();
+      if (!busy && wasBusy.current) reloadRef.current();
+      wasBusy.current = busy;
+    },
+    [engine],
+  );
 
   // The server text is loaded once, from a fresh answer (a cached one may hold an
   // older draft revision); later answers come from saves and publications.
@@ -170,12 +193,23 @@ export default function ProcessEditorPage() {
             {[
               t("rework.processes.editor.draftOf", { version }),
               definition && checks.valid ? t("rework.processes.editor.valid") : t("rework.processes.editor.invalid"),
-              access.allowed && t(SAVE_STATUS_KEYS[status]),
+              access.allowed && (assistantBusy ? t("rework.processes.assistant.working") : t(SAVE_STATUS_KEYS[status])),
             ]
               .filter(Boolean)
               .join(" · ")}
           </span>
         </div>
+        {access.allowed && !assistantOpen && (
+          <Button
+            color="primary"
+            variant="outlined"
+            size="small"
+            icon={{ category: "outlined", type: "auto_awesome", filled: false }}
+            onClick={() => setAssistantOpen(true)}
+          >
+            {t("rework.processes.assistant.open")}
+          </Button>
+        )}
         {access.offered && (
           <Button
             color="primary"
@@ -197,8 +231,16 @@ export default function ProcessEditorPage() {
           }}
           agents={agents}
           diagnostics={checks.diagnostics}
-          readOnly={!access.allowed}
+          readOnly={!access.allowed || assistantBusy}
         />
+        {access.allowed && assistantOpen && (
+          <ProcessAssistantPanel
+            spaceId={teamId}
+            processId={processId}
+            onClose={() => setAssistantOpen(false)}
+            onBusyChange={onAssistantBusy}
+          />
+        )}
       </div>
       {publishing && definition && (
         <PublishProcessDialog

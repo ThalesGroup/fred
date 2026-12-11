@@ -59,3 +59,39 @@ async def test_guidance_stays_in_tools_without_mutating_the_turn():
     assert calls[0].messages == messages
     assert calls[0].tools == request.tools
     assert request.system_prompt == prompt
+
+
+@pytest.mark.asyncio
+async def test_process_authoring_contract_stays_in_tools():
+    from fred_capability_business_process.process_authoring import (
+        ProcessAuthoringCapability,
+    )
+
+    capability = ProcessAuthoringCapability()
+    assert capability.manifest.id == "process_authoring"
+    context = CapabilityContext(
+        identity=CapabilityIdentity(user_id="person", session_id="conversation"),
+        config=EmptyModel(),
+        turn_options=EmptyModel(),
+        services=RuntimeServices(),
+    )
+    (middleware,) = capability.middleware(context)
+    prompt = "<tools>\nNative MCP tools\n</tools>\n\n<agent_instructions>\nRules\n</agent_instructions>"
+    request = ModelRequest(
+        model=FakeMessagesListChatModel(responses=[]),
+        messages=[HumanMessage(content="Add a phase")],
+        tools=[],
+        system_message=SystemMessage(content=prompt),
+    )
+    received = []
+
+    async def handler(seen: ModelRequest) -> ModelResponse:
+        received.append(seen)
+        return ModelResponse(result=[AIMessage(content="Done")])
+
+    await middleware.awrap_model_call(request, handler)
+    effective = received[0].system_prompt
+    assert effective is not None
+    tools = effective.split("<tools>", 1)[1].split("</tools>", 1)[0]
+    assert "read_process" in tools and "edit_process" in tools
+    assert effective.endswith("<agent_instructions>\nRules\n</agent_instructions>")

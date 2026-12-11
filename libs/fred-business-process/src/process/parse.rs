@@ -72,7 +72,7 @@ impl ProcessReport {
     }
 }
 
-fn settings() -> Settings {
+pub(super) fn settings() -> Settings {
     Settings::new().limits(Limits::untrusted())
 }
 
@@ -228,7 +228,7 @@ fn levenshtein(a: &str, b: &str) -> usize {
 }
 
 /// Up to three valid values, closest first; a value containing the other ranks first.
-fn closest<'v>(value: &str, valid: impl IntoIterator<Item = &'v str>) -> Vec<String> {
+pub(super) fn closest<'v>(value: &str, valid: impl IntoIterator<Item = &'v str>) -> Vec<String> {
     let mut ranked: Vec<(bool, usize, &str)> = valid
         .into_iter()
         .map(|v| {
@@ -422,6 +422,9 @@ impl Checker<'_> {
                 &agent.mission,
                 Some(MAX_DESCRIPTION_CHARS),
             );
+            if let Some(brief) = &agent.brief {
+                self.text(format!("agents[{i}].brief"), brief, Some(MAX_CONTEXT_CHARS));
+            }
             if let Some(instructions) = &agent.instructions {
                 self.text(
                     format!("agents[{i}].instructions"),

@@ -2304,7 +2304,8 @@
         "network": "Unable to reach the server. Check your connection.",
         "server": "The server could not complete the request. Please try again later.",
         "unexpected": "The request could not be completed.",
-        "capabilityUnavailable": "A selected capability or connection is unavailable. Check its availability and the space permissions."
+        "capabilityUnavailable": "A selected capability or connection is unavailable. Check its availability and the space permissions.",
+        "engagementNotValidated": "Validate the content of the agent's Commitments tab before enabling it."
       },
       "templateUploadsUnavailable": "Agent template uploads are not connected yet. Use the shared platform template or the built-in template."
     },
@@ -3548,6 +3549,8 @@
       },
       "activate": "Activate",
       "catalogWarning": "MCP configuration drift — recreate to resolve",
+      "engagementPending": "Commitments to validate",
+      "engagementPendingToggle": "Validate the agent's Commitments tab first",
       "chat": "Chat",
       "deactivate": "Deactivate",
       "edit": "Edit",
@@ -5825,7 +5828,13 @@
           "usageStatement": {
             "label": "Use case",
             "intro": "To ensure your agent complies with applicable standards and regulations, please describe in detail this agent's purpose, its intended uses, and the associated risks.",
-            "placeholder": "Purpose, target users, impacted parties, data handled, outputs/deliverables, impact if the agent errs..."
+            "placeholder": "Purpose, target users, impacted parties, data handled, outputs/deliverables, impact if the agent errs...",
+            "review": {
+              "checkbox": "I have read and validated this content",
+              "validatedBy": "Validated by {{user}} on {{date}} at {{time}}",
+              "legacy": "Validated before validation was introduced",
+              "pending": "Until this content is validated, the agent stays disabled."
+            }
           },
           "recommendedModel": {
             "label": "Recommended model",
@@ -5850,19 +5859,20 @@
         "creationAssistant": {
           "open": "Assistant",
           "title": "Creation assistant",
-          "intro": "Describe in your own words what your agent should do: its role, its mission, its audience, its constraints… The assistant suggests a name, a role, a description, instructions (the system prompt) and capabilities. You choose what to keep.",
+          "intro": "Describe in your own words what your agent should do: its role, its mission, its audience, its constraints… The assistant suggests a name, a role, a description, instructions (the system prompt), capabilities and the Commitments tab's text. You choose what to keep.",
           "descriptionLabel": "What your agent should do",
           "descriptionPlaceholder": "Example: an assistant for the HR team that answers employees' questions about leave and health insurance from our internal documents. Friendly tone, short answers, always cite the source document. Never give legal advice.",
           "generate": "Suggest",
           "loading": "Preparing suggestions…",
           "apply": "Apply",
           "editDescription": "Edit the description",
-          "identityHeading": "Proposed identity",
+          "identityHeading": "Proposed identity and commitments",
           "promptHeading": "Suggested system prompt",
           "fields": {
             "name": "Name",
             "role": "Role",
-            "description": "Description"
+            "description": "Description",
+            "usageStatement": "Commitments"
           },
           "capabilitiesHeading": "Recommended capabilities",
           "noCapabilities": "No capability recommended: the agent will answer from its instructions alone.",
@@ -5877,6 +5887,7 @@
               "name": "Name",
               "role": "Role",
               "description": "Description",
+              "usageStatement": "Commitments",
               "capabilities": "Capability selection"
             }
           },
@@ -6204,7 +6215,8 @@
       "tabs": {
         "aria": "Organization prompts",
         "system": "Common prompt",
-        "creationAssistant": "Creation assistant"
+        "creationAssistant": "Creation assistant",
+        "processAssistant": "Process assistant"
       },
       "creationAssistant": {
         "title": "Creation assistant",
@@ -6242,7 +6254,36 @@
       "adoptDefault": "Adopt this default",
       "useDefault": "Copy this default into the editor",
       "defaultPreview": "Default common prompt",
-      "loadFailed": "Could not load the organization prompt settings."
+      "loadFailed": "Could not load the organization prompt settings.",
+      "processAssistant": {
+        "title": "Process assistant",
+        "badgeDefault": "Default",
+        "badgeCustom": "Customised",
+        "subtitle": "The process assistant helps teams write their processes, in the editor. These are the instructions it follows. It reads and edits the open draft and the files attached to its conversation.",
+        "hint": "Adapt the instructions to your organization. Restore default uses the platform's text again and keeps the model and reasoning settings.",
+        "viewDefault": "View default",
+        "hideDefault": "Hide default",
+        "empty": "The instructions cannot be empty.",
+        "reset": "Restore default",
+        "resetConfirm": {
+          "title": "Restore the default text?",
+          "message": "Your customized instructions will be deleted. The process assistant will use the platform's text again. The model and reasoning settings are kept."
+        },
+        "resetDone": "Default text restored.",
+        "resetFailed": "Could not restore the default text.",
+        "saved": "Process assistant settings saved.",
+        "saveFailed": "Could not save the process assistant settings.",
+        "model": {
+          "label": "Model",
+          "default": "Default creation model",
+          "missing": "{{id}} (no longer selectable)"
+        },
+        "reasoning": {
+          "label": "Reasoning",
+          "unsupported": "Reasoning is not permitted for this model."
+        },
+        "newDefault": "A newer default text is available. Review it, then save your text again to acknowledge it."
+      }
     },
     "wiki": {
       "title": "Wiki",
@@ -8030,7 +8071,7 @@
         },
         "commitments": {
           "title": "The use case, then Create",
-          "body": "Required: the agent's purpose, its users, the data it uses and the impact of a mistake. Paste our example in the Commitments tab. Click Next to highlight Create, or click Create directly to create the agent.",
+          "body": "Required: the agent's purpose, its users, the data it uses and the impact of a mistake. Paste our example in the Commitments tab, read it and tick \"I have read and validated this content\" so the agent is enabled. Click Next to highlight Create, or click Create directly to create the agent.",
           "suggest": {
             "usage": {
               "label": "Use case",
@@ -8279,7 +8320,7 @@
         },
         "commitments": {
           "title": "The use case, then Create",
-          "body": "Required before creating the agent. Paste our example in the Commitments tab. Click Next to highlight Create, or click Create directly to create the agent.",
+          "body": "Required before creating the agent. Paste our example in the Commitments tab, read it and tick \"I have read and validated this content\" so the agent is enabled. Click Next to highlight Create, or click Create directly to create the agent.",
           "suggest": {
             "usage": {
               "label": "Use case",
@@ -8532,7 +8573,7 @@
         "toConfirm": "To confirm",
         "direct": "Applied without impact",
         "agentsTitle": "Agents to create in the project",
-        "agentsHelp": "The assistant creates them in the project after you confirm. Remove the ones you do not want.",
+        "agentsHelp": "They are created in the project after you confirm. Their instructions are written automatically from what the process expects of them, and they stay disabled until their Engagement is validated. Remove the ones you do not want.",
         "noAgent": "No agent will be created.",
         "onlyProject": "Only the project's copy changes. The changes are written in the project log.",
         "onlyProjectFrom": "Only the project's copy changes: the team process {{source}} stays unchanged. The changes are written in the project log.",
@@ -8736,6 +8777,21 @@
         "none": "Nobody",
         "edit": "Edit roles",
         "close": "Close"
+      },
+      "assistant": {
+        "title": "Process assistant",
+        "open": "Assistant",
+        "close": "Hide the assistant",
+        "newConversation": "New conversation",
+        "welcomeTitle": "Describe how you work",
+        "welcomeTeam": "The assistant writes the process with you: phases, activities, roles, deliverables and agents. Attach your reference documents; it uses them to make proposals. Each change shows at once in the view.",
+        "welcomeProject": "The assistant adapts this project's process with you. Attach your documents; it uses them to make proposals. Each change shows at once in the view; applying it to the project stays your decision.",
+        "documentsRead": "Documents read",
+        "documentPending": "being read",
+        "documentUnreadable": "unreadable",
+        "working": "The assistant is editing the draft…",
+        "unavailable": "Assistant unavailable",
+        "unavailableHelp": "The assistant cannot be opened here right now. You can keep editing the process."
       }
     }
   },

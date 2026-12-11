@@ -29,6 +29,8 @@ MAX_CREATION_ASSISTANT_PROMPT_CHARS = 20_000
 MAX_DRAFT_NAME_CHARS = 60
 MAX_DRAFT_ROLE_CHARS = 120
 MAX_DRAFT_DESCRIPTION_CHARS = 300
+# The agent form's "Engagement" text: a few short lines for the security review.
+MAX_DRAFT_USAGE_STATEMENT_CHARS = 2000
 # Generous: a template rarely offers more than a few dozen capabilities.
 MAX_DRAFT_CAPABILITIES = 500
 
@@ -90,7 +92,7 @@ class AgentDraftAdmission(ResolverFact):
 
 
 class AgentDraftResult(BaseModel):
-    """A drafted agent: short identity fields, system prompt, capabilities."""
+    """A drafted agent: short identity fields, Engagement text, system prompt, capabilities."""
 
     name: str | None = Field(default=None, max_length=MAX_DRAFT_NAME_CHARS)
     role: str | None = Field(default=None, max_length=MAX_DRAFT_ROLE_CHARS)
@@ -98,6 +100,11 @@ class AgentDraftResult(BaseModel):
         default=None,
         max_length=MAX_DRAFT_DESCRIPTION_CHARS,
         description="One sentence; None when the model gave none.",
+    )
+    usage_statement: str | None = Field(
+        default=None,
+        max_length=MAX_DRAFT_USAGE_STATEMENT_CHARS,
+        description="Proposed Engagement text (uses, users, data, risks); None when the model gave none.",
     )
     system_prompt: str
     capability_ids: list[str] = Field(

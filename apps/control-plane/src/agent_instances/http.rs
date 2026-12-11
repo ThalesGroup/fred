@@ -52,6 +52,11 @@ pub struct UpdateAgentInstanceRequest {
     pub role: Option<String>,
     #[schema(min_length = 1)]
     pub usage_statement: Option<String>,
+    /// True records the caller as the Engagement's reviewer, at the server time;
+    /// false withdraws the review and disables the agent. A changed
+    /// `usage_statement` without true clears the review and disables the agent.
+    /// Enabling an agent whose Engagement is not reviewed is refused with 409.
+    pub usage_validated: Option<bool>,
     /// Omitted keeps the saved list; [] clears it; same rules as on creation.
     #[schema(max_items = 3)]
     pub starter_prompts: Option<Vec<String>>,
@@ -92,6 +97,14 @@ pub struct ManagedAgentInstanceSummary {
     pub description: Option<String>,
     pub role: String,
     pub usage_statement: String,
+    /// The person who reviewed the Engagement; null with a review time means the
+    /// agent predates the review.
+    #[schema(required = true)]
+    pub usage_validated_by: Option<String>,
+    pub usage_validated_by_name: Option<String>,
+    /// Null until a person reviews the Engagement; the agent cannot be enabled before.
+    #[schema(required = true)]
+    pub usage_validated_at: Option<DateTime<Utc>>,
     pub starter_prompts: Vec<String>,
     /// The creation assistant rewrites the starter prompts when the agent is saved.
     pub starter_prompts_auto: bool,
@@ -119,7 +132,11 @@ pub struct ManagedAgentInstanceSummary {
 async fn resolve_authors(s: &AppState, items: &mut [ManagedAgentInstanceSummary]) {
     let subjects = items
         .iter()
-        .flat_map(|item| [item.created_by.clone(), item.updated_by.clone()])
+        .flat_map(|item| {
+            [item.created_by.clone(), item.updated_by.clone()]
+                .into_iter()
+                .chain(item.usage_validated_by.clone())
+        })
         .collect();
     let names = async {
         crate::api::organization_directory(s)?
@@ -133,6 +150,10 @@ async fn resolve_authors(s: &AppState, items: &mut [ManagedAgentInstanceSummary]
     for item in items {
         item.created_by_name = names.get(&item.created_by).cloned();
         item.updated_by_name = names.get(&item.updated_by).cloned();
+        item.usage_validated_by_name = item
+            .usage_validated_by
+            .as_ref()
+            .and_then(|subject| names.get(subject).cloned());
     }
 }
 
@@ -143,7 +164,7 @@ pub enum AgentInstanceStatus {
     Disabled,
 }
 
-fn record_to_summary(
+pub(crate) fn record_to_summary(
     record: AgentInstance,
     managed_offers: &[agents::catalog::StoredCapability],
 ) -> AppResult<ManagedAgentInstanceSummary> {
@@ -199,6 +220,9 @@ fn record_to_summary(
         description: record.description,
         role: tuning.role,
         usage_statement: tuning.usage_statement,
+        usage_validated_by: record.usage_validated_by,
+        usage_validated_by_name: None,
+        usage_validated_at: record.usage_validated_at,
         // Agents saved before the mode existed: those without prompts get them generated.
         starter_prompts_auto: tuning
             .starter_prompts_auto
@@ -617,7 +641,16 @@ async fn update_agent_instance(
     let discovery_changed = body
         .discoverable
         .is_some_and(|discoverable| discoverable != current.discoverable);
+    let previous_engagement = super::engagement_text(&current.tuning.0).map(str::to_owned);
     tuning::apply_update(&mut current, &body, template.as_ref(), capabilities)?;
+    super::review_engagement(
+        &mut current,
+        previous_engagement.as_deref(),
+        body.usage_validated,
+        matches!(body.status, Some(AgentInstanceStatus::Enabled)),
+        &user.uid,
+        Utc::now(),
+    )?;
     if let Some(discoverable) = body.discoverable {
         current.discoverable = discoverable;
     }
@@ -653,7 +686,8 @@ async fn update_agent_instance(
         record.configuration_revision == current.configuration_revision
             && !discovery_changed
             && body.starter_prompts.is_none()
-            && body.starter_prompts_auto.is_none(),
+            && body.starter_prompts_auto.is_none()
+            && body.usage_validated.is_none(),
     )
     .await?;
     crate::documents::powerpoint::word::saved_agent(

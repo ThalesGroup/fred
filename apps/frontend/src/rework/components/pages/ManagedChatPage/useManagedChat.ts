@@ -32,7 +32,10 @@ import { useDispatch, useSelector } from "react-redux";
 import { useFrontendProperties } from "../../../../hooks/useFrontendProperties";
 import { normalizeApiError } from "@core/errors/normalizeApiError";
 import { enhancedControlPlaneApi } from "../../../../slices/controlPlane/controlPlaneApiEnhancements";
-import type { ExecutionPreparation } from "../../../../slices/controlPlane/controlPlaneOpenApi";
+import type {
+  ExecutionPreparation,
+  ManagedAgentInstanceSummary,
+} from "../../../../slices/controlPlane/controlPlaneOpenApi";
 import { useComposerSettings } from "./useComposerSettings";
 import { DOCUMENT_SELECTION_SUPPORTED } from "@shared/molecules/DocumentLibraryScopePicker/documentLibrarySelection";
 import { useLocation, useSearchParams } from "react-router-dom";
@@ -114,9 +117,11 @@ interface UseManagedChatParams {
   teamId: string;
   agentInstanceId: string;
   spaceId?: string;
+  /** An agent no list shows (the platform's process assistant), given by its page. */
+  agent?: ManagedAgentInstanceSummary;
 }
 
-export function useManagedChat({ teamId, agentInstanceId, spaceId = "" }: UseManagedChatParams) {
+export function useManagedChat({ teamId, agentInstanceId, spaceId = "", agent }: UseManagedChatParams) {
   const [searchParams, setSearchParams] = useSearchParams();
   const { showError, showWarn } = useToast();
   const { notifyApiError } = useApiErrorToast();
@@ -357,16 +362,17 @@ export function useManagedChat({ teamId, agentInstanceId, spaceId = "" }: UseMan
 
   const { currentData: agentInstances } = useListAgentInstancesQuery(
     { spaceId },
-    { skip: !spaceId, refetchOnMountOrArgChange: true },
+    { skip: !spaceId || !!agent, refetchOnMountOrArgChange: true },
   );
   const ownInstance = agentInstances?.items.find((i) => i.agent_instance_id === agentInstanceId);
   // An agent of a parent space (a project's team) runs here too: look it up there
   // only when it is not one of this space's own agents.
   const { currentData: inheritedInstances } = useListInheritedAgentInstancesQuery(
     { spaceId },
-    { skip: !spaceId || !agentInstances || !!ownInstance, refetchOnMountOrArgChange: true },
+    { skip: !spaceId || !agentInstances || !!ownInstance || !!agent, refetchOnMountOrArgChange: true },
   );
-  const agentInstance = ownInstance ?? inheritedInstances?.items.find((i) => i.agent_instance_id === agentInstanceId);
+  const agentInstance =
+    agent ?? ownInstance ?? inheritedInstances?.items.find((i) => i.agent_instance_id === agentInstanceId);
   // Capabilities active in this session — drives the capability side-panel slot
   // (#1979, RFC §9 item 3). The host resolves each id against the plugin index.
   const capabilityIds = agentInstance?.selected_capability_ids ?? [];

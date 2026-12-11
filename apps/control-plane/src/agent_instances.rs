@@ -57,6 +57,9 @@ pub struct CreateAgentInstanceRequest {
     pub role: Option<String>,
     #[schema(min_length = 1)]
     pub usage_statement: String,
+    /// True when the author reviewed the Engagement text: the agent is created enabled
+    /// and the author recorded as its reviewer. Otherwise it is created disabled.
+    pub usage_validated: Option<bool>,
     /// Up to 3 suggestions shown under a new conversation's composer.
     /// Each is trimmed, empty entries are dropped, and each keeps at most 200 characters.
     #[schema(max_items = 3)]
@@ -189,7 +192,8 @@ pub(crate) async fn prepare_create(
             logical_name: body.logical_name.clone(),
             display_name: body.display_name.clone(),
             description: body.description.clone(),
-            enabled: true,
+            // Creation is never refused: an agent whose Engagement nobody reviewed waits disabled.
+            enabled: body.usage_validated == Some(true),
             created_by: user.uid.clone(),
             tuning,
         },
@@ -271,6 +275,7 @@ pub struct NewAgentInstance {
     pub logical_name: Option<String>,
     pub display_name: String,
     pub description: Option<String>,
+    /// True only when the author reviewed the Engagement text in this request.
     pub enabled: bool,
     pub created_by: String,
     /// Complete, already validated Swift tuning, including opaque capability envelopes.
@@ -297,9 +302,20 @@ pub struct AgentInstance {
     pub tuning: Json<Value>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
+    /// Set for an agent the platform provisions (`process_assistant`); never listed.
+    #[sqlx(default)]
+    pub platform_role: Option<String>,
+    /// Who reviewed the Engagement text; None with a time marks an agent that
+    /// predates the review.
+    #[sqlx(default)]
+    pub usage_validated_by: Option<String>,
+    /// None until a person reviews the Engagement: the agent cannot be enabled.
+    #[sqlx(default)]
+    pub usage_validated_at: Option<DateTime<Utc>>,
 }
 
 /// Returns the inserted row in the same statement, including database timestamps.
+/// An enabled creation records its author as the Engagement's reviewer.
 /// Omitted logical names use the new UUID, never the mutable display label.
 /// All logical-name collisions fail through the space-local unique constraint.
 pub async fn create<'e>(
@@ -313,8 +329,10 @@ pub async fn create<'e>(
     sqlx::query_as(
         "with a as (insert into agent_instance (
             agent_instance_id, space_id, template_id, source_runtime_id, source_agent_id,
-            display_name, description, enabled, created_by, tuning, logical_name
-        ) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) returning *)
+            display_name, description, enabled, created_by, tuning, logical_name,
+            usage_validated_by, usage_validated_at
+        ) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11,
+            case when $8 then $9 end, case when $8 then now() end) returning *)
         select a.*, r.* from a, agent_readiness(a.agent_instance_id, a.configuration_revision) r",
     )
     .bind(instance.agent_instance_id)
@@ -339,7 +357,8 @@ pub async fn get_for_space<'e>(
 ) -> sqlx::Result<Option<AgentInstance>> {
     sqlx::query_as(
         "select agent_instance_id, space_id, template_id, source_runtime_id, source_agent_id,
-            logical_name, display_name, description, discoverable, enabled, created_by, updated_by, tuning, configuration_revision, preparation_state, preparation_error, created_at, updated_at
+            logical_name, display_name, description, discoverable, enabled, created_by, updated_by, tuning, configuration_revision, preparation_state, preparation_error, created_at, updated_at, platform_role,
+            usage_validated_by, usage_validated_at
         from agent_instance, agent_readiness(agent_instance_id, configuration_revision)
         where space_id = $1 and agent_instance_id = $2",
     )
@@ -381,22 +400,34 @@ async fn find_callable(
     lock: bool,
 ) -> AppResult<(Space, AgentInstance)> {
     let query = if lock {
-        "select space_id from agent_instance
+        "select space_id, platform_role is not null from agent_instance
          where agent_instance_id = $1 and space_id = any($2) for share"
     } else {
-        "select space_id from agent_instance
+        "select space_id, platform_role is not null from agent_instance
          where agent_instance_id = $1 and space_id = any($2)"
     };
     // A disabled agent is found here too: `require_executable` then refuses it with
     // the same 409 in its own space and in the spaces below, which tells the user why.
-    let callee_space: Uuid = sqlx::query_scalar(query)
+    let (callee_space, platform): (Uuid, bool) = sqlx::query_as(query)
         .bind(agent_instance_id)
         .bind(&caller.path)
         .fetch_optional(&mut *conn)
         .await?
         .ok_or(AppError::NotFound)?;
+    // The organization's platform agent serves its teams and projects without
+    // reading the organization itself: it holds no content there. Its conversations
+    // open only through their own route, so a new session or a delegated call
+    // (`lock`) never reaches it.
+    if platform && lock {
+        return Err(AppError::NotFound);
+    }
+    let platform = platform
+        && callee_space == caller.organization
+        && matches!(caller.kind, SpaceKind::Team | SpaceKind::Project);
     let space = if callee_space == caller.id {
         caller.clone()
+    } else if platform {
+        Space::from(crate::db::space(&mut *conn, callee_space).await?)
     } else {
         // An ancestor's agent whose space the person cannot read is not callable
         // for them: the same 404 as an unknown agent, which also hides its existence.
@@ -407,11 +438,15 @@ async fn find_callable(
                 other => other,
             })?
     };
-    require_instance_space(space.kind)?;
+    if !platform {
+        require_instance_space(space.kind)?;
+    }
     let instance = get_for_space(&mut *conn, space.id, agent_instance_id)
         .await?
         .ok_or(AppError::NotFound)?;
-    if !authorization::can_use_agent(&mut *conn, instance.template_id, &space).await? {
+    // The template policy is the organization's, decided for the space it runs in.
+    let policy_space = if platform { caller } else { &space };
+    if !authorization::can_use_agent(&mut *conn, instance.template_id, policy_space).await? {
         return Err(AppError::NotFound);
     }
     Ok((space, instance))
@@ -428,11 +463,12 @@ pub(super) async fn list_by_space<'e>(
     sqlx::query_as(
         "select a.agent_instance_id, a.space_id, a.template_id, a.source_runtime_id, a.source_agent_id,
             a.logical_name, a.display_name, a.description, a.discoverable, a.enabled, a.created_by, a.updated_by,
-            a.tuning, a.configuration_revision, r.preparation_state, r.preparation_error, a.created_at, a.updated_at
+            a.tuning, a.configuration_revision, r.preparation_state, r.preparation_error, a.created_at, a.updated_at,
+            a.usage_validated_by, a.usage_validated_at
         from agent_instance a cross join agent_readiness(a.agent_instance_id, a.configuration_revision) r
         join agent_template_policy policy
             on policy.template_id = a.template_id and policy.organization_id = $2
-        where a.space_id = $1 and a.logical_name > coalesce($3, '')
+        where a.space_id = $1 and a.platform_role is null and a.logical_name > coalesce($3, '')
         order by a.logical_name limit $4",
     )
     .bind(space.id)
@@ -453,11 +489,12 @@ pub(super) async fn list_inherited<'e>(
     sqlx::query_as(
         "select a.agent_instance_id, a.space_id, a.template_id, a.source_runtime_id, a.source_agent_id,
             a.logical_name, a.display_name, a.description, a.discoverable, a.enabled, a.created_by, a.updated_by,
-            a.tuning, a.configuration_revision, r.preparation_state, r.preparation_error, a.created_at, a.updated_at
+            a.tuning, a.configuration_revision, r.preparation_state, r.preparation_error, a.created_at, a.updated_at,
+            a.usage_validated_by, a.usage_validated_at
         from agent_instance a cross join agent_readiness(a.agent_instance_id, a.configuration_revision) r
         join agent_template_policy policy
             on policy.template_id = a.template_id and policy.organization_id = $2
-        where a.space_id = any($1) and a.enabled
+        where a.space_id = any($1) and a.enabled and a.platform_role is null
         order by array_position($1, a.space_id) desc, a.logical_name limit $3",
     )
     .bind(ancestors)
@@ -533,7 +570,8 @@ pub async fn update<'e>(
                 (display_name, description, enabled, tuning - 'starter_prompts' - 'starter_prompts_auto')
                 is distinct from ($3, $4, $5, $6::jsonb - 'starter_prompts' - 'starter_prompts_auto')
                 then configuration_revision + 1 else configuration_revision end,
-            updated_by = $7, discoverable = $8
+            updated_by = $7, discoverable = $8,
+            usage_validated_by = $9, usage_validated_at = $10
         where space_id = $1 and agent_instance_id = $2 returning *)
         select a.*, r.* from a, agent_readiness(a.agent_instance_id, a.configuration_revision) r",
     )
@@ -545,8 +583,57 @@ pub async fn update<'e>(
     .bind(&instance.tuning)
     .bind(updated_by)
     .bind(instance.discoverable)
+    .bind(&instance.usage_validated_by)
+    .bind(instance.usage_validated_at)
     .fetch_one(ex)
     .await
+}
+
+/// The agent's Engagement text, which the organization's security team reads.
+fn engagement_text(tuning: &Value) -> Option<&str> {
+    tuning.get("usage_statement").and_then(Value::as_str)
+}
+
+/// Engagement review rules for an edit: only an agent whose Engagement a person
+/// reviewed can be enabled. A changed text clears the review and disables the agent
+/// unless the same request reviews it again. The stamp holds the caller and the
+/// server time, never client values; reviewing an unchanged, reviewed text keeps it.
+pub(crate) fn review_engagement(
+    instance: &mut AgentInstance,
+    previous_text: Option<&str>,
+    validated: Option<bool>,
+    enable: bool,
+    reviewer: &str,
+    now: DateTime<Utc>,
+) -> AppResult<()> {
+    let changed = engagement_text(&instance.tuning.0) != previous_text;
+    match validated {
+        Some(true) if changed || instance.usage_validated_at.is_none() => {
+            instance.usage_validated_by = Some(reviewer.to_owned());
+            instance.usage_validated_at = Some(now);
+        }
+        Some(true) => {}
+        Some(false) => {
+            instance.usage_validated_by = None;
+            instance.usage_validated_at = None;
+        }
+        None if changed => {
+            instance.usage_validated_by = None;
+            instance.usage_validated_at = None;
+        }
+        None => {}
+    }
+    if instance.usage_validated_at.is_none() {
+        if enable {
+            return Err(AppError::problem(
+                StatusCode::CONFLICT,
+                "agent_engagement_not_validated",
+                "Review and validate the agent's Engagement before enabling it.",
+            ));
+        }
+        instance.enabled = false;
+    }
+    Ok(())
 }
 
 pub(crate) fn require_revision(expected: i64, current: i64) -> crate::error::AppResult<()> {
@@ -605,4 +692,108 @@ pub(crate) async fn refresh_readiness(
             .unwrap_or_else(|| ("ready".into(), None));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn agent(text: &str, enabled: bool, reviewer: Option<&str>) -> AgentInstance {
+        let now = Utc::now();
+        AgentInstance {
+            agent_instance_id: Uuid::new_v4(),
+            space_id: Uuid::new_v4(),
+            discoverable: false,
+            template_id: Uuid::new_v4(),
+            source_runtime_id: "pod".into(),
+            source_agent_id: "agent".into(),
+            logical_name: "agent".into(),
+            display_name: "Agent".into(),
+            description: None,
+            enabled,
+            created_by: "alice".into(),
+            updated_by: "alice".into(),
+            configuration_revision: 1,
+            preparation_state: "ready".into(),
+            preparation_error: None,
+            tuning: Json(serde_json::json!({"usage_statement": text})),
+            created_at: now,
+            updated_at: now,
+            platform_role: None,
+            usage_validated_by: reviewer.map(str::to_owned),
+            usage_validated_at: reviewer.map(|_| now),
+        }
+    }
+
+    #[test]
+    fn enabling_requires_a_review() {
+        let mut unreviewed = agent("Use", false, None);
+        let refused =
+            review_engagement(&mut unreviewed, Some("Use"), None, true, "bob", Utc::now());
+        assert!(matches!(
+            refused,
+            Err(AppError::Problem {
+                code: "agent_engagement_not_validated",
+                ..
+            })
+        ));
+        let now = Utc::now();
+        review_engagement(&mut unreviewed, Some("Use"), Some(true), true, "bob", now).unwrap();
+        assert_eq!(unreviewed.usage_validated_by.as_deref(), Some("bob"));
+        assert_eq!(unreviewed.usage_validated_at, Some(now));
+    }
+
+    #[test]
+    fn a_changed_text_needs_a_new_review() {
+        let mut changed = agent("New", true, Some("bob"));
+        review_engagement(&mut changed, Some("Old"), None, false, "alice", Utc::now()).unwrap();
+        assert!(!changed.enabled);
+        assert!(changed.usage_validated_at.is_none() && changed.usage_validated_by.is_none());
+
+        let mut reviewed = agent("New", true, Some("bob"));
+        review_engagement(
+            &mut reviewed,
+            Some("Old"),
+            Some(true),
+            false,
+            "alice",
+            Utc::now(),
+        )
+        .unwrap();
+        assert!(reviewed.enabled);
+        assert_eq!(reviewed.usage_validated_by.as_deref(), Some("alice"));
+    }
+
+    #[test]
+    fn an_unchanged_review_and_a_legacy_one_are_kept() {
+        let mut same = agent("Use", true, Some("bob"));
+        let stamped = same.usage_validated_at;
+        review_engagement(
+            &mut same,
+            Some("Use"),
+            Some(true),
+            false,
+            "alice",
+            Utc::now(),
+        )
+        .unwrap();
+        assert_eq!(same.usage_validated_by.as_deref(), Some("bob"));
+        assert_eq!(same.usage_validated_at, stamped);
+
+        let mut legacy = agent("Use", true, None);
+        legacy.usage_validated_at = Some(Utc::now());
+        review_engagement(&mut legacy, Some("Use"), None, true, "alice", Utc::now()).unwrap();
+        assert!(legacy.enabled && legacy.usage_validated_by.is_none());
+
+        review_engagement(
+            &mut legacy,
+            Some("Use"),
+            Some(false),
+            false,
+            "alice",
+            Utc::now(),
+        )
+        .unwrap();
+        assert!(!legacy.enabled && legacy.usage_validated_at.is_none());
+    }
 }

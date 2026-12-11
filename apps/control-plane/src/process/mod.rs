@@ -8,6 +8,8 @@
 //! Process roles grant no space right: every action also requires Write now.
 
 mod agents;
+mod assistant;
+mod assistant_mcp;
 mod corpus;
 mod project;
 mod team;
@@ -23,6 +25,10 @@ use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use utoipa_axum::{router::OpenApiRouter, routes};
 use uuid::Uuid;
+
+pub use assistant::{ASSISTANT_CAPABILITY, ASSISTANT_PROMPT, assistant_prompt_revised_at};
+pub(crate) use assistant::{configure_turn, is_platform_agent};
+pub use assistant_mcp::routes as assistant_mcp_routes;
 
 use crate::{
     api::AppState,
@@ -49,6 +55,8 @@ pub fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(project::assign_project_process_roles))
         .routes(routes!(project::act_on_project_process))
         .routes(routes!(project::open_activity_page))
+        .routes(routes!(assistant::get_process_assistant))
+        .routes(routes!(assistant::create_process_conversation))
 }
 
 /// Role key -> subjects of project members who hold it.

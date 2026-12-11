@@ -273,10 +273,39 @@ pub(super) async fn save_process_draft(
 ) -> AppResult<Json<ProcessDraftSaved>> {
     // An invalid draft is still saved: it only cannot be published.
     let report = parse(&body.yaml, ProcessScope::Team)?;
-    let (key, name, description) = listed(&report);
     let (mut tx, space) =
         spaces::authorized_mutation(&s.pool, &user.uid, space_id, Permission::Write).await?;
     require_kind(&space, SpaceKind::Team)?;
+    let draft_revision = write_draft(
+        &mut tx,
+        space.id,
+        process_id,
+        body.base_revision,
+        &body.yaml,
+        &report,
+        &user.uid,
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(Json(ProcessDraftSaved {
+        draft_revision,
+        draft_valid: report.is_valid(),
+        diagnostics: report.diagnostics,
+    }))
+}
+
+/// Saves a team draft on top of `base_revision`; returns the new revision. A stale
+/// base is a conflict. Shared by the editor and the process assistant.
+pub(super) async fn write_draft(
+    tx: &mut sqlx::PgConnection,
+    space_id: Uuid,
+    process_id: Uuid,
+    base_revision: i32,
+    yaml: &str,
+    report: &ProcessReport,
+    actor: &str,
+) -> AppResult<i32> {
+    let (key, name, description) = listed(report);
     let revision: Option<i32> = sqlx::query_scalar(
         "update process_definition set draft_yaml = $4, draft_revision = draft_revision + 1,
             draft_valid = $5, key = coalesce($6, key), name = case when $6 is null then name else $7 end,
@@ -286,25 +315,20 @@ pub(super) async fn save_process_draft(
          returning draft_revision",
     )
     .bind(process_id)
-    .bind(space.id)
-    .bind(body.base_revision)
-    .bind(&body.yaml)
+    .bind(space_id)
+    .bind(base_revision)
+    .bind(yaml)
     .bind(report.is_valid())
     .bind(key)
     .bind(name)
     .bind(description)
-    .bind(&user.uid)
+    .bind(actor)
     .fetch_optional(&mut *tx)
     .await?;
-    let Some(draft_revision) = revision else {
-        return Err(stale(&mut tx, space.id, process_id).await);
-    };
-    tx.commit().await?;
-    Ok(Json(ProcessDraftSaved {
-        draft_revision,
-        draft_valid: report.is_valid(),
-        diagnostics: report.diagnostics,
-    }))
+    match revision {
+        Some(revision) => Ok(revision),
+        None => Err(stale(tx, space_id, process_id).await),
+    }
 }
 
 async fn stale(tx: &mut sqlx::PgConnection, space_id: Uuid, id: Uuid) -> AppError {

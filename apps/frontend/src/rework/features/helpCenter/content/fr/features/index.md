@@ -24,6 +24,8 @@ une conversation les fait travailler ensemble :
   et la façon dont un agent les lit.
 - **[Les prompts](/help/fr/features/prompts)** — les demandes récurrentes,
   enregistrées une fois pour toutes.
+- **[L'assistant processus](/help/fr/features/process-assistant)** — écrire
+  un processus de l'équipe en conversation, avec vos documents.
 
 Deux pages traitent des droits plutôt que des outils :
 

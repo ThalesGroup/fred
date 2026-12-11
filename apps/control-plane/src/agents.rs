@@ -16,6 +16,8 @@
 
 pub mod catalog;
 mod creation_assistant;
+pub(crate) use creation_assistant::prompt_key as creation_assistant_prompt_key;
+pub(crate) use creation_assistant::{AgentDraftRequest, AgentDraftResult, draft_agent};
 pub mod enablement;
 mod inventory;
 mod local_policy;
@@ -400,7 +402,9 @@ fn template_summary(
             !id.starts_with("managed-mcp:"),
             "reserved managed MCP offer identity in pod template"
         );
+        // The process assistant's capability serves the platform agent only.
         if id.starts_with("app__")
+            || id == crate::process::ASSISTANT_CAPABILITY
             || entry.get("kind").and_then(serde_json::Value::as_str) == Some("app")
         {
             quarantined.insert(id.to_owned());

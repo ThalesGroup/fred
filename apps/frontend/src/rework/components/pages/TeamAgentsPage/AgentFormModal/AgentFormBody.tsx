@@ -16,13 +16,15 @@ import { RecommendedModelField } from "./RecommendedModelField/RecommendedModelF
 import type { ModelOfferKey } from "../../../../../slices/controlPlane/controlPlaneOpenApi";
 import { useAgentMemoryQuery } from "../../../../../slices/controlPlane/controlPlaneApiEnhancements";
 import TextArea from "@shared/atoms/TextArea/TextArea.tsx";
+import Checkbox from "@shared/atoms/Checkbox/Checkbox.tsx";
+import { formatLocalDate, formatLocalTime } from "@rework/utils/formatDateTime";
 import TextInput from "@shared/atoms/TextInput/TextInput.tsx";
 import Button from "@shared/atoms/Button/Button";
 import ButtonGroup from "@shared/atoms/ButtonGroup/ButtonGroup.tsx";
 import { SwitchRow } from "@shared/molecules/SwitchRow/SwitchRow";
 import Switch from "@shared/atoms/Switch/Switch.tsx";
 import { IconType } from "@shared/utils/Type.ts";
-import { type ComponentProps, useEffect, useState } from "react";
+import { type ComponentProps, useEffect, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useDispatch } from "react-redux";
 import { Link } from "react-router-dom";
@@ -124,6 +126,9 @@ type AgentFormBodyProps = {
   role: string;
   description: string;
   usageStatement: string;
+  /** A person reviewed the Engagement text; only then can the agent be enabled. */
+  usageValidated: boolean;
+  onUsageValidatedChange: (value: boolean) => void;
   /** The starter prompts editor, except its disabled state. */
   starterPrompts: Omit<ComponentProps<typeof StarterPromptsField>, "disabled">;
   discoverable?: boolean;
@@ -171,6 +176,8 @@ export function AgentFormBody({
   role,
   description,
   usageStatement,
+  usageValidated,
+  onUsageValidatedChange,
   starterPrompts,
   discoverable,
   onDiscoverableChange,
@@ -300,6 +307,22 @@ export function AgentFormBody({
       : undefined;
   const usageStatementError =
     submitAttempted && !usageStatement.trim() ? t("rework.teams.formAgent.fields.usageStatement.label") : undefined;
+  const reviewId = useId();
+  // The saved review still describes this text: show who gave it and when.
+  const savedReviewAt =
+    usageValidated && usageStatement === editInstance?.usage_statement ? editInstance.usage_validated_at : null;
+  const reviewDate = savedReviewAt ? new Date(savedReviewAt) : null;
+  const reviewStatus = !usageValidated
+    ? t("rework.teams.formAgent.fields.usageStatement.review.pending")
+    : reviewDate && editInstance?.usage_validated_by
+      ? t("rework.teams.formAgent.fields.usageStatement.review.validatedBy", {
+          user: editInstance.usage_validated_by_name ?? t("rework.mcp.authorUnavailable"),
+          date: formatLocalDate(reviewDate, true),
+          time: formatLocalTime(reviewDate, false),
+        })
+      : reviewDate
+        ? t("rework.teams.formAgent.fields.usageStatement.review.legacy")
+        : null;
 
   // Effective value (current input or declared default) of every tuning field,
   // across sections — drives `ui.visible_when` even when the gating field lives
@@ -742,6 +765,20 @@ export function AgentFormBody({
                   disabled={isSubmitting}
                   error={usageStatementError}
                 />
+                <div className={styles.engagementReview}>
+                  <div className={styles.engagementCheck}>
+                    <Checkbox
+                      id={reviewId}
+                      checked={usageValidated}
+                      disabled={isSubmitting}
+                      onChange={(event) => onUsageValidatedChange(event.target.checked)}
+                    />
+                    <label htmlFor={reviewId} className={styles.engagementCheckLabel}>
+                      {t("rework.teams.formAgent.fields.usageStatement.review.checkbox")}
+                    </label>
+                  </div>
+                  {reviewStatus && <span className={styles.engagementReviewStatus}>{reviewStatus}</span>}
+                </div>
               </>
             )}
           </div>

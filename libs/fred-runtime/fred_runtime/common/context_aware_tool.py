@@ -422,7 +422,7 @@ class ContextAwareTool(BaseTool):
         origin = (self.base_tool.metadata or {}).get(MCP_SERVER_ID_METADATA_KEY)
         if (
             (self.base_tool.metadata or {}).get("mcp_trusted_service")
-            in ("knowledge_flow_tabular", "business_process")
+            in ("knowledge_flow_tabular", "business_process", "process_authoring")
             or (self.base_tool.metadata or {}).get("mcp_connection_id")
             or (isinstance(origin, str) and origin.startswith("managed-mcp:"))
         ):

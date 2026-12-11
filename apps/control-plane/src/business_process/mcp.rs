@@ -54,7 +54,7 @@ pub fn routes(state: AppState) -> Router {
         .route_layer(axum::middleware::from_fn_with_state(state, bind))
 }
 
-fn transport_config() -> StreamableHttpServerConfig {
+pub(crate) fn transport_config() -> StreamableHttpServerConfig {
     let mut config = StreamableHttpServerConfig::default()
         .enforce_origin_validation()
         .with_legacy_session_mode(false)
@@ -114,13 +114,16 @@ struct ResolveEvidence {
     document_ids: Vec<Uuid>,
 }
 
-fn protocol_error() -> ErrorData {
+pub(crate) fn protocol_error() -> ErrorData {
     ErrorData::internal_error("Internal tool error", None)
 }
 
 /// Utoipa is the contract owner for both interfaces. MCP uses JSON Schema local
 /// definitions instead of OpenAPI component references; fields are never mirrored.
-fn tool<T: ToSchema>(name: &'static str, description: &'static str) -> Result<Tool, ErrorData> {
+pub(crate) fn tool<T: ToSchema>(
+    name: &'static str,
+    description: &'static str,
+) -> Result<Tool, ErrorData> {
     let mut value = serde_json::to_value(T::schema()).map_err(|_| protocol_error())?;
     let mut definitions = Vec::new();
     T::schemas(&mut definitions);
@@ -164,15 +167,15 @@ fn tool<T: ToSchema>(name: &'static str, description: &'static str) -> Result<To
     Ok(Tool::new(name, description, schema))
 }
 
-fn decode<T: serde::de::DeserializeOwned>(value: Value) -> AppResult<T> {
+pub(crate) fn decode<T: serde::de::DeserializeOwned>(value: Value) -> AppResult<T> {
     serde_path_to_error::deserialize(value)
         .map_err(|error| invalid(format!("Invalid tool arguments at {error}")))
 }
-fn json(value: impl Serialize) -> AppResult<Value> {
+pub(crate) fn json(value: impl Serialize) -> AppResult<Value> {
     serde_json::to_value(value).map_err(|e| AppError::Internal(e.into()))
 }
 
-fn tool_error(error: AppError) -> CallToolResult {
+pub(crate) fn tool_error(error: AppError) -> CallToolResult {
     // Use REST's public detail and classification, never the internal error chain.
     let message = error.client_message();
     let status = error.into_response().status().as_u16();

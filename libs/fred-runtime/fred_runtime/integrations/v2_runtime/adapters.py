@@ -2162,10 +2162,20 @@ class FredMcpToolProvider(ToolProviderPort):
         credentials: OutboundCredentialProvider | None = None,
         document_scope: DocumentScope = DocumentScope(),
         business_process: bool = False,
+        process_authoring: bool = False,
         control_plane_url: str | None = None,
     ) -> None:
         self._settings = settings
-        self._business_process = business_process
+        # Native Control Plane MCP services: (URL segment, trusted server id).
+        self._native_services = tuple(
+            service
+            for service, selected in (
+                (("business-process", "business_process"), business_process),
+                (("process-assistant", "process_authoring"), process_authoring),
+            )
+            if selected
+        )
+        self._business_process = bool(self._native_services)
         self._control_plane_url = control_plane_url
         self._process_tools: tuple[BaseTool, ...] | None = None
         self._agent = _McpRuntimeAgentShim(
@@ -2204,17 +2214,21 @@ class FredMcpToolProvider(ToolProviderPort):
                 explicit=self._agent.credential_provider,
                 person_token_getter=partial(_workspace_access_token, context),
             )
-            process_tools = await load_business_process_tools(
-                control_plane_url=self._control_plane_url,
-                space_id=context.space_id,
-                session_id=context.session_id,
-                credentials=credentials,
-                can_update_workspace=(
-                    current_turn().binding.can_update_workspace
-                    if credentials.delegated
-                    else False
-                ),
-            )
+            process_tools: tuple[BaseTool, ...] = ()
+            for service, server_id in self._native_services:
+                process_tools += await load_business_process_tools(
+                    control_plane_url=self._control_plane_url,
+                    space_id=context.space_id,
+                    session_id=context.session_id,
+                    credentials=credentials,
+                    can_update_workspace=(
+                        current_turn().binding.can_update_workspace
+                        if credentials.delegated
+                        else False
+                    ),
+                    service=service,
+                    server_id=server_id,
+                )
             # Use the same result/error boundary as other MCP tools: the raw
             # LangChain MCP artifact is not a Fred ToolInvocationResult.
             self._process_tools = tuple(

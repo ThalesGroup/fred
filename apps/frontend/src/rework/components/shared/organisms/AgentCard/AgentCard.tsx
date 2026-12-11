@@ -45,7 +45,13 @@ export interface AgentCardProps {
     | "updated_at"
     | "suspension_reason"
     | "catalog_warnings"
-  > & { logical_name?: string; preparation_state?: string; preparation_error?: string | null };
+  > & {
+    logical_name?: string;
+    preparation_state?: string;
+    preparation_error?: string | null;
+    /** Null while nobody reviewed the agent's Engagement: it cannot be enabled. */
+    usage_validated_at?: string | null;
+  };
   templateDisplayName?: string;
   runtimeId?: string;
   /** Needed to build the managed-chat route for the Chat button: the space the chat runs in. */
@@ -108,6 +114,9 @@ export default function AgentCard({
   const preparing = instance.preparation_state === "pending";
   const preparationFailed = instance.preparation_state === "failed";
   const isEnabled = !offline && !isSuspended && !preparing && !preparationFailed && instance.status === "enabled";
+  // Absent on lists that do not carry the review: only an explicit null locks enabling.
+  const awaitingReview = instance.usage_validated_at === null;
+  const enableLocked = awaitingReview && instance.status !== "enabled";
   const toggleLabel = isSuspended
     ? t("rework.agentCard.suspendedToggleLocked")
     : instance.status === "enabled"
@@ -179,7 +188,7 @@ export default function AgentCard({
     if (managementBusy || (unavailableActionsReason && ["duplicate", "copyTo", "publish"].includes(action))) return;
     if (action === "edit") onEdit();
     else if (action === "toggle") {
-      if (isSuspended) return;
+      if (isSuspended || enableLocked) return;
       onToggleEnabled();
     } else if (action === "duplicate") onDuplicate();
     else if (action === "copyTo") onCopyTo();
@@ -203,7 +212,8 @@ export default function AgentCard({
         value: "toggle",
         label: toggleLabel,
         icon: { category: "outlined", type: instance.status === "enabled" ? "visibility_off" : "visibility" },
-        disabled: isSuspended || managementBusy,
+        disabled: isSuspended || managementBusy || enableLocked,
+        tooltip: enableLocked ? t("rework.agentCard.engagementPendingToggle") : undefined,
       },
       {
         key: "duplicate",
@@ -300,6 +310,7 @@ export default function AgentCard({
               </span>
             </Tooltip>
             {origin && <Chip label={origin.label} title={origin.hint} color={origin.color} />}
+            {awaitingReview && <Chip label={t("rework.agentCard.engagementPending")} />}
           </div>
           {isEnabled && teamId && (!unavailableActionsReason || chatAvailable) ? (
             <Link to={`/team/${teamId}/managed-chat/${instance.agent_instance_id}`} className={styles.chatLink}>

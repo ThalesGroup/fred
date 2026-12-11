@@ -12,7 +12,7 @@ use control_plane::{
     auth::Authenticator,
     config::Configuration,
     model_catalog,
-    organization_prompt_settings::{self, PatchCreationAssistant},
+    organization_prompt_settings::{self, PatchAssistantSettings},
 };
 use serde_json::{Value, json};
 use std::sync::Arc;
@@ -54,11 +54,12 @@ async fn creation_draft_is_authorized_isolated_and_never_creates_an_instance() {
     sqlx::query("insert into organization_model_policy(organization_id,revision,created_by,updated_by) values($1,1,'owner','owner')").bind(org).execute(&pool).await.unwrap();
     sqlx::query("insert into organization_model_permission(organization_id,source_id,upstream_model_id,reasoning_enabled) values($1,'model-source','chat',true),($1,'model-source','dedicated',true)").bind(org).execute(&pool).await.unwrap();
     sqlx::query("update organization_model_policy set default_source_id='model-source',default_upstream_model_id='chat' where organization_id=$1").bind(org).execute(&pool).await.unwrap();
-    let patch: PatchCreationAssistant=serde_json::from_value(json!({"text":"Organization A meta prompt in {language}","model":{"source_id":"model-source","upstream_model_id":"dedicated"},"reasoning":true})).unwrap();
-    organization_prompt_settings::save_creation(
+    let patch: PatchAssistantSettings=serde_json::from_value(json!({"text":"Organization A meta prompt in {language}","model":{"source_id":"model-source","upstream_model_id":"dedicated"},"reasoning":true})).unwrap();
+    organization_prompt_settings::save_assistant(
         &mut pool.acquire().await.unwrap(),
         org,
         "owner",
+        organization_prompt_settings::Assistant::CreationAssistant,
         &patch,
     )
     .await
@@ -89,6 +90,7 @@ async fn creation_draft_is_authorized_isolated_and_never_creates_an_instance() {
             async move {
                 captured.lock().await.push((headers, body));
                 Json(json!({"name":"Draft", "role":"Role", "description":"Description",
+                    "usage_statement":"Finalité : aider.",
                     "system_prompt":"Draft instructions", "capability_ids":["allowed","forbidden","injected"]}))
             }
         }))
@@ -154,6 +156,7 @@ async fn creation_draft_is_authorized_isolated_and_never_creates_an_instance() {
         super::support::request(&app, &identity, Some("editor"), "POST", &path, body.clone()).await;
     assert_eq!(status, 200, "{result}");
     assert_eq!(result["capability_ids"], json!(["allowed"]));
+    assert_eq!(result["usage_statement"], json!("Finalité : aider."));
     assert!(result.get("inference").is_none());
     let requests = received.lock().await;
     assert_eq!(requests.len(), 1);

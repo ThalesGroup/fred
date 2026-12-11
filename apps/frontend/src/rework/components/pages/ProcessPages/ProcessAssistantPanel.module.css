@@ -1,0 +1,106 @@
+/*
+ * Copyright Thales 2026
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/* Beside the editor pane, which keeps the larger share of the row. */
+.panel {
+  display: flex;
+  flex: 1 1 360px;
+  flex-direction: column;
+  border-radius: var(--radius-l);
+  background-color: var(--surface-container);
+  min-width: 320px;
+  max-width: 480px;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.header {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--spacing-xs);
+  min-width: 0;
+  color: var(--on-surface);
+}
+
+.title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font: var(--font-title-small);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.welcome {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-2xs);
+  padding: var(--spacing-s);
+}
+
+.welcomeTitle {
+  color: var(--on-surface);
+  font: var(--font-title-medium);
+}
+
+.welcomeText {
+  color: var(--on-surface-retreat);
+  font: var(--font-body-medium);
+}
+
+.loading {
+  display: flex;
+  flex: 1;
+  justify-content: center;
+  align-items: center;
+}
+
+.notice {
+  padding: var(--spacing-s);
+}
+
+/* "Documents lus", above the composer. */
+.documents {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-2xs);
+  border-bottom: 1px solid var(--outline-variant);
+  padding: var(--spacing-2xs) var(--spacing-xs);
+}
+
+.documentsLabel {
+  color: var(--on-surface-retreat);
+  font: var(--font-label-medium);
+}
+
+.documentList {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--spacing-2xs) var(--spacing-s);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.document {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-2xs);
+  min-width: 0;
+  color: var(--on-surface);
+  font: var(--font-body-small);
+}
+
+.documentName {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.documentState {
+  color: var(--on-surface-retreat);
+  font: var(--font-body-small);
+}

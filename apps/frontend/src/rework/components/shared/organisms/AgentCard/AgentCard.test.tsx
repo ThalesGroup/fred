@@ -127,3 +127,21 @@ describe("CP preparation state", () => {
     expect(labels(openMenu())).toContain("rework.agentCard.deactivate");
   });
 });
+
+describe("Engagement review", () => {
+  const toggle = (items: HTMLElement[]) => items.find((item) => item.textContent?.includes("agentCard.activate"));
+
+  it("locks enabling and shows a cue while nobody reviewed the Engagement", () => {
+    render({ ...instance(), status: "disabled", usage_validated_at: null } as ManagedAgentInstanceSummary, true);
+    expect(container.textContent).toContain("rework.agentCard.engagementPending");
+    expect(toggle(openMenu())?.getAttribute("aria-disabled")).toBe("true");
+  });
+  it("keeps enabling available once reviewed, and on lists without the review", () => {
+    render(
+      { ...instance(), status: "disabled", usage_validated_at: "2026-12-01T10:00:00Z" } as ManagedAgentInstanceSummary,
+      true,
+    );
+    expect(container.textContent).not.toContain("rework.agentCard.engagementPending");
+    expect(toggle(openMenu())?.getAttribute("aria-disabled")).not.toBe("true");
+  });
+});

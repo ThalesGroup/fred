@@ -6,7 +6,7 @@
 // project draft (saved as it is edited), "Appliquer au projet" previews the
 // changes and the agents to create (F4) before applying them.
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ThunkDispatch, UnknownAction } from "@reduxjs/toolkit";
 import { useDispatch } from "react-redux";
 import { useNavigate, useParams } from "react-router-dom";
@@ -44,6 +44,7 @@ import {
 } from "../../../../slices/controlPlane/controlPlaneApiEnhancements";
 import { ApplyToProjectDialog } from "./ApplyToProjectDialog";
 import { AssociateProcessDialog, type AssociateProcessInput } from "./AssociateProcessDialog";
+import { ProcessAssistantPanel } from "./ProcessAssistantPanel";
 import { ProcessEditorPanel } from "./ProcessEditorPanel";
 import { ProcessJournal } from "./ProcessJournal";
 import { LinkDeliverableDialog } from "./LinkDeliverableDialog";
@@ -129,6 +130,28 @@ export default function ProjectOverviewPage() {
       },
       onError: (error) => notifyApiError(error, { summary: t("rework.processes.errors.save"), fallbackDetail: retry }),
     },
+  );
+
+  // The assistant edits the project's saved draft: a turn starts from it, and its
+  // changes are reloaded once the turn ends.
+  const [assistantOpen, setAssistantOpen] = useState(true);
+  const [assistantBusy, setAssistantBusy] = useState(false);
+  const wasBusy = useRef(false);
+  const reloadRef = useRef<() => void>(() => undefined);
+  reloadRef.current = () =>
+    void query
+      .refetch()
+      .unwrap()
+      .then(openDraft)
+      .catch(() => undefined);
+  const onAssistantBusy = useCallback(
+    (busy: boolean) => {
+      setAssistantBusy(busy);
+      if (busy && !wasBusy.current) void engine.flush();
+      if (!busy && wasBusy.current) reloadRef.current();
+      wasBusy.current = busy;
+    },
+    [engine],
   );
 
   function openDraft(current: ProjectProcess) {
@@ -346,6 +369,17 @@ export default function ProjectOverviewPage() {
       <Button color="primary" variant="text" size="small" onClick={() => setMode("view")}>
         {t("rework.processes.project.closeEditor")}
       </Button>
+      {mode === "edit" && access.allowed && !assistantOpen && (
+        <Button
+          color="primary"
+          variant="outlined"
+          size="small"
+          icon={{ category: "outlined", type: "auto_awesome", filled: false }}
+          onClick={() => setAssistantOpen(true)}
+        >
+          {t("rework.processes.assistant.open")}
+        </Button>
+      )}
       {mode === "edit" ? (
         <Button
           color="primary"
@@ -392,8 +426,15 @@ export default function ProjectOverviewPage() {
             }}
             agents={editorAgents}
             diagnostics={checks.diagnostics}
-            readOnly={!access.allowed}
+            readOnly={!access.allowed || assistantBusy}
           />
+          {mode === "edit" && access.allowed && assistantOpen && (
+            <ProcessAssistantPanel
+              spaceId={spaceId}
+              onClose={() => setAssistantOpen(false)}
+              onBusyChange={onAssistantBusy}
+            />
+          )}
         </div>
       );
     }
@@ -461,7 +502,9 @@ export default function ProjectOverviewPage() {
         title={t("rework.processes.project.title")}
         subtitle={
           mode === "edit" && access.allowed
-            ? `${t("rework.processes.project.subtitle")} · ${t(SAVE_STATUS_KEYS[status])}`
+            ? `${t("rework.processes.project.subtitle")} · ${
+                assistantBusy ? t("rework.processes.assistant.working") : t(SAVE_STATUS_KEYS[status])
+              }`
             : t("rework.processes.project.subtitle")
         }
         actions={headerActions}

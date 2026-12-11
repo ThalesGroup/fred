@@ -63,6 +63,11 @@ It is **suspended**. Three causes:
   the agent card says why; open the agent and save it to read the template
   again, or upload another template.
 
+Another case: the agent is **disabled** and its card shows **Commitments to
+validate**. Nobody has reviewed its **Commitments** tab yet: open the agent,
+read that tab, tick **I have read and validated this content** and save (see
+[Agents](/help/en/features/agents)).
+
 A related case: an agent **copied to another team** loses the choices that
 belonged to its origin team (libraries, folders, documents) and the
 capabilities that team lacks. Attach the documents of its new team.

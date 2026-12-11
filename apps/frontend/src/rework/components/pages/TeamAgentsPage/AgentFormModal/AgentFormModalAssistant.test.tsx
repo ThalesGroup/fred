@@ -197,6 +197,13 @@ describe("Weaver creation assistant", () => {
       document_access: { bind_libraries: true, library_tag_ids: ["folder"], document_uids: ["document"] },
     });
   });
+  it("fills the Engagement tab from a ticked usage statement and hands the current one to the assistant", () => {
+    render("edit");
+    expect(h.dialog.mock.lastCall?.[0]).toMatchObject({ current: { usageStatement: "" } });
+    const props = h.dialog.mock.lastCall?.[0] as unknown as { onApply: (draft: object) => void };
+    act(() => props.onApply({ usageStatement: "Purpose: HR answers." }));
+    expect(lastBodyProps()).toMatchObject({ usageStatement: "Purpose: HR answers.", role: "Old role" });
+  });
   it("unmounts the assistant when writing becomes unavailable or the saved revision changes", () => {
     render("edit");
     act(() => assistantButton().click());

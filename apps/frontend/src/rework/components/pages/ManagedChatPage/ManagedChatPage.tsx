@@ -23,7 +23,7 @@ import {
   type DocumentLibrarySelection,
   DOCUMENT_SELECTION_SUPPORTED,
 } from "@shared/molecules/DocumentLibraryScopePicker/documentLibrarySelection";
-import { DragEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { DragEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams, useLocation } from "react-router-dom";
 import { useSelector } from "react-redux";
 import { useTranslation } from "react-i18next";
@@ -91,7 +91,7 @@ import { useComposerRecall } from "./useComposerRecall";
 import { useInitialPrompt } from "./useInitialPrompt";
 import { useUploadWarningAcknowledgement } from "../../../core/hooks/useUploadWarningAcknowledgement";
 import { usePastedFiles } from "./usePastedFiles";
-import type { AttachmentSource } from "@rework/types/attachments";
+import type { AttachmentSource, SessionAttachment } from "@rework/types/attachments";
 import {
   useMySpacesQuery,
   useLazyGetPromptQuery,
@@ -160,14 +160,31 @@ export default function ManagedChatPage() {
   );
 }
 
-function ManagedChatContent({
+/** The chat inside another page (the process editor's assistant): its page gives
+ * the agent, a header and what shows above the composer; no launcher rail. */
+export interface EmbeddedChat {
+  /** An agent no list shows. */
+  agent: ManagedAgentInstanceSummary;
+  /** Replaces the conversation header. */
+  header: ReactNode;
+  /** Shown instead of the welcome block of an empty conversation. */
+  welcome: ReactNode;
+  /** Shown above the composer, from the conversation's attachments. */
+  aboveComposer?: (attachments: SessionAttachment[]) => ReactNode;
+  /** A turn starts (true) or ends (false). */
+  onBusyChange?: (busy: boolean) => void;
+}
+
+export function ManagedChatContent({
   space,
   agentInstanceId,
   personalSpaceId,
+  embedded,
 }: {
   space: MySpace;
   agentInstanceId: string;
   personalSpaceId?: string;
+  embedded?: EmbeddedChat;
 }) {
   const { t, i18n } = useTranslation();
   const { agentsNicknameSingular, agentIconName } = useFrontendProperties();
@@ -217,7 +234,11 @@ function ManagedChatContent({
   const team = { id: space.id, name: space.name };
   const isAdmin =
     space.kind === "personal" || space.roles.some((role) => role === "owner" || role === "organization_admin");
-  const chat = useManagedChat({ teamId, spaceId: space.id, agentInstanceId });
+  const chat = useManagedChat({ teamId, spaceId: space.id, agentInstanceId, agent: embedded?.agent });
+  const onBusyChange = embedded?.onBusyChange;
+  useEffect(() => {
+    onBusyChange?.(chat.waitResponse);
+  }, [chat.waitResponse, onBusyChange]);
   const panelCapabilityIds =
     !chat.capabilityIds.includes(DIAGRAM_CAPABILITY) &&
     chat.threadMessages.some((message) => message.uiParts?.some(diagramPart))
@@ -1063,14 +1084,17 @@ function ManagedChatContent({
           </>
         }
         rightExtraSlot={
-          <ReasoningChip
-            chatControls={chat.chatControls}
-            composer={composerState}
-            disabled={composerControlsDisabled}
-            effectiveModel={chat.models}
-            chatProfileId={chat.chatProfileId}
-            onChatProfileChange={chat.setChatProfileId}
-          />
+          // The organization chooses an embedded assistant's model.
+          embedded ? undefined : (
+            <ReasoningChip
+              chatControls={chat.chatControls}
+              composer={composerState}
+              disabled={composerControlsDisabled}
+              effectiveModel={chat.models}
+              chatProfileId={chat.chatProfileId}
+              onChatProfileChange={chat.setChatProfileId}
+            />
+          )
         }
         leftSlot={
           <>
@@ -1188,25 +1212,29 @@ function ManagedChatContent({
   ];
 
   // The conversation can no longer continue: the composer gives way to the way out.
-  const composerArea =
-    chat.agentConfigurationChanged && !chat.waitResponse ? (
-      <div className={styles.agentChangedBar}>
-        <div className={styles.agentChangedCard} role="status">
-          <p>{t("chatbot.agentConfigurationChanged")}</p>
-          <Button color="primary" variant="filled" size="medium" onClick={chat.startNewConversation}>
-            {t("chatbot.newConversation")}
-          </Button>
+  const composerArea = (
+    <>
+      {embedded?.aboveComposer?.(chat.persistedAttachments)}
+      {chat.agentConfigurationChanged && !chat.waitResponse ? (
+        <div className={styles.agentChangedBar}>
+          <div className={styles.agentChangedCard} role="status">
+            <p>{t("chatbot.agentConfigurationChanged")}</p>
+            <Button color="primary" variant="filled" size="medium" onClick={chat.startNewConversation}>
+              {t("chatbot.newConversation")}
+            </Button>
+          </div>
         </div>
-      </div>
-    ) : (
-      composer
-    );
+      ) : (
+        composer
+      )}
+    </>
+  );
 
   return (
     <DiagramHistoryUrlContext.Provider value={chat.diagramHistoryUrl}>
       <TraceDrawerProvider value={traceDrawerApi}>
         <div
-          className={styles.page}
+          className={embedded ? `${styles.page} ${styles.embedded}` : styles.page}
           data-shell-inset="none"
           data-shell-card="none"
           onDragEnter={handleDragOver}
@@ -1235,8 +1263,9 @@ function ManagedChatContent({
                 holds the panel toggle: the welcome block names the agent. */}
               <div className={styles.topBar}>
                 <div className={styles.topBarInner}>
-                  <ChatNavPanelToggle />
-                  {!(isInitialState && chat.sessionId == null) && (
+                  {embedded?.header}
+                  {!embedded && <ChatNavPanelToggle />}
+                  {!embedded && !(isInitialState && chat.sessionId == null) && (
                     <>
                       <div className={styles.topBarTitle}>
                         {chat.isReadOnly ? (
@@ -1319,16 +1348,18 @@ function ManagedChatContent({
                     >
                       {isInitialState ? (
                         <div className={styles.initialStage}>
-                          <ManagedChatWelcome agent={chat.agentInstance} />
+                          {embedded ? embedded.welcome : <ManagedChatWelcome agent={chat.agentInstance} />}
                           {conversationNotice}
                           <div className={styles.initialComposer} data-tour={selectedPromptAnchor}>
                             {composerArea}
                             <div className={styles.aiDisclaimer}>{t("chatbot.aiDisclaimer")}</div>
-                            <StarterPromptTiles
-                              prompts={chat.agentInstance?.starter_prompts}
-                              onPick={insertStarterPrompt}
-                              disabled={chat.executionDisabled}
-                            />
+                            {!embedded && (
+                              <StarterPromptTiles
+                                prompts={chat.agentInstance?.starter_prompts}
+                                onPick={insertStarterPrompt}
+                                disabled={chat.executionDisabled}
+                              />
+                            )}
                           </div>
                         </div>
                       ) : (
@@ -1401,11 +1432,13 @@ function ManagedChatContent({
 
             {/* Capability side-panel slot — sibling of the left stack: its push
             drawer reflows the chat card, header included. */}
-            <CapabilitySidePanelHost
-              capabilityIds={panelCapabilityIds}
-              activeKey={activeCapabilityKey}
-              onActiveKeyChange={handleCapabilityPanelChange}
-            />
+            {!embedded && (
+              <CapabilitySidePanelHost
+                capabilityIds={panelCapabilityIds}
+                activeKey={activeCapabilityKey}
+                onActiveKeyChange={handleCapabilityPanelChange}
+              />
+            )}
 
             <SkillDetailPanel
               open={!!previewSkillId || activePushDrawer?.kind === "skill-file"}
@@ -1559,13 +1592,15 @@ function ManagedChatContent({
 
           {/* Launcher rail — page-root sibling of the body, outside the cards, at
             the far right. */}
-          <ChatLauncherRail
-            capabilityIds={panelCapabilityIds}
-            activeKey={activeCapabilityKey}
-            onActiveKeyChange={handleCapabilityPanelChange}
-            launchers={railLaunchers}
-            footerLaunchers={footerLaunchers}
-          />
+          {!embedded && (
+            <ChatLauncherRail
+              capabilityIds={panelCapabilityIds}
+              activeKey={activeCapabilityKey}
+              onActiveKeyChange={handleCapabilityPanelChange}
+              launchers={railLaunchers}
+              footerLaunchers={footerLaunchers}
+            />
+          )}
 
           <TraceDetailDrawer
             entry={selectedTraceEntry}

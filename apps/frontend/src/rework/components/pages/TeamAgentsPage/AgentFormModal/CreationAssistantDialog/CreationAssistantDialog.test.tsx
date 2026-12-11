@@ -74,6 +74,7 @@ const EMPTY = {
   name: "",
   role: "",
   description: "",
+  usageStatement: "",
   capabilityIds: [],
   capabilityConfigValues: {},
 };
@@ -121,6 +122,7 @@ const DRAFT = {
   name: "Assistant RH",
   role: "Répond aux questions RH",
   description: "Aide les salariés sur les congés.",
+  usage_statement: "Finalité : répondre aux questions RH.\nUtilisateurs : les salariés.",
   system_prompt: "You answer HR questions.",
   capability_ids: ["team_wiki", "ghost"],
 };
@@ -165,8 +167,9 @@ describe("CreationAssistantDialog", () => {
     expect(text).toContain("T:capability.team_wiki.name");
     expect(text).not.toContain("ghost");
     expect(text).not.toContain("The wiki holds the HR policies.");
-    // identity header, name, role, description, prompt header, capabilities header, team_wiki
-    expect(tiles().map((tile) => tile.getAttribute("aria-checked"))).toEqual(Array(7).fill("true"));
+    expect(text).toContain("Finalité : répondre aux questions RH.");
+    // identity header, name, role, description, usage statement, prompt header, capabilities header, team_wiki
+    expect(tiles().map((tile) => tile.getAttribute("aria-checked"))).toEqual(Array(8).fill("true"));
     expect(document.querySelector('input[type="checkbox"]')).toBeNull();
 
     await click(`${KEY}.apply`);
@@ -175,6 +178,7 @@ describe("CreationAssistantDialog", () => {
       name: "Assistant RH",
       role: "Répond aux questions RH",
       description: "Aide les salariés sur les congés.",
+      usageStatement: "Finalité : répondre aux questions RH.\nUtilisateurs : les salariés.",
       capabilityIds: ["team_wiki"],
     });
   });
@@ -183,6 +187,7 @@ describe("CreationAssistantDialog", () => {
     const { onApply } = await draftWith({ ...DRAFT, capability_ids: ["team_wiki", "html_artifact"] });
 
     await act(async () => tileFor(`${KEY}.fields.name`).click());
+    await act(async () => tileFor(`${KEY}.fields.usageStatement`).click());
     await act(async () => tileFor("T:capability.team_wiki.name").click());
     expect(stateOf(`${KEY}.fields.name`)).toBe("false");
     expect(stateOf(`${KEY}.identityHeading`)).toBe("mixed");
@@ -204,7 +209,7 @@ describe("CreationAssistantDialog", () => {
   });
 
   it("disables Apply when nothing is ticked, the group box included", async () => {
-    await draftWith({ ...DRAFT, name: null, role: null, description: null });
+    await draftWith({ ...DRAFT, name: null, role: null, description: null, usage_statement: null });
 
     await act(async () => tileFor(`${KEY}.promptHeading`).click());
     await act(async () => tileFor(`${KEY}.capabilitiesHeading`).click());
@@ -229,8 +234,8 @@ describe("CreationAssistantDialog", () => {
     expect(stateOf(`${KEY}.fields.role`)).toBe("true");
     await act(async () => tileFor(`${KEY}.identityHeading`).click());
     expect(stateOf(`${KEY}.identityHeading`)).toBe("false");
-    expect(["name", "role", "description"].map((field) => stateOf(`${KEY}.fields.${field}`))).toEqual(
-      Array(3).fill("false"),
+    expect(["name", "role", "description", "usageStatement"].map((field) => stateOf(`${KEY}.fields.${field}`))).toEqual(
+      Array(4).fill("false"),
     );
 
     // The prompt editor border follows its section's tick.
@@ -265,7 +270,13 @@ describe("CreationAssistantDialog", () => {
 
   it("asks before replacing values the user wrote, and cancelling keeps the review", async () => {
     const { onApply } = await draftWith(DRAFT, {
-      current: { ...EMPTY, name: "Mine", systemPrompt: "Old prompt", capabilityIds: ["html_artifact"] },
+      current: {
+        ...EMPTY,
+        name: "Mine",
+        systemPrompt: "Old prompt",
+        usageStatement: "Written by hand",
+        capabilityIds: ["html_artifact"],
+      },
     });
 
     await click(`${KEY}.apply`);
@@ -274,6 +285,7 @@ describe("CreationAssistantDialog", () => {
     expect(dialog.textContent).toContain(`${KEY}.overwrite.items.name`);
     expect(dialog.textContent).toContain(`${KEY}.overwrite.items.systemPrompt`);
     expect(dialog.textContent).toContain(`${KEY}.overwrite.items.capabilities`);
+    expect(dialog.textContent).toContain(`${KEY}.overwrite.items.usageStatement`);
     expect(dialog.textContent).not.toContain(`${KEY}.overwrite.items.role`);
 
     const cancel = [...dialog.querySelectorAll("button")].find((node) => node.textContent === "rework.cancel")!;

@@ -55,6 +55,31 @@ by default) shows everything, with the count.
   attached, it sees no document at all.
 - **Functions** — what it can do beyond answering.
 
+## The Commitments tab: review before enabling
+
+The **Commitments** tab describes the agent's **use case**: what it is for, who
+uses it, which data it handles, and what a mistake on its part can lead to.
+Your organization's security team relies on this text. The creation assistant
+can suggest one; an agent created by a process gets one written
+automatically.
+
+A **person must review** this text before the agent can be used. Below the
+text, tick **I have read and validated this content**, then save:
+
+- On creation, the agent is created **enabled** if the box is ticked, and
+  **disabled** otherwise. Creation is never blocked: you can review it later.
+- Once validated, the tab shows **Validated by** the person who ticked the box,
+  with the date and time. Anyone who can edit the agent can validate it.
+- **Editing the text** removes the validation: the box is unticked and, if you
+  save without ticking it again, the agent is disabled. Tick it before saving
+  to keep the agent enabled.
+- Until the text is validated, the agent cannot be enabled: its card shows
+  **Commitments to validate** and **Activate** stays greyed out in its **⋮**
+  menu.
+
+Agents that existed before this rule count as validated: the tab shows
+**Validated before validation was introduced**.
+
 ## The recommended language model
 
 In the **General** section, **Recommended model** picks the language model
@@ -302,6 +327,9 @@ team without access to the agent type cannot be picked.
 **Your copy is independent**: later updates made by the publishing team do
 not reach it, and your changes do not reach them. If the name is already
 taken, the copy is numbered, for example `Analyst (copy 1)`.
+
+The copy arrives **disabled**: review and validate its **Commitments** tab to
+enable it (see above).
 
 Once imported, the window lists, per team, what to set up again there:
 libraries, documents and folders the agent should use, and anything a

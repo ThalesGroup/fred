@@ -11,7 +11,7 @@ use std::collections::BTreeSet;
 use axum::{
     Json,
     extract::State,
-    http::{HeaderMap, StatusCode, header},
+    http::{HeaderMap, StatusCode},
 };
 use fred_business_process::process::{
     self as bp, ActionRefusal, ApplyChange, ProcessDefinition, ProcessScope, ProcessState,
@@ -389,14 +389,7 @@ pub(super) async fn associate_process(
             "This project already has a process.".into(),
         ));
     }
-    let prepared = agents::prepare(
-        &s,
-        &user,
-        &space,
-        headers.get(header::AUTHORIZATION),
-        &specs,
-    )
-    .await?;
+    let prepared = agents::prepare(&s, &user, &space, &headers, def, &specs).await?;
     let (mut tx, space) = mutation(&s, &user, space_id).await?;
     let declared: BTreeSet<&str> = def.roles.iter().map(|r| r.key.as_str()).collect();
     let roles = check_roles(&mut tx, space.id, &body.role_assignments, &declared).await?;
@@ -474,28 +467,40 @@ pub(super) async fn save_project_process_draft(
 ) -> AppResult<Json<ProcessDraftSaved>> {
     let report = parse(&body.yaml, ProcessScope::Project)?;
     let (mut tx, space) = mutation(&s, &user, space_id).await?;
-    let revision: Option<i32> = sqlx::query_scalar(
-        "update process_instance set draft_yaml = $3, draft_revision = draft_revision + 1,
-            updated_at = clock_timestamp()
-         where space_id = $1 and draft_revision = $2 returning draft_revision",
-    )
-    .bind(space.id)
-    .bind(body.base_revision)
-    .bind(&body.yaml)
-    .fetch_optional(&mut *tx)
-    .await?;
-    let Some(draft_revision) = revision else {
-        load(&mut tx, space.id, false).await?;
-        return Err(AppError::Conflict(
-            "The draft changed since this revision.".into(),
-        ));
-    };
+    let draft_revision = write_draft(&mut tx, space.id, body.base_revision, &body.yaml).await?;
     tx.commit().await?;
     Ok(Json(ProcessDraftSaved {
         draft_revision,
         draft_valid: report.is_valid(),
         diagnostics: report.diagnostics,
     }))
+}
+
+/// Saves the project's draft on top of `base_revision`; returns the new revision.
+/// A stale base is a conflict. Shared by the editor and the process assistant.
+pub(super) async fn write_draft(
+    tx: &mut PgConnection,
+    space_id: Uuid,
+    base_revision: i32,
+    yaml: &str,
+) -> AppResult<i32> {
+    let revision: Option<i32> = sqlx::query_scalar(
+        "update process_instance set draft_yaml = $3, draft_revision = draft_revision + 1,
+            updated_at = clock_timestamp()
+         where space_id = $1 and draft_revision = $2 returning draft_revision",
+    )
+    .bind(space_id)
+    .bind(base_revision)
+    .bind(yaml)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let Some(draft_revision) = revision else {
+        load(tx, space_id, false).await?;
+        return Err(AppError::Conflict(
+            "The draft changed since this revision.".into(),
+        ));
+    };
+    Ok(draft_revision)
 }
 
 /// The plan of an application; a deciding role left without a member is listed
@@ -593,14 +598,7 @@ pub(super) async fn apply_project_process(
     }
     let specs = agents::requested(draft, &body.create_agents)?;
     // Agent preparation calls the pod: no transaction is open meanwhile.
-    let prepared = agents::prepare(
-        &s,
-        &user,
-        &space,
-        headers.get(header::AUTHORIZATION),
-        &specs,
-    )
-    .await?;
+    let prepared = agents::prepare(&s, &user, &space, &headers, draft, &specs).await?;
     let (mut tx, space) = mutation(&s, &user, space_id).await?;
     let current = load(&mut tx, space.id, true).await?;
     if current.draft_revision != row.draft_revision

@@ -50,6 +50,32 @@
   font: var(--font-body-medium);
 }
 
+.engagementReview {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-2xs);
+  border-radius: var(--radius-s);
+  background: var(--surface-container);
+  padding: var(--spacing-s) var(--spacing-m);
+}
+
+.engagementCheck {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-s);
+}
+
+.engagementCheckLabel {
+  cursor: pointer;
+  color: var(--on-surface);
+  font: var(--font-body-medium);
+}
+
+.engagementReviewStatus {
+  color: var(--on-surface-retreat);
+  font: var(--font-body-small);
+}
+
 .templateUnavailableNotice {
   margin: 0;
   border-radius: var(--radius-s);

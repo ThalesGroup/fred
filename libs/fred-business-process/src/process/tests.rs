@@ -760,3 +760,34 @@ fn any_activity_can_be_skipped_with_a_reason() {
     // Its deliverable is no longer owed: the gate's `requires` lets Go through.
     assert!(view.phases[0].actions.contains(&ActionKind::DecideGo));
 }
+
+#[test]
+fn agent_brief_is_optional_and_bounded() {
+    let with_brief = SPEC_EXAMPLE.replace(
+        "    instructions: |\n",
+        "    brief: Relit le CCAP en phase de qualification et rend une note de risques.\n    instructions: |\n",
+    );
+    let def = definition(&with_brief);
+    assert_eq!(
+        def.agents[0].brief.as_deref(),
+        Some("Relit le CCAP en phase de qualification et rend une note de risques.")
+    );
+    assert!(definition(SPEC_EXAMPLE).agents[0].brief.is_none());
+
+    let long = SPEC_EXAMPLE.replace(
+        "    instructions: |\n",
+        &format!(
+            "    brief: {}\n    instructions: |\n",
+            "a".repeat(MAX_CONTEXT_CHARS + 1)
+        ),
+    );
+    let report = parse_process(&long, ProcessScope::Team);
+    assert!(
+        report
+            .diagnostics
+            .iter()
+            .any(|d| d.path == "agents[0].brief"),
+        "{:#?}",
+        report.diagnostics
+    );
+}

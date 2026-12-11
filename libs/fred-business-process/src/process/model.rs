@@ -47,6 +47,13 @@ pub struct AgentSpec {
     pub name: String,
     /// One sentence, shown when a person confirms the creation.
     pub mission: String,
+    /// One paragraph saying precisely what the process expects from this agent: its
+    /// role and phases, its inputs, its deliverables and their form, tone and
+    /// constraints, who uses it and the main risks. Process apply writes the agent's
+    /// instructions, description and Engagement from it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub brief: Option<String>,
+    /// Explicit instructions; they win over the ones written from `brief`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub instructions: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

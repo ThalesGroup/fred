@@ -1394,31 +1394,22 @@ const injectedRtkApi = api.injectEndpoints({
         body: queryArg.setCommonPrompt,
       }),
     }),
-    getCreationAssistantSettings: build.query<
-      GetCreationAssistantSettingsApiResponse,
-      GetCreationAssistantSettingsApiArg
-    >({
+    getAssistantSettings: build.query<GetAssistantSettingsApiResponse, GetAssistantSettingsApiArg>({
       query: (queryArg) => ({
-        url: `/control-plane/v1/spaces/${queryArg.organizationId}/prompt-settings/creation-assistant`,
+        url: `/control-plane/v1/spaces/${queryArg.organizationId}/prompt-settings/${queryArg.assistant}`,
       }),
     }),
-    resetCreationAssistantPrompt: build.mutation<
-      ResetCreationAssistantPromptApiResponse,
-      ResetCreationAssistantPromptApiArg
-    >({
+    resetAssistantPrompt: build.mutation<ResetAssistantPromptApiResponse, ResetAssistantPromptApiArg>({
       query: (queryArg) => ({
-        url: `/control-plane/v1/spaces/${queryArg.organizationId}/prompt-settings/creation-assistant`,
+        url: `/control-plane/v1/spaces/${queryArg.organizationId}/prompt-settings/${queryArg.assistant}`,
         method: "DELETE",
       }),
     }),
-    patchCreationAssistantSettings: build.mutation<
-      PatchCreationAssistantSettingsApiResponse,
-      PatchCreationAssistantSettingsApiArg
-    >({
+    patchAssistantSettings: build.mutation<PatchAssistantSettingsApiResponse, PatchAssistantSettingsApiArg>({
       query: (queryArg) => ({
-        url: `/control-plane/v1/spaces/${queryArg.organizationId}/prompt-settings/creation-assistant`,
+        url: `/control-plane/v1/spaces/${queryArg.organizationId}/prompt-settings/${queryArg.assistant}`,
         method: "PATCH",
-        body: queryArg.patchCreationAssistant,
+        body: queryArg.patchAssistantSettings,
       }),
     }),
     listAgentInstances: build.query<ListAgentInstancesApiResponse, ListAgentInstancesApiArg>({
@@ -1866,6 +1857,24 @@ const injectedRtkApi = api.injectEndpoints({
         url: `/control-plane/v1/spaces/${queryArg.spaceId}/process`,
         method: "POST",
         body: queryArg.associateProcessRequest,
+      }),
+    }),
+    processAssistantGet: build.query<ProcessAssistantGetApiResponse, ProcessAssistantGetApiArg>({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/spaces/${queryArg.spaceId}/process-assistant`,
+        params: {
+          process_id: queryArg.processId,
+        },
+      }),
+    }),
+    processAssistantCreateConversation: build.mutation<
+      ProcessAssistantCreateConversationApiResponse,
+      ProcessAssistantCreateConversationApiArg
+    >({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/spaces/${queryArg.spaceId}/process-assistant/conversations`,
+        method: "POST",
+        body: queryArg.createProcessConversationRequest,
       }),
     }),
     processAct: build.mutation<ProcessActApiResponse, ProcessActApiArg>({
@@ -3638,18 +3647,21 @@ export type PutCommonPromptSettingsApiArg = {
   organizationId: string;
   setCommonPrompt: SetCommonPrompt;
 };
-export type GetCreationAssistantSettingsApiResponse = /** status 200 undefined */ CreationAssistantSettings;
-export type GetCreationAssistantSettingsApiArg = {
+export type GetAssistantSettingsApiResponse = /** status 200 undefined */ AssistantSettings;
+export type GetAssistantSettingsApiArg = {
   organizationId: string;
+  assistant: "creation-assistant" | "process-assistant";
 };
-export type ResetCreationAssistantPromptApiResponse = unknown;
-export type ResetCreationAssistantPromptApiArg = {
+export type ResetAssistantPromptApiResponse = unknown;
+export type ResetAssistantPromptApiArg = {
   organizationId: string;
+  assistant: "creation-assistant" | "process-assistant";
 };
-export type PatchCreationAssistantSettingsApiResponse = unknown;
-export type PatchCreationAssistantSettingsApiArg = {
+export type PatchAssistantSettingsApiResponse = unknown;
+export type PatchAssistantSettingsApiArg = {
   organizationId: string;
-  patchCreationAssistant: PatchCreationAssistant;
+  assistant: "creation-assistant" | "process-assistant";
+  patchAssistantSettings: PatchAssistantSettings;
 };
 export type ListAgentInstancesApiResponse = /** status 200 undefined */ AgentInstancePage;
 export type ListAgentInstancesApiArg = {
@@ -4030,6 +4042,17 @@ export type ProcessAssociateApiResponse = /** status 201 undefined */ ProjectPro
 export type ProcessAssociateApiArg = {
   spaceId: string;
   associateProcessRequest: AssociateProcessRequest;
+};
+export type ProcessAssistantGetApiResponse = /** status 200 undefined */ ProcessAssistant;
+export type ProcessAssistantGetApiArg = {
+  spaceId: string;
+  /** The team process; omitted in a project. */
+  processId?: string;
+};
+export type ProcessAssistantCreateConversationApiResponse = /** status 201 undefined */ ProcessConversation;
+export type ProcessAssistantCreateConversationApiArg = {
+  spaceId: string;
+  createProcessConversationRequest: CreateProcessConversationRequest;
 };
 export type ProcessActApiResponse = /** status 200 undefined */ ProjectProcess;
 export type ProcessActApiArg = {
@@ -7288,7 +7311,10 @@ export type RuntimeModels = {
   reasoning_default_on: ModelOfferKey[];
   recommendation?: ModelOfferKey | null;
 };
-export type CreationAssistantSettings = {
+export type AssistantSettings = {
+  builtin_revised_at: string | null;
+  /** Instructions shipped by the platform itself, when the runtimes do not own them. */
+  builtin_text: string | null;
   defaults: RuntimePromptDefaults[];
   missing_language_placeholder: boolean;
   model: ModelOfferKey | null;
@@ -7300,7 +7326,7 @@ export type CreationAssistantSettings = {
   updated_at?: string | null;
   updated_by?: string | null;
 };
-export type PatchCreationAssistant = {
+export type PatchAssistantSettings = {
   model?: ModelOfferKey | null;
   reasoning?: boolean | null;
   /** Omitted: preserve; null: runtime default; string: save verbatim and date the text. */
@@ -7348,6 +7374,12 @@ export type ManagedAgentInstanceSummary = {
   updated_by: string;
   updated_by_name?: string | null;
   usage_statement: string;
+  /** Null until a person reviews the Engagement; the agent cannot be enabled before. */
+  usage_validated_at: string | null;
+  /** The person who reviewed the Engagement; null with a review time means the
+    agent predates the review. */
+  usage_validated_by: string | null;
+  usage_validated_by_name?: string | null;
 };
 export type AgentInstancePage = {
   /** Authorized instances in immutable logical-name order; at most 100 rows. */
@@ -7419,6 +7451,9 @@ export type CreateAgentInstanceRequest = {
         [key: string]: TuningValue;
       };
   usage_statement: string;
+  /** True when the author reviewed the Engagement text: the agent is created enabled
+    and the author recorded as its reviewer. Otherwise it is created disabled. */
+  usage_validated?: boolean | null;
   word_template?: LibraryChange | null;
 };
 export type AgentProfile = {
@@ -7484,6 +7519,11 @@ export type UpdateAgentInstanceRequest = {
         [key: string]: TuningValue;
       };
   usage_statement?: string | null;
+  /** True records the caller as the Engagement's reviewer, at the server time;
+    false withdraws the review and disables the agent. A changed
+    `usage_statement` without true clears the review and disables the agent.
+    Enabling an agent whose Engagement is not reviewed is refused with 409. */
+  usage_validated?: boolean | null;
   word_template?: LibraryChange | null;
 };
 export type AgentMemoryNote = {
@@ -7824,6 +7864,8 @@ export type AgentDraftResult = {
   name?: string | null;
   role?: string | null;
   system_prompt: string;
+  /** Proposed Engagement text (`usage_statement`), for the agent's security review. */
+  usage_statement?: string | null;
 };
 export type AgentDraftCapabilityCandidate = {
   description?: string;
@@ -8448,6 +8490,19 @@ export type AssociateProcessRequest = {
   };
   source: ProcessSource;
 };
+export type ProcessAssistant = {
+  /** The organization's process assistant; its instructions are not shown. */
+  agent: ManagedAgentInstanceSummary;
+  /** The person's latest conversation about this draft, to resume. */
+  session_id: string | null;
+};
+export type ProcessConversation = {
+  session_id: string;
+};
+export type CreateProcessConversationRequest = {
+  /** The team process; omitted in a project. */
+  process_id?: string | null;
+};
 export type ProcessActionRequest = {
   action: ActionKind;
   /** Required for `decide_no_go` and `reopen_phase`. */
@@ -8472,6 +8527,12 @@ export type ProcessCorpusPlan = {
   pages_renamed: number;
 };
 export type AgentSpec = {
+  /** One paragraph saying precisely what the process expects from this agent: its
+    role and phases, its inputs, its deliverables and their form, tone and
+    constraints, who uses it and the main risks. Process apply writes the agent's
+    instructions, description and Engagement from it. */
+  brief?: string | null;
+  /** Explicit instructions; they win over the ones written from `brief`. */
   instructions?: string | null;
   key: string;
   knowledge?: string | null;
@@ -9431,10 +9492,10 @@ export const {
   useGetCommonPromptSettingsQuery,
   useLazyGetCommonPromptSettingsQuery,
   usePutCommonPromptSettingsMutation,
-  useGetCreationAssistantSettingsQuery,
-  useLazyGetCreationAssistantSettingsQuery,
-  useResetCreationAssistantPromptMutation,
-  usePatchCreationAssistantSettingsMutation,
+  useGetAssistantSettingsQuery,
+  useLazyGetAssistantSettingsQuery,
+  useResetAssistantPromptMutation,
+  usePatchAssistantSettingsMutation,
   useListAgentInstancesQuery,
   useLazyListAgentInstancesQuery,
   useCreateAgentInstanceMutation,
@@ -9518,6 +9579,9 @@ export const {
   useProcessGetProjectQuery,
   useLazyProcessGetProjectQuery,
   useProcessAssociateMutation,
+  useProcessAssistantGetQuery,
+  useLazyProcessAssistantGetQuery,
+  useProcessAssistantCreateConversationMutation,
   useProcessActMutation,
   useProcessOpenActivityPageMutation,
   useProcessApplyMutation,

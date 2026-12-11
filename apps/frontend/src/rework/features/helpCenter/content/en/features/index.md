@@ -23,6 +23,8 @@ conversation makes them work together:
 - **[Documents](/help/en/features/resources)** — the team's documents, and how an
   agent reads them.
 - **[Prompts](/help/en/features/prompts)** — recurring requests, saved once.
+- **[The process assistant](/help/en/features/process-assistant)** — write a
+  team process in a conversation, with your documents.
 
 Two pages are about permissions rather than tools:
 
