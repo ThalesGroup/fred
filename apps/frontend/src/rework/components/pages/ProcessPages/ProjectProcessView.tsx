@@ -62,7 +62,9 @@ export interface ProjectProcessViewProps {
   onAdjust?: () => void;
   /** Opens the chat of the activity's agent, as the Agents page does. */
   onLaunchAgent?: (activityKey: string, agent: ResolvedProcessAgent) => void;
-  onLinkDeliverable?: (deliverableKey: string) => void;
+  /** Links a document to a deliverable or an expected document; `inputsOf` names the
+   *  activity whose `Entrants` folder the picker opens on, for an expected document. */
+  onLinkDeliverable?: (deliverableKey: string, inputsOf?: string) => void;
   onUnlinkDeliverable?: (deliverableKey: string) => void;
   /** Opens a project document for reading, from an activity's inputs. */
   onOpenDocument?: (documentId: string, fileName?: string) => void;
@@ -305,6 +307,8 @@ export function ProjectProcessView({
           <ProcessItemGroup label={t("rework.processes.project.inputs")} empty="">
             {activity.inputs.map((input) => {
               const { name, documentId, fileName } = resolveInput(input);
+              const [kind, key] = input.split(":", 2);
+              const linkable = kind !== "document";
               return (
                 <ProcessItem key={input} icon="description" name={name} pending={!documentId}>
                   {!documentId && <span className={styles.meta}>{t("rework.processes.project.inputMissing")}</span>}
@@ -318,6 +322,27 @@ export function ProjectProcessView({
                       onClick={() => onOpenDocument(documentId, fileName)}
                     >
                       {t("rework.processes.project.openDocument")}
+                    </button>
+                  )}
+                  {/* A deliverable input shares its producer's link; a `document:` input is fixed. */}
+                  {linkable && documentId && onUnlinkDeliverable && !readOnly && (
+                    <button
+                      type="button"
+                      className={styles.textAction}
+                      disabled={busy}
+                      onClick={() => onUnlinkDeliverable(key)}
+                    >
+                      {t("rework.processes.project.unlinkDocument")}
+                    </button>
+                  )}
+                  {linkable && !documentId && onLinkDeliverable && !readOnly && (
+                    <button
+                      type="button"
+                      className={styles.textAction}
+                      disabled={busy}
+                      onClick={() => onLinkDeliverable(key, kind === "expected" ? activity.key : undefined)}
+                    >
+                      {t("rework.processes.project.linkDocument")}
                     </button>
                   )}
                 </ProcessItem>

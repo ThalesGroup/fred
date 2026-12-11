@@ -175,6 +175,12 @@ deliverable. To link it, the agent asks you first, for example: "Link
 “report.docx” to the deliverable “DCE summary” of activity 1.1?". **Link**
 makes the link, as from the process page; **Refuse** changes nothing.
 
+**Inputs too** — on an activity card, each input has its own **Link a
+document**. Link the document the activity starts from, the tender file for
+example: the agent launched from that card then knows which document you mean.
+An input that is an earlier activity's deliverable shares that deliverable's
+link.
+
 **With your rights** — the agent acts on your behalf. If you can only view the
 project, it tells you where the process stands but files and links nothing.
 

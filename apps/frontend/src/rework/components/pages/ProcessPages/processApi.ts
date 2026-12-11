@@ -180,6 +180,7 @@ export function processLabels(...definitions: (ProcessDefinition | undefined)[])
     labels.set(".", definition.name);
     for (const role of definition.roles) labels.set(role.key, role.name);
     for (const agent of definition.agents) labels.set(agent.key, agent.name);
+    for (const document of definition.expected) labels.set(document.key, document.name);
     for (const phase of definition.phases) {
       labels.set(phase.key, phase.name);
       for (const activity of phase.activities) {

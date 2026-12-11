@@ -105,7 +105,7 @@ export default function ProjectOverviewPage() {
   // The confirmation of the project's own process (roles and agents) is open.
   const [confirmingOwn, setConfirmingOwn] = useState(false);
   // The deliverable a document is being linked to.
-  const [linking, setLinking] = useState<string | null>(null);
+  const [linking, setLinking] = useState<{ key: string; inputsOf?: string } | null>(null);
   const [act, acting] = useProcessActMutation();
   const [openActivityPage, openingPage] = useProcessOpenActivityPageMutation();
   // The project wiki's pages: a process page is opened by its slug.
@@ -501,7 +501,7 @@ export default function ProjectOverviewPage() {
           onAction={(input) => runAction(input)}
           onAdjust={() => openDraft(process)}
           onLaunchAgent={launchAgent}
-          onLinkDeliverable={setLinking}
+          onLinkDeliverable={(key, inputsOf) => setLinking({ key, inputsOf })}
           onUnlinkDeliverable={(key) => runAction({ action: "link_deliverable", target: key })}
           onOpenDocument={(documentUid, fileName) => setReading({ documentUid, fileName })}
           onOpenWikiPage={(pageId) => void openWikiPage(pageId)}
@@ -601,12 +601,20 @@ export default function ProjectOverviewPage() {
         <LinkDeliverableDialog
           open
           spaceId={spaceId}
-          deliverableName={labels.get(linking) ?? linking}
-          folderId={applied ? deliverableFolderId(applied, process.folders, linking) : undefined}
+          deliverableName={labels.get(linking.key) ?? linking.key}
+          folderId={
+            linking.inputsOf
+              ? process.folders?.activities?.[linking.inputsOf]?.inputs_folder_id
+              : applied
+                ? deliverableFolderId(applied, process.folders, linking.key)
+                : undefined
+          }
           busy={acting.isLoading}
           onCancel={() => setLinking(null)}
           onLink={(documentId) =>
-            runAction({ action: "link_deliverable", target: linking, document_id: documentId }, () => setLinking(null))
+            runAction({ action: "link_deliverable", target: linking.key, document_id: documentId }, () =>
+              setLinking(null),
+            )
           }
         />
       )}

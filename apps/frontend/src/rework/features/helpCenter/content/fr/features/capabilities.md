@@ -191,6 +191,12 @@ livrable. Pour le relier, l'agent vous le demande, par exemple : « Relier
 **Relier** fait le lien, comme depuis la page du processus ; **Refuser** ne
 change rien.
 
+**Les entrants aussi** — sur la carte d'une activité, chaque entrant a son
+**Relier un document**. Reliez le document dont l'activité part, le DCE par
+exemple : l'agent lancé depuis cette carte sait alors de quel document vous
+parlez. Un entrant qui est le livrable d'une activité précédente partage son
+lien avec ce livrable.
+
 **Avec vos droits** — l'agent agit en votre nom. Si vous pouvez seulement
 consulter le projet, il vous dit où en est le processus mais ne range ni ne
 relie rien.

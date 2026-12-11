@@ -76,6 +76,34 @@ it("shows the current phase's activities and emits an activity action", () => {
   expect(onAction).toHaveBeenCalledWith({ action: "validate_activity", target: "rediger" });
 });
 
+it("links an input from its tile, in the activity's Entrants folder for an expected document", () => {
+  const onLinkDeliverable = vi.fn();
+  const onUnlinkDeliverable = vi.fn();
+  act(() =>
+    root.render(
+      <ProjectProcessView
+        definition={definition}
+        state={DEMO_VIEW_STATE}
+        agents={DEMO_AGENTS}
+        roleAssignments={{ chef_offre: ["u1"] }}
+        onAction={vi.fn()}
+        onLinkDeliverable={onLinkDeliverable}
+        onUnlinkDeliverable={onUnlinkDeliverable}
+      />,
+    ),
+  );
+  const inputs = [...container.querySelectorAll("span")].find(
+    (span) => span.textContent === "rework.processes.project.inputs",
+  )!.parentElement!;
+  const button = (label: string) =>
+    [...inputs.querySelectorAll("button")].find((item) => item.textContent === `rework.processes.project.${label}`);
+  act(() => button("linkDocument")?.click());
+  expect(onLinkDeliverable).toHaveBeenCalledWith("dce", "rediger");
+  // The upstream deliverable is linked: its tile offers to remove the shared link.
+  act(() => button("unlinkDocument")?.click());
+  expect(onUnlinkDeliverable).toHaveBeenCalledWith("synthese_dce");
+});
+
 it("skips an activity with a reason and opens a linked input", () => {
   const onAction = vi.fn();
   const onOpenDocument = vi.fn();
