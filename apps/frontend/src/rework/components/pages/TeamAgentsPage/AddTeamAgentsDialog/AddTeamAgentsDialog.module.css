@@ -29,7 +29,7 @@
 .row {
   display: flex;
   align-items: center;
-  gap: var(--spacing-xs);
+  gap: var(--spacing-s);
   cursor: pointer;
   border-radius: var(--radius-xs);
   padding: var(--spacing-2xs) var(--spacing-xs);

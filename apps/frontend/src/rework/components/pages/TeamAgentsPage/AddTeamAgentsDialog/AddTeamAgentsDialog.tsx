@@ -6,6 +6,8 @@ import { useTranslation } from "react-i18next";
 import Checkbox from "@shared/atoms/Checkbox/Checkbox";
 import { Spinner } from "@shared/atoms/Spinner/Spinner";
 import { Dialog } from "@shared/molecules/Dialog/Dialog";
+import SearchInput from "@shared/molecules/SearchInput/SearchInput";
+import { filterAgents } from "../agentFilter";
 import {
   useAddTeamAgentMutation,
   useListTeamAgentCandidatesQuery,
@@ -25,7 +27,9 @@ export default function AddTeamAgentsDialog({ projectId, onAdded, onError, onClo
   const candidates = useListTeamAgentCandidatesQuery({ spaceId: projectId }, { refetchOnMountOrArgChange: true });
   const [add, adding] = useAddTeamAgentMutation();
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
+  const [search, setSearch] = useState("");
   const items = candidates.currentData?.items ?? [];
+  const shown = filterAgents(items, search);
   const toggle = (id: string) =>
     setSelected((previous) => {
       const next = new Set(previous);
@@ -66,20 +70,33 @@ export default function AddTeamAgentsDialog({ projectId, onAdded, onError, onClo
         ) : items.length === 0 ? (
           <span className={styles.status}>{t("rework.teams.agents.addTeamAgentDialog.empty")}</span>
         ) : (
-          <div className={styles.list}>
-            {items.map((agent) => (
-              <label key={agent.agent_instance_id} className={styles.row}>
-                <Checkbox
-                  checked={selected.has(agent.agent_instance_id)}
-                  onChange={() => toggle(agent.agent_instance_id)}
-                />
-                <span className={styles.text}>
-                  <span className={styles.name}>{agent.display_name}</span>
-                  {agent.description && <span className={styles.description}>{agent.description}</span>}
-                </span>
-              </label>
-            ))}
-          </div>
+          <>
+            <SearchInput
+              value={search}
+              onChange={setSearch}
+              placeholder={t("rework.teams.agents.searchPlaceholder")}
+              clearAriaLabel={t("rework.teams.agents.clearSearch")}
+              size="xs"
+            />
+            {shown.length === 0 ? (
+              <span className={styles.status}>{t("rework.teams.agents.emptySearch")}</span>
+            ) : (
+              <div className={styles.list}>
+                {shown.map((agent) => (
+                  <label key={agent.agent_instance_id} className={styles.row}>
+                    <Checkbox
+                      checked={selected.has(agent.agent_instance_id)}
+                      onChange={() => toggle(agent.agent_instance_id)}
+                    />
+                    <span className={styles.text}>
+                      <span className={styles.name}>{agent.display_name}</span>
+                      {agent.description && <span className={styles.description}>{agent.description}</span>}
+                    </span>
+                  </label>
+                ))}
+              </div>
+            )}
+          </>
         )}
       </div>
     </Dialog>
