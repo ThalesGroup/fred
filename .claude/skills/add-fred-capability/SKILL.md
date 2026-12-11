@@ -111,6 +111,11 @@ Declare as ClassVars on the subclass (`base.py` is authoritative):
 - `TurnOptionsModel` — typed chat-time values from a chat control; `EmptyModel` if none. `[T0]`
 - `TeamSettingsModel` — typed per-team enablement settings; `EmptyModel` until Tier 3. `[T3]`
 
+Set `supports_default_activation=True` on native tools whose input and stored
+configuration models both accept `{}` and whose defaults require no assets,
+preparation or save-time hook. Declare any required pod service under
+`default_activation_services`.
+
 **The hard split (never violate):** a tool signature exposes ONLY LLM arguments. Identity,
 config, turn options, and services reach the tool through the middleware closure over
 `CapabilityContext` — never the tool schema. The per-turn binding and raw access token
@@ -212,6 +217,11 @@ compatibility once the picker is shown; it does not make one appear.
   references in `conversation_state_tables` and give retained payloads a
   capability-owned copy and cleanup path. In the new conversation, both the
   restored editor and inherited checkpoints must resolve their own payloads.
+- To stage parts until a managed reply completes, register
+  `conversation_publication_kind` and implement
+  `publish_conversation_parts`. Use the trusted exchange ID from
+  `CapabilityIdentity` for drafts. See `technical_diagram` for the
+  publication and fork example.
 - Team scope: `TeamScopePolicy.DEFAULT_ON` (no admin gate; incompatible with a *required*
   team-settings field) or `ADMIN_GATED` (default). MCP catalog servers use the same enum
   via `MCPServerConfiguration.team_scope` in `mcp_catalog.yaml` — default `admin_gated`.

@@ -223,6 +223,12 @@ async def aggregate_capability_catalog(
                 entry = entry.model_copy(update={"runtime_id": source.runtime_id})
             existing = catalog.get(entry.id)
             if (
+                entry.kind == "tool"
+                and existing
+                and existing.supports_default_activation
+            ):
+                entry = entry.model_copy(update={"supports_default_activation": True})
+            if (
                 existing is not None
                 and existing.kind == "model"
                 and entry.kind == "model"

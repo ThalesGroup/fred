@@ -255,13 +255,13 @@ class ManagedAgentTuning(BaseModel):
     selected_capability_ids: list[str] | None = Field(
         default=None,
         description=(
-            "Capability activation policy (#1974, RFC AGENT-CAPABILITY §3.8). "
-            "None means inherit the template default selection; [] means "
-            "activate no capabilities; a non-empty list means activate exactly "
-            "that set. Validated at save time against the capabilities the "
+            "Explicit capability selection. None follows the template selection "
+            "and [] clears the explicit selection. The platform may contribute "
+            "inherited tools separately. Validated against the capabilities the "
             "instance's bound pod advertises (unknown ids -> HTTP 422)."
         ),
     )
+    excluded_inherited_capability_ids: list[str] = Field(default_factory=list)
     capability_config: dict[str, dict[str, Any]] = Field(
         default_factory=dict,
         description=(

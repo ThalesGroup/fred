@@ -235,6 +235,7 @@ class HtmlArtifactCapability(AgentCapability[EmptyModel, EmptyModel, EmptyModel]
 
     manifest = CapabilityManifest(
         id=HTML_ARTIFACT_CAPABILITY_ID,
+        supports_default_activation=True,
         version="0.1.2",
         name="capability.html_artifact.name",
         description="capability.html_artifact.description",

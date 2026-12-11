@@ -28,12 +28,14 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterator, Mapping
 from contextvars import ContextVar
-from dataclasses import dataclass
-from typing import Protocol, cast
+from dataclasses import dataclass, field
+from typing import Any, Protocol, cast
 
 from fred_sdk.contracts.execution import SESSION_ID_RESERVED_CHAR, check_session_id
 from langchain_core.runnables import RunnableConfig
 from langgraph.checkpoint.base import Checkpoint, CheckpointMetadata, PendingWrite
+
+TURN_BINDING_KEY = "fred_turn_binding"
 
 
 @dataclass(slots=True)
@@ -41,6 +43,8 @@ class CheckpointWriteObservation:
     thread_id: str
     checkpoint_id: str | None = None
     failed: bool = False
+    exchange_id: str | None = None
+    target_options: dict[str, dict[str, Any]] = field(default_factory=dict)
 
     @property
     def persisted(self) -> bool:

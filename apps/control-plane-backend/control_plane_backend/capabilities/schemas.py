@@ -53,6 +53,10 @@ class CapabilityEnablementItem(BaseModel):
     default_on: bool = Field(
         description="Whether the platform-wide default_on marker is set."
     )
+    agent_default: bool | None = Field(
+        default=None,
+        description="Automatic inclusion in eligible agents. Null means the tool cannot be inherited.",
+    )
     enabled_team_ids: list[str] = Field(
         default_factory=list,
         description="Teams carrying an explicit `enabled` grant.",
@@ -225,6 +229,15 @@ class EnableTeamCapabilityRequest(BaseModel):
 
 class SetCapabilityDefaultOnRequest(BaseModel):
     default_on: bool
+
+
+class SetCapabilityAgentDefaultRequest(BaseModel):
+    enabled: bool
+
+
+class CapabilityAgentDefaultResult(BaseModel):
+    capability_id: str
+    enabled: bool
 
 
 class SetCapabilityPersonalScopeRequest(BaseModel):

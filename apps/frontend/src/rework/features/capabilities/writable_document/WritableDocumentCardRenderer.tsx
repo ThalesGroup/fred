@@ -15,8 +15,7 @@
 import { useEffect } from "react";
 import { useDispatch } from "react-redux";
 import { useTranslation } from "react-i18next";
-import Icon from "@shared/atoms/Icon/Icon";
-import Button from "@shared/atoms/Button/Button";
+import ArtifactCard from "@shared/molecules/ArtifactCard/ArtifactCard";
 import { requestSidePanelOpen } from "../sidePanelOpenRequestSlice";
 import { useMountSessionId } from "../useOpenSessionId";
 import type { UiPartRendererProps } from "../types";
@@ -24,7 +23,6 @@ import type { WritableDocumentCardData, WritableDocumentPartData } from "./types
 import { selectWritableDocument, upsertFromPart } from "./writableDocumentSlice";
 import { CAPABILITY_ID } from "./api/writableDocumentCapabilityApi";
 import WritableDocumentDownloadButton from "./WritableDocumentDownloadButton";
-import styles from "./WritableDocumentCardRenderer.module.css";
 
 // Module-level so the heuristic survives card remounts within one page load.
 const seenKeys = new Set<string>();
@@ -71,30 +69,16 @@ export function WritableDocumentCardRenderer({ part }: UiPartRendererProps) {
       : t("capability.writable_document.card.updatedByAgent");
 
   return (
-    <div className={styles.card} role="note" aria-label={t("capability.writable_document.card.aria")}>
-      <div className={styles.header}>
-        <span className={styles.icon} aria-hidden>
-          <Icon category="outlined" type="edit_document" />
-        </span>
-        <span className={styles.title} title={title}>
-          {title}
-        </span>
-        {sessionId && (
-          <WritableDocumentDownloadButton sessionId={sessionId} documentId={doc.document_id} title={title} />
-        )}
-      </div>
-      <div className={styles.footer}>
-        <span className={styles.caption}>{caption}</span>
-        <Button
-          color="primary"
-          variant="text"
-          size="small"
-          icon={{ category: "outlined", type: "edit_document" }}
-          onClick={openPane}
-        >
-          {t("capability.writable_document.card.open")}
-        </Button>
-      </div>
-    </div>
+    <ArtifactCard
+      title={title}
+      ariaLabel={t("capability.writable_document.card.aria")}
+      icon="edit_document"
+      caption={caption}
+      openLabel={t("capability.writable_document.card.open")}
+      onOpen={openPane}
+      tools={
+        sessionId && <WritableDocumentDownloadButton sessionId={sessionId} documentId={doc.document_id} title={title} />
+      }
+    />
   );
 }

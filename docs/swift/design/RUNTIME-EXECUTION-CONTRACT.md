@@ -2410,6 +2410,11 @@ round trip rather than a new one. `_iterate_runtime_event_payloads` now takes
 `reasoning_enabled_model_ids` as a parameter sourced from this resolved
 target instead of reading it off the caller-supplied context.
 
+Managed bindings also carry `inherited_capability_ids` computed from current
+space grants and the agent's exclusions. The runtime includes an inherited
+tool when the current pod declares it eligible and supports the agent's
+execution model. Preparation reports the matching routes to managed chat.
+
 **Left alone, on purpose:** `chat_default_profile_id`/`agent_profile_overrides`
 keep riding the client-forwarded context unchanged. The per-turn model
 `can_use` check already stops a request from reaching a model the team isn't
@@ -7968,3 +7973,22 @@ budget or provider refuses the pixels, the runtime can proceed with image
 descriptions. When pixels are present, the corresponding descriptions are
 omitted. Text-only models use full descriptions or excerpts within the
 attachment text budget.
+
+### 8.127 Published technical diagram revisions (2026-12-09)
+
+The `technical_diagram` capability registers a chat part containing a
+diagram ID, revision ID and title. The authenticated capability route
+serves the native draw.io XML. The current conversation scope and the
+requested revision must both be valid for the caller.
+
+Tools stage content against an exchange. The Runtime publishes the final
+diagram heads, their reply cards and checkpoint references in the managed
+history transaction. Final frames carrying published parts follow that
+commit. HITL pauses carry the ordinary pause metadata and keep diagram
+drafts scoped to the exchange. A resumed exchange restores its original
+target options and can publish its staged diagrams after another pod
+finishes the reply.
+
+Conversation forks copy the immutable revision payloads referenced by
+retained checkpoints and give the branch its own heads. The model
+receives diagram summaries, selected elements and edit results on demand.

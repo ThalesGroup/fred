@@ -34,8 +34,7 @@
 import { useEffect } from "react";
 import { useDispatch } from "react-redux";
 import { useTranslation } from "react-i18next";
-import Icon from "@shared/atoms/Icon/Icon";
-import Button from "@shared/atoms/Button/Button";
+import ArtifactCard from "@shared/molecules/ArtifactCard/ArtifactCard";
 import { requestSidePanelOpen } from "../sidePanelOpenRequestSlice";
 import { useMountSessionId } from "../useOpenSessionId";
 import type { UiPartRendererProps } from "../types";
@@ -43,7 +42,6 @@ import type { PptPreviewPartData } from "./types";
 import { openPreview, registerPreview } from "./pptPreviewSlice";
 import PptxDownloadButton from "./PptxDownloadButton";
 import DeckSummaryButton from "./DeckSummaryButton";
-import styles from "./PptPreviewCardRenderer.module.css";
 
 // Module-level so the heuristic survives card remounts within one page load.
 const seenKeys = new Set<string>();
@@ -81,36 +79,20 @@ export function PptPreviewCardRenderer({ part }: UiPartRendererProps) {
   const title = preview.title || t("capability.ppt_filler.preview.untitled", { defaultValue: "Presentation" });
 
   return (
-    <div
-      className={styles.card}
-      role="note"
-      aria-label={t("capability.ppt_filler.preview.cardAria", { defaultValue: "Presentation preview" })}
-    >
-      <div className={styles.header}>
-        <span className={styles.icon} aria-hidden>
-          <Icon category="outlined" type="slideshow" />
-        </span>
-        <span className={styles.title} title={title}>
-          {title}
-        </span>
-        <div className={styles.tools}>
+    <ArtifactCard
+      title={title}
+      ariaLabel={t("capability.ppt_filler.preview.cardAria", { defaultValue: "Presentation preview" })}
+      icon="slideshow"
+      openLabel={t("capability.ppt_filler.preview.open", { defaultValue: "Open preview" })}
+      onOpen={() => openPane(preview)}
+      tools={
+        <>
           <DeckSummaryButton summary={preview.summary} />
           {preview.pptx_download_url && (
             <PptxDownloadButton href={preview.pptx_download_url} fileName={preview.file_name} />
           )}
-        </div>
-      </div>
-      <div className={styles.actions}>
-        <Button
-          color="primary"
-          variant="text"
-          size="small"
-          icon={{ category: "outlined", type: "slideshow" }}
-          onClick={() => openPane(preview)}
-        >
-          {t("capability.ppt_filler.preview.open", { defaultValue: "Open preview" })}
-        </Button>
-      </div>
-    </div>
+        </>
+      }
+    />
   );
 }

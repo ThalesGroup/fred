@@ -72,7 +72,11 @@ vi.mock("@rework/features/onboarding/runTour", () => ({
 // A fresh object per read, like a real selector over changing store state: the
 // page's effect compares the snapshot by reference, so a mutated singleton
 // would never look like a new request.
-vi.mock("react-redux", () => ({ useSelector: () => ({ ...openRequest }) }));
+vi.mock("react-redux", () => ({
+  useSelector: (selector: { name?: string }) =>
+    selector.name === "selectSidePanelOpenRequest" ? { ...openRequest } : undefined,
+  useDispatch: () => vi.fn(),
+}));
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({
     // The values a command error is built from are part of the message.
@@ -84,6 +88,9 @@ vi.mock("react-i18next", () => ({
 
 let chatValue: Record<string, unknown>;
 vi.mock("./useManagedChat", () => ({ useManagedChat: () => chatValue }));
+vi.mock("../../../features/capabilities/useOpenSessionId", () => ({
+  useOpenSessionId: () => chatValue?.sessionId ?? "",
+}));
 vi.mock("./useConversationFork", () => ({ useConversationFork: () => ({}) }));
 vi.mock("@shared/molecules/RichInputField/RichInputField", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@shared/molecules/RichInputField/RichInputField")>()),

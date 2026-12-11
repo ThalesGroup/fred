@@ -20,6 +20,13 @@ import { useTranslation } from "react-i18next";
 import { v4 as uuidv4 } from "uuid";
 
 import { setCapabilityBaseUrls } from "../../../common/capabilityRoutingSlice";
+import { technicalDiagramCapabilityApi } from "../../features/capabilities/technical_diagram/api/technicalDiagramCapabilityApi";
+import {
+  DIAGRAM_CAPABILITY,
+  deliverDiagrams,
+  diagramPart,
+} from "../../features/capabilities/technical_diagram/diagramState";
+import { requestSidePanelOpen } from "../../features/capabilities/sidePanelOpenRequestSlice";
 import { KeyCloakService } from "../../../security/KeycloakService";
 import { useRecordChatStreamStopMutation } from "../../../slices/controlPlane/controlPlaneApiEnhancements";
 import type { ChatControlDescriptor, ExecutionPreparation } from "../../../slices/controlPlane/controlPlaneOpenApi";
@@ -419,6 +426,12 @@ export function useChatSse(
   // resolves each descriptor's `widget` id against the chat-turn-control
   // registry (plugin first, then the capability-agnostic stock kit).
   const [chatControls, setChatControls] = useState<ChatControlDescriptor[]>([]);
+  const [capabilityPreparation, setCapabilityPreparation] = useState<{
+    teamId: typeof teamId;
+    agentInstanceId: typeof agentInstanceId;
+    ids: string[];
+    preparedAt: number;
+  }>();
   const [maxChatInputChars, setMaxChatInputChars] = useState<number | undefined>();
 
   useEffect(() => releaseCurrentTurn, [releaseCurrentTurn]);
@@ -440,9 +453,17 @@ export function useChatSse(
       );
       // #1979: publish the instance-bound capability route base URLs so each
       // capability's generated RTK slice can reach its pod routes directly.
-      dispatch(setCapabilityBaseUrls(prep.capability_base_urls ?? {}));
+      if (prep.capability_base_urls) {
+        dispatch(setCapabilityBaseUrls(prep.capability_base_urls));
+        setCapabilityPreparation({
+          teamId,
+          agentInstanceId,
+          ids: Object.keys(prep.capability_base_urls),
+          preparedAt: Date.now(),
+        });
+      }
     },
-    [dispatch],
+    [agentInstanceId, dispatch, teamId],
   );
 
   const reset = useCallback(() => {
@@ -604,6 +625,24 @@ export function useChatSse(
 
         case "final": {
           turn.completed = true;
+          const diagrams = event.ui_parts?.flatMap((part) => {
+            const ref = diagramPart(part);
+            return ref ? [ref] : [];
+          });
+          if (diagrams?.length) {
+            // A tool result carries a draft until the final frame publishes it.
+            const wasKnown = readTurnMessages(turn).some(
+              (message) =>
+                message.role === "assistant" &&
+                message.channel === "final" &&
+                (message.parts?.some(diagramPart) || message.metadata?.ui_parts?.some(diagramPart)),
+            );
+            dispatch(deliverDiagrams({ sessionId, refs: diagrams }));
+            dispatch(technicalDiagramCapabilityApi.util.invalidateTags([{ type: "DiagramList", id: sessionId }]));
+            if (!wasKnown && turn.host) {
+              dispatch(requestSidePanelOpen({ capabilityId: DIAGRAM_CAPABILITY, widget: DIAGRAM_CAPABILITY }));
+            }
+          }
           // `final` is the only reliable end-of-turn signal on this stream (see
           // agent_app.py's `execute_stream` docstring) — the contract's
           // `turn_persisted` event is defined but never actually emitted, so the
@@ -1249,6 +1288,15 @@ export function useChatSse(
           `[useChatSse][${sendId}] prepareExecution done — aborted=${ac.signal.aborted} execute_stream_url=${prep.execute_stream_url}`,
         );
         applyPreparation(prep);
+        if (
+          turnOptions?.[DIAGRAM_CAPABILITY] &&
+          prep.capability_base_urls &&
+          !prep.capability_base_urls[DIAGRAM_CAPABILITY]
+        ) {
+          releasePreflightLock();
+          onError?.(i18n.t("chatbot.diagramTargetUnavailable"));
+          return false;
+        }
 
         // RUNTIME-07 rev. 2: the pod authorizes the user against OpenFGA on the
         // team carried in runtime_context (no signed grant). Always include team_id.
@@ -1345,6 +1393,9 @@ export function useChatSse(
                 ? { skill_invocation: runtimeContext.skill }
                 : {}),
             ...(runtimeContext?.attachments ? { attachments: runtimeContext.attachments } : {}),
+            ...(turnOptions?.[DIAGRAM_CAPABILITY]
+              ? { conversation_target_options: { [DIAGRAM_CAPABILITY]: turnOptions[DIAGRAM_CAPABILITY] } }
+              : {}),
           },
           ...(runtimeContext?.command ? { command: runtimeContext.command } : {}),
         },
@@ -1936,6 +1987,10 @@ export function useChatSse(
     waitResponse,
     waitingForContentExplanation: waitResponse && Boolean(liveTurnRef.current?.waitingForContentExplanation),
     chatControls,
+    capabilityPreparation:
+      capabilityPreparation?.teamId === teamId && capabilityPreparation?.agentInstanceId === agentInstanceId
+        ? capabilityPreparation
+        : undefined,
     maxChatInputChars,
     prepareChatControls,
     steerActiveTurn,

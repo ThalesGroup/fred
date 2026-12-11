@@ -458,6 +458,12 @@ export const enhancedControlPlaneApi = api.enhanceEndpoints({
         "ControlPlaneRoutingPolicy",
       ],
     },
+    putCapabilityAgentDefaultControlPlaneV1AdminCapabilitiesCapabilityIdAgentDefaultPut: {
+      invalidatesTags: [
+        { type: "ControlPlaneCapability", id: "LIST" },
+        { type: "ControlPlaneAgentInstance", id: "ALL" },
+      ],
+    },
     putCapabilityPersonalScopeControlPlaneV1AdminCapabilitiesCapabilityIdPersonalScopePut: {
       invalidatesTags: [
         { type: "ControlPlaneCapability", id: "LIST" },
@@ -1306,6 +1312,8 @@ export const {
     useDisableTeamCapabilityMutation,
   usePutCapabilityDefaultOnControlPlaneV1AdminCapabilitiesCapabilityIdDefaultOnPutMutation:
     useSetCapabilityDefaultOnMutation,
+  usePutCapabilityAgentDefaultControlPlaneV1AdminCapabilitiesCapabilityIdAgentDefaultPutMutation:
+    useSetCapabilityAgentDefaultMutation,
   usePutCapabilityPersonalScopeControlPlaneV1AdminCapabilitiesCapabilityIdPersonalScopePutMutation:
     useSetCapabilityPersonalScopeMutation,
   // Per-model reasoning activation (REASON-01, MODEL-REASONING-ENABLEMENT-RFC.md §5).

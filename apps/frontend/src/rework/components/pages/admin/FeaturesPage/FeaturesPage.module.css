@@ -500,6 +500,10 @@
   white-space: nowrap;
 }
 
-.actionsCell button > div {
-  padding-inline-start: var(--spacing-s);
+.actionsCell > button {
+  flex-shrink: 0;
+}
+
+.actionsCell > button > div {
+  padding-inline: var(--spacing-s);
 }

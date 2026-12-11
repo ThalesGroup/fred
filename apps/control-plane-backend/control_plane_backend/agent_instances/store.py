@@ -546,6 +546,7 @@ class AgentInstanceStore:
         session: AsyncSession | None = None,
         recommended_capability_id: str | None = None,
         keep_stored_recommendation: bool = False,
+        keep_stored_inherited_exclusions: bool = False,
     ) -> AgentInstanceRecord | None:
         """Update one instance scoped to team_id. Returns None if not found.
 
@@ -584,14 +585,20 @@ class AgentInstanceStore:
                 if not rows:
                     return None
                 row = rows[0]
-                if tuning is not None and keep_stored_recommendation:
-                    tuning = tuning.model_copy(
-                        update={
-                            "recommended_chat_profile_id": _row_to_record(
-                                row
-                            ).tuning.recommended_chat_profile_id
-                        }
-                    )
+                if tuning is not None and (
+                    keep_stored_recommendation or keep_stored_inherited_exclusions
+                ):
+                    stored = _row_to_record(row).tuning
+                    retained: dict[str, str | list[str] | None] = {}
+                    if keep_stored_recommendation:
+                        retained["recommended_chat_profile_id"] = (
+                            stored.recommended_chat_profile_id
+                        )
+                    if keep_stored_inherited_exclusions:
+                        retained["excluded_inherited_capability_ids"] = (
+                            stored.excluded_inherited_capability_ids
+                        )
+                    tuning = tuning.model_copy(update=retained)
                 deactivated = enabled is False and row.enabled
                 changes = {
                     "display_name": display_name,

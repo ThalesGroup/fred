@@ -247,6 +247,10 @@ class AgentTemplateSummary(BaseModel):
             "configurable, and a submitted selection is ignored."
         ),
     )
+    inherited_capability_ids: list[str] = Field(
+        default_factory=list,
+        description="Capabilities the platform automatically includes in eligible instances of this template.",
+    )
     default_capability_ids: list[str] = Field(
         default_factory=list,
         description=(
@@ -375,12 +379,16 @@ class ManagedAgentInstanceSummary(BaseModel):
             "Keyed by ManagedAgentFieldSpec.key. Empty when no fields have been customised."
         ),
     )
+    excluded_inherited_capability_ids: list[str] = Field(default_factory=list)
+    inherited_capability_ids: list[str] | None = Field(
+        default=None,
+        description="Effective inherited capabilities in the team agent list.",
+    )
     selected_capability_ids: list[str] | None = Field(
         default=None,
         description=(
-            "Capability activation policy for this instance (#1974). Null "
-            "means inherit the template default selection; [] means no "
-            "capabilities; a non-empty list means exactly that set."
+            "Explicit selection for this instance. Null follows the template's "
+            "selection. The team agent list reports inherited tools separately."
         ),
     )
     capability_config: dict[str, dict[str, Any]] = Field(
@@ -1112,12 +1120,15 @@ class CreateAgentInstanceRequest(BaseModel):
     capability_ids: list[str] | None = Field(
         default=None,
         description=(
-            "Optional capability activation policy (#1974). None means "
-            "inherit the template default selection; [] means activate no "
-            "capabilities; a non-empty list means activate exactly that set. "
+            "Optional explicit capability selection. None follows the template "
+            "selection and [] clears the explicit selection. Platform inheritance "
+            "can add eligible tools separately. "
             "IDs not advertised by the template's source pod are rejected "
             "with HTTP 422."
         ),
+    )
+    excluded_inherited_capability_ids: list[str] = Field(
+        default_factory=list, max_length=100
     )
     capability_config_values: dict[str, dict[str, Any]] | None = Field(
         default=None,
@@ -1191,12 +1202,16 @@ class UpdateAgentInstanceRequest(BaseModel):
     capability_ids: list[str] | None = Field(
         default=None,
         description=(
-            "Replaces the capability activation policy (#1974). Omit to leave "
-            "the current selection unchanged; pass null to reset to the "
-            "template default; pass [] to deactivate all capabilities; pass a "
-            "non-empty list to activate exactly that set. IDs not advertised "
+            "Replaces the explicit capability selection. Omit to keep the "
+            "selection, pass null to follow the template, or pass [] to clear it. "
+            "Platform inheritance can add eligible tools separately. IDs not advertised "
             "by the source pod are rejected with HTTP 422."
         ),
+    )
+    excluded_inherited_capability_ids: list[str] | None = Field(
+        default=None,
+        max_length=100,
+        description="Replace the agent's exclusions from platform capability inheritance.",
     )
     capability_config_values: dict[str, dict[str, Any]] | None = Field(
         default=None,
@@ -1228,6 +1243,7 @@ class ManagedAgentRuntimeBinding(BaseModel):
     owner_team_id: TeamId
     enabled: bool = True
     tuning: ManagedAgentTuning
+    inherited_capability_ids: list[str] = Field(default_factory=list)
     preparation_results: dict[str, str] = Field(default_factory=dict)
     platform_preparation_settings: dict[str, dict[str, Any]] = Field(
         default_factory=dict
