@@ -165,9 +165,9 @@
   align-items: center;
   padding-bottom: var(--spacing-xs);
   overflow-x: auto;
-  scrollbar-width: thin;
   /* Hidden until the pointer is over the strip or it holds the focus. */
   scrollbar-color: transparent transparent;
+  scrollbar-width: thin;
 }
 
 .strip:hover,
@@ -217,8 +217,44 @@
   border-color: var(--primary);
 }
 
-.endCard {
-  border-radius: var(--radius-2xl);
+.endNode {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  cursor: pointer;
+  box-sizing: border-box;
+  border: 1px solid var(--outline-muted);
+  border-radius: var(--radius-full);
+  background-color: var(--surface-container);
+  padding: 0;
+  width: var(--spacing-3xl);
+  height: var(--spacing-3xl);
+  color: var(--on-surface);
+  font: var(--font-label-medium);
+  text-transform: uppercase;
+}
+
+.endNode:hover {
+  background-color: var(--surface-container-high);
+}
+
+.endNode:focus-visible {
+  outline: 2px solid var(--primary);
+}
+
+.end_to_validate {
+  background-color: var(--warning-container);
+  color: var(--on-warning-container);
+}
+
+.end_done {
+  background-color: var(--success-container);
+  color: var(--on-success-container);
+}
+
+.end_no_go {
+  background-color: var(--error-container);
+  color: var(--on-error-container);
 }
 
 .cardHead {

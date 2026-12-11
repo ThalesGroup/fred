@@ -675,20 +675,16 @@ export function ProjectProcessView({
           ))}
           <span className={styles.connector} aria-hidden="true" />
           <div className={styles.column}>
+            {/* The end is a milestone, not a phase: a circle whose colour carries the
+                process status, which the label spells out for assistive tech. */}
             <button
               type="button"
-              className={`${styles.phaseCard} ${styles.endCard} ${selected === END ? styles.selected : ""}`}
+              className={`${styles.endNode} ${styles[`end_${state.status}`]} ${selected === END ? styles.selected : ""}`}
               aria-pressed={selected === END}
+              aria-label={`${t("rework.processes.project.end")} · ${t(`rework.processes.processStatus.${state.status}`)}`}
               onClick={() => select(END)}
             >
-              <span className={styles.cardHead}>
-                <span className={styles.kicker}>{t("rework.processes.project.end")}</span>
-                <StatusBadge
-                  label={t(`rework.processes.processStatus.${state.status}`)}
-                  tone={PROCESS_TONES[state.status]}
-                />
-              </span>
-              <span className={styles.cardName}>{t("rework.processes.project.endName")}</span>
+              {t("rework.processes.project.end")}
             </button>
           </div>
         </div>

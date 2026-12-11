@@ -67,7 +67,8 @@ it("shows the current phase's activities and emits an activity action", () => {
   const text = container.textContent ?? "";
   expect(text).toContain("Rédiger le mémoire");
   expect(text).not.toContain("Établir le BPU");
-  expect(text).toContain("rework.processes.project.endName");
+  // The end of the process is a milestone circle, labelled with the process status.
+  expect(container.querySelector('button[aria-label^="rework.processes.project.end ·"]')).not.toBeNull();
   const validate = [...container.querySelectorAll("button")].find((button) =>
     button.textContent?.endsWith("rework.processes.actions.validate_activity"),
   );
