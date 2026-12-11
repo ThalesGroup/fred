@@ -8,6 +8,8 @@
   flex: 1;
   flex-direction: column;
   gap: var(--spacing-l);
+  /* The page card has no bottom padding: the last row must not touch its edge. */
+  padding-bottom: var(--spacing-m);
   min-height: 0;
 }
 
