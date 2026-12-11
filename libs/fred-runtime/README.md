@@ -521,6 +521,12 @@ columns prepare runtime continuation for conversation branching; file and editor
 snapshots and the user-facing fork journey are separate work. Saved settings
 describe prior choices and grant no authority to a later turn.
 
+An internal SQL copy primitive preserves the selected checkpoint ancestry and
+transcript prefix atomically, with a private commit receipt for retries after
+source deletion. It is not connected to any API or worker and does not declare
+a conversation ready. Control Plane reservation/admission and independent file
+and editor resource copies, including reference remapping, must precede activation.
+
 ## Control Plane managed MCP
 
 Managed selections are admitted as `WeaverRuntimeResolution.mcp_bindings` and

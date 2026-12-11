@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+from uuid import uuid4
 
 import pytest
 from conftest import StaticChatModelFactory, ToolFriendlyFakeChatModel
@@ -11,7 +12,9 @@ from fred_runtime.app import agent_app as agent_app_module
 from fred_runtime.app.config import LocalRuntimeFilesystemConfig
 from fred_runtime.app.dependencies import get_pod_container_from_app
 from fred_runtime.runtime_context import get_runtime_context
+from fred_runtime.runtime_support.active_turn import ActiveTurnStore
 from fred_runtime.runtime_support.checkpoints import CheckpointWriteObservation
+from fred_runtime.runtime_support.conversation_fork import copy_runtime_fork
 from fred_runtime.runtime_support.sql_checkpointer import FredSqlCheckpointer
 from fred_sdk.contracts.models import DeepAgentDefinition, ReActPolicy
 from langchain_core.messages import AIMessage
@@ -167,6 +170,113 @@ def test_graph_error_final_has_no_anchor(monkeypatch, tmp_path):
         assert response.json()["kind"] == "final"
         assert response.json()["finish_reason"] == "error"
         assert asyncio.run(_anchors(app)) == []
+
+
+@pytest.mark.parametrize("definition", [_PingAgent(), _DeepAgent(), _GraphAgent()])
+def test_internal_fork_continues_in_its_own_thread(monkeypatch, tmp_path, definition):
+    from test_platform_skills import Model
+
+    model = Model(
+        script=[
+            AIMessage(content="selected answer"),
+            AIMessage(content="later source answer"),
+            AIMessage(content="branch answer"),
+        ]
+    )
+    monkeypatch.setattr(
+        agent_app_module,
+        "_build_chat_model_factory",
+        lambda _: StaticChatModelFactory(model),
+    )
+    config = _build_config(tmp_path)
+    config.storage.object_store = LocalRuntimeFilesystemConfig(
+        root=str(tmp_path / "files")
+    )
+    app = create_managed_app(
+        monkeypatch, registry={definition.agent_id: definition}, config=config
+    )
+    source, target = str(uuid4()), str(uuid4())
+    with TestClient(
+        app, headers={"Authorization": "Bearer test-person-token"}
+    ) as client:
+
+        def turn(session, value):
+            response = client.post(
+                "/pod/v1/agents/execute",
+                json=managed_payload(
+                    {
+                        "session_id": session,
+                        "input": value,
+                        "runtime_context": {"user_id": "alice"},
+                    }
+                ),
+            )
+            assert response.status_code == 200, response.text
+
+        turn(source, "selected question")
+        selected = asyncio.run(_anchors(app))[0]
+        turn(source, "later source question")
+        before = [dict(row) for row in asyncio.run(_anchors(app))]
+        runtime = get_runtime_context().config
+        cp, history = runtime.checkpointer, runtime.history_store
+        assert cp is not None and history is not None
+
+        async def materialize():
+            lease = await ActiveTurnStore(cp.store.engine).take(target)
+            assert lease is not None
+            association = await cp.aget_conversation_binding(source)
+            assert association is not None
+            try:
+                # Trusted fixture stands in for the future CP reservation; this
+                # does not enable a product fork route or copy any resources.
+                return await copy_runtime_fork(
+                    cp,
+                    history,
+                    source=source,
+                    target=target,
+                    exchange_id=selected["exchange_id"],
+                    association=association,
+                    active_turn=lease,
+                )
+            finally:
+                await lease.release()
+
+        receipt = asyncio.run(materialize())
+        assert receipt.anchor is not None
+        assert receipt.anchor.thread_id.startswith(target)
+        original_state = asyncio.run(
+            cp.aget_tuple(
+                {
+                    "configurable": {
+                        "thread_id": selected["fork_checkpoint_thread_id"],
+                        "checkpoint_id": selected["fork_checkpoint_id"],
+                    }
+                }
+            )
+        )
+        copied_state = asyncio.run(
+            cp.aget_tuple({"configurable": {"thread_id": receipt.anchor.thread_id}})
+        )
+        assert original_state is not None and copied_state is not None
+        assert (
+            copied_state.checkpoint["channel_values"]
+            == original_state.checkpoint["channel_values"]
+        )
+        turn(target, "branch question")
+        after = [dict(row) for row in asyncio.run(_anchors(app))]
+        assert [row for row in after if row["session_id"] == source] == before
+        target_rows = [row for row in after if row["session_id"] == target]
+        assert len(target_rows) == 2
+        assert all(
+            row["fork_checkpoint_thread_id"].startswith(target) for row in target_rows
+        )
+        if not isinstance(definition, _GraphAgent):
+            messages = str(model.calls[-1])
+            assert "selected answer" in messages and "branch question" in messages
+            assert (
+                "later source answer" not in messages
+                and "later source question" not in messages
+            )
 
 
 @pytest.mark.asyncio

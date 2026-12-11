@@ -66,6 +66,19 @@ class SessionHistoryRow(Base):
 
     __table_args__ = (
         CheckConstraint(
+            "fork_copy_source_session_id IS NULL OR "
+            "(fork_copy_source_session_id <> '' AND fork_copy_source_session_id <> session_id AND "
+            "role = 'assistant' AND channel = 'final' AND fork_settings_json IS NOT NULL)",
+            name="ck_session_history_fork_copy",
+        ),
+        Index(
+            "ux_session_history_fork_copy",
+            "session_id",
+            unique=True,
+            postgresql_where=text("fork_copy_source_session_id IS NOT NULL"),
+            sqlite_where=text("fork_copy_source_session_id IS NOT NULL"),
+        ),
+        CheckConstraint(
             "(fork_checkpoint_thread_id IS NULL AND fork_checkpoint_ns IS NULL "
             "AND fork_checkpoint_id IS NULL) OR "
             "(fork_checkpoint_thread_id IS NOT NULL AND fork_checkpoint_thread_id <> '' "
@@ -122,6 +135,8 @@ class SessionHistoryRow(Base):
     fork_checkpoint_thread_id: Mapped[str | None] = mapped_column(String)
     fork_checkpoint_ns: Mapped[str | None] = mapped_column(String)
     fork_checkpoint_id: Mapped[str | None] = mapped_column(String)
+    # Commit receipt only, independent of product preparation and source lifetime.
+    fork_copy_source_session_id: Mapped[str | None] = mapped_column(String)
     fork_settings_json: Mapped[dict | None] = mapped_column(
         JSONB(none_as_null=True).with_variant(JSON(none_as_null=True), "sqlite")
     )

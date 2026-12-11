@@ -52,12 +52,16 @@ from typing import TYPE_CHECKING, Any, List
 
 from pydantic import JsonValue, TypeAdapter, ValidationError
 from sqlalchemy import (
+    LargeBinary,
     MetaData,
+    Text,
     and_,
     case,
+    cast,
     delete,
     exists,
     func,
+    insert,
     literal,
     or_,
     select,
@@ -232,6 +236,13 @@ class HistoryForkAnchor:
     checkpoint_ns: str = ""
 
 
+@dataclass(frozen=True)
+class HistoryForkReply:
+    rank: int
+    anchor: HistoryForkAnchor | None
+    copied_from: str | None
+
+
 class PostgresHistoryStore(BaseHistoryStore):
     """
     Postgres-backed implementation of ``BaseHistoryStore``.
@@ -265,6 +276,170 @@ class PostgresHistoryStore(BaseHistoryStore):
         self._kpi = kpi
         self._sessions = make_session_factory(engine)
         self._trace_sql = BoundedSqlWork(trace_sql_slots)
+
+    async def fork_reply(
+        self,
+        session: AsyncSession,
+        session_id: str,
+        exchange_id: str,
+        association: dict[str, str],
+        max_settings_bytes: int,
+    ) -> HistoryForkReply | None:
+        """Check storage coherence only; the caller owns product authorization."""
+        h = SessionHistoryRow
+        size = (
+            func.octet_length(cast(h.fork_settings_json, Text))
+            if self._engine.dialect.name == "postgresql"
+            else func.length(cast(h.fork_settings_json, LargeBinary))
+        )
+        rows = (
+            await session.execute(
+                select(
+                    h.rank,
+                    h.user_id,
+                    h.space_id,
+                    h.agent_instance_id,
+                    h.fork_checkpoint_thread_id,
+                    h.fork_checkpoint_ns,
+                    h.fork_checkpoint_id,
+                    h.fork_copy_source_session_id,
+                    (size > max_settings_bytes).label("oversized"),
+                    case((size <= max_settings_bytes, h.fork_settings_json)).label(
+                        "fork_settings_json"
+                    ),
+                )
+                .where(
+                    h.session_id == session_id,
+                    h.exchange_id == exchange_id,
+                    h.role == "assistant",
+                    h.channel == "final",
+                )
+                .limit(2)
+                .with_for_update(read=True, nowait=True)
+            )
+        ).all()
+        if not rows:
+            return None
+        if len(rows) != 1:
+            raise ValueError("fork_reply_ambiguous")
+        row = rows[0]
+        if row.oversized:
+            raise ValueError("fork_settings_copy_limit")
+        if (row.user_id, row.space_id, row.agent_instance_id) != (
+            association["subject_id"],
+            association["space_id"],
+            association["instance_id"],
+        ):
+            raise ValueError("fork_history_scope_mismatch")
+        anchor = None
+        if (
+            row.fork_checkpoint_thread_id is not None
+            and row.fork_checkpoint_ns == ""
+            and row.fork_checkpoint_id is not None
+            and row.fork_settings_json is not None
+        ):
+            anchor = HistoryForkAnchor(
+                row.fork_checkpoint_thread_id,
+                row.fork_checkpoint_id,
+                row.fork_settings_json,
+            )
+        return HistoryForkReply(row.rank, anchor, row.fork_copy_source_session_id)
+
+    async def copy_fork_prefix(
+        self,
+        session: AsyncSession,
+        *,
+        source: str,
+        target: str,
+        association: dict[str, str],
+        final_rank: int,
+        target_thread: str,
+        checkpoints: list[str],
+        max_rows: int,
+        max_bytes: int,
+    ) -> None:
+        """Copy one bounded prefix in the caller's checkpoint transaction."""
+        table = SessionHistoryRow.__table__
+        h = table.c
+        prefix = (
+            (h.session_id == source)
+            & h.rank.between(0, final_rank)
+            & (h.delivery_state.is_distinct_from("pending"))
+        )
+
+        def size(col):
+            return (
+                func.octet_length(cast(col, Text))
+                if self._engine.dialect.name == "postgresql"
+                else func.length(cast(col, LargeBinary))
+            )
+
+        candidates = (
+            select(
+                (
+                    func.coalesce(size(h.parts_json), 0)
+                    + func.coalesce(size(h.metadata_json), 0)
+                    + func.coalesce(size(h.fork_settings_json), 0)
+                ).label("size"),
+                case(
+                    (
+                        (h.user_id.is_distinct_from(association["subject_id"]))
+                        | h.space_id.is_distinct_from(association["space_id"])
+                        | h.agent_instance_id.is_distinct_from(
+                            association["instance_id"]
+                        ),
+                        1,
+                    ),
+                    else_=0,
+                ).label("conflict"),
+            )
+            .where(prefix)
+            .limit(max_rows + 1)
+            .subquery()
+        )
+        count, total, conflict = (
+            await session.execute(
+                select(
+                    func.count(),
+                    func.coalesce(func.sum(candidates.c.size), 0),
+                    func.max(candidates.c.conflict),
+                )
+            )
+        ).one()
+        if count > max_rows or total > max_bytes:
+            raise ValueError("fork_history_copy_limit")
+        if conflict:
+            raise ValueError("fork_history_scope_mismatch")
+        metadata = (
+            h.metadata_json.op("-")("support_error_ref").op("-")(
+                "trace_failure_category"
+            )
+            if self._engine.dialect.name == "postgresql"
+            else func.json_remove(
+                h.metadata_json, "$.support_error_ref", "$.trace_failure_category"
+            )
+        )
+        retained = h.fork_checkpoint_id.in_(checkpoints) & (
+            h.fork_checkpoint_thread_id == target_thread.replace(target, source, 1)
+        )
+        replacements = {
+            "session_id": literal(target),
+            "metadata_json": metadata,
+            "fork_copy_source_session_id": case(
+                (h.rank == final_rank, literal(source))
+            ),
+            "fork_checkpoint_thread_id": case((retained, literal(target_thread))),
+            "fork_checkpoint_ns": case((retained, literal(""))),
+            "fork_checkpoint_id": case((retained, h.fork_checkpoint_id)),
+        }
+        await session.execute(
+            insert(SessionHistoryRow).from_select(
+                [column.name for column in table.columns],
+                select(
+                    *(replacements.get(column.name, column) for column in table.columns)
+                ).where(prefix),
+            )
+        )
 
     # ------------------------------------------------------------------
     # Write
