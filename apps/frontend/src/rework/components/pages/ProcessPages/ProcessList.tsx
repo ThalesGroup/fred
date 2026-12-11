@@ -27,7 +27,10 @@ export function ProcessList({ processes, onOpen }: { processes: ProcessSummary[]
         aria-label={t("rework.processes.list.filterLabel")}
         selectedIndex={FILTERS.indexOf(filter)}
         onSelectedIndexChange={(index) => setFilter(FILTERS[index])}
-        items={FILTERS.map((item) => ({ label: t(`rework.processes.list.filters.${item}`) }))}
+        items={FILTERS.map((item) => ({
+          label: t(`rework.processes.list.filters.${item}`),
+          count: processes.filter((process) => matches(process, item)).length,
+        }))}
       />
       <section className={styles.section} aria-labelledby="team-processes-title">
         <h2 id="team-processes-title" className={styles.sectionTitle}>

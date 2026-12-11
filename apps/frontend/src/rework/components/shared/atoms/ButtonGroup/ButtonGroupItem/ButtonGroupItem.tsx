@@ -25,6 +25,8 @@ export interface ButtonGroupItemProps extends ComponentPropsWithRef<"button"> {
   /** A small count after the label, e.g. items waiting for review. Screen
    * readers hear `label` instead of the bare number. */
   badge?: { count: number; label: string };
+  /** A plain count after the label in a retreat color, e.g. how many items a filter shows. */
+  count?: number;
   /** Overrides the group's `color` for this item only — e.g. a joining-mode
    * picker where each option's selected state uses a different semantic
    * color (success/secondary/error) rather than one color for the whole
@@ -56,6 +58,7 @@ export default function ButtonGroupItem({
   size,
   hasError,
   badge,
+  count,
   variant,
   fullWidth,
   ref,
@@ -83,6 +86,7 @@ export default function ButtonGroupItem({
             </span>
           )}
           <span className={styles.label}>{label}</span>
+          {count !== undefined && <span className={styles.count}>{count}</span>}
           {badge && badge.count > 0 && (
             <>
               <span className={styles.badge} aria-hidden="true">

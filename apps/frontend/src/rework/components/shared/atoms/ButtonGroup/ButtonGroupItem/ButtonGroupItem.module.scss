@@ -163,6 +163,13 @@
   height: 6px;
 }
 
+/* A little further from the label than the item's own gap, so the number reads apart. */
+.count {
+  flex-shrink: 0;
+  margin-inline-start: var(--spacing-2xs);
+  color: var(--on-surface-retreat);
+}
+
 .badge {
   display: inline-flex;
   flex-shrink: 0;
