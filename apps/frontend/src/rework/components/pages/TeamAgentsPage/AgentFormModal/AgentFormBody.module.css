@@ -52,21 +52,31 @@
 
 .engagementReview {
   display: flex;
-  flex-direction: column;
-  gap: var(--spacing-2xs);
+  align-items: center;
+  gap: var(--spacing-s);
+  cursor: pointer;
   border-radius: var(--radius-s);
   background: var(--surface-container);
   padding: var(--spacing-s) var(--spacing-m);
 }
 
-.engagementCheck {
+.engagementReview[data-disabled] {
+  cursor: default;
+}
+
+.engagementCheckbox {
+  flex: none;
+}
+
+/* Title and status stacked, centred as one block next to the checkbox. */
+.engagementText {
   display: flex;
-  align-items: center;
-  gap: var(--spacing-s);
+  flex-direction: column;
+  gap: var(--spacing-3xs);
+  min-width: 0;
 }
 
 .engagementCheckLabel {
-  cursor: pointer;
   color: var(--on-surface);
   font: var(--font-body-medium);
 }

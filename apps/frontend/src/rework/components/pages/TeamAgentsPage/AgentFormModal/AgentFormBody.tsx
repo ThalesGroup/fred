@@ -765,19 +765,34 @@ export function AgentFormBody({
                   disabled={isSubmitting}
                   error={usageStatementError}
                 />
-                <div className={styles.engagementReview}>
-                  <div className={styles.engagementCheck}>
-                    <Checkbox
-                      id={reviewId}
-                      checked={usageValidated}
-                      disabled={isSubmitting}
-                      onChange={(event) => onUsageValidatedChange(event.target.checked)}
-                    />
-                    <label htmlFor={reviewId} className={styles.engagementCheckLabel}>
+                {/* The whole card toggles the review; the checkbox stays the keyboard control. */}
+                <div
+                  className={styles.engagementReview}
+                  data-disabled={isSubmitting || undefined}
+                  onClick={(event) => {
+                    if (isSubmitting || (event.target as HTMLElement).closest(`.${styles.engagementCheckbox}`)) return;
+                    onUsageValidatedChange(!usageValidated);
+                  }}
+                >
+                  <Checkbox
+                    id={reviewId}
+                    className={styles.engagementCheckbox}
+                    checked={usageValidated}
+                    disabled={isSubmitting}
+                    aria-labelledby={`${reviewId}-label`}
+                    aria-describedby={reviewStatus ? `${reviewId}-status` : undefined}
+                    onChange={(event) => onUsageValidatedChange(event.target.checked)}
+                  />
+                  <div className={styles.engagementText}>
+                    <span id={`${reviewId}-label`} className={styles.engagementCheckLabel}>
                       {t("rework.teams.formAgent.fields.usageStatement.review.checkbox")}
-                    </label>
+                    </span>
+                    {reviewStatus && (
+                      <span id={`${reviewId}-status`} className={styles.engagementReviewStatus}>
+                        {reviewStatus}
+                      </span>
+                    )}
                   </div>
-                  {reviewStatus && <span className={styles.engagementReviewStatus}>{reviewStatus}</span>}
                 </div>
               </>
             )}
