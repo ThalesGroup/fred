@@ -26,10 +26,15 @@ form opens directly with it. With several templates, choose one first.
 
 ## Agents from parent spaces
 
-In a project, the **Agents** page also shows the agents of the team that
-contains it and of its organization. In a team, it also shows the
-organization's agents. You only see enabled agents of spaces you are a member
-of.
+In a team, the **Agents** page also shows the organization's agents. You only
+see enabled agents of spaces you are a member of.
+
+A project only shows the agents it uses: its own, including those created by
+its process, and the team agents added to it. To add some, click **Add a team
+agent**, tick the agents you want, then **Add**. To remove one, open its card's
+menu and choose **Remove from project**: the agent stays in the team, it simply
+can no longer be used in the project's conversations. Adding or removing an
+agent takes the same right as creating an agent in the project.
 
 When the list mixes several origins, a label next to the information icon
 shows where each agent comes from: **Organization**, **Team** or **Project**.

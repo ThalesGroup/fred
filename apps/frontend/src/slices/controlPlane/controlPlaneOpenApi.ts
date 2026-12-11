@@ -1435,6 +1435,23 @@ const injectedRtkApi = api.injectEndpoints({
         query: (queryArg) => ({ url: `/control-plane/v1/spaces/${queryArg.spaceId}/agent-instances/inherited` }),
       },
     ),
+    listTeamAgentCandidates: build.query<ListTeamAgentCandidatesApiResponse, ListTeamAgentCandidatesApiArg>({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/spaces/${queryArg.spaceId}/agent-instances/inherited/candidates`,
+      }),
+    }),
+    addTeamAgent: build.mutation<AddTeamAgentApiResponse, AddTeamAgentApiArg>({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/spaces/${queryArg.spaceId}/agent-instances/inherited/${queryArg.agentInstanceId}`,
+        method: "PUT",
+      }),
+    }),
+    removeTeamAgent: build.mutation<RemoveTeamAgentApiResponse, RemoveTeamAgentApiArg>({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/spaces/${queryArg.spaceId}/agent-instances/inherited/${queryArg.agentInstanceId}`,
+        method: "DELETE",
+      }),
+    }),
     agentProfiles: build.mutation<AgentProfilesApiResponse, AgentProfilesApiArg>({
       query: (queryArg) => ({
         url: `/control-plane/v1/spaces/${queryArg.spaceId}/agent-instances/profiles`,
@@ -3681,6 +3698,20 @@ export type ListCallableAgentsApiArg = {
 export type ListInheritedAgentInstancesApiResponse = /** status 200 undefined */ InheritedAgentInstances;
 export type ListInheritedAgentInstancesApiArg = {
   spaceId: string;
+};
+export type ListTeamAgentCandidatesApiResponse = /** status 200 undefined */ InheritedAgentInstances;
+export type ListTeamAgentCandidatesApiArg = {
+  spaceId: string;
+};
+export type AddTeamAgentApiResponse = unknown;
+export type AddTeamAgentApiArg = {
+  spaceId: string;
+  agentInstanceId: string;
+};
+export type RemoveTeamAgentApiResponse = unknown;
+export type RemoveTeamAgentApiArg = {
+  spaceId: string;
+  agentInstanceId: string;
 };
 export type AgentProfilesApiResponse = /** status 200 undefined */ AgentProfile[];
 export type AgentProfilesApiArg = {
@@ -7474,7 +7505,8 @@ export type AgentProfile = {
   space_name: string;
 };
 export type InheritedAgentInstances = {
-  /** Enabled instances of readable ancestor spaces, nearest ancestor first; at most 100 rows. */
+  /** Enabled instances of readable ancestor spaces, nearest ancestor first; at most 100 rows.
+    A project lists only the team agents it added. */
   items: ManagedAgentInstanceSummary[];
 };
 export type AgentProfilesRequest = {
@@ -8545,6 +8577,9 @@ export type AgentSpec = {
   mission: string;
   name: string;
   skills?: string[];
+  /** Logical name of an existing agent of the team, used instead of creating one:
+    process apply adds that agent to the project. Never with `brief`. */
+  team_agent?: string | null;
 };
 export type ApplyChange = {
   message: string;
@@ -8560,6 +8595,8 @@ export type ApplyPlan = {
   direct: ApplyChange[];
   /** Block the application until the draft changes. */
   refused: ApplyChange[];
+  /** Existing team agents the process names (`team_agent`); each is added to the project. */
+  team_agents?: AgentSpec[];
   /** Listed in the confirmation dialog with their consequences. */
   to_confirm: ApplyChange[];
 };
@@ -9508,6 +9545,10 @@ export const {
   useLazyListCallableAgentsQuery,
   useListInheritedAgentInstancesQuery,
   useLazyListInheritedAgentInstancesQuery,
+  useListTeamAgentCandidatesQuery,
+  useLazyListTeamAgentCandidatesQuery,
+  useAddTeamAgentMutation,
+  useRemoveTeamAgentMutation,
   useAgentProfilesMutation,
   useGetAgentInstanceQuery,
   useLazyGetAgentInstanceQuery,

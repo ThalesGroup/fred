@@ -674,7 +674,7 @@ fn adjustments_are_classified() {
 
 #[test]
 fn created_agents_are_rewritten_keeping_comments() {
-    let created = BTreeMap::from([("juriste_ccap".to_owned(), "juriste-ccap".to_owned())]);
+    let created = BTreeMap::from([("juriste_ccap".to_owned(), "project/juriste-ccap".to_owned())]);
     let rewritten = rewrite_agents(SPEC_EXAMPLE, &created, &BTreeSet::new()).unwrap();
     assert!(rewritten.contains("agent: project/juriste-ccap   # spécifié ci-dessus"));
     assert!(!rewritten.contains("agents:"));
@@ -789,5 +789,60 @@ fn agent_brief_is_optional_and_bounded() {
             .any(|d| d.path == "agents[0].brief"),
         "{:#?}",
         report.diagnostics
+    );
+}
+
+#[test]
+fn an_agent_entry_names_a_team_agent_or_a_brief_never_both() {
+    let with = |entry: &str| {
+        SMALL
+            .replace("roles:\n", &format!("agents:\n  - {entry}\nroles:\n"))
+            .replace(
+                "        name: Use\n",
+                "        name: Use\n        agent: process/reviewer\n",
+            )
+    };
+    let team = definition(&with(
+        "{ key: reviewer, name: Relecteur, mission: Relit, team_agent: legal-reviewer }",
+    ));
+    assert_eq!(team.agents[0].team_agent.as_deref(), Some("legal-reviewer"));
+    // Definitions written before the field still parse.
+    assert_eq!(
+        definition(&with("{ key: reviewer, name: Relecteur, mission: Relit }")).agents[0]
+            .team_agent,
+        None
+    );
+    let both = parse_process(
+        &with("{ key: reviewer, name: R, mission: M, brief: B, team_agent: legal-reviewer }"),
+        ProcessScope::Team,
+    );
+    assert_eq!(
+        find(&both, "team_agent_with_brief").path,
+        "agents[0].team_agent"
+    );
+    assert!(!both.is_valid());
+    let invalid = parse_process(
+        &with("{ key: reviewer, name: R, mission: M, team_agent: Legal Reviewer }"),
+        ProcessScope::Team,
+    );
+    find(&invalid, "invalid_team_agent");
+
+    // Apply adds the team agent instead of creating one and rewrites to `team/`.
+    let plan = diff_for_apply(&definition(SMALL), &team, &ProcessState::default());
+    assert!(plan.agents_to_create.is_empty());
+    assert_eq!(plan.team_agents[0].key, "reviewer");
+    assert!(plan.direct.iter().any(|c| c.rule == "team_agent_added"));
+    let created = BTreeMap::from([("reviewer".to_owned(), "team/legal-reviewer".to_owned())]);
+    let rewritten = rewrite_agents(
+        &with("{ key: reviewer, name: Relecteur, mission: Relit, team_agent: legal-reviewer }"),
+        &created,
+        &BTreeSet::new(),
+    )
+    .unwrap();
+    let def = definition(&rewritten);
+    assert!(def.agents.is_empty());
+    assert_eq!(
+        def.phases[1].activities[0].agent,
+        Some(AgentRefs::One("team/legal-reviewer".into()))
     );
 }

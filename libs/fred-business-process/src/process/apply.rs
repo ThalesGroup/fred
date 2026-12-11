@@ -29,6 +29,9 @@ pub struct ApplyPlan {
     pub refused: Vec<ApplyChange>,
     /// Agents the process specifies; each is created unless the person removes it.
     pub agents_to_create: Vec<AgentSpec>,
+    /// Existing team agents the process names (`team_agent`); each is added to the project.
+    #[serde(default)]
+    pub team_agents: Vec<AgentSpec>,
 }
 
 fn change(rule: &str, target: &str, message: String) -> ApplyChange {
@@ -214,6 +217,18 @@ pub fn diff_for_apply(
         }
     }
     for agent in &draft.agents {
+        if let Some(team_agent) = &agent.team_agent {
+            plan.direct.push(change(
+                "team_agent_added",
+                &agent.key,
+                format!(
+                    "Team agent `{team_agent}` is added to the project as `{}`.",
+                    agent.name
+                ),
+            ));
+            plan.team_agents.push(agent.clone());
+            continue;
+        }
         plan.to_confirm.push(change(
             "agent_to_create",
             &agent.key,
@@ -248,8 +263,9 @@ pub fn reconcile_state(def: &ProcessDefinition, state: &ProcessState) -> Process
     next
 }
 
-/// Rewrites `process/<key>` into `project/<logical_name>` for created agents,
-/// drops the references of refused ones and removes both from `agents`.
+/// Rewrites `process/<key>` into the given reference (`project/<logical_name>` for a
+/// created agent, `team/<logical_name>` for an added team agent), drops the
+/// references of refused ones and removes both from `agents`.
 /// Comments and layout elsewhere stay byte for byte.
 pub fn rewrite_agents(
     yaml: &str,
@@ -262,8 +278,8 @@ pub fn rewrite_agents(
         oneyaml::from_str_with(yaml, &settings).map_err(|e| e.to_string())?;
     let target = |reference: &str| -> Option<Option<String>> {
         let key = reference.strip_prefix("process/")?;
-        if let Some(name) = created.get(key) {
-            Some(Some(format!("project/{name}")))
+        if let Some(reference) = created.get(key) {
+            Some(Some(reference.clone()))
         } else if dropped.contains(key) {
             Some(None)
         } else {

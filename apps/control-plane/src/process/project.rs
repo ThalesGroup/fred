@@ -398,7 +398,8 @@ pub(super) async fn associate_process(
     let declared: BTreeSet<&str> = def.roles.iter().map(|r| r.key.as_str()).collect();
     let roles = check_roles(&mut tx, space.id, &body.role_assignments, &declared).await?;
     let created = agents::save(&mut tx, &user, &space, &prepared).await?;
-    let yaml = agents::rewrite(&yaml, def, &created)?;
+    let team_agents = agents::link_team_agents(&mut tx, &space, def).await?;
+    let yaml = agents::rewrite(&yaml, def, &created, &team_agents)?;
     let rewritten = bp::parse_process(&yaml, ProcessScope::Project);
     let final_def = rewritten
         .valid_definition()
@@ -450,6 +451,7 @@ pub(super) async fn associate_process(
             "source": source.map(|(id, version)| json!({"definition_id": id, "version": version})),
             "role_assignments": roles,
             "agents_created": created,
+            "team_agents_added": team_agents,
         }),
     )
     .await?;
@@ -564,9 +566,24 @@ pub(super) async fn preview_project_process_apply(
         &row.wiki_pages,
     )
     .await?;
+    let mut plan = plan(&applied(&row)?, draft, &row);
+    for agent in agents::missing_team_agents(&mut conn, &space, draft).await? {
+        plan.direct
+            .retain(|c| !(c.rule == "team_agent_added" && c.target == agent.key));
+        plan.team_agents.retain(|a| a.key != agent.key);
+        plan.to_confirm.push(ApplyChange {
+            rule: "team_agent_unavailable".into(),
+            target: agent.key.clone(),
+            message: format!(
+                "Team agent `{}` is not in the team: `{}` is removed from the process.",
+                agent.team_agent.as_deref().unwrap_or_default(),
+                agent.name
+            ),
+        });
+    }
     Ok(Json(ProcessApplyPreview {
         draft_revision: row.draft_revision,
-        plan: plan(&applied(&row)?, draft, &row),
+        plan,
         corpus,
     }))
 }
@@ -614,7 +631,8 @@ pub(super) async fn apply_project_process(
         ));
     }
     let created = agents::save(&mut tx, &user, &space, &prepared).await?;
-    let yaml = agents::rewrite(&row.draft_yaml, draft, &created)?;
+    let team_agents = agents::link_team_agents(&mut tx, &space, draft).await?;
+    let yaml = agents::rewrite(&row.draft_yaml, draft, &created, &team_agents)?;
     let rewritten = bp::parse_process(&yaml, ProcessScope::Project);
     let final_def = rewritten
         .valid_definition()
@@ -655,7 +673,7 @@ pub(super) async fn apply_project_process(
             comment: None,
             actor: &user.uid,
         },
-        json!({"changes": changes, "agents_created": created}),
+        json!({"changes": changes, "agents_created": created, "team_agents_added": team_agents}),
     )
     .await?;
     tx.commit().await?;

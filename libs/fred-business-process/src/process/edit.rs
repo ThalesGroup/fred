@@ -37,6 +37,10 @@ agents:                            # optional: agents the process creates in a p
                                    # inputs, deliverables and their form, tone and constraints,
                                    # who uses it, main risks; the agent is written from it
     instructions: ...              # optional override of the written instructions, 8000 at most
+  - key: reviewer                  # or an existing team agent, added to the project instead
+    name: Relecteur                # of creating one; never with a brief
+    mission: ...
+    team_agent: legal-reviewer     # the team agent's logical name
 phases:                            # at least one, 30 at most
   - key: qualification
     name: Qualification

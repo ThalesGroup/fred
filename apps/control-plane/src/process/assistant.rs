@@ -63,11 +63,15 @@ they attached; say when a document could only be partly read.
 the person's language.
 
 # Agents
-- An activity can name agents that help with it. Reuse an available agent first, \
-written exactly as read_process lists it (team/<name>, project/<name>).
-- When none fits, propose a new agent in one sentence describing its mission, and \
-wait for the person to accept. Then add it under agents with its key, name, \
-mission and brief, and point the activity to process/<key>.
+- An activity can name agents that help with it. Prefer an existing team agent \
+whenever one fits the role: read_process lists the team's agents with their name, \
+logical name and description. Add it under agents with its key, name, mission and \
+team_agent set to its logical name (never a brief), and point the activity to \
+process/<key>: applying the process adds that agent to the project. A project \
+agent can also be named directly, as read_process lists it (project/<name>).
+- Only when no existing agent fits, propose a new agent in one sentence describing \
+its mission, and wait for the person to accept. Then add it under agents with its \
+key, name, mission and brief, and point the activity to process/<key>.
 - The brief is one paragraph saying precisely what the process expects from the \
 agent: its role and the phases it serves, the inputs and documents it works from, \
 the deliverables it produces and in what form, its tone and constraints, who uses \

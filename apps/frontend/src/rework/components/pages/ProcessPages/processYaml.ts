@@ -28,6 +28,8 @@ export interface ProcessAgentSpec {
   mission?: string;
   /** What the process expects from the agent; its instructions are written from it. */
   brief?: string;
+  /** Logical name of an existing team agent, added to the project instead of created. */
+  team_agent?: string;
   instructions?: string;
   skills: string[];
   knowledge?: string;
@@ -192,6 +194,7 @@ export function parseProcessYaml(text: string): ProcessParseResult {
           name: agent.name,
           mission: asText(agent.item.mission),
           brief: asText(agent.item.brief),
+          team_agent: asText(agent.item.team_agent),
           instructions: asText(agent.item.instructions),
           skills: asTexts(agent.item.skills),
           knowledge: asText(agent.item.knowledge),
@@ -260,6 +263,16 @@ export function resolveAgent(
   if (known) return known;
   if (ref.startsWith("process/")) {
     const spec = specs.find((item) => `process/${item.key}` === ref);
+    // An existing team agent is added to the project, not created.
+    if (spec?.team_agent)
+      return (
+        directory[`team/${spec.team_agent}`] ?? {
+          ref,
+          display_name: spec.name,
+          description: spec.mission,
+          origin: "team",
+        }
+      );
     if (spec) return { ref, display_name: spec.name, description: spec.mission, origin: "to_create" };
   }
   const [scope, name] = ref.split("/", 2);

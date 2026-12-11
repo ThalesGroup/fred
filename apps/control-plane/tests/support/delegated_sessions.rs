@@ -379,6 +379,12 @@ impl Fixture {
     }
 }
 
+/// Adds a team agent to a project, as the project's Agents page does.
+async fn add_to_project(pool: &sqlx::PgPool, project: Uuid, agent: Uuid) {
+    sqlx::query("insert into project_team_agent(project_space_id,team_space_id,agent_instance_id) select $1,space_id,agent_instance_id from agent_instance where agent_instance_id=$2")
+        .bind(project).bind(agent).execute(pool).await.unwrap();
+}
+
 fn ids(body: &Value) -> Vec<Value> {
     body.as_array()
         .map(|items| {
@@ -421,6 +427,7 @@ async fn a_project_agent_calls_its_team_agents_never_downward_or_sideways() {
     let other = f.agent(sibling.id, "other").await;
     sqlx::query("update agent_instance set tuning='{\"selected_capability_ids\":[]}' where agent_instance_id=$1")
         .bind(f.callee).execute(&f.pool).await.unwrap();
+    add_to_project(&f.pool, project.id, f.callee).await;
     let parent = Uuid::new_v4();
     sqlx::query("insert into session_metadata(session_id,user_id,space_id,agent_instance_id,template_id,runtime_id,agent_display_name,agent_configuration_revision) select $1,'alice',$2,agent_instance_id,template_id,source_runtime_id,display_name,1 from agent_instance where agent_instance_id=$3")
         .bind(parent).bind(project.id).bind(analyst).execute(&f.pool).await.unwrap();
@@ -568,6 +575,7 @@ async fn deleting_a_parent_retires_its_children_and_keeps_late_usage_in_the_proj
     let analyst = f.agent(project.id, "analyst").await;
     sqlx::query("update agent_instance set tuning='{\"selected_capability_ids\":[]}' where agent_instance_id=$1")
         .bind(f.callee).execute(&f.pool).await.unwrap();
+    add_to_project(&f.pool, project.id, f.callee).await;
     let parent = Uuid::new_v4();
     sqlx::query("insert into session_metadata(session_id,user_id,space_id,agent_instance_id,template_id,runtime_id,agent_display_name,agent_configuration_revision) select $1,'alice',$2,agent_instance_id,template_id,source_runtime_id,display_name,1 from agent_instance where agent_instance_id=$3")
         .bind(parent).bind(project.id).bind(analyst).execute(&f.pool).await.unwrap();
@@ -730,6 +738,7 @@ async fn a_team_agent_opened_in_a_project_runs_in_the_project() {
     .await
     .unwrap();
     let counsel = f.agent(team, "counsel").await;
+    add_to_project(&f.pool, project.id, counsel).await;
     let session = Uuid::new_v4();
     let open = json!({"session_id": session, "agent_instance_id": counsel,
         "agent_configuration_revision": 1, "title": "Ask legal"});

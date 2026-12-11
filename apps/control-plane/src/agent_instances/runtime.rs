@@ -241,6 +241,7 @@ const CALLABLE_LIMIT: i64 = 200;
 /// Enabled, ready agents an agent of `space` may call (#3799): those of its own
 /// space and of the ancestor spaces the person reads, never of a child or sibling
 /// space. The calling space comes first, then its ancestors from the nearest.
+/// A project calls only the team agents it added.
 /// Ancestors come from `Space.path`, so an organization level needs no change here.
 /// `connectors` loads the organization's connector catalog to fill `connector_names`.
 pub(crate) async fn callable_profiles(
@@ -263,6 +264,8 @@ pub(crate) async fn callable_profiles(
             and ($3::uuid[] is null or a.agent_instance_id = any($3))
             and a.enabled and a.platform_role is null
             and (select preparation_state from agent_readiness(a.agent_instance_id, a.configuration_revision)) = 'ready'
+            and (a.space_id = $5 or not $6 or exists(select 1 from project_team_agent l
+                where l.project_space_id = $5 and l.agent_instance_id = a.agent_instance_id))
          order by array_position($1, s.id) desc, a.display_name, a.agent_instance_id
          limit $4",
     )
@@ -270,6 +273,8 @@ pub(crate) async fn callable_profiles(
     .bind(space.organization)
     .bind(ids)
     .bind(CALLABLE_LIMIT)
+    .bind(space.id)
+    .bind(space.kind == SpaceKind::Project)
     .fetch_all(&mut *conn)
     .await?;
     let policy = enablement::Policy::load_for_space(&mut *conn, space).await?;

@@ -425,6 +425,22 @@ impl Checker<'_> {
             if let Some(brief) = &agent.brief {
                 self.text(format!("agents[{i}].brief"), brief, Some(MAX_CONTEXT_CHARS));
             }
+            if let Some(team_agent) = &agent.team_agent {
+                if !is_slug(team_agent) {
+                    self.error(
+                        format!("agents[{i}].team_agent"),
+                        "invalid_team_agent",
+                        "`team_agent` is the logical name of an agent of the team.".into(),
+                    );
+                }
+                if agent.brief.is_some() {
+                    self.error(
+                        format!("agents[{i}].team_agent"),
+                        "team_agent_with_brief",
+                        "An agent is either an existing team agent or a brief, never both.".into(),
+                    );
+                }
+            }
             if let Some(instructions) = &agent.instructions {
                 self.text(
                     format!("agents[{i}].instructions"),

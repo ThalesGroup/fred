@@ -53,6 +53,10 @@ pub struct AgentSpec {
     /// instructions, description and Engagement from it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub brief: Option<String>,
+    /// Logical name of an existing agent of the team, used instead of creating one:
+    /// process apply adds that agent to the project. Never with `brief`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub team_agent: Option<String>,
     /// Explicit instructions; they win over the ones written from `brief`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub instructions: Option<String>,

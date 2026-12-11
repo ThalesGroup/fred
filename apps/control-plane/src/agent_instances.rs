@@ -370,7 +370,8 @@ pub async fn get_for_space<'e>(
 
 /// An agent that runs in `caller`, a conversation's space: of that space or of one of
 /// its ancestors (a project's team, #3799), never of a child or sibling space, in a
-/// space the person reads (404 otherwise) and with a template the organization allows. Returns the
+/// space the person reads (404 otherwise) and with a template the organization allows.
+/// A project reaches only the team agents it added (`project_team_agent`). Returns the
 /// agent's own space. The agent row stays share-locked until commit: agent deletion
 /// is a concurrent content mutation for the conversation being opened.
 pub(crate) async fn callable_instance(
@@ -428,6 +429,9 @@ async fn find_callable(
         caller.clone()
     } else if platform {
         Space::from(crate::db::space(&mut *conn, callee_space).await?)
+    } else if !linked_to_project(conn, caller, agent_instance_id).await? {
+        // A project runs only the team agents it added: the same 404 as an unknown agent.
+        return Err(AppError::NotFound);
     } else {
         // An ancestor's agent whose space the person cannot read is not callable
         // for them: the same 404 as an unknown agent, which also hides its existence.
@@ -481,10 +485,13 @@ pub(super) async fn list_by_space<'e>(
 
 /// Enabled instances of the given ancestor spaces, nearest ancestor first.
 /// Space kind is not filtered: any ancestor that owns agents cascades down.
+/// A project sees only the team agents it added (`project_team_agent`); with
+/// `candidates`, only those it has not added yet.
 pub(super) async fn list_inherited<'e>(
     ex: impl sqlx::PgExecutor<'e>,
     ancestors: &[Uuid],
-    organization: Uuid,
+    space: &Space,
+    candidates: bool,
 ) -> sqlx::Result<Vec<AgentInstance>> {
     sqlx::query_as(
         "select a.agent_instance_id, a.space_id, a.template_id, a.source_runtime_id, a.source_agent_id,
@@ -495,13 +502,159 @@ pub(super) async fn list_inherited<'e>(
         join agent_template_policy policy
             on policy.template_id = a.template_id and policy.organization_id = $2
         where a.space_id = any($1) and a.enabled and a.platform_role is null
-        order by array_position($1, a.space_id) desc, a.logical_name limit $3",
+            and (not $4 or $5 = exists(select 1 from project_team_agent l
+                where l.project_space_id = $3 and l.agent_instance_id = a.agent_instance_id))
+        order by array_position($1, a.space_id) desc, a.logical_name limit $6",
     )
     .bind(ancestors)
-    .bind(organization)
+    .bind(space.organization)
+    .bind(space.id)
+    .bind(space.kind == SpaceKind::Project)
+    .bind(!candidates)
     .bind(PAGE_SIZE as i64)
     .fetch_all(ex)
     .await
+}
+
+/// Whether a project added this agent of its team. Any other space uses its
+/// ancestors' agents without a link.
+pub(crate) async fn linked_to_project(
+    conn: &mut sqlx::PgConnection,
+    caller: &Space,
+    agent_instance_id: Uuid,
+) -> sqlx::Result<bool> {
+    if caller.kind != SpaceKind::Project {
+        return Ok(true);
+    }
+    sqlx::query_scalar(
+        "select exists(select 1 from project_team_agent
+            where project_space_id = $1 and agent_instance_id = $2)",
+    )
+    .bind(caller.id)
+    .bind(agent_instance_id)
+    .fetch_one(&mut *conn)
+    .await
+}
+
+/// Adds an enabled agent of the project's own team that the person reads and the
+/// organization allows; adding it again changes nothing. Runs under the project's
+/// mutation guard, like an agent creation.
+pub(crate) async fn link_to_project(
+    conn: &mut sqlx::PgConnection,
+    subject: &str,
+    project: &Space,
+    agent_instance_id: Uuid,
+) -> AppResult<()> {
+    let team = require_project(project)?;
+    if authorization::readable_path(&mut *conn, subject, &[team], None)
+        .await?
+        .is_empty()
+    {
+        return Err(AppError::NotFound);
+    }
+    let inserted = sqlx::query(
+        "insert into project_team_agent (project_space_id, team_space_id, agent_instance_id)
+         select $1, a.space_id, a.agent_instance_id
+         from agent_instance a join agent_template_policy policy
+            on policy.template_id = a.template_id and policy.organization_id = $4
+         where a.agent_instance_id = $3 and a.space_id = $2 and a.enabled and a.platform_role is null
+         on conflict do nothing",
+    )
+    .bind(project.id)
+    .bind(team)
+    .bind(agent_instance_id)
+    .bind(project.organization)
+    .execute(&mut *conn)
+    .await?;
+    if inserted.rows_affected() == 0 && !linked_to_project(conn, project, agent_instance_id).await?
+    {
+        return Err(AppError::NotFound);
+    }
+    Ok(())
+}
+
+/// Removes the project's link; the agent itself stays in its team.
+pub(crate) async fn unlink_from_project(
+    conn: &mut sqlx::PgConnection,
+    project: &Space,
+    agent_instance_id: Uuid,
+) -> AppResult<()> {
+    require_project(project)?;
+    let deleted = sqlx::query(
+        "delete from project_team_agent where project_space_id = $1 and agent_instance_id = $2",
+    )
+    .bind(project.id)
+    .bind(agent_instance_id)
+    .execute(&mut *conn)
+    .await?;
+    if deleted.rows_affected() == 0 {
+        return Err(AppError::NotFound);
+    }
+    Ok(())
+}
+
+/// Logical names among `logical_names` of agents of the project's team that the
+/// organization allows.
+pub(crate) async fn team_agent_names(
+    conn: &mut sqlx::PgConnection,
+    project: &Space,
+    logical_names: &[&str],
+) -> sqlx::Result<Vec<String>> {
+    let Some(team) = project
+        .parent_id
+        .filter(|_| project.kind == SpaceKind::Project)
+    else {
+        return Ok(Vec::new());
+    };
+    sqlx::query_scalar(
+        "select a.logical_name from agent_instance a join agent_template_policy policy
+            on policy.template_id = a.template_id and policy.organization_id = $3
+         where a.space_id = $1 and a.logical_name = any($2) and a.platform_role is null",
+    )
+    .bind(team)
+    .bind(logical_names)
+    .bind(project.organization)
+    .fetch_all(&mut *conn)
+    .await
+}
+
+/// Adds the team agents a project's process names, so the process can open them.
+/// The caller holds the project's mutation guard with the right to write there,
+/// the same right as adding them by hand. Returns the names found in the team.
+pub(crate) async fn link_named_to_project(
+    conn: &mut sqlx::PgConnection,
+    project: &Space,
+    logical_names: &[&str],
+) -> AppResult<Vec<String>> {
+    if logical_names.is_empty() {
+        return Ok(Vec::new());
+    }
+    let found = team_agent_names(conn, project, logical_names).await?;
+    let Some(team) = project.parent_id.filter(|_| !found.is_empty()) else {
+        return Ok(found);
+    };
+    sqlx::query(
+        "insert into project_team_agent (project_space_id, team_space_id, agent_instance_id)
+         select $1, a.space_id, a.agent_instance_id from agent_instance a
+         where a.space_id = $2 and a.logical_name = any($3)
+         on conflict do nothing",
+    )
+    .bind(project.id)
+    .bind(team)
+    .bind(&found)
+    .execute(&mut *conn)
+    .await?;
+    Ok(found)
+}
+
+/// A project's direct parent team; only projects add team agents.
+fn require_project(space: &Space) -> AppResult<Uuid> {
+    match (space.kind, space.parent_id) {
+        (SpaceKind::Project, Some(team)) => Ok(team),
+        _ => Err(AppError::BadRequest(
+            "team agents are added to projects only".into(),
+        )),
+    }
 }
 
 /// A live instance's saved capability selection, with its space.

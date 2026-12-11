@@ -52,7 +52,12 @@ function instance(): ManagedAgentInstanceSummary {
 let container: HTMLDivElement;
 let root: Root;
 
-function render(agent: ManagedAgentInstanceSummary, canManageAgents: boolean, onPropose?: () => void) {
+function render(
+  agent: ManagedAgentInstanceSummary,
+  canManageAgents: boolean,
+  onPropose?: () => void,
+  onRemoveFromProject?: () => void,
+) {
   container = document.createElement("div");
   document.body.appendChild(container);
   root = createRoot(container);
@@ -69,6 +74,7 @@ function render(agent: ManagedAgentInstanceSummary, canManageAgents: boolean, on
           onCopyTo={vi.fn()}
           onDelete={vi.fn()}
           onPropose={onPropose}
+          onRemoveFromProject={onRemoveFromProject}
         />
       </MemoryRouter>,
     );
@@ -109,6 +115,18 @@ describe("AgentCard proposal action", () => {
   it("does not invent actions for a reader", () => {
     render(instance(), false);
     expect(moreButton()).toBeNull();
+  });
+});
+
+describe("AgentCard project removal", () => {
+  it("offers removal from the project only for a team agent the caller can manage there", () => {
+    const removeFromProject = vi.fn();
+    render(instance(), false, undefined, removeFromProject);
+    const items = openMenu();
+    // Only the removal: a team agent is never edited or deleted from the project.
+    expect(labels(items)).toEqual(["rework.agentCard.removeFromProject"]);
+    act(() => items[0].click());
+    expect(removeFromProject).toHaveBeenCalledOnce();
   });
 });
 

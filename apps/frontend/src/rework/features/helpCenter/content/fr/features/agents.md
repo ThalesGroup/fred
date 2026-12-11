@@ -29,10 +29,16 @@ sont disponibles, choisissez-en un d'abord.
 
 ## Les agents des espaces parents
 
-Dans un projet, la page **Agents** montre aussi les agents de l'équipe qui le
-contient et de son organisation. Dans une équipe, elle montre aussi ceux de
-l'organisation. Vous ne voyez que les agents activés des espaces dont vous
-êtes membre.
+Dans une équipe, la page **Agents** montre aussi les agents de l'organisation.
+Vous ne voyez que les agents activés des espaces dont vous êtes membre.
+
+Un projet ne montre que les agents qu'il utilise : les siens, dont ceux créés
+par son processus, et les agents de l'équipe qu'on y a ajoutés. Pour en
+ajouter, cliquez sur **Ajouter un agent de l'équipe**, cochez les agents
+voulus puis **Ajouter**. Pour en retirer un, ouvrez le menu de sa carte et
+choisissez **Retirer du projet** : l'agent reste dans l'équipe, il n'est
+simplement plus utilisable dans les conversations du projet. Ajouter ou
+retirer un agent demande le même droit que créer un agent dans le projet.
 
 Quand la liste mélange plusieurs provenances, une étiquette à côté de l'icône
 d'information indique d'où vient chaque agent : **Organisation**, **Équipe** ou

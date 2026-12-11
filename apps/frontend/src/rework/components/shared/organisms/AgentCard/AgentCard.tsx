@@ -29,7 +29,7 @@ import {
 } from "../../../../../slices/legacyControlPlane/legacyControlPlaneOpenApi.ts";
 import styles from "./AgentCard.module.scss";
 
-type MoreMenuAction = "edit" | "toggle" | "duplicate" | "copyTo" | "propose" | "delete";
+type MoreMenuAction = "edit" | "toggle" | "duplicate" | "copyTo" | "propose" | "removeFromProject" | "delete";
 
 export interface AgentCardProps {
   instance: Pick<
@@ -72,6 +72,8 @@ export interface AgentCardProps {
   onCopyTo: () => void;
   onDelete: () => void;
   onPropose?: () => void;
+  /** A team agent added to a project: takes it out of the project, never deletes it. */
+  onRemoveFromProject?: () => void;
 }
 
 function formatShortDate(dateStr: string | null | undefined): string | undefined {
@@ -104,6 +106,7 @@ export default function AgentCard({
   onCopyTo,
   onDelete,
   onPropose,
+  onRemoveFromProject,
 }: AgentCardProps) {
   const { agentIconName } = useFrontendProperties();
   const { t } = useTranslation();
@@ -193,6 +196,7 @@ export default function AgentCard({
     } else if (action === "duplicate") onDuplicate();
     else if (action === "copyTo") onCopyTo();
     else if (action === "propose") onPropose?.();
+    else if (action === "removeFromProject") onRemoveFromProject?.();
     else if (action === "delete") onDelete();
   };
 
@@ -239,6 +243,15 @@ export default function AgentCard({
       value: "propose",
       label: t("rework.localMarketplace.propose"),
       icon: { category: "outlined", type: "storefront" },
+      disabled: managementBusy,
+    });
+  }
+  if (onRemoveFromProject) {
+    menuOptions.push({
+      key: "removeFromProject",
+      value: "removeFromProject",
+      label: t("rework.agentCard.removeFromProject"),
+      icon: { category: "outlined", type: "remove_circle" },
       disabled: managementBusy,
     });
   }

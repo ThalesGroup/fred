@@ -75,19 +75,26 @@ export default function ProjectCreationModal({ teamId, onClose }: { teamId: stri
       section: t("rework.projectCreation.process.teamSection"),
     })),
   ];
-  const preview = (process: AvailableProcessResponse) =>
-    [
+  // An entry naming an existing team agent adds it to the project instead of creating one.
+  const toCreate = (process: AvailableProcessResponse) => process.agents.filter((agent) => !agent.team_agent);
+  const preview = (process: AvailableProcessResponse) => {
+    const created = toCreate(process).length;
+    const added = process.agents.length - created;
+    return [
       t("rework.processes.count.phases", { count: process.phases_count }),
-      process.agents.length > 0 && t("rework.projectCreation.process.agents", { count: process.agents.length }),
+      created > 0 && t("rework.projectCreation.process.agents", { count: created }),
+      added > 0 && t("rework.projectCreation.process.teamAgents", { count: added }),
     ]
       .filter(Boolean)
       .join(" · ");
+  };
+  const chosenToCreate = chosen ? toCreate(chosen) : [];
   const stepLabels = [
     t("rework.projectCreation.steps.project"),
     ...(chosen
       ? [
-          chosen.agents.length > 0
-            ? t("rework.projectCreation.steps.processAgents", { name: chosen.name, count: chosen.agents.length })
+          chosenToCreate.length > 0
+            ? t("rework.projectCreation.steps.processAgents", { name: chosen.name, count: chosenToCreate.length })
             : t("rework.projectCreation.steps.process", { name: chosen.name }),
         ]
       : []),
@@ -136,7 +143,7 @@ export default function ProjectCreationModal({ teamId, onClose }: { teamId: stri
             source: { definition_id: chosen.definition_id, version: chosen.version },
             // Process roles are given to members afterwards, on the overview.
             role_assignments: Object.fromEntries(chosen.roles.map((role) => [role.key, []])),
-            create_agents: chosen.agents.map((agent) => agent.key),
+            create_agents: chosenToCreate.map((agent) => agent.key),
           },
         }).unwrap();
       } catch {

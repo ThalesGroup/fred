@@ -3641,6 +3641,7 @@
       "unexpectedError": "Une erreur inattendue s'est produite.",
       "missingTeamId": "Identifiant d'équipe manquant dans la route.",
       "moreMenu": "Plus d'actions",
+      "removeFromProject": "Retirer du projet",
       "preparing": "En préparation — l'agent redeviendra disponible automatiquement dans quelques minutes. Rien à faire de votre côté.",
       "preparingDetail": "En préparation — {{detail}} L'agent redeviendra disponible automatiquement dans quelques minutes.",
       "preparationFailed": "Indisponible — une capacité utilisée par cet agent n'a pas pu préparer sa configuration : {{detail}} Modifiez l'agent pour corriger le problème.",
@@ -5735,6 +5736,18 @@
         "firstCreate": "Créer",
         "loading": "Chargement des {{agentsNicknamePlural}}...",
         "noAgent": "Créez votre premier {{agentsNicknameSingular}} pour commencer.",
+        "noAgentProject": "Créez un agent pour ce projet ou ajoutez un agent de l'équipe.",
+        "addTeamAgent": "Ajouter un agent de l'équipe",
+        "addTeamAgentDialog": {
+          "title": "Ajouter des agents de l'équipe",
+          "subtitle": "Les agents choisis deviennent utilisables dans ce projet. Ils restent gérés par l'équipe.",
+          "confirm": "Ajouter",
+          "empty": "Tous les agents de l'équipe sont déjà dans ce projet.",
+          "loading": "Chargement des agents de l'équipe..."
+        },
+        "addTeamAgentSuccess_one": "{{count}} agent ajouté au projet",
+        "addTeamAgentSuccess_other": "{{count}} agents ajoutés au projet",
+        "removeFromProjectSuccess": "« {{name}} » retiré du projet. Il reste disponible dans l'équipe.",
         "inheritedUnavailable": "Certains agents des espaces parents sont indisponibles.",
         "originHint": {
           "organization": "Ceci est un agent partagé au sein de toute l'organisation",
@@ -7736,7 +7749,9 @@
         "none": "Aucun",
         "teamSection": "Processus de l'équipe",
         "agents_one": "{{count}} agent sera créé dans le projet",
-        "agents_other": "{{count}} agents seront créés dans le projet"
+        "agents_other": "{{count}} agents seront créés dans le projet",
+        "teamAgents_one": "{{count}} agent de l'équipe sera ajouté au projet",
+        "teamAgents_other": "{{count}} agents de l'équipe seront ajoutés au projet"
       },
       "owners": {
         "label": "Responsables",
@@ -8760,6 +8775,8 @@
         "activity_removed_with_work": "Activité retirée",
         "deliverable_link_removed": "Livrable retiré",
         "agent_to_create": "Agent à créer",
+        "team_agent_added": "Agent de l'équipe ajouté au projet",
+        "team_agent_unavailable": "Agent de l'équipe introuvable",
         "role_without_member": "Rôle sans membre"
       },
       "errors": {
@@ -8804,6 +8821,7 @@
         "needs_added_relocks": "La phase attend de nouveau ses prérequis.",
         "deliverable_link_removed": "Le lien vers le document est retiré ; le document reste dans le projet.",
         "agent_to_create": "Cet agent sera créé dans le projet.",
+        "team_agent_unavailable": "Cet agent n'existe plus dans l'équipe : il est retiré du processus.",
         "role_without_member": "Ses validations attendront qu’un membre soit assigné."
       },
       "roles": {

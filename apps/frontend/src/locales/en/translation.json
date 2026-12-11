@@ -3641,6 +3641,7 @@
       "unexpectedError": "An unexpected error occurred.",
       "missingTeamId": "Missing team id in route.",
       "moreMenu": "More actions",
+      "removeFromProject": "Remove from project",
       "preparing": "Preparing — the agent will be available again automatically in a few minutes. Nothing to do on your side.",
       "preparingDetail": "Preparing — {{detail}} The agent will be available again automatically in a few minutes.",
       "preparationFailed": "Unavailable — a capability this agent uses could not prepare its configuration: {{detail}} Edit the agent to fix it.",
@@ -5735,6 +5736,18 @@
         "firstCreate": "Create",
         "loading": "Loading {{agentsNicknamePlural}}...",
         "noAgent": "Create your first team {{agentsNicknameSingular}} to get started.",
+        "noAgentProject": "Create an agent for this project or add one of the team's agents.",
+        "addTeamAgent": "Add a team agent",
+        "addTeamAgentDialog": {
+          "title": "Add team agents",
+          "subtitle": "The chosen agents become usable in this project. The team keeps managing them.",
+          "confirm": "Add",
+          "empty": "All the team's agents are already in this project.",
+          "loading": "Loading the team's agents..."
+        },
+        "addTeamAgentSuccess_one": "{{count}} agent added to the project",
+        "addTeamAgentSuccess_other": "{{count}} agents added to the project",
+        "removeFromProjectSuccess": "\"{{name}}\" removed from the project. It stays available in the team.",
         "inheritedUnavailable": "Some agents of parent spaces are unavailable.",
         "originHint": {
           "organization": "This agent is shared across the whole organization",
@@ -7736,7 +7749,9 @@
         "none": "None",
         "teamSection": "Team processes",
         "agents_one": "{{count}} agent will be created in the project",
-        "agents_other": "{{count}} agents will be created in the project"
+        "agents_other": "{{count}} agents will be created in the project",
+        "teamAgents_one": "{{count}} team agent will be added to the project",
+        "teamAgents_other": "{{count}} team agents will be added to the project"
       },
       "owners": {
         "label": "Owners",
@@ -8760,6 +8775,8 @@
         "activity_removed_with_work": "Activity removed",
         "deliverable_link_removed": "Deliverable removed",
         "agent_to_create": "Agent to create",
+        "team_agent_added": "Team agent added to the project",
+        "team_agent_unavailable": "Team agent not found",
         "role_without_member": "Role without a member"
       },
       "errors": {
@@ -8804,6 +8821,7 @@
         "needs_added_relocks": "The phase waits for its prerequisites again.",
         "deliverable_link_removed": "The link to the document goes; the document stays in the project.",
         "agent_to_create": "This agent will be created in the project.",
+        "team_agent_unavailable": "This agent no longer exists in the team: it is removed from the process.",
         "role_without_member": "Its validations wait until someone is assigned."
       },
       "roles": {

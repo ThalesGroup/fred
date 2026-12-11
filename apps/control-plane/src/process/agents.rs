@@ -60,6 +60,7 @@ pub(super) async fn resolve(
     let names: Vec<&str> = refs
         .iter()
         .filter_map(|(_, r)| r.split_once('/').map(|(_, n)| n))
+        .chain(def.agents.iter().filter_map(|a| a.team_agent.as_deref()))
         .collect();
     // A template is enabled in an organization exactly when its policy row
     // exists (authorization::agent_default_on): the inner join already drops
@@ -82,7 +83,15 @@ pub(super) async fn resolve(
         if !seen.insert(reference.to_owned()) {
             continue;
         }
-        let (scope, name) = reference.split_once('/').unwrap_or(("", reference));
+        let (mut scope, mut name) = reference.split_once('/').unwrap_or(("", reference));
+        // An entry naming an existing team agent resolves as that agent.
+        if let Some(team_agent) = (scope == "process")
+            .then(|| def.agents.iter().find(|a| a.key == name))
+            .flatten()
+            .and_then(|a| a.team_agent.as_deref())
+        {
+            (scope, name) = ("team", team_agent);
+        }
         let (origin, owner) = match scope {
             "organization" => (Some(AgentOrigin::Organization), Some(space.organization)),
             "team" => (Some(AgentOrigin::Team), team),
@@ -170,7 +179,7 @@ fn unique(base: &str, taken: &BTreeSet<String>, max: usize, separator: &str) -> 
         .unwrap_or(base)
 }
 
-/// Requested keys must be specified by the process.
+/// Requested keys must be specified by the process; team agent entries are skipped.
 pub(super) fn requested<'d>(
     def: &'d ProcessDefinition,
     keys: &[String],
@@ -180,7 +189,10 @@ pub(super) fn requested<'d>(
         let spec = def.agents.iter().find(|a| &a.key == key).ok_or_else(|| {
             AppError::Unprocessable(format!("`{key}` is not an agent of this process."))
         })?;
-        specs.push(spec);
+        // An existing team agent is added to the project, never created.
+        if spec.team_agent.is_none() {
+            specs.push(spec);
+        }
     }
     Ok(specs)
 }
@@ -552,22 +564,87 @@ pub(super) async fn save(
     Ok(created)
 }
 
-/// Rewrites `process/<key>` references once agents exist, dropping refused ones.
+/// Adds to the project the team agents `def` names, as `team_agent` entries or
+/// `team/` references, in the caller's transaction (idempotent). Applying the
+/// process already requires the right to add them. Returns key -> team logical
+/// name for the entries whose agent exists in the project's team; the others
+/// are dropped by `rewrite`, as the preview warned.
+pub(super) async fn link_team_agents(
+    tx: &mut Transaction<'static, Postgres>,
+    project: &Space,
+    def: &ProcessDefinition,
+) -> AppResult<BTreeMap<String, String>> {
+    let mut names: BTreeSet<&str> = def
+        .agents
+        .iter()
+        .filter_map(|a| a.team_agent.as_deref())
+        .collect();
+    names.extend(
+        def.agent_refs()
+            .into_iter()
+            .filter_map(|(_, r)| r.strip_prefix("team/")),
+    );
+    let names: Vec<&str> = names.into_iter().collect();
+    let linked = agent_instances::link_named_to_project(tx, project, &names).await?;
+    Ok(def
+        .agents
+        .iter()
+        .filter_map(|a| {
+            let name = a.team_agent.as_ref()?;
+            linked.contains(name).then(|| (a.key.clone(), name.clone()))
+        })
+        .collect())
+}
+
+/// Team agents named by `team_agent` entries that the project's team lacks:
+/// the application drops them.
+pub(super) async fn missing_team_agents<'d>(
+    conn: &mut sqlx::PgConnection,
+    project: &Space,
+    def: &'d ProcessDefinition,
+) -> AppResult<Vec<&'d AgentSpec>> {
+    let names: Vec<&str> = def
+        .agents
+        .iter()
+        .filter_map(|a| a.team_agent.as_deref())
+        .collect();
+    if names.is_empty() {
+        return Ok(Vec::new());
+    }
+    let found = agent_instances::team_agent_names(conn, project, &names).await?;
+    Ok(def
+        .agents
+        .iter()
+        .filter(|a| a.team_agent.as_ref().is_some_and(|n| !found.contains(n)))
+        .collect())
+}
+
+/// Rewrites `process/<key>` references once agents exist (`created` project agents,
+/// `team` added team agents, both key -> logical name), dropping the others.
 pub(super) fn rewrite(
     yaml: &str,
     def: &ProcessDefinition,
     created: &BTreeMap<String, String>,
+    team: &BTreeMap<String, String>,
 ) -> AppResult<String> {
+    let references: BTreeMap<String, String> = created
+        .iter()
+        .map(|(key, name)| (key.clone(), format!("project/{name}")))
+        .chain(
+            team.iter()
+                .map(|(key, name)| (key.clone(), format!("team/{name}"))),
+        )
+        .collect();
     let dropped: BTreeSet<String> = def
         .agents
         .iter()
         .map(|a| a.key.clone())
-        .filter(|k| !created.contains_key(k))
+        .filter(|k| !references.contains_key(k))
         .collect();
-    if created.is_empty() && dropped.is_empty() {
+    if references.is_empty() && dropped.is_empty() {
         return Ok(yaml.to_owned());
     }
-    bp::rewrite_agents(yaml, created, &dropped)
+    bp::rewrite_agents(yaml, &references, &dropped)
         .map_err(|e| AppError::Internal(anyhow::anyhow!("process agent rewrite failed: {e}")))
 }
 
@@ -581,6 +658,7 @@ mod tests {
             name: "Analyste".into(),
             mission: mission.into(),
             brief: None,
+            team_agent: None,
             instructions: None,
             skills: Vec::new(),
             knowledge: None,

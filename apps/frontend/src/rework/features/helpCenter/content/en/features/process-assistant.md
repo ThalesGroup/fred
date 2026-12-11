@@ -44,7 +44,11 @@ Each draft has its own conversation: reopening the editor brings it back.
 ## The process's agents
 
 For each activity, the assistant first looks for an existing agent of the
-team or the project. When none fits, it proposes a new agent in one sentence.
+team or the project. When a team agent fits, the process reuses it as it is:
+applying the process to a project simply adds that agent to the project,
+without creating a new one. If it no longer exists in the team at that time,
+the apply window tells you and it is removed from the process. When none fits,
+it proposes a new agent in one sentence.
 Once you accept, it describes it precisely: its role and the phases it
 serves, the documents it uses, the deliverables it produces, the expected
 tone, who uses it and the main risks.

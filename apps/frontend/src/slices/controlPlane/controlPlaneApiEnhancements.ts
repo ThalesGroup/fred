@@ -951,6 +951,16 @@ export const enhancedControlPlaneApi = controlPlaneApi.enhanceEndpoints({
     // Agents callable from a space (#3799): its own and its ancestors', read fresh by each picker.
     listCallableAgents: { keepUnusedDataFor: 0 },
     listInheritedAgentInstances: { keepUnusedDataFor: 0, providesTags: ["AgentInstances"] },
+    // A project's team agents: adding or removing one refreshes every agent list.
+    listTeamAgentCandidates: { keepUnusedDataFor: 0, providesTags: ["AgentInstances"] },
+    addTeamAgent: {
+      extraOptions: { retryUnauthorized: false },
+      invalidatesTags: (_result, error) => (error ? [] : ["AgentInstances"]),
+    },
+    removeTeamAgent: {
+      extraOptions: { retryUnauthorized: false },
+      invalidatesTags: (_result, error) => (error ? [] : ["AgentInstances"]),
+    },
     getAgentInstance: {
       providesTags: (_result, _error, { spaceId, agentInstanceId }) => [
         { type: "AgentInstances", id: `${spaceId}:${agentInstanceId}` },
@@ -1306,6 +1316,9 @@ export const {
   useListAgentInstancesQuery,
   useListCallableAgentsQuery,
   useListInheritedAgentInstancesQuery,
+  useListTeamAgentCandidatesQuery,
+  useAddTeamAgentMutation,
+  useRemoveTeamAgentMutation,
   useGetAgentInstanceQuery,
   useCreateAgentInstanceMutation,
   useUpdateAgentInstanceMutation,

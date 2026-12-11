@@ -153,6 +153,9 @@ struct EditProcess {
 struct ListedAgent {
     /// What an activity's `agent` writes.
     reference: String,
+    /// What an `agents` entry's `team_agent` writes, for a team agent.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    logical_name: Option<String>,
     name: String,
     description: Option<String>,
 }
@@ -288,6 +291,7 @@ async fn agents(
     Ok(rows
         .into_iter()
         .map(|(kind, logical, name, description)| ListedAgent {
+            logical_name: (kind != SpaceKind::Project).then(|| logical.clone()),
             reference: format!(
                 "{}/{logical}",
                 if kind == SpaceKind::Project {

@@ -236,7 +236,10 @@ export function toAvailableOption(option: AvailableProcessResponse): AvailablePr
       name: role.name,
       validates: option.validating_roles.includes(role.key),
     })),
-    agents: option.agents.map((agent) => ({ key: agent.key, name: agent.name, mission: agent.mission })),
+    // Entries naming an existing team agent are added to the project, never created.
+    agents: option.agents
+      .filter((agent) => !agent.team_agent)
+      .map((agent) => ({ key: agent.key, name: agent.name, mission: agent.mission })),
   };
 }
 
@@ -279,7 +282,9 @@ export function ownProcessOption(definition: ProcessDefinition): AvailableProces
     phases_count: definition.phases.length,
     agents_count: definition.agents.length,
     roles: roleOptions(definition),
-    agents: definition.agents.map((agent) => ({ key: agent.key, name: agent.name, mission: agent.mission })),
+    agents: definition.agents
+      .filter((agent) => !agent.team_agent)
+      .map((agent) => ({ key: agent.key, name: agent.name, mission: agent.mission })),
   };
 }
 

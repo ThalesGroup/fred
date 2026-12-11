@@ -10,6 +10,7 @@ import {
   phaseColumns,
   removeAgentRef,
   removeDeliverable,
+  resolveAgent,
   setDescription,
   setGateBy,
   setName,
@@ -57,6 +58,19 @@ describe("parseProcessYaml", () => {
   it("reads an agent list", () => {
     const text = SPEC_EXAMPLE_YAML.replace("agent: team/relecteur", "agent: [team/relecteur, team/analyste-ao]");
     expect(activity(text, "relire")?.agent).toEqual(["team/relecteur", "team/analyste-ao"]);
+  });
+
+  it("resolves an entry naming a team agent as that team agent, not one to create", () => {
+    const text = SPEC_EXAMPLE_YAML.replace(
+      "agents:\n",
+      "agents:\n  - { key: reviewer, name: Relecteur, mission: Relit, team_agent: relecteur }\n",
+    );
+    const specs = definitionOf(text).agents;
+    expect(specs.find((spec) => spec.key === "reviewer")?.team_agent).toBe("relecteur");
+    const known = { ref: "team/relecteur", display_name: "Relecteur équipe", origin: "team" as const };
+    expect(resolveAgent("process/reviewer", { "team/relecteur": known }, specs)).toBe(known);
+    expect(resolveAgent("process/reviewer", {}, specs).origin).toBe("team");
+    expect(resolveAgent("process/juriste_ccap", {}, specs).origin).toBe("to_create");
   });
 
   it("reports a syntax error with its line", () => {

@@ -35,6 +35,8 @@ export interface PageEmptyStateProps {
   description?: string;
   /** Optional primary action button rendered below the message. */
   action?: PageEmptyStateAction;
+  /** Optional second way to fill the page, rendered beside the primary action. */
+  secondaryAction?: PageEmptyStateAction;
 }
 
 /**
@@ -52,7 +54,7 @@ export interface PageEmptyStateProps {
  * Example:
  * - `<PageEmptyState icon="description" message={t("...")} action={{ label: t("..."), onClick: openCreate }} />`
  */
-export default function PageEmptyState({ icon, message, description, action }: PageEmptyStateProps) {
+export default function PageEmptyState({ icon, message, description, action, secondaryAction }: PageEmptyStateProps) {
   return (
     <div className={styles.pageEmptyState}>
       <div className={styles.presentation}>
@@ -62,20 +64,39 @@ export default function PageEmptyState({ icon, message, description, action }: P
         <span className={styles.message}>{message}</span>
         {description && <span className={styles.description}>{description}</span>}
       </div>
-      {action && (
-        <Button
-          type="button"
-          color="primary"
-          variant="filled"
-          size="medium"
-          icon={{ category: "outlined", type: "add" }}
-          onClick={action.onClick}
-          disabled={action.disabled}
-          disabledReason={action.disabledReason}
-          data-tour={action.tourAnchor}
-        >
-          {action.label}
-        </Button>
+      {(action || secondaryAction) && (
+        <div className={styles.actions}>
+          {action && (
+            <Button
+              type="button"
+              color="primary"
+              variant="filled"
+              size="medium"
+              icon={{ category: "outlined", type: "add" }}
+              onClick={action.onClick}
+              disabled={action.disabled}
+              disabledReason={action.disabledReason}
+              data-tour={action.tourAnchor}
+            >
+              {action.label}
+            </Button>
+          )}
+          {secondaryAction && (
+            <Button
+              type="button"
+              color="primary"
+              variant="outlined"
+              size="medium"
+              icon={{ category: "outlined", type: "groups" }}
+              onClick={secondaryAction.onClick}
+              disabled={secondaryAction.disabled}
+              disabledReason={secondaryAction.disabledReason}
+              data-tour={secondaryAction.tourAnchor}
+            >
+              {secondaryAction.label}
+            </Button>
+          )}
+        </div>
       )}
     </div>
   );

@@ -36,6 +36,7 @@ import {
   useCreateAgentInstanceMutation,
   useUpdateAgentInstanceMutation,
   useDeleteAgentInstanceMutation,
+  useRemoveTeamAgentMutation,
   useUploadPowerpointTemplateMutation,
   useResolvePowerpointTemplateQuery,
 } from "../../../../slices/controlPlane/controlPlaneApiEnhancements";
@@ -46,6 +47,7 @@ import type {
 } from "../../../../slices/controlPlane/controlPlaneOpenApi";
 import AgentFormModal, { type AgentFormPayload } from "./AgentFormModal/AgentFormModal";
 import TeamAgentEmptyState from "./TeamAgentEmptyState/TeamAgentEmptyState";
+import AddTeamAgentsDialog from "./AddTeamAgentsDialog/AddTeamAgentsDialog";
 import { filterAgents } from "./agentFilter";
 import { sortAgents, storeAgentSort, type AgentSortValue } from "./agentSort";
 import { isAgentNameConflict, normalizeAgentName, takenAgentNames } from "./agentNames";
@@ -140,6 +142,10 @@ function SpaceAgents({ space, parents }: { space: MySpace; parents: MySpace[] })
   const [create, creating] = useCreateAgentInstanceMutation();
   const [update, updating] = useUpdateAgentInstanceMutation();
   const [remove, removing] = useDeleteAgentInstanceMutation();
+  // A project uses only the team agents added to it.
+  const isProject = space.kind === "project";
+  const [addingTeamAgents, setAddingTeamAgents] = useState(false);
+  const [removeFromProject, removingFromProject] = useRemoveTeamAgentMutation();
   const detail = useGetAgentInstanceQuery(
     { spaceId, agentInstanceId: editingId ?? "" },
     {
@@ -170,7 +176,12 @@ function SpaceAgents({ space, parents }: { space: MySpace; parents: MySpace[] })
       wordSnapshot.current = { id: editingId, library: wordLibrary.currentData };
   }, [editingId, wordLibrary.currentData]);
   const busy =
-    creating.isLoading || updating.isLoading || removing.isLoading || uploadingTemplate.isLoading || savingTemplate;
+    creating.isLoading ||
+    updating.isLoading ||
+    removing.isLoading ||
+    removingFromProject.isLoading ||
+    uploadingTemplate.isLoading ||
+    savingTemplate;
   const unavailable = t("rework.weaverAgents.notConnected");
   const notifyError = (error: unknown) => {
     if (!live.current) return;
@@ -324,6 +335,17 @@ function SpaceAgents({ space, parents }: { space: MySpace; parents: MySpace[] })
       },
     });
   };
+  // Never deletes the agent: it stays in its team, and can be added again.
+  const handleRemoveFromProject = async (instance: ManagedAgentInstanceSummary) => {
+    if (!canManageAgents || busy) return;
+    try {
+      await removeFromProject({ spaceId, agentInstanceId: instance.agent_instance_id }).unwrap();
+      if (!live.current) return;
+      showSuccess({ summary: t("rework.teams.agents.removeFromProjectSuccess", { name: instance.display_name }) });
+    } catch (error) {
+      notifyError(error);
+    }
+  };
   const canCreate = offersManagement && !catalog.isFetching && !catalog.isError && templates.length > 0;
   const disabledReason =
     !catalog.isFetching && !catalog.isError && catalog.currentData?.length === 0
@@ -388,6 +410,18 @@ function SpaceAgents({ space, parents }: { space: MySpace; parents: MySpace[] })
                 {t("rework.teams.agents.create", { agentsNicknameSingular })}
               </Button>
             )}
+            {offersManagement && isProject && (
+              <Button
+                color="primary"
+                variant="outlined"
+                size="small"
+                icon={{ category: "outlined", type: "groups" }}
+                disabled={!canManageAgents || busy}
+                onClick={() => setAddingTeamAgents(true)}
+              >
+                {t("rework.teams.agents.addTeamAgent")}
+              </Button>
+            )}
             <div className={styles.searchBar}>
               <SearchInput
                 value={search}
@@ -441,6 +475,7 @@ function SpaceAgents({ space, parents }: { space: MySpace; parents: MySpace[] })
           templatesUnavailable={!canCreate}
           disabledReason={disabledReason}
           onCreateAgent={() => setIsEnrollOpen(true)}
+          onAddTeamAgent={isProject ? () => setAddingTeamAgents(true) : undefined}
         />
       ) : searched.length === 0 ? (
         <div className={styles.emptySearch}>{t("rework.teams.agents.emptySearch")}</div>
@@ -474,6 +509,9 @@ function SpaceAgents({ space, parents }: { space: MySpace; parents: MySpace[] })
                   onDuplicate={() => {}}
                   onCopyTo={() => {}}
                   onPropose={own && canManageAgents && !busy ? () => setProposing(instance) : undefined}
+                  onRemoveFromProject={
+                    isProject && !own && canManageAgents ? () => void handleRemoveFromProject(instance) : undefined
+                  }
                 />
               );
             })}
@@ -490,6 +528,18 @@ function SpaceAgents({ space, parents }: { space: MySpace; parents: MySpace[] })
             expected_revision: String(proposing.configuration_revision),
           }}
           onClose={() => setProposing(undefined)}
+        />
+      )}
+      {addingTeamAgents && canManageAgents && (
+        <AddTeamAgentsDialog
+          projectId={spaceId}
+          onAdded={(count) => {
+            if (!live.current) return;
+            setAddingTeamAgents(false);
+            showSuccess({ summary: t("rework.teams.agents.addTeamAgentSuccess", { count }) });
+          }}
+          onError={notifyError}
+          onClose={() => setAddingTeamAgents(false)}
         />
       )}
       {editingId && offersManagement && detail.isFetching && <Spinner size={20} />}

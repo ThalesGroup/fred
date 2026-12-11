@@ -2518,6 +2518,23 @@ async fn inherited_listing_cascades_enabled_agents_of_readable_ancestors() {
             .await
         }
     };
+    // A project lists only the team agents it added.
+    assert_eq!(inherited(project.id, "alice").await.1, json!({"items":[]}));
+    for agent in [&shared, &off] {
+        let path = format!(
+            "{}/inherited/{}",
+            collection(project.id),
+            agent["agent_instance_id"].as_str().unwrap()
+        );
+        let added = request(&app, &identity, Some("alice"), "PUT", &path, Value::Null).await;
+        // A disabled agent cannot be added.
+        assert_eq!(
+            added.0,
+            if agent == &shared { 204 } else { 404 },
+            "{}",
+            added.1
+        );
+    }
     // Own agents stay on the regular listing; only enabled ancestor agents cascade.
     let (status, body) = inherited(project.id, "alice").await;
     assert_eq!(status, 200, "{body}");
@@ -3897,4 +3914,184 @@ async fn organization_home_visibility_and_bounded_private_cleanup() {
     assert_eq!(status, 200, "{page}");
     assert_eq!(page["items"], json!([]));
     assert!(page["next_cursor"].is_null());
+}
+
+/// A project uses only the team agents it added: adding needs the right to create
+/// an agent in the project and names an enabled agent of its own team; listing,
+/// conversation start and removal follow the link, and removal keeps the agent.
+#[tokio::test]
+#[ignore = "needs disposable Postgres: make test-integration"]
+async fn projects_use_only_the_team_agents_they_added() {
+    let e = env().await;
+    let (org, team) = org_and_team(&e).await;
+    grant(&e, team.id, Role::Editor, "alice").await;
+    let project = spaces::create_space(
+        &e.pool,
+        "alice",
+        SpaceKind::Project,
+        team.id,
+        "Project".into(),
+        "alice",
+    )
+    .await
+    .unwrap();
+    let other_team = spaces::create_space(
+        &e.pool,
+        "alice",
+        SpaceKind::Team,
+        org.id,
+        "Other".into(),
+        "alice",
+    )
+    .await
+    .unwrap();
+    grant(&e, other_team.id, Role::Member, "alice").await;
+    grant(&e, other_team.id, Role::Editor, "alice").await;
+    grant(&e, project.id, Role::Editor, "alice").await;
+    let template = enable(&e, org.id, "custom", true).await;
+    let catalog = Catalog::start().await;
+    let identity = support::IdentityServer::start().await;
+    let app = app(&e, &identity, &catalog).await;
+    let shared = create(&app, &identity, team.id, creation(template, "Team agent")).await;
+    let foreign = create(
+        &app,
+        &identity,
+        other_team.id,
+        creation(template, "Foreign"),
+    )
+    .await;
+    let own = create(&app, &identity, project.id, creation(template, "Own agent")).await;
+    let id = |agent: &Value| Uuid::parse_str(agent["agent_instance_id"].as_str().unwrap()).unwrap();
+    let link = |space: Uuid, agent: &Value| {
+        format!(
+            "{}/inherited/{}",
+            collection(space),
+            agent["agent_instance_id"].as_str().unwrap()
+        )
+    };
+    let call = |user: &'static str, method: &'static str, path: String| {
+        let app = app.clone();
+        let identity = &identity;
+        async move { request(&app, identity, Some(user), method, &path, Value::Null).await }
+    };
+    let ids = |body: &Value| -> Vec<Value> {
+        body["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|item| item["agent_instance_id"].clone())
+            .collect()
+    };
+    let start = |agent: &Value| {
+        let app = app.clone();
+        let identity = &identity;
+        let body = json!({"session_id":Uuid::new_v4(),"agent_instance_id":agent["agent_instance_id"],"agent_configuration_revision":1});
+        async move {
+            request(
+                &app,
+                identity,
+                Some("alice"),
+                "POST",
+                &format!("/spaces/{}/sessions", project.id),
+                body,
+            )
+            .await
+        }
+    };
+    let candidates = format!("{}/inherited/candidates", collection(project.id));
+    let inherited = format!("{}/inherited", collection(project.id));
+
+    // Not added: absent from the project and not startable there.
+    let (status, body) = call("alice", "GET", candidates.clone()).await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(ids(&body), [shared["agent_instance_id"].clone()]);
+    assert_eq!(
+        call("alice", "GET", inherited.clone()).await.1,
+        json!({"items":[]})
+    );
+    assert_eq!(start(&shared).await.0, 404);
+    assert_eq!(start(&own).await.0, 201);
+
+    // A member without the right to create an agent in the project cannot add one.
+    sqlx::query("insert into space_role_grant(space_id,subject,role) values($1,'bob','member'),($2,'bob','member'),($3,'bob','member')")
+        .bind(org.id).bind(team.id).bind(project.id).execute(&e.pool).await.unwrap();
+    assert_eq!(call("bob", "PUT", link(project.id, &shared)).await.0, 403);
+    assert_eq!(call("bob", "GET", candidates.clone()).await.0, 403);
+    // Another team's agent, the project's own agent and a team space are refused.
+    assert_eq!(
+        call("alice", "PUT", link(project.id, &foreign)).await.0,
+        404
+    );
+    assert_eq!(call("alice", "PUT", link(project.id, &own)).await.0, 404);
+    assert_eq!(call("alice", "PUT", link(team.id, &shared)).await.0, 400);
+    // The schema itself refuses an agent outside the project's parent team.
+    let forged = sqlx::query("insert into project_team_agent(project_space_id,team_space_id,agent_instance_id) values($1,$2,$3)")
+        .bind(project.id).bind(other_team.id).bind(id(&foreign)).execute(&e.pool).await;
+    assert!(forged.is_err());
+
+    // Added (idempotently): listed, startable, no longer a candidate.
+    for _ in 0..2 {
+        let (status, body) = call("alice", "PUT", link(project.id, &shared)).await;
+        assert_eq!(status, 204, "{body}");
+    }
+    assert_eq!(
+        ids(&call("bob", "GET", inherited.clone()).await.1),
+        [shared["agent_instance_id"].clone()]
+    );
+    assert_eq!(
+        call("alice", "GET", candidates.clone()).await.1,
+        json!({"items":[]})
+    );
+    let (status, body) = start(&shared).await;
+    assert_eq!(status, 201, "{body}");
+    let callable = format!("{}/callable", collection(project.id));
+    let delegable = |body: &Value| {
+        body.as_array()
+            .unwrap()
+            .iter()
+            .any(|p| p["agent_instance_id"] == shared["agent_instance_id"])
+    };
+    assert!(delegable(&call("alice", "GET", callable.clone()).await.1));
+
+    // Removed: gone from the project, kept in the team.
+    assert_eq!(
+        call("bob", "DELETE", link(project.id, &shared)).await.0,
+        403
+    );
+    assert_eq!(
+        call("alice", "DELETE", link(project.id, &shared)).await.0,
+        204
+    );
+    assert_eq!(
+        call("alice", "DELETE", link(project.id, &shared)).await.0,
+        404
+    );
+    assert_eq!(
+        call("alice", "GET", inherited.clone()).await.1,
+        json!({"items":[]})
+    );
+    assert_eq!(start(&shared).await.0, 404);
+    assert!(!delegable(&call("alice", "GET", callable.clone()).await.1));
+    assert_eq!(call("alice", "GET", item(team.id, &shared)).await.0, 200);
+
+    // The migration keeps team agents that already have a conversation in a project.
+    let backfill = include_str!("../../migrations/0078_project_team_agents.sql");
+    let backfill = &backfill[backfill.find("insert into project_team_agent").unwrap()..];
+    sqlx::query(backfill).execute(&e.pool).await.unwrap();
+    let linked: Vec<Uuid> = sqlx::query_scalar(
+        "select agent_instance_id from project_team_agent where project_space_id=$1",
+    )
+    .bind(project.id)
+    .fetch_all(&e.pool)
+    .await
+    .unwrap();
+    assert_eq!(linked, [id(&shared)]);
+
+    // Deleting the agent removes its links.
+    assert_eq!(call("alice", "DELETE", item(team.id, &shared)).await.0, 204);
+    let left: i64 = sqlx::query_scalar("select count(*) from project_team_agent")
+        .fetch_one(&e.pool)
+        .await
+        .unwrap();
+    assert_eq!(left, 0);
 }

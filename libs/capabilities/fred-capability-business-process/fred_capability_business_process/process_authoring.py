@@ -32,6 +32,9 @@ When it refuses an operation, correct the path or key with the suggestions given
 A saved draft can still hold errors: they are listed with their path; publishing
 waits until a person fixes them or asks you to. Never claim a change the tool did
 not confirm.
+Prefer an existing team agent when one fits the role: give its agents entry a
+team_agent set to the agent's logical name, never with a brief. Write a brief
+only for an agent that no existing one can play.
 """
 
 

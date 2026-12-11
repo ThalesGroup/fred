@@ -47,7 +47,11 @@ brouillon.
 ## Les agents du processus
 
 Pour chaque activité, l'assistant cherche d'abord un agent existant de
-l'équipe ou du projet. Quand aucun ne convient, il vous propose un nouvel
+l'équipe ou du projet. Quand un agent de l'équipe convient, le processus le
+reprend tel quel : en appliquant le processus à un projet, cet agent est
+simplement ajouté au projet, sans en créer un nouveau. S'il n'existe plus dans
+l'équipe à ce moment-là, la fenêtre d'application vous le signale et il est
+retiré du processus. Quand aucun ne convient, il vous propose un nouvel
 agent en une phrase. Une fois accepté, il le décrit précisément : son rôle et
 les phases qu'il sert, les documents qu'il utilise, les livrables qu'il
 produit, le ton attendu, qui l'utilise et les principaux risques.
