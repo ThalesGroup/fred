@@ -235,6 +235,7 @@ class HistoryForkAnchor:
     settings: dict[str, JsonValue]
     checkpoint_ns: str = ""
     files: list[dict[str, str]] | None = None
+    capabilities: dict[str, JsonValue] | None = None
 
 
 @dataclass(frozen=True)
@@ -300,6 +301,12 @@ class PostgresHistoryStore(BaseHistoryStore):
             else func.length(cast(h.fork_files_json, LargeBinary)),
             0,
         )
+        size = size + func.coalesce(
+            func.octet_length(cast(h.fork_capabilities_json, Text))
+            if self._engine.dialect.name == "postgresql"
+            else func.length(cast(h.fork_capabilities_json, LargeBinary)),
+            0,
+        )
         rows = (
             await session.execute(
                 select(
@@ -312,6 +319,9 @@ class PostgresHistoryStore(BaseHistoryStore):
                     h.fork_checkpoint_id,
                     h.fork_copy_source_session_id,
                     h.fork_copy_resources_hash,
+                    case((size <= max_settings_bytes, h.fork_capabilities_json)).label(
+                        "fork_capabilities_json"
+                    ),
                     case((size <= max_settings_bytes, h.fork_files_json)).label(
                         "fork_files_json"
                     ),
@@ -355,6 +365,7 @@ class PostgresHistoryStore(BaseHistoryStore):
                 row.fork_checkpoint_id,
                 row.fork_settings_json,
                 files=row.fork_files_json,
+                capabilities=row.fork_capabilities_json,
             )
         return HistoryForkReply(
             row.rank,
@@ -402,6 +413,7 @@ class PostgresHistoryStore(BaseHistoryStore):
                     + func.coalesce(size(h.metadata_json), 0)
                     + func.coalesce(size(h.fork_settings_json), 0)
                     + func.coalesce(size(h.fork_files_json), 0)
+                    + func.coalesce(size(h.fork_capabilities_json), 0)
                 ).label("size"),
                 case(
                     (
@@ -442,6 +454,7 @@ class PostgresHistoryStore(BaseHistoryStore):
                         func.coalesce(size(h.parts_json), 0)
                         + func.coalesce(size(h.metadata_json), 0)
                         + func.coalesce(size(h.fork_files_json), 0)
+                        + func.coalesce(size(h.fork_capabilities_json), 0)
                     )
                     > max_value_bytes,
                 )
@@ -458,6 +471,7 @@ class PostgresHistoryStore(BaseHistoryStore):
                         h.parts_json,
                         h.metadata_json,
                         h.fork_files_json,
+                        h.fork_capabilities_json,
                         h.fork_checkpoint_id,
                     )
                     .where(prefix)
@@ -565,6 +579,7 @@ class PostgresHistoryStore(BaseHistoryStore):
                     "fork_checkpoint_id": None,
                     "fork_settings_json": None,
                     "fork_files_json": None,
+                    "fork_capabilities_json": None,
                 }
             )
         if fork_anchor is not None:
@@ -574,6 +589,7 @@ class PostgresHistoryStore(BaseHistoryStore):
                 fork_checkpoint_id=fork_anchor.checkpoint_id,
                 fork_settings_json=fork_anchor.settings,
                 fork_files_json=fork_anchor.files,
+                fork_capabilities_json=fork_anchor.capabilities,
             )
         stmt = dialect_insert(self._engine)(SessionHistoryRow).values(rows)
         upsert_stmt = stmt.on_conflict_do_update(
@@ -591,6 +607,7 @@ class PostgresHistoryStore(BaseHistoryStore):
                     "fork_checkpoint_id",
                     "fork_settings_json",
                     "fork_files_json",
+                    "fork_capabilities_json",
                 ]
             },
             # Anchored replies are immutable, including after checkpoint deletion.

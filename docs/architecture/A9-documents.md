@@ -390,6 +390,7 @@ Implementation references for [conversation documents](05-documents.md#55-docume
 | Runtime adapter to the Control Plane catalogue | [`FredWorkspaceFs`](../../libs/fred-runtime/fred_runtime/integrations/v2_runtime/adapters.py) |
 | Catalogue, upload receipts and conversation-bound reads | [`documents/conversation.rs`](../../apps/control-plane/src/documents/conversation.rs); [storage contract](../../apps/control-plane/README.md#conversation-file-catalogue) |
 | Dormant exact fork-file protocol | [`sessions/fork/files.rs`](../../apps/control-plane/src/sessions/fork/files.rs) reuses source/output reservations, verified transfers and attachment processing; [`session_fork_file`](../../apps/control-plane/migrations/0004_session_fork_file.sql) retains independent target receipts. No native worker or UI journey is activated. |
+| Dormant editor-state copy | [`conversation_fork_capabilities.py`](../../libs/fred-runtime/fred_runtime/runtime_support/conversation_fork_capabilities.py) transfers immutable conversation objects before the SQL copy; Word Template and PowerPoint Builder restore their reply-bound manifests through their own stores. Private history retains the full prefix's manifests for recursive forks. |
 | Object erasure before final metadata removal | [`lifecycle/cleanup.rs`](../../apps/control-plane/src/lifecycle/cleanup.rs), [`documents/cleanup.rs`](../../apps/control-plane/src/documents/cleanup.rs) and runtime [`session_fence.py`](../../libs/fred-runtime/fred_runtime/runtime_support/session_fence.py) |
 | Space-owned Wiki, file copies and arbitration | [Wiki schema](../../apps/control-plane/migrations/0001_schema.sql); [`wiki/files.rs`](../../apps/control-plane/src/wiki/files.rs) copies a conversation output through the upload journal |
 
@@ -591,6 +592,7 @@ configuration. A shared database or object store does not transfer ownership.
 | Prepared template and template preview | Pod capability: `cap_ppt_builder_analysis`, identified by `prep:<preparation_id>`; its `job_id` names the published attempt, `template_digest` and `patterns_digest` identify the content | Pod object store: `capabilities/ppt_builder/<preparation_id>/<job_id>/template.pptx` and `patterns.pdf` |
 | Template inventory | Pod capability: `inventory_json` in the same row | None |
 | Presentation working plan | Pod capability: `cap_ppt_builder_deck_plan`, bound to the conversation and agent | None; `plan_json` in SQL |
+| Reply-bound editing assets | Pod capability manifests retained in private runtime history; PowerPoint's current editing manifest accompanies its working plan | Pod object store: `conversations/<session_id>/capability-<capability_id>/<sha256>`; independent copies per fork, erased with their conversation |
 | Generated PPTX and PDF preview | Pod runtime: conversation filesystem, owned by the `control_plane.session_metadata` conversation | Pod object store: `conversations/<session_id>/exports/<filename>` |
 
 Control Plane's `content.bucket` and normalized `content.prefix` locate originals.

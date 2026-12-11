@@ -891,22 +891,22 @@ async def test_an_error_after_evaluation_keeps_the_previous_base(
 
 
 class _BrokenStore(MemoryDeckPlanStore):
-    async def put(self, session_id: str, instance_id: str, plan_json: str) -> None:
+    async def put(
+        self, session_id: str, instance_id: str, plan_json: str, snapshot=None
+    ) -> None:
         raise ConnectionError("database down")
 
 
 @pytest.mark.asyncio
-async def test_a_failed_base_write_still_delivers(monkeypatch):
+async def test_a_failed_base_write_does_not_confirm_delivery(monkeypatch):
     broken = _BrokenStore()
     deck_plans.set_deck_plan_store_provider(lambda: broken)
-    turn = _Turn(monkeypatch, FakeWorkspace())
+    workspace = FakeWorkspace()
+    turn = _Turn(monkeypatch, workspace)
     text, result = await turn.build(slides=[COVER])
-    assert not result.is_error and text.startswith(tools_mod._DELIVERED)
-    # The turn still knows its own last plan.
-    text, result = await turn.build(
-        changes=[{"op": "insert", "after": 1, "slides": [{"title": "More"}]}]
-    )
-    assert not result.is_error, text
+    assert result.is_error and "editing state could not be saved" in text
+    assert len(workspace.writes) == 1  # Published file remains in the catalogue.
+    assert broken.plans == {}
 
 
 @pytest.mark.asyncio

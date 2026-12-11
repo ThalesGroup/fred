@@ -111,6 +111,7 @@ def test_managed_reply_anchors_exact_checkpoint_without_diagnostics(
         assert first["fork_checkpoint_thread_id"] == expected_thread
         assert first["fork_checkpoint_ns"] == ""
         assert first["fork_files_json"] == []
+        assert first["fork_capabilities_json"] == {}
         assert first["fork_settings_json"]["ask_user"] is False
         assert set(first["fork_settings_json"]["model_choice"]) == {
             "source_id",
@@ -409,4 +410,44 @@ def test_missing_checkpoint_or_empty_final_preserves_turn_history(
         assert history[0].parts[0].model_dump()["text"] == "question"
         if not empty:
             assert history[-1].parts[0].model_dump()["text"] == "answer"
+        assert asyncio.run(_anchors(app)) == []
+
+
+@pytest.mark.parametrize("route", ["execute", "execute/stream", "evaluate"])
+def test_failed_capability_capture_keeps_reply_without_anchor(
+    monkeypatch, tmp_path, route
+):
+    from fred_runtime.runtime_support import conversation_fork_capabilities
+
+    async def unavailable(*args):
+        raise OSError("private object storage unavailable")
+
+    monkeypatch.setattr(
+        conversation_fork_capabilities, "capture_capability_fork", unavailable
+    )
+    monkeypatch.setattr(
+        agent_app_module,
+        "_build_chat_model_factory",
+        lambda _: StaticChatModelFactory(
+            ToolFriendlyFakeChatModel(responses=[AIMessage(content="answer")])
+        ),
+    )
+    definition = _PingAgent()
+    app = create_managed_app(
+        monkeypatch,
+        registry={definition.agent_id: definition},
+        config=_build_config(tmp_path),
+    )
+    with TestClient(
+        app, headers={"Authorization": "Bearer test-person-token"}
+    ) as client:
+        response = client.post(
+            f"/pod/v1/agents/{route}",
+            json=managed_payload({"input": "question", "session_id": "capture-failed"}),
+        )
+        assert response.status_code == 200, response.text
+        history_store = get_runtime_context().config.history_store
+        assert history_store is not None
+        history = asyncio.run(history_store.get("capture-failed", "alice"))
+        assert history[-1].parts[0].model_dump()["text"] == "answer"
         assert asyncio.run(_anchors(app)) == []

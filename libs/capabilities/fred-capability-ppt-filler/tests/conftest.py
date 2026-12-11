@@ -43,6 +43,9 @@ class MemoryObjects:
         self.before_write: Callable[[str], Awaitable[None]] | None = None
         self.unreachable = False
 
+    def conversation(self, session_id: str) -> MemoryNamespace:
+        return MemoryNamespace(self, f"conversations/{session_id}/ppt_builder/")
+
     async def check(self) -> None:
         if self.unreachable:
             raise ConnectionError("store down")
@@ -61,6 +64,20 @@ class MemoryObjects:
     async def delete(self, path: str) -> None:
         for key in [k for k in self.files if k == path or k.startswith(f"{path}/")]:
             del self.files[key]
+
+
+class MemoryNamespace:
+    def __init__(self, objects: MemoryObjects, prefix: str) -> None:
+        self.objects, self.prefix = objects, prefix
+
+    async def exists(self, path: str) -> bool:
+        return self.prefix + path in self.objects.files
+
+    async def read_bytes(self, path: str) -> bytes:
+        return await self.objects.read(self.prefix + path)
+
+    async def write_bytes(self, path: str, content: bytes) -> None:
+        await self.objects.write(self.prefix + path, content)
 
 
 @pytest.fixture(autouse=True)

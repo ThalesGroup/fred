@@ -36,6 +36,11 @@ async def test_preparation_replays_and_retirement_refuses_late_attempts() -> Non
     objects: dict[str, bytes] = {}
 
     class Objects:
+        def conversation(self, session_id):
+            raise AssertionError(
+                "Template preparation does not use conversation objects"
+            )
+
         async def check(self):
             pass
 

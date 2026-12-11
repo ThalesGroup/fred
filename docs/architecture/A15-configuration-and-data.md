@@ -54,6 +54,10 @@ A table holds the columns of one class. Three rules decide where a column belong
 - `session_fork_file` is `data`: an exact copied identity or terminal unavailability
   belongs to the target conversation, survives source removal and is independent of
   `session_fork_delivery` observations. Its pending upload reference follows R1.
+- Private editor manifests in runtime history and their conversation-owned objects
+  are conversation data. They retain the selected reply's Word/PowerPoint editing
+  inputs, not diagnostics or configuration authority; conversation erasure removes
+  them through the existing SQL ownership and object write fence.
 
 ## A15.4. Anchors and references
 

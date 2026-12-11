@@ -21,6 +21,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import Awaitable, Callable, Mapping, Sequence
+from dataclasses import replace
 from pathlib import Path
 from typing import Annotated, Any, List, Optional, get_args
 
@@ -42,6 +43,7 @@ from fred_sdk.contracts.capability import (
     SidePanelSpec,
     UploadedFile,
 )
+from fred_sdk.contracts.capability.fork import CapabilityForkState, read_fork_object
 from fred_sdk.contracts.capability.preparation import (
     CapabilityObjects,
     PreparationContext,
@@ -59,6 +61,7 @@ from langchain.agents.middleware.types import ModelRequest, ModelResponse
 from langchain_core.messages import BaseMessage, ToolMessage
 from langchain_core.tools import BaseTool, StructuredTool
 from pydantic import BaseModel, Field, model_validator
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from fred_capability_ppt_filler.builder import analysis_job
 from fred_capability_ppt_filler.builder.analysis_job import (
@@ -77,7 +80,12 @@ from fred_capability_ppt_filler.builder.analysis_job import (
 )
 from fred_capability_ppt_filler.builder.assign import VarietyCheck
 from fred_capability_ppt_filler.builder.builtin import builtin_template
-from fred_capability_ppt_filler.builder.deck_plans import DeckPlanRow
+from fred_capability_ppt_filler.builder.deck_plans import (
+    DeckPlanRow,
+    get_deck_plan_store,
+    restore_plan,
+)
+from fred_capability_ppt_filler.builder.editing import EditingState
 from fred_capability_ppt_filler.builder.models import (
     AnalysisError,
     AnalyzeResult,
@@ -86,6 +94,7 @@ from fred_capability_ppt_filler.builder.models import (
 from fred_capability_ppt_filler.builder.overrides import (
     apply_overrides,
 )
+from fred_capability_ppt_filler.builder.plan import image_ids
 from fred_capability_ppt_filler.builder.preview import build_patterns_deck
 from fred_capability_ppt_filler.builder.tools import (
     ASK_USER,
@@ -413,6 +422,7 @@ class _PptBuilderMiddleware(AgentMiddleware):
             ctx.config.template_sha256 is None, ctx.config.validate_plan
         )
         self._resolved: Optional[List[BaseTool]] = None
+        self._retained_checked = False
         self._refusal = _ANALYSING_MESSAGE
         # The last model call's messages: the build tool reads whether a deck was delivered.
         self._history: Sequence[BaseMessage] = ()
@@ -479,6 +489,40 @@ class _PptBuilderMiddleware(AgentMiddleware):
         return await analysed_template(self._instance, self._sha)
 
     async def _resolve(self) -> Optional[List[BaseTool]]:
+        if not self._retained_checked:
+            identity = self._ctx.identity
+            snapshot = (
+                await get_deck_plan_store().snapshot(
+                    identity.session_id,
+                    identity.agent_instance_id or "",
+                    required=False,
+                )
+                if identity.session_id
+                else None
+            )
+            self._retained_checked = True
+            if snapshot is not None and (saved := EditingState.read(snapshot)).restored:
+                config = self._ctx.config.model_copy(
+                    update={
+                        "variety_check": saved.variety_check,
+                        "variety_max_uses": saved.variety_max_uses,
+                        "validate_plan": saved.validate_plan,
+                    }
+                )
+                ctx = replace(self._ctx, config=config)
+
+                async def load() -> bytes:
+                    return await read_fork_object(
+                        analysis_job._object_store(),
+                        identity.session_id or "",
+                        saved.template,
+                        snapshot.objects[saved.template],
+                    )
+
+                self._fragment = build_instructions(saved.builtin, saved.validate_plan)
+                self._resolved = build_builder_tools(
+                    ctx, load, saved.inventory, self._messages, self._asks, snapshot
+                )
         if self._resolved is not None:
             return self._resolved
         if not self._instance or self._sha is None:
@@ -523,11 +567,11 @@ class _PptBuilderMiddleware(AgentMiddleware):
         handler: Callable[[ModelRequest], Awaitable[ModelResponse]],
     ) -> ModelResponse:
         self._history = request.messages
+        tools = await self._resolve()
         request = add_prompt_fragment(
             request, block="tools", title="PowerPoint builder", text=self._fragment
         )
         update: dict[str, Any] = {}
-        tools = await self._resolve()
         if tools is not None and tools is not self.tools:
             # Same name, so the model sees the template's catalogue and enum
             # while execution stays with the registered tool.
@@ -583,6 +627,9 @@ class _PptBuilderMiddleware(AgentMiddleware):
                     tool_call_id=call["id"],
                     name=BUILD_TOOL_NAME,
                 )
+            tools = await self._resolve()
+            if tools is not None:
+                request = request.override(tool=tools[0])
         return await handler(request)
 
 
@@ -719,6 +766,47 @@ class PptBuilderCapability(
 
     def bind_objects(self, objects: CapabilityObjects) -> None:
         analysis_job.bind_objects(objects)
+
+    async def capture_fork_state(
+        self,
+        session_id: str,
+        user_id: str,
+        agent_instance_id: str,
+    ) -> CapabilityForkState | None:
+        snapshot = await get_deck_plan_store().snapshot(session_id, agent_instance_id)
+        if snapshot is not None:
+            state = EditingState.read(snapshot)
+            if image_ids(state.plan) - state.images.keys():
+                raise ValueError("ppt_builder_editing_images_unavailable")
+        return snapshot
+
+    async def restore_fork_state(
+        self,
+        session: AsyncSession,
+        session_id: str,
+        user_id: str,
+        agent_instance_id: str,
+        snapshot: CapabilityForkState,
+        object_bytes: Mapping[str, bytes],
+    ) -> None:
+        saved = EditingState.read(snapshot)
+        if (
+            image_ids(saved.plan) - saved.images.keys()
+            or set(object_bytes) != set(snapshot.objects)
+            or any(
+                len(object_bytes[key]) != size for key, size in snapshot.objects.items()
+            )
+        ):
+            raise ValueError("ppt_builder_editing_objects_missing")
+        saved = saved.model_copy(update={"restored": True})
+        snapshot = snapshot.model_copy(update={"state": saved.model_dump(mode="json")})
+        await restore_plan(
+            session,
+            session_id,
+            agent_instance_id,
+            saved.plan.model_dump_json(),
+            snapshot,
+        )
 
     async def prepare(self, ctx: PreparationContext) -> PreparationResult:
         from .preparation import prepare

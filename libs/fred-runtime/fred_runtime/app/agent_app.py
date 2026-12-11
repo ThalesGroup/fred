@@ -3501,6 +3501,7 @@ async def _write_turn_history(
     active_turn: ActiveTurn | None = None,
     observe_saved_rank: bool = False,
     fork_anchor: HistoryForkAnchor | None = None,
+    capability_registry: CapabilityRegistry | None = None,
 ) -> int | None:
     """
     Persist one agent turn to the history store.
@@ -4025,6 +4026,29 @@ async def _write_turn_history(
         return delivered_rank
     if messages[-1].role != Role.assistant or messages[-1].channel != Channel.final:
         fork_anchor = None
+
+    if (
+        fork_anchor is not None
+        and capability_registry is not None
+        and agent_instance_id is not None
+    ):
+        from fred_runtime.runtime_support.conversation_fork_capabilities import (
+            capture_capability_fork,
+        )
+
+        try:
+            if active_turn is not None:
+                active_turn.check()
+            snapshots = await capture_capability_fork(
+                capability_registry, session_id, user_id, agent_instance_id
+            )
+            fork_anchor = replace(fork_anchor, capabilities=snapshots)
+        except Exception as exc:
+            logger.warning(
+                "event=fork_capability_capture outcome=unavailable error_type=%s",
+                type(exc).__name__,
+            )
+            fork_anchor = None
 
     terminal_rank = None
     if agent_instance_id is not None and isinstance(
@@ -4684,6 +4708,7 @@ async def _stream(
                             skill_invocations=ctx.get("skills"),
                             payloads=collected,
                             history_store=history_store,
+                            capability_registry=capability_registry,
                             space_id=space_id,
                             agent_instance_id=request.agent_instance_id,
                             exchange_id=exchange_id,
@@ -7720,6 +7745,7 @@ def _build_agent_router(
                             ),
                             payloads=payloads,
                             history_store=history_store,
+                            capability_registry=_capability_registry_of(http_request),
                             space_id=(internal_req.context or {}).get("space_id"),
                             agent_instance_id=request.agent_instance_id,
                             exchange_id=exchange_id,
@@ -7910,6 +7936,7 @@ def _build_agent_router(
                             ),
                             payloads=payloads,
                             history_store=history_store,
+                            capability_registry=_capability_registry_of(http_request),
                             space_id=(internal_req.context or {}).get("space_id"),
                             agent_instance_id=request.agent_instance_id,
                             exchange_id=exchange_id,
@@ -8378,7 +8405,9 @@ def create_agent_app(
                     "Custom inference adapters are not connected to Weaver"
                 )
             await container.initialize_filesystem()
-            bind_capability_objects(capability_registry, container.get_filesystem())
+            bind_capability_objects(
+                capability_registry, container.get_filesystem(), container.session_fence
+            )
             turn_messages.configure(
                 cast(PostgresHistoryStore | None, container.get_history_store())
             )

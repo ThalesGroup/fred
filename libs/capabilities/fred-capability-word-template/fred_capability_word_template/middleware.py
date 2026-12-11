@@ -129,13 +129,14 @@ class WordTemplateMiddleware(AgentMiddleware):
     async def _analysis(self, active: Active, model: Any) -> TemplateAnalysis | None:
         """Use an acknowledged preparation or its session snapshot; never infer in a turn."""
         del model
-        if active.entry is not None:
-            return await self._docs.prepared_analysis(active.entry)
         try:
             base = await self._docs.base_doc(active.base)
         except BaseUnavailable:
             return None
-        return await stored_analysis(f"{self._docs.session_id}:{base.sha256}")
+        saved = await stored_analysis(f"{self._docs.session_id}:{base.sha256}")
+        if saved is not None or active.entry is None:
+            return saved
+        return await self._docs.prepared_analysis(active.entry)
 
     async def _document_check(
         self, active: Active, analysis: TemplateAnalysis | None, state: DocState

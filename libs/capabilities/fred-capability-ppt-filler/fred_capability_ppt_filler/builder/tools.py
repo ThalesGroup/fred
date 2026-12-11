@@ -40,6 +40,7 @@ from typing import (
 
 from fred_pod.security.structure import KeycloakUser
 from fred_sdk.contracts.capability import CapabilityContext, EmptyModel
+from fred_sdk.contracts.capability.fork import CapabilityForkState
 from fred_sdk.contracts.context import (
     LinkKind,
     LinkPart,
@@ -94,6 +95,7 @@ from fred_capability_ppt_filler.builder.changes import (
 from fred_capability_ppt_filler.builder.charts import left_out_series, over_cap
 from fred_capability_ppt_filler.builder.checks import SlideReport
 from fred_capability_ppt_filler.builder.deck_plans import get_deck_plan_store
+from fred_capability_ppt_filler.builder.editing import retain, retained_images
 from fred_capability_ppt_filler.builder.models import (
     SLIDE_KINDS,
     SlideKind,
@@ -115,6 +117,9 @@ from fred_capability_ppt_filler.builder.plan import (
     shown_charts,
     without_hidden,
     zone_summary,
+)
+from fred_capability_ppt_filler.builder.plan import (
+    image_ids as _image_ids,
 )
 from fred_capability_ppt_filler.builder.render import RenderError, render_deck
 from fred_capability_ppt_filler.concurrency import (
@@ -890,16 +895,6 @@ def _kinds(inventory: TemplateInventory) -> Dict[str, str]:
     return {p.id: p.kind for p in inventory.patterns}
 
 
-def _image_ids(plan: DeckPlan) -> set[str]:
-    ids: set[str] = set()
-    for slide in plan.slides:
-        if slide.image:
-            ids.add(slide.image)
-        ids.update(i for i in slide.images if i)
-        ids.update(item.image for item in slide.items if item.image)
-    return ids
-
-
 # Per slide index: (problem, the slide as sent) of the previous needs_revision.
 _Previous = Dict[int, Tuple[str, str]]
 _LIST_FIELDS = ("bullets", "columns", "items", "images")
@@ -1441,17 +1436,32 @@ class _BasePlans:
             logger.warning("stored base plan no longer validates")
             return None
 
-    async def write(self, plan: DeckPlan) -> None:
+    async def write(
+        self,
+        plan: DeckPlan,
+        ctx: CapabilityContext[PptBuilderConfig, EmptyModel],
+        inventory: TemplateInventory,
+        template: bytes,
+        images: Mapping[str, object],
+        retained: CapabilityForkState | None,
+    ) -> CapabilityForkState | None:
         if self._key is None:
-            return
+            return retained
         data = plan.model_dump_json()
         if data == self._written:
-            return
+            return retained
         try:
-            await get_deck_plan_store().put(*self._key, data)
-            self._written = data
-        except Exception:  # noqa: BLE001 - the deck itself is unaffected
-            logger.warning("base plan not stored", exc_info=True)
+            snapshot = await retain(
+                self._key[0], plan, ctx.config, inventory, template, images, retained
+            )
+        except Exception:
+            # Keep editing even when snapshot storage is full or unavailable.
+            # A restored conversation still needs its retained template/old images.
+            logger.warning("editing snapshot unavailable", exc_info=True)
+            snapshot = retained
+        await get_deck_plan_store().put(*self._key, data, snapshot)
+        self._written = data
+        return snapshot
 
 
 # --- tools ------------------------------------------------------------------------------------
@@ -1638,6 +1648,7 @@ def build_builder_tools(
     inventory: TemplateInventory,
     history: Callable[[], Sequence[BaseMessage]] = _no_history,
     can_ask: Callable[[], bool] = lambda: False,
+    retained: CapabilityForkState | None = None,
 ) -> list[BaseTool]:
     """The build tool bound to one turn's context and effective inventory. ``history``
     returns the messages of the model call that asked for the tool; ``can_ask``
@@ -1702,7 +1713,7 @@ def build_builder_tools(
             return await _build_plan(**kwargs)
 
     async def _build_plan(**kwargs: object) -> tuple[str, ToolInvocationResult]:
-        nonlocal called
+        nonlocal called, retained
         try:
             validated: Any = args_schema(**kwargs)
             if validated.deck_conflict:
@@ -1813,15 +1824,24 @@ def build_builder_tools(
                 ToolFailureCode.invalid_arguments,
             )
         image_ids = _image_ids(plan)
-        if image_ids and services.document_content is None:
+        pinned = (
+            await retained_images(retained, identity.session_id, image_ids)
+            if retained is not None and identity.session_id
+            else {}
+        )
+        missing_images = image_ids - pinned.keys()
+        if missing_images and services.document_content is None:
             raise RuntimeError(
                 "ppt_builder: RuntimeServices.document_content is not available on this execution path."
             )
         # Pictures before the assignment, the template only after it: a plan
         # that needs revision costs no template fetch.
         prefetched = (
-            await _prefetch_image_bytes(image_ids, services) if image_ids else {}
+            await _prefetch_image_bytes(missing_images, services)
+            if missing_images
+            else {}
         )
+        prefetched.update(pinned)
         # The user validated the plan: its slides stay as they agreed.
         answered = validate_plan and plan_approved(history())
         proposing = (
@@ -1890,8 +1910,20 @@ def build_builder_tools(
             return _variety_revision(repeats, assignment)
         if proposing:
             proposed = plan.model_copy(update={"proposed": True, "delivered": False})
+            try:
+                template_bytes = await template_bytes_loader()
+                snapshot = await plans.write(
+                    proposed, ctx, inventory, template_bytes, prefetched, retained
+                )
+                if retained is not None:
+                    retained = snapshot
+            except Exception:
+                logger.exception("proposed editing state not saved")
+                return _error(
+                    "The presentation plan could not be saved. Try again before approving it.",
+                    ToolFailureCode.unexpected,
+                )
             turn_base[:] = [proposed]
-            await plans.write(proposed)
             return _proposal(plan, assignment, can_ask())
 
         # Stored as delivered: a split list's parts become slides of their own,
@@ -2005,10 +2037,21 @@ def build_builder_tools(
         )
         # Delivered, the deck is the base: the same changes sent again are a
         # new change to it, not a corrected resend of a refused one.
+        try:
+            snapshot = await plans.write(
+                deck, ctx, inventory, template_bytes, prefetched, retained
+            )
+            if retained is not None:
+                retained = snapshot
+        except Exception:
+            logger.exception("delivered editing state not saved")
+            return _error(
+                "The file was saved, but its editing state could not be saved. Try again before editing it.",
+                ToolFailureCode.unexpected,
+            )
         turn_base[:] = [deck]
         turn_delivered[:] = [(deck, file_name)]
         refused_calls.clear()
-        await plans.write(deck)
 
         notes = _build_notes(
             plan,

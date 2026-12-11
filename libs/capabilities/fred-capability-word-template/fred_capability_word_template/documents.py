@@ -222,6 +222,12 @@ class Documents:
     async def prepared_analysis(
         self, entry: WordTemplateEntry
     ) -> TemplateAnalysis | None:
+        if self.session_id and entry.sha256:
+            saved = await get_word_template_store().get_analysis(
+                f"{self.session_id}:{entry.sha256}"
+            )
+            if saved is not None:
+                return TemplateAnalysis.model_validate_json(saved)
         if not entry.analysis_reference or not entry.sha256:
             raise BaseUnavailable("Word template preparation is unavailable")
         from .preparation import read

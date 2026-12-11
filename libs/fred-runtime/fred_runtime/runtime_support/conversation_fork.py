@@ -36,7 +36,12 @@ from sqlalchemy.dialects.postgresql import array
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncSession
 from sqlalchemy.sql.schema import Table
 
+from fred_runtime.capabilities.registry import CapabilityRegistry
 from fred_runtime.runtime_support.active_turn import ActiveTurn
+from fred_runtime.runtime_support.conversation_fork_capabilities import (
+    PreparedCapabilityFork,
+    restore_capability_fork,
+)
 from fred_runtime.runtime_support.conversation_fork_resources import (
     ForkFileMapping,
     ForkResourcePlan,
@@ -283,6 +288,8 @@ async def copy_runtime_fork(
     file_mappings: tuple[ForkFileMapping, ...] | None = None,
     restore_writable: Callable[[AsyncSession, str, str, list[dict]], Awaitable[None]]
     | None = None,
+    capability_registry: CapabilityRegistry | None = None,
+    prepared_capabilities: PreparedCapabilityFork | None = None,
     _planning: ForkResources | None = None,
 ) -> HistoryForkReply:
     """Materialize trusted CP inputs atomically; the receipt never means ready.
@@ -402,6 +409,22 @@ async def copy_runtime_fork(
         if reply is None or reply.anchor is None:
             raise ValueError("fork_reply_unavailable")
         anchor = reply.anchor
+        if (
+            resources is None
+            and await session.scalar(
+                select(SessionHistoryRow.rank)
+                .where(
+                    SessionHistoryRow.session_id == source,
+                    SessionHistoryRow.rank <= reply.rank,
+                    SessionHistoryRow.fork_capabilities_json.is_not(None),
+                    SessionHistoryRow.fork_capabilities_json != {},
+                )
+                .limit(1)
+            )
+            is not None
+        ):
+            # Even an empty selected state can retain earlier editable replies.
+            raise ValueError("fork_capability_plan_required")
         if anchor.thread_id not in (source, f"{source}:{association['instance_id']}"):
             raise ValueError("fork_checkpoint_scope_mismatch")
         target_thread = target + anchor.thread_id[len(source) :]
@@ -430,6 +453,10 @@ async def copy_runtime_fork(
         if resources is not None:
             h = SessionHistoryRow.__table__
             for row in rows:
+                if row.fork_capabilities_json is not None:
+                    resources.plan.capabilities[str(row.rank)] = (
+                        row.fork_capabilities_json
+                    )
                 parts = [resources.part(part) for part in row.parts_json or []]
                 metadata = resources.metadata(row.metadata_json)
                 files = (
@@ -455,6 +482,20 @@ async def copy_runtime_fork(
             resources.plan.finalize()
             if resources.plan != resource_plan:
                 raise ValueError("fork_resource_plan_changed")
+            if any(resources.plan.capabilities.values()):
+                if prepared_capabilities is None or capability_registry is None:
+                    raise ValueError("fork_capability_restore_required")
+                await restore_capability_fork(
+                    capability_registry,
+                    prepared_capabilities,
+                    session,
+                    source=source,
+                    target=target,
+                    user_id=association["subject_id"],
+                    agent_instance_id=association["instance_id"],
+                    plan=resources.plan,
+                    snapshots=anchor.capabilities or {},
+                )
             if resources.plan.writable_documents:
                 if restore_writable is None:
                     raise ValueError("fork_writable_restore_required")

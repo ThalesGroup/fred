@@ -515,8 +515,9 @@ from team ancestry is provided. The unused history-to-owner backfill helper has
 been removed; invocation writes supply retention metadata directly.
 
 Successful final replies from managed SQL turns retain their exact committed root
-checkpoint, selected composer settings and exact admitted attachment versions
-in private history columns when that checkpoint is still available. The history transaction uses the existing active-turn fence, independently of
+checkpoint, selected composer settings, exact admitted attachment versions and
+capability-owned editor manifests in private history columns when that checkpoint
+is still available. The history transaction uses the existing active-turn fence, independently of
 diagnostic collection. PostgreSQL enforces the checkpoint reference; deleting
 that checkpoint clears the reference without deleting the transcript. These
 columns prepare runtime continuation for conversation branching. Saved settings
@@ -530,9 +531,20 @@ transaction. Admitted attachments include uncited files. Retained writable-docum
 cards reconstruct independent Markdown records; arbitrary prose and tool arguments
 remain unchanged. The receipt binds the complete mappings and retained cards.
 Unversioned legacy references can be unavailable; shared Drive references retain
-their current authorization. Word/PPT editing snapshots and worker orchestration
-remain separate work. This primitive is not wired to a worker and never declares
-a conversation ready.
+their current authorization. Word Template and PowerPoint Builder capture their
+materialized editing state at reply finalization. Their immutable binary assets
+use private conversation namespaces, deduplicated by digest within each namespace,
+and the existing object write fence and purge. Object transfers precede the SQL
+transaction; restoration uses the capability's own stores in that transaction.
+All retained reply manifests travel with the prefix so earlier replies can be
+forked again. Capture failure preserves the transcript but withholds its fork
+anchor. These internal primitives are not wired to a worker and never declare a
+conversation ready.
+
+Each private capability namespace is bounded to 128 MiB and 10,000 objects;
+manifests are bounded to 8 MiB. Fork preparation also bounds the union of retained
+objects across the copied prefix to 128 MiB. These limits can make a capture or
+copy unavailable; they never authorize substituting a newer editor state.
 
 ## Control Plane managed MCP
 

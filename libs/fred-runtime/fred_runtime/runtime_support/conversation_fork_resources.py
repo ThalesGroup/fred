@@ -65,6 +65,7 @@ class ForkResourcePlan:
     attachments_complete: bool = True
     files: set[ForkFileReference] = field(default_factory=set)
     writable_documents: dict[str, dict[str, Any]] = field(default_factory=dict)
+    capabilities: dict[str, dict[str, Any]] = field(default_factory=dict)
 
     def finalize(self):
         # A citation has no version of its own. It may use the sole retained
@@ -90,6 +91,7 @@ class ForkResourcePlan:
             "mappings": ordered,
             "writable_documents": self.writable_documents,
             "attachments_complete": self.attachments_complete,
+            "capabilities": self.capabilities,
         }
         return hashlib.sha256(
             json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()

@@ -41,6 +41,7 @@ from fred_sdk.contracts.capability import (
     SidePanelSpec,
     UploadedFile,
 )
+from fred_sdk.contracts.capability.fork import CapabilityForkState
 from fred_sdk.contracts.capability.preparation import (
     CapabilityObjects,
     PreparationContext,
@@ -50,6 +51,7 @@ from fred_sdk.contracts.models import FieldSpec, UIHints
 from langchain.agents.middleware import AgentMiddleware
 from langchain_core.tools import BaseTool
 from pydantic import ValidationError
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from fred_capability_word_template.config import (
     TEMPLATE_LIBRARY_SLOT,
@@ -144,6 +146,28 @@ class WordTemplateCapability(
         from .preparation import bind_objects
 
         bind_objects(objects)
+
+    async def capture_fork_state(
+        self, session_id: str, user_id: str, agent_instance_id: str
+    ) -> CapabilityForkState | None:
+        from .fork import capture
+
+        return await capture(session_id, user_id, agent_instance_id)
+
+    async def restore_fork_state(
+        self,
+        session: AsyncSession,
+        session_id: str,
+        user_id: str,
+        agent_instance_id: str,
+        snapshot: CapabilityForkState,
+        object_bytes: Mapping[str, bytes],
+    ) -> None:
+        from .fork import restore
+
+        await restore(
+            session, session_id, user_id, agent_instance_id, snapshot, object_bytes
+        )
 
     async def prepare(self, ctx: PreparationContext) -> PreparationResult:
         from .preparation import prepare

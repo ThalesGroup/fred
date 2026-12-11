@@ -67,6 +67,16 @@ has none.
   a wrong deck. `render.py` duplicates and fills; `checks.py` removes leftover
   example text. Delivery reuses the filler's preview part and pane.
 
+- **Retained editing state**: proposed and delivered plans retain their exact
+  template, effective inventory and image bytes in the conversation's private
+  object namespace. SQL stores the plan and a digest manifest atomically. The
+  private reply snapshot can restore that state transactionally with history;
+  restored edits use copied inputs even after the source or its preparation is
+  deleted. If retaining inputs fails, the new working plan remains editable but
+  cannot provide an exact fork snapshot until its inputs are retained. Current admission and document/model access still apply. The fork
+  coordinator and UI are not activated by this capability seam. Filler has no
+  separate persistent editing state.
+
 - **Charts** (`charts.py`): the model sends data only (`chart {type,
   categories, series, title, unit, show}`, `show` saying whether a pie's labels
   hold percentages, values or both); the code draws a native python-pptx chart

@@ -665,6 +665,15 @@ class SqlWordTemplateStore(WordTemplateStore):
     async def put_analysis(self, content_sha256: str, analysis_json: str) -> None:
         try:
             async with self._sessionmaker() as session, session.begin():
+                # Reply capture takes the same lock as session mutations.
+                await session.scalar(
+                    select(WordTemplateSession.session_id)
+                    .where(
+                        WordTemplateSession.session_id
+                        == content_sha256.split(":", 1)[0]
+                    )
+                    .with_for_update()
+                )
                 row = await session.get(WordTemplateAnalysis, content_sha256)
                 if row is None:
                     session.add(
@@ -777,6 +786,11 @@ class SqlWordTemplateStore(WordTemplateStore):
             )
             try:
                 async with self._sessionmaker() as session, session.begin():
+                    await session.scalar(
+                        select(WordTemplateSession.session_id)
+                        .where(WordTemplateSession.session_id == session_id)
+                        .with_for_update()
+                    )
                     session.add(
                         WordTemplateImage(
                             session_id=session_id,
