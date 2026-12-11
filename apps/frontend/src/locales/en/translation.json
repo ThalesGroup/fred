@@ -5738,6 +5738,7 @@
         "noAgent": "Create your first team {{agentsNicknameSingular}} to get started.",
         "noAgentProject": "Create an agent for this project or add one of the team's agents.",
         "addTeamAgent": "Add a team agent",
+        "addMenu": "More ways to add",
         "addTeamAgentDialog": {
           "title": "Add team agents",
           "subtitle": "The chosen agents become usable in this project. The team keeps managing them.",
@@ -5775,7 +5776,7 @@
         "subtitle": "The {{agentsNicknamePlural}} available to the team.",
         "subtitleProject": "The {{agentsNicknamePlural}} available in the project.",
         "subtitlePersonal": "Your {{agentsNicknamePlural}}, for your own use.",
-        "searchPlaceholder": "Search {{agentsNicknamePlural}}...",
+        "searchPlaceholder": "Name, description...",
         "clearSearch": "Clear search",
         "emptySearch": "No results for this search.",
         "sort": {

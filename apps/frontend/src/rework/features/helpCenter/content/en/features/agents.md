@@ -30,7 +30,7 @@ In a team, the **Agents** page also shows the organization's agents. You only
 see enabled agents of spaces you are a member of.
 
 A project only shows the agents it uses: its own, including those created by
-its process, and the team agents added to it. To add some, click **Add a team
+its process, and the team agents added to it. To add some, open the arrow next to **Create agent**, choose **Add a team
 agent**, tick the agents you want, then **Add**. To remove one, open its card's
 menu and choose **Remove from project**: the agent stays in the team, it simply
 can no longer be used in the project's conversations. Adding or removing an

@@ -21,6 +21,7 @@ import AgentCard from "@shared/organisms/AgentCard/AgentCard";
 import SearchInput from "@shared/molecules/SearchInput/SearchInput";
 import FilterChips from "@shared/molecules/FilterChips/FilterChips";
 import Select from "@shared/molecules/Select/Select";
+import SplitButton from "@shared/molecules/SplitButton/SplitButton";
 import PageHeader from "@shared/molecules/PageHeader/PageHeader";
 import ServiceNotice from "@shared/molecules/ServiceNotice/ServiceNotice";
 import { useToast } from "@shared/molecules/Toast/ToastProvider";
@@ -401,32 +402,45 @@ function SpaceAgents({ space, parents }: { space: MySpace; parents: MySpace[] })
         })}
         actions={
           <>
-            {offersManagement && (
-              <Button
-                color="primary"
-                variant="filled"
-                size="small"
-                icon={{ category: "outlined", type: "add" }}
-                disabled={!canCreate}
-                disabledReason={disabledReason}
-                data-tour={TOUR_ANCHORS.agentCreate}
-                onClick={() => setIsEnrollOpen(true)}
-              >
-                {t("rework.teams.agents.create", { agentsNicknameSingular })}
-              </Button>
-            )}
-            {offersManagement && isProject && (
-              <Button
-                color="primary"
-                variant="outlined"
-                size="small"
-                icon={{ category: "outlined", type: "groups" }}
-                disabled={!canManageAgents || busy}
-                onClick={() => setAddingTeamAgents(true)}
-              >
-                {t("rework.teams.agents.addTeamAgent")}
-              </Button>
-            )}
+            {offersManagement &&
+              (isProject ? (
+                <SplitButton<"team">
+                  color="primary"
+                  variant="filled"
+                  size="small"
+                  icon={{ category: "outlined", type: "add" }}
+                  disabled={!canCreate}
+                  disabledReason={disabledReason}
+                  data-tour={TOUR_ANCHORS.agentCreate}
+                  onClick={() => setIsEnrollOpen(true)}
+                  menuLabel={t("rework.teams.agents.addMenu")}
+                  menuDisabled={!canManageAgents || busy}
+                  options={[
+                    {
+                      value: "team",
+                      key: "team",
+                      label: t("rework.teams.agents.addTeamAgent"),
+                      icon: { category: "outlined", type: "groups" },
+                    },
+                  ]}
+                  onSelect={() => setAddingTeamAgents(true)}
+                >
+                  {t("rework.teams.agents.create", { agentsNicknameSingular })}
+                </SplitButton>
+              ) : (
+                <Button
+                  color="primary"
+                  variant="filled"
+                  size="small"
+                  icon={{ category: "outlined", type: "add" }}
+                  disabled={!canCreate}
+                  disabledReason={disabledReason}
+                  data-tour={TOUR_ANCHORS.agentCreate}
+                  onClick={() => setIsEnrollOpen(true)}
+                >
+                  {t("rework.teams.agents.create", { agentsNicknameSingular })}
+                </Button>
+              ))}
             <div className={styles.searchBar}>
               <SearchInput
                 value={search}

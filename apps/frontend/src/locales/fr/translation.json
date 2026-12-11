@@ -5738,6 +5738,7 @@
         "noAgent": "Créez votre premier {{agentsNicknameSingular}} pour commencer.",
         "noAgentProject": "Créez un agent pour ce projet ou ajoutez un agent de l'équipe.",
         "addTeamAgent": "Ajouter un agent de l'équipe",
+        "addMenu": "Autres options d'ajout",
         "addTeamAgentDialog": {
           "title": "Ajouter des agents de l'équipe",
           "subtitle": "Les agents choisis deviennent utilisables dans ce projet. Ils restent gérés par l'équipe.",
@@ -5775,7 +5776,7 @@
         "subtitle": "Les {{agentsNicknamePlural}} utilisables par l'équipe.",
         "subtitleProject": "Les {{agentsNicknamePlural}} utilisables dans le projet.",
         "subtitlePersonal": "Vos {{agentsNicknamePlural}}, pour votre seul usage.",
-        "searchPlaceholder": "Rechercher des {{agentsNicknamePlural}}...",
+        "searchPlaceholder": "Nom, description...",
         "clearSearch": "Effacer la recherche",
         "emptySearch": "Aucun résultat pour cette recherche.",
         "sort": {

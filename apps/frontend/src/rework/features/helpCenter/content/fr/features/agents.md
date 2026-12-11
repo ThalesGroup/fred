@@ -34,7 +34,7 @@ Vous ne voyez que les agents activés des espaces dont vous êtes membre.
 
 Un projet ne montre que les agents qu'il utilise : les siens, dont ceux créés
 par son processus, et les agents de l'équipe qu'on y a ajoutés. Pour en
-ajouter, cliquez sur **Ajouter un agent de l'équipe**, cochez les agents
+ajouter, ouvrez la flèche à droite de **Créer agent**, choisissez **Ajouter un agent de l'équipe**, cochez les agents
 voulus puis **Ajouter**. Pour en retirer un, ouvrez le menu de sa carte et
 choisissez **Retirer du projet** : l'agent reste dans l'équipe, il n'est
 simplement plus utilisable dans les conversations du projet. Ajouter ou
