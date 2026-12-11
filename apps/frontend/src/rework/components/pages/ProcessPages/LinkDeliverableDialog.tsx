@@ -146,6 +146,13 @@ export function LinkDeliverableDialog({
     void load(currentFolder);
   }, [currentFolder, load]);
 
+  // Read one level ahead: a folder shows a chevron only once it is known to hold folders.
+  useEffect(() => {
+    for (const parentId of [ROOT, ...expanded]) {
+      listings[parentId]?.folders.forEach((folder) => void load(folder.id));
+    }
+  }, [expanded, listings, load]);
+
   useEffect(() => {
     if (!search || crawled.current) return;
     crawled.current = true;
@@ -195,7 +202,7 @@ export function LinkDeliverableDialog({
         {listing.folders.map((folder) => {
           const isExpanded = expanded.includes(folder.id);
           const children = listings[folder.id];
-          const leaf = children !== undefined && children.folders.length === 0;
+          const leaf = !children?.folders.length;
           return (
             <li key={folder.id}>
               <div
@@ -331,7 +338,7 @@ export function LinkDeliverableDialog({
       onConfirm={() => selected && link(selected)}
       onCancel={onCancel}
       busy={busy}
-      maxWidth={880}
+      maxWidth={760}
       scrollMode="children"
       compactTitle
     >
