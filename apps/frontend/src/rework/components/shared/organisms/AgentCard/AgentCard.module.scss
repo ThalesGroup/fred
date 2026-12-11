@@ -143,11 +143,16 @@
 // leaves the card's geometry identical to every other card. Click through, so
 // the footer buttons underneath stay reachable.
 .suspensionWarning {
+  display: flex;
   position: absolute;
   right: var(--spacing-s);
   bottom: var(--spacing-s);
   left: var(--spacing-s);
+  justify-content: center;
+  align-items: center;
   z-index: 1;
+  // At least the chat button's height, so the notice covers it entirely.
+  min-height: var(--spacing-2xl);
   pointer-events: none;
   text-align: center;
 }
