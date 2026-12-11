@@ -3751,7 +3751,7 @@
       "running": "en cours…",
       "show": "Afficher le raisonnement et les appels d'outils",
       "copyFullResponse": "Le bouton de copie de la réponse copie la réponse enregistrée complète.",
-      "sqlQuery": "Requête :",
+      "sqlQuery": "Requête SQL",
       "sqlResponse": "Réponse :",
       "sources_one": "{{count}} source",
       "sources_other": "{{count}} sources",
@@ -3810,7 +3810,7 @@
         "unknown": "Inconnu"
       },
       "toolDetail": {
-        "request": "Demande",
+        "request": "Requête",
         "result": "Résultat",
         "preview": "Aperçu du texte",
         "yes": "Oui",

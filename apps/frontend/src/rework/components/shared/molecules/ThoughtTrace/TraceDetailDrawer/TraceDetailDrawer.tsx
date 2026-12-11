@@ -212,6 +212,16 @@ function RagToolDetail({ data }: { data: RagSearchResult }) {
 }
 
 const detailsKey = "rework.chatTrace.toolDetail";
+const PROSE_FACT_LABELS = new Set([
+  "anchor",
+  "instruction",
+  "keyword",
+  "objective",
+  "question",
+  "taskSample",
+  "template",
+  "title",
+]);
 
 function ToolNotice({ message }: { message: string }) {
   const { t } = useTranslation();
@@ -228,7 +238,11 @@ function ToolFacts({ section, facts }: { section: "request" | "result"; facts: D
         {facts.map(({ label, value }) => (
           <div className={styles.toolFact} key={label}>
             <dt>{t(`${detailsKey}.fields.${label}`)}</dt>
-            <dd>
+            <dd
+              className={
+                typeof value !== "boolean" && !PROSE_FACT_LABELS.has(label) ? styles.technicalValue : undefined
+              }
+            >
               {Array.isArray(value) ? (
                 <ul>
                   {value.map((item, index) => (

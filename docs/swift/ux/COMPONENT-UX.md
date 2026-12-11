@@ -1028,6 +1028,8 @@ how `ThoughtTrace` trims the rail when a reasoning row opens or closes the seque
   External tools without a recognized result shape display a short status
   explanation. Failures show the approved diagnostic and useful inputs when
   available. Live messages and reloaded history use the same presentation.
+  The request section reads `Requête` in French. File names, identifiers and
+  other technical values use the shared monospace font.
   The advanced chat tutorial points to these details.
 
 - **Native web research view (2026-10-06)** — `web_search` and `fetch_url`

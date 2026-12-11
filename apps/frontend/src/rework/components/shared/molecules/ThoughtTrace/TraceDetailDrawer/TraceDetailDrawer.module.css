@@ -148,6 +148,11 @@
   white-space: pre-wrap;
 }
 
+.detail .technicalValue {
+  font-family: var(--font-family-mono);
+  overflow-wrap: anywhere;
+}
+
 .toolFact ul {
   margin: 0;
   padding-inline-start: var(--spacing-m);
