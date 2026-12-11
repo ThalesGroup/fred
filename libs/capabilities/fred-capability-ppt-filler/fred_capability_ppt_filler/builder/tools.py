@@ -24,6 +24,7 @@ import json
 import logging
 import re
 import time
+import unicodedata
 from collections import Counter
 from functools import lru_cache
 from typing import (
@@ -1474,8 +1475,17 @@ MAX_LISTED_IMAGES = 200
 _ROOT_CATEGORY = "."
 
 
+def _folded(text: str) -> str:
+    """Lower case, no accents, separators as spaces: 'Sécurité_Data' -> 'securite data'."""
+    plain = unicodedata.normalize("NFKD", text)
+    plain = "".join(c for c in plain if not unicodedata.combining(c)).lower()
+    return re.sub(r"[\s/_\-.]+", " ", plain).strip()
+
+
 async def _library_catalog(
-    library: Optional[ImageLibrary], category: Optional[str] = None
+    library: Optional[ImageLibrary],
+    category: Optional[str] = None,
+    query: Optional[str] = None,
 ) -> str:
     if library is not None:
         try:
@@ -1488,25 +1498,34 @@ async def _library_catalog(
             images = [
                 i for i in images if (i.category or _ROOT_CATEGORY).lower() == wanted
             ]
-            if not images:
-                return f"No image in the category '{category}'."
+        words = _folded(query or "").split()
+        if words:  # any word matches; the most matched words first
+            scored = [(sum(w in _folded(i.path) for w in words), i) for i in images]
+            images = [i for n, i in sorted(scored, key=lambda x: -x[0]) if n]
+        if not images and (wanted or words):
+            return "No image matches: try other keywords or another category."
+        listed = [
+            {"path": i.path, **({"category": i.category} if i.category else {})}
+            for i in images[:MAX_LISTED_IMAGES]
+        ]
         if len(images) > MAX_LISTED_IMAGES:
             counts = Counter(i.category or _ROOT_CATEGORY for i in images)
             return json.dumps(
                 {
-                    "note": f"{len(images)} images: call again with one category.",
-                    "categories": dict(sorted(counts.items())),
+                    "total": len(images),
+                    "note": f"Only the first {MAX_LISTED_IMAGES} are listed: call again "
+                    "with `query` keywords (e.g. 'lock security') to find the others.",
+                    **(
+                        {"categories": dict(sorted(counts.items()))}
+                        if len(counts) > 1
+                        else {}
+                    ),
+                    "images": listed,
                 },
                 ensure_ascii=False,
             )
-        if images:
-            return json.dumps(
-                [
-                    {"path": i.path, **({"category": i.category} if i.category else {})}
-                    for i in images
-                ],
-                ensure_ascii=False,
-            )
+        if listed:
+            return json.dumps(listed, ensure_ascii=False)
     return (
         "No company image library is available. Pass a folder of the team's resources, "
         "or build the deck without images."
@@ -1522,10 +1541,12 @@ def build_list_images_tool(
     library = company_image_library(ctx)
 
     async def _list_images(
-        folder: Optional[str] = None, category: Optional[str] = None
+        folder: Optional[str] = None,
+        category: Optional[str] = None,
+        query: Optional[str] = None,
     ) -> str:
         if folder is None or not folder.strip().strip("/"):
-            return await _library_catalog(library, category)
+            return await _library_catalog(library, category, query)
         port = services.document_folders
         if port is None:
             raise RuntimeError(
@@ -1554,8 +1575,9 @@ def build_list_images_tool(
         description=(
             "Without a folder: the company image library (pictograms, photos), a JSON list of "
             "{path, category}; pass a path (e.g. 'pictos/securite') as an image value in "
-            "build_presentation; a large library returns its categories instead: call again "
-            "with `category` ('.' for images outside any folder). With a folder of the team's resources (e.g. 'Images/Sites'): "
+            "build_presentation. Search it with `query` (keywords matched in the paths, e.g. "
+            "'lock security') and/or `category` ('.' for images outside any folder); a large "
+            "library lists its first paths and its categories. With a folder of the team's resources (e.g. 'Images/Sites'): "
             "a JSON list of {document_id, name}; pass a document_id as an image value. Only "
             "needed when the plan uses images."
         ),

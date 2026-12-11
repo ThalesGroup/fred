@@ -18,6 +18,7 @@ by ``list_images_in_folder`` without a folder and placed by its path."""
 from __future__ import annotations
 
 import io
+import json
 import zipfile
 from types import SimpleNamespace
 from typing import Any, Optional, cast
@@ -346,11 +347,15 @@ async def test_an_agent_s_removed_template_is_not_analysed_again():
 
 
 @pytest.mark.asyncio
-async def test_a_large_library_lists_its_categories_then_one_category(monkeypatch):
+async def test_a_large_library_lists_a_page_and_is_searched_by_keyword(monkeypatch):
     monkeypatch.setattr(tools_mod, "MAX_LISTED_IMAGES", 1)
     tool = cast(Any, build_list_images_tool(_ctx(_Bound())))
-    assert '"categories": {".": 1, "pictos": 1}' in await tool.coroutine()
-    assert await tool.coroutine(category="Pictos/") == (
+    page = json.loads(await tool.coroutine())
+    assert (page["total"], page["categories"]) == (2, {".": 1, "pictos": 1})
+    assert len(page["images"]) == 1 and "query" in page["note"]
+    # One crowded category still lists paths: never a dead end.
+    assert await tool.coroutine(query="Sécurité") == (
         '[{"path": "pictos/securite", "category": "pictos"}]'
     )
     assert await tool.coroutine(category=".") == '[{"path": "logo"}]'
+    assert "No image matches" in await tool.coroutine(query="cadenas")
