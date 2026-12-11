@@ -167,7 +167,7 @@ it("offers no add dialog in a personal space, which accepts no one else", async 
 
 it.each([
   ["team", "projects"],
-  ["project", "agents"],
+  ["project", "overview"],
   ["personal", "agents"],
 ])("lands a reader of a %s space on %s", async (kind, destination) => {
   h.kind = kind;
