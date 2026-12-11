@@ -369,6 +369,9 @@ fn all_registered_routes_have_a_unique_operation_and_auth_contract() {
         "post /spaces/{space_id}/sessions/{session_id}/generated-title",
         "post /spaces/{space_id}/sessions/{session_id}/exchanges/{exchange_id}/usage",
         "post /spaces/{space_id}/sessions/{session_id}/children",
+        "post /spaces/{space_id}/sessions/{session_id}/forks",
+        "get /session-forks/{session_id}/work",
+        "post /session-forks/{session_id}/confirm",
         "post /spaces/{space_id}/sessions/{session_id}/attachments",
         "get /spaces/{space_id}/sessions/{session_id}/attachments",
         "get /spaces/{space_id}/sessions/{session_id}/files",
@@ -672,6 +675,11 @@ fn upload_and_empty_responses_match_the_http_contract() {
                         assert_eq!(
                             response["content"]["application/json"]["schema"]["$ref"],
                             "#/components/schemas/KnowledgeBaseRun"
+                        );
+                    } else if status == "202" && operation["operationId"] == "create_session_fork" {
+                        assert_eq!(
+                            response["content"]["application/json"]["schema"]["$ref"],
+                            "#/components/schemas/SessionDetails"
                         );
                     } else if status == "202"
                         && matches!(
