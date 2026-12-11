@@ -4621,20 +4621,25 @@
           "placeholder": "Rechercher dans vos messages et les réponses",
           "hint": "Saisissez au moins 2 caractères pour rechercher dans vos conversations de cet espace.",
           "loading": "Recherche en cours...",
+          "loadingMore": "Recherche dans les conversations plus anciennes...",
           "error": "La recherche a échoué. Réessayez.",
           "partial": "L'historique de certaines conversations de cet espace est indisponible.",
-          "noPageMatches": "Aucun résultat dans les conversations parcourues pour l'instant.",
+          "noPageMatches": "Aucun résultat pour l'instant. Il reste des conversations à parcourir.",
           "noMatches": "Aucune conversation ne correspond à votre recherche.",
           "results": "Conversations trouvées",
           "matchCount_one": "{{count}} conversation trouvée",
           "matchCount_other": "{{count}} conversations trouvées",
+          "messageCount_one": "{{count}} message correspondant",
+          "messageCount_other": "{{count}} messages correspondants",
           "untitled": "Conversation sans titre",
           "author": {
             "user": "Vous",
             "assistant": "Réponse"
           },
           "retry": "Réessayer",
-          "more": "Chercher dans les conversations plus anciennes"
+          "more": "Voir plus de résultats",
+          "continue": "Poursuivre la recherche",
+          "end": "Toutes les conversations accessibles ont été parcourues."
         },
         "openConversation": "Ouvrir",
         "loading": "Chargement...",
@@ -6702,7 +6707,7 @@
         },
         "conversationSearch": {
           "title": "Rechercher dans les conversations",
-          "body": "Utilisez la loupe pour retrouver un passage de vos messages ou des réponses dans cet espace."
+          "body": "Utilisez la loupe pour retrouver un passage de vos messages ou des réponses dans cet espace. Cliquez sur un résultat pour accéder directement au message."
         },
         "settings": {
           "title": "Membres et réglages",

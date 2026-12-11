@@ -2511,11 +2511,13 @@ _(none yet)_
 ### Conversation search in `ChatList`
 
 In the personal or team sidebar, the search icon sits to the right of the
-group-by-agent control. It opens a focused search dialog. Results display the
-conversation title, the speaker, and a short excerpt. Each result opens the
-conversation. Search includes the current owner's text and code in delivered
-user messages and final replies. An additional page can reach conversations
-older than the ones shown in the sidebar.
+group-by-agent control. It opens a focused search dialog. Each result shows the
+agent icon and bold name, the conversation title, the message date, and an
+excerpt. Selecting it opens the matching message with a brief highlight.
+Search includes the current owner's text and code in delivered user messages
+and final replies. The dialog skips up to four empty pages per action. It shows
+the total number of matching messages when it has searched and counted the
+entire accessible history, and reports when some history is unavailable.
 
 ### Delete confirmation in `ChatList` (2026-07-26)
 

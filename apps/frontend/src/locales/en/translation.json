@@ -4621,20 +4621,25 @@
           "placeholder": "Search your messages and replies",
           "hint": "Enter at least 2 characters to search your conversations in this space.",
           "loading": "Searching...",
+          "loadingMore": "Searching older conversations...",
           "error": "Search failed. Try again.",
           "partial": "Some conversation history in this space is unavailable.",
-          "noPageMatches": "No matches in the conversations searched so far.",
+          "noPageMatches": "No matches yet. There are more conversations to search.",
           "noMatches": "No conversations match your search.",
           "results": "Matching conversations",
           "matchCount_one": "{{count}} matching conversation",
           "matchCount_other": "{{count}} matching conversations",
+          "messageCount_one": "{{count}} matching message",
+          "messageCount_other": "{{count}} matching messages",
           "untitled": "Untitled conversation",
           "author": {
             "user": "You",
             "assistant": "Reply"
           },
           "retry": "Try again",
-          "more": "Search older conversations"
+          "more": "Show more results",
+          "continue": "Continue searching",
+          "end": "All accessible conversations have been searched."
         },
         "openConversation": "Open",
         "loading": "Loading...",
@@ -6702,7 +6707,7 @@
         },
         "conversationSearch": {
           "title": "Search conversations",
-          "body": "Use the magnifying glass to find text in your messages and replies in this space."
+          "body": "Use the magnifying glass to find text in your messages and replies in this space. Select a result to jump straight to its message."
         },
         "settings": {
           "title": "Members and settings",
