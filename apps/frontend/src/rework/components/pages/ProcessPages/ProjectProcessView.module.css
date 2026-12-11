@@ -418,7 +418,7 @@
 /* An activity's inputs: a document opens on click, a missing one says so. */
 .inputs {
   display: flex;
-  flex-wrap: wrap;
+  flex-direction: column;
   gap: var(--spacing-xs);
 }
 

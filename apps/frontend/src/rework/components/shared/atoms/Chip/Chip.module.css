@@ -36,6 +36,11 @@
   color: var(--on-surface);
 }
 
+.chip[data-full-width] {
+  width: 100%;
+  max-width: 100%;
+}
+
 .chip[data-appearance="tonal"] {
   border-color: transparent;
   background: var(--state-on-secondary-container-selected);

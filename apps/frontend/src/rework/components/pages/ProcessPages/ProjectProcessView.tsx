@@ -310,6 +310,7 @@ export function ProjectProcessView({
                 return documentId ? (
                   <Chip
                     key={input}
+                    fullWidth
                     label={name}
                     title={t("rework.processes.project.openDocument")}
                     leading={<Icon category="outlined" type="description" />}
@@ -318,6 +319,7 @@ export function ProjectProcessView({
                 ) : (
                   <Chip
                     key={input}
+                    fullWidth
                     label={name}
                     title={t("rework.processes.project.inputMissing")}
                     secondary={t("rework.processes.project.notYet")}
