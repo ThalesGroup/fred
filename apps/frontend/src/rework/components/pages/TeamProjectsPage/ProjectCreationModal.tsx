@@ -159,6 +159,8 @@ export default function ProjectCreationModal({ teamId, onClose }: { teamId: stri
       onCancel={onClose}
       busy={busy}
       maxWidth={960}
+      // A filled form is costly to lose: only Cancel closes it.
+      dismissible={false}
       // What the chosen process will create reads next to the button that creates it.
       actionsAddon={chosen && !steps ? <span className={styles.hint}>{preview(chosen)}</span> : undefined}
       dividers
