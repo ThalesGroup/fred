@@ -813,6 +813,13 @@ export function processEditSummary(entry: TraceEntry, translate: TraceTranslate)
   const count = changes.length + (reported?.more ?? 0);
   if (count === 1) {
     const [change] = changes;
+    // A rename reads as a sentence: "Activité 1.1 renommée en « … »".
+    if (change.position && (change.kind === "activity_renamed" || change.kind === "phase_renamed")) {
+      return translate(`rework.chatTrace.processEdit.${change.kind}At`, {
+        position: change.position,
+        name: change.target,
+      });
+    }
     return translate(
       change.position ? "rework.chatTrace.processEdit.changeAt" : "rework.chatTrace.processEdit.change",
       {

@@ -4189,6 +4189,8 @@
         "unknown": "Unknown"
       },
       "processEdit": {
+        "activity_renamedAt": "Activity {{position}} renamed to “{{name}}”",
+        "phase_renamedAt": "Phase {{position}} renamed to “{{name}}”",
         "change": "{{kind}}: “{{name}}”",
         "changeAt": "{{kind}} {{position}}: “{{name}}”",
         "many_one": "{{count}} change: {{kinds}}",

@@ -457,7 +457,7 @@ describe("categorized tool labels", () => {
         edit([{ kind: "activity_renamed", target: "Analyser le dossier client", position: "1.1" }]),
         t,
       ),
-    ).toBe("Activité renommée 1.1 : « Analyser le dossier client »");
+    ).toBe("Activité 1.1 renommée en « Analyser le dossier client »");
     expect(
       processEditSummary(
         edit(
