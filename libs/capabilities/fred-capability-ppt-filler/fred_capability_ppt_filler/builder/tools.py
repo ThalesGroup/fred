@@ -2066,6 +2066,7 @@ def build_builder_tools(
                 pdf_download_url=pdf_url,
                 version=preview_version,
                 pptx_download_url=pptx_artifact.href,
+                content_id=pptx_artifact.content_id,
                 # The stored key is unique per deck; the user downloads the name
                 # the model chose.
                 file_name=file_name,
@@ -2091,6 +2092,7 @@ def build_builder_tools(
             kind=LinkKind.download,
             mime=_PPTX_CONTENT_TYPE,
             document_uid=pptx_artifact.document_uid,
+            content_id=pptx_artifact.content_id,
             file_name=pptx_artifact.file_name,
         )
         return (

@@ -1886,6 +1886,7 @@ def _document_source(document_uid: str, context: DocumentAccessContext) -> LinkP
             file_name=attachment.name,
             mime=attachment.mime,
             document_uid=uid,
+            content_id=str(attachment.content_id),
         )
     return LinkPart(
         kind=LinkKind.citation,

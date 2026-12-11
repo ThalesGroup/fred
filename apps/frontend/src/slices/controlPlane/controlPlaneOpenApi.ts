@@ -1095,6 +1095,13 @@ const injectedRtkApi = api.injectEndpoints({
         body: queryArg.forkConfirmation,
       }),
     }),
+    copySessionForkFile: build.mutation<CopySessionForkFileApiResponse, CopySessionForkFileApiArg>({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/session-forks/${queryArg.sessionId}/files`,
+        method: "POST",
+        body: queryArg.forkFileRequest,
+      }),
+    }),
     sessionForkContext: build.query<SessionForkContextApiResponse, SessionForkContextApiArg>({
       query: (queryArg) => ({
         url: `/control-plane/v1/session-forks/${queryArg.sessionId}/work`,
@@ -3188,6 +3195,11 @@ export type ConfirmSessionForkApiResponse = unknown;
 export type ConfirmSessionForkApiArg = {
   sessionId: string;
   forkConfirmation: ForkConfirmation;
+};
+export type CopySessionForkFileApiResponse = /** status 200 undefined */ ForkFile;
+export type CopySessionForkFileApiArg = {
+  sessionId: string;
+  forkFileRequest: ForkFileRequest;
 };
 export type SessionForkContextApiResponse = /** status 200 undefined */ ForkWork;
 export type SessionForkContextApiArg = {
@@ -6463,6 +6475,25 @@ export type ForkConfirmation = {
   error?: string | null;
   warnings?: string[];
 };
+export type ForkFileStatus = "copied" | "unavailable";
+export type ForkFile = {
+  source_content_id: string;
+  source_document_id: string;
+  source_primary_content_id?: string | null;
+  /** `copied` or `unavailable`; storage failures remain retryable HTTP errors. */
+  status: ForkFileStatus;
+  target_content_id?: string | null;
+  target_document_id?: string | null;
+  target_path?: string | null;
+  target_primary_content_id?: string | null;
+  target_primary_document_id?: string | null;
+  unavailable_code?: string | null;
+};
+export type ForkFileRequest = {
+  attempt_id: string;
+  source_content_id: string;
+  source_document_id: string;
+};
 export type ForkState = "pending" | "ready" | "failed";
 export type ForkWork = {
   agent_configuration_revision: number;
@@ -7217,6 +7248,7 @@ export type RuntimeAgent = {
   template_key: string;
 };
 export type RuntimeAttachment = {
+  content_id: string;
   document_id: string;
   mime: string;
   name: string;
@@ -8555,6 +8587,7 @@ export const {
   usePowerpointUploadReceiptQuery,
   useLazyPowerpointUploadReceiptQuery,
   useConfirmSessionForkMutation,
+  useCopySessionForkFileMutation,
   useSessionForkContextQuery,
   useLazySessionForkContextQuery,
   useCreateSpaceMutation,

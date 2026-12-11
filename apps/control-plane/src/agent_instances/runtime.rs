@@ -149,6 +149,7 @@ pub struct TitleAdmission {
 #[derive(Serialize, sqlx::FromRow, ToSchema)]
 pub struct RuntimeAttachment {
     pub document_id: Uuid,
+    pub content_id: Uuid,
     pub name: String,
     pub mime: String,
 }
@@ -551,7 +552,7 @@ async fn resolve_runtime_binding(
         crate::sessions::require_association(&mut tx, subject, conversation, space_id, &record)
             .await?;
         sqlx::query_as::<_, RuntimeAttachment>(
-            "select d.id as document_id, d.name, d.mime from document_current d
+            "select d.id as document_id, d.current_content_id as content_id, d.name, d.mime from document_current d
              join generation g on g.id = d.published_generation
              where d.session_id = $1 and d.space_id = $2
              and d.deletion_id is null and d.retrievable and not d.retrievable_pending

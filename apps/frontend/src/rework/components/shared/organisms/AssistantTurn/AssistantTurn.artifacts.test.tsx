@@ -109,6 +109,17 @@ const chip = () =>
   container.querySelector<HTMLButtonElement>('button[aria-label="chatbot.artifactLinks.downloadAria"]')!;
 
 it.each(["stream", "history"] as const)(
+  "keeps unavailable file names visible without a download action (%s)",
+  (carrier) => {
+    render(path, [{ type: "link", kind: "download", title: "Missing report.pdf", href: null }], carrier);
+    expect(container.textContent).toContain("Missing report.pdf (chatbot.artifactLinks.unavailable)");
+    expect(chip()).toBeNull();
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(getToken).not.toHaveBeenCalled();
+  },
+);
+
+it.each(["stream", "history"] as const)(
   "downloads a recognized artifact through the shared mechanism (%s)",
   async (carrier) => {
     render(path, [artifact], carrier);

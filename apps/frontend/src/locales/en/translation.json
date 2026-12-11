@@ -1043,6 +1043,7 @@
       "downloadAria": "Download {{name}}",
       "downloadFailed": "Could not download {{name}}",
       "fallbackName": "Download",
+      "unavailable": "unavailable",
       "citationAria": "Open source “{{name}}” ({{host}}) in a new tab"
     },
     "commandTurn": {
@@ -1104,6 +1105,7 @@
       "repository": "Repository",
       "extract": "Extract",
       "openDocument": "Open document",
+      "unavailable": "The file is no longer available. The excerpt from this reply is preserved.",
       "sourceLabel": "Source {{index}}: {{title}}",
       "documentTitle": "Title"
     },

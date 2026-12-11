@@ -234,6 +234,7 @@ class HistoryForkAnchor:
     checkpoint_id: str
     settings: dict[str, JsonValue]
     checkpoint_ns: str = ""
+    files: list[dict[str, str]] | None = None
 
 
 @dataclass(frozen=True)
@@ -241,6 +242,7 @@ class HistoryForkReply:
     rank: int
     anchor: HistoryForkAnchor | None
     copied_from: str | None
+    resources_hash: str | None = None
 
 
 class PostgresHistoryStore(BaseHistoryStore):
@@ -292,6 +294,12 @@ class PostgresHistoryStore(BaseHistoryStore):
             if self._engine.dialect.name == "postgresql"
             else func.length(cast(h.fork_settings_json, LargeBinary))
         )
+        size = size + func.coalesce(
+            func.octet_length(cast(h.fork_files_json, Text))
+            if self._engine.dialect.name == "postgresql"
+            else func.length(cast(h.fork_files_json, LargeBinary)),
+            0,
+        )
         rows = (
             await session.execute(
                 select(
@@ -303,6 +311,10 @@ class PostgresHistoryStore(BaseHistoryStore):
                     h.fork_checkpoint_ns,
                     h.fork_checkpoint_id,
                     h.fork_copy_source_session_id,
+                    h.fork_copy_resources_hash,
+                    case((size <= max_settings_bytes, h.fork_files_json)).label(
+                        "fork_files_json"
+                    ),
                     (size > max_settings_bytes).label("oversized"),
                     case((size <= max_settings_bytes, h.fork_settings_json)).label(
                         "fork_settings_json"
@@ -342,8 +354,14 @@ class PostgresHistoryStore(BaseHistoryStore):
                 row.fork_checkpoint_thread_id,
                 row.fork_checkpoint_id,
                 row.fork_settings_json,
+                files=row.fork_files_json,
             )
-        return HistoryForkReply(row.rank, anchor, row.fork_copy_source_session_id)
+        return HistoryForkReply(
+            row.rank,
+            anchor,
+            row.fork_copy_source_session_id,
+            row.fork_copy_resources_hash,
+        )
 
     async def copy_fork_prefix(
         self,
@@ -357,7 +375,10 @@ class PostgresHistoryStore(BaseHistoryStore):
         checkpoints: list[str],
         max_rows: int,
         max_bytes: int,
-    ) -> None:
+        read_only: bool = False,
+        read_rows: bool = False,
+        max_value_bytes: int | None = None,
+    ) -> Sequence[Any]:
         """Copy one bounded prefix in the caller's checkpoint transaction."""
         table = SessionHistoryRow.__table__
         h = table.c
@@ -380,6 +401,7 @@ class PostgresHistoryStore(BaseHistoryStore):
                     func.coalesce(size(h.parts_json), 0)
                     + func.coalesce(size(h.metadata_json), 0)
                     + func.coalesce(size(h.fork_settings_json), 0)
+                    + func.coalesce(size(h.fork_files_json), 0)
                 ).label("size"),
                 case(
                     (
@@ -410,6 +432,43 @@ class PostgresHistoryStore(BaseHistoryStore):
             raise ValueError("fork_history_copy_limit")
         if conflict:
             raise ValueError("fork_history_scope_mismatch")
+        if (
+            max_value_bytes is not None
+            and await session.scalar(
+                select(h.rank)
+                .where(
+                    prefix,
+                    (
+                        func.coalesce(size(h.parts_json), 0)
+                        + func.coalesce(size(h.metadata_json), 0)
+                        + func.coalesce(size(h.fork_files_json), 0)
+                    )
+                    > max_value_bytes,
+                )
+                .limit(1)
+            )
+            is not None
+        ):
+            raise ValueError("fork_resource_decode_limit")
+        rows = (
+            (
+                await session.execute(
+                    select(
+                        h.rank,
+                        h.parts_json,
+                        h.metadata_json,
+                        h.fork_files_json,
+                        h.fork_checkpoint_id,
+                    )
+                    .where(prefix)
+                    .order_by(h.rank)
+                )
+            ).all()
+            if read_only or read_rows
+            else []
+        )
+        if read_only:
+            return rows
         metadata = (
             h.metadata_json.op("-")("support_error_ref").op("-")(
                 "trace_failure_category"
@@ -425,6 +484,7 @@ class PostgresHistoryStore(BaseHistoryStore):
         replacements = {
             "session_id": literal(target),
             "metadata_json": metadata,
+            "fork_copy_resources_hash": literal(None),
             "fork_copy_source_session_id": case(
                 (h.rank == final_rank, literal(source))
             ),
@@ -440,6 +500,8 @@ class PostgresHistoryStore(BaseHistoryStore):
                 ).where(prefix),
             )
         )
+
+        return rows
 
     # ------------------------------------------------------------------
     # Write
@@ -502,6 +564,7 @@ class PostgresHistoryStore(BaseHistoryStore):
                     "fork_checkpoint_ns": None,
                     "fork_checkpoint_id": None,
                     "fork_settings_json": None,
+                    "fork_files_json": None,
                 }
             )
         if fork_anchor is not None:
@@ -510,6 +573,7 @@ class PostgresHistoryStore(BaseHistoryStore):
                 fork_checkpoint_ns=fork_anchor.checkpoint_ns,
                 fork_checkpoint_id=fork_anchor.checkpoint_id,
                 fork_settings_json=fork_anchor.settings,
+                fork_files_json=fork_anchor.files,
             )
         stmt = dialect_insert(self._engine)(SessionHistoryRow).values(rows)
         upsert_stmt = stmt.on_conflict_do_update(
@@ -526,6 +590,7 @@ class PostgresHistoryStore(BaseHistoryStore):
                     "fork_checkpoint_ns",
                     "fork_checkpoint_id",
                     "fork_settings_json",
+                    "fork_files_json",
                 ]
             },
             # Anchored replies are immutable, including after checkpoint deletion.

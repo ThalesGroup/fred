@@ -369,6 +369,7 @@ export type VectorSearchHit = {
   chunk_kind?: string | null;
   /** Document UID */
   uid: string;
+  unavailable?: boolean;
   title: string;
   author?: string | null;
   created?: string | null;

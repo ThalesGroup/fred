@@ -300,6 +300,7 @@ Operations: [`/admin`](#admin-routes) · [`/agents`](#agents-routes) · [`/analy
 | Method | Path | Operation | Authentication |
 | --- | --- | --- | --- |
 | POST | `/session-forks/{session_id}/confirm` | `confirm_session_fork` | Required |
+| POST | `/session-forks/{session_id}/files` | `copy_session_fork_file` | Required |
 | GET | `/session-forks/{session_id}/work` | `session_fork_context` | Required |
 
 ## /spaces routes

@@ -228,7 +228,7 @@ async fn reserve(
                 actor: &user.uid,
                 key,
                 destination: Destination::Folder(run.folder_id),
-                file,
+                file: &file.metadata(),
                 profile: Some(profile),
                 retry_of: None,
                 target: document,

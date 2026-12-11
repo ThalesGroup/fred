@@ -195,6 +195,32 @@ class SqlWritableDocumentStore(WritableDocumentStore):
     def __init__(self, sessionmaker: async_sessionmaker[AsyncSession]) -> None:
         self._sessionmaker = sessionmaker
 
+    @staticmethod
+    async def restore_fork_documents(
+        session: AsyncSession, target: str, user_id: str, snapshots: list[dict]
+    ) -> None:
+        """Reconstruct retained cards in the runtime's atomic copy transaction."""
+        from .capability import WritableDocumentPart
+
+        for snapshot in snapshots:
+            part = WritableDocumentPart.model_validate(snapshot)
+            session.add(
+                WritableDocumentDoc(
+                    session_id=target,
+                    document_id=part.document_id,
+                    user_id=user_id,
+                    title=part.title,
+                    content_md=part.content_md,
+                    updated_by=part.updated_by,
+                    created_at=part.updated_at,
+                    updated_at=part.updated_at,
+                    agent_notified_at=part.updated_at
+                    if part.updated_by == "agent"
+                    else None,
+                )
+            )
+        await session.flush()
+
     async def upsert(
         self, record: WritableDocumentRecord, *, require_existing: bool = False
     ) -> WritableDocumentRecord:

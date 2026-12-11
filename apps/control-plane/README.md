@@ -993,6 +993,22 @@ turn mechanism and honour retirement. Late/superseded callbacks cannot revive a
 conversation. Retry preserves its pinned agent revision; a changed revision needs
 a new fork. These CP contract tests do not establish an integrated worker or UI journey.
 
+The same owning workload calls `POST /session-forks/{session_id}/files` with
+`{attempt_id, source_document_id, source_content_id}`. It copies only the exact
+published conversation content, with independent quota and verified bytes through
+`document_upload`. Attachments start a new `fast` processing request; deliverables
+use `fork/<source-document>/<source-content>/<name>`. An exact preview request
+first copies its primary version, then attaches the preview to that copy. If only
+the preview bytes are missing, its receipt retains the exact copied primary IDs. The
+receipt reports `copied` with target document/content IDs and path, or `unavailable`
+with `source_unavailable` for a missing source/version/object. Storage outages are
+retryable errors; a settled failed upload is retried through the existing journal.
+Reservation and publication require the current pending attempt. Completed receipts
+remain replayable after source deletion, including after the fork becomes ready.
+`session_fork_file` is target-owned data, not a delivery observation; source UUIDs
+are provenance and carry no cascading foreign keys. This endpoint remains a dormant
+worker protocol and does not activate a native worker, turn admission or UI fork.
+
 Admission and current space Read apply to all operations. Session ownership is
 always the authenticated subject; space membership, Write/Manage and platform roles
 grant no access to another person's sessions. A foreign/unknown session is 404;

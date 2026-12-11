@@ -390,13 +390,24 @@ async def test_invalid_source_or_target_rolls_back(sqlite, damage):
 async def test_timeout_rolls_back_after_checkpoint_insert(sqlite, monkeypatch):
     cp, history, lease, _, _ = await seed(sqlite)
     started = asyncio.Event()
+    timeout = asyncio.timeout(None)
+    real_timeout = asyncio.timeout
+    # Expire the actual copy deadline only after reaching the intended SQL
+    # boundary; compilation load must not turn this into a pre-copy timeout.
+    marker = 0.123456
+    monkeypatch.setattr(fork, "_COPY_TIMEOUT_SECONDS", marker)
+    monkeypatch.setattr(
+        fork.asyncio,
+        "timeout",
+        lambda delay: timeout if delay == marker else real_timeout(delay),
+    )
 
     async def stalled(*args, **kwargs):
         started.set()
+        timeout.reschedule(asyncio.get_running_loop().time())
         await asyncio.Event().wait()
 
     monkeypatch.setattr(history, "copy_fork_prefix", stalled)
-    monkeypatch.setattr(fork, "_COPY_TIMEOUT_SECONDS", 0.1)
     try:
         with pytest.raises(TimeoutError):
             await copy(cp, history, lease)

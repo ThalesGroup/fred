@@ -135,6 +135,7 @@ application path writes it yet.
 | 1. Immutability | `powerpoint_file` | `powerpoint_file_identity` / `protect_powerpoint_file` | BEFORE INSERT OR UPDATE / ROW | PowerPoint identity and terminal retirement; live upload owner |
 | 1. Immutability | `powerpoint_file` | `template_scope` / `protect_template_scope` | BEFORE UPDATE / ROW | a template receipt keeps its capability and bounded library slot |
 | 1. Immutability | `prompt` | `prompt_definition` / `protect_prompt_definition` | BEFORE INSERT OR UPDATE / ROW | prompt identity and creation provenance |
+| 1. Immutability | `session_fork_file` | `session_fork_file_coherence` / `protect_session_fork_file` | BEFORE INSERT OR UPDATE / ROW | exact copy receipts belong only to their pending target conversation |
 | 1. Immutability | `session_metadata` | `session_fork_lifecycle` / `protect_session_fork` | BEFORE UPDATE / ROW | fork provenance and completed preparation survive independently of delivery |
 | 1. Immutability | `session_metadata` | `session_identity_not_reused` / `forbid_session_recreation` | BEFORE INSERT / ROW | retired conversation identifiers cannot be reused |
 | 1. Immutability | `space` | `space_immutable` / `forbid_space_move` | BEFORE UPDATE / ROW | space identity and hierarchy |

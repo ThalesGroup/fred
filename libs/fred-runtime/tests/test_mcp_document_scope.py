@@ -147,7 +147,10 @@ async def test_http_and_mcp_share_fixed_attachment_ceiling(monkeypatch, enabled)
 
     session = str(UUID(int=301))
     attachment = dict(
-        document_id=str(UUID(int=401)), name="report.csv", mime="text/csv"
+        content_id="00000000-0000-0000-0000-000000000901",
+        document_id=str(UUID(int=401)),
+        name="report.csv",
+        mime="text/csv",
     )
     bound = binding([])
     bound.runtime_context.session_id = session
@@ -249,9 +252,13 @@ async def test_http_and_mcp_share_fixed_attachment_ceiling(monkeypatch, enabled)
 async def test_newly_ready_files_wait_for_the_next_turn():
     session = str(UUID(int=301))
     first = dict(
-        document_id=str(UUID(int=401)), name="first.pdf", mime="application/pdf"
+        content_id="00000000-0000-0000-0000-000000000901",
+        document_id=str(UUID(int=401)),
+        name="first.pdf",
+        mime="application/pdf",
     )
     later = dict(
+        content_id="00000000-0000-0000-0000-000000000901",
         document_id=str(UUID(int=402)),
         name="later.xlsx",
         mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
@@ -300,7 +307,10 @@ async def test_similarity_sends_narrowed_corpus_context_without_bound_attachment
     # A turn policy must not replace similarity's default search policy.
     bound.runtime_context.search_policy = "strict"
     attachment = dict(
-        document_id=str(UUID(int=401)), name="attached.txt", mime="text/plain"
+        content_id="00000000-0000-0000-0000-000000000901",
+        document_id=str(UUID(int=401)),
+        name="attached.txt",
+        mime="text/plain",
     )
     authority = TurnAuthority(
         turn_binding("agent-1", session=session, attachments=[attachment]), None

@@ -532,6 +532,13 @@
     "when": "AFTER INSERT / ROW"
   },
   {
+    "comment": "assertion: immutability - exact copy receipts belong only to their pending target conversation",
+    "function": "protect_session_fork_file",
+    "table": "session_fork_file",
+    "trigger": "session_fork_file_coherence",
+    "when": "BEFORE INSERT OR UPDATE / ROW"
+  },
+  {
     "comment": "assertion: consistency - same-organization conversation association and immutable ownership",
     "function": "protect_session_association",
     "table": "session_metadata",

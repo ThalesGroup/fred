@@ -467,7 +467,12 @@ def _attached_turn(
 
     session = str(UUID(int=301))
     files = [
-        dict(document_id=str(UUID(int=400 + i)), name=name, mime="text/plain")
+        dict(
+            content_id="00000000-0000-0000-0000-000000000901",
+            document_id=str(UUID(int=400 + i)),
+            name=name,
+            mime="text/plain",
+        )
         for i, name in enumerate(names)
     ]
     bound = _binding(**fields)

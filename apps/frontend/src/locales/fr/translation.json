@@ -1043,6 +1043,7 @@
       "downloadAria": "Télécharger {{name}}",
       "downloadFailed": "Téléchargement de {{name}} impossible",
       "fallbackName": "Télécharger",
+      "unavailable": "indisponible",
       "citationAria": "Ouvrir la source « {{name}} » ({{host}}) dans un nouvel onglet"
     },
     "commandTurn": {
@@ -1104,6 +1105,7 @@
       "repository": "Dépôt",
       "extract": "Extrait",
       "openDocument": "Ouvrir le document",
+      "unavailable": "Le fichier n'est plus disponible. L'extrait de cette réponse est conservé.",
       "sourceLabel": "Source {{index}} : {{title}}",
       "documentTitle": "Titre"
     },

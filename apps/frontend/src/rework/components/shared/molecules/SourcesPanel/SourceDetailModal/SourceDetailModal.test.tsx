@@ -40,3 +40,21 @@ it("localizes source metadata and actions without displaying a managed repositor
   expect(dialog.querySelector("a")?.getAttribute("href")).toContain("/documents/document-id?title=Guide+Atlas");
   expect(source.repository).toBe("manager:space-id:folder-id");
 });
+
+it("keeps the historical excerpt without offering to open an unavailable file", async () => {
+  const source: VectorSearchHit = {
+    uid: "source-document-id",
+    title: "Guide Atlas",
+    content: "The original excerpt",
+    page: 12,
+    score: 0.9,
+    unavailable: true,
+  };
+  root = createRoot(container);
+  await act(async () => root.render(<SourceDetailModal source={source} index={1} onClose={vi.fn()} />));
+  const dialog = document.body.querySelector('[role="dialog"]')!;
+  expect(dialog.textContent).toContain("The original excerpt");
+  expect(dialog.textContent).toContain("12");
+  expect(dialog.textContent).toContain("Le fichier n'est plus disponible");
+  expect(dialog.querySelector("a")).toBeNull();
+});

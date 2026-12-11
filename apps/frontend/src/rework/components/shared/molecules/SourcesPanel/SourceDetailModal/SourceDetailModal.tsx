@@ -108,7 +108,8 @@ export function SourceDetailModal({ source, index, onClose }: SourceDetailModalP
                 </div>
               )}
 
-              {source.uid && source.uid !== "Unknown" && (
+              {source.unavailable && <p>{t("chatbot.sourceDetails.unavailable")}</p>}
+              {!source.unavailable && source.uid && source.uid !== "Unknown" && (
                 <a className={styles.openDocLink} href={buildDocumentViewerPath(source)} target="_blank" rel="opener">
                   {t("chatbot.sourceDetails.openDocument")} ↗
                 </a>

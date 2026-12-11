@@ -4415,6 +4415,15 @@ async def _take_active_turn(
             graph_thread_id(session_id, request.agent_instance_id)
             if isinstance(definition, GraphAgentDefinition)
             else session_id,
+            files=[
+                {
+                    "document_id": str(item.document_id),
+                    "content_id": str(item.content_id),
+                }
+                for item in request._turn_authority.binding.attachments
+            ]
+            if request._turn_authority is not None
+            else None,
         )
 
 

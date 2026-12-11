@@ -17,6 +17,7 @@ use std::sync::{
 struct Fixture {
     pool: PgPool,
     app: Router,
+    state: AppState,
     identity: support::IdentityServer,
     advertised: Arc<AtomicBool>,
     catalog: tokio::task::JoinHandle<()>,
@@ -87,7 +88,7 @@ impl Fixture {
         );
         let mut lifecycle = control_plane::lifecycle::Lifecycle::default();
         lifecycle.config.enabled = true;
-        let app = routes(AppState {
+        let state = AppState {
             pool: e.pool.clone(),
             history: None,
             auth: Arc::new(identity.auth().await),
@@ -97,10 +98,12 @@ impl Fixture {
             lifecycle,
             content: None,
             processing: None,
-        });
+        };
+        let app = routes(state.clone());
         Self {
             pool: e.pool,
             app,
+            state,
             identity,
             advertised,
             catalog,
@@ -374,3 +377,6 @@ async fn fork_retirement_and_retry_observe_current_configuration_and_never_resur
     assert_eq!(replay.0, 404, "{replay:?}");
     f.assert_absent(id).await;
 }
+
+#[path = "conversation_fork_files.rs"]
+mod files;

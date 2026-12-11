@@ -432,6 +432,7 @@ class RuntimeAgent(ResolverFact):
 
 class RuntimeAttachment(ResolverFact):
     document_id: UUID
+    content_id: UUID
     name: str
     mime: str
 

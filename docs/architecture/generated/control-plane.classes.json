@@ -850,6 +850,10 @@
     },
     {
       "comment": "data",
+      "table": "session_fork_file"
+    },
+    {
+      "comment": "data",
       "table": "session_metadata"
     },
     {

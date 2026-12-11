@@ -5,6 +5,7 @@
 //! makes it usable; Temporal delivery never owns its readiness or provenance.
 
 pub(crate) mod dispatch;
+mod files;
 
 use super::{SessionDetails, SessionRecord, association_conflict, owned};
 use crate::{
@@ -410,5 +411,6 @@ pub(super) fn routes() -> utoipa_axum::router::OpenApiRouter<AppState> {
     utoipa_axum::router::OpenApiRouter::new()
         .routes(utoipa_axum::routes!(create))
         .routes(utoipa_axum::routes!(context))
+        .routes(utoipa_axum::routes!(files::copy))
         .routes(utoipa_axum::routes!(complete))
 }

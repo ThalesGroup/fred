@@ -16,6 +16,7 @@
 // Capability kinds come from plugins.
 
 import type { LinkPart } from "../../../slices/runtime/runtimeOpenApi";
+import { useTranslation } from "react-i18next";
 import { CitationLinkChip } from "@shared/molecules/ArtifactLinks/CitationLinkChip";
 import type { UiPartIdentity, UiPartRenderer, UiPartRendererProps } from "./types";
 import { GeoPartRenderer } from "./geo/GeoPartRenderer";
@@ -23,7 +24,16 @@ import { ChartPartRenderer } from "./chartPartRenderer";
 
 // Citations open the third-party page directly; every other kind is a Fred file.
 function LinkPartRenderer({ part }: UiPartRendererProps) {
+  const { t } = useTranslation();
   const link = part as unknown as LinkPart;
+  if (link.kind === "download" && !link.href) {
+    return (
+      <span>
+        {link.file_name || link.title || t("chatbot.artifactLinks.fallbackName")} (
+        {t("chatbot.artifactLinks.unavailable")})
+      </span>
+    );
+  }
   return link.kind === "citation" ? <CitationLinkChip link={link} /> : null;
 }
 

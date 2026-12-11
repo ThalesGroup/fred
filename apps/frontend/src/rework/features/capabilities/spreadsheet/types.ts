@@ -25,6 +25,7 @@ export interface SpreadsheetPreviewPartData {
   /** Canonical conversation document and its XLSX content revision. */
   document_id: string;
   content_id: string;
+  preview_content_id?: string | null;
   file_name: string;
   /** Control Plane conversation-file hrefs, fetched with the Authorization header. */
   xlsx_download_url: string;

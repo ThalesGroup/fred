@@ -1247,6 +1247,7 @@ export type VectorSearchHit = {
   type?: string | null;
   /** Document UID */
   uid: string;
+  unavailable?: boolean;
   vector_index?: string | null;
   viewer_fragment?: string | null;
 };
@@ -1292,6 +1293,7 @@ export type GeoPart = {
 };
 export type LinkKind = "citation" | "download" | "external" | "dashboard" | "related" | "view";
 export type LinkPart = {
+  content_id?: string | null;
   document_uid?: string | null;
   file_name?: string | null;
   href?: string | null;

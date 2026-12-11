@@ -319,6 +319,7 @@ async def test_preview_upload_failure_falls_back_to_the_download_chip():
     (path, *_rest) = workspace.writes[0]
     (link,) = artifact.ui_parts
     assert isinstance(link, LinkPart)
+    assert link.content_id is not None
     assert link.kind == LinkKind.download
     assert link.href == f"https://fred.test/files/{link.document_uid}/content"
     assert link.file_name == "Q3 budget.xlsx"

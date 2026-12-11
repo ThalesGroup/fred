@@ -10,8 +10,10 @@ that caller may admit turns. This module owns neither authority nor preparation 
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Awaitable, Callable
 from uuid import UUID
 
+from fred_core.history.history_models import SessionHistoryRow
 from fred_core.history.postgres_history_store import (
     HistoryForkReply,
     PostgresHistoryStore,
@@ -28,12 +30,18 @@ from sqlalchemy import (
     select,
     text,
     tuple_,
+    update,
 )
 from sqlalchemy.dialects.postgresql import array
-from sqlalchemy.ext.asyncio import AsyncConnection
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncSession
 from sqlalchemy.sql.schema import Table
 
 from fred_runtime.runtime_support.active_turn import ActiveTurn
+from fred_runtime.runtime_support.conversation_fork_resources import (
+    ForkFileMapping,
+    ForkResourcePlan,
+    ForkResources,
+)
 from fred_runtime.runtime_support.sql_checkpointer import FredSqlCheckpointer
 
 # Bounded snapshot work, inherited from Swift; not configurable product limits.
@@ -85,6 +93,7 @@ async def _checkpoints(
     source: str,
     target: str | None,
     head: str,
+    resources: ForkResources | None = None,
 ) -> tuple[list[str], int]:
     """Copy a closed ancestry; target=None verifies a previously committed copy."""
     ct, bt, wt = cp.checkpoints_table, cp.blobs_table, cp.writes_table
@@ -190,6 +199,8 @@ async def _checkpoints(
             raise ValueError("fork_checkpoint_copy_limit")
         if target is not None:
             await conn.execute(_copy_rows(wt, target, writes))
+        if resources is not None:
+            await _resource_values(conn, cp, wt, writes, resources, target)
     ordered_versions = sorted(versions)
     for offset in range(0, len(ordered_versions), _BATCH):
         batch = ordered_versions[offset : offset + _BATCH]
@@ -210,7 +221,53 @@ async def _checkpoints(
             raise ValueError("fork_checkpoint_copy_limit")
         if target is not None:
             await conn.execute(_copy_rows(bt, target, where))
+        if resources is not None:
+            await _resource_values(conn, cp, bt, where, resources, target)
     return root_ids, remaining
+
+
+async def _resource_values(conn, cp, table, where, resources, target):
+    # The caller bounded total bytes/count; additionally bound each deserialization.
+    oversized = await conn.scalar(
+        select(table.c.thread_id)
+        .where(where, func.length(table.c.value_blob) > _MAX_DECODE_BYTES)
+        .limit(1)
+    )
+    if oversized is not None:
+        raise ValueError("fork_resource_decode_limit")
+    stream = await conn.stream(
+        select(table).where(where).execution_options(yield_per=_BATCH)
+    )
+    async for row in stream.mappings():
+        if row["value_type"] == "empty":
+            continue
+
+        def transform():
+            value = cp.serde.loads_typed((row["value_type"], bytes(row["value_blob"])))
+            rewritten = resources.channel(row["channel"], value)
+            return cp.serde.dumps_typed(rewritten) if rewritten != value else None
+
+        encoded = await asyncio.to_thread(transform)
+        if target is not None and encoded is not None:
+            identity = [
+                column == (target if column.name == "thread_id" else row[column.name])
+                for column in table.primary_key
+            ]
+            await conn.execute(
+                update(table)
+                .where(*identity)
+                .values(value_type=encoded[0], value_blob=encoded[1])
+            )
+
+
+async def plan_runtime_fork(cp, history, **kwargs) -> ForkResourcePlan:
+    """Plan the exact retained prefix under the existing target lease, without writes."""
+    resources = ForkResources(
+        kwargs["source"], kwargs["target"], kwargs["association"]["space_id"]
+    )
+    await copy_runtime_fork(cp, history, **kwargs, _planning=resources)
+    resources.plan.finalize()
+    return resources.plan
 
 
 async def copy_runtime_fork(
@@ -222,6 +279,11 @@ async def copy_runtime_fork(
     exchange_id: str,
     association: dict[str, str],
     active_turn: ActiveTurn,
+    resource_plan: ForkResourcePlan | None = None,
+    file_mappings: tuple[ForkFileMapping, ...] | None = None,
+    restore_writable: Callable[[AsyncSession, str, str, list[dict]], Awaitable[None]]
+    | None = None,
+    _planning: ForkResources | None = None,
 ) -> HistoryForkReply:
     """Materialize trusted CP inputs atomically; the receipt never means ready.
 
@@ -245,6 +307,21 @@ async def copy_runtime_fork(
         or active_turn.store.engine is not cp.store.engine
     ):
         raise ValueError("fork_storage_mismatch")
+    if (resource_plan is None) != (file_mappings is None):
+        raise ValueError("fork_resource_inputs_incomplete")
+    if (
+        resource_plan is not None
+        and {item.reference for item in file_mappings or ()} != resource_plan.files
+    ):
+        raise ValueError("fork_resource_mapping_mismatch")
+    resources = _planning or (
+        ForkResources(source, target, association["space_id"], file_mappings)
+        if resource_plan is not None
+        else None
+    )
+    digest = (
+        resource_plan.digest(file_mappings or ()) if resource_plan is not None else None
+    )
     await cp._ensure_tables()
     sessions = make_session_factory(cp.store.engine)
     async with asyncio.timeout(_COPY_TIMEOUT_SECONDS), sessions.begin() as session:
@@ -282,6 +359,10 @@ async def copy_runtime_fork(
             and receipt.copied_from == source
             and receipt.anchor is not None
         ):
+            if _planning is not None:
+                raise ValueError("fork_target_already_exists")
+            if receipt.resources_hash != digest:
+                raise ValueError("fork_resource_receipt_mismatch")
             if target_owner is None:
                 raise ValueError("fork_binding_missing")
             await _checkpoints(
@@ -325,9 +406,14 @@ async def copy_runtime_fork(
             raise ValueError("fork_checkpoint_scope_mismatch")
         target_thread = target + anchor.thread_id[len(source) :]
         roots, remaining = await _checkpoints(
-            conn, cp, anchor.thread_id, target_thread, anchor.checkpoint_id
+            conn,
+            cp,
+            anchor.thread_id,
+            None if _planning else target_thread,
+            anchor.checkpoint_id,
+            resources,
         )
-        await history.copy_fork_prefix(
+        rows = await history.copy_fork_prefix(
             session,
             source=source,
             target=target,
@@ -337,7 +423,52 @@ async def copy_runtime_fork(
             checkpoints=roots,
             max_rows=_MAX_HISTORY_ROWS,
             max_bytes=remaining,
+            read_only=_planning is not None,
+            read_rows=resources is not None,
+            max_value_bytes=_MAX_DECODE_BYTES if resources is not None else None,
         )
+        if resources is not None:
+            h = SessionHistoryRow.__table__
+            for row in rows:
+                parts = [resources.part(part) for part in row.parts_json or []]
+                metadata = resources.metadata(row.metadata_json)
+                files = (
+                    resources.attachments(row.fork_files_json)
+                    if row.fork_checkpoint_id
+                    else row.fork_files_json
+                )
+                if _planning is None:
+                    metadata = dict(metadata or {})
+                    metadata.pop("support_error_ref", None)
+                    metadata.pop("trace_failure_category", None)
+                    await conn.execute(
+                        update(SessionHistoryRow)
+                        .where(h.c.session_id == target, h.c.rank == row.rank)
+                        .values(
+                            parts_json=parts,
+                            metadata_json=metadata,
+                            fork_files_json=files,
+                        )
+                    )
+            if _planning is not None:
+                return reply
+            resources.plan.finalize()
+            if resources.plan != resource_plan:
+                raise ValueError("fork_resource_plan_changed")
+            if resources.plan.writable_documents:
+                if restore_writable is None:
+                    raise ValueError("fork_writable_restore_required")
+                await restore_writable(
+                    session,
+                    target,
+                    association["subject_id"],
+                    list(resources.plan.writable_documents.values()),
+                )
+            await conn.execute(
+                update(SessionHistoryRow)
+                .where(h.c.session_id == target, h.c.rank == reply.rank)
+                .values(fork_copy_resources_hash=digest)
+            )
         for thread in {target, target_thread}:
             await conn.execute(
                 dialect_insert(cp.store.engine)(owner)

@@ -158,6 +158,7 @@ erDiagram
 "control_plane.business_process_workspace" |o--|| "control_plane.space" : "space_id"
 "control_plane.business_process_workspace_decision" }o--|| "control_plane.business_process_workspace" : "space_id"
 "control_plane.session_fork_delivery" |o--|| "control_plane.session_metadata" : "session_id"
+"control_plane.session_fork_file" }o--|| "control_plane.session_metadata" : "target_session_id"
 
 "control_plane.deletion" {
   uuid id
@@ -1257,4 +1258,16 @@ erDiagram
   timestamp_with_time_zone dispatch_until
   timestamp_with_time_zone delivered_at
   text run_id
+}
+"control_plane.session_fork_file" {
+  uuid target_session_id FK
+  uuid source_document_id
+  uuid source_content_id
+  uuid upload_id
+  uuid target_document_id
+  uuid target_content_id
+  text target_path
+  uuid source_primary_content_id
+  uuid target_primary_content_id
+  text unavailable_code
 }

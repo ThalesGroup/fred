@@ -177,7 +177,10 @@ async def test_attachment_only_search_respects_all_source_ceilings(
         search_rag_scope="general_only" if general else "hybrid",
         attachments=[
             dict(
-                document_id=str(UUID(int=401)), name="file.pdf", mime="application/pdf"
+                content_id="00000000-0000-0000-0000-000000000901",
+                document_id=str(UUID(int=401)),
+                name="file.pdf",
+                mime="application/pdf",
             )
         ],
     )

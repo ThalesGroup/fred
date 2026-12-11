@@ -3291,7 +3291,10 @@ async def test_build_runtime_services_uses_persisted_document_source_settings(
             binding,
             attachments=[
                 dict(
-                    document_id=str(UUID(int=401)), name="private.csv", mime="text/csv"
+                    content_id="00000000-0000-0000-0000-000000000901",
+                    document_id=str(UUID(int=401)),
+                    name="private.csv",
+                    mime="text/csv",
                 )
             ],
         ) as authority,

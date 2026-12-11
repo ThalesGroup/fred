@@ -110,6 +110,7 @@ def test_managed_reply_anchors_exact_checkpoint_without_diagnostics(
             expected_thread += f":{INSTANCE_ID}"
         assert first["fork_checkpoint_thread_id"] == expected_thread
         assert first["fork_checkpoint_ns"] == ""
+        assert first["fork_files_json"] == []
         assert first["fork_settings_json"]["ask_user"] is False
         assert set(first["fork_settings_json"]["model_choice"]) == {
             "source_id",
@@ -313,7 +314,8 @@ async def test_observation_requires_exhaustion_and_uses_logical_checkpoint_order
         f"sqlite+aiosqlite:///{tmp_path / 'checkpoint.sqlite'}"
     )
     cp = FredSqlCheckpointer(engine)
-    observation = CheckpointWriteObservation("root", settings={})
+    files = [{"document_id": "document", "content_id": "immutable-version"}]
+    observation = CheckpointWriteObservation("root", settings={}, files=files)
     final = empty_checkpoint()
 
     async def events():
@@ -343,6 +345,7 @@ async def test_observation_requires_exhaustion_and_uses_logical_checkpoint_order
             await anext(stream)
         anchor = observation.fork_anchor()
         assert anchor is not None and anchor.checkpoint_id == final["id"]
+        assert anchor.files == files
         aborted = CheckpointWriteObservation("root", settings={})
         stream = aborted.iterate(events())
         await anext(stream)

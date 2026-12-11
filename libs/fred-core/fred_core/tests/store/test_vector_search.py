@@ -82,3 +82,20 @@ def test_select_citable_sources_all_pointers_returns_empty_tuple():
     ]
 
     assert select_citable_sources(pointers) == ()
+
+
+def test_unavailable_historical_source_retains_content_and_provenance():
+    source = VectorSearchHit(
+        uid="document",
+        title="Report",
+        content="Quoted passage",
+        score=1.0,
+        page=12,
+        unavailable=True,
+    )
+    restored = VectorSearchHit.model_validate_json(source.model_dump_json())
+    assert restored.unavailable
+    assert restored.content == "Quoted passage" and restored.page == 12
+    assert not VectorSearchHit(
+        uid="live", title="Live", content="Text", score=1.0
+    ).unavailable

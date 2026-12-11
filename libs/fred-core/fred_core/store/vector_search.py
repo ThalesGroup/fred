@@ -58,6 +58,9 @@ class VectorSearchHit(BaseModel):
 
     # Identity
     uid: str = Field(..., description="Document UID")
+    unavailable: bool = (
+        False  # Historical citation retained without an actionable file.
+    )
     title: str
     author: Optional[str] = None
     created: Optional[str] = None

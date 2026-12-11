@@ -515,20 +515,24 @@ from team ancestry is provided. The unused history-to-owner backfill helper has
 been removed; invocation writes supply retention metadata directly.
 
 Successful final replies from managed SQL turns retain their exact committed root
-checkpoint and selected composer settings in private history columns when that
-checkpoint is still available. The
-history transaction uses the existing active-turn fence, independently of
+checkpoint, selected composer settings and exact admitted attachment versions
+in private history columns when that checkpoint is still available. The history transaction uses the existing active-turn fence, independently of
 diagnostic collection. PostgreSQL enforces the checkpoint reference; deleting
 that checkpoint clears the reference without deleting the transcript. These
-columns prepare runtime continuation for conversation branching; file and editor
-snapshots and the user-facing fork journey are separate work. Saved settings
+columns prepare runtime continuation for conversation branching. Saved settings
 describe prior choices and grant no authority to a later turn.
 
 An internal SQL copy primitive preserves the selected checkpoint ancestry and
 transcript prefix atomically, with a private commit receipt for retries after
-source deletion. It is not connected to any API or worker and does not declare
-a conversation ready. Control Plane reservation/admission and independent file
-and editor resource copies, including reference remapping, must precede activation.
+source deletion. Its bounded resource plan reads only retained typed references;
+explicit Control Plane copy results remap history and checkpoints in that same
+transaction. Admitted attachments include uncited files. Retained writable-document
+cards reconstruct independent Markdown records; arbitrary prose and tool arguments
+remain unchanged. The receipt binds the complete mappings and retained cards.
+Unversioned legacy references can be unavailable; shared Drive references retain
+their current authorization. Word/PPT editing snapshots and worker orchestration
+remain separate work. This primitive is not wired to a worker and never declares
+a conversation ready.
 
 ## Control Plane managed MCP
 

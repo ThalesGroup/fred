@@ -11,7 +11,7 @@ use uuid::Uuid;
 
 use super::{
     Storage, conflict, dependency_error, invalid,
-    models::{Destination, UploadQuery, UploadReceipt, UploadRow, UploadStatus},
+    models::{Destination, FileMetadata, UploadQuery, UploadReceipt, UploadRow, UploadStatus},
     unavailable,
 };
 use crate::{
@@ -30,6 +30,15 @@ pub(crate) struct Spool {
     pub digest: [u8; 32],
 }
 impl Spool {
+    pub(crate) fn metadata(&self) -> FileMetadata {
+        FileMetadata {
+            name: self.name.clone(),
+            mime: self.mime.clone(),
+            size: self.size,
+            sha256: self.sha256(),
+        }
+    }
+
     pub fn sha256(&self) -> String {
         self.digest.iter().map(|b| format!("{b:02x}")).collect()
     }
@@ -39,7 +48,7 @@ pub(crate) struct SourceUpload<'a> {
     pub actor: &'a str,
     pub key: Uuid,
     pub destination: Destination,
-    pub file: &'a Spool,
+    pub file: &'a FileMetadata,
     pub profile: Option<crate::processing::models::Profile>,
     pub retry_of: Option<Uuid>,
     pub target: Option<Uuid>,
@@ -297,7 +306,17 @@ impl Storage {
             .objects
             .read_to(key, size, &mut file)
             .await
-            .map_err(|_| unavailable())?;
+            .map_err(|error| {
+                if error.is::<super::object_store::MissingObject>() {
+                    AppError::problem(
+                        StatusCode::NOT_FOUND,
+                        "source_object_missing",
+                        "The source object is missing",
+                    )
+                } else {
+                    unavailable()
+                }
+            })?;
         file.flush().await.map_err(|_| unavailable())?;
         let spool = Spool {
             file,
@@ -482,35 +501,6 @@ impl Storage {
                 "A document with this name already exists or is being uploaded",
             ));
         }
-        if let Some(session) = session_id {
-            // The existing session lock serializes admissions. Stored receipts are represented
-            // by their document; only pending uploads add a separate reservation.
-            let (files, bytes): (i64, i64) = sqlx::query_as(
-                "select count(*), coalesce(sum(size), 0)::bigint from (
-                    select size from document_current where purpose='source' and space_id=$1 and session_id=$2 and deletion_id is null
-                    union all
-                    select size from document_upload where purpose='source' and space_id=$1 and folder_id is null and session_id=$2 and status='pending'
-                ) as occupied",
-            )
-            .bind(space.id)
-            .bind(session)
-            .fetch_one(&mut *tx)
-            .await?;
-            if files >= i64::from(self.config.limits.conversation_files) {
-                return Err(AppError::problem(
-                    StatusCode::UNPROCESSABLE_ENTITY,
-                    "conversation_files_exceeded",
-                    "The conversation file limit is exhausted",
-                ));
-            }
-            if file.size > self.config.limits.conversation_bytes.saturating_sub(bytes) {
-                return Err(AppError::problem(
-                    StatusCode::UNPROCESSABLE_ENTITY,
-                    "conversation_bytes_exceeded",
-                    "The conversation source byte limit is exhausted",
-                ));
-            }
-        }
         let row = self
             .reserve_source(
                 &mut tx,
@@ -519,7 +509,7 @@ impl Storage {
                     actor: &user.uid,
                     key,
                     destination,
-                    file,
+                    file: &file.metadata(),
                     profile,
                     retry_of: predecessor.as_ref().map(|p| p.id),
                     target: None,
@@ -555,6 +545,35 @@ impl Storage {
             source,
         } = upload;
         let (folder_id, session_id) = destination.columns();
+        if let Some(session) = session_id {
+            // The existing session lock serializes admissions. Stored receipts are represented
+            // by their document; only pending uploads add a separate reservation.
+            let (files, bytes): (i64, i64) = sqlx::query_as(
+                "select count(*), coalesce(sum(size), 0)::bigint from (
+                    select size from document_current where purpose='source' and space_id=$1 and session_id=$2 and deletion_id is null
+                    union all
+                    select size from document_upload where purpose='source' and space_id=$1 and folder_id is null and session_id=$2 and status='pending'
+                ) as occupied",
+            )
+            .bind(space.id)
+            .bind(session)
+            .fetch_one(&mut **tx)
+            .await?;
+            if files >= i64::from(self.config.limits.conversation_files) {
+                return Err(AppError::problem(
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    "conversation_files_exceeded",
+                    "The conversation file limit is exhausted",
+                ));
+            }
+            if file.size > self.config.limits.conversation_bytes.saturating_sub(bytes) {
+                return Err(AppError::problem(
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    "conversation_bytes_exceeded",
+                    "The conversation source byte limit is exhausted",
+                ));
+            }
+        }
         let (owner, _) = self.quota(space)?;
         self.ensure_budgets(tx, space).await?;
         self.require_cleanup_capacity(&mut **tx).await?;
@@ -575,7 +594,7 @@ impl Storage {
         }
         Ok(sqlx::query_as("insert into document_upload (id,request_key,actor,organization_id,space_id,folder_id,session_id,quota_owner,name,mime,size,sha256,object_key,status,expires_at,retry_of,processing_profile,put_pending,reserved_bytes,target_document_id,expected_content_id,kb_run_id,source_key,source_version) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,'pending',clock_timestamp()+make_interval(secs=>$14),$15,$16,true,$17,$18,$19,$20,$21,$22) returning *, null::uuid as document_id")
             .bind(id).bind(key).bind(actor).bind(space.organization).bind(space.id).bind(folder_id).bind(session_id).bind(owner)
-            .bind(&file.name).bind(&file.mime).bind(file.size).bind(file.sha256()).bind(object_key)
+            .bind(&file.name).bind(&file.mime).bind(file.size).bind(&file.sha256).bind(object_key)
             .bind(self.config.limits.lease_seconds() as f64).bind(retry_of).bind(profile)
             .bind((file.size-previous_size).max(0)).bind(target).bind(expected)
             .bind(source.map(|s| s.0)).bind(source.map(|s| s.1)).bind(source.map(|s| s.2))

@@ -47,6 +47,7 @@ class CheckpointWriteObservation:
     step: int | None = None
     completed: bool = False
     settings: dict[str, JsonValue] | None = None
+    files: list[dict[str, str]] | None = None
 
     def fork_anchor(self) -> HistoryForkAnchor | None:
         if (
@@ -54,7 +55,9 @@ class CheckpointWriteObservation:
             and self.checkpoint_id is not None
             and self.settings is not None
         ):
-            return HistoryForkAnchor(self.thread_id, self.checkpoint_id, self.settings)
+            return HistoryForkAnchor(
+                self.thread_id, self.checkpoint_id, self.settings, files=self.files
+            )
         return None
 
     def committed(self, checkpoint_id: str, step: int | None) -> None:

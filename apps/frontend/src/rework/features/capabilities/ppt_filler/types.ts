@@ -24,6 +24,8 @@ export interface PptPreviewPartData {
   type: "ppt_preview";
   /** Stable id of the deck being previewed (one per filled document). */
   preview_id: string;
+  /** Immutable primary content revision, when captured at publication. */
+  content_id?: string | null;
   /** Human title shown on the card and the pane header. */
   title: string;
   /**

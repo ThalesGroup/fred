@@ -137,6 +137,10 @@ class SessionHistoryRow(Base):
     fork_checkpoint_id: Mapped[str | None] = mapped_column(String)
     # Commit receipt only, independent of product preparation and source lifetime.
     fork_copy_source_session_id: Mapped[str | None] = mapped_column(String)
+    fork_copy_resources_hash: Mapped[str | None] = mapped_column(String(64))
+    fork_files_json: Mapped[list | None] = mapped_column(
+        JSONB(none_as_null=True).with_variant(JSON(none_as_null=True), "sqlite")
+    )
     fork_settings_json: Mapped[dict | None] = mapped_column(
         JSONB(none_as_null=True).with_variant(JSON(none_as_null=True), "sqlite")
     )
