@@ -735,26 +735,23 @@ export function entryLabel(entry: TraceEntry, translate?: (key: string) => strin
   }
 }
 
+export function primaryToolArgument(entry: Extract<TraceEntry, { kind: "combo" }>) {
+  const skillFile = skillFilePathOf(entry);
+  if (skillFile) return { label: skillFile.excerpt ? "file_path" : "path", value: skillFile.path };
+  const webKind = webResearchToolKind(toolName(entry.call));
+  return webKind ? webResearchTarget(webKind, toolArgs(entry.call)) : null;
+}
+
 // Short preview text shown inline in the row
 export function primaryTextForEntry(entry: TraceEntry): string {
-  const skillFile = skillFilePathOf(entry);
-  if (skillFile) {
-    return skillFile.path;
+  if (entry.kind === "combo") return primaryToolArgument(entry)?.value ?? "";
+  // Error rows keep the line short. The localized indication is rendered by the row.
+  if (entry.message.channel === "error") return "";
+  if (entry.message.channel === "thought") {
+    const extras = thoughtExtras(entry.message);
+    return extras.title || textOf(entry.message);
   }
-  if (entry.kind === "solo") {
-    // Error rows keep the line short (a localized indication rendered by the
-    // row); the raw message is browsable in the trace drawer, not dumped inline.
-    if (entry.message.channel === "error") return "";
-    if (entry.message.channel === "thought") {
-      const extras = thoughtExtras(entry.message);
-      return extras.title || textOf(entry.message);
-    }
-    return textOf(entry.message);
-  }
-  // combo: raw tool names and arguments stay hidden, except web research whose
-  // query or public URL is the user-facing subject of the step.
-  const webKind = webResearchToolKind(toolName(entry.call));
-  return webKind ? webResearchTarget(webKind, toolArgs(entry.call)) : "";
+  return textOf(entry.message);
 }
 
 // Secondary text shown below primary (e.g., thought conclusion, tool latency)

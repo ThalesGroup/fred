@@ -24,10 +24,9 @@ Deploy the updated frontend and runtime through the normal procedure.
 
 ## Validation
 
-Expand a tool trace and check the short request fields, result and preview.
-If Technical details is present, check that it starts collapsed and reveals
-the nested or long values on open. Reopen the saved conversation and check the
-same call.
+Expand a tool trace and check the first line of top-level request and result
+fields and any dedicated preview. Reopen the saved conversation and check
+the same call.
 
 ## Rollback
 

@@ -1643,9 +1643,9 @@ e.g. `knowledge-flow-backend`'s `RawSQLResponse`) shows the executed SQL and a
 row preview; a RAG/vector-search tool result (`{query, hits}`) shows the
 search query and the retrieved hits via the existing `SourcesPanel` molecule.
 Other tools can display their recorded JSON arguments and results in a common
-field view. It uses the keys from the payload and reveals nested collections
-on demand. The drawer filters credential and internal scope fields and uses
-curated descriptions for provider failures.
+field view. It uses top-level scalar fields from the payload. Text fields show
+the first line. The drawer filters credential and internal scope fields and
+uses curated descriptions for provider failures.
 
 **Why.** User-reported regression (chain-of-thought review, 2026-07-22): the
 #1774/CHAT-13 fix for noisy raw tool identifiers (see §8.6 area) overcorrected

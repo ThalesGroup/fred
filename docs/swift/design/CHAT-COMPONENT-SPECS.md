@@ -534,13 +534,13 @@ While a `combo` has no result yet (`combo.result === undefined`):
 ### 3.3 Body
 
 The paired call arguments and JSON result supply the fields in the tool drawer.
-Their keys and values use the shared monospace font. The overview keeps
-numbers, booleans, null values, and single-line strings of up to 160 Unicode
-code points. Technical details starts collapsed and renders nested objects,
-lists, multiline strings, and longer strings when opened. Wide collections
-reveal entries in batches and text previews remain bounded. The same renderer
-handles new tool payloads. Control labels, headings and status messages follow
-the interface language.
+Top-level scalar fields use the shared monospace font. String previews show
+the first line, up to 160 Unicode code points. The generic drawer skips the
+argument already shown on the trace row. A field with the same key and value
+in both sections appears under Result. Dedicated views display previews such
+as document excerpts and SQL tables. The trace debugger exposes captured
+technical payloads according to trace availability and access permissions.
+Control labels, headings and status messages follow the interface language.
 
 Document previews are bounded. Workspace commands show an exit code when
 recorded. Tool results that contain supported deliverables show their names and
@@ -550,11 +550,11 @@ They show at most ten recorded rows and eight columns, with a count when the
 preview is shorter. PowerPoint lists the first eight rendered slides when a
 slide summary is available, with localized build notes.
 
-Failures show the approved diagnostic and the recorded request fields. Tabular
-failures retain the submitted SQL, document selectors, keyword and result
-limits where applicable. Invalid arguments remain inspectable. Credentials,
-injected scope fields and arbitrary provider error bodies are excluded. The
-drawer uses a localized description when the failure has no usable diagnostic.
+Failures show the approved diagnostic and useful scalar request fields. Tabular
+failures retain the submitted SQL, keyword and result limits where applicable.
+Credentials, injected scope fields and arbitrary provider error bodies are
+excluded. The drawer uses a localized description when the failure has no
+usable diagnostic.
 
 Successful SQL results show the query and row preview. Zero matching rows show
 an explicit localized success explanation; a row containing a zero or null

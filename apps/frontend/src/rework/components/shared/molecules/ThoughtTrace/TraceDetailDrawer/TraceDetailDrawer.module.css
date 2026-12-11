@@ -144,56 +144,15 @@
 
 .toolFact dd {
   margin: 0;
+  overflow: hidden;
   font: var(--font-body-medium);
-  white-space: pre-wrap;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .detail .technicalValue {
   font-family: var(--font-family-mono);
   overflow-wrap: anywhere;
-}
-
-.toolFact ul {
-  margin: 0;
-  padding-inline-start: var(--spacing-m);
-}
-
-.technicalDetails {
-  border-top: 1px solid var(--outline-variant);
-  padding-block-start: var(--spacing-s);
-}
-
-.technicalDetails > summary {
-  cursor: pointer;
-  padding-block: var(--spacing-2xs);
-}
-
-.technicalDetails[open] > summary {
-  margin-bottom: var(--spacing-s);
-}
-
-.toolCollection summary {
-  cursor: pointer;
-  color: var(--on-surface-retreat);
-  font: var(--font-label-medium);
-}
-
-.toolCollection[open] > summary {
-  margin-bottom: var(--spacing-xs);
-}
-
-.toolFact:has(> dd > .toolCollection[open]),
-.toolCollection .toolFact {
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--spacing-2xs);
-}
-
-.toolCollection .toolFacts {
-  border: 0;
-  border-radius: 0;
-  border-inline-start: 1px solid var(--outline-variant);
-  padding: 0;
-  padding-inline-start: var(--spacing-s);
 }
 
 .toolNotice,

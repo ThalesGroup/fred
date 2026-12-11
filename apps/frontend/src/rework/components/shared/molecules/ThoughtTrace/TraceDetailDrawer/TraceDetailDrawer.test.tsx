@@ -309,7 +309,7 @@ describe("TraceDetailDrawer safe tabular diagnostics", () => {
     expect(html).not.toContain("example-token");
   });
 
-  it("keeps failed tabular selectors behind the technical disclosure and shows a safe cause", () => {
+  it("shows a safe cause for failed tabular tools and skips nested selectors", () => {
     const entry = webEntry(
       "mcp__knowledge_flow__describe_tabular_documents_2",
       {
@@ -332,7 +332,7 @@ describe("TraceDetailDrawer safe tabular diagnostics", () => {
         },
       ];
     const html = renderToStaticMarkup(<TraceDetailDrawer entry={entry} onClose={() => undefined} />);
-    expect(html).toContain("rework.chatTrace.toolDetail.technicalDetails");
+    expect(html).not.toContain("<details");
     expect(html).toContain("Authentication was refused (HTTP 401).");
     for (const hidden of [
       "private-token",

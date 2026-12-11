@@ -1023,10 +1023,10 @@ how `ThoughtTrace` trims the rail when a reasoning row opens or closes the seque
 
 - **Readable tool details (2026-12-11)** - status and duration stay in the
   header. The drawer reads request keys and structured response values from
-  the recorded payload. It uses the shared monospace font for JSON fields.
-  Short values and dedicated previews are visible on open. The Technical
-  details disclosure groups nested collections and long or multiline text,
-  and renders its fields on demand. Collections reveal more entries in batches.
+  the recorded payload. It uses the shared monospace font for top-level scalar
+  fields and shows the first line of text values. Dedicated previews and
+  useful result fields are visible on open. Wider sets of fields reveal more
+  entries in batches.
   The request heading reads `Requête` in French. Empty and unfinished calls
   carry a localized explanation. Failures show an approved diagnostic when
   available. The chat and trace replay use the same renderer.

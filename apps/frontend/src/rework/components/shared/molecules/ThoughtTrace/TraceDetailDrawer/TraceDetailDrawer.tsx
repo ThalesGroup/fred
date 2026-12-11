@@ -37,6 +37,7 @@ import {
   isDocumentTreeTool,
   isSummarizeDocumentTool,
   phaseKeyForEntry,
+  primaryToolArgument,
   sourceForEntry,
   statusForEntry,
   thoughtExtras,
@@ -62,7 +63,6 @@ import {
   detailToolName,
   previewText,
   projectToolDetail,
-  toolFields,
   unwrapToolResult,
   type DetailFact,
   type ToolResultTable,
@@ -217,22 +217,15 @@ function RagToolDetail({ data }: { data: RagSearchResult }) {
 
 const detailsKey = "rework.chatTrace.toolDetail";
 const FIELD_PAGE_SIZE = 12;
-const SHORT_VALUE_LIMIT = 160;
+const LINE_PREVIEW_LIMIT = 160;
 
-function splitToolFields(facts: DetailFact[]) {
-  const overview: DetailFact[] = [];
-  const technical: DetailFact[] = [];
-  for (const fact of facts) {
-    const { value } = fact;
-    const needsDetails =
-      typeof value === "string"
-        ? value.length > SHORT_VALUE_LIMIT * 2 ||
-          /[\r\n\u2028\u2029]/.test(value) ||
-          [...value].length > SHORT_VALUE_LIMIT
-        : value !== null && typeof value === "object";
-    (needsDetails ? technical : overview).push(fact);
-  }
-  return { overview, technical };
+function firstLinePreview(value: string): string {
+  const sampleLimit = LINE_PREVIEW_LIMIT * 2 + 2;
+  const firstLine = value.slice(0, sampleLimit).split(/[\r\n\u2028\u2029]/, 1)[0];
+  const characters = [...previewText(firstLine, sampleLimit)];
+  const preview = characters.slice(0, LINE_PREVIEW_LIMIT).join("").trimEnd();
+  const shortened = firstLine.length < value.length || characters.length > LINE_PREVIEW_LIMIT;
+  return shortened && !preview.endsWith("...") ? preview + "..." : preview;
 }
 
 function ToolNotice({ message }: { message: string }) {
@@ -240,48 +233,24 @@ function ToolNotice({ message }: { message: string }) {
   return <p className={styles.toolNotice}>{t(`${detailsKey}.messages.${message}`)}</p>;
 }
 
-function ToolFieldValue({ value }: { value: unknown }) {
-  const { t } = useTranslation();
-  const [opened, setOpened] = useState(false);
-  const fields = useMemo(() => toolFields(value), [value]);
-  const array = Array.isArray(value);
-  if (!fields) {
-    const text = typeof value === "string" ? previewText(value, 1200) : String(value);
-    return <span className={styles.technicalValue}>{text || '""'}</span>;
-  }
-  if (!fields.length) return <span className={styles.technicalValue}>{array ? "[]" : "{}"}</span>;
-  if (array && fields.length <= 6 && fields.every(({ value: item }) => item === null || typeof item !== "object")) {
-    return (
-      <ul className={styles.technicalValue}>
-        {fields.map(({ label, value }) => (
-          <li key={label}>{typeof value === "string" ? previewText(value, 360) || '""' : String(value)}</li>
-        ))}
-      </ul>
-    );
-  }
-  return (
-    <details className={styles.toolCollection} onToggle={(event) => setOpened(event.currentTarget.open)}>
-      <summary>{t(`${detailsKey}.items`, { count: fields.length })}</summary>
-      {opened && <ToolFieldList facts={fields} />}
-    </details>
-  );
-}
-
-function ToolFieldList({ facts }: { facts: DetailFact[] }) {
+function ToolFacts({ section, facts }: { section: "request" | "result"; facts: DetailFact[] }) {
   const { t } = useTranslation();
   const [count, setCount] = useState(FIELD_PAGE_SIZE);
+  if (!facts.length) return null;
   const next = Math.min(FIELD_PAGE_SIZE, facts.length - count);
   return (
-    <>
+    <section className={styles.toolSection}>
+      <h3 className={styles.sectionLabel}>{t(`${detailsKey}.${section}`)}</h3>
       <dl className={styles.toolFacts}>
-        {facts.slice(0, count).map(({ label, value }) => (
-          <div className={styles.toolFact} key={label}>
-            <dt className={styles.technicalValue}>{label}</dt>
-            <dd>
-              <ToolFieldValue value={value} />
-            </dd>
-          </div>
-        ))}
+        {facts.slice(0, count).map(({ label, value }) => {
+          const text = typeof value === "string" ? firstLinePreview(value) : String(value);
+          return (
+            <div className={styles.toolFact} key={label}>
+              <dt className={styles.technicalValue}>{label}</dt>
+              <dd className={styles.technicalValue}>{text || '""'}</dd>
+            </div>
+          );
+        })}
       </dl>
       {next > 0 && (
         <Button
@@ -294,35 +263,7 @@ function ToolFieldList({ facts }: { facts: DetailFact[] }) {
           {t("rework.chatTrace.showMore", { count: next })}
         </Button>
       )}
-    </>
-  );
-}
-
-function ToolFacts({ section, facts }: { section: "request" | "result"; facts: DetailFact[] }) {
-  const { t } = useTranslation();
-  if (!facts.length) return null;
-  return (
-    <section className={styles.toolSection}>
-      <h3 className={styles.sectionLabel}>{t(`${detailsKey}.${section}`)}</h3>
-      <ToolFieldList facts={facts} />
     </section>
-  );
-}
-
-function ToolTechnicalDetails({ request, result }: { request: DetailFact[]; result: DetailFact[] }) {
-  const { t } = useTranslation();
-  const [opened, setOpened] = useState(false);
-  if (!request.length && !result.length) return null;
-  return (
-    <details className={styles.technicalDetails} onToggle={(event) => setOpened(event.currentTarget.open)}>
-      <summary className={styles.sectionLabel}>{t(`${detailsKey}.technicalDetails`)}</summary>
-      {opened && (
-        <div className={styles.detail}>
-          <ToolFacts section="request" facts={request} />
-          <ToolFacts section="result" facts={result} />
-        </div>
-      )}
-    </details>
   );
 }
 
@@ -388,17 +329,23 @@ function RecordedToolDetail({
   const projection = useMemo(() => projectToolDetail(entry, decoded, messages), [entry, decoded, messages]);
   const failure = toolFailureDetail(entry);
   const sql = failure?.sql;
-  const request = splitToolFields(
-    sql == null ? projection.request : projection.request.filter(({ label }) => label !== "sql"),
-  );
-  const result = splitToolFields(projection.result);
   const inactive = inactiveHitlStatus(entry);
+  const rowArgument = inactive ? null : primaryToolArgument(entry);
+  const isComplementary = ({ label, value }: DetailFact) =>
+    (rowArgument?.label !== label || !rowArgument.value || rowArgument.value !== value) &&
+    (value === null || typeof value === "string" || typeof value === "number" || typeof value === "boolean");
+  const result = projection.result.filter(isComplementary);
+  const shownResult = new Map(result.map(({ label, value }) => [label, value]));
+  const request = projection.request.filter(
+    (fact) =>
+      isComplementary(fact) && (sql == null || fact.label !== "sql") && shownResult.get(fact.label) !== fact.value,
+  );
   const failed = entry.result && !toolResultOk(entry.result);
   const isSummary = entry.result && !failed && isSummarizeDocumentTool(toolName(entry.call));
 
   return (
     <div className={styles.detail}>
-      <ToolFacts section="request" facts={request.overview} />
+      <ToolFacts section="request" facts={request} />
       {typeof sql === "string" && <SqlQueryBlock sql={sql} />}
       {!entry.result ? (
         <ToolNotice message={inactive ?? "pending"} />
@@ -410,7 +357,7 @@ function RecordedToolDetail({
         </div>
       ) : (
         <>
-          <ToolFacts section="result" facts={result.overview} />
+          <ToolFacts section="result" facts={result} />
           {projection.summary && <ToolNotice message={projection.summary} />}
           {projection.notice && <ToolNotice message={projection.notice} />}
           {projection.excerpt && (
@@ -442,11 +389,12 @@ function RecordedToolDetail({
           {!projection.summary &&
             !projection.notice &&
             !projection.excerpt &&
-            !projection.result.length &&
+            !projection.table &&
+            !projection.slides &&
+            !result.length &&
             !isSummary && <ToolNotice message="noResultDetails" />}
         </>
       )}
-      <ToolTechnicalDetails request={request.technical} result={result.technical} />
     </div>
   );
 }
@@ -468,7 +416,7 @@ function ToolDetail({ entry, messages }: { entry: Extract<TraceEntry, { kind: "c
     return (
       <WebResearchToolDetail
         kind={webKind}
-        target={webResearchTarget(webKind, toolArgs(entry.call))}
+        target={webResearchTarget(webKind, toolArgs(entry.call)).value}
         result={webResult}
       />
     );
