@@ -45,6 +45,11 @@
   margin-top: calc(var(--spacing-xs) - var(--spacing-s));
 }
 
+/* A narrow side panel keeps the trace close to the answer it led to. */
+:global([data-chat-layout="panel"]) .turn {
+  gap: var(--spacing-2xs);
+}
+
 /* A narrow side panel shows the answer alone: no actions, no token counts. */
 :global([data-chat-layout="panel"]) .footer {
   display: none;
