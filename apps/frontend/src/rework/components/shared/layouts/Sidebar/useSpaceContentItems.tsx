@@ -18,7 +18,6 @@ import { useWikiAvailabilityQuery } from "../../../../../slices/controlPlane/con
 import type { MySpace } from "../../../../../slices/controlPlane/controlPlaneOpenApi";
 import type { TeamWithPermissions } from "../../../../../slices/legacyControlPlane/legacyControlPlaneOpenApi";
 import type { NavigationMenuItemProps } from "@shared/molecules/NavigationMenu/NavigationMenu.tsx";
-import { BetaBadge } from "@shared/atoms/BetaBadge/BetaBadge";
 import { IconType } from "@shared/utils/Type.ts";
 import { useTeamCapabilities } from "@hooks/useTeamCapabilities.ts";
 import { useTeamApplications } from "@rework/features/applications/useTeamApplications.ts";
@@ -70,83 +69,82 @@ export function useSpaceContentItems({
   // Porting entry only: it does not depend on the removed Swift catalog.
   const showKnowledgeBases = canReadContent && (!!space || capabilities.canUseTeamKnowledgeBases);
 
-  const items: NavigationMenuItemProps[] = canReadContent
-    ? [
-        ...(hasAgentWorkspace
-          ? ([
-              {
-                type: "link",
-                label: (agentsNicknamePlural ?? "").toLowerCase().replace(/\b\w/g, (char) => char.toUpperCase()),
-                icon: { category: "outlined", type: agentIconName as IconType, filled: true },
-                linkProps: { to: `/team/${teamId}/agents` },
-                tourAnchor: TOUR_ANCHORS.navAgents,
-              },
-            ] satisfies NavigationMenuItemProps[])
-          : []),
-        {
-          type: "link",
-          label: t("rework.sidebar.team.menu.resources"),
-          icon: { category: "outlined", type: "folder", filled: true },
-          linkProps: { to: `/team/${teamId}/resources` },
-          tourAnchor: TOUR_ANCHORS.navResources,
-        },
-        {
-          type: "link",
-          label: t("rework.spaceSkills.title"),
-          icon: { category: "outlined", type: "school", filled: true },
-          linkProps: { to: `/team/${teamId}/skills` },
-        },
-        {
-          type: "link",
-          label: "Prompts",
-          icon: { category: "outlined", type: "chat", filled: true },
-          linkProps: { to: `/team/${teamId}/prompts` },
-          tourAnchor: TOUR_ANCHORS.navPrompts,
-        },
-      ]
-    : [];
-  // Business processes: a team owns its processes, a project shows its own in its overview.
-  if (canReadContent && space?.kind === "team") {
-    items.splice(hasAgentWorkspace ? 1 : 0, 0, {
-      type: "link",
-      label: t("rework.processes.nav.processes"),
-      icon: { category: "outlined", type: "account_tree", filled: true },
-      linkProps: { to: `/team/${teamId}/processes` },
-    });
-  }
-  if (canReadContent && space?.kind === "project") {
-    items.unshift({
-      type: "link",
-      label: t("rework.processes.nav.overview"),
-      icon: { category: "outlined", type: "dashboard_2", filled: true },
-      linkProps: { to: `/team/${teamId}/overview` },
-    });
-  }
-  if (showProjects) {
-    items.unshift({
-      type: "link",
-      label: t("rework.sidebar.team.menu.projects"),
-      icon: { category: "outlined", type: "assignment", filled: true },
-      linkProps: { to: `/team/${teamId}/projects` },
-    });
-  }
-  if (showKnowledgeBases) {
+  // Order: (project) overview, projects, agents, processes, documents, wiki, knowledge bases, prompts, skills.
+  const items: NavigationMenuItemProps[] = [];
+  if (canReadContent) {
+    if (space?.kind === "project") {
+      items.push({
+        type: "link",
+        label: t("rework.processes.nav.overview"),
+        icon: { category: "outlined", type: "dashboard_2", filled: true },
+        linkProps: { to: `/team/${teamId}/overview` },
+      });
+    }
+    if (showProjects) {
+      items.push({
+        type: "link",
+        label: t("rework.sidebar.team.menu.projects"),
+        icon: { category: "outlined", type: "assignment", filled: true },
+        linkProps: { to: `/team/${teamId}/projects` },
+      });
+    }
+    if (hasAgentWorkspace) {
+      items.push({
+        type: "link",
+        label: (agentsNicknamePlural ?? "").toLowerCase().replace(/\b\w/g, (char) => char.toUpperCase()),
+        icon: { category: "outlined", type: agentIconName as IconType, filled: true },
+        linkProps: { to: `/team/${teamId}/agents` },
+        tourAnchor: TOUR_ANCHORS.navAgents,
+      });
+    }
+    // Business processes: a team owns its processes, a project shows its own in its overview.
+    if (space?.kind === "team") {
+      items.push({
+        type: "link",
+        label: t("rework.processes.nav.processes"),
+        icon: { category: "outlined", type: "account_tree", filled: true },
+        linkProps: { to: `/team/${teamId}/processes` },
+      });
+    }
     items.push({
       type: "link",
-      label: t("rework.sidebar.team.menu.knowledgeBases"),
-      icon: { category: "outlined", type: "database", filled: true },
-      linkProps: { to: `/team/${teamId}/knowledge-bases` },
+      label: t("rework.sidebar.team.menu.resources"),
+      icon: { category: "outlined", type: "folder", filled: true },
+      linkProps: { to: `/team/${teamId}/resources` },
+      tourAnchor: TOUR_ANCHORS.navResources,
     });
-  }
-  if (showWiki) {
-    items.push({
-      type: "link",
-      label: t("rework.sidebar.team.menu.wiki"),
-      trailingBadge: <BetaBadge label={t("rework.wiki.betaBadge.label")} />,
-      icon: { category: "outlined", type: "book_2", filled: true },
-      linkProps: { to: `/team/${teamId}/wiki` },
-      tourAnchor: TOUR_ANCHORS.navWiki,
-    });
+    if (showWiki) {
+      items.push({
+        type: "link",
+        label: t("rework.sidebar.team.menu.wiki"),
+        icon: { category: "outlined", type: "book_2", filled: true },
+        linkProps: { to: `/team/${teamId}/wiki` },
+        tourAnchor: TOUR_ANCHORS.navWiki,
+      });
+    }
+    if (showKnowledgeBases) {
+      items.push({
+        type: "link",
+        label: t("rework.sidebar.team.menu.knowledgeBases"),
+        icon: { category: "outlined", type: "database", filled: true },
+        linkProps: { to: `/team/${teamId}/knowledge-bases` },
+      });
+    }
+    items.push(
+      {
+        type: "link",
+        label: "Prompts",
+        icon: { category: "outlined", type: "chat", filled: true },
+        linkProps: { to: `/team/${teamId}/prompts` },
+        tourAnchor: TOUR_ANCHORS.navPrompts,
+      },
+      {
+        type: "link",
+        label: t("rework.spaceSkills.title"),
+        icon: { category: "outlined", type: "school", filled: true },
+        linkProps: { to: `/team/${teamId}/skills` },
+      },
+    );
   }
   if (showApplications) {
     items.push({
