@@ -31,33 +31,39 @@
   min-width: 200px;
 }
 
+/* Edge to edge: dividers above and (through the action bar) below, no card. */
 .panes {
   display: grid;
   grid-template-columns: minmax(180px, 260px) minmax(0, 1fr);
-  border: 1px solid var(--outline-variant);
-  border-radius: var(--radius-s);
-  height: min(420px, 60dvh);
-  overflow: hidden;
+  margin: 0 calc(-1 * var(--spacing-m)) calc(-1 * var(--spacing-m));
+  border-top: 1px solid var(--outline-muted);
+  height: min(440px, 60dvh);
 }
 
 .tree,
 .documents {
   display: flex;
   flex-direction: column;
-  padding: var(--spacing-2xs) 0;
+  gap: 2px;
+  padding: var(--spacing-s) var(--spacing-xs);
   min-width: 0;
   min-height: 0;
   overflow-y: auto;
   scrollbar-width: thin;
 }
 
+.documents {
+  padding-inline: var(--spacing-s);
+}
+
 .tree {
-  border-right: 1px solid var(--outline-variant);
+  border-right: 1px solid var(--outline-muted);
 }
 
 .list {
   display: flex;
   flex-direction: column;
+  gap: 2px;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -66,6 +72,7 @@
 .folderRow {
   display: flex;
   align-items: center;
+  border-radius: var(--radius-s);
   padding-right: var(--spacing-xs);
   min-height: 32px;
   color: var(--on-surface);
@@ -97,10 +104,12 @@
 }
 
 .documentRow {
+  gap: var(--spacing-s);
   box-sizing: border-box;
-  padding: var(--spacing-2xs) var(--spacing-s);
+  border-radius: var(--radius-m);
+  padding: var(--spacing-xs) var(--spacing-s);
   width: 100%;
-  min-height: 40px;
+  min-height: 44px;
 }
 
 .folderRow:hover:not(.selected),
@@ -158,9 +167,16 @@
 
 .paneHeader {
   display: block;
-  padding: var(--spacing-xs) var(--spacing-s);
+  padding: var(--spacing-2xs) var(--spacing-s) var(--spacing-xs);
   color: var(--on-surface-retreat);
   font: var(--font-label-medium);
+}
+
+.hint {
+  display: block;
+  padding: var(--spacing-m) var(--spacing-s) 0;
+  color: var(--on-surface-retreat);
+  font: var(--font-body-small);
 }
 
 .state {
@@ -178,6 +194,6 @@
 
   .tree {
     border-right: 0;
-    border-bottom: 1px solid var(--outline-variant);
+    border-bottom: 1px solid var(--outline-muted);
   }
 }

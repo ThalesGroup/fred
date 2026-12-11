@@ -8595,6 +8595,7 @@
         "linkSearching": "Recherche dans les documents du projet…",
         "linkNoMatch": "Aucun document ne correspond à « {{query}} ».",
         "linkEmptyFolder": "Aucun document dans ce dossier.",
+        "linkHint": "Double-clic pour relier directement.",
         "activitiesFirst": "Validez d’abord toutes les activités obligatoires",
         "deliverablesFirst": "Associez d’abord : {{names}}",
         "decidedBy": "Réservé au rôle {{role}}",

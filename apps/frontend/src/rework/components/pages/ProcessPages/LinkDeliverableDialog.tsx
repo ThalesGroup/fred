@@ -8,7 +8,7 @@ import Icon from "@shared/atoms/Icon/Icon.tsx";
 import IconButton from "@shared/atoms/IconButton/IconButton.tsx";
 import { Dialog } from "@shared/molecules/Dialog/Dialog";
 import SearchInput from "@shared/molecules/SearchInput/SearchInput.tsx";
-import { FOLDER_ICON, fileIconSpec } from "../../../utils/fileIconSpec.ts";
+import { fileIconSpec } from "../../../utils/fileIconSpec.ts";
 import { useLazyEntriesQuery } from "../../../../slices/controlPlane/controlPlaneApiEnhancements";
 import type { Document, Folder } from "../../../../slices/controlPlane/controlPlaneOpenApi";
 import styles from "./LinkDeliverableDialog.module.css";
@@ -224,9 +224,6 @@ export function LinkDeliverableDialog({
                   aria-pressed={currentFolder === folder.id}
                   onClick={() => setCurrentFolder(folder.id)}
                 >
-                  <span className={styles.icon} style={{ color: FOLDER_ICON.color }} aria-hidden>
-                    <Icon category="outlined" type={FOLDER_ICON.type} filled={FOLDER_ICON.filled} />
-                  </span>
                   <span className={styles.name}>{folder.name}</span>
                 </button>
               </div>
@@ -315,6 +312,9 @@ export function LinkDeliverableDialog({
             {listing.documents.map((document) => documentRow(document))}
           </ul>
         )}
+        {listing && listing.documents.length > 0 && (
+          <span className={styles.hint}>{t("rework.processes.project.linkHint")}</span>
+        )}
         {listing && !listing.documents.length && (
           <span className={styles.state}>{t("rework.processes.project.linkEmptyFolder")}</span>
         )}
@@ -333,7 +333,7 @@ export function LinkDeliverableDialog({
       busy={busy}
       maxWidth={880}
       scrollMode="children"
-      dividers
+      compactTitle
     >
       <div className={styles.body}>
         <div className={styles.header}>
@@ -361,9 +361,6 @@ export function LinkDeliverableDialog({
                 aria-pressed={currentFolder === ROOT}
                 onClick={() => setCurrentFolder(ROOT)}
               >
-                <span className={styles.icon} style={{ color: FOLDER_ICON.color }} aria-hidden>
-                  <Icon category="outlined" type={FOLDER_ICON.type} filled={FOLDER_ICON.filled} />
-                </span>
                 <span className={styles.name}>{t("rework.processes.project.linkRoot")}</span>
               </button>
             </div>

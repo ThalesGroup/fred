@@ -8595,6 +8595,7 @@
         "linkSearching": "Searching the project documents…",
         "linkNoMatch": "No document matches “{{query}}”.",
         "linkEmptyFolder": "No documents in this folder.",
+        "linkHint": "Double-click to link right away.",
         "activitiesFirst": "Validate every required activity first",
         "deliverablesFirst": "Link first: {{names}}",
         "decidedBy": "Only the {{role}} role can decide",
