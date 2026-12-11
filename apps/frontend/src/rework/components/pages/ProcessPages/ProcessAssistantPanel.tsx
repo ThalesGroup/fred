@@ -133,7 +133,7 @@ export function ProcessAssistantPanel({ spaceId, processId, open, onClose, onBus
           <Tooltip text={t("rework.processes.assistant.close")}>
             <IconButton
               variant="icon"
-              size="medium"
+              size="small"
               color="on-surface-retreat"
               icon={{ category: "outlined", type: "close" }}
               aria-label={t("rework.processes.assistant.close")}
