@@ -41,7 +41,7 @@ def test_cli_downgrades_only_selected_tree(tmp_path: Path, monkeypatch) -> None:
     assert "session_active_turn" in tables
     assert "runtime_web_research_settings" in tables
     assert "cap_writable_document_docs" in tables
-    assert runtime_revisions == {"i5e6f7a8b9c0"}  # pragma: allowlist secret
+    assert runtime_revisions == {"j6f7a8b9c0d1"}  # pragma: allowlist secret
     assert capability_revision == "w2r3i4t5a6b7"  # pragma: allowlist secret
 
     # The CLI requires a complete revision ID, never a relative downgrade.
@@ -101,5 +101,5 @@ def test_cli_downgrades_only_selected_tree(tmp_path: Path, monkeypatch) -> None:
     assert "session_active_turn" in tables
     assert "runtime_web_research_settings" in tables
     assert "cap_writable_document_docs" in tables
-    assert runtime_revisions == {"i5e6f7a8b9c0"}  # pragma: allowlist secret
+    assert runtime_revisions == {"j6f7a8b9c0d1"}  # pragma: allowlist secret
     assert capability_revision == "w2r3i4t5a6b7"  # pragma: allowlist secret
