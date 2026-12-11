@@ -15,10 +15,11 @@
 """Search the user-visible text in a bounded batch of owned conversations."""
 
 import re
+from datetime import datetime, timezone
 from typing import Annotated, Literal, cast
 
 import aiosqlite
-from pydantic import BaseModel, Field, StringConstraints
+from pydantic import AwareDatetime, BaseModel, Field, StringConstraints, field_validator
 from sqlalchemy import case, column, func, or_, select, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -44,6 +45,16 @@ class ConversationSearchMatch(BaseModel):
     session_id: str
     role: Literal[Role.user, Role.assistant]
     excerpt: str = Field(max_length=286)
+    message_rank: int | None = None
+    message_timestamp: AwareDatetime | None = None
+    matching_messages: int | None = Field(default=None, ge=1)
+
+    @field_validator("message_timestamp", mode="before")
+    @classmethod
+    def restore_sqlite_timezone(cls, value: object) -> object:
+        if isinstance(value, datetime) and value.tzinfo is None:
+            return value.replace(tzinfo=timezone.utc)
+        return value
 
 
 def _sqlite_text_position(content: str | None, query: str) -> int:
@@ -81,6 +92,7 @@ async def select_message_matches(
             column("value", JSONB), with_ordinality="ordinality", joins_implicitly=True
         )
         kind = parts.c.value["type"].astext
+        skipped = parts.c.value["skipped"].astext == "true"
         message_text = case(
             (
                 func.jsonb_typeof(parts.c.value["text"]) == "string",
@@ -106,6 +118,7 @@ async def select_message_matches(
         ).table_valued("key", "value", "type", joins_implicitly=True)
         obj = case((parts.c.type == "object", parts.c.value))
         kind = func.json_extract(obj, "$.type")
+        skipped = func.json_extract(obj, "$.skipped") == 1
         message_text = case(
             (func.json_type(obj, "$.text") == "text", func.json_extract(obj, "$.text"))
         )
@@ -121,7 +134,7 @@ async def select_message_matches(
     content = case(
         (final & (kind == "text"), message_text),
         (final & (kind == "code"), code),
-        (user_reply & (kind == "hitl_response"), message_text),
+        (user_reply & (kind == "hitl_response") & skipped.is_not(True), message_text),
     )
     position = (
         func.strpos(func.lower(content), func.lower(query))
@@ -139,7 +152,13 @@ async def select_message_matches(
         select(
             row.session_id,
             row.role,
+            row.rank.label("message_rank"),
+            row.timestamp.label("message_timestamp"),
             excerpt.label("excerpt"),
+            # The newest matching rank has the highest ascending dense rank.
+            func.dense_rank()
+            .over(partition_by=row.session_id, order_by=row.rank)
+            .label("matching_messages"),
             func.row_number()
             .over(partition_by=row.session_id, order_by=(row.rank.desc(), part_order))
             .label("choice"),
@@ -157,8 +176,13 @@ async def select_message_matches(
         .subquery()
     )
     result = await session.execute(
-        select(matches.c.session_id, matches.c.role, matches.c.excerpt).where(
-            matches.c.choice == 1
-        )
+        select(
+            matches.c.session_id,
+            matches.c.role,
+            matches.c.message_rank,
+            matches.c.message_timestamp,
+            matches.c.excerpt,
+            matches.c.matching_messages,
+        ).where(matches.c.choice == 1)
     )
     return [ConversationSearchMatch.model_validate(row._mapping) for row in result]

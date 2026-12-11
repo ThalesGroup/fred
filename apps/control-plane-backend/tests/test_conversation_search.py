@@ -43,6 +43,7 @@ async def test_search_pages_only_visible_owned_sessions_and_uses_their_runtime(
                 "user_id": "alice",
                 "title": f"Title of {session_id}",
                 "agent_instance_id": "agent",
+                "agent_display_name": "Retained name",
                 "source_runtime_id": "runtime",
                 "created_at": recent,
                 **overrides,
@@ -83,7 +84,20 @@ async def test_search_pages_only_visible_owned_sessions_and_uses_their_runtime(
         return httpx.Response(
             200,
             json=[
-                {"session_id": session_id, "role": "user", "excerpt": "A needle"}
+                {
+                    "session_id": session_id,
+                    "role": "user",
+                    "excerpt": "A needle",
+                    **(
+                        {
+                            "message_rank": 0,
+                            "message_timestamp": recent.isoformat(),
+                            "matching_messages": 3,
+                        }
+                        if session_id != "visible-a"
+                        else {}
+                    ),
+                }
                 for session_id in reversed(ids)
             ],
         )
@@ -120,11 +134,16 @@ async def test_search_pages_only_visible_owned_sessions_and_uses_their_runtime(
         page = await search(ConversationSearchRequest(query=" needle "))
         assert [item.session_id for item in page.results] == ["visible-c", "visible-b"]
         assert page.results[0].title == "Title of visible-c"
+        assert page.results[0].agent_display_name == "Retained name"
+        assert page.results[0].message_rank == 0
+        assert page.results[0].message_timestamp == recent
+        assert page.results[0].matching_messages == 3
         assert page.next_page is not None
         older = await search(
             ConversationSearchRequest(query="needle", before=page.next_page)
         )
         assert [item.session_id for item in older.results] == ["visible-a"]
+        assert older.results[0].matching_messages is None
         assert older.next_page is None
         assert requests == [["visible-c", "visible-b"], ["visible-a"]]
         assert not page.history_unavailable

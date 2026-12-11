@@ -13,6 +13,7 @@
 # limitations under the License.
 
 import json
+from datetime import datetime, timezone
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
@@ -34,7 +35,12 @@ async def test_runtime_search_rechecks_exact_candidate_ids_with_the_caller() -> 
     history.search_conversations = AsyncMock(
         return_value=[
             ConversationSearchMatch(
-                session_id="owned", role=Role.user, excerpt="Found"
+                session_id="owned",
+                role=Role.user,
+                excerpt="Found",
+                message_rank=0,
+                message_timestamp=datetime(2026, 12, 11, 9, 44, tzinfo=timezone.utc),
+                matching_messages=2,
             ),
         ]
     )
@@ -80,7 +86,14 @@ async def test_runtime_search_rechecks_exact_candidate_ids_with_the_caller() -> 
             permitted = await search()
             assert permitted.status_code == 200
             assert permitted.json() == [
-                {"session_id": "owned", "role": "user", "excerpt": "Found"}
+                {
+                    "session_id": "owned",
+                    "role": "user",
+                    "excerpt": "Found",
+                    "message_rank": 0,
+                    "message_timestamp": "2026-12-11T09:44:00Z",
+                    "matching_messages": 2,
+                }
             ]
             history.search_conversations.assert_awaited_once_with(
                 ["owned"], "alice", "team-a", "keyword"

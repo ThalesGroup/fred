@@ -117,6 +117,7 @@ async def search_conversations(
             ConversationSearchResult(
                 **matches[candidate.session_id].model_dump(),
                 agent_instance_id=candidate.agent_instance_id,
+                agent_display_name=candidate.agent_display_name,
                 title=candidate.title,
             )
             for candidate in page

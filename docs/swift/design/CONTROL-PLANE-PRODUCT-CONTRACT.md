@@ -910,6 +910,11 @@ See `docs/swift/design/FILESYSTEM.md`.
   reading its transcript, including for direct calls to the internal search
   route. Persisted user messages, free-text user answers to an approval or
   clarification, and final assistant replies are eligible.
+- Search results (2026-12-11) include the agent's current or retained display
+  name. A runtime returns the newest matching message's history rank and
+  timestamp and counts distinct matching message rows per conversation.
+  The rank is scoped to the session. Older runtime responses can omit these
+  fields during rollout, in which case a result opens the conversation normally.
 
 **Bootstrap:**
 

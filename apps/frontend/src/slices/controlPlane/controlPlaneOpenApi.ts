@@ -6524,7 +6524,11 @@ export type ConversationSearchResult = {
   session_id: string;
   role: "user" | "assistant";
   excerpt: string;
+  message_rank?: number | null;
+  message_timestamp?: string | null;
+  matching_messages?: number | null;
   agent_instance_id: string;
+  agent_display_name?: string | null;
   title?: string | null;
 };
 export type ConversationSearchCursor = {

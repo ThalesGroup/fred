@@ -616,6 +616,7 @@ class ConversationSearchRequest(BaseModel):
 
 class ConversationSearchResult(ConversationSearchMatch):
     agent_instance_id: str
+    agent_display_name: str | None = None
     title: str | None = None
 
 
