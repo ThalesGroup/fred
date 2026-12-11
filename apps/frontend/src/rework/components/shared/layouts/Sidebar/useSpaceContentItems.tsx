@@ -118,7 +118,7 @@ export function useSpaceContentItems({
     items.unshift({
       type: "link",
       label: t("rework.processes.nav.overview"),
-      icon: { category: "outlined", type: "account_tree", filled: true },
+      icon: { category: "outlined", type: "dashboard_2", filled: true },
       linkProps: { to: `/team/${teamId}/overview` },
     });
   }

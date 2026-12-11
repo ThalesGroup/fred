@@ -60,6 +60,7 @@ export const materialIcons = [
   "schema",
   "fit_screen",
   "monitoring",
+  "dashboard_2",
   "add",
   "drag_indicator",
   "add_comment",
