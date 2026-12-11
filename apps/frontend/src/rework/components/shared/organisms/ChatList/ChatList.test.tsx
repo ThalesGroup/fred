@@ -256,7 +256,7 @@ it("searches the active space, opens matching chats, and drops results on space 
   }
 });
 
-it("fills groups of five across sparse history pages and reveals buffered results before the end", async () => {
+it("keeps searching sparse history without promising results until another match is available", async () => {
   vi.useFakeTimers();
   const container = document.createElement("div");
   document.body.appendChild(container);
@@ -272,40 +272,105 @@ it("fills groups of five across sparse history pages and reveals buffered result
     })),
     next_page: hasMore ? { created_at: "2026-12-11T08:00:00Z", session_id: `cursor-${start}` } : undefined,
   });
-  const pages = [historyPage(1, 5, true), historyPage(6, 2, true), historyPage(8, 2, true), historyPage(10, 8, false)];
+  const emptyPages = (start: number, count: number) =>
+    Array.from({ length: count }, (_, index) => historyPage(start + index, 0, true));
+  const slowPage = historyPage(120, 0, true);
+  const pages = [
+    historyPage(1, 5, true),
+    ...emptyPages(100, 8),
+    slowPage,
+    ...emptyPages(200, 4),
+    historyPage(6, 2, true),
+    historyPage(8, 2, true),
+    historyPage(10, 8, false),
+  ];
   searchConversations.mockReset();
   for (const page of pages) {
-    searchConversations.mockReturnValueOnce({ unwrap: () => Promise.resolve(page), abort: vi.fn() });
+    searchConversations.mockReturnValueOnce({
+      unwrap: () =>
+        page === slowPage ? new Promise((resolve) => setTimeout(() => resolve(page), 4500)) : Promise.resolve(page),
+      abort: vi.fn(),
+    });
   }
-  const more = () =>
+  const action = (name: string) =>
     [...searchDialog()!.querySelectorAll<HTMLButtonElement>("button")].find(
-      (item) => item.textContent === "rework.sidebar.chatList.search.more",
+      (item) => item.textContent === `rework.sidebar.chatList.search.${name}`,
     );
-  const visibleTitles = () => [...searchDialog()!.querySelectorAll("li a")].map((item) => item.getAttribute("href"));
+  const visibleLinks = () => [...searchDialog()!.querySelectorAll("li a")].map((item) => item.getAttribute("href"));
   try {
     act(() => root.render(<ConversationSearchDialog teamId="team-1" agentsById={new Map()} onClose={vi.fn()} />));
     expect(searchDialog()!.textContent).toContain("rework.sidebar.chatList.search.hint");
     await enterSearch("voiture");
-    expect(visibleTitles()).toHaveLength(5);
+    expect(visibleLinks()).toHaveLength(5);
     expect(searchConversations).toHaveBeenCalledTimes(1);
+    expect(action("more")).toBeUndefined();
+    await act(async () => action("continue")!.click());
+    expect(visibleLinks()).toHaveLength(5);
+    expect(searchConversations).toHaveBeenCalledTimes(9);
+    expect(searchDialog()!.textContent).toContain("rework.sidebar.chatList.search.noNewMatches");
+    expect(action("more")).toBeUndefined();
 
-    await act(async () => more()!.click());
-    expect(visibleTitles()).toHaveLength(10);
+    act(() => action("continue")!.click());
+    expect(searchDialog()!.textContent).toContain("rework.sidebar.chatList.search.loadingMore");
+    await act(async () => vi.advanceTimersByTimeAsync(4500));
+    expect(visibleLinks()).toHaveLength(5);
+    expect(searchConversations).toHaveBeenCalledTimes(10);
+    expect(searchDialog()!.textContent).toContain("rework.sidebar.chatList.search.noNewMatches");
+
+    await act(async () => action("continue")!.click());
+    expect(visibleLinks()).toHaveLength(10);
+    expect(searchDialog()!.textContent).toContain("rework.sidebar.chatList.search.addedCount 5");
     expect(searchConversations.mock.calls.slice(1).map(([args]) => args.conversationSearchRequest.before)).toEqual(
       pages.slice(0, -1).map((page) => page.next_page),
     );
     expect(searchDialog()!.textContent).not.toContain("rework.sidebar.chatList.search.end");
 
-    await act(async () => more()!.click());
-    expect(visibleTitles()).toHaveLength(15);
-    await act(async () => more()!.click());
-    expect(visibleTitles()).toEqual(
+    await act(async () => action("more")!.click());
+    expect(visibleLinks()).toHaveLength(15);
+    await act(async () => action("more")!.click());
+    expect(visibleLinks()).toEqual(
       Array.from({ length: 17 }, (_, index) => `/team/team-1/managed-chat/agent-1?session=match-${index + 1}`),
     );
-    expect(searchConversations).toHaveBeenCalledTimes(4);
+    expect(searchConversations).toHaveBeenCalledTimes(pages.length);
     expect(searchDialog()!.textContent).toContain("rework.sidebar.chatList.search.messageCount 34");
-    expect(searchDialog()!.textContent).toContain("rework.sidebar.chatList.search.end");
-    expect(more()).toBeUndefined();
+    expect(searchDialog()!.querySelector('[role="status"]')?.textContent).toContain(
+      "rework.sidebar.chatList.search.end",
+    );
+    expect(action("more")).toBeUndefined();
+    expect(action("continue")).toBeUndefined();
+  } finally {
+    act(() => root.unmount());
+    container.remove();
+    document.getElementById("modal-portal")?.remove();
+    vi.useRealTimers();
+  }
+});
+
+it("announces the end of an empty search when the last history page has no match", async () => {
+  vi.useFakeTimers();
+  const container = document.createElement("div");
+  document.body.appendChild(container);
+  const root = createRoot(container);
+  searchConversations.mockReset();
+  for (let index = 0; index < 4; index += 1) {
+    const next_page = { created_at: "2026-12-11T08:00:00Z", session_id: `cursor-${index}` };
+    searchConversations.mockReturnValueOnce({
+      unwrap: () => Promise.resolve({ results: [], next_page }),
+      abort: vi.fn(),
+    });
+  }
+  searchConversations.mockReturnValueOnce({ unwrap: () => Promise.resolve({ results: [] }), abort: vi.fn() });
+  try {
+    act(() => root.render(<ConversationSearchDialog teamId="team-1" agentsById={new Map()} onClose={vi.fn()} />));
+    await enterSearch("voiture");
+    const continueButton = [...searchDialog()!.querySelectorAll<HTMLButtonElement>("button")].find(
+      (item) => item.textContent === "rework.sidebar.chatList.search.continue",
+    );
+    await act(async () => continueButton!.click());
+    expect(searchDialog()!.querySelector('[role="status"]')?.textContent).toContain(
+      "rework.sidebar.chatList.search.noMatches",
+    );
+    expect(continueButton?.isConnected).toBe(false);
   } finally {
     act(() => root.unmount());
     container.remove();
