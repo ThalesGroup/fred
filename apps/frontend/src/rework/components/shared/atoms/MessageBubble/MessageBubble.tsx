@@ -19,8 +19,17 @@ interface MessageBubbleProps {
   role: "user" | "assistant";
   children: ReactNode;
   className?: string;
+  searchMatch?: boolean;
 }
 
-export function MessageBubble({ role, children, className }: MessageBubbleProps) {
-  return <div className={[styles.bubble, styles[role], className].filter(Boolean).join(" ")}>{children}</div>;
+export function MessageBubble({ role, children, className, searchMatch }: MessageBubbleProps) {
+  return (
+    <div
+      className={[styles.bubble, styles[role], className].filter(Boolean).join(" ")}
+      data-chat-search-match={searchMatch ? "" : undefined}
+      tabIndex={searchMatch ? -1 : undefined}
+    >
+      {children}
+    </div>
+  );
 }

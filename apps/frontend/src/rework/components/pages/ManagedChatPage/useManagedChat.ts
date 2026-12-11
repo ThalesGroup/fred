@@ -374,6 +374,7 @@ export function useManagedChat({ teamId, agentInstanceId, effectiveChatModel, mo
       setSearchParams(
         (prev) => {
           const next = new URLSearchParams(prev);
+          if (next.get("session") !== sid) next.delete("message");
           next.set("session", sid);
           return next;
         },
@@ -1491,6 +1492,7 @@ export function useManagedChat({ teamId, agentInstanceId, effectiveChatModel, mo
       (prev) => {
         const next = new URLSearchParams(prev);
         next.delete("session");
+        next.delete("message");
         return next;
       },
       { replace: true },

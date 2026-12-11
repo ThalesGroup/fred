@@ -17,6 +17,7 @@ import { SkillBadge } from "@shared/molecules/SkillBadge/SkillBadge";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
+import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ChatMessage } from "../../../../slices/runtime/runtimeOpenApi";
 import type { ThreadMessage } from "../../../types/thread";
@@ -149,6 +150,7 @@ vi.mock("@shared/molecules/RichInputField/RichInputField", async (importOriginal
 vi.mock("./ConversationThread/ConversationThread", () => ({
   ConversationThread: (props: {
     messages: ThreadMessage[];
+    searchMatch?: { rank: number };
     maxChatInputChars?: number;
     hitlFreeText: string;
     onHitlFreeTextChange: unknown;
@@ -165,6 +167,7 @@ vi.mock("./ConversationThread/ConversationThread", () => ({
         data-has-hitl-change-handler={typeof props.onHitlFreeTextChange === "function"}
         data-readonly={props.readOnly}
         data-loading={props.isLoading}
+        data-search-rank={props.searchMatch?.rank}
       >
         {props.messages.map((message) => (
           <ThoughtTrace key={message.id} messages={message.traceMessages ?? []} />
@@ -328,8 +331,12 @@ vi.mock("../../../features/capabilities/ComposerOptionChips", () => ({
 }));
 import ChatPage from "./ManagedChatPage";
 
-function ManagedChatPage() {
-  return <ChatPage teamId="team-1" agentInstanceId="agent-1" />;
+function ManagedChatPage({ path = "/" }: { path?: string } = {}) {
+  return (
+    <MemoryRouter initialEntries={[path]}>
+      <ChatPage teamId="team-1" agentInstanceId="agent-1" />
+    </MemoryRouter>
+  );
 }
 
 const PANEL_KEY = "writable_document:writable_document_pane";
@@ -447,6 +454,27 @@ const baseChatValue = (messages: Record<string, unknown>[]) => {
     waitResponse: false,
   };
 };
+
+it("waits for history revalidation before targeting a search match from the cache", () => {
+  const saved: ChatMessage = {
+    session_id: "session-1",
+    exchange_id: "exchange",
+    rank: 0,
+    timestamp: "2026-12-11T09:44:00Z",
+    role: "user",
+    channel: "final",
+    parts: [{ type: "text", text: "Planning" }],
+  };
+  chatValue = { ...baseChatValue([saved]), isHistorySettled: false };
+  const page = <ManagedChatPage path="/?session=session-1&message=0" />;
+  expect(renderToStaticMarkup(page)).not.toContain("data-search-rank");
+
+  chatValue = {
+    ...baseChatValue([saved, { ...saved, rank: 1, parts: [{ type: "text", text: "Newer message" }] }]),
+    isHistorySettled: true,
+  };
+  expect(renderToStaticMarkup(page)).toContain('data-search-rank="0"');
+});
 
 describe("ManagedChatPage conversation files", () => {
   it("uses ingested attachments for the folder badge and drawer", () => {

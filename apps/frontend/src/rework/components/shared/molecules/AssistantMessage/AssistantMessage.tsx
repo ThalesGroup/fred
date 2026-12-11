@@ -19,6 +19,7 @@ import { MarkdownRenderer } from "../MarkdownRenderer/MarkdownRenderer";
 
 interface AssistantMessageProps {
   text: string;
+  searchMatch?: boolean;
   isStreaming: boolean;
   onSourceClick?: (index: number) => void;
   hiddenCitations?: ReadonlySet<number>;
@@ -29,13 +30,13 @@ interface AssistantMessageProps {
 // button) can read the rendered content directly instead of querying the DOM
 // for it. Stays null while only ThinkingDots is rendered — same as before.
 export const AssistantMessage = forwardRef<HTMLDivElement, AssistantMessageProps>(function AssistantMessage(
-  { text, isStreaming, onSourceClick, hiddenCitations, omitResource },
+  { text, searchMatch, isStreaming, onSourceClick, hiddenCitations, omitResource },
   ref,
 ) {
   if (!text && !isStreaming) return null;
 
   return (
-    <MessageBubble role="assistant">
+    <MessageBubble role="assistant" searchMatch={searchMatch}>
       {text ? (
         <MarkdownRenderer
           ref={ref}
