@@ -339,6 +339,12 @@ fn linked(state: &ProcessState, key: &str) -> bool {
         .is_some_and(|d| d.document_id.is_some())
 }
 
+/// A deliverable no one owes: its activity was skipped.
+fn excused(def: &ProcessDefinition, state: &ProcessState, key: &str) -> bool {
+    def.producer(key)
+        .is_some_and(|(_, a)| activity_status(state, a) == ActivityStatus::Skipped)
+}
+
 fn required_counts(state: &ProcessState, phase: &Phase) -> (u32, u32) {
     let required: Vec<&Activity> = phase.activities.iter().filter(|a| a.required).collect();
     let done = required
@@ -519,13 +525,9 @@ fn check(
                     matches!(current, S::Done | S::AwaitingValidation | S::Skipped)
                 }
                 // The arm only lets activity actions in: what is left is a skip.
+                // Any activity can be skipped, with the reason kept in the journal.
                 _ => {
-                    if activity.required {
-                        return refuse(
-                            RefusalKind::Invalid,
-                            "Only an optional activity can be skipped.",
-                        );
-                    }
+                    require_comment(request)?;
                     matches!(current, S::Todo | S::InProgress)
                 }
             };
@@ -567,7 +569,10 @@ fn check(
             }
             if request.action != A::DecideNoGo
                 && let Some(gate) = &phase.gate
-                && let Some(missing) = gate.requires.iter().find(|k| !linked(state, k))
+                && let Some(missing) = gate
+                    .requires
+                    .iter()
+                    .find(|k| !linked(state, k) && !excused(def, state, k))
             {
                 return conflict(format!("Required deliverable `{missing}` is not linked."));
             }
@@ -607,7 +612,7 @@ fn check(
             if let Some(completion) = &def.completion {
                 for key in &completion.deliverables {
                     let required = def.producer(key).is_some_and(|(_, a)| a.required);
-                    if required && !linked(state, key) {
+                    if required && !linked(state, key) && !excused(def, state, key) {
                         return conflict(format!("Final deliverable `{key}` is not linked."));
                     }
                 }

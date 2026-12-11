@@ -8466,7 +8466,8 @@
         "saved": "Saved",
         "unsaved": "Unsaved changes",
         "saveFailed": "Not saved",
-        "conflict": "The process was changed elsewhere: its latest version was reloaded."
+        "conflict": "The process was changed elsewhere: its latest version was reloaded.",
+        "activityNumber": "Activity {{number}}"
       },
       "agent": {
         "teamHint": "Existing team agent, identified for this role",
@@ -8555,7 +8556,6 @@
         "by": "By {{who}}",
         "comment": "Comment",
         "inputs": "Inputs",
-        "expected": "{{name}} · expected document",
         "projectDocument": "Project document",
         "launchAgent": "Launch the agent",
         "deliverables": "Expected deliverables · {{count}}",
@@ -8575,7 +8575,15 @@
         "noGoHint": "Stops the process for good",
         "noGoConfirm": "Are you sure you want to stop the process? This decision is final: no activity or phase will be able to move forward.",
         "gateTitle": "Phase validation",
-        "decisionTitle": "Go / No-Go decision"
+        "decisionTitle": "Go / No-Go decision",
+        "openDocument": "Open the document",
+        "inputMissing": "This document is not linked to the project yet",
+        "notYet": "Not available yet",
+        "skipTitle": "Skip “{{name}}”",
+        "skipConfirm": "This activity will not be done. It counts as finished for the phase validation, and its deliverables are no longer expected.",
+        "skipReason": "Reason",
+        "required": "Required",
+        "optional": "Optional"
       },
       "actions": {
         "start_activity": "Start",

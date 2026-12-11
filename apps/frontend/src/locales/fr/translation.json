@@ -8466,7 +8466,8 @@
         "saved": "Enregistré",
         "unsaved": "Modifications non enregistrées",
         "saveFailed": "Non enregistré",
-        "conflict": "Le processus a été modifié ailleurs : sa dernière version a été rechargée."
+        "conflict": "Le processus a été modifié ailleurs : sa dernière version a été rechargée.",
+        "activityNumber": "Activité {{number}}"
       },
       "agent": {
         "teamHint": "Agent existant de l'équipe, identifié pour ce rôle",
@@ -8554,8 +8555,7 @@
         "phaseActivities": "Phase {{number}} · ses activités",
         "by": "Par {{who}}",
         "comment": "Commentaire",
-        "inputs": "Sources",
-        "expected": "{{name}} · document attendu",
+        "inputs": "Entrants",
         "projectDocument": "Document du projet",
         "launchAgent": "Lancer l'agent",
         "deliverables": "Livrables attendus · {{count}}",
@@ -8575,7 +8575,15 @@
         "noGoHint": "Arrête définitivement le processus",
         "noGoConfirm": "Êtes-vous certain de vouloir arrêter le processus ? Cette décision est définitive : plus aucune activité ni phase ne pourra avancer.",
         "gateTitle": "Validation de la phase",
-        "decisionTitle": "Décision Go / No-Go"
+        "decisionTitle": "Décision Go / No-Go",
+        "openDocument": "Ouvrir le document",
+        "inputMissing": "Ce document n'est pas encore associé au projet",
+        "notYet": "Pas encore disponible",
+        "skipTitle": "Ignorer « {{name}} »",
+        "skipConfirm": "Cette activité ne sera pas faite. Elle compte comme terminée pour la validation de la phase, et ses livrables ne sont plus attendus.",
+        "skipReason": "Motif",
+        "required": "Obligatoire",
+        "optional": "Facultative"
       },
       "actions": {
         "start_activity": "Commencer",
@@ -8635,7 +8643,7 @@
         "task_added": "Tâche ajoutée",
         "agent_removed": "Agent retiré",
         "agent_spec_changed": "Agent modifié",
-        "inputs_changed": "Sources modifiées",
+        "inputs_changed": "Entrants modifiés",
         "process_changed": "Processus modifié",
         "validated_phase_modified": "Phase validée modifiée",
         "phase_removed_with_work": "Phase retirée",

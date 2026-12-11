@@ -4,6 +4,7 @@
 import { describe, expect, it } from "vitest";
 import { SPEC_EXAMPLE_YAML } from "./processFixture";
 import {
+  activityNumbers,
   applyProcessEdit,
   parseProcessYaml,
   phaseColumns,
@@ -73,6 +74,15 @@ describe("phaseColumns", () => {
   it("puts phases without dependency between them in the same column", () => {
     const columns = phaseColumns(definitionOf(SPEC_EXAMPLE_YAML)).map((column) => column.map((item) => item.key));
     expect(columns).toEqual([["qualification"], ["memoire", "chiffrage"], ["depot"]]);
+  });
+});
+
+describe("activityNumbers", () => {
+  it("numbers activities by phase then position, in YAML order", () => {
+    const numbers = activityNumbers(definitionOf(SPEC_EXAMPLE_YAML));
+    expect(numbers.get("analyser_dce")).toBe("1.1");
+    expect(numbers.get("bpu")).toBe("3.1");
+    expect(numbers.get("relire")).toBe("4.2");
   });
 });
 

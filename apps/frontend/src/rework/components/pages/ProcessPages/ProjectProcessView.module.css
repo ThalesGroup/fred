@@ -282,7 +282,7 @@
 /* The phase's activities as a row of segments, coloured by status. */
 .segments {
   display: flex;
-  gap: var(--spacing-3xs);
+  gap: var(--spacing-2xs);
   min-width: 0;
 }
 
@@ -363,6 +363,13 @@
 .reviewAvatar {
   display: flex;
   flex: none;
+}
+
+/* An activity's inputs: a document opens on click, a missing one says so. */
+.inputs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--spacing-xs);
 }
 
 .activities {
@@ -456,6 +463,13 @@
 /* Activity buttons stay on the right, with or without a reviewer beside them. */
 .activityFoot .actions {
   justify-content: flex-end;
+  align-items: center;
+}
+
+/* The validator sits on the left, facing the Reopen button. */
+.validatedBy {
+  flex: 1 1 auto;
+  min-width: 0;
 }
 
 .endGrid {

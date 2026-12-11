@@ -11,6 +11,7 @@ import { Fragment, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import Button from "@shared/atoms/Button/Button";
 import Icon from "@shared/atoms/Icon/Icon";
+import Chip from "@shared/atoms/Chip/Chip";
 import IconButton from "@shared/atoms/IconButton/IconButton";
 import ProgressBar from "@shared/atoms/ProgressBar/ProgressBar";
 import StatusBadge, { type StatusBadgeTone } from "@shared/atoms/StatusBadge/StatusBadge";
@@ -27,6 +28,7 @@ import {
   type ProcessActivity,
   type ProcessDefinition,
   type ProcessPhase,
+  activityNumbers,
 } from "./processYaml";
 import type {
   ProcessActionInput,
@@ -63,6 +65,8 @@ export interface ProjectProcessViewProps {
   onLaunchAgent?: (activityKey: string, agent: ResolvedProcessAgent) => void;
   onLinkDeliverable?: (deliverableKey: string) => void;
   onUnlinkDeliverable?: (deliverableKey: string) => void;
+  /** Opens a project document for reading, from an activity's inputs. */
+  onOpenDocument?: (documentId: string, fileName?: string) => void;
 }
 
 const END = "__end__";
@@ -131,6 +135,7 @@ export function ProjectProcessView({
   onLaunchAgent,
   onLinkDeliverable,
   onUnlinkDeliverable,
+  onOpenDocument,
 }: ProjectProcessViewProps) {
   const { t } = useTranslation();
   const columns = phaseColumns(definition);
@@ -142,6 +147,8 @@ export function ProjectProcessView({
   const comment = typed.key === commentKey ? typed.text : "";
   const setComment = (text: string) => setTyped({ key: commentKey, text });
   const [deciding, setDeciding] = useState<ProcessPhaseAction | null>(null);
+  // The activity being skipped, and the reason typed for it.
+  const [skipping, setSkipping] = useState<{ key: string; reason: string } | null>(null);
   const strip = useRef<HTMLDivElement | null>(null);
 
   // Centered on the current phase when it opens, without moving the page.
@@ -156,6 +163,7 @@ export function ProjectProcessView({
   };
 
   const number = new Map(definition.phases.map((phase, index) => [phase.key, index + 1]));
+  const activityNumber = activityNumbers(definition);
   const roleName = (key?: string) => definition.roles.find((role) => role.key === key)?.name ?? key;
   const validating = validatingRoles(definition);
   const editing = readOnly ? undefined : roleEditing;
@@ -171,15 +179,26 @@ export function ProjectProcessView({
       .flatMap((phase) => phase.activities.flatMap((activity) => activity.deliverables))
       .map((item) => [item.key, item]),
   );
-  const inputLabel = (input: string) => {
+  // An input with the project document behind it, when there is one yet.
+  const resolveInput = (input: string): { name: string; documentId: string | null; fileName?: string } => {
     const [kind, key] = input.split(":", 2);
-    if (kind === "deliverable") return deliverables.get(key)?.name ?? key;
-    if (kind === "expected") {
-      const expected = definition.expected.find((item) => item.key === key);
-      return t("rework.processes.project.expected", { name: expected?.name ?? key });
-    }
-    return t("rework.processes.project.projectDocument");
+    if (kind === "document") return { name: t("rework.processes.project.projectDocument"), documentId: key };
+    const link = state.deliverables[key];
+    const name =
+      kind === "deliverable"
+        ? (deliverables.get(key)?.name ?? key)
+        : (definition.expected.find((item) => item.key === key)?.name ?? key);
+    return { name, documentId: link?.document_id ?? null, fileName: link?.document_name ?? undefined };
   };
+  // A skipped activity owes nothing: its deliverables no longer hold a gate.
+  const excused = (deliverableKey: string) =>
+    definition.phases.some((phase) =>
+      phase.activities.some(
+        (activity) =>
+          activity.deliverables.some((deliverable) => deliverable.key === deliverableKey) &&
+          state.activities[activity.key]?.status === "skipped",
+      ),
+    );
   const act = (action: ProcessActionInput) => {
     if (!busy) onAction(action);
   };
@@ -236,17 +255,22 @@ export function ProjectProcessView({
     const resolved = activity.agent.map((ref) => resolveAgent(ref, agents, definition.agents));
     // An agent is launched only for an activity someone can still work on.
     const canWork = !readOnly && (view.status === "todo" || view.status === "in_progress") && view.actions.length > 0;
+    const validated = view.status === "done" && !!view.validated_by;
     return (
       <article key={activity.key} className={styles.activity} aria-label={activity.name}>
         <div className={styles.activityTitle}>
           <span className={styles.cardHead}>
             <span className={styles.kicker}>
-              {t("rework.processes.editor.activity")}
-              {!activity.required && ` · ${t("rework.processes.editor.optional")}`}
+              {t("rework.processes.editor.activityNumber", { number: activityNumber.get(activity.key) })}
             </span>
+            {/* Before work starts, the badge says whether the activity is owed at all. */}
             <StatusBadge
-              label={t(`rework.processes.activityStatus.${view.status}`)}
-              tone={ACTIVITY_TONES[view.status]}
+              label={
+                view.status === "todo"
+                  ? t(`rework.processes.project.${activity.required ? "required" : "optional"}`)
+                  : t(`rework.processes.activityStatus.${view.status}`)
+              }
+              tone={view.status === "todo" ? (activity.required ? "tertiary" : "neutral") : ACTIVITY_TONES[view.status]}
             />
           </span>
           <span className={styles.activityName}>{activity.name}</span>
@@ -255,7 +279,28 @@ export function ProjectProcessView({
         {activity.inputs.length > 0 && (
           <div className={styles.block}>
             <span className={styles.kicker}>{t("rework.processes.project.inputs")}</span>
-            <span className={styles.text}>{activity.inputs.map(inputLabel).join(" · ")}</span>
+            <span className={styles.inputs}>
+              {activity.inputs.map((input) => {
+                const { name, documentId, fileName } = resolveInput(input);
+                return documentId ? (
+                  <Chip
+                    key={input}
+                    label={name}
+                    title={t("rework.processes.project.openDocument")}
+                    leading={<Icon category="outlined" type="description" />}
+                    onClick={onOpenDocument ? () => onOpenDocument(documentId, fileName) : undefined}
+                  />
+                ) : (
+                  <Chip
+                    key={input}
+                    label={name}
+                    title={t("rework.processes.project.inputMissing")}
+                    secondary={t("rework.processes.project.notYet")}
+                    leading={<Icon category="outlined" type="schedule" />}
+                  />
+                );
+              })}
+            </span>
           </div>
         )}
         <div className={styles.resources}>
@@ -336,17 +381,17 @@ export function ProjectProcessView({
                   </Tooltip>
                 ))}
               </span>
-              {view.validated_by ? (
-                <span className={styles.meta}>
-                  {t("rework.processes.project.validatedBy", { name: view.validated_by })}
-                </span>
-              ) : (
-                unassigned(activity.review_by)
-              )}
+              {!validated && unassigned(activity.review_by)}
             </span>
           )}
-          {!readOnly && view.actions.length > 0 && (
+          {(validated || (!readOnly && view.actions.length > 0)) && (
             <span className={styles.actions}>
+              {/* Shown only while validated: a reopened activity drops it. */}
+              {validated && (
+                <span className={`${styles.meta} ${styles.validatedBy}`}>
+                  {t("rework.processes.project.validatedBy", { name: view.validated_by })}
+                </span>
+              )}
               {activityButtons(view.status, view.actions).map(({ action, look }) => (
                 <Button
                   key={action}
@@ -355,7 +400,11 @@ export function ProjectProcessView({
                   variant={look === "secondary" ? "outlined" : look === "other" ? "text" : "filled"}
                   icon={look === "validate" ? { category: "outlined", type: "check" } : undefined}
                   disabled={busy}
-                  onClick={() => act({ action, target: activity.key })}
+                  onClick={() =>
+                    action === "skip_activity"
+                      ? setSkipping({ key: activity.key, reason: "" })
+                      : act({ action, target: activity.key })
+                  }
                 >
                   {t(
                     look === "validate"
@@ -384,7 +433,7 @@ export function ProjectProcessView({
     // Secondary actions first, the positive decision last, at the right edge.
     const visible = [...actions.filter((action) => !GATE_DECISIONS.includes(action)), ...decisions];
     const missing = (phase.gate?.requires ?? [])
-      .filter((key) => !state.deliverables[key]?.document_id)
+      .filter((key) => !state.deliverables[key]?.document_id && !excused(key))
       .map((key) => deliverables.get(key)?.name ?? key);
     const whyNot = (action: ProcessPhaseAction) => {
       if (actions.includes(action)) return undefined;
@@ -481,6 +530,35 @@ export function ProjectProcessView({
 
   return (
     <div className={styles.view}>
+      {skipping && (
+        <Dialog
+          open
+          title={t("rework.processes.project.skipTitle", {
+            name: definition.phases.flatMap((phase) => phase.activities).find((item) => item.key === skipping.key)
+              ?.name,
+          })}
+          confirmLabel={t("rework.processes.actions.skip_activity")}
+          confirmDisabled={!skipping.reason.trim()}
+          busy={busy}
+          maxWidth={480}
+          onCancel={() => setSkipping(null)}
+          onConfirm={() => {
+            act({ action: "skip_activity", target: skipping.key, comment: skipping.reason.trim() });
+            setSkipping(null);
+          }}
+        >
+          <div className={styles.decisionForm}>
+            <span className={styles.text}>{t("rework.processes.project.skipConfirm")}</span>
+            <TextArea
+              label={t("rework.processes.project.skipReason")}
+              value={skipping.reason}
+              rows={3}
+              onChange={(event) => setSkipping({ ...skipping, reason: event.target.value })}
+              required
+            />
+          </div>
+        </Dialog>
+      )}
       <section className={styles.summary} aria-label={t("rework.processes.project.process")}>
         <div className={styles.summaryMain}>
           <span className={styles.kicker}>{t("rework.processes.project.process")}</span>

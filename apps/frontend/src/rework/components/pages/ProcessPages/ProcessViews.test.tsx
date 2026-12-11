@@ -75,6 +75,54 @@ it("shows the current phase's activities and emits an activity action", () => {
   expect(onAction).toHaveBeenCalledWith({ action: "validate_activity", target: "rediger" });
 });
 
+it("skips an activity with a reason and opens a linked input", () => {
+  const onAction = vi.fn();
+  const onOpenDocument = vi.fn();
+  const state = {
+    ...DEMO_VIEW_STATE,
+    activities: {
+      ...DEMO_VIEW_STATE.activities,
+      rediger: { status: "todo" as const, actions: ["start_activity" as const, "skip_activity" as const] },
+    },
+  };
+  act(() =>
+    root.render(
+      <ProjectProcessView
+        definition={definition}
+        state={state}
+        agents={DEMO_AGENTS}
+        roleAssignments={{ chef_offre: ["u1"] }}
+        onAction={onAction}
+        onOpenDocument={onOpenDocument}
+      />,
+    ),
+  );
+  // The linked upstream deliverable opens; the DCE, not linked yet, is not a button.
+  const synthese = [...container.querySelectorAll("button")].find((button) => button.textContent === "Synthèse du DCE");
+  act(() => synthese?.click());
+  expect(onOpenDocument).toHaveBeenCalledWith("doc-1", "Synthese_DCE.docx");
+  expect(container.textContent).toContain("rework.processes.project.notYet");
+
+  const skip = [...container.querySelectorAll("button")].find(
+    (button) => button.textContent === "rework.processes.actions.skip_activity",
+  );
+  act(() => skip?.click());
+  expect(onAction).not.toHaveBeenCalled();
+  const dialog = document.querySelector('[role="dialog"]')!;
+  const confirm = () =>
+    [...dialog.querySelectorAll<HTMLButtonElement>("button")].find(
+      (button) => button.textContent === "rework.processes.actions.skip_activity",
+    )!;
+  expect(confirm().disabled).toBe(true);
+  const reason = dialog.querySelector("textarea")!;
+  act(() => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(reason, "Déjà fait");
+    reason.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  act(() => confirm().click());
+  expect(onAction).toHaveBeenCalledWith({ action: "skip_activity", target: "rediger", comment: "Déjà fait" });
+});
+
 it("assigns roles in place and flags a validation whose role has no member", () => {
   const onAssign = vi.fn();
   const onLaunchAgent = vi.fn();

@@ -17,6 +17,7 @@ import {
   type ProcessDefinition,
   type ProcessPhase,
   type ProcessViewEdit,
+  activityNumbers,
 } from "./processYaml";
 import type { ResolvedProcessAgent } from "./processTypes";
 import styles from "./ProcessEditorView.module.css";
@@ -41,6 +42,7 @@ export function ProcessEditorView({ definition, agents, readOnly = false, onEdit
   }));
   const phaseName = new Map(definition.phases.map((phase) => [phase.key, phase.name]));
   const number = new Map(definition.phases.map((phase, index) => [phase.key, index + 1]));
+  const activityNumber = activityNumbers(definition);
 
   const renderActivity = (activity: ProcessActivity) => {
     const resolved = activity.agent.map((ref) => resolveAgent(ref, agents, definition.agents));
@@ -49,7 +51,7 @@ export function ProcessEditorView({ definition, agents, readOnly = false, onEdit
         <div className={styles.activityHead}>
           <div className={styles.activityTitle}>
             <span className={`${styles.kicker} ${styles.levelKicker}`}>
-              {t("rework.processes.editor.activity")}
+              {t("rework.processes.editor.activityNumber", { number: activityNumber.get(activity.key) })}
               {!activity.required && ` · ${t("rework.processes.editor.optional")}`}
             </span>
             <span className={styles.activityName}>{activity.name}</span>

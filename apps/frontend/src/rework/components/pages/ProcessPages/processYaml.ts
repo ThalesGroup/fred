@@ -233,6 +233,20 @@ export function phaseColumns(definition: ProcessDefinition): ProcessPhase[][] {
   return columns.filter(Boolean);
 }
 
+/**
+ * Each activity's number, "phase.activity" in YAML order (1.2 is the second
+ * activity of the first phase). A project stays on its process version, so the
+ * numbers hold for its whole life; people and agents can use them to point at an
+ * activity without its exact name.
+ */
+export function activityNumbers(definition: ProcessDefinition): Map<string, string> {
+  return new Map(
+    definition.phases.flatMap((phase, p) =>
+      phase.activities.map((activity, a) => [activity.key, `${p + 1}.${a + 1}`] as const),
+    ),
+  );
+}
+
 /** Resolves an activity's agent ref: from the given directory, else a `process/` entry of the YAML. */
 export function resolveAgent(
   ref: string,

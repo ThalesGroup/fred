@@ -733,3 +733,30 @@ fn state_reconciliation_drops_removed_links() {
         ActivityProgress::InProgress
     );
 }
+
+#[test]
+fn any_activity_can_be_skipped_with_a_reason() {
+    let def = definition(SPEC_EXAMPLE);
+    let direction = BTreeSet::from(["direction".to_owned()]);
+    let boss = Actor {
+        user: "boss",
+        roles: &direction,
+        is_owner: false,
+    };
+    let state = ProcessState::default();
+    // A required activity: skipping asks for a reason, as No-Go does.
+    let bare = act(ActionKind::SkipActivity, "analyser_dce");
+    assert_eq!(
+        apply_action(&def, &state, &bare, &boss).unwrap_err().kind,
+        RefusalKind::Invalid
+    );
+    let skip = ProcessAction {
+        comment: Some("Déjà analysé lors de la consultation précédente".into()),
+        ..bare
+    };
+    let skipped = apply_action(&def, &state, &skip, &boss).unwrap();
+    let view = derive_view(&def, &skipped);
+    assert_eq!(view.phases[0].activities[0].status, ActivityStatus::Skipped);
+    // Its deliverable is no longer owed: the gate's `requires` lets Go through.
+    assert!(view.phases[0].actions.contains(&ActionKind::DecideGo));
+}

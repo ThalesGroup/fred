@@ -14,6 +14,9 @@ import { useTranslation } from "react-i18next";
 import Button from "@shared/atoms/Button/Button";
 import { Spinner } from "@shared/atoms/Spinner/Spinner";
 import { Dialog } from "@shared/molecules/Dialog/Dialog";
+import DocumentPreviewDrawer, {
+  type DocumentPreviewTarget,
+} from "@shared/molecules/DocumentPreviewDrawer/DocumentPreviewDrawer";
 import PageEmptyState from "@shared/molecules/PageEmptyState/PageEmptyState";
 import PageHeader from "@shared/molecules/PageHeader/PageHeader";
 import { useToast } from "@shared/molecules/Toast/ToastProvider";
@@ -77,6 +80,8 @@ export default function ProjectOverviewPage() {
   const [mode, setMode] = useState<Mode>("view");
   const [associating, setAssociating] = useState(false);
   const [showingHistory, setShowingHistory] = useState(false);
+  // An activity input being read, beside the process.
+  const [reading, setReading] = useState<DocumentPreviewTarget | null>(null);
   const available = useProcessAvailableQuery({ spaceId }, { skip: !associating, refetchOnMountOrArgChange: true });
   const members = useSpaceMembersQuery({ id: spaceId }, { skip: !spaceId });
   const projectAgents = useListAgentInstancesQuery({ spaceId }, { skip: mode === "view" });
@@ -407,6 +412,7 @@ export default function ProjectOverviewPage() {
           onLaunchAgent={launchAgent}
           onLinkDeliverable={setLinking}
           onUnlinkDeliverable={(key) => runAction({ action: "link_deliverable", target: key })}
+          onOpenDocument={(documentUid, fileName) => setReading({ documentUid, fileName })}
         />
       </>
     );
@@ -454,6 +460,7 @@ export default function ProjectOverviewPage() {
           onAssociate={(input) => void associateOwn(input)}
         />
       )}
+      <DocumentPreviewDrawer target={reading} onClose={() => setReading(null)} />
       {showingHistory && process && (
         <Dialog
           open
