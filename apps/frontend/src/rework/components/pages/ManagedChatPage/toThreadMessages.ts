@@ -265,7 +265,12 @@ export function conversationTokenTotals(messages: ThreadMessage[]): TokenUsage {
 }
 
 function dialogueText(message: ChatMessage): string {
-  if (!message.parts.some((part) => part.type === "code")) return textOf(message);
+  if (
+    message.channel !== "final" ||
+    (message.role !== "user" && message.role !== "assistant") ||
+    !message.parts.some((part) => part.type === "code")
+  )
+    return textOf(message);
   return message.parts
     .map((part) => {
       if (part.type === "text") return part.text;
@@ -374,7 +379,7 @@ export function toThreadMessages(
           : [];
       result.push({
         id: `${eid}:user`,
-        historyRanks: [userMsg.rank],
+        historyRanks: userMsg.channel === "final" ? [userMsg.rank] : undefined,
         role: "user",
         text: dialogueText(userMsg),
         isStreaming: false,
@@ -498,7 +503,7 @@ export function toThreadMessages(
     }
     const pairedResponses = new Set(pairs.map((pair) => pair.response));
     for (const message of msgs) {
-      if (message.channel !== "hitl_response" || pairedResponses.has(message)) continue;
+      if (message.role !== "user" || message.channel !== "hitl_response" || pairedResponses.has(message)) continue;
       const response = hitlResponsePart(message);
       if (!response?.text || response.skipped) continue;
       result.push({
@@ -578,7 +583,9 @@ export function toThreadMessages(
       const forkExchangeId = lastFinal?.metadata?.extras?.fork_exchange_id;
       result.push({
         id: `${eid}:assistant`,
-        historyRanks: finalMessages.map((message) => message.rank),
+        historyRanks: finalMessages.flatMap((message) =>
+          message.role === "assistant" && message.channel === "final" ? [message.rank] : [],
+        ),
         role: "assistant",
         forkExchangeId: typeof forkExchangeId === "string" ? forkExchangeId : lastFinal?.exchange_id,
         ...(forkFinalRank != null && msgs.every((message) => message.rank <= forkFinalRank)
