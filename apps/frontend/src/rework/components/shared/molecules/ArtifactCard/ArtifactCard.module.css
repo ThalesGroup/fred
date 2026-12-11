@@ -13,7 +13,6 @@
  * limitations under the License.
  */
 
-/* Matches the writable_document / ppt_filler card look so capability cards read as one family. */
 .card {
   display: flex;
   flex-direction: column;
@@ -30,6 +29,13 @@
   display: flex;
   align-items: center;
   gap: var(--spacing-2xs);
+}
+
+.tools {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 0;
 }
 
 .icon {
@@ -50,7 +56,16 @@
 
 .footer {
   display: flex;
-  justify-content: flex-end;
+  justify-content: space-between;
   align-items: center;
   gap: var(--spacing-s);
+}
+
+.footerEnd {
+  justify-content: flex-end;
+}
+
+.caption {
+  color: var(--on-surface-retreat);
+  font: var(--font-body-small);
 }

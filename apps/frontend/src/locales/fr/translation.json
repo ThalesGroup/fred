@@ -371,6 +371,27 @@
         "plainText": "Texte brut"
       }
     },
+    "technical_diagram": {
+      "name": "Diagrammes techniques",
+      "description": "Créez et retouchez des diagrammes draw.io natifs dans le chat.",
+      "panel": { "technical_diagram": { "title": "Diagrammes", "launcher": "Diagrammes" } },
+      "cardAria": "Diagramme technique",
+      "openAction": "Ouvrir le diagramme",
+      "open": "Ouvrir le diagramme : {{title}}",
+      "tabs": "Diagrammes de cette conversation",
+      "tools": "Commandes du diagramme",
+      "historical": "Ancienne révision",
+      "latest": "Dernière révision",
+      "zoomIn": "Agrandir",
+      "zoomOut": "Réduire",
+      "fit": "Ajuster le diagramme",
+      "download": "Télécharger le diagramme",
+      "formatDrawio": "Draw.io (.drawio)",
+      "formatPng": "Image PNG (.png)",
+      "downloadError": "Impossible de télécharger le diagramme.",
+      "loading": "Chargement du diagramme...",
+      "unavailable": "Cette révision du diagramme est indisponible."
+    },
     "data_manipulation": {
       "name": "Traitements par script",
       "description": "Exécute un court programme sur les valeurs transmises à l'outil et renvoie le résultat.",
@@ -965,10 +986,12 @@
       "runErrorTooMany": "Un message peut contenir au plus {{limit}} commandes de prompt. Retirez-en quelques-unes, puis envoyez à nouveau."
     },
     "composerPlaceholder": "Posez votre question, ou tapez / pour une commande",
+    "diagramTargetUnavailable": "L'édition du diagramme n'est plus disponible dans cette conversation. Votre message est conservé.",
     "steering": {
       "pending": "En attente de l'agent",
       "retry": "Réessayer le message en attente",
       "textOnly": "Seul un message texte simple peut être envoyé pendant ce tour",
+      "waitForDiagram": "Attendez la fin de la réponse avant d'envoyer un message ciblant ce diagramme.",
       "unavailable": "Impossible d'envoyer ce message. Réessayez.",
       "waiting": "Votre message précédent démarre son tour. Patientez."
     },
@@ -2533,11 +2556,17 @@
           "capability": "Fonctionnalité",
           "enabledTeams": "Accès",
           "defaultOn": "Activé pour tous",
+          "agentDefault": "Ajout auto",
           "health": "État",
           "reasoning": "Raisonnement",
           "actions": "Actions",
           "settings": "Réglages"
         },
+        "agentDefaultLabel": "Inclure automatiquement {{name}}",
+        "agentDefaultHint": "Inclure cet outil dans les espaces autorisés. Les éditeurs peuvent le désactiver dans les réglages avancés.",
+        "agentDefaultEnabled": "Ajout auto activé pour {{name}}",
+        "agentDefaultDisabled": "Ajout auto désactivé pour {{name}}",
+        "agentDefaultError": "Impossible de modifier l'ajout auto",
         "enabledTeams": {
           "teams_one": "{{count}} équipe",
           "teams_other": "{{count}} équipes",
@@ -3889,6 +3918,7 @@
           },
           "pptFiller": {
             "list_images_in_folder": "Recherche d'images pour une présentation PowerPoint",
+            "list_presentation_images": "Recherche d'images pour une présentation PowerPoint",
             "fill_ppt_template": "Création d'une présentation PowerPoint",
             "build_presentation": "Création d'une présentation PowerPoint"
           },
@@ -4004,6 +4034,10 @@
       },
       "prompts": {
         "title": "Prompts de la communauté",
+        "popularTitle": "Prompts les plus utilisés",
+        "popularEmpty": "Aucun prompt n'a encore été utilisé.",
+        "popularUses_one": "{{count}} utilisation",
+        "popularUses_other": "{{count}} utilisations",
         "searchPlaceholder": "Rechercher un prompt...",
         "clearSearch": "Effacer la recherche",
         "loading": "Chargement des prompts...",
@@ -4177,6 +4211,11 @@
         "trending": "Tendances"
       },
       "responsible": {
+        "inactiveConversations_one": "{{count}} conversation inactive",
+        "inactiveConversations_other": "{{count}} conversations inactives",
+        "inactiveCaption": "depuis plus de {{count}} jours",
+        "tokensCaption": "consommés sur les {{count}} derniers jours",
+        "footprintCaption": "empreinte estimée de vos échanges",
         "title": "IA responsable",
         "footprintInfo": {
           "aria": "Comment est calculée cette estimation ?",
@@ -4218,6 +4257,8 @@
       },
       "search": {
         "placeholder": "Rechercher un agent, une équipe, un prompt…",
+        "placeholderShort": "Rechercher un agent, un prompt...",
+        "placeholderSmall": "Rechercher...",
         "empty": "Aucun résultat.",
         "groups": {
           "agents": "Agents",
@@ -4228,6 +4269,7 @@
       "recentAgents": {
         "title": "Derniers agents consultés",
         "suggestedTitle": "Agents disponibles pour vous",
+        "yourAgents": "Vos {{agentsNicknamePlural}}",
         "loading": "Chargement des agents...",
         "error": "Impossible de charger les agents.",
         "retry": "Réessayer",
@@ -4260,9 +4302,15 @@
         "deltaDown": "▼ {{pct}} % ({{abs}})",
         "deltaFlat": "stable",
         "vsPrevious": "vs période précédente",
-        "periodCaption": "sur les {{count}} derniers jours"
+        "periodCaption": "sur les {{count}} derniers jours",
+        "usageTitle": "Utilisation",
+        "usageLegend": "Tokens consommés par jour",
+        "consumptionTitle": "Consommation",
+        "tokens": "Tokens"
       },
       "advanced": {
+        "welcome": "Bienvenue sur {{siteDisplayName}}",
+        "welcomeNamed": "{{name}}, bienvenue sur {{siteDisplayName}}",
         "featuredTitle": "À la une",
         "pause": "Mettre en pause le défilement",
         "play": "Reprendre le défilement",
@@ -4275,8 +4323,8 @@
         "chatWith": "Discuter avec {{name}}",
         "highlightsTitle": "Ce qu'il fait pour vous",
         "allAgents": "Tous les agents",
-        "askTitle": "Une question ? Demandez à l'agent : {{name}}",
-        "askPlaceholder": "Posez votre question à {{name}}…",
+        "askTitle": "Commencez avec {{name}}",
+        "askPlaceholder": "Posez votre question...",
         "askLabel": "Votre question à {{name}}",
         "askHint": "Votre question ouvre une nouvelle conversation avec {{name}}, qui y répond directement."
       }
@@ -5210,6 +5258,7 @@
         "advancedSettings": "Paramètres avancés",
         "capabilities": {
           "header": "Activer des capacités pour votre agent",
+          "inheritedHint": "Cette capacité suit le réglage de la plateforme. Vous pouvez la désactiver ici.",
           "learnMore": "En savoir plus",
           "viewToggle": {
             "advanced": "Avancé",
@@ -5331,7 +5380,7 @@
             "description": "Description"
           },
           "capabilitiesHeading": "Capacités recommandées",
-          "noCapabilities": "Aucune capacité recommandée : l'agent répondra avec ses seules instructions.",
+          "noCapabilities": "Aucun outil supplémentaire recommandé.",
           "selectHint": "Sélectionnez les propositions de l'assistant que vous souhaitez appliquer.",
           "applyHint": "Appliquer remplit uniquement les éléments cochés ; les capacités cochées remplacent la sélection actuelle. Rien n'est enregistré tant que vous n'enregistrez pas l'agent.",
           "overwrite": {
@@ -5572,6 +5621,10 @@
       "home": {
         "title": "Page d'accueil",
         "layoutLabel": "Accueil proposé aux utilisateurs",
+        "showTrends": "Afficher les prompts les plus utilisés sur l'accueil",
+        "showTrendsHint": "Ajoute l'onglet \"Tendances\", qui classe les prompts publiés les plus utilisés. Désactivé, l'onglet et son raccourci disparaissent.",
+        "showResponsibleAi": "Afficher la section IA responsable sur l'accueil",
+        "showResponsibleAiHint": "Montre à chacun ses conversations inactives à nettoyer, ses tokens consommés et l'empreinte estimée de ses échanges. Désactivé, la section disparaît des deux accueils.",
         "layouts": {
           "classic": "Accueil simple",
           "advanced": "Accueil avancé"
@@ -5611,7 +5664,13 @@
         "loadFailed": "Impossible de charger les réglages de la page d'accueil. Rechargez la page.",
         "subtitle": "Choisissez l'accueil proposé à tous les utilisateurs et les agents mis en avant. Enregistré pour toute la plateforme.",
         "unavailableHint": "Masqué pour les utilisateurs : agent désactivé, suspendu ou hors des équipes par défaut.",
-        "unsaved": "Modifications non enregistrées"
+        "unsaved": "Modifications non enregistrées",
+        "leaveDialog": {
+          "title": "Quitter sans enregistrer ?",
+          "message": "Vos modifications de la page d'accueil ne sont pas enregistrées. Si vous quittez cette page, elles seront perdues.",
+          "confirm": "Quitter",
+          "cancel": "Rester"
+        }
       },
       "tutorial": {
         "title": "Proposer automatiquement la prise en main",
@@ -6515,11 +6574,11 @@
         },
         "home": {
           "title": "Accueil",
-          "body": "Votre point de départ : les agents que vous avez utilisés récemment et une recherche pour retrouver rapidement un agent ou une équipe."
+          "body": "Retrouvez ici vos {{agentsNicknamePlural}}, une recherche et, si elle est disponible, une barre pour poser directement une question."
         },
         "marketplace": {
           "title": "Marketplace",
-          "body": "Le catalogue de la plateforme. Parcourez les équipes ouvertes pour les rejoindre, et découvrez les agents et les prompts que d'autres équipes ont publiés pour les réutiliser dans les vôtres."
+          "body": "Parcourez les équipes ouvertes, les {{agentsNicknamePlural}} et les prompts publiés. Dans les prompts, découvrez aussi les plus utilisés."
         },
         "help": {
           "title": "Centre d'aide",

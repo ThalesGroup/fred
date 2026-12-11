@@ -159,14 +159,17 @@ for diagnosis.
 
 ### Home agent launchers
 
-Home displays up to five distinct usable agents: recent conversation activity
+Home displays up to six distinct usable agents: recent conversation activity
 first, then accessible default-team/personal suggestions. One SQL-backed product
 query replaces KPI and per-team catalog requests. Loading, retryable failure,
 successful empty state and partial history failure have separate messages. A
 partial failure preserves suggestions. Reopening home refreshes permissions
 and ranking. Legacy conversations have no inferred activity date.
 
-Both home layouts show a short salutation. Two thirds of draws name the browser's local weekday.
+On the classic home, the agent heading and its icon are centered above the
+cards as the launcher wraps from three columns to two or one.
+
+The classic home shows a short salutation. Two thirds of draws name the browser's local weekday.
 Other draws use a morning, afternoon or evening greeting, a neutral welcome, or a short
 salutation for Monday morning, Friday afternoon or the weekend.
 The selection stays fixed while home is open. Themes can customize the heading with the existing
@@ -180,23 +183,51 @@ home greeting translation keys.
 **Status:** Functional; visual review pending.
 
 Chosen in Administration > Interface (simple or advanced home, platform-wide).
-Only the "Quick access" tab changes: theme logo greeting (no subtitle), a
-"Featured" banner (7 s rotation, paused on hover/focus and under reduced
-motion, pause/previous/next/dots), a text-only question field for the agent the
-admin picks (hidden when none, the chat composer's send button), then the
-unchanged home agent selection as team agents page cards (`AgentCard`,
-read-only) in rows of three with a centered last row. The content and the bar
-(tabs left, search right) are 828 px wide. The greeting logo is 80 CSS px wide
-and retains its aspect ratio. The banner is a large agent card
-(shared `AgentChatButton`) on a sliding track: off-screen slides are inert and
+The admin card keeps Cancel and Save in its header. With the simple home selected, it hides
+the question agent and featured agents fields, which only the advanced home uses; their saved
+values are kept. Each visibility switch (trends, responsible AI) has a one-line description.
+Leaving the page with unsaved changes asks for confirmation (router blocker, as in the wiki);
+reload or tab close falls back to the browser's own prompt.
+The advanced home starts with a theme logo and welcome, followed by the question
+field for the agent the admin picks (hidden when none), then a "Featured"
+banner (7 s rotation, paused on hover/focus and under reduced motion,
+pause/previous/next/dots). Search sits next to the home agent selection,
+displayed as read-only `AgentCard` cards in two columns, followed by the
+responsible AI cleanup panel and an activity button when analytics are available.
+The activity view (`HomeActivity`) opens in place: a Home back button on its own
+line, then the title and the 7/30/90-day period, four indicators (conversations,
+messages, agents used, tokens), daily token usage, most-used agents and token
+consumption with its footprint. No personal quota or generated-document count is
+exposed, so neither is shown. The content is at most 828 px wide; the Trends, Your activity and Home buttons span the whole home card, past the 1160 px page, to sit at its edges. The greeting logo is
+120 CSS px wide and retains its aspect ratio. Compact home search shortens its
+placeholder with available width while keeping its full accessible name. The
+banner is a large agent card
+on a sliding track: off-screen slides are inert and
 shrink/fade, edge copies keep the wrap going the same way, no motion under
 reduced motion. Chat, dots and "all agents" share the slide's foot row. Agent
 icons use `--secondary-container`; section marks are hidden by default. Themes restyle it with `--home-greeting-color`,
-`--home-marker-*` and color tokens scoped to the slide (frontend README). The admin draft survives refetches: only
+`--home-marker-*`, `--home-section-title-color`, `--home-chart-bar`,
+`--home-chart-current-bar` and color tokens scoped to the slide (frontend README). The admin draft survives refetches: only
 agent names and visibility refresh while an edit is in progress.
 Truncated agent names in home search, rankings, and featured-agent settings, plus
 the featured banner's name, role, and description, reveal the full text on hover.
 The compact recent-agent tiles do the same for name and role.
+
+Administrators can hide the most-used prompts on both home layouts using the
+platform home setting. The advanced home provides a Trends button next to Your
+activity, opening a dedicated view with a Home button. The default is visible;
+the marketplace ranking remains available. Rankings show recorded total uses
+without an invented time trend.
+
+Administrators can likewise hide the responsible AI section (cleanup panel and
+indicators) on both home layouts. It is shown only when `/me/home` returns
+`show_responsible_ai: true`.
+
+Advanced home headings use `rework.home.advanced.welcome` and `welcomeNamed`
+with `siteDisplayName` and `name`. Themes that customized the previous shared
+`rework.home.greeting` keys must override these new keys to customize the advanced
+heading; the classic home retains the old keys. The marketplace prompt catalog
+shows the eight most-used prompts by recorded use count without an estimated trend.
 
 
 ### Platform skills presentation and administration
@@ -3536,6 +3567,9 @@ browser; step 2 is a full-width `ButtonGroup` tab strip (`variant="radio"`,
 - **Prompts** — every `ui.group == "Prompts"` field, unchanged content.
 - **Outils** - the Simple view offers two document packs, Attachments and Team documents, each turning on one `document_access` source (`attachments` / `team_documents`). Shared members (document access, tabular, summarize, verbatim, extract) stay while either pack is on; similarity belongs to Team documents only; turning off the last pack deselects document access. Library binding lives under Team documents. A pack reads on when document access is selected and its source is on; legacy configs are read through the source mapping on load, without rewriting the stored selection. In Advanced, the Documents card shows the two source switches first, hides the scope fields while Team documents is off (a hidden `visible_when` gate also hides its dependants), and turning off the last source deselects the card (both sources reset to on). Pack cards are compact for small screens: `radius-s`, 12px padding, a 32px icon, `title-small` / `body-small` text and 32px section headers. They have no switch: the card body is the pack's switch (`role="switch"`, pointer cursor, its own hover), and a separate full-height end segment with its own hover expands the included capabilities. The on state shows through the primary title and icon colors, and a missing admin-enabled capability shows as an error icon next to the title. Inactive pack and Advanced cards use `surface-container-low`, active ones `surface-container` with a 0.5px primary border at 70% (pack cards). Reasoning comes first; turning it on also ticks "on by default". The tab header reads "Activer des capacités pour votre agent" with a "En savoir plus" link to the Help Center Capabilities page; the info banner and the empty "Actions and integration" section are gone; Advanced switches are `small`. An agent without free selection (`supports_capabilities=false`, the Graph default) gets no capability packs: Simple lists its included capabilities under "Inclus avec cet agent" as `CapabilityCard`s with a neutral `StatusBadge` "Incluse" in place of the switch, each with its configuration (Documents keeps the Team documents library-binding control, others the `CapabilityConfigForm`); Advanced shows the same cards with the full config form; an agent that includes nothing shows one neutral empty-state line.
   The **Search the web** pack under **Data and knowledge** selects the native web research capability.
+  **Technical diagrams** appears in Advanced when the current space can use it.
+  Its switch starts on for new agents and keeps the creator's choice when the
+  creation assistant applies suggested tools.
 - **Agent form layout** - 720px max width; small section tabs (equal widths, 36rem) centered over a full-width 50% `outline-muted` divider at mid-height; Name (40%) and Role (60%) share one row. `SettingsModal` exposes `--settings-modal-max-width`, `--settings-modal-header-padding`, `--settings-modal-body-padding-inline` and `--settings-modal-body-padding-bottom`, and its header actions wrap under the title only when they no longer fit in the card.
 - **Engagement** — required "Cas d'usage" field (large `TextArea`, label + placeholder, no field-level hint text), persisted as `ManagedAgentInstanceSummary.usage_statement` (screens agent purpose for platform/org risk). A compliance-framing paragraph sits above the textarea ("Afin de garantir la conformité de votre agent aux normes et règlementations en vigueur...", i18n'd) explaining why the field is mandatory.
 
@@ -4379,6 +4413,26 @@ _(none yet)_
   these `localOnly` tasks instead of calling an endpoint that never heard of them.
 
 ---
+
+### Technical diagram drawer
+
+The first published diagram in a live conversation opens the right-hand drawer.
+Draw.io, Word, PowerPoint, HTML and Excel replies share `ArtifactCard`. The
+diagram card's open action selects its exact revision. The tab strip selects
+diagrams, and the icon toolbar provides zoom, fit and download controls with
+tooltips. Opening an earlier revision exposes a return to the latest one.
+Start a fork from the historical reply to edit from that point. The drawer remembers the selected
+tab and revision in the browser when the user opens Attachments or returns
+to the conversation.
+
+The selected tab and revision are the default target for chat edits.
+A clear reference to a different diagram in the request takes priority.
+Chat edits can change block and connector properties, move or resize blocks,
+align them and set the gap. A request to undo restores the previous published
+state in a new revision of the same tab. Earlier reply cards still open the
+revisions they delivered. The read-only preview can be panned and exports the
+displayed revision as PNG or native `.drawio`. Its renderer and supported
+shapes are served locally.
 
 ### `WritableDocumentPane` (writable_document capability)
 

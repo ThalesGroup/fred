@@ -78,12 +78,6 @@
   }
 }
 
-.hint {
-  margin: 0;
-  color: var(--on-surface-retreat);
-  font: var(--font-body-small);
-}
-
 @media (prefers-reduced-motion: reduce) {
   .box {
     transition: none;

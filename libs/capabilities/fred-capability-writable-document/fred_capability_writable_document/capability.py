@@ -145,7 +145,8 @@ _WRITE_INSTRUCTIONS = (
     "WRITABLE DOCUMENT: when the user asks — in any wording or language — to "
     "write, create, draft, or produce a document, report, email, memo, "
     "meeting notes, or any other textual deliverable, you MUST open it in the "
-    "editor; never write the deliverable itself in the chat. If the finished "
+    "editor; never write the deliverable itself in the chat. When the user chooses the "
+    "configured Word template, use the Word Template tools if available. If the finished "
     "Markdown already exists in the conversation workspace and the "
     "open_writable_document tool is available, call it with the file path. "
     "Otherwise call the write_document tool with the full content. "
@@ -372,6 +373,7 @@ class WritableDocumentCapability(AgentCapability[EmptyModel, EmptyModel, EmptyMo
 
     manifest = CapabilityManifest(
         id=WRITABLE_DOCUMENT_CAPABILITY_ID,
+        supports_default_activation=True,
         version="0.1.5",
         name="capability.writable_document.name",
         description="capability.writable_document.description",

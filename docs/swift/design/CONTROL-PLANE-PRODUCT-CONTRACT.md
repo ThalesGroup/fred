@@ -1439,6 +1439,18 @@ feedback. Frontend consumes the generated hooks via the friendly aliases
 `useDisableTeamCapabilityMutation` / `useSetCapabilityDefaultOnMutation` in
 `controlPlaneApiEnhancements.ts`; the dashboard lives at `/admin/capabilities`.
 
+`PUT /admin/capabilities/{capability_id}/agent-default` stores automatic
+inclusion for an eligible native tool under `capability#can_manage`. The
+`agent_default` catalog field reports this setting. Eligible pods declare
+`supports_default_activation` for tools that run with their built-in settings
+without agent assets or preparation. Runtime service availability can restrict
+inheritance by pod. Teams and personal spaces still need
+`can_use`. Agent saves store explicit selections, including tools with custom
+settings, in `capability_ids` and exclusions in
+`excluded_inherited_capability_ids`, which an omitted update field preserves.
+Template and agent list responses expose inherited tools in
+`inherited_capability_ids` separately.
+
 **2026-07-16 — personal-space class scope (CAPAB-01 / #1961 amendment).** The personal-space capability class
 is now pure FGA runtime state, admin-toggleable like `default_on` — replacing the
 withdrawn config-only `platform.capabilities.personal_defaults` first-touch
@@ -5288,7 +5300,8 @@ and are gated by the pod's capability-manager check
 `GET /control-plane/v1/me/home-agents` accepts optional `limit` (default 5,
 integer 1-20; invalid values return 422) and returns `HomeAgentsResponse`: at
 most that many existing `ManagedAgentInstanceSummary` items in `agents`, plus
-`history_unavailable` (normally false). Current `CAN_USE_TEAM_AGENTS` access,
+`history_unavailable` (normally false). The home UI explicitly requests six
+agents. Current `CAN_USE_TEAM_AGENTS` access,
 enabled state, suspension and current readiness-gating preparations are checked
 before the limit. Known activity in
 the caller's non-deleted conversations ranks first, descending; case-insensitive
@@ -5316,6 +5329,16 @@ suspended or no longer default-team agent may stay saved and reads back
 `available: false`. The GET also lists `candidates`: enabled, unsuspended
 agents of the platform default teams, the only ones the admin page offers.
 Each PUT emits audit event `platform.home.updated`.
+The optional `show_trends` setting defaults to true, controls prompt rankings
+on both home layouts, and is preserved when omitted by an older PUT client.
+It is returned to administrators and in `/me/home`, and stored in the shared
+`platform_ui_settings.home_show_trends` column. It does not affect the marketplace.
+The optional `show_responsible_ai` setting follows the same rules (default
+true, preserved when omitted, returned to administrators and in `/me/home`,
+stored in `platform_ui_settings.home_show_responsible_ai`) and hides the
+responsible AI section on both home layouts.
+`GET /marketplace/prompts` accepts an optional `limit` from 1 to 500 (default
+500); the home ranking requests eight entries so database work is bounded.
 
 `GET /control-plane/v1/me/home` returns `HomeShowcaseResponse`: the layout and,
 in order, the featured agents the caller can chat with (enabled, unsuspended,

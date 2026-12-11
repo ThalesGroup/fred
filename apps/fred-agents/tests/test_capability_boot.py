@@ -137,6 +137,7 @@ _SHIPPED_CAPABILITY_IDS = frozenset(
         "ppt_filler",
         "spreadsheet",
         "team_wiki",
+        "technical_diagram",
         "word_template",
         "writable_document",
         "web_research",
@@ -150,6 +151,11 @@ def test_discover_finds_every_shipped_capability() -> None:
     discovered = registry.discover()
 
     assert set(discovered) == _SHIPPED_CAPABILITY_IDS
+    assert {
+        cap_id
+        for cap_id in discovered
+        if not registry.capability(cap_id).manifest.supports_default_activation
+    } == {"open_writable_document", "ppt_filler", "word_template"}
 
 
 def test_default_mcp_catalog_loads_packaged_instructions(
