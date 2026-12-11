@@ -138,3 +138,9 @@
   color: var(--on-surface-retreat);
   font: var(--font-body-small);
 }
+
+/* The overview tabs beside the page title: a little air after the title. */
+.titleTabs {
+  display: flex;
+  margin-inline-start: var(--spacing-s);
+}

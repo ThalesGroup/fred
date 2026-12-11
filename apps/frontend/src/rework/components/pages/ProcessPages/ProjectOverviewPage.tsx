@@ -362,7 +362,7 @@ export default function ProjectOverviewPage() {
   const tabsControl = (
     <ButtonGroup
       variant="tabs"
-      size="small"
+      size="2xs"
       color="secondary"
       aria-label={t("rework.processes.project.tabs.label")}
       selectedIndex={tabs.indexOf(tab)}
@@ -404,13 +404,11 @@ export default function ProjectOverviewPage() {
       )}
     </>
   );
-  // The tabs sit at the start of the header actions, left of the tab's own actions.
   const headerActions = !editing ? (
-    !showTabs ? undefined : (
-      <>
-        {tabsControl}
-        {tab === "process" ? historyAction : activityActions}
-      </>
+    !showTabs ? undefined : tab === "process" ? (
+      historyAction || undefined
+    ) : (
+      activityActions
     )
   ) : (
     <>
@@ -537,6 +535,8 @@ export default function ProjectOverviewPage() {
               ? t("rework.processes.project.subtitleNamed", { name: projectName })
               : t("rework.processes.project.subtitle")
           }
+          // The tabs sit right next to the title.
+          titleAction={showTabs ? <span className={styles.titleTabs}>{tabsControl}</span> : undefined}
           actions={headerActions}
         />
       )}
