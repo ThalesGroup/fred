@@ -30,9 +30,8 @@ identifier format or lookup API.
 | Skill | `skill_id` UUID; package `name` unique within `space_id` | No separate display/logical-name pair. [`save` and `resolve`](../../apps/control-plane/src/skills/mod.rs) preserve identity on package replacement and distinguish cross-space homonyms by UUID and owning space. |
 | Model offer | [`ModelOfferKey`](../../libs/fred-rust-sdk/src/inference.rs): `source_id` + `upstream_model_id` | The source distinguishes identical upstream names. Selection and policy use the complete key; a provider-reported name is not [admission evidence](A13-models.md#responsibility-and-implementation). |
 
-The [base schema](../../apps/control-plane/migrations/0001_schema.sql) and
-[skill schema](../../apps/control-plane/migrations/0017_space_skills.sql) enforce
-the stored keys and uniqueness. Conversation metadata retains the agent UUID,
+The [base schema](../../apps/control-plane/migrations/0001_schema.sql), its
+`skill` table included, enforces the stored keys and uniqueness. Conversation metadata retains the agent UUID,
 configuration revision and display label without cascading deletion of provenance;
 [`usage/read.sql`](../../apps/control-plane/src/sessions/usage/read.sql) prefers the
 current label and falls back to the retained label. This is not a universal
@@ -60,12 +59,12 @@ are outside this catalogue.
 | `agent_memory_note` | Shared notes of one agent instance; forgotten and revised notes stay as history, the instance's deletion removes them. Sessions are provenance only. |
 | `agent_memory_proposal` | A member's pending remember, edit or forget, then its decision; an approved one records the resulting note, authored by the proposer. Removed with the instance. |
 | `runtime_catalog`, `capability_source`, `capability_offer`, template/capability policies | Pod, managed MCP and application offers; shared organization and local authorization ceilings. |
-| `application` | Organization-owned application registry: immutable UUID/logical name/owner, trusted UI/API destinations and entry permission. Presentation belongs to the linked offer; authorization uses organization capability policy; see [implementation references](#hosted-application-implementation-references). |
-| `mcp_connection` | Space-owned configuration and published tools; purge removes offer projections and permissions. The organization management journey awaits [functional reception](../../apps/control-plane/README.md#managed-mcp-connections-reception-pending). |
+| `application` | Organization-owned application registry: immutable UUID/logical name/owner, trusted UI/API destinations and entry permission. It owns its presentation metadata, which Control Plane projects onto the linked offer in the same transaction; authorization uses organization capability policy; see [implementation references](#hosted-application-implementation-references). |
+| `mcp_connection`, `mcp_connection_observation` | Space-owned configuration and published tools; the observation is the last test of the current configuration, discarded when it changes. Purge removes offer projections and permissions. The organization management journey awaits [functional reception](../../apps/control-plane/README.md#managed-mcp-connections-reception-pending). |
 | Model source, offer and policy tables | [Organization model governance](A13-models.md). |
 | `folder`, `document`, `document_content`, `document_current` | Document placement, stored-content references and current content; bytes live in object storage. |
-| `document_upload`, `document_processing`, `generation`, `artifact`, `document_storage` | Upload receipts, exact-content processing attempts, derived output inventories and installation storage binding. |
-| `kb_definition`, `kb_instance`, `kb_run`, `kb_source_document` | [Managed-mirror admission](A9-documents.md#managed-mirror-admission), durable collection runs and source-to-document identity; document storage and policy remain shared. |
+| `document_upload`, `document_processing`, `generation`, `artifact`, `document_storage`, `document_storage_inventory` | Upload receipts, exact-content processing attempts, derived output inventories, installation storage binding and its orphan sweep. |
+| `kb_definition`, `kb_instance`, `kb_schedule`, `kb_run`, `kb_source_document` | [Managed-mirror admission](A9-documents.md#managed-mirror-admission), the scheduler's next admission, durable collection runs and source-to-document identity; document storage and policy remain shared. |
 | `powerpoint_file`, `capability_preparation` | [Managed PowerPoint originals and prepared data](A9-documents.md#powerpoint-builder-data). |
 | `wiki_page`, `wiki_revision` | Space-owned Wiki tree of pages and files and every proposal; a draft is bound to its conversation, accepted provenance survives it. That conversation is the Wiki's space's, or its agent belongs to that space (a team agent run in a project proposes to the team's Wiki on request). A file revision owns one `purpose='wiki'` document copy of an output of that conversation. |
 | `deletion` | Durable cleanup receipt, deliberately surviving removal of its target. `document_session_id` retains attachment provenance so team activity excludes private documents even after purge. |
@@ -73,6 +72,7 @@ are outside this catalogue.
 | `user_identity`, `terms_acceptance` | Observed directory profile and personal consent; neither grants content access. |
 
 The ER diagram lists all tables, columns and keys; this table groups responsibilities.
+[Configuration and data classes](A15-configuration-and-data.md) gives each table its class.
 The [document storage reference](A9-documents.md#processing-behavior) distinguishes
 the shared replacement and reprocessing foundation from human admission, which
 still refuses processing after success, and the run-scoped managed-mirror boundary.
@@ -95,9 +95,8 @@ kinds of rule. This catalogue serves diagnosis and maintenance.
 | Effect | None | Related rows change in the same transaction |
 
 Declarative CHECK constraints raise the same assertion signal.
-[Migration 0035](../../apps/control-plane/migrations/0035_trigger_diagnostics.sql)
-adds missing constraint/table diagnostics to existing triggers without changing
-their invariants or SQLSTATE. Every trigger needs
+Assertion triggers in the [baseline schema](../../apps/control-plane/migrations/0001_schema.sql)
+report constraint/table diagnostics with their SQLSTATE. Every trigger needs
 a comment starting with `assertion: immutability - `, `assertion: consistency - `
 or `effect: `. `make -C docs/architecture check-models` rejects a missing or
 malformed comment and a stale table. `document_move` is schema preparation: no
@@ -108,8 +107,6 @@ application path writes it yet.
 | --- | --- | --- | --- | --- |
 | 1. Immutability | `agent_instance` | `agent_definition` / `protect_agent_definition` | BEFORE INSERT OR UPDATE / ROW | agent identity, placement and creation provenance; edit attribution |
 | 1. Immutability | `application` | `application_identity` / `preserve_application_identity` | BEFORE UPDATE / ROW | application UUID, logical name and owning organization |
-| 1. Immutability | `business_process_case` | `business_process_case_immutable` / `protect_business_process` | BEFORE UPDATE / ROW | adopted method and creation request remain unchanged |
-| 1. Immutability | `business_process_review` | `business_process_review_immutable` / `protect_business_process` | BEFORE UPDATE / ROW | submitted input and terminal reviews remain unchanged |
 | 1. Immutability | `business_process_workspace` | `business_process_workspace_immutable` / `protect_business_process_workspace` | BEFORE UPDATE / ROW | workspace identity remains unchanged; every update advances revision |
 | 1. Immutability | `business_process_workspace_decision` | `business_process_workspace_decision_immutable` / `protect_business_process_workspace` | BEFORE UPDATE / ROW | authenticated workspace decisions cannot be rewritten |
 | 1. Immutability | `document` | `document_copy_frozen` / `forbid_document_copy_change` | BEFORE UPDATE / ROW | published Wiki and marketplace copies keep their bytes until retirement |
@@ -136,7 +133,6 @@ application path writes it yet.
 | 2. Cross-row consistency | `agent_template_policy` | `agent_template_policy_organization` / `require_organization_space` | BEFORE INSERT OR UPDATE / ROW | template policy belongs to an organization |
 | 2. Cross-row consistency | `application` | `application_organization` / `require_model_policy_organization` | BEFORE INSERT OR UPDATE / ROW | application owner is an organization |
 | 2. Cross-row consistency | `avatar` | `avatar_space_kind` / `require_team_avatar` | BEFORE INSERT OR UPDATE / ROW | collective avatars belong only to teams and projects; personal avatars belong to subjects |
-| 2. Cross-row consistency | `business_process_decision` | `business_process_decision_immutable` / `protect_business_process` | BEFORE INSERT OR UPDATE / ROW | only the nominated reviewer owns an immutable decision |
 | 2. Cross-row consistency | `document` | `document_current_valid` / `protect_document_current` | BEFORE INSERT OR UPDATE / ROW | live owned content and atomic exact-content source publication |
 | 2. Cross-row consistency | `document` | `kb_source_placement` / `protect_kb_source_placement` | BEFORE UPDATE / ROW | managed source placement and name are immutable |
 | 2. Cross-row consistency | `document_content` | `document_preview_valid` / `protect_document_preview` | BEFORE INSERT / ROW | preview belongs to its primary content |
@@ -157,7 +153,9 @@ application path writes it yet.
 | 2. Cross-row consistency | `organization_capability` | `organization_owned_offer_scope` / `require_owned_offer_permission_scope` | BEFORE INSERT OR UPDATE / ROW | owned offer authorization stays in its organization |
 | 2. Cross-row consistency | `organization_home_agent` | `organization_home_agent_placement` / `protect_organization_home_agent` | BEFORE INSERT OR UPDATE / ROW | home agents belong to teams or projects of the same organization |
 | 2. Cross-row consistency | `organization_home_settings` | `home_settings_organization` / `require_organization_space` | BEFORE INSERT OR UPDATE / ROW | home settings belong to an organization |
+| 2. Cross-row consistency | `organization_model_catalog` | `model_catalog_credential` / `require_model_credential` | AFTER INSERT OR UPDATE / ROW | an active catalogue has its credential, a deleted one none |
 | 2. Cross-row consistency | `organization_model_catalog` | `model_catalog_organization` / `require_model_policy_organization` | BEFORE INSERT OR UPDATE / ROW | a catalogue belongs to an organization |
+| 2. Cross-row consistency | `organization_model_credential` | `model_credential_catalog` / `require_model_credential` | AFTER INSERT OR UPDATE OR DELETE / ROW | a credential belongs to an active catalogue, which keeps it |
 | 2. Cross-row consistency | `organization_model_initialization` | `model_initialization_organization` / `require_model_policy_organization` | BEFORE INSERT OR UPDATE / ROW | model initialization belongs to an organization |
 | 2. Cross-row consistency | `organization_model_policy` | `model_policy_organization` / `require_model_policy_organization` | BEFORE INSERT OR UPDATE / ROW | model policy belongs to an organization |
 | 2. Cross-row consistency | `organization_model_policy` | `organization_embedding_locked` / `keep_locked_embedding` | BEFORE UPDATE OR DELETE / ROW | an indexed corpus changes models only after successful reconstruction |
@@ -181,7 +179,6 @@ application path writes it yet.
 | 2. Cross-row consistency | `team_join_link` | `team_join_link_space` / `require_team_join_link` | BEFORE INSERT OR UPDATE / ROW | shareable membership links belong only to teams |
 | 3. Effects | `agent_instance` | `capability_agent_retirement` / `invalidate_capability_preparation` | BEFORE DELETE / ROW | mark agent capability preparations obsolete |
 | 3. Effects | `agent_instance` | `powerpoint_agent_retirement` / `retire_powerpoint_owner` | BEFORE DELETE / ROW | retire the agent PowerPoint files and schedule cleanup |
-| 3. Effects | `capability_preparation` | `template_readiness` / `refresh_template_readiness` | AFTER INSERT OR UPDATE / ROW | recompute agent readiness from every current capability preparation |
 | 3. Effects | `conversation_trace` | `conversation_trace_erasure` / `retire_trace_objects` | BEFORE DELETE / ROW | deleting capture metadata preserves durable evidence cleanup inventory |
 | 3. Effects | `document` | `document_account` / `account_document` | BEFORE INSERT OR DELETE / ROW | adjust local and organization used storage bytes |
 | 3. Effects | `document` | `document_contents_retirement` / `retire_document_contents` | AFTER UPDATE / ROW | schedule retired contents and superseded generation cleanup |
@@ -240,7 +237,7 @@ write authorization, departure and deletion to existing common mechanisms.
 
 The generator checks anchor existence, adjacent comments and link freshness;
 it does not prove the function's behavior. Test presence is not an execution result
-or deployed acceptance. [SQL publication constraints](../../apps/control-plane/migrations/0018_marketplace.sql)
+or deployed acceptance. [SQL publication constraints](../../apps/control-plane/migrations/0001_schema.sql)
 remain separate from the source prompt's ownership. The
 [marketplace transactions](../../apps/control-plane/src/marketplaces/store.rs)
 implement snapshot approval, withdrawal and installation receipts; the
@@ -276,7 +273,7 @@ acceptance of an application's business operations.
 
 | Source | Responsibility |
 | --- | --- |
-| [Migration 0034](../../apps/control-plane/migrations/0034_hosted_applications.sql) and [0056](../../apps/control-plane/migrations/0056_organization_applications.sql) | Organization-owned registry and one linked `capability_offer` under `$applications`; no runtime entry. Logical names are unique within an organization; purge cascades to its registry and offers. |
+| [`application`](../../apps/control-plane/migrations/0001_schema.sql) | Organization-owned registry and one linked `capability_offer` under `$applications`; no runtime entry. Logical names are unique within an organization; purge cascades to its registry and offers. |
 | [Registry handlers](../../apps/control-plane/src/applications/http.rs) | Organization Owner registration, unauthorized initially; revision-checked updates; authorized collective-space catalogue without internal URLs. |
 | [Admission](../../apps/control-plane/src/applications/mod.rs) and [capability policy](../../apps/control-plane/src/agents/enablement.rs) | Existing entry permission and organization ceiling, narrowed by team/project policy; personal spaces excluded. |
 | [Proxy](../../apps/control-plane/src/applications/proxy.rs) | Approved destination, bounded transport and credential separation; see the [root transport inventory](A12-control-plane-api.md#root-application-transport). |

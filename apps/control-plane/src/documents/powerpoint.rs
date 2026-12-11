@@ -521,12 +521,11 @@ impl Storage {
         if let Some(agent) = agent
             && changed
         {
-            sqlx::query("update agent_instance set configuration_revision=configuration_revision+1,preparation_id=null,preparation_state='ready',preparation_error=null where agent_instance_id=$1")
+            sqlx::query("update agent_instance set configuration_revision=configuration_revision+1 where agent_instance_id=$1")
                 .bind(agent).execute(&mut *tx).await?;
             // Removing PPT advances the shared revision without invalidating Word's prepared originals.
             sqlx::query("update capability_preparation p set configuration_revision=a.configuration_revision from agent_instance a where p.agent_instance_id=a.agent_instance_id and a.agent_instance_id=$1 and p.capability_id='word_template' and p.state<>'obsolete'")
                 .bind(agent).execute(&mut *tx).await?;
-            word::refresh(&mut tx, agent).await?;
         }
         tx.commit().await?;
         Ok(())

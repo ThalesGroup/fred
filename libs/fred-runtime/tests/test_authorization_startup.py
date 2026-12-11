@@ -42,6 +42,7 @@ def startup(monkeypatch, minimal_config, restore_pod_security):
     monkeypatch.setattr(container, "_sql_engine", sql)
     monkeypatch.setattr(container, "initialize_sql", AsyncMock())
     monkeypatch.setattr(container, "initialize_filesystem", AsyncMock())
+    monkeypatch.setattr(container, "initialize_web_research", AsyncMock())
     monkeypatch.setattr(container, "get_filesystem", lambda: SimpleNamespace())
     monkeypatch.setattr(agent_app, "build_pod_container", lambda _: container)
     monkeypatch.setattr(agent_app, "_build_chat_model_factory", lambda _: None)
@@ -55,7 +56,18 @@ def boot(state):
 def test_lifespan_initializes_sql_and_closes_resources(startup):
     with boot(startup):
         startup.container.initialize_sql.assert_awaited_once()
+        startup.container.initialize_web_research.assert_awaited_once()
         assert get_runtime_context().config.control_plane_http_client is not None
+    startup.sql.dispose.assert_awaited_once()
+
+
+def test_lifespan_refuses_unready_web_research_and_closes_resources(startup):
+    startup.container.initialize_web_research.side_effect = RuntimeError(
+        "Web research activity migration is required."
+    )
+    with pytest.raises(RuntimeError, match="Web research activity migration"):
+        with boot(startup):
+            pytest.fail("unready web research must fail startup")
     startup.sql.dispose.assert_awaited_once()
 
 
@@ -87,3 +99,4 @@ async def test_worker_boot_requests_sql_without_conversation_stores(startup):
     await prepare_authorization(startup.container, conversations=False)
     startup.container.initialize_sql.assert_awaited_once_with(conversations=False)
     startup.container.initialize_filesystem.assert_not_awaited()
+    startup.container.initialize_web_research.assert_not_awaited()

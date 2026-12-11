@@ -281,11 +281,7 @@ class PodApplicationContext:
 
         policy = self.configuration.web_research
         if self._sql_engine is None:
-            if policy.enabled:
-                raise RuntimeError(
-                    "Web research requires durable SQL activity storage."
-                )
-            return
+            raise RuntimeError("Web research requires durable SQL activity storage.")
         store = WebResearchActivityStore(
             self._sql_engine,
             policy.activity_retention_days,
@@ -293,18 +289,13 @@ class PodApplicationContext:
         try:
             await store.check_ready()
         except Exception:
-            if policy.enabled:
-                raise RuntimeError(
-                    "Web research activity migration is required."
-                ) from None
-            return
+            raise RuntimeError("Web research activity migration is required.") from None
         self.web_research_activity = store
-        if policy.enabled:
-            self.web_research = WebResearchService(
-                policy,
-                self._sql_engine,
-                service_name=self.configuration.app.runtime_id,
-            )
+        self.web_research = WebResearchService(
+            policy,
+            self._sql_engine,
+            service_name=self.configuration.app.runtime_id,
+        )
         self._kpi_tasks.append(asyncio.create_task(self._purge_web_activity()))
 
     async def _purge_web_activity(self) -> None:

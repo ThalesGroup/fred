@@ -258,7 +258,8 @@ pub(crate) async fn callable_profiles(
             on policy.template_id = a.template_id and policy.organization_id = $2
          where a.space_id = any($1) and s.deletion_id is null
             and ($3::uuid[] is null or a.agent_instance_id = any($3))
-            and a.enabled and a.preparation_state = 'ready'
+            and a.enabled
+            and (select preparation_state from agent_readiness(a.agent_instance_id, a.configuration_revision)) = 'ready'
          order by array_position($1, s.id) desc, a.display_name, a.agent_instance_id
          limit $4",
     )

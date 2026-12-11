@@ -2773,7 +2773,7 @@ async fn managed_catalogues_preserve_credentials_ownership_metadata_and_file_sou
     assert_eq!(status, 201, "{body}");
     let source = body.as_str().unwrap();
     let saved: Vec<u8> = sqlx::query_scalar(
-        "select encrypted_token from organization_model_catalog where source_id=$1",
+        "select encrypted_token from organization_model_credential where source_id=$1",
     )
     .bind(source)
     .fetch_one(&e.pool)
@@ -3217,7 +3217,9 @@ async fn managed_catalogues_preserve_credentials_ownership_metadata_and_file_sou
     assert!(!available);
     assert!(
         sqlx::query_scalar::<_, Option<Vec<u8>>>(
-            "select encrypted_token from organization_model_catalog where source_id=$1"
+            "select k.encrypted_token from organization_model_catalog c \
+             left join organization_model_credential k using(source_id) \
+             where c.source_id=$1 and c.deleted_at is not null"
         )
         .bind(source)
         .fetch_one(&e.pool)

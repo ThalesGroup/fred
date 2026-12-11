@@ -70,6 +70,9 @@ impl Storage {
         objects.validate_bucket().await?;
         sqlx::query("insert into document_storage(singleton,namespace,endpoint,bucket,prefix) values (true,$1,$2,$3,$4) on conflict do nothing")
             .bind(Uuid::new_v4()).bind(&config.endpoint).bind(&config.bucket).bind(&config.prefix).execute(pool).await?;
+        sqlx::query("insert into document_storage_inventory default values on conflict do nothing")
+            .execute(pool)
+            .await?;
         let (namespace, endpoint, bucket, prefix): (Uuid, String, String, String) = sqlx::query_as(
             "select namespace,endpoint,bucket,prefix from document_storage where singleton",
         )
@@ -147,7 +150,7 @@ impl Storage {
         &self,
         ex: impl sqlx::PgExecutor<'e>,
     ) -> AppResult<()> {
-        let backlog: i64 = sqlx::query_scalar("select coalesce((select sum(size) from document_content where cleaned_at is null and cleanup_after<=clock_timestamp()),0)::bigint + coalesce((select sum(size) from document_upload where status='failed' and cleaned_at is null),0)::bigint + coalesce((select sum(size) from powerpoint_file where status='retired' and cleaned_at is null),0)::bigint + coalesce((select sum(size) from avatar where status<>'active'),0)::bigint + coalesce((select orphan_bytes from document_storage where singleton),0)").fetch_one(ex).await?;
+        let backlog: i64 = sqlx::query_scalar("select coalesce((select sum(size) from document_content where cleaned_at is null and cleanup_after<=clock_timestamp()),0)::bigint + coalesce((select sum(size) from document_upload where status='failed' and cleaned_at is null),0)::bigint + coalesce((select sum(size) from powerpoint_file where status='retired' and cleaned_at is null),0)::bigint + coalesce((select sum(size) from avatar where status<>'active'),0)::bigint + coalesce((select orphan_bytes from document_storage_inventory where singleton),0)").fetch_one(ex).await?;
         if backlog >= self.config.limits.cleanup_backlog_bytes {
             return Err(unavailable());
         }

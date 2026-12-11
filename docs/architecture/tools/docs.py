@@ -30,6 +30,7 @@ Directives:
     schemas <path> <names...> selected JSON/OpenAPI schemas and their referenced types
     source-map <path::function...> Rust functions and their adjacent /// comments
     triggers <path>         PostgreSQL trigger catalogue with mandatory comments
+    classes <path>          tables per class, anchors and configuration-to-state references
     invariants              each invariant of the dossier and the tests proving it
 
 `check` fails when a block differs from its sources, when an invariant has no test,
@@ -228,6 +229,69 @@ def tidy_triggers(path: str) -> None:
     entries = sorted(
         json.loads(file.read_text()), key=lambda entry: (entry["table"], entry["trigger"])
     )
+    file.write_text(json.dumps(entries, indent=2, sort_keys=True) + "\n")
+
+
+CLASSES = ("configuration", "platform", "data", "state", "personal", "secret")
+
+
+def table_classes(entries: dict) -> dict[str, str]:
+    """Each table's class, the start of its comment; refuse a missing or unknown one."""
+    found = {}
+    for entry in entries["tables"]:
+        match = re.fullmatch(r"([a-z]+)(?:: \S[^\n]*)?", entry.get("comment") or "")
+        if not match:
+            raise ValueError(f"{entry['table']}: missing table class comment")
+        if match[1] not in CLASSES:
+            raise ValueError(f"{entry['table']}: unknown table class {match[1]}")
+        found[entry["table"]] = match[1]
+    return found
+
+
+def classes(path: str) -> str:
+    """Render the class catalogue from every table, anchor comments and configuration keys;
+    a configuration-to-data key must be an anchor."""
+    entries = json.loads((ROOT / path).read_text())
+    found = table_classes(entries)
+    anchors, references = [], []
+    for key in entries["foreign_keys"]:
+        source, target = found[key["table"]], found[key["references"]]
+        names = key["columns"]
+        column = f"`{key['table']}.{names[0]}`" if len(names) == 1 else f"`{key['table']}({', '.join(names)})`"
+        if source == "configuration" and target == "data":
+            if not (key.get("comment") or "").startswith("anchor:"):
+                raise ValueError(
+                    f"{key['table']}.{key['columns'][0]}: configuration-to-data key without anchor comment"
+                )
+            anchors.append((column, f"`{key['references']}`", key["comment"]))
+        elif source == "configuration" and target == "state":
+            references.append(row(column, f"`{key['references']}`"))
+    keyed = {(key["table"], name) for key in entries["foreign_keys"] for name in key["columns"]}
+    for entry in entries["columns"]:
+        if entry["comment"].startswith("anchor:") and (entry["table"], entry["column"]) not in keyed:
+            anchors.append(
+                (f"`{entry['table']}.{entry['column']}`", "JSON, no foreign key", entry["comment"])
+            )
+    lines = [row("Class", "Tables"), row("---", "---")]
+    for name in CLASSES:
+        tables = sorted(t for t, c in found.items() if c == name)
+        lines.append(row(f"`{name}` ({len(tables)})", ", ".join(f"`{t}`" for t in tables)))
+    lines += ["", row("Anchor", "Data", "Declared as"), row("---", "---", "---")]
+    lines += [
+        row(column, target, prose(comment.removeprefix("anchor:").strip()))
+        for column, target, comment in sorted(anchors)
+    ]
+    lines += ["", row("Configuration key", "State"), row("---", "---"), *sorted(references)]
+    return "\n".join(lines) + "\n"
+
+
+def tidy_classes(path: str) -> None:
+    classes(path)  # Validate even when the rendered block has not changed yet.
+    file = ROOT / path
+    entries = json.loads(file.read_text())
+    entries["foreign_keys"].sort(key=lambda k: (k["table"], k["columns"], k["references"]))
+    entries["columns"].sort(key=lambda c: (c["table"], c["column"]))
+    entries["tables"].sort(key=lambda t: t["table"])
     file.write_text(json.dumps(entries, indent=2, sort_keys=True) + "\n")
 
 
@@ -571,6 +635,8 @@ def render(directive: str, chapter: Path | None = None) -> str:
     kind, *args = directive.split()
     if kind == "triggers":
         return triggers(*args)
+    if kind == "classes":
+        return classes(*args)
     if kind == "source-map":
         return source_map(args, chapter or DOSSIER / "reference.md")
     if kind == "include":
@@ -650,6 +716,8 @@ if __name__ == "__main__":
         sys.exit(links(rest))
     elif command == "tidy-triggers":
         tidy_triggers(rest[0])
+    elif command == "tidy-classes":
+        tidy_classes(rest[0])
     elif command == "tidy-er":
         tidy_er(rest[0])
     else:

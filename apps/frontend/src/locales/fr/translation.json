@@ -140,7 +140,6 @@
         "intro": "Les valeurs viennent de la configuration de déploiement. Un champ rempli la remplace pour toute la plateforme ; un champ vide reprend la valeur du déploiement. L'URL et la clé du moteur ainsi que le proxy restent dans la configuration de déploiement.",
         "loading": "Chargement des réglages de la recherche web...",
         "loadError": "Impossible de charger les réglages de la recherche web.",
-        "disabled": "La recherche web est désactivée dans la configuration de déploiement (web_research.enabled).",
         "default": "Valeur du déploiement : {{value}}",
         "useDefault": "Valeur du déploiement ({{value}})",
         "none": "aucune",

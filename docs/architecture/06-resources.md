@@ -21,6 +21,8 @@ creation provenance does not grant a private right over collective content.
 [Documents](05-documents.md), [assistant configuration](02.3-agent-administration.md)
 and [security](03-security.md) explain their domain boundaries. Sharing an ownership
 concept does not mean all resources use the same storage or management API.
+[Configuration and data classes](A15-configuration-and-data.md) gives each stored table
+its class and lists the anchors from configuration to data.
 
 ## Names and identity
 

@@ -71,9 +71,9 @@ folders. Multiple selected roots remain independent.
 after purge). Active reads and destination checks exclude retired folder IDs;
 recreating the same sibling name allocates a new UUID and UUID-based path.
 The old receipt cannot target this new folder. The
-[folder retirement migration](../../apps/control-plane/migrations/0026_folder_retirement.sql)
-extends the existing target-kind constraint and indexes all upload states by
-folder; it reuses the existing live-name uniqueness and folder/document indexes.
+[schema](../../apps/control-plane/migrations/0001_schema.sql)
+includes `folder` in the deletion target kinds and indexes all upload states by
+folder; it reuses the live-name uniqueness and folder/document indexes.
 
 [`cleanup::batch`](../../apps/control-plane/src/lifecycle/cleanup.rs) purges up to
 1,000 eligible leaf folders per visit, only from the operation's manifest. It
@@ -282,7 +282,7 @@ is charged once. Public admission still refuses a document with a successful
 attempt; the schema's ability to retain several successes does not expose
 reprocessing or replacement to users.
 
-The [processing-content migration](../../apps/control-plane/migrations/0036_document_processing_content.sql)
+The [processing schema](../../apps/control-plane/migrations/0001_schema.sql)
 prepares those internal transitions. `content_id` and `expected_content_id` are
 non-null, immutable references to content owned by the same document.
 `expected_generation_id` is a nullable compare-and-swap snapshot, not a foreign
@@ -349,8 +349,9 @@ publishes its definitions; a space Owner configures an instance and admits a run
 `kb_service` binds one organization and workload identity; a definition key is
 unique within that service, so separate deployments can publish the same software.
 `kb_definition` binds source ownership and its field declaration, `kb_instance`
-binds immutable configuration and placement, and `kb_run` records admitted scope
-and durable delivery. `kb_source_document` relates a source key to the existing
+binds immutable configuration and placement, `kb_schedule` holds the next scheduled
+admission of an unpaused instance with an interval, and `kb_run` records admitted
+scope and durable delivery. `kb_source_document` relates a source key to the existing
 document identity. These tables carry collection facts, not another document store
 or permission graph.
 
@@ -389,10 +390,10 @@ Implementation references for [conversation documents](05-documents.md#55-docume
 | Runtime adapter to the Control Plane catalogue | [`FredWorkspaceFs`](../../libs/fred-runtime/fred_runtime/integrations/v2_runtime/adapters.py) |
 | Catalogue, upload receipts and conversation-bound reads | [`documents/conversation.rs`](../../apps/control-plane/src/documents/conversation.rs); [storage contract](../../apps/control-plane/README.md#conversation-file-catalogue) |
 | Object erasure before final metadata removal | [`lifecycle/cleanup.rs`](../../apps/control-plane/src/lifecycle/cleanup.rs), [`documents/cleanup.rs`](../../apps/control-plane/src/documents/cleanup.rs) and runtime [`session_fence.py`](../../libs/fred-runtime/fred_runtime/runtime_support/session_fence.py) |
-| Space-owned Wiki, file copies and arbitration | [Wiki schema](../../apps/control-plane/migrations/0015_team_wiki.sql), [files and arbitration](../../apps/control-plane/migrations/0041_wiki_files_and_arbitration.sql); [`wiki/files.rs`](../../apps/control-plane/src/wiki/files.rs) copies a conversation output through the upload journal |
+| Space-owned Wiki, file copies and arbitration | [Wiki schema](../../apps/control-plane/migrations/0001_schema.sql); [`wiki/files.rs`](../../apps/control-plane/src/wiki/files.rs) copies a conversation output through the upload journal |
 
 Acceptance clears the proposed parent in the same transaction as publication
-([migration 0043](../../apps/control-plane/migrations/0043_wiki_accepted_parent.sql),
+([schema](../../apps/control-plane/migrations/0001_schema.sql),
 [`wiki/store.rs`](../../apps/control-plane/src/wiki/store.rs)). Accepted content
 belongs to its entry at its current placement; deleting a former parent cannot
 remove it or its retained history. Pending creations still cascade with their
@@ -439,7 +440,7 @@ These are tool and guidance contracts, not guaranteed model behavior or deployed
 acceptance; no Wiki search UI is implemented. The transaction-bound `WikiIndex` port in
 [`wiki/mod.rs`](../../apps/control-plane/src/wiki/mod.rs) receives catalogue facts
 from publication and metadata changes; projection failure rolls back the write.
-[Migration 0049](../../apps/control-plane/migrations/0049_wiki_search.sql) reuses the
+The [search projection](../../apps/control-plane/migrations/0001_schema.sql) reuses the
 typed page key and cascading deletion, excluding files and rules structurally.
 `index_document` extracts authored fields without IO. Nonconforming stored pages
 remain findable as raw, untyped text. Built-in French and English configurations
@@ -547,7 +548,7 @@ integration; it is separate from Deep's workspace and delivered-file catalogue.
 | Authorized download and Word conversion | [`router.py`](../../libs/capabilities/fred-capability-writable-document/fred_capability_writable_document/router.py) and [`docx_export.py`](../../libs/capabilities/fred-capability-writable-document/fred_capability_writable_document/docx_export.py) in the same package |
 | Editor, launcher and conversation files | Frontend [`useWritableDocuments.ts`](../../apps/frontend/src/rework/features/capabilities/writable_document/useWritableDocuments.ts) merges the persisted list and live snapshots by document identity and timestamp; [`plugin.ts`](../../apps/frontend/src/rework/features/capabilities/writable_document/plugin.ts) contributes the drawer entries through the existing UI plugin index. |
 | Opening and export from conversation files | [`useWritableDocumentFiles.tsx`](../../apps/frontend/src/rework/features/capabilities/writable_document/useWritableDocumentFiles.tsx) reuses editor selection, side-panel requests and authenticated downloads. Listing creates no copy or Control Plane catalogue entry. |
-| Conversation files to Wiki | [`ConversationFilesWikiDialog.tsx`](../../apps/frontend/src/rework/features/teamWiki/ConversationFilesWikiDialog.tsx) shares a selection to one existing or inline-created page with independent retry receipts. [`wiki/files.rs`](../../apps/control-plane/src/wiki/files.rs) reuses authenticated catalogue/export reads and the upload journal; migrations [0044](../../apps/control-plane/migrations/0044_wiki_writable_document.sql) and [0045](../../apps/control-plane/migrations/0045_wiki_conversation_files.sql) protect source identity and copied bytes. No intermediate conversation output is created. |
+| Conversation files to Wiki | [`ConversationFilesWikiDialog.tsx`](../../apps/frontend/src/rework/features/teamWiki/ConversationFilesWikiDialog.tsx) shares a selection to one existing or inline-created page with independent retry receipts. [`wiki/files.rs`](../../apps/control-plane/src/wiki/files.rs) reuses authenticated catalogue/export reads and the upload journal; the [Wiki schema](../../apps/control-plane/migrations/0001_schema.sql) protects source identity and copied bytes. No intermediate conversation output is created. |
 | Export behavior and profile fallback | [Capability package README](../../libs/capabilities/fred-capability-writable-document/README.md) |
 
 The Files drawer is the download entry point: editable documents, catalogue files,
@@ -584,7 +585,7 @@ configuration. A shared database or object store does not transfer ownership.
 | Data | Owner and SQL record | Binary location |
 | --- | --- | --- |
 | Uploaded original | Control Plane: `powerpoint_file`, attached to a space, logical pod and optional agent | S3: `<content.prefix>/<file_id>/input/<filename>` |
-| Preparation identity, state and result reference | Control Plane: `capability_preparation`; agent link in `agent_instance.preparation_id` | None |
+| Preparation identity, state and result reference | Control Plane: `capability_preparation`; agent readiness derived by `agent_readiness` | None |
 | Common-template settings | Control Plane: `organization_powerpoint_settings`, per organization and logical pod | References the original; no additional file |
 | Prepared template and template preview | Pod capability: `cap_ppt_builder_analysis`, identified by `prep:<preparation_id>`; its `job_id` names the published attempt, `template_digest` and `patterns_digest` identify the content | Pod object store: `capabilities/ppt_builder/<preparation_id>/<job_id>/template.pptx` and `patterns.pdf` |
 | Template inventory | Pod capability: `inventory_json` in the same row | None |

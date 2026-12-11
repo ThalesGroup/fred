@@ -1271,11 +1271,6 @@
           "additionalProperties": false,
           "description": "Deployment policy; never editable by an agent or sent to the model.",
           "properties": {
-            "enabled": {
-              "default": false,
-              "title": "Enabled",
-              "type": "boolean"
-            },
             "provider": {
               "default": "duckduckgo",
               "enum": [

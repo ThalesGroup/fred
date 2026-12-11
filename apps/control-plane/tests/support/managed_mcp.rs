@@ -53,7 +53,7 @@ async fn publish_configured_fixture(
     let id = created["id"].as_str().unwrap();
     let tools = json!([{"name":"search","description":"Find","input_schema":{"type":"object"},"output_schema":null,"annotations":null}]);
     // Discovery has its own local HTTP test. This fixture establishes its successful observation.
-    sqlx::query("update mcp_connection set observed_tools=$2,observation_state='available',observation_revision=revision,checked_at=clock_timestamp() where id=$1")
+    sqlx::query("insert into mcp_connection_observation(connection_id,state,checked_at,observed_tools) values ($1,'available',clock_timestamp(),$2)")
         .bind(Uuid::parse_str(id).unwrap()).bind(tools).execute(&e.pool).await.unwrap();
     let (_, list) = request(
         app,
@@ -584,7 +584,8 @@ async fn slow_discovery_cannot_overwrite_a_new_destination() {
     let ((status, _), (edited, new)) = outcome.unwrap();
     assert_eq!(status, 409);
     assert_eq!(edited, 200);
-    assert_eq!(new["observed_tools"], connection["observed_tools"]);
+    // Restoring the destination cleared the observation, as every configuration change does.
+    assert_eq!(new["observed_tools"], json!([]));
     assert_eq!(new["available"], false);
     let (status, _) = request(
         &application,

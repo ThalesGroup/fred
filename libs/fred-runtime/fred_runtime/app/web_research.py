@@ -86,8 +86,6 @@ class WebResearchService:
         client: httpx.AsyncClient | None = None,
         service_name: str = "fred",
     ) -> None:
-        if not config.enabled:
-            raise RuntimeError("Web research is disabled.")
         if engine.echo:
             raise RuntimeError(
                 "Web research activity requires SQL statement logging to be disabled."

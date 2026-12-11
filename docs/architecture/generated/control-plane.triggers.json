@@ -56,27 +56,6 @@
     "when": "BEFORE INSERT OR UPDATE / ROW"
   },
   {
-    "comment": "assertion: immutability - adopted method and creation request remain unchanged",
-    "function": "protect_business_process",
-    "table": "business_process_case",
-    "trigger": "business_process_case_immutable",
-    "when": "BEFORE UPDATE / ROW"
-  },
-  {
-    "comment": "assertion: consistency - only the nominated reviewer owns an immutable decision",
-    "function": "protect_business_process",
-    "table": "business_process_decision",
-    "trigger": "business_process_decision_immutable",
-    "when": "BEFORE INSERT OR UPDATE / ROW"
-  },
-  {
-    "comment": "assertion: immutability - submitted input and terminal reviews remain unchanged",
-    "function": "protect_business_process",
-    "table": "business_process_review",
-    "trigger": "business_process_review_immutable",
-    "when": "BEFORE UPDATE / ROW"
-  },
-  {
     "comment": "assertion: immutability - workspace identity remains unchanged; every update advances revision",
     "function": "protect_business_process_workspace",
     "table": "business_process_workspace",
@@ -89,13 +68,6 @@
     "table": "business_process_workspace_decision",
     "trigger": "business_process_workspace_decision_immutable",
     "when": "BEFORE UPDATE / ROW"
-  },
-  {
-    "comment": "effect: recompute agent readiness from every current capability preparation",
-    "function": "refresh_template_readiness",
-    "table": "capability_preparation",
-    "trigger": "template_readiness",
-    "when": "AFTER INSERT OR UPDATE / ROW"
   },
   {
     "comment": "effect: deleting capture metadata preserves durable evidence cleanup inventory",
@@ -406,11 +378,25 @@
     "when": "BEFORE INSERT OR UPDATE / ROW"
   },
   {
+    "comment": "assertion: consistency - an active catalogue has its credential, a deleted one none",
+    "function": "require_model_credential",
+    "table": "organization_model_catalog",
+    "trigger": "model_catalog_credential",
+    "when": "AFTER INSERT OR UPDATE / ROW"
+  },
+  {
     "comment": "assertion: consistency - a catalogue belongs to an organization",
     "function": "require_model_policy_organization",
     "table": "organization_model_catalog",
     "trigger": "model_catalog_organization",
     "when": "BEFORE INSERT OR UPDATE / ROW"
+  },
+  {
+    "comment": "assertion: consistency - a credential belongs to an active catalogue, which keeps it",
+    "function": "require_model_credential",
+    "table": "organization_model_credential",
+    "trigger": "model_credential_catalog",
+    "when": "AFTER INSERT OR UPDATE OR DELETE / ROW"
   },
   {
     "comment": "assertion: consistency - model initialization belongs to an organization",

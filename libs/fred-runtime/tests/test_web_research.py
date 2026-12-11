@@ -7,6 +7,7 @@ from datetime import datetime, timedelta, timezone
 import httpx
 import pytest
 import pytest_asyncio
+from fred_runtime.app.context import PodApplicationContext
 from fred_runtime.app.web_research import WebResearchService, quota_window
 from fred_runtime.app.web_research_activity import (
     WebResearchActivityBase,
@@ -55,7 +56,7 @@ async def service(monkeypatch):
         transport=httpx.MockTransport(reply),
     )
     backend = WebResearchService(
-        WebResearchDeploymentConfig(enabled=True),
+        WebResearchDeploymentConfig(),
         engine,
         client=client,
     )
@@ -77,6 +78,21 @@ def binding(user="user"):
             session_id="session",
         ),
     )
+
+
+@pytest.mark.asyncio
+async def test_default_pod_initializes_web_research_without_deployment_opt_in(
+    minimal_config, service
+):
+    _, engine = service
+    container = PodApplicationContext(minimal_config)
+    container._sql_engine = engine
+    try:
+        await container.initialize_web_research()
+        assert container.web_research is not None
+        await container.web_research.bind(binding()).check_ready()
+    finally:
+        await container.shutdown()
 
 
 @pytest.mark.asyncio
@@ -290,7 +306,7 @@ def test_quota_window_is_the_utc_calendar_day_or_month():
 
 
 def test_overrides_are_validated_against_the_deployment_policy():
-    defaults = WebResearchDeploymentConfig(enabled=True)
+    defaults = WebResearchDeploymentConfig()
     # A monthly quota needs a month of retained activity to count.
     with pytest.raises(ValidationError, match="at least 31"):
         merge(defaults, {"quota_period": "month"})
@@ -304,7 +320,7 @@ def test_overrides_are_validated_against_the_deployment_policy():
     with_credentials = "https://user:pw@search.example"  # pragma: allowlist secret
     for url in ("http://search.example", with_credentials):
         with pytest.raises(ValidationError, match="HTTPS"):
-            WebResearchDeploymentConfig(enabled=True, provider_url=url)
+            WebResearchDeploymentConfig(provider_url=url)
     with pytest.raises(ValidationError, match="brave provider requires"):
         merge(defaults, {"provider": "brave"})
     # An explicit null overrides a YAML quota with "no quota".

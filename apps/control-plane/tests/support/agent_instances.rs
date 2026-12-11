@@ -1339,8 +1339,8 @@ async fn preparation_combines_pod_controls_and_reasoning_after_capability_govern
         .await
         .unwrap();
     sqlx::query(
-        "insert into model_source (source_id, configuration, state, snapshot_source_revision)
-        values ('models', $1, 'ok', 1)",
+        "with source as (insert into model_source (source_id, configuration) values ('models', $1) returning source_id)
+        insert into model_source_observation (source_id, state, snapshot_source_revision) select source_id, 'ok', 1 from source",
     )
     .bind(
         json!({"source_id":"models","revision":1,"enabled":true,"inference":{

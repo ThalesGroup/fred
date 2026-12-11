@@ -13,7 +13,7 @@ edits them (`Manage`); a team Owner holds no role in its projects and cannot edi
 them. The [space model](../../apps/control-plane/src/domain.rs) returns the nullable
 description with memberships alongside the current name. Absence is the reminder
 state; no placeholder text or separate boolean is persisted. The
-[schema](../../apps/control-plane/migrations/0059_project_parameters.sql) limits a
+[schema](../../apps/control-plane/migrations/0001_schema.sql) limits a
 present value to teams and projects and 20..500 characters, and keeps organizations
 and personal spaces hidden and invite-only. The
 [mutation](../../apps/control-plane/src/spaces.rs) trims and validates input, reuses

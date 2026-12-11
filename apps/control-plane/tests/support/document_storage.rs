@@ -1152,7 +1152,7 @@ async fn document_lost_ack_and_unavailable_provider_keep_durable_outcomes() {
         .0,
         409
     );
-    sqlx::query("update document_storage set orphan_bytes=$1")
+    sqlx::query("update document_storage_inventory set orphan_bytes=$1")
         .bind(d.storage.config.limits.cleanup_backlog_bytes)
         .execute(&d.e.pool)
         .await
@@ -1163,7 +1163,7 @@ async fn document_lost_ack_and_unavailable_provider_keep_durable_outcomes() {
             .0,
         503
     );
-    sqlx::query("update document_storage set orphan_bytes=0")
+    sqlx::query("update document_storage_inventory set orphan_bytes=0")
         .execute(&d.e.pool)
         .await
         .unwrap();
@@ -1296,7 +1296,7 @@ mod processing;
 #[ignore = "needs disposable PostgreSQL and SeaweedFS"]
 async fn shared_swift_bucket_cleanup_preserves_foreign_objects_and_reclaims_owned_late_writes() {
     let d = Documents::start(1024).await;
-    sqlx::raw_sql("create table cleanup_renewal_probe(n int); create function count_cleanup_renewals() returns trigger language plpgsql as $$ begin if new.lease_until is not null then insert into cleanup_renewal_probe values(1); end if; return new; end $$; create trigger cleanup_renewal_probe after update of lease_until on document_storage for each row execute function count_cleanup_renewals()")
+    sqlx::raw_sql("create table cleanup_renewal_probe(n int); create function count_cleanup_renewals() returns trigger language plpgsql as $$ begin if new.lease_until is not null then insert into cleanup_renewal_probe values(1); end if; return new; end $$; create trigger cleanup_renewal_probe after update of lease_until on document_storage_inventory for each row execute function count_cleanup_renewals()")
         .execute(&d.e.pool).await.unwrap();
     let (status, receipt) = d
         .upload("writer", "source.txt", b"source", Uuid::new_v4(), None)
@@ -1617,7 +1617,7 @@ async fn cleanup_inaccessible_original_does_not_starve_other_objects() {
         .bind(failed[0].0).fetch_one(&d.e.pool).await.unwrap();
     assert!(deferred);
     let scanned: bool = sqlx::query_scalar(
-        "select inventory_completed_at is not null and orphan_bytes>0 from document_storage",
+        "select inventory_completed_at is not null and orphan_bytes>0 from document_storage_inventory",
     )
     .fetch_one(&d.e.pool)
     .await
@@ -2669,7 +2669,7 @@ async fn powerpoint_creation_commits_file_configuration_and_intention_together()
     ));
     for _ in 0..50 {
         let state: String = sqlx::query_scalar(
-            "select preparation_state from agent_instance where agent_instance_id=$1",
+            "select preparation_state from agent_instance, agent_readiness(agent_instance_id, configuration_revision) where agent_instance_id=$1",
         )
         .bind(draft)
         .fetch_one(&d.e.pool)
@@ -2683,7 +2683,7 @@ async fn powerpoint_creation_commits_file_configuration_and_intention_together()
     task.abort();
     let _ = task.await;
     let state: String = sqlx::query_scalar(
-        "select preparation_state from agent_instance where agent_instance_id=$1",
+        "select preparation_state from agent_instance, agent_readiness(agent_instance_id, configuration_revision) where agent_instance_id=$1",
     )
     .bind(draft)
     .fetch_one(&d.e.pool)
@@ -2770,7 +2770,7 @@ async fn powerpoint_dispatch_replays_one_workflow_and_reconciles_disappeared_wor
         .unwrap();
     dispatch::tick(&d.e.pool, &config, &client).await.unwrap();
     let state: (String, Option<String>) = sqlx::query_as(
-        "select preparation_state,preparation_error from agent_instance where agent_instance_id=$1",
+        "select preparation_state,preparation_error from agent_instance, agent_readiness(agent_instance_id, configuration_revision) where agent_instance_id=$1",
     )
     .bind(agent)
     .fetch_one(&d.e.pool)

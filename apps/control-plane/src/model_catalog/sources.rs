@@ -157,17 +157,31 @@ async fn update_model_catalog(
         .revision
         .checked_add(1)
         .ok_or_else(|| AppError::Conflict("Catalogue revision exhausted.".into()))?;
-    sqlx::query("update organization_model_catalog set name=$2,encrypted_token=coalesce($3,encrypted_token) where source_id=$1")
-        .bind(&source_id).bind(input.name.trim()).bind(encrypted).execute(&mut *tx).await?;
+    sqlx::query("update organization_model_catalog set name=$2 where source_id=$1")
+        .bind(&source_id)
+        .bind(input.name.trim())
+        .execute(&mut *tx)
+        .await?;
+    if let Some(encrypted) = encrypted {
+        sqlx::query(
+            "update organization_model_credential set encrypted_token=$2 where source_id=$1",
+        )
+        .bind(&source_id)
+        .bind(encrypted)
+        .execute(&mut *tx)
+        .await?;
+    }
+    // Both statements read the previous configuration revision from one snapshot.
     sqlx::query(
-        "update model_source set configuration=$2,
+        "with observation as (update model_source_observation o set
            snapshot_source_revision=case
-               when not $3 and snapshot_source_revision=(configuration->>'revision')::bigint
-               then snapshot_source_revision+1 else snapshot_source_revision end,
-           state=case when $3 then 'not_observed' else state end,
-           checked_at=case when $3 then null else checked_at end,
-           error_code=case when $3 then null else error_code end,
-           refresh_token=null where source_id=$1",
+               when not $3 and o.snapshot_source_revision=(s.configuration->>'revision')::bigint
+               then o.snapshot_source_revision+1 else o.snapshot_source_revision end,
+           state=case when $3 then 'not_observed' else o.state end,
+           checked_at=case when $3 then null else o.checked_at end,
+           error_code=case when $3 then null else o.error_code end,
+           refresh_token=null from model_source s where s.source_id=o.source_id and o.source_id=$1)
+         update model_source set configuration=$2 where source_id=$1",
     )
     .bind(&source_id)
     .bind(SqlJson(&source))
@@ -219,7 +233,7 @@ pub(crate) async fn credential(
     conn: &mut PgConnection,
     source_id: &str,
 ) -> AppResult<Option<String>> {
-    let encrypted: Option<(Vec<u8>,String)> = sqlx::query_as("select c.encrypted_token,s.configuration->'inference'->>'api_root' from organization_model_catalog c join model_source s using(source_id) where c.source_id=$1 and c.deleted_at is null")
+    let encrypted: Option<(Vec<u8>,String)> = sqlx::query_as("select k.encrypted_token,s.configuration->'inference'->>'api_root' from organization_model_catalog c join organization_model_credential k using(source_id) join model_source s using(source_id) where c.source_id=$1 and c.deleted_at is null")
         .bind(source_id).fetch_optional(conn).await?;
     let Some((bytes, api_root)) = encrypted else {
         return Ok(None);
@@ -383,13 +397,26 @@ async fn create_model_catalog(
             "An organization can connect at most 64 active model catalogues.".into(),
         ));
     }
-    sqlx::query("insert into model_source(source_id,configuration,managed) values($1,$2,true)")
+    sqlx::query("with created as (insert into model_source(source_id,configuration,managed) values($1,$2,true) returning source_id) insert into model_source_observation(source_id) select source_id from created")
         .bind(&source_id)
         .bind(SqlJson(&source))
         .execute(&mut *tx)
         .await?;
-    sqlx::query("insert into organization_model_catalog(source_id,organization_id,name,encrypted_token) values($1,$2,$3,$4)")
-        .bind(&source_id).bind(organization).bind(input.name.trim()).bind(encrypted).execute(&mut *tx).await?;
+    sqlx::query(
+        "insert into organization_model_catalog(source_id,organization_id,name) values($1,$2,$3)",
+    )
+    .bind(&source_id)
+    .bind(organization)
+    .bind(input.name.trim())
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query(
+        "insert into organization_model_credential(source_id,encrypted_token) values($1,$2)",
+    )
+    .bind(&source_id)
+    .bind(encrypted)
+    .execute(&mut *tx)
+    .await?;
     policy::assign_sources(&mut tx, organization, std::slice::from_ref(&source_id)).await?;
     tx.commit().await?;
     Ok((StatusCode::CREATED, Json(source_id)))
@@ -409,17 +436,21 @@ async fn delete_model_catalog(
         Permission::Manage,
     )
     .await?;
-    let changed = sqlx::query("update organization_model_catalog set deleted_at=coalesce(deleted_at,clock_timestamp()),encrypted_token=null where source_id=$1 and organization_id=$2")
+    let changed = sqlx::query("update organization_model_catalog set deleted_at=coalesce(deleted_at,clock_timestamp()) where source_id=$1 and organization_id=$2")
         .bind(&source_id).bind(organization).execute(&mut *tx).await?;
     if changed.rows_affected() == 0 {
         return Err(AppError::NotFound);
     }
+    sqlx::query("delete from organization_model_credential where source_id=$1")
+        .bind(&source_id)
+        .execute(&mut *tx)
+        .await?;
     // Preserve referenced identities, including a locked embedding model. They are
     // unavailable and absent from the catalogue, never silently substituted.
-    sqlx::query("update model_source set configuration=jsonb_set(jsonb_set(configuration,'{enabled}','false'),'{revision}',to_jsonb((configuration->>'revision')::bigint+1)),refresh_token=null,state='unavailable',error_code='catalogue_deleted' where source_id=$1")
+    sqlx::query("with disabled as (update model_source set configuration=jsonb_set(jsonb_set(configuration,'{enabled}','false'),'{revision}',to_jsonb((configuration->>'revision')::bigint+1)) where source_id=$1 returning source_id) update model_source_observation o set refresh_token=null,state='unavailable',error_code='catalogue_deleted' from disabled d where o.source_id=d.source_id")
         .bind(&source_id).execute(&mut *tx).await?;
     sqlx::query("update model_offer set advertised=false,withdrawn_at=coalesce(withdrawn_at,clock_timestamp()) where source_id=$1").bind(&source_id).execute(&mut *tx).await?;
-    sqlx::query("update organization_vector_reindex set admission=admission-'encrypted_credential',status=case when status in ('pending','running') then 'failed' else status end,error_code=case when status in ('pending','running') then 'catalogue_deleted' else error_code end,lease=null,lease_until=null where organization_id=$1 and admission->'selection'->'key'->>'source_id'=$2")
+    sqlx::query("update organization_vector_reindex set status=case when status in ('pending','running') then 'failed' else status end,error_code=case when status in ('pending','running') then 'catalogue_deleted' else error_code end,lease=null,lease_until=null where organization_id=$1 and admission->'selection'->'key'->>'source_id'=$2")
         .bind(organization).bind(&source_id).execute(&mut *tx).await?;
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)

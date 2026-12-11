@@ -431,16 +431,12 @@ and checksums without applying them.
 
 The [SQL catalogue](A2-manager-contracts.md#control-plane-sql-catalogue) identifies
 the control-plane tables and their responsibilities. The baseline
-[`0001_schema.sql`](../../apps/control-plane/migrations/0001_schema.sql) creates
-the owned tables, constraints, indexes and triggers.
-[`0002_cp_read.sql`](../../apps/control-plane/migrations/0002_cp_read.sql) defines
-the consumer views and their SELECT grants. SQLx
-embeds the migration chain in the Rust binary and records fingerprints in
-`control_plane._sqlx_migrations`.
-[`0003_cp_read_document_tree.sql`](../../apps/control-plane/migrations/0003_cp_read_document_tree.sql)
-adds document MIME/arrival time and space/folder display names. It uses transactional
-`CREATE OR REPLACE VIEW`, appending columns so existing column positions and reader
-grants remain intact. No application row or recorded checksum is rewritten.
+[`0001_schema.sql`](../../apps/control-plane/migrations/0001_schema.sql), squashed
+before production while no upgrade was supported, creates the owned tables,
+constraints, indexes and triggers, and the consumer views with their SELECT grants.
+SQLx embeds the migration chain in the Rust binary and records fingerprints in
+`control_plane._sqlx_migrations`. Once pushed, a migration is immutable: a schema
+change adds a numbered transactional migration.
 
 `control-plane initialize-schema` connects using `DATABASE_URL` without loading
 application configuration. Both this command and the configured API pool explicitly
@@ -693,7 +689,7 @@ The API sweeps every 30 s with batches of 100 by default. Its upload lease is
 therefore leaves durable pending work until expiry; no stale token can publish it.
 Journal delete attempts back off exponentially up to one hour; inventory retries
 independently on periodic scans. Contended organization expiration is deferred 30 s. Inventory cursor, incomplete orphan bytes and last
-completion are durable in `document_storage`. The persisted journal and inventory
+completion are durable in `document_storage_inventory`. The persisted journal and inventory
 row expose cleanup backlog for SQL inspection;
 journal HEAD/Delete failures emit INFO with `outcome=retry`, inventory HEAD/Delete failures
 conservatively accumulate `orphan_bytes` without blocking subsequent keys, and interrupted sweeps emit WARN before later retries.

@@ -11,29 +11,37 @@ use sqlx::{PgConnection, types::Json};
 use std::collections::BTreeMap;
 use uuid::Uuid;
 
+/// The configuration and, when its current configuration has been tested, the observation.
+const CONNECTION: &str = "select c.*,case when o.state<>'not_observed' then c.revision end as observation_revision,
+    coalesce(o.state,'not_observed') as observation_state,o.error_code,o.checked_at,o.last_success_at,
+    coalesce(o.observed_tools,'[]') as observed_tools
+    from mcp_connection c left join mcp_connection_observation o on o.connection_id=c.id";
+
 pub(super) async fn get<'e>(
     ex: impl sqlx::PgExecutor<'e>,
     space_id: Uuid,
     id: Uuid,
 ) -> AppResult<Connection> {
-    sqlx::query_as("select * from mcp_connection where id=$1 and space_id=$2")
-        .bind(id)
-        .bind(space_id)
-        .fetch_optional(ex)
-        .await?
-        .ok_or(AppError::NotFound)
+    sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "{CONNECTION} where c.id=$1 and c.space_id=$2"
+    )))
+    .bind(id)
+    .bind(space_id)
+    .fetch_optional(ex)
+    .await?
+    .ok_or(AppError::NotFound)
 }
 
 pub(super) async fn list<'e>(
     ex: impl sqlx::PgExecutor<'e>,
     space_id: Uuid,
 ) -> AppResult<Vec<Connection>> {
-    Ok(
-        sqlx::query_as("select * from mcp_connection where space_id=$1 order by logical_name")
-            .bind(space_id)
-            .fetch_all(ex)
-            .await?,
-    )
+    Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "{CONNECTION} where c.space_id=$1 order by c.logical_name"
+    )))
+    .bind(space_id)
+    .fetch_all(ex)
+    .await?)
 }
 
 pub(super) async fn update_offer(conn: &mut PgConnection, value: &Connection) -> AppResult<()> {

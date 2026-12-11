@@ -221,11 +221,6 @@ pub(crate) async fn attach(
     Ok(())
 }
 
-pub(crate) async fn refresh(tx: &mut Transaction<'_, Postgres>, agent: Uuid) -> AppResult<()> {
-    // Re-evaluate the aggregate after direct PPT state updates as well.
-    sqlx::query("update capability_preparation set configuration_revision=configuration_revision where agent_instance_id=$1 and state<>'obsolete'").bind(agent).execute(&mut **tx).await?;
-    Ok(())
-}
 pub(crate) async fn saved_agent(
     tx: &mut Transaction<'_, Postgres>,
     user: &CurrentUser,
@@ -267,7 +262,7 @@ pub(crate) async fn saved_agent(
             }
         }
     }
-    refresh(tx, record.agent_instance_id).await
+    Ok(())
 }
 
 type PreparedEntry = (Uuid, String, String, Option<String>, Option<String>);

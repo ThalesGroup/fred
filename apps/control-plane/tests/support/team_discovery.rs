@@ -44,8 +44,6 @@ async fn unchanged_agent_discovery_setting_keeps_the_explicit_failed_preparation
     sqlx::query("insert into capability_preparation(id,file_id,runtime_id,capability_id,space_id,agent_instance_id,configuration_revision,config,state,error,workflow_id,task_queue)
         values($1,$2,'native','ppt_builder',$3,$4,1,'{}','failed','Analysis failed',$1::text,'fixture')")
         .bind(failed).bind(file).bind(team.id).bind(agent).execute(&e.pool).await.unwrap();
-    sqlx::query("update agent_instance set preparation_id=$2,preparation_state='failed',preparation_error='Analysis failed' where agent_instance_id=$1")
-        .bind(agent).bind(failed).execute(&e.pool).await.unwrap();
     let identity = support::IdentityServer::start().await;
     let app = routes(AppState {
         history: None,

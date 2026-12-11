@@ -352,14 +352,15 @@ pub(super) async fn require_selectable(
     let rows: Vec<Candidate> = sqlx::query_as(
         "select o.source_id, o.upstream_model_id,
              coalesce((s.configuration->>'enabled')::boolean, false) as enabled,
-             s.state = 'ok' as observed_ok,
-             coalesce(s.snapshot_source_revision = (s.configuration->>'revision')::bigint, false) as current,
+             b.state = 'ok' as observed_ok,
+             coalesce(b.snapshot_source_revision = (s.configuration->>'revision')::bigint, false) as current,
              o.advertised, model_use_options(effective_model_metadata($2,o.source_id,o.upstream_model_id)) as uses,
              s.configuration->'inference' as connection
-         from model_source s join model_offer o on o.source_id = s.source_id
+         from model_source s join model_source_observation b on b.source_id = s.source_id
+         join model_offer o on o.source_id = s.source_id
          join jsonb_to_recordset($1) as x(source_id text, upstream_model_id text)
              on (o.source_id, o.upstream_model_id) = (x.source_id, x.upstream_model_id)
-         order by s.source_id, o.upstream_model_id for share of s, o",
+         order by s.source_id, o.upstream_model_id for share of s, b, o",
     )
     .bind(Json(candidates))
     .bind(organization_id)

@@ -204,7 +204,7 @@ async fn recent_assertion_triggers_report_constraint_and_table() {
         let mut tx = pool.begin().await.unwrap();
         let id = Uuid::new_v4();
         // The linked offer FK is deferred; this fixture rolls back before commit.
-        sqlx::query("insert into application(id,logical_name,ui_base_url,updated_by) values($1,'diagnostics','https://example.test/app/','alice')")
+        sqlx::query("insert into application(id,logical_name,ui_base_url,updated_by,metadata) values($1,'diagnostics','https://example.test/app/','alice','{}')")
             .bind(id).execute(&mut *tx).await.unwrap();
         let error = sqlx::query(update)
             .bind(id)
@@ -280,6 +280,65 @@ async fn every_space_role_requires_membership_at_commit() {
         .execute(&pool)
         .await
         .unwrap();
+}
+
+#[tokio::test]
+#[ignore = "needs disposable Postgres: CONTROL_PLANE_IT_POSTGRES"]
+async fn model_catalogue_holds_its_credential_only_while_active_at_commit() {
+    let pool = database::database().await;
+    let org = Uuid::new_v4();
+    sqlx::query(
+        "insert into space(id,kind,name,organization_id) values($1,'organization','Models',$1)",
+    )
+    .bind(org)
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query("insert into model_source(source_id,configuration,managed) values('owned','{\"source_id\":\"owned\",\"revision\":1}',true)")
+        .execute(&pool).await.unwrap();
+    // Deferred: the connection may precede its credential within one transaction.
+    let mut tx = pool.begin().await.unwrap();
+    sqlx::query("insert into organization_model_catalog(source_id,organization_id,name) values('owned',$1,'Owned')")
+        .bind(org).execute(&mut *tx).await.unwrap();
+    sqlx::query("insert into organization_model_credential(source_id,encrypted_token) values('owned',decode('00','hex'))")
+        .execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    for (statement, constraint, table) in [
+        (
+            "delete from organization_model_credential where source_id='owned'",
+            "model_credential_catalog",
+            "organization_model_credential",
+        ),
+        (
+            "update organization_model_catalog set deleted_at=now() where source_id='owned'",
+            "model_catalog_credential",
+            "organization_model_catalog",
+        ),
+    ] {
+        let mut tx = pool.begin().await.unwrap();
+        sqlx::query(statement).execute(&mut *tx).await.unwrap();
+        assert_invariant_diagnostics(tx.commit().await.unwrap_err(), constraint, table).await;
+    }
+    // The soft delete removes the credential; a deleted connection cannot regain one.
+    let mut tx = pool.begin().await.unwrap();
+    sqlx::query("update organization_model_catalog set deleted_at=now() where source_id='owned'")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::query("delete from organization_model_credential where source_id='owned'")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let mut tx = pool.begin().await.unwrap();
+    sqlx::query("insert into organization_model_credential(source_id,encrypted_token) values('owned',decode('00','hex'))")
+        .execute(&mut *tx).await.unwrap();
+    assert_invariant_diagnostics(
+        tx.commit().await.unwrap_err(),
+        "model_credential_catalog",
+        "organization_model_credential",
+    )
+    .await;
 }
 
 async fn assert_invariant_diagnostics(error: sqlx::Error, constraint: &str, table: &str) {

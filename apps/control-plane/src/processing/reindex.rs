@@ -151,6 +151,8 @@ async fn start_vector_reindex(
     )
     .await?;
     admission.corpus_generation = Some(input.id.to_string());
+    // The credential stays in its catalogue table; each claim reads the current one.
+    admission.encrypted_credential = None;
 
     if latest.as_ref().is_some_and(|job| job.id == input.id) {
         let saved: SqlJson<InferenceAdmission> =
@@ -442,13 +444,20 @@ async fn vector_reindex_work(
     .bind(offset)
     .execute(&mut *tx)
     .await?;
+    let mut admission = job.admission.0;
+    admission.encrypted_credential = crate::model_catalog::instance::catalogue_credential(
+        &mut tx,
+        job.organization_id,
+        &admission.selection.key.source_id,
+    )
+    .await?;
     tx.commit().await?;
     Ok(Json(Some(VectorReindexWork {
         id,
         execution_id: input.execution_id,
         organization_id: job.organization_id,
         lease,
-        admission: job.admission.0,
+        admission,
         document,
         offset,
     })))

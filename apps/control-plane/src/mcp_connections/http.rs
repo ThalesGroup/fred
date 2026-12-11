@@ -268,13 +268,19 @@ async fn update_mcp_connection(
         )?;
     }
     // A metadata/activation edit preserves a successful technical observation.
-    // A destination/authentication edit requires testing and explicit publication again.
+    // A destination/authentication edit discards it and requires testing and explicit
+    // publication again.
+    sqlx::query(
+        "delete from mcp_connection_observation o using mcp_connection c
+        where c.id=o.connection_id and c.id=$1 and c.configuration<>$2",
+    )
+    .bind(id)
+    .bind(sqlx::types::Json(&body.configuration))
+    .execute(&mut *tx)
+    .await?;
     let changed=sqlx::query("update mcp_connection set display_name=$3,description=$4,
-        observation_revision=case when configuration=$5 and observation_revision=revision then revision+1 else observation_revision end,
         published_revision=case when configuration=$5 and published_revision=revision then revision+1 else published_revision end,
-        observation_state=case when configuration=$5 then observation_state else 'not_observed' end,
-        error_code=case when configuration=$5 then error_code else null end,
-        configuration=$5,enabled=$6,revision=revision+1,refresh_token=null,updated_by=$7,updated_at=clock_timestamp()
+        configuration=$5,enabled=$6,revision=revision+1,updated_by=$7,updated_at=clock_timestamp()
         where id=$1 and revision=$2")
         .bind(id).bind(body.expected_revision).bind(body.display_name.trim()).bind(body.description)
         .bind(sqlx::types::Json(body.configuration)).bind(body.enabled).bind(&user.uid).execute(&mut *tx).await?;
@@ -303,16 +309,20 @@ async fn test_mcp_connection(
         Permission::Manage,
     )
     .await?;
-    store::get(&mut *claim, space_id, id).await?;
-    let c: Connection = sqlx::query_as(
-        "update mcp_connection set refresh_token=$3 where id=$1 and revision=$2 returning *",
+    let c = store::get(&mut *claim, space_id, id).await?;
+    let claimed = sqlx::query(
+        "insert into mcp_connection_observation(connection_id,refresh_token)
+        select id,$3 from mcp_connection where id=$1 and revision=$2
+        on conflict(connection_id) do update set refresh_token=excluded.refresh_token",
     )
     .bind(id)
     .bind(body.expected_revision)
     .bind(token)
-    .fetch_optional(&mut *claim)
-    .await?
-    .ok_or_else(conflict)?;
+    .execute(&mut *claim)
+    .await?;
+    if claimed.rows_affected() != 1 {
+        return Err(conflict());
+    }
     claim.commit().await?;
     // No SQL transaction, connection or durable lock during MCP negotiation/listing.
     let observation =
@@ -328,12 +338,16 @@ async fn test_mcp_connection(
         Ok(tools) => ("available", None, Some(sqlx::types::Json(tools))),
         Err(code) => ("unavailable", Some(code), None),
     };
-    let c:Connection=sqlx::query_as("update mcp_connection set observation_state=$4,error_code=$5,
-        observed_tools=coalesce($6,observed_tools),observation_revision=revision,checked_at=clock_timestamp(),
-        last_success_at=case when $4='available' then clock_timestamp() else last_success_at end,refresh_token=null
-        where id=$1 and revision=$2 and refresh_token=$3 returning *")
+    let observed=sqlx::query("update mcp_connection_observation o set state=$4,error_code=$5,
+        observed_tools=coalesce($6,o.observed_tools),checked_at=clock_timestamp(),
+        last_success_at=case when $4='available' then clock_timestamp() else o.last_success_at end,refresh_token=null
+        from mcp_connection c where c.id=o.connection_id and o.connection_id=$1 and c.revision=$2 and o.refresh_token=$3")
         .bind(id).bind(body.expected_revision).bind(token).bind(state).bind(error).bind(tools)
-        .fetch_optional(&mut *tx).await?.ok_or_else(conflict)?;
+        .execute(&mut *tx).await?;
+    if observed.rows_affected() != 1 {
+        return Err(conflict());
+    }
+    let c = store::get(&mut *tx, space_id, id).await?;
     store::update_offer(&mut tx, &c).await?;
     tx.commit().await?;
     audit(&user.uid, &c, "observed");
@@ -355,11 +369,15 @@ async fn publish_mcp_connection(
     )
     .await?;
     store::get(&mut *tx, space_id, id).await?;
-    let c:Connection=sqlx::query_as("update mcp_connection set published_tools=observed_tools,published_revision=revision+1,
-        observation_revision=revision+1,revision=revision+1,refresh_token=null,updated_by=$3,updated_at=clock_timestamp()
-        where id=$1 and revision=$2 and observation_revision=revision and observation_state='available'
-        and jsonb_array_length(observed_tools)>0 and checked_at=$4 returning *")
-        .bind(id).bind(body.expected_revision).bind(&user.uid).bind(body.expected_checked_at).fetch_optional(&mut *tx).await?.ok_or_else(conflict)?;
+    let published=sqlx::query("update mcp_connection c set published_tools=o.observed_tools,published_revision=c.revision+1,
+        revision=c.revision+1,updated_by=$3,updated_at=clock_timestamp()
+        from mcp_connection_observation o where o.connection_id=c.id and c.id=$1 and c.revision=$2
+        and o.state='available' and jsonb_array_length(o.observed_tools)>0 and o.checked_at=$4")
+        .bind(id).bind(body.expected_revision).bind(&user.uid).bind(body.expected_checked_at).execute(&mut *tx).await?;
+    if published.rows_affected() != 1 {
+        return Err(conflict());
+    }
+    let c = store::get(&mut *tx, space_id, id).await?;
     store::update_offer(&mut tx, &c).await?;
     tx.commit().await?;
     audit(&user.uid, &c, "published");

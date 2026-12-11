@@ -117,9 +117,9 @@ async def test_tool_result_has_sources_and_shared_error_signal():
 @pytest.mark.asyncio
 async def test_absent_or_unready_sink_blocks_save_and_tool_construction():
     capability = WebResearchCapability()
-    with pytest.raises(RuntimeError):
+    with pytest.raises(ValueError, match="Web research service is unavailable"):
         capability.tools(context(None))
-    with pytest.raises(WebResearchError, match="activity_unavailable"):
+    with pytest.raises(ValueError, match="activity log cannot be written"):
         await capability.validate_config(
             EmptyModel(),
             {},

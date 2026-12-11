@@ -295,12 +295,11 @@ pub async fn create<'e>(
         .clone()
         .unwrap_or_else(|| format!("agent-{}", instance.agent_instance_id.simple()));
     sqlx::query_as(
-        "insert into agent_instance (
+        "with a as (insert into agent_instance (
             agent_instance_id, space_id, template_id, source_runtime_id, source_agent_id,
             display_name, description, enabled, created_by, tuning, logical_name
-        ) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
-        returning agent_instance_id, space_id, template_id, source_runtime_id, source_agent_id,
-            logical_name, display_name, description, discoverable, enabled, created_by, updated_by, tuning, configuration_revision, preparation_state, preparation_error, created_at, updated_at",
+        ) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) returning *)
+        select a.*, r.* from a, agent_readiness(a.agent_instance_id, a.configuration_revision) r",
     )
     .bind(instance.agent_instance_id)
     .bind(instance.space_id)
@@ -325,7 +324,8 @@ pub async fn get_for_space<'e>(
     sqlx::query_as(
         "select agent_instance_id, space_id, template_id, source_runtime_id, source_agent_id,
             logical_name, display_name, description, discoverable, enabled, created_by, updated_by, tuning, configuration_revision, preparation_state, preparation_error, created_at, updated_at
-        from agent_instance where space_id = $1 and agent_instance_id = $2",
+        from agent_instance, agent_readiness(agent_instance_id, configuration_revision)
+        where space_id = $1 and agent_instance_id = $2",
     )
     .bind(space_id)
     .bind(agent_instance_id)
@@ -412,8 +412,9 @@ pub(super) async fn list_by_space<'e>(
     sqlx::query_as(
         "select a.agent_instance_id, a.space_id, a.template_id, a.source_runtime_id, a.source_agent_id,
             a.logical_name, a.display_name, a.description, a.discoverable, a.enabled, a.created_by, a.updated_by,
-            a.tuning, a.configuration_revision, a.preparation_state, a.preparation_error, a.created_at, a.updated_at
-        from agent_instance a join agent_template_policy policy
+            a.tuning, a.configuration_revision, r.preparation_state, r.preparation_error, a.created_at, a.updated_at
+        from agent_instance a cross join agent_readiness(a.agent_instance_id, a.configuration_revision) r
+        join agent_template_policy policy
             on policy.template_id = a.template_id and policy.organization_id = $2
         where a.space_id = $1 and a.logical_name > coalesce($3, '')
         order by a.logical_name limit $4",
@@ -436,8 +437,9 @@ pub(super) async fn list_inherited<'e>(
     sqlx::query_as(
         "select a.agent_instance_id, a.space_id, a.template_id, a.source_runtime_id, a.source_agent_id,
             a.logical_name, a.display_name, a.description, a.discoverable, a.enabled, a.created_by, a.updated_by,
-            a.tuning, a.configuration_revision, a.preparation_state, a.preparation_error, a.created_at, a.updated_at
-        from agent_instance a join agent_template_policy policy
+            a.tuning, a.configuration_revision, r.preparation_state, r.preparation_error, a.created_at, a.updated_at
+        from agent_instance a cross join agent_readiness(a.agent_instance_id, a.configuration_revision) r
+        join agent_template_policy policy
             on policy.template_id = a.template_id and policy.organization_id = $2
         where a.space_id = any($1) and a.enabled
         order by array_position($1, a.space_id) desc, a.logical_name limit $3",
@@ -509,16 +511,15 @@ pub async fn update<'e>(
     updated_by: &str,
 ) -> sqlx::Result<AgentInstance> {
     sqlx::query_as(
-        "update agent_instance set
+        "with a as (update agent_instance set
             display_name = $3, description = $4, enabled = $5, tuning = $6,
             configuration_revision = case when
                 (display_name, description, enabled, tuning - 'starter_prompts' - 'starter_prompts_auto')
                 is distinct from ($3, $4, $5, $6::jsonb - 'starter_prompts' - 'starter_prompts_auto')
                 then configuration_revision + 1 else configuration_revision end,
             updated_by = $7, discoverable = $8
-        where space_id = $1 and agent_instance_id = $2
-        returning agent_instance_id, space_id, template_id, source_runtime_id, source_agent_id,
-            logical_name, display_name, description, discoverable, enabled, created_by, updated_by, tuning, configuration_revision, preparation_state, preparation_error, created_at, updated_at",
+        where space_id = $1 and agent_instance_id = $2 returning *)
+        select a.*, r.* from a, agent_readiness(a.agent_instance_id, a.configuration_revision) r",
     )
     .bind(instance.space_id)
     .bind(instance.agent_instance_id)

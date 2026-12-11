@@ -188,9 +188,10 @@ empty initial SQL state. No upgrade from an older Weaver or from Swift is suppor
 so do not write data recovery, writer drains, compatibility with older pods or upgrade
 tests. Test fresh initialization only. An incompatible local database is recreated.
 
-Weaver Control Plane uses immutable SQLx migrations from the current baseline in
-`apps/control-plane/migrations/0001_schema.sql`. Once pushed, never edit a migration:
-add a numbered transactional migration. Preserve constraints and reader grants.
+Weaver Control Plane uses immutable SQLx migrations from the baseline in
+`apps/control-plane/migrations/0001_schema.sql`, squashed before production while no upgrade
+was supported. Once pushed, never edit a migration: add a numbered
+transactional migration. Preserve constraints and reader grants.
 SQLx serializes initialization and validates fingerprints. Never reset live data or
 rewrite `_sqlx_migrations` checksums; recreating a shared database requires separate
 authorization. API startup only verifies the schema; the initialization

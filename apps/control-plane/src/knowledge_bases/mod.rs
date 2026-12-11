@@ -175,6 +175,6 @@ pub(crate) async fn enqueue(
     let id = Uuid::new_v4();
     sqlx::query("insert into kb_run(id,instance_id,runtime_id,definition_id,space_id,folder_id,config,credential_refs,profile,request_key,requested_by,workflow_id,task_queue) select $1,i.id,$2,i.definition_id,i.space_id,i.folder_id,i.config,i.credential_refs,i.profile,$3,$4,$5,$6 from kb_instance i where i.id=$7")
         .bind(id).bind(&runtime).bind(request_key).bind(actor).bind(format!("knowledge-base-{installation}-{id}")).bind(queue(installation,&runtime,&logical_name)).bind(instance).execute(&mut *conn).await?;
-    sqlx::query("update kb_instance set next_run_at=case when interval_seconds is null then null else clock_timestamp()+make_interval(secs=>interval_seconds) end where id=$1").bind(instance).execute(&mut *conn).await?;
+    sqlx::query("update kb_schedule k set next_run_at=clock_timestamp()+make_interval(secs=>i.interval_seconds) from kb_instance i where i.id=k.instance_id and k.instance_id=$1").bind(instance).execute(&mut *conn).await?;
     run(conn, id).await
 }

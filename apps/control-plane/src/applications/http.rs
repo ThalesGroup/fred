@@ -186,10 +186,10 @@ async fn create_application(
         api_base_url.as_deref(),
     )
     .await?;
-    sqlx::query("insert into application(id,logical_name,ui_base_url,api_base_url,entry_permission,updated_by,organization_id) values($1,$2,$3,$4,$5,$6,$7)")
+    sqlx::query("insert into application(id,logical_name,ui_base_url,api_base_url,entry_permission,updated_by,organization_id,metadata) values($1,$2,$3,$4,$5,$6,$7,$8)")
         .bind(id).bind(&body.logical_name).bind(&ui_base_url).bind(&api_base_url)
         .bind(serde_json::to_value(body.entry_permission).map_err(anyhow::Error::from)?.as_str())
-        .bind(&user.uid).bind(organization_id).execute(&mut *tx).await?;
+        .bind(&user.uid).bind(organization_id).bind(SqlJson(&body.metadata)).execute(&mut *tx).await?;
     sqlx::query("insert into capability_offer(source_id,capability_id,version,descriptor,advertised,application_id) values($1,$2,$3,$4,true,$5)")
         .bind(SOURCE_ID).bind(format!("application:{id}")).bind(&body.metadata.version).bind(SqlJson(descriptor(id,&body.metadata))).bind(id).execute(&mut *tx).await?;
     let app = super::by_name(&mut tx, organization_id, &body.logical_name).await?;
@@ -236,9 +236,9 @@ async fn update_application(
         api_base_url.as_deref(),
     )
     .await?;
-    sqlx::query("update application set ui_base_url=$2,api_base_url=$3,entry_permission=$4,revision=revision+1,updated_by=$5,updated_at=clock_timestamp() where id=$1")
+    sqlx::query("update application set ui_base_url=$2,api_base_url=$3,entry_permission=$4,metadata=$6,revision=revision+1,updated_by=$5,updated_at=clock_timestamp() where id=$1")
         .bind(id).bind(&ui_base_url).bind(&api_base_url)
-        .bind(serde_json::to_value(body.entry_permission).map_err(anyhow::Error::from)?.as_str()).bind(&user.uid).execute(&mut *tx).await?;
+        .bind(serde_json::to_value(body.entry_permission).map_err(anyhow::Error::from)?.as_str()).bind(&user.uid).bind(SqlJson(&body.metadata)).execute(&mut *tx).await?;
     sqlx::query("update capability_offer set version=$2,descriptor=$3 where application_id=$1")
         .bind(id)
         .bind(&body.metadata.version)
