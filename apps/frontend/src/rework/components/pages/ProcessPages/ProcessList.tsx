@@ -22,7 +22,7 @@ export function ProcessList({ processes, onOpen }: { processes: ProcessSummary[]
     <div className={styles.list}>
       <ButtonGroup
         variant="radio"
-        size="small"
+        size="2xs"
         color="secondary"
         aria-label={t("rework.processes.list.filterLabel")}
         selectedIndex={FILTERS.indexOf(filter)}
