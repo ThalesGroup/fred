@@ -137,6 +137,12 @@ async def authorize_history_read(
             )
         if any(metadata.get(key) != value for key, value in expected.items()):
             raise _unavailable()
+        # CP metadata stays readable while a fork's private content is incomplete.
+        fork = metadata.get("fork")
+        if fork is not None and (
+            not isinstance(fork, dict) or fork.get("state") != "ready"
+        ):
+            raise _unavailable()
         # SessionDetails has no subject field: M5a's owned query binds it to
         # the same authenticated person compared with the pod provenance above.
     except (httpx.HTTPError, ValueError):

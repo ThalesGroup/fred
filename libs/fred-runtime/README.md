@@ -87,6 +87,9 @@ instance, template and runtime; the local owner must match the authenticated
 person and the runtime must match this pod. Request query IDs confer no authority.
 The metadata response omits the person ID: its owner-scoped query is the
 Control Plane proof of that same bearer person's ownership.
+When metadata identifies a fork, private reads require its state to be `ready`;
+pending, failed or malformed fork metadata returns the same unavailable response.
+Control Plane metadata remains readable for fork status and sidebar display.
 
 No executable instance, template discovery, preparation or M4 resolver is involved.
 An instance's removal/disablement or an unusable template therefore does not deny

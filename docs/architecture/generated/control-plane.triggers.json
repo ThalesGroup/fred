@@ -546,6 +546,13 @@
     "when": "AFTER UPDATE / ROW"
   },
   {
+    "comment": "assertion: immutability - fork provenance and completed preparation survive independently of delivery",
+    "function": "protect_session_fork",
+    "table": "session_metadata",
+    "trigger": "session_fork_lifecycle",
+    "when": "BEFORE UPDATE / ROW"
+  },
+  {
     "comment": "assertion: immutability - retired conversation identifiers cannot be reused",
     "function": "forbid_session_recreation",
     "table": "session_metadata",

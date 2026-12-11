@@ -845,6 +845,10 @@
       "table": "runtime_template_capability"
     },
     {
+      "comment": "state",
+      "table": "session_fork_delivery"
+    },
+    {
       "comment": "data",
       "table": "session_metadata"
     },

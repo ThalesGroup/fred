@@ -39,6 +39,14 @@ versioned-resource system: skills copy their package at admission, while prompt
 [marketplace publications](06-resources.md#publishing-a-prompt) freeze submitted
 content. Historical labels describe the selection; they never authorize a new call.
 
+Fork provenance and readiness remain conversation data in
+[`session_metadata`](../../apps/control-plane/migrations/0003_session_fork.sql),
+including the preparation attempt fence (A15 R1). `session_fork_delivery` stores
+only Temporal delivery observations (A15 R2); it is not an authority for readiness.
+The [CP preparation contract](../../apps/control-plane/README.md#conversation-metadata-and-browser-preparation-m5a)
+requires a complete runtime capability advertisement before reservation. These
+structures and API contracts do not establish an integrated fork journey.
+
 ## Control-plane SQL catalogue
 
 Control Plane owns its PostgreSQL schema; object storage holds binary content.
@@ -127,6 +135,7 @@ application path writes it yet.
 | 1. Immutability | `powerpoint_file` | `powerpoint_file_identity` / `protect_powerpoint_file` | BEFORE INSERT OR UPDATE / ROW | PowerPoint identity and terminal retirement; live upload owner |
 | 1. Immutability | `powerpoint_file` | `template_scope` / `protect_template_scope` | BEFORE UPDATE / ROW | a template receipt keeps its capability and bounded library slot |
 | 1. Immutability | `prompt` | `prompt_definition` / `protect_prompt_definition` | BEFORE INSERT OR UPDATE / ROW | prompt identity and creation provenance |
+| 1. Immutability | `session_metadata` | `session_fork_lifecycle` / `protect_session_fork` | BEFORE UPDATE / ROW | fork provenance and completed preparation survive independently of delivery |
 | 1. Immutability | `session_metadata` | `session_identity_not_reused` / `forbid_session_recreation` | BEFORE INSERT / ROW | retired conversation identifiers cannot be reused |
 | 1. Immutability | `space` | `space_immutable` / `forbid_space_move` | BEFORE UPDATE / ROW | space identity and hierarchy |
 | 1. Immutability | `wiki_revision` | `wiki_revision_immutable` / `protect_wiki_revision` | BEFORE INSERT OR UPDATE / ROW | wiki revision content and provenance; conversation provenance only through a draft of its owner's live conversation; file revisions copy a catalogue output or an authenticated editable-document or workspace export; only acceptance clears the proposed parent |

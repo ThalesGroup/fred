@@ -1088,6 +1088,21 @@ const injectedRtkApi = api.injectEndpoints({
     powerpointUploadReceipt: build.query<PowerpointUploadReceiptApiResponse, PowerpointUploadReceiptApiArg>({
       query: (queryArg) => ({ url: `/control-plane/v1/powerpoint-uploads/${queryArg.requestKey}` }),
     }),
+    confirmSessionFork: build.mutation<ConfirmSessionForkApiResponse, ConfirmSessionForkApiArg>({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/session-forks/${queryArg.sessionId}/confirm`,
+        method: "POST",
+        body: queryArg.forkConfirmation,
+      }),
+    }),
+    sessionForkContext: build.query<SessionForkContextApiResponse, SessionForkContextApiArg>({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/session-forks/${queryArg.sessionId}/work`,
+        params: {
+          attempt_id: queryArg.attemptId,
+        },
+      }),
+    }),
     createSpace: build.mutation<CreateSpaceApiResponse, CreateSpaceApiArg>({
       query: (queryArg) => ({ url: `/control-plane/v1/spaces`, method: "POST", body: queryArg.createSpace }),
     }),
@@ -1970,6 +1985,13 @@ const injectedRtkApi = api.injectEndpoints({
           run: queryArg.run,
           agent: queryArg.agent,
         },
+      }),
+    }),
+    createSessionFork: build.mutation<CreateSessionForkApiResponse, CreateSessionForkApiArg>({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/spaces/${queryArg.spaceId}/sessions/${queryArg.sessionId}/forks`,
+        method: "POST",
+        body: queryArg.forkSessionRequest,
       }),
     }),
     recordTitle: build.mutation<RecordTitleApiResponse, RecordTitleApiArg>({
@@ -3162,6 +3184,16 @@ export type PowerpointUploadReceiptApiResponse = /** status 200 undefined */ Pow
 export type PowerpointUploadReceiptApiArg = {
   requestKey: string;
 };
+export type ConfirmSessionForkApiResponse = unknown;
+export type ConfirmSessionForkApiArg = {
+  sessionId: string;
+  forkConfirmation: ForkConfirmation;
+};
+export type SessionForkContextApiResponse = /** status 200 undefined */ ForkWork;
+export type SessionForkContextApiArg = {
+  sessionId: string;
+  attemptId: string;
+};
 export type CreateSpaceApiResponse = /** status 201 Success */ Space;
 export type CreateSpaceApiArg = {
   createSpace: CreateSpace;
@@ -3929,6 +3961,15 @@ export type PreviewConversationFileApiArg = {
   person?: string;
   run?: string;
   agent?: string;
+};
+export type CreateSessionForkApiResponse = /** status 200 undefined */
+  | SessionDetails
+  | /** status 202 undefined */ SessionDetails;
+export type CreateSessionForkApiArg = {
+  spaceId: string;
+  /** Source conversation */
+  sessionId: string;
+  forkSessionRequest: ForkSessionRequest;
 };
 export type RecordTitleApiResponse = unknown;
 export type RecordTitleApiArg = {
@@ -6416,6 +6457,27 @@ export type PowerPointFile = {
   /** Stored means attached in CP, not prepared or activated in the pod. */
   status: PowerPointFileStatus;
 };
+export type ForkConfirmation = {
+  attempt_id: string;
+  /** Null attests the COMPLETE preparation, not just a runtime checkpoint copy. */
+  error?: string | null;
+  warnings?: string[];
+};
+export type ForkState = "pending" | "ready" | "failed";
+export type ForkWork = {
+  agent_configuration_revision: number;
+  agent_instance_id: string;
+  attempt_id: string;
+  installation_id: string;
+  runtime_id: string;
+  session_id: string;
+  source_exchange_id: string;
+  source_session_id: string;
+  space_id: string;
+  state: ForkState;
+  subject_id: string;
+  template_id: string;
+};
 export type CreateSpaceMember = {
   /** Owner, editor, analyst or member. */
   roles: Role[];
@@ -7295,6 +7357,8 @@ export type AgentTemplateSummary = {
   source_runtime_id: string;
   status: AgentTemplateStatus;
   supports_capabilities: boolean;
+  /** Complete conversation preparation, including independent files and resource copies. */
+  supports_conversation_fork: boolean;
   /** Owning pod advertises durable, single-use human-interrupt resume support. */
   supports_hitl: boolean;
   supports_managed_mcp: boolean;
@@ -7828,6 +7892,13 @@ export type UpdatePromptRequest = {
   /** Omitted/null keeps the value; a nonblank string replaces it verbatim. */
   text?: string | null;
 };
+export type ForkDetails = {
+  error: string | null;
+  source_exchange_id: string;
+  source_session_id: string;
+  state: ForkState;
+  warnings: string[];
+};
 export type SessionDetails = {
   agent_configuration_changed: boolean;
   agent_configuration_revision: number;
@@ -7840,6 +7911,7 @@ export type SessionDetails = {
     team). The agent always runs in the conversation's space. */
   agent_space_id: string;
   created_at: string;
+  fork: ForkDetails | null;
   /** Public history destination, independent of instance/template execution state.
     Null if this runtime has no enabled, platform-approved public route. */
   messages_url: string | null;
@@ -7923,6 +7995,10 @@ export type FileWrite = {
 export type FileWriteTarget = {
   /** Null means create; a write must submit this value unchanged after rendering. */
   current_content_id?: string | null;
+};
+export type ForkSessionRequest = {
+  session_id: string;
+  source_exchange_id: string;
 };
 export type GeneratedTitle = {
   agent_instance_id: string;
@@ -8478,6 +8554,9 @@ export const {
   useStartVectorReindexMutation,
   usePowerpointUploadReceiptQuery,
   useLazyPowerpointUploadReceiptQuery,
+  useConfirmSessionForkMutation,
+  useSessionForkContextQuery,
+  useLazySessionForkContextQuery,
   useCreateSpaceMutation,
   useDeleteSpaceMutation,
   useUpdateTeamParametersMutation,
@@ -8655,6 +8734,7 @@ export const {
   useLazyDownloadConversationFileQuery,
   usePreviewConversationFileQuery,
   useLazyPreviewConversationFileQuery,
+  useCreateSessionForkMutation,
   useRecordTitleMutation,
   useGetTraceConsentQuery,
   useLazyGetTraceConsentQuery,

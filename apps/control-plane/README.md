@@ -960,6 +960,39 @@ establish a k3d/integration-validated journey. Paths below are relative to the C
 | `DELETE /spaces/{space_id}/sessions/{session_id}` | Retire the owned session immediately and create its retained deletion receipt. Effective erasure follows the lifecycle policy. |
 | `POST /spaces/{space_id}/agent-instances/{agent_instance_id}/prepare-execution?session_id=...` | Admission, space Read, template Use, instance/source state and optional private association checks; public runtime/history routes and browser-safe model facts. |
 
+`POST /spaces/{space_id}/sessions/{source_id}/forks` accepts
+`{session_id, source_exchange_id}`. It reserves one private conversation, copies
+its title without automatic retitling, and returns 202 while preparation is pending.
+An identical request replays the reservation; after failure it starts a new attempt.
+A completed replay does not need the source conversation. New reservations require
+current agent access and configuration and a discovered template advertising
+`supports_conversation_fork`; absence means false. They also require the existing
+preparation workload identity and storage installation. Current native runtimes do
+not advertise this complete preparation contract, so no incomplete fork is activated.
+
+Session detail/list responses retain incomplete forks with `fork.state` equal to
+`pending`, `ready` or `failed`, source provenance, a bounded error and warnings.
+Ordinary conversations return `fork=null`. Execution, history and attachment access
+refuse incomplete forks; metadata and deletion remain available. Provenance,
+readiness and the attempt fence belong to `session_metadata` data. Only Temporal
+observations and delivery deadlines live in `session_fork_delivery` state. A ready
+fork therefore remains readable without its delivery row or its original session.
+Fork provenance does not use delegated-call `parent_session_id` and never cascades
+source deletion to the copy.
+
+The existing preparation dispatcher delivers `PrepareConversationFork` on the
+installation/runtime preparation queue. Its payload contains only target and attempt
+identifiers. The authenticated worker obtains canonical context from
+`GET /session-forks/{session_id}/work?attempt_id=...` and confirms through
+`POST /session-forks/{session_id}/confirm` with `{attempt_id, error, warnings}`.
+A null error attests **complete** preparation: independent files, quotas,
+re-ingestion and resource/reference copies must be complete before acknowledgement;
+a runtime SQL copy receipt alone is insufficient. Missing source files become
+warnings. The worker must fence target writes using the runtime's existing active
+turn mechanism and honour retirement. Late/superseded callbacks cannot revive a
+conversation. Retry preserves its pinned agent revision; a changed revision needs
+a new fork. These CP contract tests do not establish an integrated worker or UI journey.
+
 Admission and current space Read apply to all operations. Session ownership is
 always the authenticated subject; space membership, Write/Manage and platform roles
 grant no access to another person's sessions. A foreign/unknown session is 404;

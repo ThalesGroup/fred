@@ -135,7 +135,7 @@ impl<'a> BoundWriter<'a> {
     async fn transaction(&self, storage: &Storage) -> AppResult<Transaction<'static, Postgres>> {
         let mut tx = crate::spaces::storage_transaction(&storage.pool, self.space, true).await?;
         // One conversation's bounded inventory is coordinated here; unrelated users proceed.
-        sqlx::query_scalar::<_, Uuid>("select m.session_id from session_metadata m join space s on s.id=m.space_id where m.session_id=$1 and m.space_id=$2 and m.user_id=$3 and m.agent_instance_id=$4 and m.deletion_id is null and s.deletion_id is null for update of m")
+        sqlx::query_scalar::<_, Uuid>("select m.session_id from session_metadata m join space s on s.id=m.space_id where m.session_id=$1 and m.space_id=$2 and m.user_id=$3 and m.agent_instance_id=$4 and m.deletion_id is null and (m.fork_state is null or m.fork_state='ready') and s.deletion_id is null for update of m")
             .bind(self.session).bind(self.space).bind(self.person).bind(self.agent)
             .fetch_optional(&mut *tx).await?.ok_or(AppError::NotFound)?;
         Ok(tx)

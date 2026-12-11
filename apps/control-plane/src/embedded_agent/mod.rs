@@ -214,7 +214,8 @@ async fn messages(
 ) -> AppResult<impl IntoResponse> {
     let space_id: Uuid = sqlx::query_scalar(
         "select space_id from session_metadata
-         where session_id=$1 and user_id=$2 and runtime_id=$3 and deletion_id is null",
+         where session_id=$1 and user_id=$2 and runtime_id=$3 and deletion_id is null
+             and (fork_state is null or fork_state='ready')",
     )
     .bind(session_id)
     .bind(&user.uid)
