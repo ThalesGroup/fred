@@ -67,6 +67,8 @@ export interface DialogProps {
   /** `false` ignores Escape and scrim clicks, for a form that is costly to lose by accident;
    *  Cancel stays the way out. */
   dismissible?: boolean;
+  /** `false` ignores scrim clicks only; Escape still closes when the dialog is dismissible. */
+  scrimDismissible?: boolean;
   /** An action is in flight: Cancel, Escape, scrim clicks and confirm wait until it settles. */
   busy?: boolean;
 }
@@ -99,6 +101,7 @@ export function DialogPrimitive({
   dense = false,
   footerStart,
   dismissible: dismissibleWhenIdle = true,
+  scrimDismissible = true,
   busy = false,
 }: DialogProps) {
   const dismissible = dismissibleWhenIdle && !busy;
@@ -193,7 +196,7 @@ export function DialogPrimitive({
             inert={inactive}
             aria-hidden={inactive || undefined}
             onClick={(event) => {
-              if (dismissible && event.target === event.currentTarget) onCancel();
+              if (dismissible && scrimDismissible && event.target === event.currentTarget) onCancel();
             }}
           >
             <div
