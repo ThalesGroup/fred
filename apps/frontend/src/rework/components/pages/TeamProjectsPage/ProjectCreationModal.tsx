@@ -181,6 +181,7 @@ export default function ProjectCreationModal({ teamId, onClose }: { teamId: stri
         <div className={styles.form}>
           <TextInput
             label={t("rework.projectParameters.name.label")}
+            size="small"
             value={name}
             required
             error={attempted && !nameValid ? t("rework.projectCreation.nameRequired") : undefined}
@@ -188,6 +189,7 @@ export default function ProjectCreationModal({ teamId, onClose }: { teamId: stri
           />
           <TeamDescriptionField
             project
+            rows={3}
             value={description}
             disabled={false}
             invalid={(attempted || description !== "") && !descriptionValid}
@@ -195,7 +197,7 @@ export default function ProjectCreationModal({ teamId, onClose }: { teamId: stri
           />
           <div className={styles.field}>
             <Select<string>
-              size="medium"
+              size="small"
               label={t("rework.projectCreation.process.label")}
               options={processOptions}
               value={processId}
@@ -213,6 +215,7 @@ export default function ProjectCreationModal({ teamId, onClose }: { teamId: stri
               pending={owners}
               onPendingChange={(selection) => setOwners(selection.map((owner) => ({ ...owner, roles: OWNER_ROLES })))}
               disabled={false}
+              size="small"
             />
             {attempted && !hasOwner && (
               <span role="alert" className={styles.error}>

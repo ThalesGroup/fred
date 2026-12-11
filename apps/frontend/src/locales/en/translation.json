@@ -7719,7 +7719,7 @@
       },
       "owners": {
         "label": "Owners",
-        "hint": "Choose among the team's members. Each owner is also an editor of the project. Other members are added afterwards in the project settings."
+        "hint": "From the team's members; each is also an editor."
       },
       "steps": {
         "label": "Creating",

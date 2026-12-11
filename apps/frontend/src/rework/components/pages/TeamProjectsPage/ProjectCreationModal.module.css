@@ -6,7 +6,7 @@
 .form {
   display: flex;
   flex-direction: column;
-  gap: var(--spacing-m);
+  gap: var(--spacing-s);
   min-width: 0;
 }
 

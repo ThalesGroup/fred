@@ -7719,7 +7719,7 @@
       },
       "owners": {
         "label": "Responsables",
-        "hint": "Choisissez parmi les membres de l'équipe. Chaque responsable est aussi éditeur du projet. Les autres membres s'ajoutent ensuite dans les paramètres du projet."
+        "hint": "Parmi les membres de l'équipe ; chacun est aussi éditeur."
       },
       "steps": {
         "label": "Création en cours",
