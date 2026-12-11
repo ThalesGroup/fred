@@ -6829,8 +6829,10 @@ future kinds of scope. `FieldSpec` gains the optional `scope_private`. Authoring
 `fred_sdk.contracts.capability.mcp`; runtime imports remain compatibility aliases.
 `fred_sdk.resources.mcp` owns YAML validation and instruction resource loading.
 Pods discover installed `fred.mcp_catalogs` providers when no whole-catalog
-replacement is selected. An optional `mcp_catalog_external.yaml` adds
-deployment-owned servers to those providers; duplicate IDs fail startup.
+replacement is selected. An explicit `FRED_MCP_EXTERNAL_CATALOG_FILE` supplies
+the external servers. Otherwise, the inline `mcp_catalog_external` block and
+the default `config/mcp_catalog_external.yaml` both contribute entries.
+Duplicate IDs fail startup.
 `fred-capability-mcp` supplies only Fred's internal servers and prompt files;
 transport and capability registration consume the same resolved server list.
 Server IDs, team policies, composer controls, prompt rendering and API payloads
@@ -7993,3 +7995,19 @@ finishes the reply.
 Conversation forks copy the immutable revision payloads referenced by
 retained checkpoints and give the branch its own heads. The model
 receives diagram summaries, selected elements and edit results on demand.
+
+### 8.128 External MCP OAuth (2026-12-09)
+
+An external Streamable HTTP entry can use `auth_mode: oauth` with
+`settings.oauth.flow` set to `authorization_code` or `id_jag`. The chat shows
+the personal connection controls for the MCP servers selected by the managed
+agent. The same agent admission rules govern connection setup and execution.
+
+The runtime owns the HTTPS callback and stores encrypted credentials in the
+runtime database. A connection binds the verified person to the catalog entry,
+issuer, client and resource URL. Enterprise routes share a workforce assertion
+per person and client, then exchange ID-JAG for a distinct bearer for each
+resource. Tool discovery and calls use the same resource-bound HTTP auth.
+Unavailable OAuth servers are omitted from discovery while independently
+authorized tools stay available. First-party delegation remains the authority
+for the run lifetime.

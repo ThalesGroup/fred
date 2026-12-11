@@ -33,6 +33,7 @@ from langchain_core.language_models.chat_models import BaseChatModel
 if TYPE_CHECKING:
     from fred_core.filesystem.structures import BaseFilesystem
 
+    from fred_runtime.common.mcp_oauth import MCPOAuthService
     from fred_runtime.conversation_filesystem import (
         ConversationFilesystemQuotaSettings,
     )
@@ -185,6 +186,7 @@ class RuntimeConfig:
     managed_conversation_file_write: Callable[[str, bytes], Awaitable[None]] | None = (
         None
     )
+    mcp_oauth: MCPOAuthService | None = None
 
 
 class RuntimeContext:

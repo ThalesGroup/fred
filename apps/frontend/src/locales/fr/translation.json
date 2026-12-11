@@ -925,6 +925,19 @@
     }
   },
   "chatbot": {
+    "mcpOAuth": {
+      "title": "Connexions aux outils externes",
+      "enterprise": "SSO d'entreprise",
+      "enterpriseConnected": "Session SSO active",
+      "connected": "Compte connecté",
+      "connectionRequired": "Connexion requise",
+      "connect": "Connecter",
+      "disconnect": "Déconnecter",
+      "action": "{{action}} {{name}}",
+      "popupBlocked": "Le navigateur a bloqué la fenêtre de connexion. Autorisez son ouverture et réessayez.",
+      "completed": "Autorisation terminée. Vous pouvez fermer cette fenêtre.",
+      "error": "Impossible de modifier la connexion. Réessayez."
+    },
     "sourceDetails": {
       "title": "Titre",
       "folder_one": "Dossier",
@@ -6695,6 +6708,10 @@
         "todo": "À faire"
       },
       "advanced-chat": {
+        "mcpOAuth": {
+          "title": "Connecter un outil externe",
+          "body": "Cliquez sur Connecter pour autoriser l'outil externe dans une fenêtre séparée. Une fois votre compte connecté, l'outil devient disponible dans cette conversation."
+        },
         "label": "Chat avancé",
         "summary": "Utiliser un skill avec /, les fichiers, les réglages des outils, le raisonnement et la trace de l'agent.",
         "attachments": {

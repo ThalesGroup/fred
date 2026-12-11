@@ -168,6 +168,13 @@ export const ADVANCED_CHAT_TOUR: TourDefinition = {
     { key: "attachments", anchor: TOUR_ANCHORS.chatActions, side: "top" },
     { key: "sentImages", anchor: TOUR_ANCHORS.chatSentImages, side: "bottom", lazy: true, lookOnly: true },
     { key: "tools", anchor: TOUR_ANCHORS.chatTools, side: "top" },
+    {
+      key: "mcpOAuth",
+      anchor: TOUR_ANCHORS.chatMcpOAuth,
+      side: "bottom",
+      lazy: true,
+      when: (onScreen) => onScreen(TOUR_ANCHORS.chatMcpOAuth),
+    },
     { key: "reasoning", anchor: TOUR_ANCHORS.chatReasoning, side: "top" },
     {
       key: "trace",

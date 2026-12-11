@@ -203,9 +203,11 @@ def resolve_mcp_catalog_path() -> Path:
     return Path(os.getenv(MCP_CATALOG_ENV, MCP_CATALOG_DEFAULT_PATH))
 
 
-def apply_external_catalog_overrides(config: AgentPodConfig) -> AgentPodConfig:
+def apply_external_catalog_overrides(
+    config: AgentPodConfig, *, config_directory: Path = Path("config")
+) -> AgentPodConfig:
     """
-    Apply external catalog files over the parsed pod configuration.
+    Resolve catalog overrides from the pod configuration and deployment files.
 
     Why this exists:
     - pods must bootstrap model-routing and MCP catalogs with backend-like
@@ -276,16 +278,21 @@ def apply_external_catalog_overrides(config: AgentPodConfig) -> AgentPodConfig:
         raise FileNotFoundError(
             f"Selected external MCP catalog file was not found: {external_path}"
         )
-    external = (
-        load_mcp_catalog(external_path, services=services)
+    external_servers = (
+        load_mcp_catalog(external_path, services=services).servers
         if external_path.exists()
-        else McpCatalog()
+        else []
     )
-    catalog = McpCatalog(servers=[*installed.servers, *external.servers])
+    if not selected_external and config.mcp_catalog_external is not None:
+        inline = config.mcp_catalog_external.resolve(
+            instructions_dir=config_directory, services=services
+        )
+        external_servers.extend(inline.servers)
+    catalog = McpCatalog(servers=[*installed.servers, *external_servers])
     config.set_mcp_configuration(catalog if catalog.servers else None)
     logger.info(
         "[fred-runtime][config] loaded MCP catalogs (installed=%d external=%d)",
         len(installed.servers),
-        len(external.servers),
+        len(external_servers),
     )
     return config

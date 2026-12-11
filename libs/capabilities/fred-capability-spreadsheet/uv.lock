@@ -985,6 +985,7 @@ version = "4.6.13"
 source = { editable = "../../fred-runtime" }
 dependencies = [
     { name = "alembic" },
+    { name = "cryptography" },
     { name = "deepagents" },
     { name = "fastmcp" },
     { name = "fred-core" },
@@ -996,6 +997,7 @@ dependencies = [
     { name = "langfuse" },
     { name = "langgraph" },
     { name = "mcp" },
+    { name = "pyjwt" },
     { name = "python-multipart" },
     { name = "pyyaml" },
     { name = "requests" },
@@ -1006,6 +1008,7 @@ requires-dist = [
     { name = "alembic", specifier = ">=1.18.4" },
     { name = "bandit", marker = "extra == 'dev'", specifier = ">=1.8.6" },
     { name = "basedpyright", marker = "extra == 'dev'", specifier = "==1.31.0" },
+    { name = "cryptography", specifier = ">=43" },
     { name = "deepagents", specifier = ">=0.7.19" },
     { name = "detect-secrets", marker = "extra == 'dev'", specifier = ">=1.5.0" },
     { name = "fastapi", marker = "extra == 'app'", specifier = ">=0.139.0" },
@@ -1022,6 +1025,7 @@ requires-dist = [
     { name = "langfuse", specifier = ">=3.0.0" },
     { name = "langgraph", specifier = ">=1.2.12" },
     { name = "mcp", specifier = ">=2.3.0,<3" },
+    { name = "pyjwt", specifier = ">=2.10" },
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=8.4.2" },
     { name = "pytest-asyncio", marker = "extra == 'dev'", specifier = ">=1.2.0" },
     { name = "pytest-cov", marker = "extra == 'dev'", specifier = ">=6.2.1" },

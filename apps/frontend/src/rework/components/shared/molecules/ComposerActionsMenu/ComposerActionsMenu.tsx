@@ -40,6 +40,7 @@ interface ComposerActionsMenuProps {
   badge?: boolean;
   /** `data-tour` anchor, for a guided tour to point at this menu. */
   tourAnchor?: string;
+  onOpen?: () => void;
   children?: ReactNode | ((controls: { closeMenu: () => void }) => ReactNode);
 }
 
@@ -53,6 +54,7 @@ export function ComposerActionsMenu({
   dialogAriaLabel,
   badge = false,
   tourAnchor,
+  onOpen,
   children,
 }: ComposerActionsMenuProps) {
   const { t } = useTranslation();
@@ -133,6 +135,7 @@ export function ComposerActionsMenu({
                 : { bottom: window.innerHeight - rect.top + 4, right: window.innerWidth - rect.right },
             );
           }
+          if (!open) onOpen?.();
           setOpen((value) => !value);
         }}
       />

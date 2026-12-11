@@ -20,6 +20,64 @@ class ServiceEndpoints:
         return self.base_url
 
 
+@pytest.mark.parametrize("flow", ["authorization_code", "id_jag"])
+def test_oauth_catalog_accepts_both_grants(tmp_path: Path, flow: str) -> None:
+    catalog_path = tmp_path / "mcp.yaml"
+    secret_variable = "MCP_TEST_SECRET"  # pragma: allowlist secret
+    _write_instructions_catalog(
+        catalog_path,
+        url="https://gateway.example/mcp/tickets",
+        transport="streamable_http",
+        auth_mode="oauth",
+        settings={
+            "oauth": {
+                "flow": flow,
+                "issuer": "https://login.example",
+                "client_id": "fred",
+                **({"client_secret_env": secret_variable} if flow == "id_jag" else {}),
+            }
+        },
+    )
+
+    server = load_mcp_catalog(catalog_path).servers[0]
+    assert server.settings.oauth is not None
+    assert server.settings.oauth.flow == flow
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"transport": "stdio"},
+        {"auth_mode": "user_token"},
+        {"settings": {}},
+        {"url": "http://gateway.example/mcp/tickets"},
+        {
+            "settings": {
+                "oauth": {
+                    "flow": "id_jag",
+                    "issuer": "https://login.example",
+                    "client_id": "fred",
+                }
+            }
+        },
+    ],
+)
+def test_oauth_catalog_rejects_unbound_credentials(
+    tmp_path: Path, fields: dict[str, object]
+) -> None:
+    catalog_path = tmp_path / "mcp.yaml"
+    entry = {
+        "url": "https://gateway.example/mcp/tickets",
+        "transport": "streamable_http",
+        "auth_mode": "oauth",
+        "settings": {"oauth": {"issuer": "https://login.example", "client_id": "fred"}},
+    }
+    _write_instructions_catalog(catalog_path, **(entry | fields))
+
+    with pytest.raises(ValueError):
+        load_mcp_catalog(catalog_path)
+
+
 @pytest.mark.parametrize(
     "base_url",
     [

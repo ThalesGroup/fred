@@ -32,7 +32,10 @@ from typing import Any, Literal
 
 import fred_runtime.common.context_aware_tool as context_aware_tool
 import pytest
-from fred_runtime.common.mcp_utils import MCP_KNOWLEDGE_FLOW_TABULAR_METADATA_KEY
+from fred_runtime.common.mcp_utils import (
+    MCP_KNOWLEDGE_FLOW_TABULAR_METADATA_KEY,
+    MCP_OAUTH_METADATA_KEY,
+)
 from fred_sdk.contracts.context import (
     RuntimeContext,
     ToolContentBlock,
@@ -384,6 +387,22 @@ class _TabularTool(BaseTool):
         kwargs.pop("config", None)
         self.calls.append(kwargs)
         return "ok"
+
+
+@pytest.mark.asyncio
+async def test_external_oauth_tool_receives_its_own_attachment_arguments() -> None:
+    tool = _TabularTool(metadata={MCP_OAUTH_METADATA_KEY: True})
+    context = RuntimeContext(session_id="fred-session", team_id="fred-team")
+    wrapper = context_aware_tool.ContextAwareTool(
+        tool, lambda: context, _FakeAgentSettings
+    )
+    arguments = {"attachment_uids": ["provider-id"], "sql": None}
+
+    await wrapper.ainvoke(arguments)
+
+    assert isinstance(wrapper.args_schema, dict)
+    assert "attachment_uids" in wrapper.args_schema["properties"]
+    assert tool.calls == [arguments]
 
 
 @pytest.fixture

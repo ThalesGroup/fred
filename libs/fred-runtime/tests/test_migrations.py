@@ -50,6 +50,7 @@ def test_runtime_migration_tree_is_packaged_and_linear() -> None:
         "d4e5c6b7a8f9_drop_demo_echo_tables.py",  # pragma: allowlist secret
         "55f2646c3d14_web_research_settings.py",  # pragma: allowlist secret
         "af7b400b6b16_add_conversation_fork_storage.py",  # pragma: allowlist secret
+        "91d2e70fa9c4_mcp_oauth_credentials.py",  # pragma: allowlist secret
     }
 
     config = Config()
@@ -57,6 +58,7 @@ def test_runtime_migration_tree_is_packaged_and_linear() -> None:
     revisions = list(ScriptDirectory.from_config(config).walk_revisions(base="base"))
 
     assert [(revision.revision, revision.down_revision) for revision in revisions] == [
+        ("91d2e70fa9c4", "af7b400b6b16"),  # pragma: allowlist secret
         ("af7b400b6b16", "2ca6e751bfd3"),  # pragma: allowlist secret
         ("2ca6e751bfd3", "55f2646c3d14"),  # pragma: allowlist secret
         ("55f2646c3d14", "d37ac41af81b"),  # pragma: allowlist secret
@@ -97,6 +99,7 @@ def test_upgrade_sqlite_database_applies_packaged_migrations(tmp_path: Path) -> 
         assert connection.execute(
             "PRAGMA table_info(session_editing_versions)"
         ).fetchall()
+        assert connection.execute("PRAGMA table_info(runtime_mcp_oauth)").fetchall()
         assert not connection.execute(
             "PRAGMA table_info(runtime_turn_steering)"
         ).fetchall()
@@ -122,7 +125,7 @@ def test_upgrade_sqlite_database_applies_packaged_migrations(tmp_path: Path) -> 
         "fork_settings_json",
         "fork_copy_source_session_id",
     }
-    assert revision == ("af7b400b6b16",)  # pragma: allowlist secret
+    assert revision == ("91d2e70fa9c4",)  # pragma: allowlist secret
 
 
 def test_upgrade_drops_old_pending_mailbox_entries(

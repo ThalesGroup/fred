@@ -32,13 +32,18 @@ from fred_core.common.fastapi_handlers import (
 from fred_core.security.delegation import scrub_grant_text
 from fred_sdk.authoring.knowledge_flow_mcp import MCP_SERVER_KNOWLEDGE_FLOW_TABULAR
 from fred_sdk.contracts.context import RuntimeContext
-from fred_sdk.contracts.models import MCPServerConfiguration
+from fred_sdk.contracts.models import ClientAuthMode, MCPServerConfiguration
 from fred_sdk.contracts.runtime import unwrap_run_stop_error
 from langchain.mcp import MCPAdapter
 from langchain_core.tools import BaseTool
 from mcp.client.caching import CacheConfig, InMemoryResponseCacheStore
 
-from fred_runtime.common.mcp_http_auth import MCPHTTPAuth, mcp_tool_discovery
+from fred_runtime.common.mcp_http_auth import (
+    MCPHTTPAuth,
+    MCPOAuthHTTPAuth,
+    mcp_tool_discovery,
+)
+from fred_runtime.common.mcp_oauth import TOKEN_RESOLUTION_TIMEOUT
 from fred_runtime.common.outbound_credentials import (
     OutboundCredentialProvider,
     OutboundCredentials,
@@ -65,6 +70,7 @@ AUTH_MODE_DELEGATED: Final[str] = "delegated"
 GRANT_CARRYING_TRANSPORTS: Final[tuple[str, ...]] = ("streamable_http",)
 MCP_SERVER_ID_METADATA_KEY: Final[str] = "mcp_server_id"
 MCP_DELEGATED_METADATA_KEY: Final[str] = "mcp_delegated"
+MCP_OAUTH_METADATA_KEY: Final[str] = "mcp_oauth"
 MCP_KNOWLEDGE_FLOW_TABULAR_METADATA_KEY: Final[str] = "mcp_knowledge_flow_tabular"
 CONNECT_TIMEOUT_SECS = 5.0
 SSE_READ_TIMEOUT_SECS = 30.0
@@ -117,7 +123,7 @@ def _server_connection_auth(
     transport: str,
 ) -> tuple[dict[str, str], dict[str, str], str | None]:
     auth_mode = _normalize_auth_mode(server.auth_mode)
-    if auth_mode == AUTH_MODE_NO_TOKEN:
+    if auth_mode in {AUTH_MODE_NO_TOKEN, ClientAuthMode.OAUTH.value}:
         return {}, {}, server.url
     if credentials.delegated:
         if auth_mode != AUTH_MODE_DELEGATED:
@@ -249,11 +255,12 @@ async def get_connected_mcp_client_for_agent(
     for server in mcp_servers:
         transport = _normalize_transport(server.transport)
         _, env, url = _server_connection_auth(server, call_credentials, transport)
+        oauth = server.auth_mode is ClientAuthMode.OAUTH
         try:
             if transport == "streamable_http":
                 if not url:
                     raise ValueError(f"{server.name}: missing URL for streamable_http")
-                auth = (
+                auth: httpx2.Auth | None = (
                     MCPHTTPAuth(
                         provider,
                         refresh=refresh_token_cb if not provider.delegated else None,
@@ -262,6 +269,17 @@ async def get_connected_mcp_client_for_agent(
                     if _normalize_auth_mode(server.auth_mode) != AUTH_MODE_NO_TOKEN
                     else None
                 )
+                if oauth:
+                    pod = get_runtime_context_or_none()
+                    oauth_service = pod.config.mcp_oauth if pod is not None else None
+                    if oauth_service is None or not runtime_context.user_id:
+                        logger.warning(
+                            "[MCP] event=oauth_unavailable server=%s", server.id
+                        )
+                        continue
+                    auth = MCPOAuthHTTPAuth(
+                        oauth_service, server, runtime_context.user_id, provider
+                    )
                 mcp_transport = StreamableHttpTransport(
                     url,
                     auth=auth,
@@ -283,9 +301,13 @@ async def get_connected_mcp_client_for_agent(
             adapter = MCPAdapter(
                 Client(
                     mcp_transport,
-                    init_timeout=CONNECT_TIMEOUT_SECS,
+                    # The first MCP request may perform discovery and token exchange.
+                    init_timeout=CONNECT_TIMEOUT_SECS
+                    + (TOKEN_RESOLUTION_TIMEOUT if oauth else 0),
                     timeout=SSE_READ_TIMEOUT_SECS,
-                    cache=_catalog_cache_config(server, call_credentials),
+                    cache=None
+                    if oauth
+                    else _catalog_cache_config(server, call_credentials),
                 )
             )
             started = time.perf_counter()
@@ -304,6 +326,7 @@ async def get_connected_mcp_client_for_agent(
                         "metadata": {
                             **(tool.metadata or {}),
                             MCP_SERVER_ID_METADATA_KEY: server.id,
+                            MCP_OAUTH_METADATA_KEY: oauth,
                             MCP_KNOWLEDGE_FLOW_TABULAR_METADATA_KEY: knowledge_flow_tabular,
                             MCP_DELEGATED_METADATA_KEY: bool(
                                 call_credentials.delegated
@@ -321,6 +344,13 @@ async def get_connected_mcp_client_for_agent(
             run_stop = unwrap_run_stop_error(exc)
             if run_stop is not None:
                 raise run_stop from None
+            if oauth:
+                logger.warning(
+                    "[MCP] event=oauth_discovery_failed server=%s error=%s",
+                    server.id,
+                    type(exc).__name__,
+                )
+                continue
             if call_credentials.delegated and _refusal_status(exc) is not None:
                 raise AuthorityLostError() from None
             logger.warning(

@@ -14,6 +14,7 @@ import { handlePlatformAccessResponse } from "../../../common/platformAccess";
 // limitations under the License.
 
 import { runtimeExecuteStreamPath } from "../utils/runtimeExecutionUrl";
+import { mcpOAuthRuntimeKey } from "../../../slices/runtime/runtimeApi";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useDispatch } from "react-redux";
 import { useTranslation } from "react-i18next";
@@ -454,7 +455,6 @@ export function useChatSse(
       // #1979: publish the instance-bound capability route base URLs so each
       // capability's generated RTK slice can reach its pod routes directly.
       if (prep.capability_base_urls) {
-        dispatch(setCapabilityBaseUrls(prep.capability_base_urls));
         setCapabilityPreparation({
           teamId,
           agentInstanceId,
@@ -462,6 +462,16 @@ export function useChatSse(
           preparedAt: Date.now(),
         });
       }
+      const baseUrls = { ...prep.capability_base_urls };
+      try {
+        baseUrls[mcpOAuthRuntimeKey(teamId, agentInstanceId)] = runtimeExecuteStreamPath(prep.execute_stream_url).slice(
+          0,
+          -"/agents/execute/stream".length,
+        );
+      } catch {
+        // The execution path reports invalid preparation URLs when the user sends.
+      }
+      if (Object.keys(baseUrls).length) dispatch(setCapabilityBaseUrls(baseUrls));
     },
     [agentInstanceId, dispatch, teamId],
   );
