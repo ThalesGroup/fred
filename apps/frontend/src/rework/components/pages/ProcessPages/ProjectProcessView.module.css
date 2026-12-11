@@ -166,6 +166,13 @@
   padding-bottom: var(--spacing-xs);
   overflow-x: auto;
   scrollbar-width: thin;
+  /* Hidden until the pointer is over the strip or it holds the focus. */
+  scrollbar-color: transparent transparent;
+}
+
+.strip:hover,
+.strip:focus-within {
+  scrollbar-color: var(--outline-variant) transparent;
 }
 
 .column {
