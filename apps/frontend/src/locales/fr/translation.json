@@ -4654,8 +4654,6 @@
           "loadingMore": "Recherche dans les conversations plus anciennes...",
           "error": "La recherche a échoué. Réessayez.",
           "partial": "L'historique de certaines conversations de cet espace est indisponible.",
-          "noPageMatches": "Aucun résultat pour l'instant. Il reste des conversations à parcourir.",
-          "noNewMatches": "Aucun nouveau résultat dans les conversations parcourues. Il reste de l'historique à explorer.",
           "noMatches": "Aucune conversation ne correspond à votre recherche.",
           "results": "Conversations trouvées",
           "matchCount_one": "{{count}} conversation trouvée",
@@ -4671,8 +4669,7 @@
           },
           "retry": "Réessayer",
           "more": "Voir plus de résultats",
-          "continue": "Chercher plus loin dans l'historique",
-          "end": "Toutes les conversations accessibles ont été parcourues."
+          "end": "Tous les résultats sont affichés."
         },
         "openConversation": "Ouvrir",
         "loading": "Chargement...",

@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { type RefObject, useCallback, useEffect, useRef, useState } from "react";
+import { type RefObject, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
 import Button from "@shared/atoms/Button/Button";
@@ -22,7 +22,6 @@ import { resolveAgentIcon } from "@shared/utils/agentIcon";
 import { useFrontendProperties } from "../../../../../hooks/useFrontendProperties";
 import { conversationHref } from "@core/hooks/useBackgroundTurnNotifications";
 import {
-  type ConversationSearchCursor,
   type ConversationSearchResponse,
   type ManagedAgentInstanceSummary,
   useSearchConversationsMutation,
@@ -31,9 +30,7 @@ import styles from "./ConversationSearchDialog.module.css";
 
 const MAX_QUERY_LENGTH = 200;
 const SEARCH_DEBOUNCE_MS = 350;
-const MAX_INITIAL_PAGES = 4;
-const MAX_CONTINUATION_PAGES = 8;
-const CONTINUATION_BUDGET_MS = 4000;
+const HISTORY_PAGE_DELAY_MS = 300;
 const RESULTS_PER_GROUP = 5;
 const label = "rework.sidebar.chatList.search";
 
@@ -105,80 +102,60 @@ function SearchResults({ teamId, agentsById, query, firstResult, onClose }: Sear
   const { t, i18n } = useTranslation();
   const { agentsNicknameSingular, agentIconName } = useFrontendProperties();
   const [search] = useSearchConversationsMutation({ selectFromResult: () => ({}) });
-  const active = useRef<ReturnType<typeof search> | null>(null);
+  const resultList = useRef<HTMLUListElement>(null);
+  const nextFocusIndex = useRef<number | null>(null);
   const [page, setPage] = useState<ConversationSearchResponse>();
   const [visibleCount, setVisibleCount] = useState(RESULTS_PER_GROUP);
-  const [countBeforePagination, setCountBeforePagination] = useState<number>();
-  const [busy, setBusy] = useState(true);
-  const [failure, setFailure] = useState<{ before?: ConversationSearchCursor; targetCount: number }>();
-
-  const load = useCallback(
-    async (before?: ConversationSearchCursor, targetCount = RESULTS_PER_GROUP, loadedCount = 0) => {
-      if (active.current) return;
-      setFailure(undefined);
-      setBusy(true);
-      const maxPages = before ? MAX_CONTINUATION_PAGES : MAX_INITIAL_PAGES;
-      const deadline = before ? performance.now() + CONTINUATION_BUDGET_MS : Infinity;
-      let cursor = before;
-      let request: ReturnType<typeof search> | null = null;
-      let batch: ConversationSearchResponse | undefined;
-      try {
-        for (let scanned = 0; scanned < maxPages; scanned += 1) {
-          request = search({ teamId, conversationSearchRequest: { query, before: cursor } });
-          active.current = request;
-          const response = await request.unwrap();
-          if (active.current !== request) return;
-          batch = { ...response, results: [...(batch?.results ?? []), ...response.results] };
-          if (
-            loadedCount + batch.results.length >= targetCount ||
-            !response.next_page ||
-            response.history_unavailable ||
-            performance.now() >= deadline
-          ) {
-            break;
-          }
-          cursor = response.next_page;
-        }
-      } catch {
-        if (active.current === request) setFailure({ before: cursor, targetCount });
-      } finally {
-        if (active.current === request) {
-          active.current = null;
-          const completed = batch;
-          if (completed) {
-            setPage((previous) =>
-              before && previous
-                ? {
-                    ...completed,
-                    results: [...previous.results, ...completed.results],
-                    history_unavailable: previous.history_unavailable || completed.history_unavailable,
-                  }
-                : completed,
-            );
-          }
-          setVisibleCount(targetCount);
-          setBusy(false);
-        }
-      }
-    },
-    [teamId, query, search],
-  );
-
-  useEffect(() => {
-    const timer = window.setTimeout(() => void load(), SEARCH_DEBOUNCE_MS);
-    return () => {
-      window.clearTimeout(timer);
-      active.current?.abort();
-      active.current = null;
-    };
-  }, [load]);
-
+  const [failed, setFailed] = useState(false);
   const next = page?.next_page ?? undefined;
   const results = page?.results ?? [];
   const visibleResults = results.slice(0, visibleCount);
   const hasBufferedResults = results.length > visibleCount;
-  const canContinue = !failure && (hasBufferedResults || next != null);
-  const atEnd = page != null && !page.history_unavailable && !canContinue && !failure;
+  const searching = !failed && (!page || (next != null && results.length < visibleCount + RESULTS_PER_GROUP));
+
+  useEffect(() => {
+    if (!searching) return;
+    let cancelled = false;
+    let request: ReturnType<typeof search> | undefined;
+    const timer = window.setTimeout(
+      async () => {
+        try {
+          request = search({ teamId, conversationSearchRequest: { query, before: next } });
+          const response = await request.unwrap();
+          if (cancelled) return;
+          setPage((previous) =>
+            previous
+              ? {
+                  ...response,
+                  results: [...previous.results, ...response.results],
+                  history_unavailable: previous.history_unavailable || response.history_unavailable,
+                }
+              : response,
+          );
+        } catch {
+          if (!cancelled) setFailed(true);
+        } finally {
+          request = undefined;
+        }
+      },
+      next ? HISTORY_PAGE_DELAY_MS : SEARCH_DEBOUNCE_MS,
+    );
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+      request?.abort();
+    };
+  }, [next, query, search, searching, teamId]);
+
+  useEffect(() => {
+    if (nextFocusIndex.current === null) return;
+    resultList.current?.children.item(nextFocusIndex.current)?.querySelector("a")?.focus();
+    nextFocusIndex.current = null;
+  }, [visibleCount]);
+
+  const canShowMore = !searching && hasBufferedResults;
+  const atEnd = page != null && !next && !hasBufferedResults && !page.history_unavailable && !failed;
+  const canRetry = failed || (page?.history_unavailable && !next);
   const total =
     atEnd && results.every((result) => result.matching_messages != null)
       ? results.reduce((sum, result) => sum + (result.matching_messages ?? 0), 0)
@@ -188,46 +165,30 @@ function SearchResults({ teamId, agentsById, query, firstResult, onClose }: Sear
     dateStyle: "short",
     timeStyle: "short",
   });
-  const issue = failure ? t(`${label}.error`) : page?.history_unavailable ? t(`${label}.partial`) : null;
   const count = visibleResults.length;
   const countStatus = count
     ? total !== null
       ? t(`${label}.messageCount`, { count: total })
       : t(`${label}.matchCount`, { count })
     : null;
-  const hasPaginated = countBeforePagination !== undefined;
-  const added = count - (countBeforePagination ?? count);
-  const searchStatus = hasPaginated
-    ? countStatus
-    : busy
-      ? t(`${label}.loading`)
-      : (issue ?? countStatus ?? t(next ? `${label}.noPageMatches` : `${label}.noMatches`));
-  const paginationStatus = hasPaginated
-    ? busy
-      ? t(`${label}.loadingMore`)
-      : (issue ?? (added > 0 ? t(`${label}.addedCount`, { count: added }) : next ? t(`${label}.noNewMatches`) : null))
-    : null;
-  const endStatus =
-    !busy && atEnd && (count > 0 || hasPaginated) ? t(count ? `${label}.end` : `${label}.noMatches`) : null;
-
-  function showNextGroup() {
-    const targetCount = count + RESULTS_PER_GROUP;
-    setCountBeforePagination(count);
-    if (next && results.length < targetCount) {
-      if (hasBufferedResults) setVisibleCount(results.length);
-      void load(next, targetCount, results.length);
-    } else {
-      setVisibleCount(targetCount);
-    }
-  }
+  const added = visibleCount > RESULTS_PER_GROUP ? count - (visibleCount - RESULTS_PER_GROUP) : 0;
+  const status = failed
+    ? t(`${label}.error`)
+    : searching
+      ? t(count ? `${label}.loadingMore` : `${label}.loading`)
+      : page?.history_unavailable
+        ? t(`${label}.partial`)
+        : atEnd
+          ? t(count ? `${label}.end` : `${label}.noMatches`)
+          : null;
 
   return (
     <div className={styles.results}>
-      <div role={hasPaginated ? undefined : "status"} className={searchStatus ? styles.status : undefined}>
-        {searchStatus}
+      <div aria-live="polite" aria-atomic="true" className={countStatus ? styles.status : undefined}>
+        {countStatus}
       </div>
       {visibleResults.length > 0 && (
-        <ul className={styles.list} aria-label={t(`${label}.results`)}>
+        <ul ref={resultList} className={styles.list} aria-label={t(`${label}.results`)}>
           {visibleResults.map((result, index) => {
             const agent = agentsById.get(result.agent_instance_id);
             const agentName =
@@ -280,30 +241,42 @@ function SearchResults({ teamId, agentsById, query, firstResult, onClose }: Sear
           })}
         </ul>
       )}
-      <div role="status" className={paginationStatus || endStatus ? styles.status : undefined}>
-        {paginationStatus && <div>{paginationStatus}</div>}
-        {endStatus && <div>{endStatus}</div>}
+      <div role="status" className={status || added > 0 ? styles.status : undefined}>
+        {added > 0 && <div>{t(`${label}.addedCount`, { count: added })}</div>}
+        {status && <div>{status}</div>}
       </div>
-      {(failure || page?.history_unavailable || canContinue) && (
+      {(canRetry || canShowMore) && (
         <div className={styles.actions}>
-          {(failure || page?.history_unavailable) && (
+          {canRetry && (
             <Button
               type="button"
               variant="text"
               color="primary"
               size="small"
-              disabled={busy}
               onClick={() => {
-                if (!failure?.before) setCountBeforePagination(undefined);
-                void load(failure?.before, failure?.targetCount ?? visibleCount, failure?.before ? results.length : 0);
+                if (failed) {
+                  setFailed(false);
+                } else {
+                  setVisibleCount(RESULTS_PER_GROUP);
+                  setPage(undefined);
+                }
               }}
             >
               {t(`${label}.retry`)}
             </Button>
           )}
-          {canContinue && (
-            <Button type="button" variant="text" color="primary" size="small" disabled={busy} onClick={showNextGroup}>
-              {t(hasBufferedResults ? `${label}.more` : `${label}.continue`)}
+          {canShowMore && (
+            <Button
+              type="button"
+              variant="text"
+              color="primary"
+              size="small"
+              onClick={(event) => {
+                if (event.detail === 0) nextFocusIndex.current = visibleCount;
+                setVisibleCount(visibleCount + RESULTS_PER_GROUP);
+              }}
+            >
+              {t(`${label}.more`)}
             </Button>
           )}
         </div>
