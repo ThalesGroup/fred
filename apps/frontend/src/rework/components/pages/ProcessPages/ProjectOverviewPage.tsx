@@ -1,17 +1,19 @@
 // Copyright Thales 2026
 // SPDX-License-Identifier: Apache-2.0
 
-// The project overview: no process yet → association (board 3); with a
-// process → F2 and its actions. "Ajuster" opens the shared editor on the
+// The project overview: a Processus tab (F2 and its actions) when the project has a
+// process, its default then, and an Activité tab that is always there; without a
+// process the header offers the association (board 3). "Ajuster" opens the shared editor on the
 // project draft (saved as it is edited), "Appliquer au projet" previews the
 // changes and the agents to create (F4) before applying them.
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import type { ThunkDispatch, UnknownAction } from "@reduxjs/toolkit";
 import { useDispatch } from "react-redux";
 import { useNavigate, useParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import Button from "@shared/atoms/Button/Button";
+import ButtonGroup from "@shared/atoms/ButtonGroup/ButtonGroup";
 import { Spinner } from "@shared/atoms/Spinner/Spinner";
 import { Dialog } from "@shared/molecules/Dialog/Dialog";
 import DocumentPreviewDrawer, {
@@ -51,6 +53,8 @@ import { useProcessAssistant } from "./useProcessAssistant";
 import { ProcessJournal } from "./ProcessJournal";
 import { LinkDeliverableDialog } from "./LinkDeliverableDialog";
 import { ProjectProcessView } from "./ProjectProcessView";
+import { ProjectActivityView } from "./ProjectActivityView";
+import { ACTIVITY_PERIODS, overviewTabs, selectedTab, type ActivityPeriod, type OverviewTab } from "./projectActivity";
 import {
   deliverableFolderId,
   errorStatus,
@@ -84,6 +88,10 @@ export default function ProjectOverviewPage() {
   const projectName = useMySpacesQuery().currentData?.find((space) => space.id === spaceId)?.name;
   const process = none ? undefined : query.currentData;
   const [mode, setMode] = useState<Mode>("view");
+  // The tab the person picked; none yet means the default one.
+  const [chosenTab, setChosenTab] = useState<OverviewTab | null>(null);
+  const [days, setDays] = useState<ActivityPeriod>(30);
+  const panelId = useId();
   const [associating, setAssociating] = useState(false);
   const [showingHistory, setShowingHistory] = useState(false);
   // An activity input being read, beside the process.
@@ -228,6 +236,7 @@ export default function ProjectOverviewPage() {
       store(created);
       void query.refetch();
       setAssociating(false);
+      setChosenTab(null);
       showSuccess({ summary: t("rework.processes.associate.done") });
     } catch (error) {
       setDialogError(normalizeApiError(error).detail || retry);
@@ -249,6 +258,7 @@ export default function ProjectOverviewPage() {
       void query.refetch();
       setConfirmingOwn(false);
       setMode("view");
+      setChosenTab(null);
       showSuccess({ summary: t("rework.processes.associate.done") });
     } catch (error) {
       setDialogError(normalizeApiError(error).detail || retry);
@@ -333,6 +343,10 @@ export default function ProjectOverviewPage() {
   };
 
   const editing = mode !== "view";
+  const tabs = overviewTabs(!!process);
+  const tab = selectedTab(tabs, chosenTab);
+  // Tabs once the process is known: the default tab depends on it.
+  const showTabs = !editing && !query.isLoading && !(query.isError && !none);
   const draftReady = parsedDraft.ok && checks.valid && status !== "failed";
   const historyAction = process && applied && process.journal.length > 0 && (
     <Button
@@ -345,8 +359,42 @@ export default function ProjectOverviewPage() {
       {t("rework.processes.journal.title")}
     </Button>
   );
+  const openAssociation = () => {
+    setDialogError(undefined);
+    setAssociating(true);
+  };
+  const activityActions = (
+    <>
+      <ButtonGroup
+        variant="radio"
+        size="small"
+        color="secondary"
+        aria-label={t("rework.processes.project.activity.periodLabel")}
+        selectedIndex={ACTIVITY_PERIODS.indexOf(days)}
+        onSelectedIndexChange={(index) => setDays(ACTIVITY_PERIODS[index])}
+        items={ACTIVITY_PERIODS.map((count) => ({ label: t("rework.processes.project.activity.period", { count }) }))}
+      />
+      {!process && access.offered && (
+        <Button
+          color="primary"
+          variant="filled"
+          size="small"
+          icon={{ category: "outlined", type: "account_tree" }}
+          // The dialog opens once the published processes are loaded.
+          disabled={!access.allowed || associating}
+          onClick={openAssociation}
+        >
+          {t("rework.processes.associate.title")}
+        </Button>
+      )}
+    </>
+  );
   const headerActions = !editing ? (
-    historyAction || undefined
+    !showTabs ? undefined : tab === "process" ? (
+      historyAction || undefined
+    ) : (
+      activityActions
+    )
   ) : (
     <>
       <Button color="primary" variant="text" size="small" onClick={() => setMode("view")}>
@@ -421,28 +469,7 @@ export default function ProjectOverviewPage() {
         />
       );
     }
-    if (!process) {
-      return (
-        <PageEmptyState
-          icon="account_tree"
-          message={t("rework.processes.project.empty")}
-          description={t("rework.processes.project.emptyHelp")}
-          action={
-            access.offered
-              ? {
-                  label: t("rework.processes.associate.title"),
-                  onClick: () => {
-                    setDialogError(undefined);
-                    setAssociating(true);
-                  },
-                  // The dialog opens once the published processes are loaded.
-                  disabled: !access.allowed || associating,
-                }
-              : undefined
-          }
-        />
-      );
-    }
+    if (tab === "activity" || !process) return <ProjectActivityView spaceId={spaceId} days={days} />;
     if (!applied) return null;
     return (
       <>
@@ -470,8 +497,11 @@ export default function ProjectOverviewPage() {
   };
 
   return (
-    // Reading, the page grows with its content so the card's bottom air follows the last card.
-    <div className={`${styles.page} ${styles.overviewPage} ${editing ? "" : styles.growingPage}`}>
+    // Reading, the header stays in place and the tab's content scrolls under it with its own bottom air.
+    <div
+      className={`${styles.page} ${styles.overviewPage} ${editing ? "" : styles.readingPage}`}
+      data-shell-scroll={editing ? undefined : "none"}
+    >
       {editing ? (
         <ProcessEditorHead
           title={parsedDraft.definition?.name || applied?.name || t("rework.processes.editor.untitled")}
@@ -485,11 +515,43 @@ export default function ProjectOverviewPage() {
       ) : (
         <PageHeader
           title={t("rework.processes.project.title")}
-          subtitle={t("rework.processes.project.subtitle")}
+          subtitle={
+            projectName
+              ? t("rework.processes.project.subtitleNamed", { name: projectName })
+              : t("rework.processes.project.subtitle")
+          }
           actions={headerActions}
+          tabs={
+            showTabs ? (
+              <ButtonGroup
+                variant="tabs"
+                size="small"
+                color="secondary"
+                aria-label={t("rework.processes.project.tabs.label")}
+                selectedIndex={tabs.indexOf(tab)}
+                onSelectedIndexChange={(index) => setChosenTab(tabs[index])}
+                items={tabs.map((key) => ({
+                  id: `${panelId}-${key}-tab`,
+                  "aria-controls": `${panelId}-panel`,
+                  label: t(`rework.processes.project.tabs.${key}`),
+                }))}
+              />
+            ) : undefined
+          }
         />
       )}
-      {renderBody()}
+      {editing ? (
+        renderBody()
+      ) : (
+        <div
+          className={styles.readingScroll}
+          {...(showTabs
+            ? { id: `${panelId}-panel`, role: "tabpanel", "aria-labelledby": `${panelId}-${tab}-tab` }
+            : {})}
+        >
+          {renderBody()}
+        </div>
+      )}
       {associating && available.currentData && (
         <AssociateProcessDialog
           open

@@ -1,0 +1,141 @@
+/*
+ * Copyright Thales 2026
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/* Figures first, then the lists, then the chart: one column of blocks. */
+.activity {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-m);
+  min-width: 0;
+}
+
+.kpis {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: var(--spacing-s);
+}
+
+.panels {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  align-items: start;
+  gap: var(--spacing-m);
+}
+
+/* Same container as the KPI cards and the chart below. */
+.panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-s);
+  border-radius: var(--radius-m);
+  background: var(--surface-container);
+  padding: var(--spacing-l);
+  min-width: 0;
+}
+
+.panelHead {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--spacing-xs);
+}
+
+/* The chart's section title, so every block of the tab reads alike. */
+.panelTitle {
+  margin: 0;
+  color: var(--on-surface-retreat);
+  font: var(--font-label-medium);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.rows {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-3xs);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.row {
+  display: flex;
+  position: relative;
+  align-items: center;
+  gap: var(--spacing-s);
+  border-radius: var(--radius-s);
+  padding: var(--spacing-xs);
+  min-width: 0;
+}
+
+.rowText {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--spacing-3xs);
+  min-width: 0;
+}
+
+.rowName {
+  overflow: hidden;
+  color: var(--on-surface);
+  font: var(--font-body-medium);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rowMeta {
+  overflow: hidden;
+  color: var(--on-surface-retreat);
+  font: var(--font-body-small);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Turns over tokens, aligned on the row's end. */
+.figures {
+  display: flex;
+  flex-shrink: 0;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--spacing-3xs);
+  color: var(--on-surface);
+  font: var(--font-body-medium);
+}
+
+.empty {
+  color: var(--on-surface-retreat);
+  font: var(--font-body-medium);
+}
+
+/* A Wiki page row opens the page: state layer on hover and press. */
+.link {
+  cursor: pointer;
+  color: inherit;
+  text-decoration: none;
+}
+
+.link::before {
+  position: absolute;
+  inset: 0;
+  corner-shape: inherit;
+  border-radius: inherit;
+  background: transparent;
+  pointer-events: none;
+  content: "";
+}
+
+.link:hover::before {
+  background: var(--state-on-surface-hover);
+}
+
+.link:active::before {
+  background: var(--state-on-surface-pressed);
+}
+
+.link:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}

@@ -11,10 +11,28 @@
   min-height: 0;
 }
 
-/* Not squeezed to the card height: content longer than the card scrolls with it, and the
- * card's bottom air comes after the last block instead of under it. */
-.growingPage {
-  flex: 1 0 auto;
+/* Reading fills the card: the header stays in place and only the tab's content scrolls. */
+.readingPage {
+  height: 100%;
+}
+
+/* The card has no bottom padding here: the scroller carries it, so the last block never
+ * touches the edge. It spills into the card's right inset so the scrollbar sits there. */
+.readingScroll {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  margin-right: calc(-1 * var(--spacing-m));
+  padding-right: var(--spacing-m);
+  padding-bottom: var(--spacing-m);
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+
+/* A scrolling column never squeezes its blocks to fit. */
+.readingScroll > * {
+  flex-shrink: 0;
 }
 
 /* The overview keeps its process card close to the page header. */
