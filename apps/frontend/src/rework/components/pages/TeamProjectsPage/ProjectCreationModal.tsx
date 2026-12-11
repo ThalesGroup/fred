@@ -159,6 +159,8 @@ export default function ProjectCreationModal({ teamId, onClose }: { teamId: stri
       onCancel={onClose}
       busy={busy}
       maxWidth={960}
+      // What the chosen process will create reads next to the button that creates it.
+      actionsAddon={chosen && !steps ? <span className={styles.hint}>{preview(chosen)}</span> : undefined}
       dividers
     >
       {steps ? (
@@ -206,7 +208,6 @@ export default function ProjectCreationModal({ teamId, onClose }: { teamId: stri
                 value={processId}
                 onChange={setProcessId}
               />
-              {chosen && <span className={styles.hint}>{preview(chosen)}</span>}
             </div>
           </div>
           <div className={styles.field}>
