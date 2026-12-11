@@ -217,6 +217,7 @@ it("searches the active space, opens matching chats, and drops results on space 
     act(() => root.render(<ChatList teamId="personal-alice" canSearch />));
     act(() => button().click());
     await enterSearch("échéance [a]");
+    await act(async () => vi.runOnlyPendingTimersAsync());
     expect(searchConversations).toHaveBeenNthCalledWith(1, {
       teamId: "personal-alice",
       conversationSearchRequest: { query: "échéance [a]" },
@@ -256,7 +257,7 @@ it("searches the active space, opens matching chats, and drops results on space 
   }
 });
 
-it("keeps searching sparse history without promising results until another match is available", async () => {
+it("crosses sparse history automatically and reveals only groups with available results", async () => {
   vi.useFakeTimers();
   const container = document.createElement("div");
   document.body.appendChild(container);
@@ -274,23 +275,11 @@ it("keeps searching sparse history without promising results until another match
   });
   const emptyPages = (start: number, count: number) =>
     Array.from({ length: count }, (_, index) => historyPage(start + index, 0, true));
-  const slowPage = historyPage(120, 0, true);
-  const pages = [
-    historyPage(1, 5, true),
-    ...emptyPages(100, 8),
-    slowPage,
-    ...emptyPages(200, 4),
-    historyPage(6, 2, true),
-    historyPage(8, 2, true),
-    historyPage(10, 8, false),
-  ];
+  const preparedPages = [historyPage(1, 5, true), ...emptyPages(100, 12), historyPage(6, 7, true)];
+  const pages = [...preparedPages, historyPage(13, 5, false)];
   searchConversations.mockReset();
   for (const page of pages) {
-    searchConversations.mockReturnValueOnce({
-      unwrap: () =>
-        page === slowPage ? new Promise((resolve) => setTimeout(() => resolve(page), 4500)) : Promise.resolve(page),
-      abort: vi.fn(),
-    });
+    searchConversations.mockReturnValueOnce({ unwrap: () => Promise.resolve(page), abort: vi.fn() });
   }
   const action = (name: string) =>
     [...searchDialog()!.querySelectorAll<HTMLButtonElement>("button")].find(
@@ -303,23 +292,25 @@ it("keeps searching sparse history without promising results until another match
     await enterSearch("voiture");
     expect(visibleLinks()).toHaveLength(5);
     expect(searchConversations).toHaveBeenCalledTimes(1);
-    expect(action("more")).toBeUndefined();
-    await act(async () => action("continue")!.click());
+    for (let index = 1; index < preparedPages.length; index += 1) {
+      expect(action("more")).toBeUndefined();
+      expect(action("continue")).toBeUndefined();
+      expect(searchDialog()!.textContent).toContain("rework.sidebar.chatList.search.loadingMore");
+      await act(async () => vi.runOnlyPendingTimersAsync());
+    }
     expect(visibleLinks()).toHaveLength(5);
-    expect(searchConversations).toHaveBeenCalledTimes(9);
-    expect(searchDialog()!.textContent).toContain("rework.sidebar.chatList.search.noNewMatches");
-    expect(action("more")).toBeUndefined();
+    await act(async () => vi.runOnlyPendingTimersAsync());
+    expect(searchConversations).toHaveBeenCalledTimes(preparedPages.length);
+    expect(searchDialog()!.querySelector('[aria-live="polite"]')?.textContent).toContain(
+      "rework.sidebar.chatList.search.matchCount 5",
+    );
 
-    act(() => action("continue")!.click());
-    expect(searchDialog()!.textContent).toContain("rework.sidebar.chatList.search.loadingMore");
-    await act(async () => vi.advanceTimersByTimeAsync(4500));
-    expect(visibleLinks()).toHaveLength(5);
-    expect(searchConversations).toHaveBeenCalledTimes(10);
-    expect(searchDialog()!.textContent).toContain("rework.sidebar.chatList.search.noNewMatches");
-
-    await act(async () => action("continue")!.click());
+    act(() => action("more")!.click());
     expect(visibleLinks()).toHaveLength(10);
+    expect(document.activeElement?.getAttribute("href")).toBe("/team/team-1/managed-chat/agent-1?session=match-6");
     expect(searchDialog()!.textContent).toContain("rework.sidebar.chatList.search.addedCount 5");
+    expect(action("more")).toBeUndefined();
+    await act(async () => vi.runOnlyPendingTimersAsync());
     expect(searchConversations.mock.calls.slice(1).map(([args]) => args.conversationSearchRequest.before)).toEqual(
       pages.slice(0, -1).map((page) => page.next_page),
     );
@@ -363,14 +354,13 @@ it("announces the end of an empty search when the last history page has no match
   try {
     act(() => root.render(<ConversationSearchDialog teamId="team-1" agentsById={new Map()} onClose={vi.fn()} />));
     await enterSearch("voiture");
-    const continueButton = [...searchDialog()!.querySelectorAll<HTMLButtonElement>("button")].find(
-      (item) => item.textContent === "rework.sidebar.chatList.search.continue",
-    );
-    await act(async () => continueButton!.click());
+    for (let index = 0; index < 4; index += 1) {
+      await act(async () => vi.runOnlyPendingTimersAsync());
+    }
     expect(searchDialog()!.querySelector('[role="status"]')?.textContent).toContain(
       "rework.sidebar.chatList.search.noMatches",
     );
-    expect(continueButton?.isConnected).toBe(false);
+    expect(searchDialog()!.querySelectorAll("button")).toHaveLength(1);
   } finally {
     act(() => root.unmount());
     container.remove();

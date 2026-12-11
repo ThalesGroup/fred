@@ -24,10 +24,10 @@ Select the magnifying glass in **Conversations** to search your messages and
 final replies in the current personal or team space. Each result shows the
 agent, conversation title, and message date. The matching words or phrase appear
 in bold in the excerpt. Select a result to open the matching message with a brief
-highlight. Choose **Show more results** to see up to five more conversations.
-**Search older conversations** continues into older history. The dialog tells you
-when results were added, when there is more history to check, or when the search
-is complete. At the end, it shows the total number of matching messages.
+highlight. Choose **Show more results** to see up to five more conversations once
+they are ready. The search checks older history automatically. The dialog tells
+you when all results are shown and gives the total number of matching messages
+when available.
 
 To rename a conversation, click its title and edit it in place. Press Enter or
 leave the field to save, or press Escape to cancel.

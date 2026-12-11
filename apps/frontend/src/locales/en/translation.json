@@ -4726,8 +4726,6 @@
           "loadingMore": "Searching older conversations...",
           "error": "Search failed. Try again.",
           "partial": "Some conversation history in this space is unavailable.",
-          "noPageMatches": "No matches yet. There are more conversations to search.",
-          "noNewMatches": "No new matches in the conversations searched so far. There is more history to search.",
           "noMatches": "No conversations match your search.",
           "results": "Matching conversations",
           "matchCount_one": "{{count}} matching conversation",
@@ -4743,8 +4741,7 @@
           },
           "retry": "Try again",
           "more": "Show more results",
-          "continue": "Search older conversations",
-          "end": "All accessible conversations have been searched."
+          "end": "All results are shown."
         },
         "openConversation": "Open",
         "loading": "Loading...",
