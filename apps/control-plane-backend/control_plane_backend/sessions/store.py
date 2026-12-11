@@ -60,6 +60,7 @@ class ConversationSearchCandidate:
     session_id: str
     title: str | None
     agent_instance_id: str
+    agent_display_name: str | None
     runtime_id: str | None
     created_at: datetime
 
@@ -454,6 +455,7 @@ class SessionMetadataStore:
                 row.session_id,
                 row.title,
                 row.agent_instance_id,
+                func.coalesce(agent.display_name, row.agent_display_name),
                 func.coalesce(row.source_runtime_id, agent.source_runtime_id),
                 row.created_at,
             )
@@ -473,9 +475,9 @@ class SessionMetadataStore:
         async with use_session(self._sessions) as session:
             return [
                 ConversationSearchCandidate(
-                    session_id, title, agent_id, runtime_id, created_at
+                    session_id, title, agent_id, agent_name, runtime_id, created_at
                 )
-                for session_id, title, agent_id, runtime_id, created_at in await session.execute(
+                for session_id, title, agent_id, agent_name, runtime_id, created_at in await session.execute(
                     query
                 )
                 if agent_id is not None

@@ -31,6 +31,8 @@ async def test_search_reads_only_visible_message_parts_from_the_requested_scope(
     try:
         await create_history_schema(engine)
 
+        timestamp = datetime(2026, 12, 11, 9, 44, tzinfo=timezone.utc)
+
         def row(
             session_id: str,
             role: str,
@@ -49,7 +51,7 @@ async def test_search_reads_only_visible_message_parts_from_the_requested_scope(
                 rank=rank,
                 role=role,
                 channel=channel,
-                timestamp=datetime.now(timezone.utc),
+                timestamp=timestamp,
                 parts_json=parts,
                 metadata_json={"text": "needle"},
                 delivery_state=delivery,
@@ -83,7 +85,11 @@ async def test_search_reads_only_visible_message_parts_from_the_requested_scope(
                         "text": "Earlier text " * 40
                         + "needle served by a reply"
                         + " Later words " * 40,
-                    }
+                    },
+                    {
+                        "type": "text",
+                        "text": "needle in a second part of the same reply",
+                    },
                 ],
                 rank=1,
             ),
@@ -99,6 +105,12 @@ async def test_search_reads_only_visible_message_parts_from_the_requested_scope(
                 "user",
                 "hitl_response",
                 [{"type": "hitl_response", "label": "needle"}],
+            ),
+            row(
+                "skipped-answer",
+                "user",
+                "hitl_response",
+                [{"type": "hitl_response", "text": "needle", "skipped": True}],
             ),
             row(
                 "tool-question",
@@ -149,7 +161,12 @@ async def test_search_reads_only_visible_message_parts_from_the_requested_scope(
         result = {match.session_id: match for match in matches}
         assert set(result) == {"question", "answer", "legacy", "human-reply"}
         assert result["question"].role == "user"
+        assert result["question"].message_rank == 0
+        assert result["question"].matching_messages == 1
         assert result["answer"].role == "assistant"
+        assert result["answer"].message_rank == 1
+        assert result["answer"].message_timestamp == timestamp
+        assert result["answer"].matching_messages == 2
         assert len(result["answer"].excerpt) <= 286
         assert result["answer"].excerpt.startswith("...")
         assert "needle served by a reply" in result["answer"].excerpt
