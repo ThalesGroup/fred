@@ -359,6 +359,21 @@ export default function ProjectOverviewPage() {
       {t("rework.processes.journal.title")}
     </Button>
   );
+  const tabsControl = (
+    <ButtonGroup
+      variant="tabs"
+      size="small"
+      color="secondary"
+      aria-label={t("rework.processes.project.tabs.label")}
+      selectedIndex={tabs.indexOf(tab)}
+      onSelectedIndexChange={(index) => setChosenTab(tabs[index])}
+      items={tabs.map((key) => ({
+        id: `${panelId}-${key}-tab`,
+        "aria-controls": `${panelId}-panel`,
+        label: t(`rework.processes.project.tabs.${key}`),
+      }))}
+    />
+  );
   const openAssociation = () => {
     setDialogError(undefined);
     setAssociating(true);
@@ -389,11 +404,13 @@ export default function ProjectOverviewPage() {
       )}
     </>
   );
+  // The tabs sit at the start of the header actions, left of the tab's own actions.
   const headerActions = !editing ? (
-    !showTabs ? undefined : tab === "process" ? (
-      historyAction || undefined
-    ) : (
-      activityActions
+    !showTabs ? undefined : (
+      <>
+        {tabsControl}
+        {tab === "process" ? historyAction : activityActions}
+      </>
     )
   ) : (
     <>
@@ -521,23 +538,6 @@ export default function ProjectOverviewPage() {
               : t("rework.processes.project.subtitle")
           }
           actions={headerActions}
-          tabs={
-            showTabs ? (
-              <ButtonGroup
-                variant="tabs"
-                size="small"
-                color="secondary"
-                aria-label={t("rework.processes.project.tabs.label")}
-                selectedIndex={tabs.indexOf(tab)}
-                onSelectedIndexChange={(index) => setChosenTab(tabs[index])}
-                items={tabs.map((key) => ({
-                  id: `${panelId}-${key}-tab`,
-                  "aria-controls": `${panelId}-panel`,
-                  label: t(`rework.processes.project.tabs.${key}`),
-                }))}
-              />
-            ) : undefined
-          }
         />
       )}
       {editing ? (
