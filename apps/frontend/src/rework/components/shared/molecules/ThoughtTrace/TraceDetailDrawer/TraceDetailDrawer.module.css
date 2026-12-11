@@ -158,6 +158,20 @@
   padding-inline-start: var(--spacing-m);
 }
 
+.technicalDetails {
+  border-top: 1px solid var(--outline-variant);
+  padding-block-start: var(--spacing-s);
+}
+
+.technicalDetails > summary {
+  cursor: pointer;
+  padding-block: var(--spacing-2xs);
+}
+
+.technicalDetails[open] > summary {
+  margin-bottom: var(--spacing-s);
+}
+
 .toolCollection summary {
   cursor: pointer;
   color: var(--on-surface-retreat);

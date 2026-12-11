@@ -309,7 +309,7 @@ describe("TraceDetailDrawer safe tabular diagnostics", () => {
     expect(html).not.toContain("example-token");
   });
 
-  it("shows the actual submitted arguments and a safe cause without recovery advice", () => {
+  it("keeps failed tabular selectors behind the technical disclosure and shows a safe cause", () => {
     const entry = webEntry(
       "mcp__knowledge_flow__describe_tabular_documents_2",
       {
@@ -332,16 +332,16 @@ describe("TraceDetailDrawer safe tabular diagnostics", () => {
         },
       ];
     const html = renderToStaticMarkup(<TraceDetailDrawer entry={entry} onClose={() => undefined} />);
-    expect(html).toContain("rework.chatTrace.toolDetail.request");
-    expect(html).toContain("invalid-workbook.xlsx");
-    expect(html).toContain(">table_names<");
-    expect(html).toContain("Commandes");
+    expect(html).toContain("rework.chatTrace.toolDetail.technicalDetails");
     expect(html).toContain("Authentication was refused (HTTP 401).");
     for (const hidden of [
       "private-token",
       "hidden-team",
       "access_token",
       "team_id",
+      "invalid-workbook.xlsx",
+      "table_names",
+      "Commandes",
       "restored",
       "retrying",
       "Reconnect",

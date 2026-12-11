@@ -87,6 +87,13 @@ function queryEntry(rows: Record<string, unknown>[], sql = "SELECT * FROM d_tabl
   return toolEntry("read_query", { sql }, { sql_query: sql, rows, error: null }, callId);
 }
 
+function toggleDetails(details: HTMLDetailsElement, open = true) {
+  act(() => {
+    details.open = open;
+    details.dispatchEvent(new Event("toggle"));
+  });
+}
+
 it("opens a document search hit by filename when its recorded title is numeric", () => {
   const entry = toolEntry(
     "search_documents",
@@ -437,7 +444,12 @@ it.each(["inline", "stored"] as const)("shows the actual workbook in a %s tool r
 
   act(() => root.render(<TraceDetailDrawer entry={entry} onClose={() => {}} />));
   expect(container.textContent).toContain("Sales.xlsx");
-  expect(container.textContent).toContain("sheets");
+  expect(container.textContent).not.toContain("sheets");
+  const details = container.querySelector("details")!;
+  expect(details.open).toBe(false);
+  toggleDetails(details);
+  expect(details.textContent).toContain("sheets");
+  expect(container.textContent).toContain("Sales.xlsx");
   expect(container.textContent).not.toContain("secret");
   expect(container.querySelector("pre")).toBeNull();
 });
@@ -628,7 +640,7 @@ it.each(["en", "fr"])(
     await i18next.changeLanguage(language);
     const entry = toolEntry(
       "mcp__calendar__new_calendar_tool",
-      { time_zone: "Europe/Paris", include_recurring: false, accessToken: "private request" },
+      { time_zone: "Europe/Paris", include_recurring: false, calendars: ["Services"], accessToken: "private request" },
       {
         meetings_found: 0,
         active_organizer: null,
@@ -651,14 +663,17 @@ it.each(["en", "fr"])(
     expect(container.textContent).toContain("active_organizernull");
     expect(container.textContent).toContain("okfalse");
     expect(container.textContent).toContain('"status":"accepted"');
-    const nested = container.querySelector("details");
-    expect(nested?.textContent).not.toContain("Monday");
-    act(() => {
-      nested!.open = true;
-      nested!.dispatchEvent(new Event("toggle"));
-    });
-    expect(nested?.textContent).toContain("workdayMonday");
-    expect(nested?.textContent).toContain("__name__Business calendar");
+    const details = container.querySelector("details")!;
+    expect(details.open).toBe(false);
+    expect(details.textContent).toBe(language === "fr" ? "Détails techniques" : "Technical details");
+    expect(container.textContent).not.toMatch(/appointment_rules|calendars/);
+    toggleDetails(details);
+    expect(details.textContent).toContain("calendarsServices");
+    const nested = details.querySelector("details")!;
+    expect(nested.textContent).not.toContain("Monday");
+    toggleDetails(nested);
+    expect(nested.textContent).toContain("workdayMonday");
+    expect(nested.textContent).toContain("__name__Business calendar");
     expect(container.textContent).not.toMatch(/private|accessToken|credentials|statussuccess/);
     entry.result = {
       ...entry.result!,
@@ -761,11 +776,15 @@ it("shows the recorded presentation and slide count after a conversation reload"
   render([entry.call, entry.result!, reply]);
   expect(container.textContent).toContain("Budget.pptx");
   expect(container.textContent).toContain("Finance committee");
-  expect(container.textContent).toContain("slides1 item");
+  expect(container.textContent).not.toContain("slides1 item");
   expect(container.textContent).toContain("slide_count3");
   expect(container.textContent).toContain("Travel costs");
   expect(container.textContent).toContain("Some text was shortened to fit.");
   expect(container.textContent).not.toContain("/fs/download/");
+  const details = container.querySelector("details")!;
+  expect(details.open).toBe(false);
+  toggleDetails(details);
+  expect(details.textContent).toContain("slides1 item");
 
   const second = toolEntry(
     "build_presentation",
@@ -794,7 +813,10 @@ it("shows PowerPoint planning and revision outcomes and their recorded request f
   };
   render("Plan proposed: nothing was built yet.");
   expect(container.textContent).toContain("The tool proposed a presentation outline.");
-  expect(container.textContent).toContain("changes4 items");
+  expect(container.textContent).not.toContain("changes4 items");
+  const details = container.querySelector("details")!;
+  toggleDetails(details);
+  expect(details.textContent).toContain("changes4 items");
   expect(container.textContent).toContain("messageStick to the schedule.");
   render("Some images could not be loaded. No deck was built: some slides need a revision.");
   expect(container.textContent).toContain("The presentation still needs to be built.");
@@ -808,10 +830,31 @@ it("shows a top-level result array and keeps large recorded integers precise wit
   expect(container.textContent).toContain("1second");
 });
 
-it("keeps the keys and a bounded preview of a large JSON result", () => {
-  const entry = toolEntry("new_tool", {}, { result_count: 7, description: "x".repeat(300_000) }, "large");
-  act(() => root.render(<TraceDetailDrawer entry={entry} onClose={() => {}} />));
+it("keeps a single line of up to 160 characters visible and renders bounded technical fields on demand", () => {
+  const short = "📊".repeat(160);
+  const entry = toolEntry(
+    "new_tool",
+    { single_line: short, multiline: "first line\nsecond line", empty_list: [] },
+    { result_count: 7, long_line: "y".repeat(161), description: "x".repeat(300_000) },
+    "large",
+  );
+  const render = (entry: TraceEntry | null) =>
+    act(() => root.render(<TraceDetailDrawer entry={entry} onClose={() => {}} />));
+  render(entry);
+  expect(container.textContent).toContain(short);
   expect(container.textContent).toContain("result_count7");
-  expect(container.textContent).toContain("...");
-  expect(container.textContent?.length).toBeLessThan(1500);
+  expect(container.textContent).not.toMatch(/multiline|empty_list|long_line|description/);
+  const details = container.querySelector("details")!;
+  toggleDetails(details);
+  expect(details.textContent).toContain("first line\nsecond line");
+  expect(details.textContent).toContain("empty_list[]");
+  expect(details.textContent).toContain("long_line" + "y".repeat(161));
+  expect(details.textContent).toContain("...");
+  expect(details.textContent?.length).toBeLessThan(1500);
+  toggleDetails(details, false);
+  expect(details.textContent).toBe("Technical details");
+  toggleDetails(details);
+  render(null);
+  render(entry);
+  expect(container.querySelector("details")?.open).toBe(false);
 });

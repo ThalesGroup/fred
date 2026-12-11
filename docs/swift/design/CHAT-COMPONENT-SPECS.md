@@ -534,10 +534,13 @@ While a `combo` has no result yet (`combo.result === undefined`):
 ### 3.3 Body
 
 The paired call arguments and JSON result supply the fields in the tool drawer.
-Their keys and values use the shared monospace font. Nested objects and lists
-can be expanded, and wide collections reveal entries in batches. The same
-renderer handles new tool payloads. Control labels, headings and status
-messages follow the interface language.
+Their keys and values use the shared monospace font. The overview keeps
+numbers, booleans, null values, and single-line strings of up to 160 Unicode
+code points. Technical details starts collapsed and renders nested objects,
+lists, multiline strings, and longer strings when opened. Wide collections
+reveal entries in batches and text previews remain bounded. The same renderer
+handles new tool payloads. Control labels, headings and status messages follow
+the interface language.
 
 Document previews are bounded. Workspace commands show an exit code when
 recorded. Tool results that contain supported deliverables show their names and

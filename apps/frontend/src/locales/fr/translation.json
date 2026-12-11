@@ -3813,6 +3813,7 @@
         "request": "Requête",
         "result": "Résultat",
         "preview": "Aperçu",
+        "technicalDetails": "Détails techniques",
         "visibleSlides": "{{shown}} diapositives affichées sur {{total}}",
         "items_one": "{{count}} élément",
         "items_other": "{{count}} éléments",
@@ -6722,7 +6723,7 @@
         },
         "trace": {
           "title": "Comment l'agent a travaillé",
-          "body": "Sous chaque réponse, déployez ce résumé pour voir le raisonnement et les outils appelés. Sélectionnez un appel d'outil pour voir ce qui lui a été demandé et ce qu'il a renvoyé."
+          "body": "Sous chaque réponse, déployez ce résumé pour voir le raisonnement et les outils appelés. Sélectionnez un appel d'outil pour voir ce qui lui a été demandé et ce qu'il a renvoyé. Le volet Détails techniques regroupe les données volumineuses quand il est proposé."
         },
         "title": {
           "title": "Renommer la conversation",

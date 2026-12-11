@@ -217,6 +217,23 @@ function RagToolDetail({ data }: { data: RagSearchResult }) {
 
 const detailsKey = "rework.chatTrace.toolDetail";
 const FIELD_PAGE_SIZE = 12;
+const SHORT_VALUE_LIMIT = 160;
+
+function splitToolFields(facts: DetailFact[]) {
+  const overview: DetailFact[] = [];
+  const technical: DetailFact[] = [];
+  for (const fact of facts) {
+    const { value } = fact;
+    const needsDetails =
+      typeof value === "string"
+        ? value.length > SHORT_VALUE_LIMIT * 2 ||
+          /[\r\n\u2028\u2029]/.test(value) ||
+          [...value].length > SHORT_VALUE_LIMIT
+        : value !== null && typeof value === "object";
+    (needsDetails ? technical : overview).push(fact);
+  }
+  return { overview, technical };
+}
 
 function ToolNotice({ message }: { message: string }) {
   const { t } = useTranslation();
@@ -292,6 +309,23 @@ function ToolFacts({ section, facts }: { section: "request" | "result"; facts: D
   );
 }
 
+function ToolTechnicalDetails({ request, result }: { request: DetailFact[]; result: DetailFact[] }) {
+  const { t } = useTranslation();
+  const [opened, setOpened] = useState(false);
+  if (!request.length && !result.length) return null;
+  return (
+    <details className={styles.technicalDetails} onToggle={(event) => setOpened(event.currentTarget.open)}>
+      <summary className={styles.sectionLabel}>{t(`${detailsKey}.technicalDetails`)}</summary>
+      {opened && (
+        <div className={styles.detail}>
+          <ToolFacts section="request" facts={request} />
+          <ToolFacts section="result" facts={result} />
+        </div>
+      )}
+    </details>
+  );
+}
+
 function ToolTable({ table }: { table: ToolResultTable }) {
   const { t } = useTranslation();
   const title = t(`${detailsKey}.preview`);
@@ -354,14 +388,17 @@ function RecordedToolDetail({
   const projection = useMemo(() => projectToolDetail(entry, decoded, messages), [entry, decoded, messages]);
   const failure = toolFailureDetail(entry);
   const sql = failure?.sql;
-  const request = sql == null ? projection.request : projection.request.filter(({ label }) => label !== "sql");
+  const request = splitToolFields(
+    sql == null ? projection.request : projection.request.filter(({ label }) => label !== "sql"),
+  );
+  const result = splitToolFields(projection.result);
   const inactive = inactiveHitlStatus(entry);
   const failed = entry.result && !toolResultOk(entry.result);
   const isSummary = entry.result && !failed && isSummarizeDocumentTool(toolName(entry.call));
 
   return (
     <div className={styles.detail}>
-      <ToolFacts section="request" facts={request} />
+      <ToolFacts section="request" facts={request.overview} />
       {typeof sql === "string" && <SqlQueryBlock sql={sql} />}
       {!entry.result ? (
         <ToolNotice message={inactive ?? "pending"} />
@@ -373,7 +410,7 @@ function RecordedToolDetail({
         </div>
       ) : (
         <>
-          <ToolFacts section="result" facts={projection.result} />
+          <ToolFacts section="result" facts={result.overview} />
           {projection.summary && <ToolNotice message={projection.summary} />}
           {projection.notice && <ToolNotice message={projection.notice} />}
           {projection.excerpt && (
@@ -409,6 +446,7 @@ function RecordedToolDetail({
             !isSummary && <ToolNotice message="noResultDetails" />}
         </>
       )}
+      <ToolTechnicalDetails request={request.technical} result={result.technical} />
     </div>
   );
 }
@@ -439,15 +477,14 @@ function ToolDetail({ entry, messages }: { entry: Extract<TraceEntry, { kind: "c
     const summary = messages ? hitlAnswerSummaryForTool(messages, entry.call) : null;
     if (summary) return <HitlChoiceRecap summary={summary} />;
   }
-  const recorded = (
-    <RecordedToolDetail key={toolCallId(entry.call)} entry={entry} decoded={decoded} messages={messages} />
-  );
+  const callKey = JSON.stringify([entry.call.session_id, entry.call.exchange_id, toolCallId(entry.call)]);
+  const recorded = <RecordedToolDetail key={callKey} entry={entry} decoded={decoded} messages={messages} />;
   if (!ok) return recorded;
   if (tabularToolKind(name)) {
     const tabular = parseTabularTraceResult(name, content);
     return tabular ? (
       <TabularToolDetail
-        key={toolCallId(entry.call)}
+        key={callKey}
         data={tabular}
         documentName={
           tabular.kind === "markdown" && messages
@@ -456,22 +493,11 @@ function ToolDetail({ entry, messages }: { entry: Extract<TraceEntry, { kind: "c
         }
       />
     ) : (
-      <RecordedToolDetail
-        key={toolCallId(entry.call)}
-        entry={entry}
-        decoded={{ content, payload: undefined }}
-        messages={messages}
-      />
+      <RecordedToolDetail key={callKey} entry={entry} decoded={{ content, payload: undefined }} messages={messages} />
     );
   }
   if (sqlResult)
-    return (
-      <SqlToolDetail
-        key={JSON.stringify([entry.call.session_id, entry.call.exchange_id, toolCallId(entry.call)])}
-        data={sqlResult}
-        content={isTabularQueryTool(name) ? raw : undefined}
-      />
-    );
+    return <SqlToolDetail key={callKey} data={sqlResult} content={isTabularQueryTool(name) ? raw : undefined} />;
   let ragResult = asRagSearchResult(data);
   if (!ragResult && ["find_similar_passages", "knowledge_similarity_search", "similarity_search"].includes(slug)) {
     ragResult = asRagSearchResult({ query: data?.anchor, hits: data?.hits });

@@ -3813,6 +3813,7 @@
         "request": "Request",
         "result": "Result",
         "preview": "Preview",
+        "technicalDetails": "Technical details",
         "visibleSlides": "{{shown}} of {{total}} slides shown",
         "items_one": "{{count}} item",
         "items_other": "{{count}} items",
@@ -6722,7 +6723,7 @@
         },
         "trace": {
           "title": "How the agent worked",
-          "body": "Under each answer, expand this summary to see the reasoning and the tools called. Select a tool call to see what the tool was asked to do and what it returned."
+          "body": "Under each answer, expand this summary to see the reasoning and the tools called. Select a tool call to see what the tool was asked to do and what it returned. The Technical details section groups larger values when available."
         },
         "title": {
           "title": "Rename the conversation",
