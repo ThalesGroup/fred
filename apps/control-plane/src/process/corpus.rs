@@ -254,6 +254,19 @@ async fn page(
         {
             crate::wiki::rename_page_in_transaction(conn, space, person, id, &title).await?;
         }
+        // Renumbering moves the page among its siblings; a page someone moved
+        // elsewhere keeps its place.
+        if current_parent == parent {
+            sqlx::query(
+                "update wiki_page set position = $3
+                 where page_id = $1 and space_id = $2 and position <> $3",
+            )
+            .bind(id)
+            .bind(space)
+            .bind(position)
+            .execute(&mut *conn)
+            .await?;
+        }
         return Ok(Some(id));
     }
     if let Some((id, kind)) = sibling_page(conn, space, parent, &title).await? {
@@ -330,9 +343,18 @@ pub(super) async fn store(
 pub(super) async fn live(
     conn: &mut PgConnection,
     space: Uuid,
+    def: &ProcessDefinition,
     folders: &ProcessFolders,
     pages: &ProcessWikiPages,
 ) -> AppResult<(ProcessFolders, ProcessWikiPages)> {
+    // Removed phases and activities keep their mapping (a key that comes back
+    // finds its folder again) but are no longer shown.
+    let phase_keys: BTreeSet<&str> = def.phases.iter().map(|p| p.key.as_str()).collect();
+    let activity_keys: BTreeSet<&str> = def
+        .phases
+        .iter()
+        .flat_map(|p| p.activities.iter().map(|a| a.key.as_str()))
+        .collect();
     let folder_ids: Vec<Uuid> = folders
         .phases
         .values()
@@ -369,10 +391,11 @@ pub(super) async fn live(
     .into_iter()
     .collect();
     let folders = ProcessFolders {
-        phases: keep(&folders.phases, &live_folders),
+        phases: keep(&folders.phases, &live_folders, &phase_keys),
         activities: folders
             .activities
             .iter()
+            .filter(|(key, _)| activity_keys.contains(key.as_str()))
             .filter(|(_, f)| {
                 [f.folder_id, f.inputs_folder_id, f.deliverables_folder_id]
                     .iter()
@@ -383,15 +406,19 @@ pub(super) async fn live(
     };
     let pages = ProcessWikiPages {
         root_page_id: pages.root_page_id.filter(|id| live_pages.contains(id)),
-        phases: keep(&pages.phases, &live_pages),
-        activities: keep(&pages.activities, &live_pages),
+        phases: keep(&pages.phases, &live_pages, &phase_keys),
+        activities: keep(&pages.activities, &live_pages, &activity_keys),
     };
     Ok((folders, pages))
 }
 
-fn keep(map: &BTreeMap<String, Uuid>, live: &BTreeSet<Uuid>) -> BTreeMap<String, Uuid> {
+fn keep(
+    map: &BTreeMap<String, Uuid>,
+    live: &BTreeSet<Uuid>,
+    keys: &BTreeSet<&str>,
+) -> BTreeMap<String, Uuid> {
     map.iter()
-        .filter(|(_, id)| live.contains(id))
+        .filter(|(key, id)| keys.contains(key.as_str()) && live.contains(id))
         .map(|(key, id)| (key.clone(), *id))
         .collect()
 }

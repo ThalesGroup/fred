@@ -128,7 +128,7 @@ async fn view(s: &AppState, user: &CurrentUser, space: &Space) -> AppResult<Proj
     .fetch_all(&mut *conn)
     .await?;
     let (folders, wiki_pages) =
-        corpus::live(&mut conn, space.id, &row.folders, &row.wiki_pages).await?;
+        corpus::live(&mut conn, space.id, &def, &row.folders, &row.wiki_pages).await?;
     drop(conn);
     let resolved = agents::resolve(&s.pool, &user.uid, space, &def).await?;
     let mut draft_diagnostics = report.diagnostics.clone();
