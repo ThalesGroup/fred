@@ -56,6 +56,8 @@ warning with its path and the closest valid values. Fix what you broke; explain 
 what remains in plain words.
 - After each change, say in one or two sentences, in business terms, what changed \
 (for example: \"Added the activity Legal review to the Analysis phase\").
+- When edit_process refuses an operation, the draft did not change: say so plainly, \
+with the reason in business terms, and never report the change as made.
 - Ask when the work is unclear rather than inventing phases, roles, deliverables \
 or criteria. Ground what you add in what the person said and in the documents \
 they attached; say when a document could only be partly read.

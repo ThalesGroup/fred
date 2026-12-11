@@ -216,6 +216,9 @@ struct ActivityState {
     /// The role that reviews and validates it.
     #[serde(skip_serializing_if = "Option::is_none")]
     review_by: Option<String>,
+    /// The reviewing role's name, as people call it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    review_by_name: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     validated_by: Option<String>,
     inputs: Vec<InputState>,
@@ -230,6 +233,9 @@ struct GateState {
     kind: GateType,
     /// The deciding role; none means any project member who can write.
     by: Option<String>,
+    /// The deciding role's name, as people call it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    by_name: Option<String>,
     /// Deliverables or expected documents that must be linked before deciding.
     requires: Vec<String>,
 }
@@ -287,7 +293,7 @@ struct Filed {
     activity: String,
     document: DocumentRef,
     folder: FolderRef,
-    note: &'static str,
+    note: String,
 }
 
 #[derive(Serialize)]
@@ -359,6 +365,14 @@ fn find_activity<'a>(def: &'a ProcessDefinition, designation: &str) -> AppResult
                 listed.join(", ")
             ))
         })
+}
+
+/// A role's name from its key, as the process defines it.
+fn role_name(def: &ProcessDefinition, key: &str) -> Option<String> {
+    def.roles
+        .iter()
+        .find(|r| r.key == key)
+        .map(|r| name(&r.name))
 }
 
 fn name(text: &str) -> String {
@@ -567,6 +581,7 @@ async fn read_state(state: &AppState, bound: &Bound) -> AppResult<ProcessStateOu
             gate: phase.gate.as_ref().map(|gate| GateState {
                 kind: gate.kind,
                 by: gate.by.clone(),
+                by_name: gate.by.as_deref().and_then(|key| role_name(def, key)),
                 requires: gate.requires.clone(),
             }),
             activities: Vec::new(),
@@ -585,6 +600,10 @@ async fn read_state(state: &AppState, bound: &Bound) -> AppResult<ProcessStateOu
             status,
             required: activity.required,
             review_by: activity.review_by.clone(),
+            review_by_name: activity
+                .review_by
+                .as_deref()
+                .and_then(|key| role_name(def, key)),
             validated_by: validated_by.cloned(),
             inputs: activity
                 .inputs
@@ -744,12 +763,13 @@ async fn file(state: &AppState, bound: &Bound, input: FileDeliverable) -> AppRes
         state.processing.as_deref(),
     ))
     .await?;
+    let copy = receipt
+        .document_id
+        .ok_or_else(crate::documents::unavailable)?;
     Ok(Filed {
         activity: number,
         document: DocumentRef {
-            id: receipt
-                .document_id
-                .ok_or_else(crate::documents::unavailable)?,
+            id: copy,
             name: receipt.name,
         },
         folder: FolderRef {
@@ -757,7 +777,11 @@ async fn file(state: &AppState, bound: &Bound, input: FileDeliverable) -> AppRes
             more: 0,
             ..folder
         },
-        note: "Filed as a copy; the source stays where it was. It is not linked to a deliverable: use propose_deliverable_link.",
+        note: format!(
+            "Filed as a copy; the source stays where it was. It is not linked to a deliverable: \
+             to link it, call propose_deliverable_link with document_id {copy} (this copy, \
+             never the source)."
+        ),
     })
 }
 

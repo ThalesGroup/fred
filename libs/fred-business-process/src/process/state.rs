@@ -574,7 +574,10 @@ fn check(
                     .iter()
                     .find(|k| !linked(state, k) && !excused(def, state, k))
             {
-                return conflict(format!("Required deliverable `{missing}` is not linked."));
+                return conflict(format!(
+                    "The required deliverable \"{}\" is not linked.",
+                    def.document_name(missing)
+                ));
             }
             Ok(())
         }
@@ -613,7 +616,10 @@ fn check(
                 for key in &completion.deliverables {
                     let required = def.producer(key).is_some_and(|(_, a)| a.required);
                     if required && !linked(state, key) && !excused(def, state, key) {
-                        return conflict(format!("Final deliverable `{key}` is not linked."));
+                        return conflict(format!(
+                            "The final deliverable \"{}\" is not linked.",
+                            def.document_name(key)
+                        ));
                     }
                 }
             }

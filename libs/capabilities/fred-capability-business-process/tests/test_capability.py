@@ -143,6 +143,9 @@ def _read(can_write: bool):
                 ]
             }
         ],
+        "conversation_files": [
+            {"id": "chat-file", "name": "brouillon.xlsx", "kind": "produced"}
+        ],
     }
     return ToolMessage(
         content=json.dumps(state), name="read_process_state", tool_call_id="read"
@@ -164,6 +167,8 @@ def test_link_proposal_the_tool_refuses_skips_the_card():
     assert not _gate([_read(False)], args)[0]
     assert not _gate([_read(True)], {**args, "activity": "9.9"})[0]
     assert not _gate([_read(True)], {**args, "deliverable": "other"})[0]
+    # A file of this conversation is not a project document: it must be filed first.
+    assert not _gate([_read(True)], {**args, "document_id": "chat-file"})[0]
 
 
 @pytest.mark.asyncio

@@ -192,6 +192,20 @@ impl ProcessDefinition {
     }
 
     /// The activity producing a deliverable, with its phase.
+    /// The name people know a deliverable or expected document by; its key when unknown.
+    pub fn document_name<'a>(&'a self, key: &'a str) -> &'a str {
+        self.producer(key)
+            .and_then(|(_, a)| a.deliverables.iter().find(|d| d.key == key))
+            .map(|d| d.name.as_str())
+            .or_else(|| {
+                self.expected
+                    .iter()
+                    .find(|e| e.key == key)
+                    .map(|e| e.name.as_str())
+            })
+            .map_or(key, str::trim)
+    }
+
     pub fn producer(&self, deliverable: &str) -> Option<(&Phase, &Activity)> {
         self.activities()
             .find(|(_, a)| a.deliverables.iter().any(|d| d.key == deliverable))

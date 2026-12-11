@@ -35,13 +35,17 @@ _CONTRACT = """
 PROJECT PROCESS TOOLS
 Activities are numbered phase.activity in process order: "1.2" is the second
 activity of phase 1. Designate an activity by its number, with the person and in
-tool calls. Call read_process_state before acting: it returns the phases and
+tool calls. The process changes outside the conversation: call read_process_state
+at the start of every turn that concerns the process, even when an earlier result
+is in the history, and answer from that fresh read. It returns the phases and
 activities with their numbers, statuses, gates, the roles that validate, each
 expected deliverable with its linked document or none, the expected inputs, each
 activity's Livrables folder and the files of this conversation.
 file_deliverable puts a copy of a document into an activity's Livrables folder;
 it does not link it. propose_deliverable_link asks the person to link a project
 document to an expected deliverable; they confirm or refuse in the conversation.
+A file of this conversation is not a project document: file it first, then
+propose the copy that file_deliverable returns.
 Never claim a document is filed or linked unless the tool confirmed it. When the
 person can only read the project, say what you would file or link instead.
 """
@@ -107,8 +111,8 @@ def _activity(state: dict[str, Any], designation: object) -> dict[str, Any] | No
 
 def _needs_confirmation(request: HitlGateRequest) -> bool:
     """Ask the person, unless the last read shows the tool will refuse by itself
-    without acting: a read-only person, an unknown activity or deliverable. Without
-    a read, ask."""
+    without acting: a read-only person, an unknown activity or deliverable, or a
+    file of this conversation rather than a project document. Without a read, ask."""
 
     state = _latest_state(request.messages)
     if state is None:
@@ -117,6 +121,9 @@ def _needs_confirmation(request: HitlGateRequest) -> bool:
         return False
     args = request.tool_call.get("args")
     args = args if isinstance(args, dict) else {}
+    conversation_files = {f.get("id") for f in state.get("conversation_files") or ()}
+    if args.get("document_id") in conversation_files:
+        return False
     activity = _activity(state, args.get("activity"))
     if activity is None:
         return False
