@@ -88,6 +88,32 @@ function render(messages: ChatMessage[], done: boolean, pendingToolCallIds?: rea
 }
 
 describe("ThoughtTrace", () => {
+  it("reveals the targeted saved reply in a previously collapsed trace", () => {
+    const replies = {
+      c2: {
+        question: "Which date?",
+        answer: "Next Friday",
+        comment: null,
+        skipped: false,
+        choiceId: null,
+        choices: [],
+        historyRank: 7,
+      },
+    };
+    const trace = <ThoughtTrace messages={TRACE} done hitlAnswerSummariesByCallId={replies} />;
+    expect(renderToStaticMarkup(trace)).not.toContain("Next Friday");
+    const html = renderToStaticMarkup(
+      <ThoughtTrace
+        messages={TRACE}
+        done
+        hitlAnswerSummariesByCallId={replies}
+        searchMatchCall={{ callId: "c2", key: "nav" }}
+      />,
+    );
+    expect(html).toContain('aria-expanded="true"');
+    expect(html).toMatch(/data-chat-search-match=""[^>]*>.*Next Friday/);
+  });
+
   it("renders nothing when the turn has no trace", () => {
     expect(render([], true)).toBe("");
   });

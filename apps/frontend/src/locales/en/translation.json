@@ -4645,6 +4645,32 @@
         },
         "emptyManaged": "No conversations yet. Start a new chat with a managed {{agentsNicknameSingular}}.",
         "groupByAgent": "Group by {{agentsNicknameSingular}}",
+        "search": {
+          "title": "Search conversations",
+          "field": "Text to search for",
+          "placeholder": "Search your messages and replies",
+          "hint": "Find a passage in your conversations.",
+          "loading": "Searching...",
+          "loadingMore": "Searching older conversations...",
+          "error": "Search failed. Try again.",
+          "partial": "Some conversation history in this space is unavailable.",
+          "noMatches": "No conversations match your search.",
+          "results": "Matching conversations",
+          "matchCount_one": "{{count}} matching conversation",
+          "matchCount_other": "{{count}} matching conversations",
+          "addedCount_one": "{{count}} new conversation found",
+          "addedCount_other": "{{count}} new conversations found",
+          "messageCount_one": "{{count}} matching message",
+          "messageCount_other": "{{count}} matching messages",
+          "untitled": "Untitled conversation",
+          "author": {
+            "user": "You",
+            "assistant": "Reply"
+          },
+          "retry": "Try again",
+          "more": "Show more results",
+          "end": "All results are shown."
+        },
         "openConversation": "Open",
         "loading": "Loading...",
         "title": "Chat",
@@ -6709,6 +6735,10 @@
         "conversations": {
           "title": "Your conversations",
           "body": "Your recent conversations with this team's agents, to pick up an exchange where you left it."
+        },
+        "conversationSearch": {
+          "title": "Search conversations",
+          "body": "Use the magnifying glass to find text in your messages and replies in this space. Matching text appears in bold in the excerpts. Select a result to open the message."
         },
         "settings": {
           "title": "Members and settings",

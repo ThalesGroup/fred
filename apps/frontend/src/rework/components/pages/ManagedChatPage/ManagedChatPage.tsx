@@ -13,7 +13,7 @@
 // limitations under the License.
 
 import { DragEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import { useDispatch, useSelector } from "react-redux";
 import { useTranslation } from "react-i18next";
 import { ConversationThread } from "./ConversationThread/ConversationThread";
@@ -132,6 +132,7 @@ const MODEL_READ_MIN_AGE_MS = 30_000;
 
 export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: string; agentInstanceId: string }) {
   const { t, i18n } = useTranslation();
+  const { key: navigationKey, search: locationSearch } = useLocation();
   const { agentsNicknameSingular, agentIconName } = useFrontendProperties();
   const { showError } = useToast();
 
@@ -404,6 +405,26 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
     !chat.historyUnavailable;
 
   const showThread = !chat.sessionNotFound && !isInitialState;
+  const searchRank = useMemo(() => {
+    const raw = new URLSearchParams(locationSearch).get("message");
+    const rank = raw && /^-?\d+$/.test(raw) ? Number(raw) : NaN;
+    return Number.isSafeInteger(rank) ? rank : undefined;
+  }, [locationSearch]);
+  // Revalidation may replace cached history and reset the scroll position.
+  const searchMatchReady = useMemo(
+    () =>
+      showThread &&
+      !forkPending &&
+      chat.isHistorySettled &&
+      chat.sessionId != null &&
+      searchRank !== undefined &&
+      chat.messages.some((message) => message.session_id === chat.sessionId && message.rank === searchRank),
+    [chat.isHistorySettled, chat.messages, chat.sessionId, forkPending, searchRank, showThread],
+  );
+  const searchMatch = useMemo(
+    () => (searchMatchReady && searchRank !== undefined ? { rank: searchRank, key: navigationKey } : undefined),
+    [navigationKey, searchMatchReady, searchRank],
+  );
   const attachmentsCount = chat.persistedAttachments.length + chat.pendingAttachmentCleanup.length;
 
   const conversationTokens = useMemo(() => conversationTokenTotals(chat.threadMessages), [chat.threadMessages]);
@@ -450,6 +471,7 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
     hasAnswerText: Boolean(lastTurn?.isStreaming && lastTurn.text),
     traceCount: lastTurn?.traceMessages.length ?? 0,
     isAwaitingHuman: chat.pendingHitl != null,
+    searchMatchKey: searchMatch?.key,
   });
   // ── Outline rail ────────────────────────────────────────────────────────
   // Frozen while a turn runs: the rail then takes no input, so it can never
@@ -1126,6 +1148,7 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
                         onRetryHitlAvailability={chat.retryHitlAvailability}
                         onRetryPendingMessage={chat.retryPendingMessage}
                         messages={chat.threadMessages}
+                        searchMatch={searchMatch}
                         sessionId={chat.sessionId}
                         sessionAttachments={chat.persistedAttachments}
                         hasAttachmentInventory={chat.hasAttachmentInventory}

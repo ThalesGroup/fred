@@ -20,11 +20,12 @@ import styles from "./HitlAnswerSummary.module.css";
 interface HitlAnswerSummaryProps {
   summary: Summary;
   inTrace?: boolean;
+  searchMatch?: boolean;
 }
 
 // An answer is the person's own reply, so it takes the user bubble wherever it shows;
 // in the agent trace it only aligns with the steps.
-export function HitlAnswerSummary({ summary, inTrace = false }: HitlAnswerSummaryProps) {
+export function HitlAnswerSummary({ summary, inTrace = false, searchMatch }: HitlAnswerSummaryProps) {
   const { t } = useTranslation();
   const tools = summary.toolNames ?? [];
   const question =
@@ -39,6 +40,8 @@ export function HitlAnswerSummary({ summary, inTrace = false }: HitlAnswerSummar
   return (
     <div
       className={`${styles.card} ${inTrace ? styles.inTrace : ""}`}
+      data-chat-search-match={searchMatch ? "" : undefined}
+      tabIndex={searchMatch ? -1 : undefined}
       role="group"
       aria-label={t("rework.hitlPrompt.answerSummary")}
     >

@@ -264,6 +264,27 @@ export function conversationTokenTotals(messages: ThreadMessage[]): TokenUsage {
   return total;
 }
 
+function dialogueText(message: ChatMessage): string {
+  if (
+    message.channel !== "final" ||
+    (message.role !== "user" && message.role !== "assistant") ||
+    !message.parts.some((part) => part.type === "code")
+  )
+    return textOf(message);
+  return message.parts
+    .map((part) => {
+      if (part.type === "text") return part.text;
+      if (part.type !== "code") return "";
+      if (message.role === "user") return part.code;
+      let fenceLength = 3;
+      for (const run of part.code.matchAll(/~+/g)) fenceLength = Math.max(fenceLength, run[0].length + 1);
+      const fence = "~".repeat(fenceLength);
+      const language = (part.language ?? "").replace(/[^\w+-]/g, "");
+      return "\n\n" + fence + language + "\n" + part.code + "\n" + fence + "\n\n";
+    })
+    .join("");
+}
+
 export function toThreadMessages(
   messages: ChatMessage[],
   isStreaming: boolean,
@@ -358,8 +379,9 @@ export function toThreadMessages(
           : [];
       result.push({
         id: `${eid}:user`,
+        historyRanks: userMsg.channel === "final" ? [userMsg.rank] : undefined,
         role: "user",
-        text: textOf(userMsg),
+        text: dialogueText(userMsg),
         isStreaming: false,
         steeringState: userMsg.metadata?.extras?.steering_state === "pending" ? "pending" : undefined,
         pendingMessageId:
@@ -389,7 +411,8 @@ export function toThreadMessages(
     );
     const traceCallIds = new Set(traceMessages.map(toolCallId).filter(Boolean));
     const hitlAnswerSummariesByCallId: Record<string, ReturnType<typeof hitlAnswerSummary>> = {};
-    for (const { request: hitlReqMsg, response: hitlRespMsg } of pairHitlHistory(msgs)) {
+    const pairs = pairHitlHistory(msgs);
+    for (const { request: hitlReqMsg, response: hitlRespMsg } of pairs) {
       const requestPart = hitlRequestPart(hitlReqMsg);
       const pairId = requestPart?.occurrence_id ?? String(hitlReqMsg.rank);
       const resumeStatus = !hitlRespMsg ? requestPart?.resume_status : undefined;
@@ -417,10 +440,10 @@ export function toThreadMessages(
         requestPart.occurrence_id &&
         traceCallIds.has(requestPart.occurrence_id)
       ) {
-        hitlAnswerSummariesByCallId[requestPart.occurrence_id] = hitlAnswerSummary(
-          requestPart,
-          hitlResponsePart(hitlRespMsg)!,
-        );
+        hitlAnswerSummariesByCallId[requestPart.occurrence_id] = {
+          ...hitlAnswerSummary(requestPart, hitlResponsePart(hitlRespMsg)!),
+          historyRank: hitlRespMsg.rank,
+        };
         continue;
       }
       // An unanswered trailing request is live state reconstructed below the
@@ -458,6 +481,7 @@ export function toThreadMessages(
         }
         result.push({
           id: `${eid}:hitl_resp:${pairId}`,
+          historyRanks: [hitlRespMsg.rank],
           role: "hitl_response",
           text:
             responsePart?.choice_id && responsePart?.text
@@ -476,6 +500,22 @@ export function toThreadMessages(
           uiParts: [],
         });
       }
+    }
+    const pairedResponses = new Set(pairs.map((pair) => pair.response));
+    for (const message of msgs) {
+      if (message.role !== "user" || message.channel !== "hitl_response" || pairedResponses.has(message)) continue;
+      const response = hitlResponsePart(message);
+      if (!response?.text || response.skipped) continue;
+      result.push({
+        id: `${eid}:hitl_resp_rank:${message.rank}`,
+        historyRanks: [message.rank],
+        role: "hitl_response",
+        text: response.text,
+        isStreaming: false,
+        traceMessages: [],
+        sources: [],
+        uiParts: [],
+      });
     }
 
     const finalMessages: ChatMessage[] = [];
@@ -543,12 +583,15 @@ export function toThreadMessages(
       const forkExchangeId = lastFinal?.metadata?.extras?.fork_exchange_id;
       result.push({
         id: `${eid}:assistant`,
+        historyRanks: finalMessages.flatMap((message) =>
+          message.role === "assistant" && message.channel === "final" ? [message.rank] : [],
+        ),
         role: "assistant",
         forkExchangeId: typeof forkExchangeId === "string" ? forkExchangeId : lastFinal?.exchange_id,
         ...(forkFinalRank != null && msgs.every((message) => message.rank <= forkFinalRank)
           ? { inheritedLocalDocuments }
           : {}),
-        text: finalMessages.map((m) => textOf(m)).join(""),
+        text: finalMessages.map(dialogueText).join(""),
         isStreaming:
           isStreaming && isLast && !finalMessages.some((m) => Array.isArray(m.metadata?.extras?.steered_reply_for)),
         traceMessages,

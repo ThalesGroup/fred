@@ -40,6 +40,7 @@ interface ThoughtTraceProps {
   /** call_ids of every tool call currently gated behind an unanswered HITL prompt, if any — see statusForEntry(). */
   pendingToolCallIds?: readonly string[] | null;
   hitlAnswerSummariesByCallId?: Record<string, HitlAnswerSummary>;
+  searchMatchCall?: { callId: string; key: string };
   selectedEntryKey?: string;
   alwaysExpanded?: boolean;
 }
@@ -77,6 +78,7 @@ export function ThoughtTrace({
   done = false,
   pendingToolCallIds,
   hitlAnswerSummariesByCallId,
+  searchMatchCall,
   selectedEntryKey,
   alwaysExpanded = false,
 }: ThoughtTraceProps) {
@@ -94,7 +96,7 @@ export function ThoughtTrace({
   const initialSkills = useMemo(() => traceRows(entries.slice(0, initialSkillCount)), [entries, initialSkillCount]);
   const summary = useMemo(() => traceSummary(entries, pendingToolCallIds), [entries, pendingToolCallIds]);
   const label = useSummaryLabel(summary);
-  const { expanded: userExpanded, toggle } = useTraceExpansion(done);
+  const { expanded: userExpanded, toggle } = useTraceExpansion(done, searchMatchCall?.key);
   const expanded = alwaysExpanded || userExpanded;
   // Only when open. `toThreadMessages` rebuilds every exchange's traceMessages
   // array on each streamed frame, so this memo is invalidated for the WHOLE
@@ -165,6 +167,7 @@ export function ThoughtTrace({
                 index={index}
                 selected={traceEntryKey(entry) === selectedEntryKey}
                 pendingToolCallIds={pendingToolCallIds}
+                searchMatch={entry.kind === "combo" && toolCallId(entry.call) === searchMatchCall?.callId}
                 hitlAnswerSummary={
                   entry.kind === "combo" ? hitlAnswerSummariesByCallId?.[toolCallId(entry.call)] : undefined
                 }

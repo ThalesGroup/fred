@@ -21,6 +21,7 @@ import { useTeamAgentInstances } from "@hooks/useTeamAgentInstances.ts";
 import { Tooltip } from "@shared/atoms/Tooltip/Tooltip.tsx";
 import IconButton from "@shared/atoms/IconButton/IconButton.tsx";
 import { ChatListItem } from "./ChatListItem/ChatListItem.tsx";
+import { ConversationSearchDialog } from "./ConversationSearchDialog.tsx";
 import { DeleteChatDialog } from "./DeleteChatDialog.tsx";
 import styles from "./ChatList.module.scss";
 import { conversationHref } from "@core/hooks/useBackgroundTurnNotifications";
@@ -37,6 +38,7 @@ type Session = NonNullable<
 
 interface ChatListProps {
   teamId?: string;
+  canSearch: boolean;
 }
 
 // "12/03/26 - 13:03" — fixed DD/MM/YY - HH:mm, not locale-dependent
@@ -52,11 +54,12 @@ function formatSessionDate(dateStr: string | undefined): string {
   return `${day}/${month}/${year} - ${hours}:${minutes}`;
 }
 
-export default function ChatList({ teamId }: ChatListProps) {
+export default function ChatList({ teamId, canSearch }: ChatListProps) {
   const { t } = useTranslation();
   const { agentsNicknameSingular } = useFrontendProperties();
   const navigate = useNavigate();
   const [groupByAgent, setGroupByAgent] = useState(false);
+  const [searchTeam, setSearchTeam] = useState<string>();
   const [deleteTarget, setDeleteTarget] = useState<{
     sessionId: string;
     agentInstanceId: string;
@@ -65,6 +68,7 @@ export default function ChatList({ teamId }: ChatListProps) {
   } | null>(null);
 
   const [preparingTeam, setPreparingTeam] = useState<string>();
+  useEffect(() => setSearchTeam(undefined), [teamId, canSearch]);
   const { currentData: sessions, isLoading } = useGetTeamSessionsControlPlaneV1TeamsTeamIdSessionsGetQuery(
     { teamId: teamId! },
     { skip: !teamId, pollingInterval: preparingTeam === teamId ? FORK_REFRESH_INTERVAL_MS : 30_000 },
@@ -79,16 +83,13 @@ export default function ChatList({ teamId }: ChatListProps) {
     refetch: refetchAgents,
   } = useTeamAgentInstances(teamId, crossSessionRefreshOptions(!teamId));
   useRefetchOnWindowFocus(refetchAgents, !teamId);
-  const agentNameByInstanceId = new Map(
-    agentInstances?.map((instance) => [instance.agent_instance_id, instance.display_name]),
-  );
+  const agentsById = new Map(agentInstances?.map((instance) => [instance.agent_instance_id, instance]));
 
   const agentName = (session: Session) =>
-    agentNameByInstanceId.get(session.agent_instance_id!) ??
+    agentsById.get(session.agent_instance_id!)?.display_name ??
     session.agent_display_name ??
     t("rework.sidebar.chatList.unknownAgent", { agentsNicknameSingular });
-  const agentDeleted = (id: string) =>
-    Boolean(agentsResolved && !agentsError && agentInstances && !agentNameByInstanceId.has(id));
+  const agentDeleted = (id: string) => Boolean(agentsResolved && !agentsError && agentInstances && !agentsById.has(id));
 
   const managedSessions = (sessions ?? []).filter((session): session is Session & { agent_instance_id: string } =>
     Boolean(session.agent_instance_id),
@@ -137,17 +138,33 @@ export default function ChatList({ teamId }: ChatListProps) {
     <div className={styles.chatListContainer} data-team-id={teamId} data-tour={TOUR_ANCHORS.conversations}>
       <div className={styles.chatListHeader}>
         {t("rework.sidebar.chatList.title")}
-        <Tooltip text={t("rework.sidebar.chatList.groupByAgent", { agentsNicknameSingular })}>
-          <IconButton
-            color={groupByAgent ? "primary" : "on-surface-retreat"}
-            variant="icon"
-            size="small"
-            icon={{ category: "outlined", type: "category", filled: groupByAgent }}
-            aria-pressed={groupByAgent}
-            aria-label={t("rework.sidebar.chatList.groupByAgent", { agentsNicknameSingular })}
-            onClick={() => setGroupByAgent((value) => !value)}
-          />
-        </Tooltip>
+        <div className={styles.chatListActions}>
+          <Tooltip text={t("rework.sidebar.chatList.groupByAgent", { agentsNicknameSingular })}>
+            <IconButton
+              color={groupByAgent ? "primary" : "on-surface-retreat"}
+              variant="icon"
+              size="small"
+              icon={{ category: "outlined", type: "category", filled: groupByAgent }}
+              aria-pressed={groupByAgent}
+              aria-label={t("rework.sidebar.chatList.groupByAgent", { agentsNicknameSingular })}
+              onClick={() => setGroupByAgent((value) => !value)}
+            />
+          </Tooltip>
+          {teamId && canSearch && (
+            <Tooltip text={t("rework.sidebar.chatList.search.title")}>
+              <IconButton
+                type="button"
+                variant="icon"
+                size="small"
+                icon={{ type: "search" }}
+                aria-label={t("rework.sidebar.chatList.search.title")}
+                aria-haspopup="dialog"
+                data-tour={TOUR_ANCHORS.conversationSearch}
+                onClick={() => setSearchTeam(teamId)}
+              />
+            </Tooltip>
+          )}
+        </div>
       </div>
       <div className={styles.chatListItems}>
         {isLoading && <div className={styles.chatListPlaceholder}>{t("rework.sidebar.chatList.loading")}</div>}
@@ -174,6 +191,14 @@ export default function ChatList({ teamId }: ChatListProps) {
             ))
           : managedSessions.map((session) => renderItem(session, true))}
       </div>
+      {teamId && canSearch && searchTeam === teamId && (
+        <ConversationSearchDialog
+          key={teamId}
+          teamId={teamId}
+          agentsById={agentsById}
+          onClose={() => setSearchTeam(undefined)}
+        />
+      )}
       {teamId && deleteTarget && (
         <DeleteChatDialog
           key={deleteTarget.sessionId}

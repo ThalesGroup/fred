@@ -966,6 +966,13 @@ const injectedRtkApi = api.injectEndpoints({
     >({
       query: (queryArg) => ({ url: `/control-plane/v1/teams/${queryArg.teamId}/sessions` }),
     }),
+    searchConversations: build.mutation<SearchConversationsApiResponse, SearchConversationsApiArg>({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/teams/${queryArg.teamId}/conversation-search`,
+        method: "POST",
+        body: queryArg.conversationSearchRequest,
+      }),
+    }),
     getMyHomeAgentsControlPlaneV1MeHomeAgentsGet: build.query<
       GetMyHomeAgentsControlPlaneV1MeHomeAgentsGetApiResponse,
       GetMyHomeAgentsControlPlaneV1MeHomeAgentsGetApiArg
@@ -3678,6 +3685,11 @@ export type GetTeamSessionsControlPlaneV1TeamsTeamIdSessionsGetApiResponse =
   /** status 200 Successful Response */ SessionListItem[];
 export type GetTeamSessionsControlPlaneV1TeamsTeamIdSessionsGetApiArg = {
   teamId: string;
+};
+export type SearchConversationsApiResponse = /** status 200 Successful Response */ ConversationSearchResponse;
+export type SearchConversationsApiArg = {
+  teamId: string;
+  conversationSearchRequest: ConversationSearchRequest;
 };
 export type GetMyHomeAgentsControlPlaneV1MeHomeAgentsGetApiResponse =
   /** status 200 Successful Response */ HomeAgentsResponse;
@@ -6535,6 +6547,30 @@ export type CreateSessionRequest = {
   agent_instance_id?: string | null;
   title?: string | null;
 };
+export type ConversationSearchResult = {
+  session_id: string;
+  role: "user" | "assistant";
+  excerpt: string;
+  message_rank?: number | null;
+  message_timestamp?: string | null;
+  matching_messages?: number | null;
+  agent_instance_id: string;
+  agent_display_name?: string | null;
+  title?: string | null;
+};
+export type ConversationSearchCursor = {
+  created_at: string;
+  session_id: string;
+};
+export type ConversationSearchResponse = {
+  results: ConversationSearchResult[];
+  next_page?: ConversationSearchCursor | null;
+  history_unavailable?: boolean;
+};
+export type ConversationSearchRequest = {
+  query: string;
+  before?: ConversationSearchCursor | null;
+};
 export type HomeAgentsResponse = {
   agents: ManagedAgentInstanceSummary[];
   history_unavailable?: boolean;
@@ -9070,6 +9106,7 @@ export const {
   usePostTeamSessionControlPlaneV1TeamsTeamIdSessionsPostMutation,
   useGetTeamSessionsControlPlaneV1TeamsTeamIdSessionsGetQuery,
   useLazyGetTeamSessionsControlPlaneV1TeamsTeamIdSessionsGetQuery,
+  useSearchConversationsMutation,
   useGetMyHomeAgentsControlPlaneV1MeHomeAgentsGetQuery,
   useLazyGetMyHomeAgentsControlPlaneV1MeHomeAgentsGetQuery,
   useGetMyHomeControlPlaneV1MeHomeGetQuery,

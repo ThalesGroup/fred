@@ -900,6 +900,21 @@ See `docs/swift/design/FILESYSTEM.md`.
 **Session metadata:**
 
 - `GET /teams/{team_id}/sessions`, `POST`, `PATCH`, `DELETE`
+- `POST /teams/{team_id}/conversation-search` (2026-12-10) takes a text query and
+  optional continuation cursor. It requires `can_read_conversations` and uses the
+  authenticated owner's visible managed sessions in the canonical space. It
+  searches up to 50 sessions per page, newest-created first, and returns at most
+  one matching excerpt per conversation. A cursor can be present on an empty
+  page. Unreachable runtime history is reported with `history_unavailable`.
+  The runtime rechecks candidate IDs against current product visibility before
+  reading its transcript, including for direct calls to the internal search
+  route. Persisted user messages, free-text user answers to an approval or
+  clarification, and final assistant replies are eligible.
+- Search results (2026-12-11) include the agent's current or retained display
+  name. A runtime returns the newest matching message's history rank and
+  timestamp and counts distinct matching message rows per conversation.
+  The rank is scoped to the session. Older runtime responses can omit these
+  fields during rollout, in which case a result opens the conversation normally.
 
 **Bootstrap:**
 
