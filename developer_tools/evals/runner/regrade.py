@@ -1,0 +1,63 @@
+"""Replay current local checks on a saved run, preserving original evidence."""
+
+import argparse
+import json
+import os
+from pathlib import Path
+
+from .catalog import benchmark_for
+from .execution import grade_row, report, runner_hashes, save, verdict
+
+
+def replay(source: Path, destination: Path):
+    manifest = json.loads((source / "manifest.json").read_text())
+    cases = {c["id"]: c for c in manifest["cases"]}
+    for case in cases.values():
+        implementation = benchmark_for(case).implementation
+        if hasattr(implementation, "validate_replay"):
+            implementation.validate_replay(case)
+    rows = [
+        json.loads(line) for line in (source / "results.jsonl").read_text().splitlines()
+    ]
+    destination.mkdir(parents=True, exist_ok=False)
+    manifest.update(
+        replayed_from=str(source.resolve()),
+        replay_hashes=runner_hashes(),
+    )
+    save(destination / "manifest.json", manifest)
+    with (destination / "results.jsonl").open("x") as ledger:
+        for row in rows:
+            name = row["path"]
+            if Path(name).name != name or name in ("", ".", ".."):
+                raise ValueError("Invalid attempt path")
+            folder = source / name
+            if folder.exists():
+                (destination / name).symlink_to(
+                    folder.resolve(), target_is_directory=True
+                )
+            if row["verdict"] in ("pass", "fail", "review"):
+                case = cases[row["case"]]
+                module = benchmark_for(case)
+                outputs = folder / "outputs"
+                if not outputs.is_dir() or any(
+                    not (outputs / f).is_file() for f in row["artifacts"]
+                ):
+                    raise ValueError("Missing saved outputs for " + name)
+                row["original_verdict"] = row["verdict"]
+                grade_row(
+                    module, case, (folder / "answer.md").read_text(), outputs, row
+                )
+                row["verdict"] = verdict(row["status"], row["checks"])
+            print(json.dumps(row), file=ledger)
+    result = report(destination)
+    save(destination / "report.json", result)
+    return result["by_agent"]
+
+
+if __name__ == "__main__":
+    os.umask(0o077)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("source", type=Path)
+    parser.add_argument("destination", type=Path)
+    args = parser.parse_args()
+    print(json.dumps(replay(args.source, args.destination)))

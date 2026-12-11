@@ -11,3 +11,6 @@ results/
 
 # Local env files
 .env
+
+# Local compatibility link for evaluation archives moved to ../evals
+/harness/runs

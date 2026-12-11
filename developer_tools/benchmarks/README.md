@@ -1,3 +1,5 @@
+For local agent quality evaluations, see the [ReAct and Deep comparison](../evals/README.md).
+
 ## Swift managed SSE — current local usage
 
 This is the current, actively-used mode: it reproduces the control-plane
