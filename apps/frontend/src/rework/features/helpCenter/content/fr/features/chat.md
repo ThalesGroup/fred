@@ -23,9 +23,10 @@ une, en **démarrer** une nouvelle, ou en **supprimer** une.
 Cliquez sur la loupe dans **Conversations** pour retrouver un passage de vos
 messages ou des réponses finales dans l'espace personnel ou d'équipe ouvert.
 Chaque résultat affiche l'agent, le titre de la conversation et la date du
-message. Cliquez dessus pour ouvrir le message, brièvement surligné. Utilisez
-**Voir plus de résultats** pour poursuivre. La fin de la recherche indique
-le nombre total de messages correspondants.
+message. Le mot ou l'expression recherchée apparaît en gras dans l'extrait.
+Cliquez sur un résultat pour ouvrir le message, brièvement surligné. Utilisez
+**Voir plus de résultats** pour afficher jusqu'à cinq conversations de plus.
+La fin de la recherche indique le nombre total de messages correspondants.
 
 Pour renommer une conversation, cliquez sur son titre et modifiez-le
 directement. Appuyez sur Entrée ou quittez le champ pour enregistrer, ou sur

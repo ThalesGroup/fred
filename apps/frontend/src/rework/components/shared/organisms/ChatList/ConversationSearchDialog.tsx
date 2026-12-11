@@ -32,6 +32,7 @@ import styles from "./ConversationSearchDialog.module.css";
 const MAX_QUERY_LENGTH = 200;
 const SEARCH_DEBOUNCE_MS = 350;
 const MAX_SCANNED_PAGES_PER_ACTION = 4;
+const RESULTS_PER_GROUP = 5;
 const label = "rework.sidebar.chatList.search";
 
 interface ConversationSearchDialogProps {
@@ -55,7 +56,7 @@ export function ConversationSearchDialog({ teamId, agentsById, onClose }: Conver
       hideConfirm
       onConfirm={onClose}
       onCancel={onClose}
-      maxWidth={640}
+      maxWidth={736}
       dividers
       dense
       scrollMode="children"
@@ -104,40 +105,52 @@ function SearchResults({ teamId, agentsById, query, firstResult, onClose }: Sear
   const [search] = useSearchConversationsMutation({ selectFromResult: () => ({}) });
   const active = useRef<ReturnType<typeof search> | null>(null);
   const [page, setPage] = useState<ConversationSearchResponse>();
+  const [visibleCount, setVisibleCount] = useState(RESULTS_PER_GROUP);
   const [busy, setBusy] = useState(true);
-  const [failure, setFailure] = useState<{ before?: ConversationSearchCursor }>();
+  const [failure, setFailure] = useState<{ before?: ConversationSearchCursor; targetCount: number }>();
 
   const load = useCallback(
-    async (before?: ConversationSearchCursor) => {
+    async (before?: ConversationSearchCursor, targetCount = RESULTS_PER_GROUP, loadedCount = 0) => {
       if (active.current) return;
       setFailure(undefined);
       setBusy(true);
       let cursor = before;
       let request: ReturnType<typeof search> | null = null;
+      let batch: ConversationSearchResponse | undefined;
       try {
         for (let scanned = 0; scanned < MAX_SCANNED_PAGES_PER_ACTION; scanned += 1) {
-          const append = cursor != null;
           request = search({ teamId, conversationSearchRequest: { query, before: cursor } });
           active.current = request;
           const response = await request.unwrap();
           if (active.current !== request) return;
-          setPage((previous) =>
-            append && previous
-              ? {
-                  ...response,
-                  results: [...previous.results, ...response.results],
-                  history_unavailable: previous.history_unavailable || response.history_unavailable,
-                }
-              : response,
-          );
-          if (response.results.length || !response.next_page || response.history_unavailable) break;
+          batch = { ...response, results: [...(batch?.results ?? []), ...response.results] };
+          if (
+            loadedCount + batch.results.length >= targetCount ||
+            !response.next_page ||
+            response.history_unavailable
+          ) {
+            break;
+          }
           cursor = response.next_page;
         }
       } catch {
-        if (active.current === request) setFailure({ before: cursor });
+        if (active.current === request) setFailure({ before: cursor, targetCount });
       } finally {
         if (active.current === request) {
           active.current = null;
+          const completed = batch;
+          if (completed) {
+            setPage((previous) =>
+              before && previous
+                ? {
+                    ...completed,
+                    results: [...previous.results, ...completed.results],
+                    history_unavailable: previous.history_unavailable || completed.history_unavailable,
+                  }
+                : completed,
+            );
+          }
+          setVisibleCount(targetCount);
           setBusy(false);
         }
       }
@@ -156,33 +169,37 @@ function SearchResults({ teamId, agentsById, query, firstResult, onClose }: Sear
 
   const next = page?.next_page ?? undefined;
   const results = page?.results ?? [];
-  const exhausted = page != null && !next && !page.history_unavailable && !failure;
-  const total = results.every((result) => result.matching_messages != null)
-    ? results.reduce((sum, result) => sum + (result.matching_messages ?? 0), 0)
-    : null;
+  const visibleResults = results.slice(0, visibleCount);
+  const canShowMore = !failure && (results.length > visibleCount || next != null);
+  const atEnd = page != null && !page.history_unavailable && !canShowMore && !failure;
+  const total =
+    atEnd && results.every((result) => result.matching_messages != null)
+      ? results.reduce((sum, result) => sum + (result.matching_messages ?? 0), 0)
+      : null;
+  const excerptMatch = new RegExp(`(${query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")})`, "giu");
   const dates = new Intl.DateTimeFormat(i18n.resolvedLanguage ?? i18n.language, {
     dateStyle: "short",
     timeStyle: "short",
   });
   const status = busy
-    ? t(results.length ? `${label}.loadingMore` : `${label}.loading`)
+    ? t(visibleResults.length ? `${label}.loadingMore` : `${label}.loading`)
     : failure
       ? t(`${label}.error`)
       : page?.history_unavailable
         ? t(`${label}.partial`)
-        : results.length > 0
-          ? exhausted && total !== null
+        : visibleResults.length > 0
+          ? total !== null
             ? t(`${label}.messageCount`, { count: total })
-            : t(`${label}.matchCount`, { count: results.length })
+            : t(`${label}.matchCount`, { count: visibleResults.length })
           : t(next ? `${label}.noPageMatches` : `${label}.noMatches`);
   return (
     <div className={styles.results}>
       <div role="status" className={styles.status}>
         {status}
       </div>
-      {results.length > 0 && (
+      {visibleResults.length > 0 && (
         <ul className={styles.list} aria-label={t(`${label}.results`)}>
-          {results.map((result, index) => {
+          {visibleResults.map((result, index) => {
             const agent = agentsById.get(result.agent_instance_id);
             const agentName =
               agent?.display_name ??
@@ -217,7 +234,15 @@ function SearchResults({ teamId, agentsById, query, firstResult, onClose }: Sear
                     </span>
                     <span className={styles.excerpt}>
                       <span className={styles.author}>{t(`${label}.author.${result.role}`)} </span>
-                      {result.excerpt}
+                      {result.excerpt.split(excerptMatch).map((text, part) =>
+                        part % 2 ? (
+                          <strong className={styles.excerptMatch} key={part}>
+                            {text}
+                          </strong>
+                        ) : (
+                          text
+                        ),
+                      )}
                     </span>
                   </span>
                 </Link>
@@ -226,7 +251,7 @@ function SearchResults({ teamId, agentsById, query, firstResult, onClose }: Sear
           })}
         </ul>
       )}
-      {(failure || page?.history_unavailable || next) && (
+      {(failure || page?.history_unavailable || canShowMore) && (
         <div className={styles.actions}>
           {(failure || page?.history_unavailable) && (
             <Button
@@ -235,26 +260,35 @@ function SearchResults({ teamId, agentsById, query, firstResult, onClose }: Sear
               color="primary"
               size="small"
               disabled={busy}
-              onClick={() => void load(failure?.before)}
+              onClick={() =>
+                void load(failure?.before, failure?.targetCount ?? visibleCount, failure?.before ? results.length : 0)
+              }
             >
               {t(`${label}.retry`)}
             </Button>
           )}
-          {next && !failure && (
+          {canShowMore && (
             <Button
               type="button"
               variant="text"
               color="primary"
               size="small"
               disabled={busy}
-              onClick={() => void load(next)}
+              onClick={() => {
+                const targetCount = visibleResults.length + RESULTS_PER_GROUP;
+                if (next && results.length < targetCount) {
+                  void load(next, targetCount, results.length);
+                } else {
+                  setVisibleCount(targetCount);
+                }
+              }}
             >
-              {t(results.length ? `${label}.more` : `${label}.continue`)}
+              {t(visibleResults.length ? `${label}.more` : `${label}.continue`)}
             </Button>
           )}
         </div>
       )}
-      {!busy && exhausted && results.length > 0 && <p className={styles.status}>{t(`${label}.end`)}</p>}
+      {!busy && atEnd && visibleResults.length > 0 && <p className={styles.status}>{t(`${label}.end`)}</p>}
     </div>
   );
 }

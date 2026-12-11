@@ -24,7 +24,7 @@ Deploy Fred normally; no additional operator or user action is required.
 
 ## Validation
 
-Open a personal or team space, select the search icon beside Conversations, and search for a phrase from an existing chat. Open a result and confirm that the matching message is highlighted. Continue through the results and check that the total is shown once the search is complete.
+Open a personal or team space, select the search icon beside Conversations, and search for a phrase from an existing chat. Confirm that the phrase is bold in the excerpt and that selecting the result highlights the matching message. Continue through the results in groups of up to five and check that the total is shown once the search is complete.
 
 ## Rollback
 
