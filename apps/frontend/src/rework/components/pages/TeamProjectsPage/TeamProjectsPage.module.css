@@ -8,9 +8,23 @@
   flex: 1;
   flex-direction: column;
   gap: var(--spacing-l);
-  /* The page card has no bottom padding: the last row must not touch its edge. */
+  height: 100%;
+  min-height: 0;
+}
+
+/* Only the list scrolls, so the header stays in place. The card has no bottom
+   padding: the scroller carries it, so the last row never touches the edge. */
+.scroll {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--spacing-l);
+  margin-right: calc(-1 * var(--spacing-m));
+  padding-right: var(--spacing-m);
   padding-bottom: var(--spacing-m);
   min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
 }
 
 /* Fixed width so the header does not reflow as the selected option changes length. */
