@@ -4649,7 +4649,7 @@
           "title": "Rechercher dans les conversations",
           "field": "Texte à rechercher",
           "placeholder": "Rechercher dans vos messages et les réponses",
-          "hint": "Saisissez au moins 2 caractères pour rechercher dans vos conversations de cet espace.",
+          "hint": "Retrouvez un passage dans vos conversations.",
           "loading": "Recherche en cours...",
           "loadingMore": "Recherche dans les conversations plus anciennes...",
           "error": "La recherche a échoué. Réessayez.",
@@ -6738,7 +6738,7 @@
         },
         "conversationSearch": {
           "title": "Rechercher dans les conversations",
-          "body": "Utilisez la loupe pour retrouver un passage de vos messages ou des réponses dans cet espace. Cliquez sur un résultat pour accéder directement au message."
+          "body": "Utilisez la loupe pour retrouver un passage de vos messages ou des réponses dans cet espace. Le texte recherché apparaît en gras dans les extraits. Cliquez sur un résultat pour accéder au message."
         },
         "settings": {
           "title": "Membres et réglages",

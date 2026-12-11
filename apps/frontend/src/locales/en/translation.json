@@ -4649,7 +4649,7 @@
           "title": "Search conversations",
           "field": "Text to search for",
           "placeholder": "Search your messages and replies",
-          "hint": "Enter at least 2 characters to search your conversations in this space.",
+          "hint": "Find a passage in your conversations.",
           "loading": "Searching...",
           "loadingMore": "Searching older conversations...",
           "error": "Search failed. Try again.",
@@ -6738,7 +6738,7 @@
         },
         "conversationSearch": {
           "title": "Search conversations",
-          "body": "Use the magnifying glass to find text in your messages and replies in this space. Select a result to jump straight to its message."
+          "body": "Use the magnifying glass to find text in your messages and replies in this space. Matching text appears in bold in the excerpts. Select a result to open the message."
         },
         "settings": {
           "title": "Members and settings",

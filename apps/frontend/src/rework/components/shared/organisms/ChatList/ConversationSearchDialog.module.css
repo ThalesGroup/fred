@@ -47,7 +47,7 @@
 
 .results {
   margin-top: var(--spacing-xs);
-  max-height: min(52dvh, 30rem);
+  max-height: min(58dvh, 34rem);
   overflow-y: auto;
 }
 
@@ -146,10 +146,6 @@
 }
 
 .excerpt {
-  display: -webkit-box;
-  overflow: hidden;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
   color: var(--on-surface-retreat);
   font: var(--font-body-small);
 }
@@ -161,7 +157,8 @@
   }
 }
 
-.author {
+.author,
+.excerptMatch {
   color: var(--on-surface);
 }
 
