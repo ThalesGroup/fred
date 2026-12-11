@@ -4544,7 +4544,10 @@ async def get_runtime_binding_for_team(
         visible_settings = {}
         for key, settings in platform_preparation_settings.items():
             capability_id, _, slot_key = key.partition(":platform:")
-            if slot_key != PLATFORM_SETTINGS_SLOT or capability_id in active_capabilities:
+            if (
+                slot_key != PLATFORM_SETTINGS_SLOT
+                or capability_id in active_capabilities
+            ):
                 visible_settings[key] = settings
         binding.platform_preparation_settings = visible_settings
     return binding

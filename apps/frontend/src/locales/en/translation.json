@@ -398,6 +398,10 @@
       "execution_budget": {
         "title": "Execution budget per script (ms)",
         "description": "Time allowed per script, from 1 to 500 ms. The setting applies to every agent that uses this capability."
+      },
+      "concurrent_scripts": {
+        "title": "Concurrent scripts per process",
+        "description": "From 1 to 8. All agents served by the same process share these slots."
       }
     },
     "spreadsheet": {

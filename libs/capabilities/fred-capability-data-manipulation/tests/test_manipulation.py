@@ -1,10 +1,12 @@
 import asyncio
 import json
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 from unittest.mock import Mock
 
 import pytest
+from fred_capability_data_manipulation import execution
 from fred_capability_data_manipulation.capability import DataManipulationCapability
 from fred_capability_data_manipulation.execution import (
     DataManipulationError,
@@ -15,9 +17,17 @@ from fred_sdk.contracts.capability import (
     CapabilityIdentity,
     EmptyModel,
 )
+from fred_sdk.contracts.capability.preparation import PLATFORM_SETTINGS_UPDATED_AT
 from fred_sdk.contracts.runtime import PreparationArtifactsPort, RuntimeServices
 from langchain_core.messages import ToolMessage
 from langchain_core.tools import BaseTool
+
+
+@pytest.fixture(autouse=True)
+def reset_worker_settings(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        execution, "_worker_settings", ("", execution.DEFAULT_CONCURRENT_SCRIPTS)
+    )
 
 
 def _tool(artifacts: PreparationArtifactsPort | None = None) -> BaseTool:
@@ -29,6 +39,15 @@ def _tool(artifacts: PreparationArtifactsPort | None = None) -> BaseTool:
     )
     (tool,) = DataManipulationCapability().tools(context)
     return tool
+
+
+def _configured_tool(settings: Mapping[str, object], updated_at: str) -> BaseTool:
+    artifacts = Mock(spec=PreparationArtifactsPort)
+    artifacts.settings.return_value = {
+        **settings,
+        PLATFORM_SETTINGS_UPDATED_AT: updated_at,
+    }
+    return _tool(artifacts)
 
 
 async def _call(tool: BaseTool, code: str, data: object) -> ToolMessage:
@@ -109,16 +128,71 @@ async def test_rejects_excess_and_stays_usable(
     assert await manipulate_data("result = sum(data)", "[1,2,3]") == "6"
 
 
-async def test_concurrent_calls_are_admitted_up_to_the_worker_limit() -> None:
-    results = await asyncio.gather(
-        *(manipulate_data("result = sum(data)", "[1,2,3]") for _ in range(12)),
-        return_exceptions=True,
+@pytest.mark.parametrize(
+    ("settings", "limit"),
+    [
+        ({}, 2),
+        ({"max_concurrent_scripts": 1}, 1),
+        ({"max_concurrent_scripts": 4}, 4),
+        ({"max_concurrent_scripts": 9}, 2),
+        ({"max_concurrent_scripts": True}, 2),
+    ],
+)
+async def test_concurrent_calls_are_admitted_up_to_the_platform_limit(
+    settings: dict[str, object], limit: int
+) -> None:
+    responses = await asyncio.gather(
+        *(
+            _call(
+                _configured_tool(settings, "2026-01-01T00:00:00.000000+00:00"),
+                "result = sum(data)",
+                [1, 2, 3],
+            )
+            for _ in range(12)
+        )
     )
-    assert results.count("6") == 2
-    rejected = [item for item in results if isinstance(item, DataManipulationError)]
-    assert len(rejected) == 10
-    assert all("busy" in str(item) for item in rejected)
+    accepted = [item for item in responses if not item.artifact.is_error]
+    rejected = [item for item in responses if item.artifact.is_error]
+    assert len(accepted) == limit
+    assert all(item.content == "6" for item in accepted)
+    assert len(rejected) == 12 - limit
+    assert all("busy" in item.content for item in rejected)
     assert await manipulate_data("result = 7", "null") == "7"
+
+
+async def test_older_turn_cannot_restore_previous_worker_limit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    started = asyncio.Event()
+    release = asyncio.Event()
+
+    async def hold_first_worker(
+        _program: bytes, _budget: int
+    ) -> tuple[int, bytes, bytes]:
+        if not started.is_set():
+            started.set()
+            await release.wait()
+        return 0, b"42\n", b""
+
+    monkeypatch.setattr(execution, "_run_worker", hold_first_worker)
+    older = {"max_concurrent_scripts": 4}
+    old_update = "2026-01-01T00:00:00.000000+00:00"
+    first = asyncio.create_task(
+        _call(_configured_tool(older, old_update), "result = 42", None)
+    )
+    try:
+        await asyncio.wait_for(started.wait(), timeout=0.5)
+        _configured_tool(
+            {"max_concurrent_scripts": 1}, "2026-01-01T00:00:00.000001+00:00"
+        )
+        stale = _configured_tool(older, old_update)
+        rejected = await _call(stale, "result = 42", None)
+        assert rejected.artifact.is_error
+        assert "busy" in rejected.content
+    finally:
+        release.set()
+        assert (await first).content == "42"
+    assert (await _call(stale, "result = 42", None)).content == "42"
 
 
 @pytest.mark.parametrize(
@@ -146,6 +220,7 @@ async def test_platform_budget_is_applied_by_the_worker(
 
 
 async def test_cancellation_reaps_the_worker(monkeypatch: pytest.MonkeyPatch) -> None:
+    execution.update_worker_limit(1, "2026-01-01T00:00:00.000000+00:00")
     create_process = asyncio.create_subprocess_exec
     started: asyncio.Future[asyncio.subprocess.Process] = (
         asyncio.get_running_loop().create_future()

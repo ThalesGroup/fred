@@ -5,13 +5,14 @@
 from __future__ import annotations
 
 import asyncio
-from datetime import timedelta
+from datetime import UTC, timedelta
 from typing import Literal, cast
 from uuid import UUID, uuid4
 
 from fred_core.store.base_content_store import ContentStore
 from fred_sdk.contracts.capability.preparation import (
     PLATFORM_SETTINGS_SLOT,
+    PLATFORM_SETTINGS_UPDATED_AT,
     PreparationAsset,
     PreparationWork,
 )
@@ -308,6 +309,17 @@ async def current_platform_results(
     settings = {}
     for selection in selections:
         key = f"{selection.capability_id}:platform:{selection.slot_key}"
+        if selection.slot_key == PLATFORM_SETTINGS_SLOT:
+            updated_at = selection.updated_at
+            if updated_at.tzinfo is None:
+                updated_at = updated_at.replace(tzinfo=UTC)
+            settings[key] = {
+                **selection.settings_json,
+                PLATFORM_SETTINGS_UPDATED_AT: updated_at.astimezone(UTC).isoformat(
+                    timespec="microseconds"
+                ),
+            }
+            continue
         row = (
             active_rows.get(selection.active_preparation_id)
             if selection.active_preparation_id is not None

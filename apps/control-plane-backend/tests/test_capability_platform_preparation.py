@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import io
 import os
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import Literal
 from unittest.mock import AsyncMock, Mock
@@ -39,6 +40,7 @@ from control_plane_backend.product import service as product_service
 from fastapi import HTTPException, UploadFile
 from fred_sdk.contracts.capability.preparation import (
     PLATFORM_SETTINGS_SLOT,
+    PLATFORM_SETTINGS_UPDATED_AT,
     PreparationResult,
     PreparationSpec,
 )
@@ -189,7 +191,9 @@ async def test_platform_settings_validate_catalog_bounds_without_preparation(
 @pytest.mark.asyncio
 @pytest.mark.integration
 @pytest.mark.integration_postgres
-async def test_platform_candidate_promotion_and_reset_are_fenced() -> None:
+async def test_platform_candidate_promotion_and_reset_are_fenced(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     url = os.environ.get("FRED_CAP_PREP_TEST_POSTGRES_URL")
     if not url:
         pytest.skip("Set FRED_CAP_PREP_TEST_POSTGRES_URL for PostgreSQL verification")
@@ -344,22 +348,35 @@ async def test_platform_candidate_promotion_and_reset_are_fenced() -> None:
                 slot_key=PLATFORM_SETTINGS_SLOT,
                 settings={"budget_ms": 125},
             )
+        settings_key = f"example:platform:{PLATFORM_SETTINGS_SLOT}"
         async with sessions.begin() as session:
-            assert await current_platform_results(
+            references, settings = await current_platform_results(
                 session,
                 runtime_id="r",
                 include_preparations=False,
-            ) == (
-                {},
-                {f"example:platform:{PLATFORM_SETTINGS_SLOT}": {"budget_ms": 125}},
             )
-            await set_platform_selection_settings(
-                session,
-                runtime_id="r",
-                capability_id="example",
-                slot_key=PLATFORM_SETTINGS_SLOT,
-                settings={},
+            assert references == {}
+            assert set(settings) == {settings_key}
+            assert settings[settings_key]["budget_ms"] == 125
+            previous_update = settings[settings_key][PLATFORM_SETTINGS_UPDATED_AT]
+            assert isinstance(previous_update, str)
+            with monkeypatch.context() as patch:
+                patch.setattr(
+                    "control_plane_backend.capability_preparations.platform.utcnow",
+                    lambda: datetime(2000, 1, 1, tzinfo=UTC),
+                )
+                await set_platform_selection_settings(
+                    session,
+                    runtime_id="r",
+                    capability_id="example",
+                    slot_key=PLATFORM_SETTINGS_SLOT,
+                    settings={},
+                )
+            _, settings = await current_platform_results(
+                session, runtime_id="r", include_preparations=False
             )
+            updated_at = settings[settings_key][PLATFORM_SETTINGS_UPDATED_AT]
+            assert isinstance(updated_at, str) and updated_at > previous_update
         async with sessions() as session:
             async with session.begin():
                 refreshed = await refresh_platform_candidate(
@@ -393,7 +410,10 @@ async def test_platform_candidate_promotion_and_reset_are_fenced() -> None:
         assert (await selection()).active_preparation_id is None
         assert (await selection()).settings_json == {}
         async with sessions() as session:
-            assert await current_platform_results(session, runtime_id="r") == ({}, {})
+            assert await current_platform_results(session, runtime_id="r") == (
+                {},
+                {settings_key: {PLATFORM_SETTINGS_UPDATED_AT: updated_at}},
+            )
         assert not await complete(changed, state="failed")
 
         async def start_word(hashes: list[str]) -> CapabilityPreparationRow:

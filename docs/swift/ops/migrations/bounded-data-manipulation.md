@@ -17,7 +17,9 @@ Deploy the updated frontend, Control Plane, and `fred-agents` images. The agent 
 
 After the rollout completes, grant feature access to the intended teams. Select Scripted operations under Tools > Advanced for specific agents, or enable Auto-add in Admin > Features to include the tool by default for eligible agents.
 
-To change the execution budget for all agents using Scripted operations, open its settings in Admin > Features. The capability manager can set an integer from 1 to 500 ms. The default is 100 ms. The bundled `fred-agents` runtime shares the setting across its teams and replicas. A change applies on the next managed chat turn.
+Open the Scripted operations settings in Admin > Features to set the budget per script from 1 to 500 ms (default 100 ms) and the concurrent scripts per process from 1 to 8 (default 2). The settings apply across the bundled `fred-agents` runtime's teams and replicas.
+
+Each process adopts the latest concurrency limit it receives on a managed turn. Running scripts keep their slots until they finish. When the number of running scripts reaches the limit, further calls receive a busy response.
 
 ## Upgrade
 

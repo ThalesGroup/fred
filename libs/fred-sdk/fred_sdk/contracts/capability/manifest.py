@@ -41,7 +41,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from ..context import ModelBinding
 from ..models import FieldSpec, TeamScopePolicy
-from .preparation import PreparationSpec
+from .preparation import PLATFORM_SETTINGS_UPDATED_AT, PreparationSpec
 
 # Capability ids live in OpenFGA object ids (`capability:<id>`, RFC §8.1) and
 # URL path segments (`/capabilities/{id}/...`, §9.1). OpenFGA forbids `:`,
@@ -326,6 +326,13 @@ class CapabilityManifest(BaseModel):
 
     @model_validator(mode="after")
     def _check_execution_models(self) -> "CapabilityManifest":
+        if any(
+            field.key == PLATFORM_SETTINGS_UPDATED_AT
+            for field in self.platform_settings_fields
+        ):
+            raise ValueError(
+                f"{PLATFORM_SETTINGS_UPDATED_AT} is reserved for the runtime."
+            )
         if self.supports_default_activation and (
             self.kind != "tool"
             or any(field.required for field in self.config_fields)

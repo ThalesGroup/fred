@@ -11,6 +11,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, model_validator
 
 PLATFORM_SETTINGS_SLOT = "_settings"
+PLATFORM_SETTINGS_UPDATED_AT = "_settings_updated_at"
 
 
 class PreparationSpec(BaseModel):

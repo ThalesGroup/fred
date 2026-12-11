@@ -17,9 +17,11 @@ from __future__ import annotations
 import asyncio
 import json
 import sys
-from contextlib import suppress
+from collections.abc import Iterator
+from contextlib import contextmanager, suppress
 from pathlib import Path
 from tempfile import TemporaryFile
+from threading import Lock
 from typing import BinaryIO, Never
 
 MAX_CODE_BYTES = 4 * 1024
@@ -28,6 +30,9 @@ MAX_RESULT_BYTES = 8 * 1024
 DEFAULT_EXECUTION_BUDGET_MS = 100
 MIN_EXECUTION_BUDGET_MS = 1
 MAX_EXECUTION_BUDGET_MS = 500
+DEFAULT_CONCURRENT_SCRIPTS = 2
+MIN_CONCURRENT_SCRIPTS = 1
+MAX_CONCURRENT_SCRIPTS = 8
 
 _WALL_TIMEOUT_SECONDS = 1.0
 _OUTPUT_TOO_LARGE = "Output exceeded 8 KiB. Return a smaller result."
@@ -42,11 +47,40 @@ _MONTY_ARGUMENTS = (
     "0",
     "/dev/stdin",
 )
-_workers = asyncio.Semaphore(2)
+_worker_lock = Lock()
+_active_workers = 0
+_worker_settings = ("", DEFAULT_CONCURRENT_SCRIPTS)
 
 
 class DataManipulationError(Exception):
     """A failure safe to send back to the model."""
+
+
+def update_worker_limit(limit: int, updated_at: str) -> None:
+    """Apply a newer admin setting to the process without interrupting workers."""
+    global _worker_settings
+    with _worker_lock:
+        previous_update, _ = _worker_settings
+        if updated_at > previous_update:
+            _worker_settings = (updated_at, limit)
+
+
+@contextmanager
+def _worker_slot() -> Iterator[None]:
+    """Reserve a slot against the process limit until the worker exits."""
+    global _active_workers
+    with _worker_lock:
+        _, limit = _worker_settings
+        if _active_workers >= limit:
+            raise DataManipulationError(
+                "The data tool is busy. Continue with the data already available."
+            )
+        _active_workers += 1
+    try:
+        yield
+    finally:
+        with _worker_lock:
+            _active_workers -= 1
 
 
 def _reject_json_constant(value: str) -> Never:
@@ -140,14 +174,13 @@ async def _run_worker(
 
 
 async def manipulate_data(
-    code: str, data_json: str, *, execution_budget_ms: int = DEFAULT_EXECUTION_BUDGET_MS
+    code: str,
+    data_json: str,
+    *,
+    execution_budget_ms: int = DEFAULT_EXECUTION_BUDGET_MS,
 ) -> str:
     program = _prepare_program(code, data_json)
-    if _workers.locked():
-        raise DataManipulationError(
-            "The data tool is busy. Continue with the data already available."
-        )
-    async with _workers:
+    with _worker_slot():
         try:
             async with asyncio.timeout(_WALL_TIMEOUT_SECONDS):
                 status, stdout, stderr = await _run_worker(program, execution_budget_ms)

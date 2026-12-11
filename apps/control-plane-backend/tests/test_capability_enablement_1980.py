@@ -30,6 +30,7 @@ Covers the acceptance criteria that hold WITHOUT a live OpenFGA (the tri-state
 #   team ids into functions typed against the real protocols on purpose.
 from __future__ import annotations
 
+from datetime import datetime
 from types import SimpleNamespace
 from typing import Any, cast
 
@@ -72,7 +73,10 @@ from fred_core.security.rebac.rebac_engine import (
 )
 from fred_sdk.contracts.capability import CapabilityCatalogEntry
 from fred_sdk.contracts.capability.manifest import TeamScopePolicy
-from fred_sdk.contracts.capability.preparation import PLATFORM_SETTINGS_SLOT
+from fred_sdk.contracts.capability.preparation import (
+    PLATFORM_SETTINGS_SLOT,
+    PLATFORM_SETTINGS_UPDATED_AT,
+)
 from fred_sdk.contracts.models import FieldSpec
 from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker
 from test_main import _FakeAgentInstanceStore, _FakeRoutingPolicyStore, _make_record
@@ -2849,6 +2853,7 @@ async def test_runtime_binding_carries_platform_and_selected_team_settings(
         update={"selected_capability_ids": selected_capabilities}
     )
     asset_slot = f"source:platform:{PLATFORM_SETTINGS_SLOT}"
+    updated_at = "2026-01-01T00:00:00.000000+00:00"
     sessions = async_sessionmaker(control_plane_sql_engine)
     async with sessions.begin() as session:
         session.add_all(
@@ -2857,7 +2862,11 @@ async def test_runtime_binding_carries_platform_and_selected_team_settings(
                     runtime_id=record.source_runtime_id,
                     capability_id="data_manipulation",
                     slot_key=PLATFORM_SETTINGS_SLOT,
-                    settings_json={"execution_budget_ms": 300},
+                    settings_json={
+                        "execution_budget_ms": 300,
+                        "max_concurrent_scripts": 4,
+                    },
+                    updated_at=datetime.fromisoformat(updated_at),
                 ),
                 CapabilityPlatformSelectionRow(
                     runtime_id=record.source_runtime_id,
@@ -2919,6 +2928,8 @@ async def test_runtime_binding_carries_platform_and_selected_team_settings(
             f"data_manipulation:platform:{PLATFORM_SETTINGS_SLOT}"
         ] = {
             "execution_budget_ms": 300,
+            "max_concurrent_scripts": 4,
+            PLATFORM_SETTINGS_UPDATED_AT: updated_at,
         }
     if preparation_enabled:
         expected_platform_settings[f"word_template:platform:{asset_slot}"] = {

@@ -398,6 +398,10 @@
       "execution_budget": {
         "title": "Budget d'exécution par script (ms)",
         "description": "Durée accordée à chaque script, de 1 à 500 ms. Le réglage s'applique à tous les agents qui utilisent cette capability."
+      },
+      "concurrent_scripts": {
+        "title": "Scripts simultanés par processus",
+        "description": "De 1 à 8. Tous les agents servis par un même processus partagent ces créneaux."
       }
     },
     "spreadsheet": {

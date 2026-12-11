@@ -10,7 +10,10 @@ from datetime import timedelta
 from typing import Any
 from uuid import uuid4
 
-from fred_sdk.contracts.capability.preparation import PreparationSpec
+from fred_sdk.contracts.capability.preparation import (
+    PLATFORM_SETTINGS_SLOT,
+    PreparationSpec,
+)
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -32,6 +35,22 @@ from control_plane_backend.models.capability_preparation_models import (
 
 class StalePlatformSelectionError(ValueError):
     """The edited active library has changed since the manager opened it."""
+
+
+def _replace_settings(
+    selection: CapabilityPlatformSelectionRow, settings: dict[str, object]
+) -> None:
+    """Keep edits ordered under the selection's row lock, across replicas."""
+    if (
+        selection.slot_key == PLATFORM_SETTINGS_SLOT
+        and selection.settings_json != settings
+    ):
+        previous = selection.updated_at
+        now = utcnow()
+        if previous.tzinfo is None:
+            now = now.replace(tzinfo=None)
+        selection.updated_at = max(now, previous + timedelta(microseconds=1))
+    selection.settings_json = settings
 
 
 async def _selection(
@@ -253,7 +272,7 @@ async def reset_platform_selection(
                 row.state = "obsolete"
     selection.active_preparation_id = None
     selection.candidate_preparation_id = None
-    selection.settings_json = {}
+    _replace_settings(selection, {})
 
 
 async def platform_selection_status(
@@ -460,4 +479,4 @@ async def set_platform_selection_settings(
         capability_id=capability_id,
         slot_key=slot_key,
     )
-    selection.settings_json = settings
+    _replace_settings(selection, settings)

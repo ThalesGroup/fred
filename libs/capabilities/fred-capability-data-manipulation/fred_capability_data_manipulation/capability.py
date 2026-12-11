@@ -21,7 +21,10 @@ from fred_sdk.contracts.capability import (
     EmptyModel,
     TeamScopePolicy,
 )
-from fred_sdk.contracts.capability.preparation import PLATFORM_SETTINGS_SLOT
+from fred_sdk.contracts.capability.preparation import (
+    PLATFORM_SETTINGS_SLOT,
+    PLATFORM_SETTINGS_UPDATED_AT,
+)
 from fred_sdk.contracts.context import (
     ToolContentBlock,
     ToolContentKind,
@@ -32,11 +35,15 @@ from langchain_core.tools import BaseTool, tool
 from pydantic import BaseModel, Field
 
 from .execution import (
+    DEFAULT_CONCURRENT_SCRIPTS,
     DEFAULT_EXECUTION_BUDGET_MS,
+    MAX_CONCURRENT_SCRIPTS,
     MAX_EXECUTION_BUDGET_MS,
+    MIN_CONCURRENT_SCRIPTS,
     MIN_EXECUTION_BUDGET_MS,
     DataManipulationError,
     manipulate_data,
+    update_worker_limit,
 )
 
 CAPABILITY_ID = "data_manipulation"
@@ -80,7 +87,16 @@ class DataManipulationCapability(AgentCapability[EmptyModel, EmptyModel, EmptyMo
                 max=MAX_EXECUTION_BUDGET_MS,
                 title="capability.data_manipulation.execution_budget.title",
                 description="capability.data_manipulation.execution_budget.description",
-            )
+            ),
+            FieldSpec(
+                key="max_concurrent_scripts",
+                type="integer",
+                default=DEFAULT_CONCURRENT_SCRIPTS,
+                min=MIN_CONCURRENT_SCRIPTS,
+                max=MAX_CONCURRENT_SCRIPTS,
+                title="capability.data_manipulation.concurrent_scripts.title",
+                description="capability.data_manipulation.concurrent_scripts.description",
+            ),
         ],
     )
 
@@ -99,6 +115,16 @@ class DataManipulationCapability(AgentCapability[EmptyModel, EmptyModel, EmptyMo
             and MIN_EXECUTION_BUDGET_MS <= budget <= MAX_EXECUTION_BUDGET_MS
             else DEFAULT_EXECUTION_BUDGET_MS
         )
+        slots = settings.get("max_concurrent_scripts")
+        max_concurrent_scripts = (
+            slots
+            if type(slots) is int
+            and MIN_CONCURRENT_SCRIPTS <= slots <= MAX_CONCURRENT_SCRIPTS
+            else DEFAULT_CONCURRENT_SCRIPTS
+        )
+        updated_at = settings.get(PLATFORM_SETTINGS_UPDATED_AT)
+        if isinstance(updated_at, str):
+            update_worker_limit(max_concurrent_scripts, updated_at)
 
         @tool(
             TOOL_NAME,
@@ -129,7 +155,9 @@ class DataManipulationCapability(AgentCapability[EmptyModel, EmptyModel, EmptyMo
             try:
                 return _response(
                     await manipulate_data(
-                        code, data_json, execution_budget_ms=execution_budget_ms
+                        code,
+                        data_json,
+                        execution_budget_ms=execution_budget_ms,
                     )
                 )
             except DataManipulationError as error:
