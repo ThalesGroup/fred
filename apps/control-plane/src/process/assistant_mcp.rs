@@ -183,6 +183,8 @@ struct ProcessEdited {
     valid: bool,
     /// Every remaining error and warning, with its path and the closest valid values.
     diagnostics: Vec<ProcessDiagnostic>,
+    /// What the edit changed; the conversation shows it to the person.
+    changes: bp::DraftChanges,
 }
 
 /// The draft a conversation edits, with its space.
@@ -394,6 +396,7 @@ impl Server {
                     revision: draft_revision,
                     valid: outcome.report.is_valid(),
                     diagnostics: outcome.report.diagnostics,
+                    changes: outcome.changes,
                 })
             }
             _ => Err(AppError::NotFound),

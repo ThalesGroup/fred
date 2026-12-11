@@ -8,6 +8,7 @@ mod edit;
 mod model;
 mod parse;
 mod state;
+mod summary;
 
 pub use apply::{ApplyChange, ApplyPlan, diff_for_apply, reconcile_state, rewrite_agents};
 pub use edit::{
@@ -17,6 +18,7 @@ pub use edit::{
 pub use model::*;
 pub use parse::*;
 pub use state::*;
+pub use summary::{DraftChange, DraftChanges};
 
 #[cfg(test)]
 mod edit_tests;

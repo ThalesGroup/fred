@@ -10,6 +10,7 @@ use utoipa::ToSchema;
 use super::parse::{
     MAX_TOTAL_CHARS, ProcessReport, ProcessScope, closest, parse_process, settings,
 };
+use super::summary::{DraftChanges, describe};
 
 /// At most this many operations per call.
 pub const MAX_OPERATIONS: usize = 100;
@@ -134,6 +135,8 @@ pub struct EditRefusal {
 pub struct EditOutcome {
     pub yaml: String,
     pub report: ProcessReport,
+    /// What the edit changed, for the person following the conversation.
+    pub changes: DraftChanges,
 }
 
 fn refusal(rule: &str, path: &str, message: String) -> EditRefusal {
@@ -363,7 +366,7 @@ fn apply_one(doc: &mut Document, operation: &ProcessOperation) -> Result<(), Edi
     Ok(())
 }
 
-fn finish(yaml: String, scope: ProcessScope) -> Result<EditOutcome, EditRefusal> {
+fn finish(before: &str, yaml: String, scope: ProcessScope) -> Result<EditOutcome, EditRefusal> {
     if yaml.chars().count() > MAX_TOTAL_CHARS {
         return Err(refusal(
             "limit_total",
@@ -386,7 +389,20 @@ fn finish(yaml: String, scope: ProcessScope) -> Result<EditOutcome, EditRefusal>
         error.suggestions = unknown.suggestions.clone();
         return Err(error);
     }
-    Ok(EditOutcome { yaml, report })
+    // An unreadable earlier draft has nothing to compare with: no change is listed.
+    let changes = if before.trim().is_empty() {
+        describe(None, report.definition.as_ref())
+    } else {
+        match parse_process(before, scope).definition {
+            Some(previous) => describe(Some(&previous), report.definition.as_ref()),
+            None => DraftChanges::default(),
+        }
+    };
+    Ok(EditOutcome {
+        yaml,
+        report,
+        changes,
+    })
 }
 
 /// Applies `operations` in order, all or nothing.
@@ -422,7 +438,7 @@ pub fn apply_operations(
             error
         })?;
     }
-    finish(doc.to_string(), scope)
+    finish(yaml, doc.to_string(), scope)
 }
 
 /// Writes a whole process, only over an empty draft (creation, conversion).
@@ -438,5 +454,5 @@ pub fn write_whole(
             "The draft is not empty: change it with targeted operations.".into(),
         ));
     }
-    finish(yaml.to_owned(), scope)
+    finish(current, yaml.to_owned(), scope)
 }

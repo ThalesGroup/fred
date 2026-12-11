@@ -94,7 +94,7 @@ export function ThoughtTrace({
   // Memoized: this fold runs on every streamed delta, and the page re-renders
   // for reasons of its own on top of that.
   const entries = useMemo(() => groupTraceEntries(messages), [messages]);
-  const { readSteps: sharedReadSteps } = useTraceDrawer();
+  const { readSteps: sharedReadSteps, folded } = useTraceDrawer();
   const readSteps = useMemo(
     () => sharedReadSteps ?? documentReadTraceSteps(entries, partialHistory),
     [sharedReadSteps, entries, partialHistory],
@@ -109,7 +109,7 @@ export function ThoughtTrace({
   const initialSkills = useMemo(() => traceRows(entries.slice(0, initialSkillCount)), [entries, initialSkillCount]);
   const summary = useMemo(() => traceSummary(entries, pendingToolCallIds), [entries, pendingToolCallIds]);
   const label = useSummaryLabel(summary);
-  const { expanded: userExpanded, toggle } = useTraceExpansion(done, searchMatchCall?.key);
+  const { expanded: userExpanded, toggle } = useTraceExpansion(done, searchMatchCall?.key, folded);
   const expanded = alwaysExpanded || userExpanded;
   const hasFailures = entries.some((entry) => statusForEntry(entry) === "error" && !isCancelledByUser(entry));
   // Failed exchanges keep their calls/results visible, including successful

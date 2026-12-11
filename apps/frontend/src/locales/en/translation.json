@@ -1178,6 +1178,7 @@
       "geoUnavailable": "The map could not be displayed. Point names remain available below."
     },
     "aiDisclaimer": "This assistant is powered by AI and can make mistakes. Please verify important information.",
+    "aiDisclaimerShort": "This assistant relies on AI and can make mistakes.",
     "conversationTokenUsage": {
       "cached_one": "{{count, number}} token served from the provider's prompt cache",
       "cached_other": "{{count, number}} tokens served from the provider's prompt cache",
@@ -4187,6 +4188,12 @@
         "unavailable": "Unavailable",
         "unknown": "Unknown"
       },
+      "processEdit": {
+        "change": "{{kind}}: “{{name}}”",
+        "changeAt": "{{kind}} {{position}}: “{{name}}”",
+        "many_one": "{{count}} change: {{kinds}}",
+        "many_other": "{{count}} changes: {{kinds}}"
+      },
       "toolLabels": {
         "platform": {
           "askUser": "Requesting clarification",
@@ -4277,6 +4284,10 @@
           "platformOps": {
             "postgres_list_tables": "Reviewing available data",
             "postgres_run_query": "Reading database data"
+          },
+          "processAuthoring": {
+            "read_process": "Reading the process",
+            "edit_process": "Editing the process"
           }
         },
         "deep": {
@@ -8697,6 +8708,8 @@
         "activity_added": "Activity added",
         "activity_removed": "Activity removed",
         "activity_renamed": "Activity renamed",
+        "process_written": "Process written",
+        "phase_renamed": "Phase renamed",
         "role_added": "Role added",
         "role_removed": "Role removed",
         "needs_added": "Prerequisite added",

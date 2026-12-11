@@ -44,3 +44,8 @@
   gap: var(--spacing-s);
   margin-top: calc(var(--spacing-xs) - var(--spacing-s));
 }
+
+/* A narrow side panel shows the answer alone: no actions, no token counts. */
+:global([data-chat-layout="panel"]) .footer {
+  display: none;
+}

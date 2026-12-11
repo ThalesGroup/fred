@@ -77,7 +77,7 @@ export function ProcessAssistantPanel({ spaceId, processId, open, onClose, onBus
   useEffect(() => {
     if (open && !wasOpen.current) {
       const panel = panelRef.current;
-      (panel?.querySelector<HTMLElement>("textarea:not(:disabled)") ?? panel)?.focus();
+      (panel?.querySelector<HTMLElement>('[contenteditable="true"], textarea:not(:disabled)') ?? panel)?.focus();
     }
     wasOpen.current = open;
   }, [open]);

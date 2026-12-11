@@ -211,6 +211,7 @@ const TOOL_LABEL_GROUPS: Record<string, readonly string[]> = {
     "undo_last_edit",
   ],
   "capabilities.platformOps": ["postgres_list_tables", "postgres_run_query"],
+  "capabilities.processAuthoring": ["read_process", "edit_process"],
   skills: ["load_skill", "read_skill_file"],
   deep: [
     "ls",
@@ -796,6 +797,33 @@ export type TraceTranslate = (key: string, values?: Record<string, unknown>) => 
 /** A recorded result establishes that the proposed inputs left approval. */
 export function toolInputsVisible(entry: TraceEntry): boolean {
   return entry.kind === "combo" && !!entry.result && toolResultFailure(entry.result)?.code !== "not_approved";
+}
+
+/** What the process assistant's edit changed, as the tool reports it: one change
+ * in full, several by count and kind. Null for any other call or a refused edit. */
+export function processEditSummary(entry: TraceEntry, translate: TraceTranslate): string | null {
+  if (entry.kind !== "combo" || !entry.result || toolName(entry.call) !== "edit_process") return null;
+  if (!toolResultOk(entry.result)) return null;
+  const reported = parseToolResultContent(entry.result)?.changes as
+    | { changes?: { kind: string; target: string; position: string | null }[]; more?: number }
+    | undefined;
+  const changes = Array.isArray(reported?.changes) ? reported.changes : [];
+  if (changes.length === 0) return null;
+  const kind = (key: string) => translate(`rework.processes.changeKinds.${key}`, { defaultValue: key });
+  const count = changes.length + (reported?.more ?? 0);
+  if (count === 1) {
+    const [change] = changes;
+    return translate(
+      change.position ? "rework.chatTrace.processEdit.changeAt" : "rework.chatTrace.processEdit.change",
+      {
+        kind: kind(change.kind),
+        position: change.position,
+        name: change.target,
+      },
+    );
+  }
+  const kinds = [...new Set(changes.map((change) => kind(change.kind).toLowerCase()))];
+  return translate("rework.chatTrace.processEdit.many", { count, kinds: kinds.join(", ") });
 }
 
 // Primary label shown in the row (channel-based). `entries` lets a document

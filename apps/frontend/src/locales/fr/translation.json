@@ -1178,6 +1178,7 @@
       "geoUnavailable": "La carte n'a pas pu être affichée. Les noms des points restent accessibles ci-dessous."
     },
     "aiDisclaimer": "Cet assistant s'appuie sur l'IA et peut se tromper. Vérifiez les informations importantes.",
+    "aiDisclaimerShort": "Cet assistant s'appuie sur l'IA et peut se tromper.",
     "conversationTokenUsage": {
       "cached_one": "{{count, number}} token servi depuis le cache du fournisseur",
       "cached_other": "{{count, number}} tokens servis depuis le cache du fournisseur",
@@ -4187,6 +4188,12 @@
         "unavailable": "Indisponible",
         "unknown": "Inconnu"
       },
+      "processEdit": {
+        "change": "{{kind}} : « {{name}} »",
+        "changeAt": "{{kind}} {{position}} : « {{name}} »",
+        "many_one": "{{count}} modification : {{kinds}}",
+        "many_other": "{{count}} modifications : {{kinds}}"
+      },
       "toolLabels": {
         "platform": {
           "askUser": "Demande de précision",
@@ -4277,6 +4284,10 @@
           "platformOps": {
             "postgres_list_tables": "Consultation des données disponibles",
             "postgres_run_query": "Consultation de la base de données"
+          },
+          "processAuthoring": {
+            "read_process": "Lecture du processus",
+            "edit_process": "Modification du processus"
           }
         },
         "deep": {
@@ -8697,6 +8708,8 @@
         "activity_added": "Activité ajoutée",
         "activity_removed": "Activité retirée",
         "activity_renamed": "Activité renommée",
+        "process_written": "Processus écrit",
+        "phase_renamed": "Phase renommée",
         "role_added": "Rôle ajouté",
         "role_removed": "Rôle retiré",
         "needs_added": "Prérequis ajouté",

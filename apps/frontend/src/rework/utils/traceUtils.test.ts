@@ -38,6 +38,7 @@ import {
   isSummarizeDocumentTool,
   parseToolResultContent,
   primaryTextForEntry,
+  processEditSummary,
   readDocumentTarget,
   resolveTraceDocument,
   secondaryTextForEntry,
@@ -440,6 +441,37 @@ describe("categorized tool labels", () => {
     const entry = { kind: "combo" as const, call: toolCallMsg("c1", "wiki_search") };
     const t = (key: string): string => instances[language].t(key);
     expect(entryLabel(entry, t)).toBe(expected);
+  });
+
+  it("names the process assistant's tools and says what an edit changed", () => {
+    const t = (key: string, values?: Record<string, unknown>): string => instances.fr.t(key, values);
+    const edit = (changes: unknown[], more = 0) => ({
+      kind: "combo" as const,
+      call: toolCallMsg("c1", "edit_process"),
+      result: toolResultMsg("c1", JSON.stringify({ revision: 3, valid: true, changes: { changes, more } })),
+    });
+    expect(entryLabel({ kind: "combo", call: toolCallMsg("c0", "read_process") }, t)).toBe("Lecture du processus");
+    expect(entryLabel(edit([]), t)).toBe("Modification du processus");
+    expect(
+      processEditSummary(
+        edit([{ kind: "activity_renamed", target: "Analyser le dossier client", position: "1.1" }]),
+        t,
+      ),
+    ).toBe("Activité renommée 1.1 : « Analyser le dossier client »");
+    expect(
+      processEditSummary(
+        edit(
+          [
+            { kind: "phase_added", target: "Dépôt", position: "2" },
+            { kind: "deliverable_removed", target: "Synthèse", position: "1.1" },
+          ],
+          1,
+        ),
+        t,
+      ),
+    ).toBe("3 modifications : phase ajoutée, livrable retiré");
+    expect(processEditSummary(edit([]), t)).toBeNull();
+    expect(processEditSummary({ kind: "combo", call: toolCallMsg("c2", "wiki_search") }, t)).toBeNull();
   });
 
   it("has matching French and English labels for each tool source", () => {

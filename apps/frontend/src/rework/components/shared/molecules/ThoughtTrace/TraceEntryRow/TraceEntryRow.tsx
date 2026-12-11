@@ -26,6 +26,7 @@ import {
   inactiveHitlStatus,
   isCancelledByUser,
   primaryTextForEntry,
+  processEditSummary,
   secondaryTextForEntry,
   statusForEntry,
   skillLoadOf,
@@ -74,7 +75,7 @@ export function TraceEntryRow({
     target?.kind === "folder"
       ? t("rework.chatTrace.readDocument.folderAction")
       : entryLabel(entry, (key, values) => t(key, values), target ? undefined : entries);
-  const primary = primaryTextForEntry(entry);
+  const primary = processEditSummary(entry, (key, values) => t(key, values)) ?? primaryTextForEntry(entry);
   const secondary = secondaryTextForEntry(entry);
   const skill = entry.kind === "solo" ? skillLoadOf(entry.message) : null;
   const skillDisplay = skill ? skillPresentation(t, skill) : null;

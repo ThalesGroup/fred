@@ -286,8 +286,9 @@ export function ManagedChatContent({
             : { kind: "delegation", ...delegation },
         );
       },
+      folded: !!embedded,
     }),
-    [openSkill, traceEntries, chat.messages],
+    [openSkill, traceEntries, chat.messages, embedded],
   );
   // Kept after close, so the panel still shows its conversation while it slides out.
   const lastDelegation = useRef<OpenedDelegation | null>(null);
@@ -1252,6 +1253,8 @@ export function ManagedChatContent({
           // The full-page chat draws its own cards; an embedded one stays in its page's card.
           data-shell-inset={embedded ? undefined : "none"}
           data-shell-card={embedded ? undefined : "none"}
+          // A narrow side panel: the shared conversation pieces use the whole width.
+          data-chat-layout={embedded ? "panel" : undefined}
           onDragEnter={handleDragOver}
           onDragOver={handleDragOver}
           onDragLeave={(event) => {
@@ -1416,7 +1419,7 @@ export function ManagedChatContent({
                         />
                       )}
                     </div>
-                    {!isInitialState && (
+                    {!isInitialState && !embedded && (
                       <ConversationOutlineRail
                         turnIds={outlineTurnIds}
                         activeId={activeTurnId}
@@ -1441,7 +1444,9 @@ export function ManagedChatContent({
                     <div className={styles.inputOverlay} data-tour={selectedPromptAnchor}>
                       {conversationNotice}
                       {composerArea}
-                      <div className={styles.aiDisclaimer}>{t("chatbot.aiDisclaimer")}</div>
+                      <div className={styles.aiDisclaimer}>
+                        {t(embedded ? "chatbot.aiDisclaimerShort" : "chatbot.aiDisclaimer")}
+                      </div>
                     </div>
                   )}
                 </div>

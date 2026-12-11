@@ -52,3 +52,9 @@
   align-items: center;
   color: var(--on-surface-retreat);
 }
+
+/* A narrow side panel: the lane is the panel, with a small inset. */
+:global([data-chat-layout="panel"]) .lane {
+  padding: 0 var(--spacing-s) var(--spacing-m);
+  max-width: none;
+}

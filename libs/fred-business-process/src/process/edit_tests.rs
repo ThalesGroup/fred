@@ -252,3 +252,51 @@ fn format_reference_example_parses_as_a_process() {
         report.diagnostics
     );
 }
+
+fn listed(out: &EditOutcome) -> Vec<(String, String, Option<String>)> {
+    out.changes
+        .changes
+        .iter()
+        .map(|c| (c.kind.clone(), c.target.clone(), c.position.clone()))
+        .collect()
+}
+
+#[test]
+fn an_edit_describes_what_it_changed_with_numbers() {
+    let out = apply(json!([
+        {"op": "set", "path": "phases.chiffrage.activities.bpu.name", "value": "Établir le bordereau"},
+        {"op": "remove", "path": "phases.qualification.activities.analyser.deliverables.synthese"},
+        {"op": "add", "path": "phases", "value": {"key": "depot", "name": "Dépôt", "activities": [
+            {"key": "deposer", "name": "Déposer l'offre"}
+        ]}}
+    ]))
+    .unwrap();
+    let some = |s: &str| Some(s.to_string());
+    assert_eq!(
+        listed(&out),
+        vec![
+            ("phase_added".into(), "Dépôt".into(), some("3")),
+            ("deliverable_removed".into(), "Synthèse".into(), some("1.1")),
+            (
+                "activity_renamed".into(),
+                "Établir le bordereau".into(),
+                some("2.1")
+            ),
+            (
+                "activity_added".into(),
+                "Déposer l'offre".into(),
+                some("3.1")
+            ),
+        ]
+    );
+    assert_eq!(out.changes.more, 0);
+}
+
+#[test]
+fn a_whole_text_is_described_as_written() {
+    let out = write_whole("", DRAFT, ProcessScope::Team).unwrap();
+    assert_eq!(
+        listed(&out),
+        vec![("process_written".into(), "Offre".into(), None)]
+    );
+}

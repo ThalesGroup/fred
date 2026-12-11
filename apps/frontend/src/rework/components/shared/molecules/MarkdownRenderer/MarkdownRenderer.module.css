@@ -317,3 +317,8 @@
 .root :global(summary::-webkit-details-marker) {
   display: none;
 }
+
+/* A narrow side panel fits more text per line. */
+:global([data-chat-layout="panel"]) .root {
+  font: var(--font-body-medium);
+}
