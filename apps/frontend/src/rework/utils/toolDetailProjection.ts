@@ -13,6 +13,7 @@
 // limitations under the License.
 
 import type { ChatMessage } from "src/slices/runtime/runtimeOpenApi";
+import type { BuildNote, BuiltSlide } from "@rework/features/capabilities/ppt_filler/types";
 import { parseDocumentTreeTrace } from "./documentTreeTrace";
 import {
   isToolResult,
@@ -22,17 +23,39 @@ import {
   toolResultContent,
   toolResultOk,
   toolSlug,
+  uiPartsOf,
   type TraceEntry,
 } from "./traceUtils";
 
 export type DetailFact = { label: string; value: string | number | boolean | string[] };
+export type ToolResultTable = {
+  label: "queryRows" | "tableCatalog";
+  columns: string[];
+  rows: string[][];
+  rowCount: number;
+  columnCount: number;
+};
+type ResultDetails = {
+  result: DetailFact[];
+  summary?: string;
+  notice?: string;
+  excerpt?: string;
+  excerptLabel?: "extractionPreview";
+  table?: ToolResultTable;
+  slides?: { items: BuiltSlide[]; total: number };
+};
 type Field = string | readonly [label: string, path: string, format?: "count" | "size" | "list" | "present"];
 type Projection = {
   request?: readonly Field[];
   result?: readonly Field[];
   part?: string;
+  toolRef?: string;
   summary?: string;
+  details?: (content: string, result: unknown) => ResultDetails | undefined;
 };
+
+const PPT_BUILDER_REF = "ppt_builder_build";
+const POSTGRES_REF = "platform_postgres";
 
 const projections: Record<string, Projection> = {
   search_documents_using_vectorization: { request: [["query", "question"], "top_k"] },
@@ -52,8 +75,18 @@ const projections: Record<string, Projection> = {
   },
   get_tabular_documents_schemas: { request: [["documents", "document_uids", "count"]] },
   search_tabular_values: { request: ["keyword", "max_rows_per_table", "max_matching_tables"] },
-  extract_from_document: { request: [["instruction", "what_to_extract"]], summary: "extractionReady" },
-  read_document: { request: ["offset", "max_chars"], summary: "documentRead" },
+  extract_from_document: {
+    request: [["instruction", "what_to_extract"]],
+    toolRef: "extract_from_document",
+    summary: "extractionReady",
+    details: documentExtraction,
+  },
+  read_document: {
+    request: ["offset", "max_chars"],
+    toolRef: "read_document",
+    summary: "documentRead",
+    details: documentRead,
+  },
   read_image: { summary: "imageOpened" },
   get_document_chunks_ordered: { request: ["limit"], result: [["passages", "", "count"]] },
   get_visual_evidence_artifact: { summary: "visualEvidence" },
@@ -141,14 +174,23 @@ const projections: Record<string, Projection> = {
   fill_ppt_template: {
     request: [["file_name", "output_file_name"]],
     part: "ppt_preview",
+    toolRef: "ppt_filler_fill",
     result: ["title", "file_name"],
-    summary: "presentationReady",
   },
   build_presentation: {
-    request: ["title", ["file_name", "output_file_name"]],
+    request: [
+      "title",
+      "file_name",
+      ["file_name", "output_file_name"],
+      "audience",
+      "main_message",
+      ["main_message", "message"],
+      ["plannedSlides", "slides", "count"],
+      ["changes", "changes", "count"],
+    ],
     part: "ppt_preview",
+    toolRef: PPT_BUILDER_REF,
     result: ["title", "file_name", ["slides", "summary", "count"], ["slides", "slide_count"]],
-    summary: "presentationReady",
   },
   select_template: { request: [["template", "label"]], summary: "templateSelected" },
   read_template: { request: [["sections", "part"]], summary: "templateRead" },
@@ -198,10 +240,12 @@ const projections: Record<string, Projection> = {
     summary: "delegationFinished",
   },
   write_todos: { request: [["tasks", "todos", "count"]] },
-  postgres_list_tables: { summary: "tablesListed" },
+  postgres_list_tables: { summary: "tablesListed", toolRef: POSTGRES_REF, details: postgresCatalog },
   postgres_run_query: {
     request: ["sql"],
+    toolRef: POSTGRES_REF,
     result: [["rows", "row_count"], ["columns", "columns", "list"], "row_limit_hit", "rows_dropped"],
+    details: (_content, result) => postgresRows(result),
   },
   write_report: {
     request: ["title", ["formats", "render_formats", "list"]],
@@ -464,6 +508,17 @@ function recordedPart(message: ChatMessage, type: string): unknown {
   );
 }
 
+function graphResultBlock(data: Record<string, unknown> | null, toolRef?: string): unknown {
+  if (!toolRef || data?.tool_ref !== toolRef || data.is_error !== false) return undefined;
+  const blocks = data.blocks;
+  return Array.isArray(blocks) && blocks.length === 1 ? blocks[0] : undefined;
+}
+
+function graphResultText(block: unknown): string | undefined {
+  const text = get(block, "text");
+  return get(block, "kind") === "text" && typeof text === "string" ? text : undefined;
+}
+
 function sourceDocumentName(call: ChatMessage, messages: ChatMessage[], uid: string): string | undefined {
   for (let index = messages.length - 1; index >= Math.max(0, messages.length - 250); index--) {
     const message = messages[index];
@@ -503,6 +558,101 @@ function sourceDocumentName(call: ChatMessage, messages: ChatMessage[], uid: str
 
 function countedLines(content: string, re: RegExp): string[] {
   return Array.from(content.slice(0, RESULT_LIMIT).matchAll(re), (match) => match[1]);
+}
+
+const TABLE_PREVIEW_ROWS = 10;
+const TABLE_PREVIEW_COLUMNS = 8;
+const SENSITIVE_COLUMN =
+  /(?:password|passwd|secret|(?:api|private)[_-]?key|(?:access|refresh|session)[_-]?token|^token|credentials?)$/i;
+
+export function parsePostgresResult(content: string): Record<string, unknown> | null {
+  if (content.length > RESULT_LIMIT) return null;
+  // Keep the database's spelling before JSON.parse rounds large integers or rejects non-finite floats.
+  const json = content.replace(
+    /"(?:[^"\\]|\\.)*"|(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?|-?Infinity\b|NaN\b)/g,
+    (token, numeric?: string) => {
+      if (numeric === undefined) return token;
+      const value = Number(numeric);
+      return !Number.isFinite(value) ||
+        Object.is(value, -0) ||
+        (Number.isInteger(value) && !Number.isSafeInteger(value))
+        ? JSON.stringify(numeric)
+        : token;
+    },
+  );
+  try {
+    const result: unknown = JSON.parse(json);
+    return result && typeof result === "object" && !Array.isArray(result) ? (result as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
+}
+
+function postgresCell(column: string, value: unknown): string {
+  if (value === null) return "NULL";
+  if (SENSITIVE_COLUMN.test(column)) return "[...]";
+  if (typeof value === "string") return previewText(value, 160) || '""';
+  return typeof value === "number" || typeof value === "boolean" ? String(value) : "[...]";
+}
+
+function postgresRows(result: unknown): ResultDetails | undefined {
+  const columns = get(result, "columns");
+  const rows = get(result, "rows");
+  if (
+    !Array.isArray(columns) ||
+    !columns.length ||
+    !columns.every((column): column is string => typeof column === "string") ||
+    !Array.isArray(rows) ||
+    !rows.every((row) => Array.isArray(row) && row.length === columns.length) ||
+    get(result, "row_count") !== rows.length ||
+    typeof get(result, "row_limit_hit") !== "boolean"
+  ) {
+    return undefined;
+  }
+  const visibleColumns = columns.slice(0, TABLE_PREVIEW_COLUMNS);
+  return {
+    result: facts(result, [["rows", "row_count"], "row_limit_hit", "rows_dropped", "truncated_cells"]).filter(
+      ({ label, value }) => label === "rows" || (value !== false && value !== 0),
+    ),
+    summary:
+      rows.length || get(result, "rows_dropped") || get(result, "row_limit_hit") ? undefined : "emptyPostgresRows",
+    table: {
+      label: "queryRows",
+      columns: visibleColumns.map((column) => previewText(column, 80)),
+      rows: rows
+        .slice(0, TABLE_PREVIEW_ROWS)
+        .map((row) => visibleColumns.map((column, index) => postgresCell(column, row[index]))),
+      rowCount: rows.length,
+      columnCount: columns.length,
+    },
+  };
+}
+
+function postgresCatalog(content: string): ResultDetails | undefined {
+  if (content.length > RESULT_LIMIT) return undefined;
+  const tables = Array.from(content.matchAll(/^(.+?) \(~(\d+)\): (.*)$/gm));
+  const omitted = Number(
+    /…\[(\d+) more tables omitted — query pg_class\/pg_attribute directly for the rest\]$/.exec(content)?.[1] ?? 0,
+  );
+  if (!tables.length && !omitted && content !== "No user tables found in the platform database.") return undefined;
+  return {
+    result: [
+      { label: "tableCount", value: tables.length + omitted },
+      ...(omitted ? [{ label: "tablesOmitted", value: omitted }] : []),
+    ],
+    summary: !tables.length && !omitted ? "emptyPostgresCatalog" : undefined,
+    table: tables.length
+      ? {
+          label: "tableCatalog",
+          columns: ["tableName", "estimatedRows", "columnTypes"],
+          rows: tables
+            .slice(0, TABLE_PREVIEW_ROWS)
+            .map(([, name, count, columns]) => [previewText(name, 180), count, previewText(columns, 360)]),
+          rowCount: tables.length,
+          columnCount: 3,
+        }
+      : undefined,
+  };
 }
 
 function additionalFacts(name: string, args: Record<string, unknown>, content: string, result: unknown): DetailFact[] {
@@ -553,16 +703,6 @@ function additionalFacts(name: string, args: Record<string, unknown>, content: s
     const files = Array.from(body.matchAll(/(?:^\[|, )(['"])(\/[^\r\n]*?)\1(?=, |\])/g), (match) => match[2]);
     if (files.length) return [{ label, value: files.length }, ...facts(files, [["fileNames", "", "list"]])];
   }
-  if (name === "postgres_list_tables") {
-    const tables = countedLines(content, /^([^\s]+) \(~[\d,-]+\)/gm);
-    const omitted = /\[(\d+) more tables omitted/.exec(content.slice(-300))?.[1];
-    return tables.length || content === "No user tables found in the platform database."
-      ? [
-          { label: "tableCount", value: tables.length + Number(omitted ?? 0) },
-          ...facts(tables, [["tables", "", "list"]]),
-        ]
-      : [];
-  }
   if (name === "write_todos" && Array.isArray(args.todos)) {
     const done = args.todos.filter((item) => get(item, "status") === "completed").length;
     return [{ label: "completedTasks", value: done }, ...facts(args.todos, [["taskSample", "content", "list"]])];
@@ -595,12 +735,23 @@ function historicalArtifact(name: string, content: string): Record<string, unkno
     }
     case "build_presentation": {
       const match =
-        /^(?:Delivered: '([^\n]+?)', (\d+) slides\.|The presentation '([^\n]+?)' \((\d+) slides\) is ready)/.exec(text);
-      return match ? { file_name: match[1] ?? match[3], slide_count: Number(match[2] ?? match[4]) } : undefined;
+        /^(?:Delivered: '([^\n]+?)', (\d+) slides\.|The presentation '([^\n]+?)' \((\d+) slides\) is ready( \(no preview)?)/.exec(
+          text,
+        );
+      return match
+        ? {
+            file_name: match[1] ?? match[3],
+            slide_count: Number(match[2] ?? match[4]),
+            presentationPreview: match[1] ? true : match[5] ? false : undefined,
+          }
+        : undefined;
     }
     case "fill_ppt_template": {
-      const file = /^The presentation '([^\n]+?)' has been filled/.exec(text)?.[1];
-      return file ? { file_name: file } : undefined;
+      const match =
+        /^The presentation '([^\n]+?)' has been filled(\. A preview| \(the preview could not be generated)?/.exec(text);
+      return match
+        ? { file_name: match[1], presentationPreview: match[2] ? match[2].startsWith(".") : undefined }
+        : undefined;
     }
     case "edit_technical_diagram": {
       const title = /^Prepared ([^\n]+?)\. diagram_id=[0-9a-f-]+, revision_id=[0-9a-f]+\./.exec(text)?.[1];
@@ -611,30 +762,161 @@ function historicalArtifact(name: string, content: string): Record<string, unkno
   }
 }
 
-function excerptFor(name: string, content: string): string | undefined {
-  if (name === "read_document") {
-    const end = /\n\n\[(?:More text remains [^\n]+|End of document \(\d+ chars total\)\.)\]$/.exec(content);
-    if (end) return previewText(content.slice(0, end.index), 1200);
-  }
-  if (name === "wiki_read_page") {
-    const end =
-      /\n\n\[(?:Read chars \d+-\d+ of \d+\. MORE TEXT REMAINS [^\n]+|End of page reached \(\d+ chars total\)\.)\]$/.exec(
-        content,
+function storedPresentation(result: ChatMessage, artifact: Record<string, unknown>, messages: ChatMessage[]) {
+  if (artifact.presentationPreview !== true) return undefined;
+  const previews = [];
+  for (const message of messages) {
+    if (message.session_id !== result.session_id || message.exchange_id !== result.exchange_id) continue;
+    // History groups previews on the reply and may keep only the latest revision of a file.
+    if (isToolResult(message) && toolResultOk(message) && message.rank !== result.rank) {
+      const raw = toolResultContent(message);
+      const graph =
+        raw.length <= RESULT_LIMIT && raw.startsWith("{") && raw.includes(`"${PPT_BUILDER_REF}"`)
+          ? graphResultBlock(parseToolResultContent(message), PPT_BUILDER_REF)
+          : undefined;
+      if (historicalArtifact("build_presentation", graphResultText(graph) ?? raw)?.file_name === artifact.file_name)
+        return undefined;
+    }
+    if (message.role === "assistant" && message.channel === "final" && message.rank > result.rank) {
+      previews.push(
+        ...uiPartsOf(message).filter(
+          (part) =>
+            part.type === "ppt_preview" &&
+            part.capability_id === "ppt_builder" &&
+            part.file_name === artifact.file_name,
+        ),
       );
-    if (end) return previewText(content.slice(0, end.index).replace(/^# [^\n]+\n\n/, ""), 1200);
+    }
   }
-  return undefined;
+  const summary = previews[0]?.summary;
+  return previews.length === 1 && Array.isArray(summary) && summary.length === artifact.slide_count
+    ? previews[0]
+    : undefined;
+}
+
+const SLIDE_PREVIEW_LIMIT = 8;
+
+function presentationSlides(part: unknown): ResultDetails["slides"] {
+  const slides = get(part, "summary");
+  if (!Array.isArray(slides) || !slides.length) return undefined;
+  const items = slides.slice(0, SLIDE_PREVIEW_LIMIT).map((slide): BuiltSlide => {
+    const text = (key: string) => {
+      const value = get(slide, key);
+      return typeof value === "string" ? previewText(value, 180) : "";
+    };
+    const number = (key: string, fallback: number) => {
+      const value = get(slide, key);
+      return typeof value === "number" ? value : fallback;
+    };
+    const notes = get(slide, "notes");
+    return {
+      number: number("number", 0),
+      part: number("part", 1),
+      parts: number("parts", 1),
+      title: text("title"),
+      kind: text("kind"),
+      template: text("template"),
+      notes: Array.isArray(notes)
+        ? notes
+            .slice(0, 8)
+            .filter(
+              (note): note is BuildNote =>
+                typeof note?.code === "string" &&
+                (note.kind == null || typeof note.kind === "string") &&
+                (note.field == null || typeof note.field === "string") &&
+                (note.count == null || typeof note.count === "number"),
+            )
+        : [],
+    };
+  });
+  return { items, total: slides.length };
+}
+
+const READ_PAGE_FOOTER =
+  /\n\n\[More text remains — chars (\d+)–(\d+) of (\d+) read\. You have NOT seen the whole document yet; do not present this page as the complete document\. You may call this tool again with offset=(\d+) to continue reading\.\]$/;
+const READ_END_FOOTER = /\n\n\[End of document \((\d+) chars total\)\.\]$/;
+const EMPTY_DOCUMENT = "[The document has no readable text content.]";
+const EXTRACTION_FOOTER = /\n\n\[Document extraction: (\d+) matching items in (\d+) processed text chunks\.\]$/;
+const EXTRACTION_LIMIT =
+  "\n\n[Note: the document exceeded the processing cap and was read head+tail; some middle content may be omitted.]";
+
+function documentRead(content: string): ResultDetails | undefined {
+  if (content.length > RESULT_LIMIT) return undefined;
+  if (content.trim() === EMPTY_DOCUMENT) {
+    return { result: [{ label: "totalChars", value: 0 }], summary: "emptyDocument" };
+  }
+  const footer = content.slice(-500);
+  const page = READ_PAGE_FOOTER.exec(footer);
+  const last = page ? null : READ_END_FOOTER.exec(footer);
+  if (!page && !last) return undefined;
+  const total = Number(page?.[3] ?? last?.[1]);
+  const footerLength = (page?.[0] ?? last?.[0] ?? "").length;
+  const body = content.slice(0, -footerLength);
+  const start = page ? Number(page[1]) : Math.max(0, total - [...body].length);
+  const end = page ? Number(page[2]) : total;
+  return {
+    result: [
+      ...(start < end ? [{ label: "readRange", value: `${start}-${end}` }] : []),
+      { label: "totalChars", value: total },
+      ...(page ? [{ label: "nextOffset", value: Number(page[4]) }] : []),
+    ],
+    excerpt: previewText(body, 1200),
+    summary: page ? undefined : "endOfDocument",
+  };
+}
+
+function documentExtraction(content: string): ResultDetails | undefined {
+  const truncated = content.endsWith(EXTRACTION_LIMIT);
+  const body = truncated ? content.slice(0, -EXTRACTION_LIMIT.length) : content;
+  const footer = EXTRACTION_FOOTER.exec(body.slice(-200));
+  const count = footer ? Number(footer[1]) : undefined;
+  const empty = count === 0 || /^No items matching [^\n]+ were found in the processed text\.$/.test(body);
+  if (!footer && !truncated && !empty) return undefined;
+  return {
+    result: footer
+      ? [
+          { label: "extractedItems", value: Number(footer[1]) },
+          { label: "processedChunks", value: Number(footer[2]) },
+        ]
+      : [],
+    excerpt:
+      footer && !empty ? previewText(body.slice(0, Math.min(1201, body.length - footer[0].length)), 1200) : undefined,
+    excerptLabel: "extractionPreview",
+    summary: empty ? "emptyExtraction" : undefined,
+    notice: truncated ? "extractionLimited" : undefined,
+  };
+}
+
+function wikiExcerpt(content: string): string | undefined {
+  const end =
+    /\n\n\[(?:Read chars \d+-\d+ of \d+\. MORE TEXT REMAINS [^\n]+|End of page reached \(\d+ chars total\)\.)\]$/.exec(
+      content,
+    );
+  return end ? previewText(content.slice(0, end.index).replace(/^# [^\n]+\n\n/, ""), 1200) : undefined;
 }
 
 export function projectToolDetail(
   entry: Extract<TraceEntry, { kind: "combo" }>,
   data: Record<string, unknown> | null,
   messages?: ChatMessage[],
-): { request: DetailFact[]; result: DetailFact[]; excerpt?: string; summary?: string } {
+): ResultDetails & { request: DetailFact[] } {
   const name = detailToolName(toolName(entry.call));
   const projection = Object.prototype.hasOwnProperty.call(projections, name) ? projections[name] : undefined;
   const args = toolArgs(entry.call);
   const request = facts(args, projection?.request);
+  if (name === "build_presentation") {
+    for (const [label, field] of [
+      ["plannedSlides", "slides"],
+      ["changes", "changes"],
+    ] as const) {
+      if (args[field] && typeof args[field] === "object" && !Array.isArray(args[field]))
+        request.push({ label, value: 1 });
+    }
+  }
+  if (name === "fill_ppt_template") {
+    const count = Object.keys(args).filter((key) => /^slide_\d+$/.test(key) && args[key] != null).length;
+    if (count) request.push({ label: "plannedSlides", value: count });
+  }
   if (
     messages &&
     typeof args.document_uid === "string" &&
@@ -646,20 +928,44 @@ export function projectToolDetail(
   if (!entry.result || !toolResultOk(entry.result) || !projection) {
     return { request, result: [] };
   }
-  const content = toolResultContent(entry.result);
+  const block = graphResultBlock(data, projection.toolRef);
+  const content = graphResultText(block) ?? toolResultContent(entry.result);
+  const historical = projection.part ? historicalArtifact(name, content) : undefined;
+  const part = projection.part ? recordedPart(entry.result, projection.part) : undefined;
   const result = projection.part
-    ? (recordedPart(entry.result, projection.part) ?? historicalArtifact(name, content))
-    : unwrapToolResult(data, content);
+    ? (part ?? historical)
+    : get(block, "kind") === "json"
+      ? get(block, "data")
+      : unwrapToolResult(data, content);
+  const details = projection.details?.(content, result);
+  if (details) return { request, ...details };
+
   const output = [...facts(result, projection.result), ...additionalFacts(name, args, content, result)];
   let summary = projection.summary;
+  let slides: ResultDetails["slides"];
+  if (projection.part === "ppt_preview") {
+    if (part || historical) summary = "presentationReady";
+    const preview = part ? true : historical?.presentationPreview;
+    if (typeof preview === "boolean") output.push({ label: "presentationPreview", value: preview });
+    if (name === "build_presentation") {
+      slides = presentationSlides(
+        part ?? (historical && messages && storedPresentation(entry.result, historical, messages)),
+      );
+      if (content.startsWith("Plan proposed: nothing was built yet.")) summary = "presentationPlan";
+      else if (
+        content.startsWith("No deck was built: unchanged, deck already delivered as '") ||
+        content.startsWith("No deck was built: nothing changed.")
+      )
+        summary = "presentationUnchanged";
+      else summary ??= "presentationPending";
+    }
+  }
   if (
     name === "traces_summarize_conversation" &&
     content.startsWith("Performance trace summary is not enabled in this environment")
   ) {
     summary = "conversationSummaryUnavailable";
   }
-  if (name === "read_document" && content.endsWith("[The document has no readable text content.]"))
-    summary = "emptyDocument";
   if (name === "undo_last_edit" && content === "Nothing to undo: no edit was made in this session.")
     summary = "nothingToUndo";
   if (
@@ -667,17 +973,12 @@ export function projectToolDetail(
     content === "Nothing to remove: no unused part of the template is left."
   )
     summary = "nothingToRemove";
-  if (
-    name === "extract_from_document" &&
-    /^No items matching [^\n]+ were found in the processed text\./.test(content)
-  ) {
-    summary = "emptyExtraction";
-  }
-  const excerpt = excerptFor(name, content);
+  const excerpt = name === "wiki_read_page" ? wikiExcerpt(content) : undefined;
   return {
     request,
     result: output.filter(({ label, value }) => !request.some((fact) => fact.label === label && fact.value === value)),
     excerpt,
+    slides,
     summary: excerpt ? undefined : summary,
   };
 }

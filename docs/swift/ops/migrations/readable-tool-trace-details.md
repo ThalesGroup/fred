@@ -4,7 +4,7 @@ title: "Show readable tool details in conversation traces"
 impact: none
 configuration: none
 configuration_reason: "The frontend renders selected fields from existing tool messages using the current configuration."
-no_action_reason: "The new detail panels read existing conversation history and runtime events without any data or API migration."
+no_action_reason: "The new detail panels use existing conversation messages, and the extraction tool adds counts to its recorded text."
 ---
 ## Applicability
 
@@ -20,18 +20,20 @@ Use the existing frontend configuration.
 
 ## Upgrade
 
-Deploy the updated frontend through the normal procedure.
+Deploy the updated frontend and runtime through the normal procedure.
 
 ## Validation
 
-Expand the trace in a conversation that used a tool. Open a file search or a
-document-producing call and check the requested input and recorded outcome.
-Reopen the saved conversation and check the same call.
+Expand the trace in a conversation that read a document or built a PowerPoint
+file. Check the character range or slide list, then reopen the saved conversation
+and check the same call.
 
 ## Rollback
 
-Deploy the previous frontend version through the normal rollback procedure.
+Deploy the previous frontend and runtime through the normal rollback procedure.
 
 ## Limitations
 
-The detail panel can only display fields recorded for the call.
+Previous extraction results may lack the counts used to display the extracted
+items. Previous PowerPoint builds show slide details when the saved reply has a
+matching preview for a single delivery.

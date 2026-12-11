@@ -1032,6 +1032,17 @@ how `ThoughtTrace` trims the rail when a reasoning row opens or closes the seque
   other technical values use the shared monospace font.
   The advanced chat tutorial points to these details.
 
+- **Document, PostgreSQL and PowerPoint results (2026-12-11)** - document reads
+  show the recorded character range, the total length and any continuation
+  position. Extractions show a short preview, the reported counts and any
+  processing limitation. PostgreSQL shows catalog entries with their estimated
+  row counts and column types, and previews query results in the returned column
+  order. The result states when PostgreSQL truncated or omitted data.
+  PowerPoint shows the requested work and the delivered file and PDF availability.
+  The slide list reuses the deck preview's build notes. It appears in saved tool
+  details when the reply's preview identifies a single delivery with a matching
+  filename and slide count in the same exchange.
+
 - **Native web research view (2026-10-06)** — `web_search` and `fetch_url`
   get their own label, show the query or public URL on the row with
   an `N sources` chip, and open `WebResearchToolDetail`: each page as an external

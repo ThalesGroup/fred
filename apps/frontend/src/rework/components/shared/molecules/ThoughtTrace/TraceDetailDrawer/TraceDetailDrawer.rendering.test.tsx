@@ -50,7 +50,7 @@ afterEach(() => {
 function toolEntry(
   name: string,
   args: Record<string, unknown>,
-  result: Record<string, unknown>,
+  result: Record<string, unknown> | string,
   callId: string,
 ): Extract<TraceEntry, { kind: "combo" }> {
   const base: ChatMessage = {
@@ -75,7 +75,7 @@ function toolEntry(
           type: "tool_result",
           call_id: callId,
           ok: true,
-          content: JSON.stringify(result),
+          content: typeof result === "string" ? result : JSON.stringify(result),
           latency_ms: 390,
         },
       ],
@@ -443,17 +443,17 @@ it.each(["inline", "stored"] as const)("shows the actual workbook in a %s tool r
 });
 
 it("shows a known document name and the recorded excerpt without model instructions", () => {
-  const entry = toolEntry("read_document", { document_uid: "internal-id", offset: 0 }, {}, "read");
+  const entry = toolEntry(
+    "read_document",
+    { document_uid: "internal-id", offset: 20 },
+    "The service is available Monday to Friday." +
+      "\n\n[More text remains — chars 20–61 of 200 read. You have NOT seen the whole " +
+      "document yet; do not present this page as the complete document. You may call this tool again with " +
+      "offset=61 to continue reading.]",
+    "read",
+  );
   entry.call.rank = 3;
-  entry.result!.parts = [
-    {
-      type: "tool_result",
-      call_id: "read",
-      ok: true,
-      content:
-        "The service is available Monday to Friday.\n\n[More text remains — chars 0–41 of 200 read. You may call this tool again.]",
-    },
-  ];
+  entry.result!.rank = 4;
   const userMessage: ChatMessage = {
     ...entry.call,
     rank: 1,
@@ -469,7 +469,157 @@ it("shows a known document name and the recorded excerpt without model instructi
   );
   expect(container.textContent).toContain("Service charter.pdf");
   expect(container.textContent).toContain("available Monday to Friday");
+  expect(container.textContent).toContain("Character range read20-61");
+  expect(container.textContent).toContain("Document length (characters)200");
+  expect(container.textContent).toContain("Resume position61");
   expect(container.textContent).not.toMatch(/internal-id|call this tool again/);
+});
+
+it("reports the end of a read without a continuation position, including an exhausted offset", () => {
+  const render = (offset: number | string, page: string) => {
+    const entry = toolEntry("read_document", { offset }, page + "\n\n[End of document (30 chars total).]", "read");
+    act(() => root.render(<TraceDetailDrawer entry={entry} onClose={() => {}} />));
+  };
+  render("24", "A👍 ok.");
+  expect(container.textContent).toContain("Character range read24-30");
+  expect(container.textContent).toContain("End of document reached.");
+  expect(container.textContent).toContain("A👍 ok.");
+  expect(container.textContent).not.toContain("Resume position");
+  render(100, "");
+  expect(container.textContent).toContain("Document length (characters)30");
+  expect(container.textContent).not.toMatch(/100-30|Text preview/);
+});
+
+it.each(["react", "graph"])("shows extracted matches and a partial processing notice in a %s trace", (runtime) => {
+  const text =
+    "- Final review: 30 June\n- Handover: 1 July" +
+    "\n\n[Document extraction: 2 matching items in 7 processed text chunks.]" +
+    "\n\n[Note: the document exceeded the processing cap and was read head+tail; some middle content may be omitted.]";
+  const entry = toolEntry(
+    "extract_from_document",
+    { what_to_extract: "List the deadlines." },
+    runtime === "graph"
+      ? {
+          tool_ref: "extract_from_document",
+          is_error: false,
+          blocks: [{ kind: "text", text, data: { document_uid: "internal-id" } }],
+        }
+      : text,
+    "extract",
+  );
+  act(() => root.render(<TraceDetailDrawer entry={entry} onClose={() => {}} />));
+  expect(container.textContent).toContain("List the deadlines.");
+  expect(container.textContent).toContain("Matches found2");
+  expect(container.textContent).toContain("Passages processed7");
+  expect(container.textContent).toContain("Some middle content may have been skipped");
+  expect(container.textContent).toContain("Final review: 30 June");
+  expect(container.textContent).not.toMatch(/head\+tail|\[Document extraction:/);
+});
+
+it("keeps legacy extraction outcomes readable without treating unrecognized text as extracted matches", () => {
+  const render = (result: string) => {
+    const entry = toolEntry("extract_from_document", {}, result, "extract");
+    act(() => root.render(<TraceDetailDrawer entry={entry} onClose={() => {}} />));
+  };
+  render("No items matching 'deadlines' were found in the processed text.");
+  expect(container.textContent).toContain("found no items matching the request");
+  render("- arbitrary private content");
+  expect(container.textContent).not.toContain("arbitrary private content");
+  expect(container.textContent).not.toContain("Extracted items");
+});
+
+it("previews positional PostgreSQL rows and reports the database limits", () => {
+  const entry = toolEntry(
+    "postgres_run_query",
+    { sql: "SELECT name, label, api_key, notes FROM sites" },
+    {
+      columns: ["name", "name", "api_key", "notes"],
+      rows: Array.from({ length: 12 }, (_, index) => [`Lyon ${index}`, "West", "secret-value", null]),
+      row_count: 12,
+      row_limit_hit: true,
+      rows_dropped: 98,
+      truncated_cells: 1,
+    },
+    "postgres",
+  );
+  act(() => root.render(<TraceDetailDrawer entry={entry} onClose={() => {}} />));
+  expect(container.textContent).toContain("SELECT name, label, api_key, notes FROM sites");
+  expect([...container.querySelectorAll("th")].map((cell) => cell.textContent)).toEqual([
+    "name",
+    "name",
+    "api_key",
+    "notes",
+  ]);
+  expect([...container.querySelectorAll("tbody tr:first-child td")].map((cell) => cell.textContent)).toEqual([
+    "Lyon 0",
+    "West",
+    "[...]",
+    "NULL",
+  ]);
+  expect(container.querySelectorAll("tbody tr")).toHaveLength(10);
+  expect(container.textContent).not.toMatch(/secret-value|Lyon 10/);
+  expect(container.textContent).toContain("Row limit reachedYes");
+  expect(container.textContent).toContain("Rows omitted98");
+  expect(container.textContent).toContain("Truncated cells1");
+  expect(container.textContent).toContain("10 of 12 rows shown");
+});
+
+it("shows PostgreSQL table estimates and their returned column types", () => {
+  const entry = toolEntry(
+    "postgres_list_tables",
+    {},
+    "public.sites (~3): name text\npublic.measurements (~842): site text, kwh numeric" +
+      "\n…[6 more tables omitted — query pg_class/pg_attribute directly for the rest]",
+    "catalog",
+  );
+  act(() => root.render(<TraceDetailDrawer entry={entry} onClose={() => {}} />));
+  expect(container.textContent).toContain("Estimated rows");
+  expect(container.textContent).toContain("public.measurements842site text, kwh numeric");
+  expect(container.textContent).toContain("Tables omitted6");
+  expect(container.textContent).not.toContain("query pg_class");
+});
+
+it.each(["react", "graph"])(
+  "keeps PostgreSQL large integers and special float values exact in a %s trace",
+  (runtime) => {
+    const nan = runtime === "graph" ? '"NaN"' : "NaN";
+    const result =
+      `{"columns":["total","ratio","label","signed_zero"],"rows":[[9007199254740993,${nan},` +
+      '"literal \\"9007199254740993\\"",-0.0]],' +
+      '"row_count":1,"row_limit_hit":false,"rows_dropped":0,"truncated_cells":0}';
+    const entry = toolEntry(
+      "postgres_run_query",
+      { sql: "SELECT total, ratio, label FROM metrics" },
+      runtime === "graph"
+        ? `{"tool_ref":"platform_postgres","is_error":false,"blocks":[{"kind":"json","data":${result}}]}`
+        : result,
+      "postgres-formats",
+    );
+    act(() => root.render(<TraceDetailDrawer entry={entry} onClose={() => {}} />));
+    expect([...container.querySelectorAll("td")].map((cell) => cell.textContent)).toEqual([
+      "9007199254740993",
+      "NaN",
+      'literal "9007199254740993"',
+      "-0.0",
+    ]);
+  },
+);
+
+it("distinguishes no matching rows from an output where PostgreSQL omitted every row", () => {
+  const render = (omitted: number) => {
+    const entry = toolEntry(
+      "postgres_run_query",
+      { sql: "SELECT * FROM sites" },
+      { columns: ["name"], rows: [], row_count: 0, row_limit_hit: false, rows_dropped: omitted },
+      "postgres-empty",
+    );
+    act(() => root.render(<TraceDetailDrawer entry={entry} onClose={() => {}} />));
+  };
+  render(0);
+  expect(container.textContent).toContain("The query returned no rows.");
+  render(1);
+  expect(container.textContent).toContain("Rows omitted1");
+  expect(container.textContent).not.toContain("The query returned no rows.");
 });
 
 it("keeps a custom tool's payload private while showing a readable outcome", () => {
@@ -522,18 +672,79 @@ it("keeps an unrecognized result body private when its tool shares a built-in na
 });
 
 it("shows the recorded presentation and slide count after a conversation reload", () => {
-  const entry = toolEntry("build_presentation", {}, {}, "ppt");
-  entry.result!.parts = [
-    {
-      type: "tool_result",
-      call_id: "ppt",
-      ok: true,
-      content: "Delivered: 'Budget.pptx', 3 slides. A preview opens beside the chat.",
-    },
-  ];
-  act(() => root.render(<TraceDetailDrawer entry={entry} onClose={() => {}} />));
+  const output = "Delivered: 'Budget.pptx', 3 slides. A preview opens beside the chat.";
+  const entry = toolEntry(
+    "build_presentation",
+    { file_name: "Budget", audience: "Finance committee", slides: [{ title: "Budget review" }] },
+    output,
+    "ppt",
+  );
+  const summary = ["Budget review", "Travel costs", "Next steps"].map((title, index) => ({
+    title,
+    number: index + 1,
+    part: 1,
+    parts: 1,
+    kind: "bullets",
+    template: "Bullet list",
+    notes: index === 1 ? [{ code: "text_shortened" }] : [],
+  }));
+  const preview = {
+    type: "ppt_preview",
+    capability_id: "ppt_builder",
+    file_name: "Budget.pptx",
+    pdf_download_url: "/fs/download/private",
+    summary,
+  };
+  const reply: ChatMessage = {
+    ...entry.call,
+    rank: 6,
+    channel: "final",
+    parts: [{ type: "text", text: "The presentation is ready" }],
+    metadata: { ui_parts: [preview] as unknown as NonNullable<ChatMessage["metadata"]>["ui_parts"] },
+  };
+  const render = (messages: ChatMessage[]) =>
+    act(() => root.render(<TraceDetailDrawer entry={entry} messages={messages} onClose={() => {}} />));
+  render([entry.call, entry.result!, reply]);
   expect(container.textContent).toContain("Budget.pptx");
+  expect(container.textContent).toContain("Finance committee");
+  expect(container.textContent).toContain("Slides requested1");
   expect(container.textContent).toContain("Slides created3");
+  expect(container.textContent).toContain("Travel costs");
+  expect(container.textContent).toContain("Some text was shortened to fit.");
+  expect(container.textContent).not.toContain("/fs/download/");
+
+  const second = toolEntry(
+    "build_presentation",
+    {},
+    {
+      tool_ref: "ppt_builder_build",
+      is_error: false,
+      blocks: [{ kind: "text", text: output }],
+    },
+    "second-ppt",
+  );
+  render([entry.call, entry.result!, { ...second.call, rank: 3 }, { ...second.result!, rank: 4 }, reply]);
+  expect(container.textContent).toContain("Slides created3");
+  expect(container.textContent).not.toContain("Travel costs");
+});
+
+it("shows PowerPoint planning and revision outcomes and their recorded request fields", () => {
+  const render = (result: string) => {
+    const entry = toolEntry(
+      "build_presentation",
+      { changes: { op: "edit", slide: 1, field: "title", value: "Plan" }, message: "Stick to the schedule." },
+      result,
+      "ppt",
+    );
+    act(() => root.render(<TraceDetailDrawer entry={entry} onClose={() => {}} />));
+  };
+  render("Plan proposed: nothing was built yet.");
+  expect(container.textContent).toContain("The tool proposed a presentation outline.");
+  expect(container.textContent).toContain("Requested changes1");
+  expect(container.textContent).toContain("Main messageStick to the schedule.");
+  render("Some images could not be loaded. No deck was built: some slides need a revision.");
+  expect(container.textContent).toContain("The presentation still needs to be built.");
+  expect(container.textContent).not.toContain("The PowerPoint file is available");
 });
 
 it("shows the value of a scalar Prometheus result without counting its timestamp as a series", () => {

@@ -178,6 +178,36 @@
   white-space: pre-wrap;
 }
 
+.tableFrame {
+  border: 1px solid var(--outline-variant);
+  border-radius: var(--radius-m);
+  overflow: auto;
+}
+
+.resultTable {
+  border-collapse: collapse;
+  width: 100%;
+}
+
+.resultTable th,
+.resultTable td {
+  vertical-align: top;
+  padding: var(--spacing-xs) var(--spacing-s);
+  text-align: start;
+}
+
+.resultTable th {
+  background: var(--surface-container-high);
+  color: var(--on-surface);
+  font: var(--font-label-medium);
+}
+
+.resultTable td {
+  border-top: 1px solid var(--outline-variant);
+  font: var(--font-body-small);
+  white-space: pre-wrap;
+}
+
 /* Rendered reasoning markdown — a slightly raised card (the drawer sits on
    --surface-container) so the reasoning stands out from the panel chrome. */
 .markdown {

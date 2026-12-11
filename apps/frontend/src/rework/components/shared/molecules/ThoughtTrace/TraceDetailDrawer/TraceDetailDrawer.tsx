@@ -60,10 +60,13 @@ import { formatSqlForDisplay } from "./formatSqlForDisplay";
 import { toolFailureDetail } from "../../../../../utils/toolFailureTrace";
 import {
   detailToolName,
+  parsePostgresResult,
   projectToolDetail,
   unwrapToolResult,
   type DetailFact,
+  type ToolResultTable,
 } from "../../../../../utils/toolDetailProjection";
+import { DeckSlideList } from "@rework/features/capabilities/ppt_filler/DeckSummaryButton";
 import { historicalDocumentTreeText, parseDocumentTreeTrace } from "../../../../../utils/documentTreeTrace";
 import { DocumentTreeDetail } from "./DocumentTreeDetail";
 import { TabularToolDetail } from "./TabularToolDetail";
@@ -214,8 +217,10 @@ function RagToolDetail({ data }: { data: RagSearchResult }) {
 const detailsKey = "rework.chatTrace.toolDetail";
 const PROSE_FACT_LABELS = new Set([
   "anchor",
+  "audience",
   "instruction",
   "keyword",
+  "main_message",
   "objective",
   "question",
   "taskSample",
@@ -264,6 +269,50 @@ function ToolFacts({ section, facts }: { section: "request" | "result"; facts: D
   );
 }
 
+function ToolTable({ table }: { table: ToolResultTable }) {
+  const { t } = useTranslation();
+  const title = t(`${detailsKey}.${table.label}`);
+  return (
+    <section className={styles.toolSection}>
+      <h3 className={styles.sectionLabel}>{title}</h3>
+      <div className={styles.tableFrame} role="region" aria-label={title} tabIndex={0}>
+        <table className={styles.resultTable}>
+          <thead>
+            <tr>
+              {table.columns.map((column, index) => (
+                <th scope="col" key={index} className={table.label === "queryRows" ? styles.technicalValue : undefined}>
+                  {table.label === "tableCatalog" ? t(`${detailsKey}.${column}`) : column}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {table.rows.map((row, index) => (
+              <tr key={index}>
+                {row.map((cell, column) => (
+                  <td key={column} className={styles.technicalValue}>
+                    {cell}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {table.rowCount > table.rows.length && (
+        <p className={styles.metaInfo}>
+          {t(`${detailsKey}.visibleRows`, { count: table.rows.length, total: table.rowCount })}
+        </p>
+      )}
+      {table.columnCount > table.columns.length && (
+        <p className={styles.metaInfo}>
+          {t(`${detailsKey}.visibleColumns`, { count: table.columns.length, total: table.columnCount })}
+        </p>
+      )}
+    </section>
+  );
+}
+
 function NamedToolDetail({
   entry,
   data,
@@ -305,10 +354,26 @@ function NamedToolDetail({
         <>
           <ToolFacts section="result" facts={projection.result} />
           {projection.summary && <ToolNotice message={projection.summary} />}
+          {projection.notice && <ToolNotice message={projection.notice} />}
           {projection.excerpt && (
             <section className={styles.toolSection}>
-              <h3 className={styles.sectionLabel}>{t(`${detailsKey}.preview`)}</h3>
+              <h3 className={styles.sectionLabel}>{t(`${detailsKey}.${projection.excerptLabel ?? "preview"}`)}</h3>
               <p className={styles.toolExcerpt}>{projection.excerpt}</p>
+            </section>
+          )}
+          {projection.table && <ToolTable table={projection.table} />}
+          {projection.slides && (
+            <section className={styles.toolSection}>
+              <h3 className={styles.sectionLabel}>{t(`${detailsKey}.slidesPreview`)}</h3>
+              <DeckSlideList slides={projection.slides.items} />
+              {projection.slides.items.length < projection.slides.total && (
+                <p className={styles.metaInfo}>
+                  {t(`${detailsKey}.visibleSlides`, {
+                    count: projection.slides.items.length,
+                    total: projection.slides.total,
+                  })}
+                </p>
+              )}
             </section>
           )}
           {isSummary && (
@@ -316,9 +381,11 @@ function NamedToolDetail({
               <MarkdownRenderer text={toolResultContent(entry.result)} />
             </div>
           )}
-          {!projection.summary && !projection.excerpt && !projection.result.length && !isSummary && (
-            <ToolNotice message="noResultDetails" />
-          )}
+          {!projection.summary &&
+            !projection.notice &&
+            !projection.excerpt &&
+            !projection.result.length &&
+            !isSummary && <ToolNotice message="noResultDetails" />}
         </>
       )}
     </div>
@@ -328,9 +395,13 @@ function NamedToolDetail({
 /** Dispatches a tool-result entry to the richest view its content shape supports. */
 function ToolDetail({ entry, messages }: { entry: Extract<TraceEntry, { kind: "combo" }>; messages?: ChatMessage[] }) {
   const name = toolName(entry.call);
+  const slug = detailToolName(name);
   const content = entry.result ? toolResultContent(entry.result) : "";
   const ok = entry.result ? toolResultOk(entry.result) : false;
-  const data = useMemo(() => (ok && entry.result ? parseToolResultContent(entry.result) : null), [ok, entry.result]);
+  const data = useMemo(() => {
+    if (!ok || !entry.result) return null;
+    return slug === "postgres_run_query" ? parsePostgresResult(content) : parseToolResultContent(entry.result);
+  }, [ok, entry.result, slug, content]);
   const sqlResult = useMemo(() => asSqlQueryResult(data), [data]);
   const webKind = webResearchToolKind(name);
   const webResult = webKind && entry.result ? parseWebResearchResult(content) : null;
@@ -373,7 +444,6 @@ function ToolDetail({ entry, messages }: { entry: Extract<TraceEntry, { kind: "c
       />
     );
   let ragResult = asRagSearchResult(data);
-  const slug = detailToolName(name);
   if (!ragResult && ["find_similar_passages", "knowledge_similarity_search", "similarity_search"].includes(slug)) {
     ragResult = asRagSearchResult({ query: data?.anchor, hits: data?.hits });
   }

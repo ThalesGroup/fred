@@ -538,6 +538,10 @@ tools show selected request fields and recorded outcomes with localized labels.
 Document previews are bounded. Workspace commands show an exit code when
 recorded. Tool results that contain supported deliverables show their names and
 available counts. Unrecognized payloads produce a status explanation.
+PostgreSQL previews use positional rows and preserve duplicate column names.
+They show at most ten recorded rows and eight columns, with a count when the
+preview is shorter. PowerPoint lists the first eight rendered slides when a
+slide summary is available, with localized build notes.
 
 Failures show the approved diagnostic and any allowlisted input fields. Tabular
 failures retain the submitted SQL, document selectors, keyword and result
