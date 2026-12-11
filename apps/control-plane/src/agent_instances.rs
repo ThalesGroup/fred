@@ -598,14 +598,17 @@ fn engagement_text(tuning: &Value) -> Option<&str> {
 /// reviewed can be enabled. A changed text clears the review and disables the agent
 /// unless the same request reviews it again. The stamp holds the caller and the
 /// server time, never client values; reviewing an unchanged, reviewed text keeps it.
+/// A review that lifts the gate enables the agent, unless the request disables it.
 pub(crate) fn review_engagement(
     instance: &mut AgentInstance,
     previous_text: Option<&str>,
     validated: Option<bool>,
-    enable: bool,
+    status: Option<&http::AgentInstanceStatus>,
     reviewer: &str,
     now: DateTime<Utc>,
 ) -> AppResult<()> {
+    let enable = matches!(status, Some(http::AgentInstanceStatus::Enabled));
+    let was_reviewed = instance.usage_validated_at.is_some();
     let changed = engagement_text(&instance.tuning.0) != previous_text;
     match validated {
         Some(true) if changed || instance.usage_validated_at.is_none() => {
@@ -632,6 +635,8 @@ pub(crate) fn review_engagement(
             ));
         }
         instance.enabled = false;
+    } else if !was_reviewed && !matches!(status, Some(http::AgentInstanceStatus::Disabled)) {
+        instance.enabled = true;
     }
     Ok(())
 }
@@ -696,6 +701,7 @@ pub(crate) async fn refresh_readiness(
 
 #[cfg(test)]
 mod tests {
+    use super::http::AgentInstanceStatus;
     use super::*;
 
     fn agent(text: &str, enabled: bool, reviewer: Option<&str>) -> AgentInstance {
@@ -728,8 +734,14 @@ mod tests {
     #[test]
     fn enabling_requires_a_review() {
         let mut unreviewed = agent("Use", false, None);
-        let refused =
-            review_engagement(&mut unreviewed, Some("Use"), None, true, "bob", Utc::now());
+        let refused = review_engagement(
+            &mut unreviewed,
+            Some("Use"),
+            None,
+            Some(&AgentInstanceStatus::Enabled),
+            "bob",
+            Utc::now(),
+        );
         assert!(matches!(
             refused,
             Err(AppError::Problem {
@@ -738,7 +750,15 @@ mod tests {
             })
         ));
         let now = Utc::now();
-        review_engagement(&mut unreviewed, Some("Use"), Some(true), true, "bob", now).unwrap();
+        review_engagement(
+            &mut unreviewed,
+            Some("Use"),
+            Some(true),
+            Some(&AgentInstanceStatus::Enabled),
+            "bob",
+            now,
+        )
+        .unwrap();
         assert_eq!(unreviewed.usage_validated_by.as_deref(), Some("bob"));
         assert_eq!(unreviewed.usage_validated_at, Some(now));
     }
@@ -746,7 +766,7 @@ mod tests {
     #[test]
     fn a_changed_text_needs_a_new_review() {
         let mut changed = agent("New", true, Some("bob"));
-        review_engagement(&mut changed, Some("Old"), None, false, "alice", Utc::now()).unwrap();
+        review_engagement(&mut changed, Some("Old"), None, None, "alice", Utc::now()).unwrap();
         assert!(!changed.enabled);
         assert!(changed.usage_validated_at.is_none() && changed.usage_validated_by.is_none());
 
@@ -755,7 +775,7 @@ mod tests {
             &mut reviewed,
             Some("Old"),
             Some(true),
-            false,
+            None,
             "alice",
             Utc::now(),
         )
@@ -772,7 +792,7 @@ mod tests {
             &mut same,
             Some("Use"),
             Some(true),
-            false,
+            None,
             "alice",
             Utc::now(),
         )
@@ -782,18 +802,58 @@ mod tests {
 
         let mut legacy = agent("Use", true, None);
         legacy.usage_validated_at = Some(Utc::now());
-        review_engagement(&mut legacy, Some("Use"), None, true, "alice", Utc::now()).unwrap();
+        review_engagement(
+            &mut legacy,
+            Some("Use"),
+            None,
+            Some(&AgentInstanceStatus::Enabled),
+            "alice",
+            Utc::now(),
+        )
+        .unwrap();
         assert!(legacy.enabled && legacy.usage_validated_by.is_none());
 
         review_engagement(
             &mut legacy,
             Some("Use"),
             Some(false),
-            false,
+            None,
             "alice",
             Utc::now(),
         )
         .unwrap();
         assert!(!legacy.enabled && legacy.usage_validated_at.is_none());
+    }
+
+    #[test]
+    fn a_first_review_enables_the_agent_unless_the_request_disables_it() {
+        let mut waiting = agent("Use", false, None);
+        review_engagement(
+            &mut waiting,
+            Some("Use"),
+            Some(true),
+            None,
+            "bob",
+            Utc::now(),
+        )
+        .unwrap();
+        assert!(waiting.enabled);
+
+        let mut kept_off = agent("Use", false, None);
+        review_engagement(
+            &mut kept_off,
+            Some("Use"),
+            Some(true),
+            Some(&AgentInstanceStatus::Disabled),
+            "bob",
+            Utc::now(),
+        )
+        .unwrap();
+        assert!(!kept_off.enabled);
+
+        // An agent already reviewed and switched off by hand stays off.
+        let mut off = agent("Use", false, Some("bob"));
+        review_engagement(&mut off, Some("Use"), Some(true), None, "alice", Utc::now()).unwrap();
+        assert!(!off.enabled);
     }
 }

@@ -647,7 +647,7 @@ async fn update_agent_instance(
         &mut current,
         previous_engagement.as_deref(),
         body.usage_validated,
-        matches!(body.status, Some(AgentInstanceStatus::Enabled)),
+        body.status.as_ref(),
         &user.uid,
         Utc::now(),
     )?;
