@@ -45,6 +45,7 @@ from __future__ import annotations
 import logging
 import time
 from collections.abc import Awaitable, Callable, Sequence
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from functools import partial
 from typing import TYPE_CHECKING, Any, List
@@ -221,6 +222,16 @@ async def create_history_schema(engine: AsyncEngine) -> None:
         await conn.run_sync(history_metadata().create_all)
 
 
+@dataclass(frozen=True)
+class HistoryForkAnchor:
+    """Private committed runtime position and inert composer choices of a reply."""
+
+    thread_id: str
+    checkpoint_id: str
+    settings: dict[str, JsonValue]
+    checkpoint_ns: str = ""
+
+
 class PostgresHistoryStore(BaseHistoryStore):
     """
     Postgres-backed implementation of ``BaseHistoryStore``.
@@ -267,6 +278,8 @@ class PostgresHistoryStore(BaseHistoryStore):
         space_id: str | None = None,
         agent_instance_id: str | None = None,
         session: AsyncSession | None = None,
+        *,
+        fork_anchor: HistoryForkAnchor | None = None,
     ) -> None:
         """
         Persist a batch of messages for one turn.
@@ -286,6 +299,12 @@ class PostgresHistoryStore(BaseHistoryStore):
         """
         if not messages:
             return
+        if fork_anchor is not None and (
+            messages[-1].role != Role.assistant
+            or messages[-1].channel != Channel.final
+            or messages[-1].metadata.finish_reason not in (None, "stop")
+        ):
+            raise ValueError("A runtime anchor requires a successful final reply")
         rows = []
         for msg in messages:
             parts, metadata = _serialize_history_payload(msg.parts or [], msg.metadata)
@@ -304,7 +323,18 @@ class PostgresHistoryStore(BaseHistoryStore):
                     "agent_instance_id": agent_instance_id,
                     "parts_json": parts,
                     "metadata_json": metadata,
+                    "fork_checkpoint_thread_id": None,
+                    "fork_checkpoint_ns": None,
+                    "fork_checkpoint_id": None,
+                    "fork_settings_json": None,
                 }
+            )
+        if fork_anchor is not None:
+            rows[-1].update(
+                fork_checkpoint_thread_id=fork_anchor.thread_id,
+                fork_checkpoint_ns=fork_anchor.checkpoint_ns,
+                fork_checkpoint_id=fork_anchor.checkpoint_id,
+                fork_settings_json=fork_anchor.settings,
             )
         stmt = dialect_insert(self._engine)(SessionHistoryRow).values(rows)
         upsert_stmt = stmt.on_conflict_do_update(
@@ -317,8 +347,15 @@ class PostgresHistoryStore(BaseHistoryStore):
                     "timestamp",
                     "space_id",
                     "agent_instance_id",
+                    "fork_checkpoint_thread_id",
+                    "fork_checkpoint_ns",
+                    "fork_checkpoint_id",
+                    "fork_settings_json",
                 ]
             },
+            # Anchored replies are immutable, including after checkpoint deletion.
+            # A retried or generic save cannot change their text or runtime position.
+            where=SessionHistoryRow.fork_settings_json.is_(None),
         )
         pool_wait_start = time.monotonic()
         async with use_session(self._sessions, session) as s:

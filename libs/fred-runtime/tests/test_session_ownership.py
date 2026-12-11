@@ -403,3 +403,89 @@ async def test_crashed_root_deletion_rolls_back_cascade_then_retries(database):
             text("DELETE FROM session_metadata WHERE session_id=:id"), {"id": SESSION}
         )
     assert await _counts(runtime, SESSION) == [0] * len(TABLES)
+
+
+async def test_reply_anchor_fk_preserves_transcript_when_checkpoint_is_deleted(
+    database,
+):
+    from fred_core.history.history_models import SessionHistoryRow
+    from fred_core.history.history_schema import make_assistant_final
+    from fred_core.history.postgres_history_store import HistoryForkAnchor
+
+    control, runtime = database
+    checkpointer = FredSqlCheckpointer(runtime)
+    checkpoint = empty_checkpoint()
+    await checkpointer.aput(
+        {"configurable": {"thread_id": SESSION}}, checkpoint, {"step": 1}, {}
+    )
+    history = PostgresHistoryStore(runtime)
+    message = make_assistant_final(SESSION, "exchange", 0, "saved reply")
+    await history.save(
+        SESSION,
+        [message],
+        "alice",
+        agent_instance_id="agent",
+        fork_anchor=HistoryForkAnchor(SESSION, checkpoint["id"], {}),
+    )
+    with pytest.raises(IntegrityError):
+        await history.save(
+            SESSION,
+            [make_assistant_final(SESSION, "next", 1, "invalid")],
+            "alice",
+            agent_instance_id="agent",
+            fork_anchor=HistoryForkAnchor(SESSION, "missing", {}),
+        )
+    await checkpointer.adelete_thread(SESSION)
+    assert (await history.get(SESSION, "alice"))[0].parts[0].model_dump()[
+        "text"
+    ] == "saved reply"
+    async with runtime.connect() as conn:
+        row = (await conn.execute(select(SessionHistoryRow.__table__))).mappings().one()
+        assert row["fork_checkpoint_thread_id"] is None
+        assert row["fork_checkpoint_ns"] is None
+        assert row["fork_checkpoint_id"] is None
+        assert row["fork_settings_json"] == {}
+    async with control.begin() as conn:
+        await conn.execute(
+            text("DELETE FROM session_metadata WHERE session_id=:id"), {"id": SESSION}
+        )
+    assert await history.get(SESSION, "alice") == []
+
+
+async def test_reply_checkpoint_lock_serializes_purge_without_losing_history(database):
+    from fred_core.history.history_schema import make_assistant_final
+    from fred_core.history.postgres_history_store import HistoryForkAnchor
+    from fred_runtime.runtime_support.active_turn import ActiveTurnStore
+
+    _, runtime = database
+    checkpointer = FredSqlCheckpointer(runtime)
+    checkpoint = empty_checkpoint()
+    await checkpointer.aput(
+        {"configurable": {"thread_id": SESSION}}, checkpoint, {"step": 1}, {}
+    )
+    anchor = HistoryForkAnchor(SESSION, checkpoint["id"], {})
+    lease = await ActiveTurnStore(runtime).take(SESSION)
+    assert lease is not None
+    history = PostgresHistoryStore(runtime)
+    try:
+        async with lease.writing() as session:
+            assert await checkpointer.lock_reply_checkpoint(anchor, session)
+            purge = asyncio.create_task(checkpointer.adelete_thread(SESSION))
+            with pytest.raises(TimeoutError):
+                await asyncio.wait_for(asyncio.shield(purge), timeout=0.1)
+            await history.save(
+                SESSION,
+                [make_assistant_final(SESSION, "exchange", 0, "reply")],
+                "alice",
+                agent_instance_id="agent",
+                fork_anchor=anchor,
+                session=session,
+            )
+        assert await asyncio.wait_for(purge, timeout=2) == 1
+        async with lease.writing() as session:
+            assert not await checkpointer.lock_reply_checkpoint(anchor, session)
+        assert (await history.get(SESSION, "alice"))[0].parts[0].model_dump()[
+            "text"
+        ] == "reply"
+    finally:
+        await lease.release()

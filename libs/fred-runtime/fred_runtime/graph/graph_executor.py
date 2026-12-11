@@ -53,6 +53,7 @@ from fred_sdk.contracts.runtime import (
     ExecutionInterruptedRuntimeEvent,
     Executor,
     FinalRuntimeEvent,
+    FinishReason,
     HumanChoiceOption,
     HumanInputRequest,
     NodeErrorRuntimeEvent,
@@ -483,7 +484,9 @@ class GraphExecutor(Executor[BaseModel, BaseModel]):
                 sequence += 1
         if outcome.error is not None:
             yield FinalRuntimeEvent(
-                sequence=sequence, content=f"An error occurred: {outcome.error}"
+                sequence=sequence,
+                content=f"An error occurred: {outcome.error}",
+                finish_reason=FinishReason.error,
             )
 
     async def _run(

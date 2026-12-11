@@ -511,6 +511,16 @@ initializes its standalone checkpoint tables separately. No data conversion
 from team ancestry is provided. The unused history-to-owner backfill helper has
 been removed; invocation writes supply retention metadata directly.
 
+Successful final replies from managed SQL turns retain their exact committed root
+checkpoint and selected composer settings in private history columns when that
+checkpoint is still available. The
+history transaction uses the existing active-turn fence, independently of
+diagnostic collection. PostgreSQL enforces the checkpoint reference; deleting
+that checkpoint clears the reference without deleting the transcript. These
+columns prepare runtime continuation for conversation branching; file and editor
+snapshots and the user-facing fork journey are separate work. Saved settings
+describe prior choices and grant no authority to a later turn.
+
 ## Control Plane managed MCP
 
 Managed selections are admitted as `WeaverRuntimeResolution.mcp_bindings` and

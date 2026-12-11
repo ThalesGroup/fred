@@ -147,9 +147,28 @@ async def test_final_history_is_fenced_in_its_transaction(
         await original(**kwargs)
 
     monkeypatch.setattr(history, "save", save)
+    from types import SimpleNamespace
+
+    from fred_core.history.postgres_history_store import HistoryForkAnchor
+    from fred_runtime.app import agent_app as agent_app_module
+    from fred_runtime.runtime_support.sql_checkpointer import FredSqlCheckpointer
+    from langgraph.checkpoint.base import empty_checkpoint
+
+    checkpoint = empty_checkpoint()
+    checkpointer = FredSqlCheckpointer(engine)
+    await checkpointer.aput(
+        {"configurable": {"thread_id": "s1"}}, checkpoint, {"step": 1}, {}
+    )
+    monkeypatch.setattr(
+        agent_app_module,
+        "get_runtime_context",
+        lambda: SimpleNamespace(config=SimpleNamespace(checkpointer=checkpointer)),
+    )
     args: dict[str, Any] = dict(
         session_id="s1",
         user_id="u1",
+        agent_instance_id="agent",
+        fork_anchor=HistoryForkAnchor("s1", checkpoint["id"], {}),
         request_message="question",
         payloads=[{"kind": "final", "content": "answer"}],
         history_store=history,

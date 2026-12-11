@@ -34,7 +34,8 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import DateTime, Index, Integer, String, text
+from sqlalchemy import JSON, CheckConstraint, DateTime, Index, Integer, String, text
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from fred_core.models.base import Base, JsonColumn
@@ -64,6 +65,26 @@ class SessionHistoryRow(Base):
     __tablename__ = "session_history"
 
     __table_args__ = (
+        CheckConstraint(
+            "(fork_checkpoint_thread_id IS NULL AND fork_checkpoint_ns IS NULL "
+            "AND fork_checkpoint_id IS NULL) OR "
+            "(fork_checkpoint_thread_id IS NOT NULL AND fork_checkpoint_thread_id <> '' "
+            "AND fork_checkpoint_ns = '' AND fork_checkpoint_ns IS NOT NULL "
+            "AND fork_checkpoint_id IS NOT NULL AND fork_checkpoint_id <> '' "
+            "AND fork_settings_json IS NOT NULL AND role = 'assistant' AND channel = 'final' "
+            "AND agent_instance_id IS NOT NULL AND "
+            "(fork_checkpoint_thread_id = session_id OR "
+            "fork_checkpoint_thread_id = session_id || ':' || agent_instance_id))",
+            name="ck_session_history_fork_anchor",
+        ),
+        Index(
+            "ix_session_history_fork_checkpoint",
+            "fork_checkpoint_thread_id",
+            "fork_checkpoint_ns",
+            "fork_checkpoint_id",
+            postgresql_where=text("fork_checkpoint_id IS NOT NULL"),
+            sqlite_where=text("fork_checkpoint_id IS NOT NULL"),
+        ),
         Index("ix_session_history_timestamp", "timestamp"),
         Index("ix_session_history_space_id", "space_id"),
         Index("ix_session_history_agent_instance_id", "agent_instance_id"),
@@ -97,6 +118,13 @@ class SessionHistoryRow(Base):
     metadata_json: Mapped[dict | None] = mapped_column(JsonColumn, nullable=True)
     message_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
     delivery_state: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    # Private runtime state; never serialized into ChatMessage or its metadata.
+    fork_checkpoint_thread_id: Mapped[str | None] = mapped_column(String)
+    fork_checkpoint_ns: Mapped[str | None] = mapped_column(String)
+    fork_checkpoint_id: Mapped[str | None] = mapped_column(String)
+    fork_settings_json: Mapped[dict | None] = mapped_column(
+        JSONB(none_as_null=True).with_variant(JSON(none_as_null=True), "sqlite")
+    )
 
 
 class SessionTraceIncidentRow(Base):

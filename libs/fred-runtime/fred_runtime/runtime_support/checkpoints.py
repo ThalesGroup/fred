@@ -27,20 +27,72 @@ Why this file exists:
 from __future__ import annotations
 
 import hashlib
-from collections.abc import Mapping
+from collections.abc import AsyncGenerator, Mapping
 from contextvars import ContextVar
 from dataclasses import dataclass
-from typing import Protocol, cast
+from typing import Any, Protocol, cast
 
+from fred_core.history.postgres_history_store import HistoryForkAnchor
 from fred_sdk.contracts.execution import SESSION_ID_RESERVED_CHAR, check_session_id
 from langchain_core.runnables import RunnableConfig
 from langgraph.checkpoint.base import Checkpoint, CheckpointMetadata, PendingWrite
+from pydantic import JsonValue
 
 
 @dataclass(slots=True)
 class CheckpointWriteObservation:
     thread_id: str
     persisted: bool = False
+    checkpoint_id: str | None = None
+    step: int | None = None
+    completed: bool = False
+    settings: dict[str, JsonValue] | None = None
+
+    def fork_anchor(self) -> HistoryForkAnchor | None:
+        if (
+            self.completed
+            and self.checkpoint_id is not None
+            and self.settings is not None
+        ):
+            return HistoryForkAnchor(self.thread_id, self.checkpoint_id, self.settings)
+        return None
+
+    def committed(self, checkpoint_id: str, step: int | None) -> None:
+        self.persisted = True
+        # LangGraph's logical step, not commit timing: late older writes cannot
+        # replace the final checkpoint. Writers without a step are not anchorable.
+        if (
+            not self.completed
+            and step is not None
+            and (self.step is None or step > self.step)
+        ):
+            self.checkpoint_id, self.step = checkpoint_id, step
+
+    async def iterate(
+        self, payloads: AsyncGenerator[dict[str, Any], None]
+    ) -> AsyncGenerator[dict[str, Any], None]:
+        successful = False
+        failed = False
+        while True:
+            token = active_checkpoint_write.set(self)
+            try:
+                payload = await anext(payloads)
+            except StopAsyncIteration:
+                self.completed = successful and not failed
+                return
+            finally:
+                active_checkpoint_write.reset(token)
+            kind = payload.get("kind")
+            if kind == "final":
+                successful = payload.get("finish_reason") in (None, "stop")
+                failed |= not successful or bool(payload.get("content_notice"))
+            failed |= kind in {
+                "execution_error",
+                "node_error",
+                "execution_interrupted",
+                "awaiting_human",
+            }
+            yield payload
 
 
 active_checkpoint_write: ContextVar[CheckpointWriteObservation | None] = ContextVar(
