@@ -487,7 +487,7 @@ it("reports the end of a read without a continuation position, including an exha
   expect(container.textContent).not.toContain("next_offset");
   render(100, "");
   expect(container.textContent).toContain("total_chars30");
-  expect(container.textContent).not.toMatch(/100-30|Text preview/);
+  expect(container.textContent).not.toMatch(/100-30|Preview/);
 });
 
 it.each(["react", "graph"])("shows extracted matches and a partial processing notice in a %s trace", (runtime) => {
@@ -525,7 +525,7 @@ it("keeps legacy extraction outcomes readable without treating unrecognized text
   expect(container.textContent).toContain("found no items matching the request");
   render("- arbitrary private content");
   expect(container.textContent).not.toContain("arbitrary private content");
-  expect(container.textContent).not.toContain("Extracted items");
+  expect(container.textContent).not.toContain("Preview");
 });
 
 it("previews positional PostgreSQL rows and reports the database limits", () => {
@@ -680,7 +680,7 @@ it("reveals more fields on demand in a wide tool result", () => {
   );
   act(() => root.render(<TraceDetailDrawer entry={entry} onClose={() => {}} />));
   expect(container.querySelectorAll("dt")).toHaveLength(12);
-  const more = [...container.querySelectorAll("button")].find((button) => button.textContent === "Show 8 more entries");
+  const more = [...container.querySelectorAll("button")].find((button) => button.textContent === "Show 8 more items");
   act(() => more!.click());
   expect(container.querySelectorAll("dt")).toHaveLength(20);
   expect(container.textContent).toContain("field_1919");
@@ -722,7 +722,7 @@ it("keeps an unrecognized result body private when its tool shares a built-in na
   const entry = toolEntry("read_document", {}, { password: "private-token" }, "mcp");
   act(() => root.render(<TraceDetailDrawer entry={entry} onClose={() => {}} />));
   expect(container.textContent).not.toContain("private-token");
-  expect(container.textContent).not.toContain("Text preview");
+  expect(container.textContent).not.toContain("Preview");
 });
 
 it("shows the recorded presentation and slide count after a conversation reload", () => {
@@ -794,7 +794,7 @@ it("shows PowerPoint planning and revision outcomes and their recorded request f
   };
   render("Plan proposed: nothing was built yet.");
   expect(container.textContent).toContain("The tool proposed a presentation outline.");
-  expect(container.textContent).toContain("changes4 fields");
+  expect(container.textContent).toContain("changes4 items");
   expect(container.textContent).toContain("messageStick to the schedule.");
   render("Some images could not be loaded. No deck was built: some slides need a revision.");
   expect(container.textContent).toContain("The presentation still needs to be built.");

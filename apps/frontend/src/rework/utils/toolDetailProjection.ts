@@ -29,7 +29,6 @@ import {
 
 export type DetailFact = { label: string; value: unknown };
 export type ToolResultTable = {
-  label: "queryRows" | "tableCatalog";
   columns: string[];
   rows: string[][];
   rowCount: number;
@@ -40,7 +39,6 @@ type ResultDetails = {
   summary?: string;
   notice?: string;
   excerpt?: string;
-  excerptLabel?: "extractionPreview";
   table?: ToolResultTable;
   slides?: { items: BuiltSlide[]; total: number };
 };
@@ -233,7 +231,6 @@ function postgresRows(result: unknown): ResultDetails | undefined {
     summary:
       rows.length || get(result, "rows_dropped") || get(result, "row_limit_hit") ? undefined : "emptyPostgresRows",
     table: {
-      label: "queryRows",
       columns: visibleColumns.map((column) => previewText(column, 80)),
       rows: rows
         .slice(0, TABLE_PREVIEW_ROWS)
@@ -259,7 +256,6 @@ function postgresCatalog(content: string): ResultDetails | undefined {
     summary: !tables.length && !omitted ? "emptyPostgresCatalog" : undefined,
     table: tables.length
       ? {
-          label: "tableCatalog",
           columns: ["table_name", "approx_rows", "columns"],
           rows: tables
             .slice(0, TABLE_PREVIEW_ROWS)
@@ -424,7 +420,6 @@ function documentExtraction(content: string): ResultDetails | undefined {
       : [],
     excerpt:
       footer && !empty ? previewText(body.slice(0, Math.min(1201, body.length - footer[0].length)), 1200) : undefined,
-    excerptLabel: "extractionPreview",
     summary: empty ? "emptyExtraction" : undefined,
     notice: truncated ? "extractionLimited" : undefined,
   };

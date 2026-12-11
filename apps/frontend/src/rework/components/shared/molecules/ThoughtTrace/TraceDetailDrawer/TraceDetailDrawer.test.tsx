@@ -547,7 +547,7 @@ describe("TraceDetailDrawer tabular tools", () => {
     const html = renderToStaticMarkup(<TraceDetailDrawer entry={entry} onClose={() => undefined} />);
     expect(html).toContain("Sheet 12");
     expect(html).toContain("12 rows");
-    expect(html).not.toContain("rework.chatTrace.tabular.showMore");
+    expect(html).not.toContain("rework.chatTrace.showMore");
   });
 
   it("shows a compact MCP list without technical identifiers or CSV table details", () => {

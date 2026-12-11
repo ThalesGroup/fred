@@ -244,7 +244,7 @@ function ToolFieldValue({ value }: { value: unknown }) {
   }
   return (
     <details className={styles.toolCollection} onToggle={(event) => setOpened(event.currentTarget.open)}>
-      <summary>{t(`${detailsKey}.${array ? "items" : "keys"}`, { count: fields.length })}</summary>
+      <summary>{t(`${detailsKey}.items`, { count: fields.length })}</summary>
       {opened && <ToolFieldList facts={fields} />}
     </details>
   );
@@ -274,7 +274,7 @@ function ToolFieldList({ facts }: { facts: DetailFact[] }) {
           type="button"
           onClick={() => setCount((visible) => visible + FIELD_PAGE_SIZE)}
         >
-          {t(`${detailsKey}.showMoreFields`, { count: next })}
+          {t("rework.chatTrace.showMore", { count: next })}
         </Button>
       )}
     </>
@@ -294,7 +294,7 @@ function ToolFacts({ section, facts }: { section: "request" | "result"; facts: D
 
 function ToolTable({ table }: { table: ToolResultTable }) {
   const { t } = useTranslation();
-  const title = t(`${detailsKey}.${table.label}`);
+  const title = t(`${detailsKey}.preview`);
   return (
     <section className={styles.toolSection}>
       <h3 className={styles.sectionLabel}>{title}</h3>
@@ -373,14 +373,14 @@ function RecordedToolDetail({
           {projection.notice && <ToolNotice message={projection.notice} />}
           {projection.excerpt && (
             <section className={styles.toolSection}>
-              <h3 className={styles.sectionLabel}>{t(`${detailsKey}.${projection.excerptLabel ?? "preview"}`)}</h3>
+              <h3 className={styles.sectionLabel}>{t(`${detailsKey}.preview`)}</h3>
               <p className={styles.toolExcerpt}>{projection.excerpt}</p>
             </section>
           )}
           {projection.table && <ToolTable table={projection.table} />}
           {projection.slides && (
             <section className={styles.toolSection}>
-              <h3 className={styles.sectionLabel}>{t(`${detailsKey}.slidesPreview`)}</h3>
+              <h3 className={styles.sectionLabel}>{t(`${detailsKey}.preview`)}</h3>
               <DeckSlideList slides={projection.slides.items} />
               {projection.slides.items.length < projection.slides.total && (
                 <p className={styles.metaInfo}>
