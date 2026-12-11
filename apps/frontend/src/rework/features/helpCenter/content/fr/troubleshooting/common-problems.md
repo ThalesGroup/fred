@@ -67,7 +67,7 @@ Il est **suspendu**. Trois causes :
 
 Cas voisin : un agent **copié dans une autre équipe** perd ses choix propres à
 l'équipe d'origine (bibliothèques, dossiers, documents) et les capacités que
-cette équipe n'a pas. Rattachez-lui les ressources de sa nouvelle équipe.
+cette équipe n'a pas. Rattachez-lui les documents de sa nouvelle équipe.
 
 ## La réponse s'interrompt ou n'arrive pas
 
@@ -85,7 +85,7 @@ l'appel refusé ne donne pas de droits supplémentaires.
 
 Vérifiez le format. Vérifiez aussi que l'agent dispose bien du pack **Pièces
 jointes** — sans lui, le trombone n'apparaît pas. Pour un document
-destiné à durer, passez par les [ressources](/help/fr/features/resources).
+destiné à durer, passez par la page [Documents](/help/fr/features/resources).
 
 ## Une conversation ne se charge pas
 

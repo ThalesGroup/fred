@@ -22,7 +22,7 @@ granted separately.
 
 | Role        | Member, plus                                                   | Cannot, without another role                      |
 | ----------- | -------------------------------------------------------------- | ------------------------------------------------- |
-| **Editor**  | Create and edit agents, prompts and resources                  | Manage members or team settings                   |
+| **Editor**  | Create and edit agents, prompts and documents                  | Manage members or team settings                   |
 | **Analyst** | Create and run evaluation campaigns, manage evaluation corpora | Touch the general corpus, members or settings     |
 | **Owner**   | Manage members and their roles, the team's settings and policy | **Create or edit an agent, a prompt, a document** |
 

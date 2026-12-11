@@ -42,7 +42,7 @@ immediate.
 You can attach a file to a message: the agent takes it into account **for the
 duration of that conversation**, and cannot reach it from another one. For a
 lasting, shared document, use the team's
-[resources](/help/en/features/resources).
+[Documents](/help/en/features/resources) page.
 
 Attaching a file assumes the agent has the **Attachments** pack; without it the
 paperclip does not appear.

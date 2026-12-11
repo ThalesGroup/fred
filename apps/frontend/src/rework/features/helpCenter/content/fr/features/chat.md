@@ -44,7 +44,7 @@ défini, l'effacement est immédiat.
 
 Vous pouvez joindre un fichier à un message : l'agent en tient compte **le
 temps de la conversation**, et n'y accède pas depuis une autre. Pour un document
-durable et partagé, passez par les [ressources](/help/fr/features/resources) de
+durable et partagé, passez par la page [Documents](/help/fr/features/resources) de
 l'équipe.
 
 Joindre un fichier suppose que l'agent dispose du pack **Pièces jointes** ;

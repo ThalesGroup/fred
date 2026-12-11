@@ -1305,7 +1305,7 @@
       "turnScope": "Turn selection, limited to the agent scope",
       "space": "Space",
       "clearSelection": "Clear selection",
-      "title": "Define accessible resources",
+      "title": "Define accessible documents",
       "resetTooltip": "Reset"
     },
     "composerSettings": {
@@ -4717,14 +4717,14 @@
     "resources": {
       "documentsUnavailable": "Document import is not available in this workspace yet.",
       "managerRead": {
-        "denied": "You do not have access to these resources.",
+        "denied": "You do not have access to these documents.",
         "missing": "This space or folder could not be found.",
-        "unavailable": "Resources could not be loaded. Please try again.",
+        "unavailable": "Documents could not be loaded. Please try again.",
         "page": "Page {{page}}"
       },
       "workspaceTitle": "Files",
-      "pageTitle": "Team resources",
-      "pageSubtitle": "Manage local resources, manually added to the team",
+      "pageTitle": "Team documents",
+      "pageSubtitle": "Manage local documents, manually added to the team",
       "storageQuota": "Storage",
       "roots": {
         "resources": "Team corpus",
@@ -4797,7 +4797,7 @@
         "searchable": "Exclude from search"
       },
       "confirm": {
-        "deleteManagerDocument": "Delete \"{{name}}\"? It disappears from Resources immediately; its content is erased afterwards.",
+        "deleteManagerDocument": "Delete \"{{name}}\"? It disappears from Documents immediately; its content is erased afterwards.",
         "deleteManagerDocuments": "Delete the {{count}} selected documents? They disappear immediately; their content is erased afterwards.",
         "deleteManagerMixed": "Delete {{docCount}} document(s) and {{folderCount}} folder(s)? A folder that still contains documents is kept.",
         "deleteManagerFolder": "Delete \"{{name}}\" and its subfolders? Nothing will be deleted if a document is present.",
@@ -4883,7 +4883,7 @@
         "removeAriaLabel": "Remove label \"{{label}}\"",
         "close": "Close"
       },
-      "loading": "Loading resources...",
+      "loading": "Loading documents...",
       "preview": {
         "title": "Document preview",
         "tabsAria": "Display mode",
@@ -4937,8 +4937,8 @@
         "download": "Download",
         "excludeFromSearch": "Exclude from search",
         "includeInSearch": "Include in search",
-        "relaunchIngestion_one": "Relaunch ingestion for {{count}} resource",
-        "relaunchIngestion_other": "Relaunch ingestion for {{count}} resources"
+        "relaunchIngestion_one": "Relaunch ingestion for {{count}} document",
+        "relaunchIngestion_other": "Relaunch ingestion for {{count}} documents"
       },
       "stats": {
         "toggle": "Statistics",
@@ -4958,7 +4958,7 @@
           "other": "Other"
         }
       },
-      "title": "Resources",
+      "title": "Documents",
       "toast": {
         "bulkExcludeError": "Could not exclude the selection from search",
         "copyNameError": "Could not copy the name",
@@ -4972,18 +4972,18 @@
         "downloadError": "Could not download the selected files",
         "relaunchError": "Could not relaunch ingestion",
         "relaunchStarted_one": "Ingestion relaunched",
-        "relaunchStarted_other": "Ingestion relaunched for {{count}} resources"
+        "relaunchStarted_other": "Ingestion relaunched for {{count}} documents"
       },
-      "pageTitlePersonal": "Your personal resources",
-      "pageSubtitlePersonal": "Manage your local resources, manually added to your personal space.",
+      "pageTitlePersonal": "Your personal documents",
+      "pageSubtitlePersonal": "Manage your local documents, manually added to your personal space.",
       "relaunchProfileHelp": "Choose a profile for documents whose original ingestion profile is unknown. Other documents keep their original profile.",
       "relaunchProfileLabel": "Ingestion profile",
       "managerCreate": {
         "denied": "You no longer have permission to create folders here.",
         "conflict": "A folder with this name already exists here.",
-        "missing": "The destination folder is unavailable. Refresh the resources.",
+        "missing": "The destination folder is unavailable. Refresh the documents.",
         "invalid": "The folder name or nesting depth is invalid.",
-        "unavailable": "Creation could not be confirmed. Refresh the resources before trying again."
+        "unavailable": "Creation could not be confirmed. Refresh the documents before trying again."
       }
     },
     "save": "Save",
@@ -4997,7 +4997,7 @@
         "title": "Control plane not reachable"
       },
       "knowledgeService": {
-        "description": "Start the knowledge-flow service to browse resources.",
+        "description": "Start the knowledge-flow service to browse documents.",
         "title": "Knowledge service not running"
       }
     },
@@ -5086,7 +5086,7 @@
         "marketplace": "Marketplace",
         "menu": {
           "apps": "Apps",
-          "resources": "Resources",
+          "resources": "Documents",
           "wiki": "Wiki",
           "knowledgeBases": "Knowledge Bases",
           "projects": "Projects"
@@ -7108,7 +7108,7 @@
       "errorCode": "Error code",
       "firstPage": "First page",
       "coverageTitle": "What this history covers",
-      "coverage": "Imports, every retained processing attempt, and document or folder deletions. A stored original is not yet indexed. Deletions may be scheduled, retrying or blocked; blocked does not mean cancelled. Upload and processing history follows document retention and may be removed on purge. Deletion receipts remain. Agent preparation, evaluations and provisioning are not included. Retry processing from Resources when available.",
+      "coverage": "Imports, every retained processing attempt, and document or folder deletions. A stored original is not yet indexed. Deletions may be scheduled, retrying or blocked; blocked does not mean cancelled. Upload and processing history follows document retention and may be removed on purge. Deletion receipts remain. Agent preparation, evaluations and provisioning are not included. Retry processing from Documents when available.",
       "kinds": {
         "upload": "Store original",
         "processing": "Document processing",
@@ -7901,7 +7901,7 @@
           "body": "The agents the team shares: open one to chat. Editors create and configure them for every member."
         },
         "resources": {
-          "title": "Resources",
+          "title": "Documents",
           "body": "The team's documents, organized in folders, which its agents can consult to answer you."
         },
         "prompts": {
@@ -8000,7 +8000,7 @@
         },
         "capabilities": {
           "title": "Basic capabilities",
-          "body": "Turn on only what the agent needs: Attachments to read the conversation's files, Space documents to search its resources... A greyed-out capability is not enabled for your space. Can't find a capability? \"Advanced\" lists them all. Then click Next or open the Commitments tab."
+          "body": "Turn on only what the agent needs: Attachments to read the conversation's files, Space documents to search its documents... A greyed-out capability is not enabled for your space. Can't find a capability? \"Advanced\" lists them all. Then click Next or open the Commitments tab."
         },
         "goHome": {
           "title": "Head home",
@@ -8197,7 +8197,7 @@
         "summary": "Two ways: upload documents for an agent to search (RAG), or attach them to a conversation.",
         "intro": {
           "title": "Two ways to consult your documents",
-          "body": "1. RAG: you upload your documents to your resources, and an agent searches them for the relevant passages at every question, citing its sources. Ideal for a lasting reference base.\n\n2. Attachment: when the Attachments capability is enabled, you add a file to a conversation with the + button, and the agent reads it for that conversation only. Ideal for a one-off document.\n\nThis tour walks you through the first one step by step: RAG."
+          "body": "1. RAG: you upload your files to Documents, and an agent searches them for the relevant passages at every question, citing its sources. Ideal for a lasting reference base.\n\n2. Attachment: when the Attachments capability is enabled, you add a file to a conversation with the + button, and the agent reads it for that conversation only. Ideal for a one-off document.\n\nThis tour walks you through the first one step by step: RAG."
         },
         "download": {
           "title": "The sample document",
@@ -8212,8 +8212,8 @@
           "body": "Click Personal space: your documents stay private there."
         },
         "openPage": {
-          "title": "Your resources",
-          "body": "Click Resources: that is where your documents live."
+          "title": "Your documents",
+          "body": "Click Documents: that is where your documents live."
         },
         "newFolder": {
           "title": "A folder for the sample",

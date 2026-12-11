@@ -39,7 +39,7 @@ given.
 
 With either pack, the agent can also read document text or collect the
 information you ask for. The ways of reading are
-detailed on [Resources](/help/en/features/resources).
+detailed on [Documents](/help/en/features/resources).
 
 **Its limits** - in its home space, the search sees only the libraries
 attached to the agent. An attachment stays in its conversation and is never
@@ -175,7 +175,7 @@ through."
 
 **What it does** — the agent fills a PowerPoint template you uploaded onto the
 agent. Each place to fill is a marker placed in a slide and described in that
-slide's comments; a marker may expect text, or an image taken from a resource
+slide's comments; a marker may expect text, or an image taken from a Documents
 folder.
 
 **Its limits** — the agent fills a template, it does not design a presentation:
@@ -256,7 +256,7 @@ slide the look of another, ask for "the same layout as slide 3". The other
 slides stay as they were.
 
 **Pictures** — the agent takes pictures from a folder of your team's
-resources: name the folder in your request ("the pictures in Images/Sites").
+documents: name the folder in your request ("the pictures in Images/Sites").
 Only template slides with a picture area show one. A file that is not a usable
 picture is left out, and **What was built** says so.
 

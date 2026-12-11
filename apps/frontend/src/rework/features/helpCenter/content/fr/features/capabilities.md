@@ -41,7 +41,7 @@ projet, plus les dossiers de l'équipe qui lui sont attribués.
 
 Avec l'un ou l'autre pack, l'agent peut aussi lire le texte d'un document ou
 en relever les informations demandées. Les façons de lire sont détaillées
-sur [Les ressources](/help/fr/features/resources).
+sur [Les documents](/help/fr/features/resources).
 
 **Ses limites** - dans son espace d'origine, la recherche ne voit que les
 bibliothèques rattachées à l'agent. Une pièce jointe reste dans sa conversation
@@ -192,7 +192,7 @@ nous venons de parcourir. »
 **Ce qu'elle fait** — l'agent remplit un modèle PowerPoint que vous avez
 déposé sur l'agent. Chaque emplacement à remplir est un repère placé dans une
 diapositive et décrit dans les commentaires de celle-ci ; un repère peut
-attendre du texte ou une image tirée d'un dossier de ressources.
+attendre du texte ou une image tirée d'un dossier de Documents.
 
 **Ses limites** — l'agent remplit un modèle, il ne conçoit pas de
 présentation : sans modèle déposé, la capacité ne fonctionne pas. Le modèle est
@@ -279,7 +279,7 @@ le texte de la slide 4, ajoutez une slide après la 2, déplacez la
 autre, demandez « la même mise en page que la slide 3 ». Les autres
 slides restent telles quelles.
 
-**Les images** — l'agent prend les images dans un dossier des ressources de
+**Les images** — l'agent prend les images dans un dossier des documents de
 votre équipe : nommez le dossier dans votre demande (« les images de
 Images/Sites »). Seules les slides du template qui ont une zone d'image
 en affichent une. Un fichier qui n'est pas une image utilisable est laissé de

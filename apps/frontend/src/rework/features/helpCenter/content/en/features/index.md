@@ -10,7 +10,7 @@ icon: widgets
 Everything starts with a **team**. It holds three things you feed, and a
 conversation makes them work together:
 
-> **Team** → (agents · prompts · resources) → **conversation** → **answer
+> **Team** → (agents · prompts · documents) → **conversation** → **answer
 > grounded in your documents**
 
 - **[Agents](/help/en/features/agents)** — the assistants you talk to. Each
@@ -20,7 +20,7 @@ conversation makes them work together:
   agent can do beyond answering, with each capability's limits.
 - **[Conversations](/help/en/features/chat)** — where you question them, attach a
   file, collect a produced document.
-- **[Resources](/help/en/features/resources)** — the team's documents, and how an
+- **[Documents](/help/en/features/resources)** — the team's documents, and how an
   agent reads them.
 - **[Prompts](/help/en/features/prompts)** — recurring requests, saved once.
 

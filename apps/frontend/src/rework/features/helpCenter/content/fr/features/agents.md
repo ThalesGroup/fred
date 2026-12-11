@@ -57,7 +57,7 @@ nombre.
   l'espace de cet agent. Vous enregistrez cette copie avec l'agent : modifier
   le prompt source ne met pas à jour ses instructions (voir
   [Les prompts](/help/fr/features/prompts)).
-- **Les ressources** — les bibliothèques de documents que l'agent peut
+- **Les documents** — les bibliothèques de documents que l'agent peut
   consulter. Sans rattachement, il ne voit aucun document.
 - **Les fonctions** — ce qu'il sait faire au-delà de répondre.
 
@@ -216,7 +216,7 @@ réglages de l'agent.
 
 **Ce qui est remis à zéro** : les choix propres à l'équipe d'origine — une
 bibliothèque, un dossier ou des documents choisis. La capacité reste activée,
-mais elle porte désormais sur les ressources de la nouvelle équipe. Un agent
+mais elle porte désormais sur les documents de la nouvelle équipe. Un agent
 qui lisait le wiki de son équipe lira celui de l'équipe qui reçoit la copie.
 
 **Ce qui est recréé** : les fichiers de configuration, comme un modèle

@@ -51,7 +51,7 @@ by default) shows everything, with the count.
   library, you can copy text from a prompt in that agent's space. You save this
   copy with the agent: editing the source prompt does not update the
   instructions (see [Prompts](/help/en/features/prompts)).
-- **Resources** — the document libraries the agent may consult. With nothing
+- **Documents** — the document libraries the agent may consult. With nothing
   attached, it sees no document at all.
 - **Functions** — what it can do beyond answering.
 
@@ -201,7 +201,7 @@ settings.
 
 **What is reset**: choices that belong to the origin team — a library, a
 folder or documents picked for the agent. The capability stays enabled, but it
-now works on the new team's resources. An agent that read its team's wiki will
+now works on the new team's documents. An agent that read its team's wiki will
 read the wiki of the team receiving the copy.
 
 **What is recreated**: configuration files, such as a PowerPoint template, are

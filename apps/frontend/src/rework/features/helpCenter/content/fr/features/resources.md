@@ -1,13 +1,13 @@
 ---
-title: Les ressources
+title: Les documents
 order: 30
 description: Déposer les documents de l'équipe, les organiser, comprendre comment un agent les lit.
 icon: folder
 ---
 
-# Les ressources
+# Les documents
 
-Les **ressources** sont les documents de votre équipe. C'est ce qui permet à un
+La page **Documents** réunit les documents de votre équipe. Ce sont eux qui permettent à un
 agent de parler de _vos_ contenus et de vous montrer les passages sur lesquels
 il s'appuie.
 
@@ -16,7 +16,7 @@ il s'appuie.
 
 ## Le corpus d'équipe
 
-La page **Ressources** présente le **corpus d'équipe** : la base documentaire
+La page **Documents** présente le **corpus d'équipe** : la base documentaire
 partagée entre ses membres.
 
 Les documents se rangent dans des **bibliothèques**, comme des dossiers. Créez

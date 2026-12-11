@@ -24,7 +24,7 @@ peut en porter plusieurs, accordés séparément.
 
 | Rôle            | Membre, et en plus                                                         | Ne peut pas, sans autre rôle                           |
 | --------------- | -------------------------------------------------------------------------- | ------------------------------------------------------ |
-| **Éditeur**     | Créer et modifier agents, prompts et ressources                            | Gérer les membres ou les réglages de l'équipe          |
+| **Éditeur**     | Créer et modifier agents, prompts et documents                             | Gérer les membres ou les réglages de l'équipe          |
 | **Analyste**    | Créer et lancer des campagnes d'évaluation, gérer les corpus d'évaluation  | Toucher au corpus général, aux membres, aux réglages   |
 | **Responsable** | Gérer les membres et leurs rôles, les réglages et la politique de l'équipe | **Créer ou modifier un agent, un prompt, un document** |
 

@@ -1,13 +1,13 @@
 ---
-title: Resources
+title: Documents
 order: 30
 description: Upload the team's documents, organize them, understand how an agent reads them.
 icon: folder
 ---
 
-# Resources
+# Documents
 
-**Resources** are your team's documents. They are what lets an agent talk about
+The **Documents** page gathers your team's documents. They are what lets an agent talk about
 _your_ content and show you the passages it relies on.
 
 > Uploading, renaming or deleting a document requires the **Editor** role. Any
@@ -15,7 +15,7 @@ _your_ content and show you the passages it relies on.
 
 ## The team corpus
 
-The **Resources** page holds the **team corpus**: the document base shared
+The **Documents** page holds the **team corpus**: the document base shared
 between its members.
 
 Documents go into **libraries**, like folders. Create a library first, then
