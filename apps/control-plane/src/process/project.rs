@@ -34,18 +34,18 @@ use crate::{
 const JOURNAL_SIZE: i64 = 50;
 
 #[derive(sqlx::FromRow)]
-struct InstanceRow {
+pub(super) struct InstanceRow {
     source_definition_id: Option<Uuid>,
     source_version: Option<i32>,
     applied_yaml: String,
     applied_revision: i32,
     draft_yaml: String,
     draft_revision: i32,
-    role_assignments: SqlJson<RoleAssignments>,
-    state: SqlJson<ProcessState>,
+    pub(super) role_assignments: SqlJson<RoleAssignments>,
+    pub(super) state: SqlJson<ProcessState>,
     state_revision: i32,
-    folders: SqlJson<ProcessFolders>,
-    wiki_pages: SqlJson<ProcessWikiPages>,
+    pub(super) folders: SqlJson<ProcessFolders>,
+    pub(super) wiki_pages: SqlJson<ProcessWikiPages>,
 }
 
 macro_rules! select_instance {
@@ -56,7 +56,11 @@ macro_rules! select_instance {
     };
 }
 
-async fn load(conn: &mut PgConnection, space_id: Uuid, lock: bool) -> AppResult<InstanceRow> {
+pub(super) async fn load(
+    conn: &mut PgConnection,
+    space_id: Uuid,
+    lock: bool,
+) -> AppResult<InstanceRow> {
     let sql = if lock {
         concat!(select_instance!(), " for update")
     } else {
@@ -70,7 +74,7 @@ async fn load(conn: &mut PgConnection, space_id: Uuid, lock: bool) -> AppResult<
 }
 
 /// The applied revision was valid when stored; a failure here is an invariant breach.
-fn applied(row: &InstanceRow) -> AppResult<ProcessDefinition> {
+pub(super) fn applied(row: &InstanceRow) -> AppResult<ProcessDefinition> {
     bp::parse_process(&row.applied_yaml, ProcessScope::Project)
         .valid_definition()
         .cloned()

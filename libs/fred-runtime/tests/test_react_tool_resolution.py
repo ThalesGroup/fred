@@ -1230,3 +1230,40 @@ async def test_mcp_receiver_403_is_local_after_discovery(
     assert "ok" in allowed
     assert successful_artifact is None or not successful_artifact.is_error
     assert len(bearers) == 2 and bearers[0] == bearers[1]
+
+
+@pytest.mark.asyncio
+async def test_project_process_tools_come_from_the_conversation_space(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from fred_runtime.common import business_process_mcp
+    from fred_runtime.common.outbound_credentials import static_person_provider
+    from fred_runtime.integrations.v2_runtime.adapters import FredMcpToolProvider
+
+    calls: list[dict[str, object]] = []
+
+    async def load(**kwargs: object) -> tuple[()]:
+        calls.append(kwargs)
+        return ()
+
+    monkeypatch.setattr(business_process_mcp, "load_business_process_tools", load)
+    binding = _binding().model_copy(
+        update={
+            "runtime_context": RuntimeContext(
+                space_id="project-1", session_id="session-1"
+            )
+        }
+    )
+    provider = FredMcpToolProvider(
+        binding=binding,
+        settings=_AgentSettings(),
+        credentials=static_person_provider("test"),
+        project_process=True,
+        control_plane_url="http://control-plane-backend:8222/control-plane/v1",
+    )
+    await provider.activate()
+    (call,) = calls
+    assert call["service"] == "project-process"
+    assert call["server_id"] == "project_process"
+    assert call["space_id"] == "project-1"
+    assert call["session_id"] == "session-1"

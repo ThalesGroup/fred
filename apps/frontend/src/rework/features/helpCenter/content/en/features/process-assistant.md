@@ -54,6 +54,14 @@ description and Commitments text are written automatically from that description
 The agents created stay **disabled** until a person reviews and validates
 their [Commitments](/help/en/features/agents#the-commitments-tab-review-before-enabling).
 
+## Agents in the project
+
+Agents created by applying the process follow the project with it: they know
+where the activities stand, named by their number ("1.2"), put their documents
+in the **Livrables** folders and ask you before linking a document to a
+deliverable. To give another agent this skill, turn on its
+[Project process](/help/en/features/capabilities#project-process) capability.
+
 ## For administrators
 
 In **Platform prompts**, the **Process assistant** tab sets the assistant's

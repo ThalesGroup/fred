@@ -55,6 +55,16 @@ pub(crate) struct SourceUpload<'a> {
     pub source: Option<(Uuid, &'a str, &'a str)>,
 }
 
+/// The current content of a stored document, as a copy reads it.
+#[derive(sqlx::FromRow)]
+pub(crate) struct StoredSource {
+    pub object_key: String,
+    pub name: String,
+    pub mime: String,
+    pub size: i64,
+    pub sha256: String,
+}
+
 pub(crate) fn name(value: &str) -> AppResult<String> {
     let name: String = value.nfc().collect();
     if name.trim().is_empty()
@@ -239,7 +249,8 @@ impl Storage {
         // Boxed: inline, this future overflows a 2 MiB test-thread stack in debug builds.
         let outcome = Box::pin(async {
             self.transfer_upload(row.id, &row.object_key, spool).await?;
-            self.publish(user, destination, &row, processing).await
+            self.publish(&user.uid, user, destination, &row, processing)
+                .await
         })
         .await;
         match outcome {
@@ -256,6 +267,92 @@ impl Storage {
                 Err(error)
             }
         }
+    }
+
+    /// Copies a stored document's current bytes into a folder as a new document,
+    /// for `actor` (the person) authenticated by `token`; placement is immutable, so
+    /// the source stays where it is. Processed like a person's upload, when enabled.
+    pub(crate) async fn copy_to_folder(
+        &self,
+        actor: &str,
+        token: &CurrentUser,
+        folder: Uuid,
+        source: StoredSource,
+        processing: Option<&crate::processing::Processing>,
+    ) -> AppResult<UploadReceipt> {
+        if !self.config.uploads_enabled {
+            return Err(unavailable());
+        }
+        let _permit = self.uploads.clone().try_acquire_owned().map_err(|_| {
+            AppError::problem(
+                StatusCode::TOO_MANY_REQUESTS,
+                "transfer_capacity",
+                "All document transfer slots are busy",
+            )
+        })?;
+        let processing = processing.filter(|p| p.config.enabled);
+        if let Some(processing) = processing {
+            Box::pin(processing.derived.validate_bucket())
+                .await
+                .map_err(|_| crate::processing::unavailable())?;
+        }
+        let spool = tokio::time::timeout(
+            self.deadline(),
+            self.spool_object(
+                &source.object_key,
+                name(&source.name)?,
+                source.mime,
+                source.size,
+                &source.sha256,
+            ),
+        )
+        .await
+        .map_err(|_| exceeded())??;
+        let destination = Destination::Folder(folder);
+        let space = db::folder(&self.pool, folder).await?.space_id;
+        let mut tx = self.writer(actor, token, destination, space).await?;
+        let space: Space = sqlx::query_as::<_, crate::domain::SpaceRow>(
+            "select * from space where id=$1 and deletion_id is null",
+        )
+        .bind(space)
+        .fetch_one(&mut *tx)
+        .await?
+        .into();
+        db::folder(&mut *tx, folder).await?;
+        crate::knowledge_bases::documents::require_manual_folder(&mut *tx, folder).await?;
+        if Self::name_taken(&mut tx, space.id, destination, &spool.name).await? {
+            return Err(conflict(
+                "name_conflict",
+                "A document with this name already exists or is being uploaded",
+            ));
+        }
+        let row = self
+            .reserve_source(
+                &mut tx,
+                &space,
+                SourceUpload {
+                    actor,
+                    key: Uuid::new_v4(),
+                    destination,
+                    file: &spool,
+                    profile: processing.map(|_| crate::processing::models::Profile::Fast),
+                    retry_of: None,
+                    target: None,
+                    source: None,
+                },
+            )
+            .await?;
+        tx.commit().await?;
+        let outcome = Box::pin(async {
+            self.transfer_upload(row.id, &row.object_key, spool).await?;
+            self.publish(actor, token, destination, &row, processing)
+                .await
+        })
+        .await;
+        if outcome.is_err() && self.fail(row.id, "copy_interrupted").await.is_err() {
+            tracing::warn!(operation_id=%row.id, outcome="uncertain", "document copy awaits reconciliation");
+        }
+        outcome
     }
 
     /// Shared journal acknowledgement and read-back verification, always outside SQL transactions.
@@ -387,20 +484,46 @@ impl Storage {
     }
 
     /// A folder needs write access to its space; a conversation, only its live ownership.
+    /// `actor` is the person; `token` the authenticated caller, a workload acting for them.
     async fn writer(
         &self,
-        user: &CurrentUser,
+        actor: &str,
+        token: &CurrentUser,
         destination: Destination,
         space: Uuid,
     ) -> AppResult<Transaction<'static, Postgres>> {
-        token_current(user)?;
-        let mut tx =
-            super::authorized_mutation(&self.pool, &user.uid, space, destination.columns().1)
-                .await
-                .map_err(super::dependency_error)?;
-        onboarding::require_accepted(&mut *tx, self.terms.as_deref(), &user.uid).await?;
-        token_current(user)?;
+        token_current(token)?;
+        let mut tx = super::authorized_mutation(&self.pool, actor, space, destination.columns().1)
+            .await
+            .map_err(super::dependency_error)?;
+        onboarding::require_accepted(&mut *tx, self.terms.as_deref(), actor).await?;
+        token_current(token)?;
         Ok(tx)
+    }
+
+    /// Names are unique per folder or per conversation; each predicate matches the unique indexes.
+    async fn name_taken(
+        tx: &mut Transaction<'_, Postgres>,
+        space: Uuid,
+        destination: Destination,
+        name: &str,
+    ) -> AppResult<bool> {
+        let (scope, target) = match destination {
+            Destination::Folder(id) => (
+                "select exists(select 1 from document where purpose='source' and deletion_id is null and space_id=$1 and folder_id=$2 and session_id is null and name=$3) or exists(select 1 from document_upload where purpose='source' and space_id=$1 and folder_id=$2 and session_id is null and name=$3 and status='pending')",
+                id,
+            ),
+            Destination::Conversation { session_id, .. } => (
+                "select exists(select 1 from document where purpose='source' and deletion_id is null and space_id=$1 and folder_id is null and session_id=$2 and name=$3) or exists(select 1 from document_upload where purpose='source' and space_id=$1 and folder_id is null and session_id=$2 and name=$3 and status='pending')",
+                session_id,
+            ),
+        };
+        Ok(sqlx::query_scalar(scope)
+            .bind(space)
+            .bind(target)
+            .bind(name)
+            .fetch_one(&mut **tx)
+            .await?)
     }
 
     async fn reserve(
@@ -413,7 +536,7 @@ impl Storage {
         choices: UploadQuery,
     ) -> AppResult<(bool, UploadRow)> {
         let UploadQuery { retry_of, profile } = choices;
-        let mut tx = self.writer(user, destination, space.id).await?;
+        let mut tx = self.writer(&user.uid, user, destination, space.id).await?;
         if let Destination::Folder(id) = destination
             && db::folder(&mut *tx, id).await?.space_id != space.id
         {
@@ -478,24 +601,7 @@ impl Storage {
         } else {
             None
         };
-        // Names are unique per folder or per conversation; each predicate matches the unique indexes.
-        let (scope, target) = match destination {
-            Destination::Folder(id) => (
-                "select exists(select 1 from document where purpose='source' and deletion_id is null and space_id=$1 and folder_id=$2 and session_id is null and name=$3) or exists(select 1 from document_upload where purpose='source' and space_id=$1 and folder_id=$2 and session_id is null and name=$3 and status='pending')",
-                id,
-            ),
-            Destination::Conversation { session_id, .. } => (
-                "select exists(select 1 from document where purpose='source' and deletion_id is null and space_id=$1 and folder_id is null and session_id=$2 and name=$3) or exists(select 1 from document_upload where purpose='source' and space_id=$1 and folder_id is null and session_id=$2 and name=$3 and status='pending')",
-                session_id,
-            ),
-        };
-        let name_taken: bool = sqlx::query_scalar(scope)
-            .bind(space.id)
-            .bind(target)
-            .bind(&file.name)
-            .fetch_one(&mut *tx)
-            .await?;
-        if name_taken {
+        if Self::name_taken(&mut tx, space.id, destination, &file.name).await? {
             return Err(conflict(
                 "name_conflict",
                 "A document with this name already exists or is being uploaded",
@@ -603,13 +709,14 @@ impl Storage {
 
     async fn publish(
         &self,
-        user: &CurrentUser,
+        actor: &str,
+        token: &CurrentUser,
         destination: Destination,
         upload: &UploadRow,
         processing: Option<&crate::processing::Processing>,
     ) -> AppResult<UploadReceipt> {
         let mut tx = self
-            .writer(user, destination, upload.receipt.space_id)
+            .writer(actor, token, destination, upload.receipt.space_id)
             .await?;
         let row: UploadRow = sqlx::query_as("select *, case when status='stored' then id end as document_id from document_upload where id=$1 for update")
             .bind(upload.id)
@@ -640,9 +747,9 @@ impl Storage {
                 )
                 .await?;
         }
-        token_current(user)?;
+        token_current(token)?;
         tx.commit().await?;
-        tracing::info!(target:"fred.security.audit", audit_event="document.stored", operation_id=%row.id, actor_uid=%user.uid, space_id=%row.receipt.space_id, outcome="succeeded", "Document original stored");
+        tracing::info!(target:"fred.security.audit", audit_event="document.stored", operation_id=%row.id, actor_uid=%actor, space_id=%row.receipt.space_id, outcome="succeeded", "Document original stored");
         Ok(receipt)
     }
 

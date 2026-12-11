@@ -157,6 +157,40 @@ nothing was kept: turn on reasoning or choose a more capable model.
 keeps it and applies it in the following conversations, including those of
 your colleagues.
 
+### Project process
+
+**What it does** — in a project that follows a process, the agent knows where
+the work stands: the phases and activities, what is done or awaiting
+approval, who approves, the expected documents and the deliverables already
+linked. It puts a document in an activity's **Livrables** folder: an
+attachment, a file it has just produced or a project document. It can also
+offer to link that document to an expected deliverable.
+
+**Activities have a number** — the agent names them by their number, as in
+the process view: "1.2" is the second activity of phase 1. You can do the
+same: "put the report in activity 1.2".
+
+**You decide on links** — putting a document in a folder links it to no
+deliverable. To link it, the agent asks you first, for example: "Link
+“report.docx” to the deliverable “DCE summary” of activity 1.1?". **Link**
+makes the link, as from the process page; **Refuse** changes nothing.
+
+**With your rights** — the agent acts on your behalf. If you can only view the
+project, it tells you where the process stands but files and links nothing.
+
+**How to turn it on** — in the agent's **Capabilities** tab, turn on
+**Project process**. Agents created by applying a process to a project
+already have it. A team agent that has it works in each of its projects that
+follows a process; elsewhere, it says there is no process.
+
+**Its limits** — the agent files a copy: the original stays where it was. It
+does not move activities forward and makes no decision: starting, finishing,
+approving and deciding stay on the process page.
+
+**An example** — "Put the summary you just wrote in the deliverables of
+activity 1.1." The agent files it, then asks whether to link it to the
+deliverable "DCE summary".
+
 ## Document production
 
 ### Generate a Word document

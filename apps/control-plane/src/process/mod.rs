@@ -12,6 +12,7 @@ mod assistant;
 mod assistant_mcp;
 mod corpus;
 mod project;
+mod project_mcp;
 mod team;
 
 use std::collections::BTreeMap;
@@ -29,6 +30,7 @@ use uuid::Uuid;
 pub use assistant::{ASSISTANT_CAPABILITY, ASSISTANT_PROMPT, assistant_prompt_revised_at};
 pub(crate) use assistant::{configure_turn, is_platform_agent};
 pub use assistant_mcp::routes as assistant_mcp_routes;
+pub use project_mcp::routes as project_mcp_routes;
 
 use crate::{
     api::AppState,

@@ -1067,6 +1067,22 @@
       "loading": "Chargement du diagramme...",
       "unavailable": "Cette révision du diagramme est indisponible.",
       "empty": "Aucun diagramme. Demandez à l'agent de créer un diagramme technique."
+    },
+    "project_process": {
+      "name": "Processus du projet",
+      "description": "Suivre le processus d’un projet : lire où en sont les phases et les activités, ranger des documents dans les dossiers Livrables et proposer de les relier aux livrables attendus, après votre accord.",
+      "approval": {
+        "title": "Relier un livrable",
+        "question": "L’assistant aimerait relier un document à un livrable du processus du projet.",
+        "link": "Relier « {{document}} » au livrable « {{deliverable}} » de l’activité {{number}} {{activity}} ?",
+        "thisDocument": "ce document",
+        "accept": "Relier",
+        "decline": "Refuser",
+        "unavailable": "Ce livrable n’existe plus dans le processus du projet.",
+        "readOnly": "Vous pouvez consulter ce projet mais pas modifier son processus.",
+        "changed": "Le processus vient de changer. Réessayez.",
+        "failed": "Le lien n’a pas pu être fait. Réessayez."
+      }
     }
   },
   "chatbot": {
@@ -4290,6 +4306,11 @@
           "processAuthoring": {
             "read_process": "Lecture du processus",
             "edit_process": "Modification du processus"
+          },
+          "projectProcess": {
+            "read_process_state": "Lecture du processus du projet",
+            "file_deliverable": "Rangement d’un livrable",
+            "propose_deliverable_link": "Proposition de lien vers un livrable"
           }
         },
         "deep": {

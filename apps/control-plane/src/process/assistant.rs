@@ -158,13 +158,13 @@ async fn ensure_agent(s: &AppState, space: &Space) -> AppResult<AgentInstance> {
     if let Some(agent) = existing {
         return Ok(agent);
     }
-    let (template_id, _) =
+    let (summary, _) =
         crate::agents::process_agent_template(&s.pool, &s.agent_catalog, space).await?;
     let (template, mut tuning) = crate::agents::enrollable_template(
         &s.pool,
         &s.agent_catalog,
         space.organization,
-        template_id,
+        summary.template_id,
     )
     .await?;
     let object = tuning

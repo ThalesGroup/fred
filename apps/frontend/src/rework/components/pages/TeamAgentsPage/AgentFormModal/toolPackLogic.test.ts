@@ -85,6 +85,7 @@ describe("document pack registry", () => {
       CAP_TABULAR,
       "team_wiki",
       "business_process",
+      "project_process",
       "memory",
     ]);
     expect(ATTACHMENTS.documentSource).toBe("attachments");

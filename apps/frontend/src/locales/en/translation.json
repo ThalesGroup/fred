@@ -1067,6 +1067,22 @@
       "loading": "Loading diagram...",
       "unavailable": "This diagram revision is unavailable.",
       "empty": "No diagram yet. Ask the agent to create a technical diagram."
+    },
+    "project_process": {
+      "name": "Project process",
+      "description": "Follow a project's process: see where its phases and activities stand, put documents in the Livrables folders and offer to link them to the expected deliverables, with your agreement.",
+      "approval": {
+        "title": "Link a deliverable",
+        "question": "The assistant would like to link a document to a deliverable of the project's process.",
+        "link": "Link “{{document}}” to the deliverable “{{deliverable}}” of activity {{number}} {{activity}}?",
+        "thisDocument": "this document",
+        "accept": "Link",
+        "decline": "Refuse",
+        "unavailable": "This deliverable is no longer in the project's process.",
+        "readOnly": "You can view this project but not change its process.",
+        "changed": "The process just changed. Try again.",
+        "failed": "The link could not be made. Try again."
+      }
     }
   },
   "chatbot": {
@@ -4290,6 +4306,11 @@
           "processAuthoring": {
             "read_process": "Reading the process",
             "edit_process": "Editing the process"
+          },
+          "projectProcess": {
+            "read_process_state": "Reading the project process",
+            "file_deliverable": "Filing a deliverable",
+            "propose_deliverable_link": "Proposing a deliverable link"
           }
         },
         "deep": {

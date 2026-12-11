@@ -1195,3 +1195,245 @@ async fn process_agents_wait_disabled_for_an_engagement_review() {
     );
     pod_task.abort();
 }
+
+/// The project process tools answer for the conversation's project and the person
+/// it belongs to: a read-only member reads but neither files nor links, activities
+/// are designated by number, and a link exists only once the person made it.
+#[tokio::test]
+#[ignore = "needs disposable Postgres"]
+async fn process_project_tools_follow_the_conversation_and_the_person() {
+    let pool = super::environment::database::database().await;
+    control_plane::bootstrap::grant_root(&pool, "root")
+        .await
+        .unwrap();
+    let (org, team, project) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+    for (id, kind, parent) in [
+        (org, "organization", None),
+        (team, "team", Some(org)),
+        (project, "project", Some(team)),
+    ] {
+        sqlx::query(
+            "insert into space(id,kind,name,organization_id,parent_id) values($1,$2::text::space_kind,$2,$3,$4)",
+        )
+        .bind(id)
+        .bind(kind)
+        .bind(org)
+        .bind(parent)
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query("insert into space_role_grant(space_id,subject,role) values($1,'editor','member'),($1,'editor','editor'),($1,'reader','member')")
+            .bind(id).execute(&pool).await.unwrap();
+    }
+    let identity = IdentityServer::start().await;
+    let mut config: Configuration =
+        serde_yaml_ng::from_str(include_str!("../../config/configuration.yaml")).unwrap();
+    config.security.user.realm_url = identity.realm.clone();
+    config.security.m2m = None;
+    let app = routes(AppState {
+        pool: pool.clone(),
+        auth: Arc::new(
+            Authenticator::start(config.security().unwrap())
+                .await
+                .unwrap(),
+        ),
+        agent_catalog: Default::default(),
+        history: None,
+        directory: None,
+        content: None,
+        processing: None,
+        onboarding: Default::default(),
+        lifecycle: Default::default(),
+    });
+    let call = |actor: &'static str, method: &'static str, path: String, body: Value| {
+        let app = app.clone();
+        let identity = &identity;
+        async move { request(&app, identity, Some(actor), method, &path, body).await }
+    };
+    let associated = call(
+        "editor",
+        "POST",
+        format!("/spaces/{project}/process"),
+        json!({"source": {"yaml": EXAMPLE}, "role_assignments": {"chef_offre": ["editor"]}}),
+    )
+    .await;
+    assert_eq!(associated.0, 201, "{associated:?}");
+    let livrables = Uuid::parse_str(
+        associated.1["folders"]["activities"]["analyser_dce"]["deliverables_folder_id"]
+            .as_str()
+            .unwrap(),
+    )
+    .unwrap();
+    let document = Uuid::new_v4();
+    sqlx::query("insert into storage_budget(space_id,scope,limit_bytes,used_bytes,reserved_bytes) values($1,'organization_total',100,0,0),($2,'local',100,0,0) on conflict do nothing")
+        .bind(org).bind(team).execute(&pool).await.unwrap();
+    sqlx::query("insert into document(id,space_id,folder_id,name,created_by,quota_owner,purpose) values($1,$2,$3,'synthese.pdf','editor',$4,'source')")
+        .bind(document).bind(project).bind(livrables).bind(team).execute(&pool).await.unwrap();
+    // One conversation per person and space, as a chat opens it.
+    let conversation = |owner: &'static str, space: Uuid| {
+        let pool = pool.clone();
+        async move {
+            let (session, agent, template) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+            sqlx::query("insert into agent_instance(agent_instance_id,space_id,template_id,source_runtime_id,source_agent_id,display_name,tuning,created_by,logical_name) values($1,$2,$3,'native','assistant',$1::text,'{}',$4,$1::text)")
+                .bind(agent).bind(space).bind(template).bind(owner).execute(&pool).await.unwrap();
+            sqlx::query("insert into session_metadata (session_id,user_id,space_id,agent_instance_id,template_id,runtime_id,agent_display_name,agent_configuration_revision) values ($1,$2,$3,$4,$5,'native','Assistant',1)")
+                .bind(session).bind(owner).bind(space).bind(agent).bind(template).execute(&pool).await.unwrap();
+            session
+        }
+    };
+    let transport = [
+        ("host", "control-plane-backend:8222".into()),
+        ("accept", "application/json, text/event-stream".into()),
+        ("mcp-protocol-version", "2025-03-26".into()),
+    ];
+    let tool =
+        |actor: &'static str, space: Uuid, session: Uuid, name: &'static str, arguments: Value| {
+            let app = app.clone();
+            let identity = &identity;
+            let transport = transport.clone();
+            async move {
+                let response = request_with_headers(
+                    &app,
+                    identity,
+                    Some(actor),
+                    "POST",
+                    &format!("/spaces/{space}/project-process/mcp?session_id={session}"),
+                    json!({"jsonrpc":"2.0","id":1,"method":"tools/call",
+                    "params":{"name":name,"arguments":arguments}}),
+                    &transport,
+                )
+                .await;
+                assert_eq!(response.0, 200, "{response:?}");
+                response.1["result"].clone()
+            }
+        };
+    let editing = conversation("editor", project).await;
+    let reading = conversation("reader", project).await;
+
+    let read = tool("editor", project, editing, "read_process_state", json!({})).await;
+    let state = &read["structuredContent"];
+    assert_eq!(state["numbers"]["1.1"], "analyser_dce", "{read:?}");
+    assert_eq!(state["can_write"], true);
+    let analyse = &state["phases"][0]["activities"][0];
+    assert_eq!(analyse["number"], "1.1");
+    assert_eq!(analyse["deliverables"][0]["key"], "synthese_dce");
+    assert_eq!(analyse["deliverables"][0]["document"], Value::Null);
+    assert_eq!(
+        analyse["deliverables_folder"]["documents"][0]["name"],
+        "synthese.pdf"
+    );
+    assert!(
+        state["roles"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|r| r["key"] == "chef_offre" && r["validates"] == true && r["members"] == 1),
+        "{read:?}"
+    );
+
+    // A read-only member reads, but neither files nor links.
+    let read = tool("reader", project, reading, "read_process_state", json!({})).await;
+    assert_eq!(read["structuredContent"]["can_write"], false, "{read:?}");
+    for (name, arguments) in [
+        (
+            "file_deliverable",
+            json!({"activity": "1.1", "document_id": document}),
+        ),
+        (
+            "propose_deliverable_link",
+            json!({"activity": "1.1", "deliverable": "synthese_dce", "document_id": document}),
+        ),
+    ] {
+        let refused = tool("reader", project, reading, name, arguments).await;
+        assert_eq!(refused["isError"], true, "{refused:?}");
+        assert!(refused.to_string().contains("read-only"), "{refused:?}");
+    }
+    // Another person's conversation is not reachable.
+    let foreign = tool("reader", project, editing, "read_process_state", json!({})).await;
+    assert_eq!(foreign["isError"], true, "{foreign:?}");
+
+    // An unknown number lists the valid ones.
+    let unknown = tool(
+        "editor",
+        project,
+        editing,
+        "file_deliverable",
+        json!({"activity": "9.9", "document_id": document}),
+    )
+    .await;
+    assert_eq!(unknown["isError"], true, "{unknown:?}");
+    let text = unknown.to_string();
+    assert!(text.contains("No activity `9.9`"), "{text}");
+    assert!(text.contains("1.1 analyser_dce"), "{text}");
+    let wrong_deliverable = tool(
+        "editor",
+        project,
+        editing,
+        "propose_deliverable_link",
+        json!({"activity": "1.1", "deliverable": "missing", "document_id": document}),
+    )
+    .await;
+    assert!(
+        wrong_deliverable.to_string().contains("synthese_dce"),
+        "{wrong_deliverable:?}"
+    );
+
+    // Refused: the person did not link it, nothing changed.
+    let propose =
+        json!({"activity": "1.1", "deliverable": "synthese_dce", "document_id": document});
+    let refused = tool(
+        "editor",
+        project,
+        editing,
+        "propose_deliverable_link",
+        propose.clone(),
+    )
+    .await;
+    assert_eq!(
+        refused["structuredContent"]["status"], "not_linked",
+        "{refused:?}"
+    );
+    let unchanged = call(
+        "editor",
+        "GET",
+        format!("/spaces/{project}/process"),
+        Value::Null,
+    )
+    .await;
+    assert_eq!(unchanged.1["journal"][0]["kind"], "associated");
+    // Confirmed: the card links with the person's token, as the dialog does.
+    let linked = call(
+        "editor",
+        "POST",
+        format!("/spaces/{project}/process/actions"),
+        json!({"request_id": Uuid::new_v4(), "action": "link_deliverable", "target": "synthese_dce",
+            "document_id": document, "expected_state_revision": unchanged.1["state_revision"]}),
+    )
+    .await;
+    assert_eq!(linked.0, 200, "{linked:?}");
+    let confirmed = tool(
+        "editor",
+        project,
+        editing,
+        "propose_deliverable_link",
+        propose,
+    )
+    .await;
+    let outcome = &confirmed["structuredContent"];
+    assert_eq!(outcome["status"], "linked", "{confirmed:?}");
+    assert_eq!(outcome["document"]["name"], "synthese.pdf");
+    let read = tool("editor", project, editing, "read_process_state", json!({})).await;
+    assert_eq!(
+        read["structuredContent"]["phases"][0]["activities"][0]["deliverables"][0]["document"]["name"],
+        "synthese.pdf"
+    );
+
+    // Outside a project with a process, the tools say so.
+    let elsewhere = conversation("editor", team).await;
+    let none = tool("editor", team, elsewhere, "read_process_state", json!({})).await;
+    assert_eq!(none["isError"], true, "{none:?}");
+    assert!(
+        none.to_string().contains("no business process here"),
+        "{none:?}"
+    );
+}

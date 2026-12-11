@@ -172,6 +172,43 @@ choisissez un modèle plus puissant.
 L'agent le retient, et l'applique dans les conversations suivantes, y compris
 celles de vos collègues.
 
+### Processus du projet
+
+**Ce qu'elle fait** — dans un projet qui suit un processus, l'agent sait où en
+est le travail : les phases et les activités, ce qui est fait ou à valider, qui
+valide, les documents attendus et les livrables déjà reliés. Il range un
+document dans le dossier **Livrables** d'une activité : une pièce jointe, un
+fichier qu'il vient de produire ou un document du projet. Il peut aussi
+proposer de relier ce document à un livrable attendu.
+
+**Les activités ont un numéro** — l'agent les désigne par leur numéro, comme
+dans la vue du processus : « 1.2 » est la deuxième activité de la phase 1.
+Vous pouvez faire de même : « range le rapport dans l'activité 1.2 ».
+
+**Vous gardez la main sur les liens** — ranger un document ne le relie à aucun
+livrable. Pour le relier, l'agent vous le demande, par exemple : « Relier
+« rapport.docx » au livrable « Synthèse du DCE » de l'activité 1.1 ? ».
+**Relier** fait le lien, comme depuis la page du processus ; **Refuser** ne
+change rien.
+
+**Avec vos droits** — l'agent agit en votre nom. Si vous pouvez seulement
+consulter le projet, il vous dit où en est le processus mais ne range ni ne
+relie rien.
+
+**Comment l'activer** — dans l'onglet **Capacités** de l'agent, activez
+**Processus du projet**. Les agents créés en appliquant un processus à un
+projet l'ont déjà. Un agent de l'équipe qui l'a fonctionne dans chacun de ses
+projets qui suit un processus ; ailleurs, il indique qu'il n'y a pas de
+processus.
+
+**Ses limites** — l'agent range une copie : l'original reste où il était. Il
+ne fait pas avancer les activités et ne prend aucune décision : démarrer,
+terminer, valider et décider restent sur la page du processus.
+
+**Un exemple** — « Mets la synthèse que tu viens d'écrire dans les livrables
+de l'activité 1.1. » L'agent la range, puis vous demande s'il doit la relier
+au livrable « Synthèse du DCE ».
+
 ## Production de documents
 
 ### Générer un document Word

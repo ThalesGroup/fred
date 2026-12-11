@@ -2163,6 +2163,7 @@ class FredMcpToolProvider(ToolProviderPort):
         document_scope: DocumentScope = DocumentScope(),
         business_process: bool = False,
         process_authoring: bool = False,
+        project_process: bool = False,
         control_plane_url: str | None = None,
     ) -> None:
         self._settings = settings
@@ -2172,6 +2173,7 @@ class FredMcpToolProvider(ToolProviderPort):
             for service, selected in (
                 (("business-process", "business_process"), business_process),
                 (("process-assistant", "process_authoring"), process_authoring),
+                (("project-process", "project_process"), project_process),
             )
             if selected
         )

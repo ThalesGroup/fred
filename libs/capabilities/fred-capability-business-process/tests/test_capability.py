@@ -95,3 +95,105 @@ async def test_process_authoring_contract_stays_in_tools():
     tools = effective.split("<tools>", 1)[1].split("</tools>", 1)[0]
     assert "read_process" in tools and "edit_process" in tools
     assert effective.endswith("<agent_instructions>\nRules\n</agent_instructions>")
+
+
+def _gate(messages, args):
+    from fred_capability_business_process.project_process import (
+        ProjectProcessCapability,
+    )
+    from fred_sdk.contracts.capability import HitlGateRequest
+
+    capability = ProjectProcessCapability()
+    (spec,) = capability.hitl_specs()
+    context = CapabilityContext(
+        identity=CapabilityIdentity(user_id="person", session_id="conversation"),
+        config=EmptyModel(),
+        turn_options=EmptyModel(),
+        services=RuntimeServices(),
+    )
+    request = HitlGateRequest(
+        tool_call={"name": spec.tool, "args": args, "id": "call"},
+        tool=None,
+        context=context,
+        messages=messages,
+    )
+    assert spec.tool == "propose_deliverable_link" and spec.require
+    assert spec.when is not None and spec.metadata is not None
+    return spec.when(request), spec.metadata(request)
+
+
+def _read(can_write: bool):
+    import json
+
+    from langchain_core.messages import ToolMessage
+
+    state = {
+        "can_write": can_write,
+        "phases": [
+            {
+                "activities": [
+                    {
+                        "number": "1.1",
+                        "key": "read_rfp",
+                        "deliverables": [{"key": "summary", "document": None}],
+                        "deliverables_folder": {
+                            "documents": [{"id": "doc-1", "name": "rapport.docx"}]
+                        },
+                    }
+                ]
+            }
+        ],
+    }
+    return ToolMessage(
+        content=json.dumps(state), name="read_process_state", tool_call_id="read"
+    )
+
+
+def test_link_proposal_asks_the_person_and_names_the_document():
+    args = {"activity": "1.1", "deliverable": "summary", "document_id": "doc-1"}
+    # Without a read, the person is always asked.
+    assert _gate([], args) == (True, {})
+    asks, facts = _gate([_read(True)], args)
+    assert asks and facts == {"document_name": "rapport.docx"}
+    assert _gate([_read(True)], {**args, "activity": "read_rfp"})[0]
+
+
+def test_link_proposal_the_tool_refuses_skips_the_card():
+    args = {"activity": "1.1", "deliverable": "summary", "document_id": "doc-1"}
+    # Read-only person, unknown activity or deliverable: the tool explains itself.
+    assert not _gate([_read(False)], args)[0]
+    assert not _gate([_read(True)], {**args, "activity": "9.9"})[0]
+    assert not _gate([_read(True)], {**args, "deliverable": "other"})[0]
+
+
+@pytest.mark.asyncio
+async def test_project_process_contract_names_activities_by_number():
+    from fred_capability_business_process.project_process import (
+        ProjectProcessCapability,
+    )
+
+    capability = ProjectProcessCapability()
+    assert capability.manifest.id == "project_process"
+    context = CapabilityContext(
+        identity=CapabilityIdentity(user_id="person", session_id="conversation"),
+        config=EmptyModel(),
+        turn_options=EmptyModel(),
+        services=RuntimeServices(),
+    )
+    (middleware,) = capability.middleware(context)
+    request = ModelRequest(
+        model=FakeMessagesListChatModel(responses=[]),
+        messages=[HumanMessage(content="File my report")],
+        tools=[],
+        system_message=SystemMessage(content="<tools>\nNative MCP tools\n</tools>"),
+    )
+    received = []
+
+    async def handler(seen: ModelRequest) -> ModelResponse:
+        received.append(seen)
+        return ModelResponse(result=[AIMessage(content="Done")])
+
+    await middleware.awrap_model_call(request, handler)
+    tools = received[0].system_prompt.split("<tools>", 1)[1]
+    assert '"1.2" is the second' in tools
+    assert "file_deliverable" in tools and "propose_deliverable_link" in tools

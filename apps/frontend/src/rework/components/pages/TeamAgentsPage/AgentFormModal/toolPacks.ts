@@ -74,6 +74,7 @@ export const CAP_DOCUMENT_EXTRACT = "document_extract";
 export const CAP_TEAM_WIKI = "team_wiki";
 export const CAP_MEMORY = "memory";
 export const CAP_BUSINESS_PROCESS = "business_process";
+export const CAP_PROJECT_PROCESS = "project_process";
 
 /** Capabilities shown with a Beta badge; hard-coded until they declare their own maturity. */
 export const BETA_CAPABILITY_IDS: ReadonlySet<string> = new Set([
@@ -81,6 +82,7 @@ export const BETA_CAPABILITY_IDS: ReadonlySet<string> = new Set([
   CAP_SPREADSHEET,
   CAP_WORD_TEMPLATE,
   CAP_BUSINESS_PROCESS,
+  CAP_PROJECT_PROCESS,
 ]);
 
 /** `document_access` source keys, one per document pack. */
@@ -170,6 +172,14 @@ export const TOOL_PACK_SECTIONS: ToolPackSection[] = [
           ...TEAM_DOCUMENTS_INCLUDES.map((entry) => entry.capabilityId),
           CAP_TEAM_WIKI,
         ],
+      },
+      {
+        id: CAP_PROJECT_PROCESS,
+        icon: "account_tree",
+        titleKey: "capability.project_process.name",
+        descriptionKey: "capability.project_process.description",
+        includes: [{ capabilityId: CAP_PROJECT_PROCESS, labelKey: "capability.project_process.name" }],
+        enablesCapabilityIds: [CAP_PROJECT_PROCESS],
       },
       {
         // Pack id = capability id, so the form shows the capability's own settings under the switch.

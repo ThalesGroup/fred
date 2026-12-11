@@ -25,6 +25,7 @@ urls = { Homepage = "https://site.fredlab.dev", Repository = "https://github.com
 [project.entry-points."fred.capabilities"]
 business_process = "fred_capability_business_process.capability:BusinessProcessCapability"
 process_authoring = "fred_capability_business_process.process_authoring:ProcessAuthoringCapability"
+project_process = "fred_capability_business_process.project_process:ProjectProcessCapability"
 
 [project.optional-dependencies]
 dev = [

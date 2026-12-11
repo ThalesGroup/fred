@@ -492,13 +492,13 @@ fn process_template_in(catalog: &RuntimeCatalog) -> Option<&RuntimeTemplate> {
 }
 
 /// Template for agents a business process specifies: the generalist assistant,
-/// with editable instructions, usable in the space. Returns its prompt key.
+/// with editable instructions, usable in the space. Returns it with its prompt key.
 /// Without it the creation fails: no silent fallback on another template.
 pub(crate) async fn process_agent_template(
     pool: &sqlx::PgPool,
     config: &PlatformConfig,
     space: &crate::domain::Space,
-) -> AppResult<(Uuid, String)> {
+) -> AppResult<(AgentTemplateSummary, String)> {
     for catalog in available_catalogs(config).await? {
         let Some(template) = process_template_in(&catalog) else {
             continue;
@@ -511,11 +511,11 @@ pub(crate) async fn process_agent_template(
         let Some(summary) = template_summary(id, catalog.runtime_id.clone(), template)? else {
             continue;
         };
-        let Some(key) = summary.creation_assistant_prompt_key else {
+        let Some(key) = summary.creation_assistant_prompt_key.clone() else {
             continue;
         };
         if authorization::can_use_agent(pool, id, space).await? {
-            return Ok((id, key));
+            return Ok((summary, key));
         }
     }
     Err(AppError::Unprocessable(format!(

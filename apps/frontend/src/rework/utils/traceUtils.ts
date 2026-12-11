@@ -212,6 +212,7 @@ const TOOL_LABEL_GROUPS: Record<string, readonly string[]> = {
   ],
   "capabilities.platformOps": ["postgres_list_tables", "postgres_run_query"],
   "capabilities.processAuthoring": ["read_process", "edit_process"],
+  "capabilities.projectProcess": ["read_process_state", "file_deliverable", "propose_deliverable_link"],
   skills: ["load_skill", "read_skill_file"],
   deep: [
     "ls",

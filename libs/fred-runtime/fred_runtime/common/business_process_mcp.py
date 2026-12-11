@@ -34,9 +34,10 @@ async def load_business_process_tools(
 ) -> tuple[BaseTool, ...]:
     """Use the server's schema, without a second Python business model or catalog.
 
-    `service` names the native Control Plane surface (`business-process`, or
-    `process-assistant` for the process editor's assistant) and `server_id` the
-    trusted service its tools are tagged with.
+    `service` names the native Control Plane surface (`business-process`,
+    `process-assistant` for the process editor's assistant, or `project-process`
+    for agents working on their project's process) and `server_id` the trusted
+    service its tools are tagged with.
     """
     grant = await credentials.credentials()
     parameters = {**grant.parameters, "session_id": session_id}

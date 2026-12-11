@@ -58,6 +58,15 @@ automatiquement à partir de cette description. Les agents créés restent
 **désactivés** jusqu'à ce qu'une personne relise et valide leur
 [engagement](/help/fr/features/agents#l-onglet-engagement-relire-avant-d-activer).
 
+## Les agents dans le projet
+
+Les agents créés en appliquant le processus suivent le projet avec lui : ils
+savent où en sont les activités, désignées par leur numéro (« 1.2 »), rangent
+leurs documents dans les dossiers **Livrables** et vous demandent avant de
+relier un document à un livrable. Pour donner ce savoir-faire à un autre
+agent, activez sa capacité
+[Processus du projet](/help/fr/features/capabilities#processus-du-projet).
+
 ## Pour les administrateurs
 
 Dans **Prompts plateforme**, l'onglet **Assistant processus** règle les

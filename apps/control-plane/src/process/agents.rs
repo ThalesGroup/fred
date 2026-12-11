@@ -256,6 +256,9 @@ fn prefers_french(headers: &axum::http::HeaderMap) -> bool {
         .is_some_and(|value| value.trim_start().to_ascii_lowercase().starts_with("fr"))
 }
 
+/// The capability whose tools let an agent work on its project's process.
+const PROCESS_TOOLS: &str = "project_process";
+
 /// At most this many agents are drafted at once: each draft is one model call.
 const CONCURRENT_DRAFTS: usize = 3;
 
@@ -385,6 +388,22 @@ fn creation_request(
     }
 }
 
+/// The drafted selection, else the template's defaults, plus the project process
+/// tools when they can be offered (`process_tools` holds the template's defaults).
+fn with_process_tools(
+    drafted: Option<Vec<String>>,
+    process_tools: Option<&[String]>,
+) -> Option<Vec<String>> {
+    let Some(defaults) = process_tools else {
+        return drafted;
+    };
+    let mut ids = drafted.unwrap_or_else(|| defaults.to_vec());
+    if !ids.iter().any(|id| id == PROCESS_TOOLS) {
+        ids.push(PROCESS_TOOLS.into());
+    }
+    Some(ids)
+}
+
 /// One agent drafted by the creation assistant; None when it fails or is not set up.
 async fn draft(
     s: &AppState,
@@ -420,8 +439,20 @@ pub(super) async fn prepare(
     if specs.is_empty() {
         return Ok(Vec::new());
     }
-    let (template_id, prompt_key) =
+    let (template, prompt_key) =
         crate::agents::process_agent_template(&s.pool, &s.agent_catalog, project).await?;
+    let template_id = template.template_id;
+    // Every agent the process creates works on it, when the organization offers
+    // the capability here.
+    let process_tools = (template.supports_capabilities
+        && crate::agents::enablement::usable_capability_ids(
+            &s.pool,
+            project,
+            &template.source_runtime_id,
+        )
+        .await?
+        .contains(PROCESS_TOOLS))
+    .then_some(template.default_capability_ids.as_slice());
     let language = if french { "fr" } else { "en" };
     let inputs: Vec<(String, AgentDraftRequest)> = specs
         .iter()
@@ -458,7 +489,7 @@ pub(super) async fn prepare(
         display.insert(display_name.to_lowercase());
         let generated = usage_statement(spec, def.name.trim(), project.name.trim(), french);
         let request = |draft| {
-            creation_request(
+            let mut body = creation_request(
                 spec,
                 draft,
                 generated.clone(),
@@ -466,7 +497,9 @@ pub(super) async fn prepare(
                 &prompt_key,
                 display_name.clone(),
                 logical_name.clone(),
-            )
+            );
+            body.capability_ids = with_process_tools(body.capability_ids.take(), process_tools);
+            body
         };
         let mut body = request(draft.as_ref());
         let instance = match agent_instances::prepare_create(
@@ -660,6 +693,28 @@ mod tests {
         assert_eq!(instructions(&body), "Vérifier le CCAP.");
         assert_eq!(body.usage_statement, "generated");
         assert_eq!(body.capability_ids, None);
+    }
+
+    #[test]
+    fn process_agents_get_the_project_process_tools_when_offered() {
+        let defaults = vec!["document_access".to_owned()];
+        assert_eq!(
+            with_process_tools(Some(vec!["team_wiki".into()]), Some(&defaults)),
+            Some(vec!["team_wiki".to_owned(), "project_process".to_owned()])
+        );
+        assert_eq!(
+            with_process_tools(None, Some(&defaults)),
+            Some(vec![
+                "document_access".to_owned(),
+                "project_process".to_owned()
+            ])
+        );
+        assert_eq!(
+            with_process_tools(Some(vec!["project_process".into()]), Some(&defaults)),
+            Some(vec!["project_process".to_owned()])
+        );
+        // Not offered here: the selection is left as drafted.
+        assert_eq!(with_process_tools(None, None), None);
     }
 
     #[test]
