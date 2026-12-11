@@ -59,12 +59,21 @@ describe("organizationOwnerPages", () => {
 });
 
 describe("adminIndexPath", () => {
-  it("keeps capture and observer administration out even with former trace rights", () => {
+  it("offers diagnostics and management only for their separate organization grants", () => {
     const held = { canConfigureConversationTraces: true, canManageConversationTraces: true };
-    expect(paths(held)).toEqual([]);
-    expect(adminIndexPath({ ...access(held), platformOwner: true })).toBe("/admin/organizations");
+    expect(paths(held)).toEqual([
+      "/admin/conversation-traces",
+      "/admin/conversation-traces/settings",
+      "/admin/observers",
+    ]);
+    expect(paths({ canManageConversationTraces: true })).toEqual(["/admin/conversation-traces"]);
+    expect(paths({ canConfigureConversationTraces: true })).toEqual([
+      "/admin/conversation-traces/settings",
+      "/admin/observers",
+    ]);
+    expect(adminIndexPath({ ...access(held), platformOwner: true })).toBe("/admin/conversation-traces");
     expect(adminIndexPath({ ...access({ ...held, canManageFeatures: true }), platformOwner: false })).toBe(
-      "/admin/platform-prompt",
+      "/admin/conversation-traces",
     );
   });
 

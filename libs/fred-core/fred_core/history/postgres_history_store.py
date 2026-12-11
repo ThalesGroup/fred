@@ -475,6 +475,7 @@ class PostgresHistoryStore(BaseHistoryStore):
         *,
         limit: int,
         after: tuple[int, str] | None,
+        exchange_ids: list[str] | None = None,
     ) -> list[TraceHistoryBoundary]:
         from fred_core.conversation_trace import TraceHistoryBoundary
 
@@ -485,6 +486,8 @@ class PostgresHistoryStore(BaseHistoryStore):
             .order_by(turns.c.turn_number)
             .limit(limit)
         )
+        if exchange_ids is not None:
+            query = query.where(turns.c.exchange_id.in_(exchange_ids))
         if after is not None:
             rank, exchange_id = after
             query = query.where(

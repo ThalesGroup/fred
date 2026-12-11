@@ -56,6 +56,7 @@ are outside this catalogue.
 | `prompt`, `prompt_category`, `prompt_favorite` | Space-owned definitions and categories; caller preferences. |
 | `marketplace_entry`, `marketplace_proposal`, `marketplace_installation` | Frozen packages, catalogue decisions and independent-installation receipts; see the [backend contract](../../apps/control-plane/README.md#local-marketplace-api). |
 | `agent_instance`, `session_metadata` | Assistant configuration and placement of private conversations. |
+| `conversation_trace_consent` | Personal consent provenance (`owner` or `manual`, actor and private external reference). External consent requires direct organization observation; the writer verifies the runtime boundary and serializes consent versions. The reference is absent from diagnostic responses, exports and audit logs. Session retirement revokes consent through the existing lifecycle. This implemented contract does not establish deployed journey acceptance. |
 | `agent_memory_note` | Shared notes of one agent instance; forgotten and revised notes stay as history, the instance's deletion removes them. Sessions are provenance only. |
 | `agent_memory_proposal` | A member's pending remember, edit or forget, then its decision; an approved one records the resulting note, authored by the proposer. Removed with the instance. |
 | `runtime_catalog`, `capability_source`, `capability_offer`, template/capability policies | Pod, managed MCP and application offers; shared organization and local authorization ceilings. |

@@ -14,31 +14,39 @@
 
 import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Link, type LinkProps, useLocation } from "react-router-dom";
+import { Link, type LinkProps, useHref, useLocation } from "react-router-dom";
 import Button from "@shared/atoms/Button/Button";
 import Icon from "@shared/atoms/Icon/Icon";
 import IconButton from "@shared/atoms/IconButton/IconButton";
+import { conversationHref } from "@core/hooks/useBackgroundTurnNotifications";
 import { useCopyConfirmation } from "@core/hooks/useCopyConfirmation";
 import { writeRichClipboard } from "@rework/utils/clipboardUtils";
 import type {
+  ConversationTraceDetail,
   ConversationTraceTurn,
-  TraceFailureCategory,
-  TraceOutcome,
 } from "../../../../../slices/controlPlane/controlPlaneOpenApi";
+import type { OutcomeFilter } from "./traceCatalogFilters";
 import styles from "./ConversationTraces.module.css";
 
 export const TRACE_LIST_PATH = "/admin/conversation-traces";
 export const TRACE_TRANSLATION_PREFIX = "rework.admin.conversationTraces";
+
+export function useTraceChatHref(conversation: ConversationTraceDetail) {
+  return useHref(
+    conversationHref(
+      encodeURIComponent(conversation.team_id),
+      encodeURIComponent(conversation.agent_instance_id ?? ""),
+      encodeURIComponent(conversation.session_id),
+    ),
+  );
+}
 
 export function canReadTraceArtifact(
   turn: ConversationTraceTurn,
   cutoffRank: number | undefined,
   observedRank: number | null | undefined,
 ): boolean {
-  return (
-    turn.access === "local" ||
-    (turn.access === "shared" && cutoffRank != null && observedRank != null && observedRank <= cutoffRank)
-  );
+  return turn.access === "shared" && cutoffRank != null && observedRank != null && observedRank <= cutoffRank;
 }
 
 export function traceBytes(data: string): Uint8Array<ArrayBuffer> {
@@ -54,20 +62,22 @@ export function downloadTraceBytes(data: string, name: string) {
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+export type CatalogHistory = {
+  pages: readonly string[];
+  openedAt: number;
+  total?: number;
+};
+
 export type TraceInspectorOrigin = {
   listSearch: string;
-  listSteps: number;
+  listHistory?: CatalogHistory;
 };
 
 export function traceInspectorOrigin(state: (Partial<TraceInspectorOrigin> & { fromTraceList?: boolean }) | null) {
-  if (typeof state?.listSearch === "string" && state.listSteps && state.listSteps > 0) {
-    return { listSearch: state.listSearch, listSteps: state.listSteps };
+  if (typeof state?.listSearch === "string") {
+    return { listSearch: state.listSearch, listHistory: state.listHistory };
   }
-  return state?.fromTraceList === true ? { listSearch: "", listSteps: 1 } : null;
-}
-
-export function nextTraceInspectorState(origin: TraceInspectorOrigin | null) {
-  return origin && { ...origin, listSteps: origin.listSteps + 1 };
+  return state?.fromTraceList === true ? { listSearch: "" } : null;
 }
 
 export function TraceInspectorLink({
@@ -78,15 +88,7 @@ export function TraceInspectorLink({
   const current = `?${search}`;
   const replace = current === location.search;
   const origin = traceInspectorOrigin(location.state);
-  return (
-    <Link
-      {...props}
-      to={{ search: current }}
-      replace={replace}
-      state={replace ? origin : nextTraceInspectorState(origin)}
-      preventScrollReset
-    />
-  );
+  return <Link {...props} to={{ search: current }} replace={replace} state={origin} preventScrollReset />;
 }
 
 export function TracePageButtons({
@@ -126,11 +128,28 @@ export function TracePageButtons({
   );
 }
 
-export function TraceOutcomeBadge({ outcome }: { outcome: TraceOutcome | TraceFailureCategory }) {
+export function TraceOutcomeBadge({
+  outcome,
+  streamEnd,
+  contentPolicyHttpStatus,
+  httpStatus,
+}: {
+  outcome: OutcomeFilter;
+  streamEnd?: ConversationTraceTurn["chat_stream_end"];
+  contentPolicyHttpStatus?: ConversationTraceTurn["content_policy_http_status"];
+  httpStatus?: number | null;
+}) {
   const { t } = useTranslation(undefined, { keyPrefix: TRACE_TRANSLATION_PREFIX });
+  const result = streamEnd ?? outcome;
+  const displayedOutcome = result === "disconnected" ? "stream_interrupted" : result;
+  const policyStatus = contentPolicyHttpStatus ?? (httpStatus === 400 || httpStatus === 422 ? httpStatus : null);
   return (
-    <span className={styles.outcome} data-outcome={outcome}>
-      {t(`outcome.${outcome}`)}
+    <span className={styles.outcome} data-outcome={displayedOutcome}>
+      {displayedOutcome === "content_policy_blocked" && policyStatus
+        ? t("outcome.content_policy_blocked_http", { status: policyStatus })
+        : httpStatus
+          ? `HTTP ${httpStatus}`
+          : t(`outcome.${displayedOutcome}`)}
     </span>
   );
 }
@@ -153,7 +172,14 @@ export function TraceIdentifier({ label, value, truncate }: { label: string; val
   const { copied, copyFailed, copy } = useTraceCopy();
   return (
     <div className={styles.identifier}>
-      <code title={truncate ? value : undefined}>{value}</code>
+      {truncate ? (
+        <code className={styles.shortIdentifier} title={value}>
+          <span>{value.slice(0, -5)}</span>
+          <span>{value.slice(-5)}</span>
+        </code>
+      ) : (
+        <code>{value}</code>
+      )}
       <IconButton
         size="2xs"
         variant="icon"
@@ -198,14 +224,14 @@ export function TraceEvidenceTabs<T extends string>({
   onSelect: (tab: T) => void;
 }) {
   return (
-    <div className={styles.tabs} role="group" aria-label={label}>
+    <div className={styles.tabs} role="group" aria-label={label} data-trace-technical-tabs>
       {tabs.map(({ key, label: text }) => (
         <Button
           key={key}
           type="button"
-          size="small"
+          size="2xs"
           color="primary"
-          variant={selected === key ? "filled" : "text"}
+          variant={selected === key ? "tonal" : "text"}
           aria-pressed={selected === key}
           onClick={() => onSelect(key)}
         >

@@ -17,6 +17,7 @@ import { useLocation, useNavigate } from "react-router-dom";
 import MenuPopoverItem from "@shared/molecules/MenuPopover/MenuPopoverItem.tsx";
 import { useManagerPlatformAdmin } from "@core/hooks/useManagerPlatformAdmin";
 import { useOrganizationSupervisionAccess } from "@core/hooks/useOrganizationSupervisionAccess";
+import { useConversationTraceAccess } from "@core/hooks/useConversationTraceAccess";
 import { useOrganizationOwner } from "@core/hooks/useOrganizationOwner";
 import { useUserCapabilities } from "@hooks/useUserCapabilities.ts";
 import { canEnterAdminSection } from "@core/guards/Protected";
@@ -28,12 +29,18 @@ export function AdminConsoleMenuItem({ onClose }: { onClose: () => void }) {
   // Platform pages never mount the business bootstrap; the platform role alone shows Admin there.
   const capabilities = useUserCapabilities(skipsBusinessBootstrap(pathname));
   const organization = useOrganizationOwner();
+  const trace = useConversationTraceAccess();
   const supervision = useOrganizationSupervisionAccess();
   const manager = useManagerPlatformAdmin();
   const offered =
     supervision.offered ||
     manager.isAdmin ||
-    canEnterAdminSection({ ...capabilities, canManageFeatures: organization.isOwner });
+    canEnterAdminSection({
+      ...capabilities,
+      canManageFeatures: organization.isOwner,
+      canManageConversationTraces: trace.canRead,
+      canConfigureConversationTraces: trace.canManage,
+    });
   return offered ? <AdminConsoleLink to="/admin" onClose={onClose} /> : null;
 }
 

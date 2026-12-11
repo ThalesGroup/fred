@@ -49,6 +49,7 @@ Operations: [`/admin`](#admin-routes) · [`/agents`](#agents-routes) · [`/analy
 | --- | --- | --- | --- |
 | GET | `/admin/conversation-traces/{session_id}/history-access` | `get_conversation_trace_history_access` | Required |
 | GET | `/admin/conversation-traces/{session_id}/http-access` | `get_conversation_trace_http_access` | Required |
+| GET | `/admin/conversation-traces/{session_id}/masked-access` | `get_conversation_trace_masked_access` | Required |
 | GET | `/admin/conversation-traces/{session_id}/model-access` | `get_conversation_trace_model_access` | Required |
 | GET | `/admin/conversation-traces/{session_id}/sse-access` | `get_conversation_trace_sse_access` | Required |
 | GET | `/admin/conversation-traces/{session_id}/sse-header-access` | `get_conversation_trace_sse_header_access` | Required |
@@ -252,14 +253,18 @@ Operations: [`/admin`](#admin-routes) · [`/agents`](#agents-routes) · [`/analy
 | PUT | `/organizations/{organization_id}/conversation-traces/settings` | `set_conversation_trace_settings` | Required |
 | GET | `/organizations/{organization_id}/conversation-traces/teams` | `list_conversation_trace_teams` | Required |
 | GET | `/organizations/{organization_id}/conversation-traces/{session_id}` | `get_conversation_trace` | Required |
+| PUT | `/organizations/{organization_id}/conversation-traces/{session_id}/consent` | `record_trace_consent` | Required |
+| GET | `/organizations/{organization_id}/conversation-traces/{session_id}/failures` | `list_conversation_trace_failures` | Required |
 | GET | `/organizations/{organization_id}/conversation-traces/{session_id}/history/{exchange_id}` | `get_conversation_trace_history` | Required |
 | GET | `/organizations/{organization_id}/conversation-traces/{session_id}/http/{exchange_id}` | `list_conversation_trace_http_attempts` | Required |
 | GET | `/organizations/{organization_id}/conversation-traces/{session_id}/http/{exchange_id}/{ref}` | `get_conversation_trace_http_evidence` | Required |
+| GET | `/organizations/{organization_id}/conversation-traces/{session_id}/masked/{exchange_id}/{kind}` | `get_conversation_trace_masked_evidence` | Required |
 | GET | `/organizations/{organization_id}/conversation-traces/{session_id}/model/{exchange_id}` | `list_conversation_trace_model_calls` | Required |
 | GET | `/organizations/{organization_id}/conversation-traces/{session_id}/model/{exchange_id}/{ref}` | `get_conversation_trace_model_evidence` | Required |
 | GET | `/organizations/{organization_id}/conversation-traces/{session_id}/spans/{exchange_id}` | `list_conversation_trace_spans` | Required |
 | GET | `/organizations/{organization_id}/conversation-traces/{session_id}/sse-frames/{exchange_id}/{ref}/{page}` | `get_conversation_trace_sse_frame_page` | Required |
 | GET | `/organizations/{organization_id}/conversation-traces/{session_id}/sse-headers/{exchange_id}/{ref}` | `get_conversation_trace_sse_headers` | Required |
+| GET | `/organizations/{organization_id}/conversation-traces/{session_id}/sse-index/{exchange_id}/{ref}/{page}` | `get_conversation_trace_sse_index_page` | Required |
 | GET | `/organizations/{organization_id}/conversation-traces/{session_id}/sse/{exchange_id}` | `list_conversation_trace_sse_segments` | Required |
 | GET | `/organizations/{organization_id}/conversation-traces/{session_id}/sse/{exchange_id}/{ref}/{index}` | `get_conversation_trace_sse_frame` | Required |
 | GET | `/organizations/{organization_id}/conversation-traces/{session_id}/tool/{exchange_id}` | `list_conversation_trace_tool_calls` | Required |
@@ -423,6 +428,7 @@ Operations: [`/admin`](#admin-routes) · [`/agents`](#agents-routes) · [`/analy
 | DELETE | `/spaces/{space_id}/sessions/{session_id}/trace-consent` | `revoke_trace_consent` | Required |
 | GET | `/spaces/{space_id}/sessions/{session_id}/trace-incident/{error_ref}` | `get_trace_incident_offer` | Required |
 | PUT | `/spaces/{space_id}/sessions/{session_id}/trace-incident/{error_ref}` | `share_trace_incident` | Required |
+| PUT | `/spaces/{space_id}/sessions/{session_id}/trace-stop/{segment_id}` | `record_chat_stream_stop` | Required |
 | GET | `/spaces/{space_id}/skills` | `list_skills` | Required |
 | POST | `/spaces/{space_id}/skills` | `create_skill` | Required |
 | GET | `/spaces/{space_id}/skills/scope` | `skill_scope` | Required |

@@ -20,11 +20,12 @@ import styles from "./SourcesPanel.module.css";
 
 interface SourcesPanelProps {
   sources: VectorSearchHit[];
+  readOnly?: boolean;
   /** 1-based index of the source highlighted via a citation badge click */
   activeIndex?: number | null;
 }
 
-export function SourcesPanel({ sources, activeIndex }: SourcesPanelProps) {
+export function SourcesPanel({ sources, activeIndex, readOnly = false }: SourcesPanelProps) {
   const [expanded, setExpanded] = useState(true);
   const [selected, setSelected] = useState<{ source: VectorSearchHit; index: number } | null>(null);
 
@@ -51,13 +52,13 @@ export function SourcesPanel({ sources, activeIndex }: SourcesPanelProps) {
               source={src}
               index={i + 1}
               active={activeIndex === i + 1}
-              onSelect={(s) => setSelected({ source: s, index: i + 1 })}
+              onSelect={readOnly ? undefined : (s) => setSelected({ source: s, index: i + 1 })}
             />
           ))}
         </div>
       )}
 
-      {selected && (
+      {!readOnly && selected && (
         <SourceDetailModal source={selected.source} index={selected.index} onClose={() => setSelected(null)} />
       )}
     </div>

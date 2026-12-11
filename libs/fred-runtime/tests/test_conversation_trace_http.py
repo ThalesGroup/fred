@@ -36,11 +36,15 @@ from fred_core.conversation_trace import (
     TraceSseAvailability,
     TraceSseEnding,
     TraceSseKind,
+    TraceSseLane,
+    TraceSseRelay,
+    TraceSseSegment,
     TraceToolOutcome,
     TraceToolSource,
 )
 from fred_core.filesystem.local_filesystem import LocalFilesystem
 from fred_core.model.http_capture import active_http_capture
+from fred_core.model.sse_relay import RelayFrameOrigin
 from fred_core.model.streamed_tool_call_ids import AsyncToolCallIdTransport
 from fred_runtime.app import (
     conversation_trace_artifacts,
@@ -760,6 +764,76 @@ async def test_partial_sse_keeps_exact_line_endings_and_separates_gap_from_lifet
 
 
 @pytest.mark.asyncio
+async def test_relay_samples_are_grouped_by_provider_and_bounded_per_segment(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def publish(_ref: TraceBlockRef, _data: bytes) -> None:
+        pass
+
+    writer = TraceBlockWriter(publish)
+    buffer = HttpTurnBuffer(block_writer=writer)
+    started = monotonic()
+    buffer.start_stream(started, 1000)
+    monkeypatch.setattr(conversation_trace_artifacts, "TRACE_MAX_SSE_RELAY_SAMPLES", 2)
+    now = started + 10.125
+    monkeypatch.setattr(conversation_trace_artifacts, "monotonic", lambda: now)
+
+    request = httpx.Request("POST", "https://example.com/v1/chat/completions")
+    first = buffer.begin_http(request, call_id="call-first", number=1)
+    second = buffer.begin_http(request, call_id="call-second", number=1)
+    assert first is not None and first.sse is not None
+    assert second is not None and second.sse is not None
+    response = httpx.Response(200, headers={"content-type": "text/event-stream"})
+    first.headers(response)
+    second.headers(response)
+    provider_frame = b'data: {"choices":[{"delta":{"content":"fixture"}}]}\n\n'
+    first_received = first.sse_chunk(provider_frame)
+    assert first_received == 11_125
+    now = started + 10.25
+    second_received = second.sse_chunk(provider_frame.rstrip(b"\n") + b"\r\n\r")
+    assert second_received == 11_250
+    assert second.sse.frame_count == 0
+
+    now = started + 10.5
+    client_frame = b'data: {"kind":"assistant_delta","delta":"fixture"}\n\n'
+    buffer.emit(client_frame, "assistant_delta")
+    buffer.emit(
+        client_frame, "assistant_delta", RelayFrameOrigin(first.ref, 9, first_received)
+    )
+    buffer.emit(
+        client_frame, "assistant_delta", RelayFrameOrigin("missing", 0, first_received)
+    )
+    buffer.emit(client_frame, "assistant_delta", RelayFrameOrigin(second.ref, 0, 11600))
+    first_origin = RelayFrameOrigin(first.ref, 0, first_received)
+    buffer.emit(client_frame, "assistant_delta", first_origin)
+    buffer.emit(client_frame, "assistant_delta", first_origin)
+    buffer.emit(
+        client_frame,
+        "assistant_delta",
+        RelayFrameOrigin(second.ref, 0, second_received),
+    )
+    second.sse_chunk(b"\n")
+    buffer.close()
+    buffer.emit(client_frame, "assistant_delta", first_origin)
+    await writer.finish()
+
+    first_relay = first.sse.summary(stored=True).relay
+    second_lane = second.sse.summary(stored=False)
+    second_relay = second_lane.relay
+    assert first_relay is not None
+    assert first_relay.counts_ms == {375: 2}
+    assert first_relay.pair_count == 2
+    assert second_relay is not None
+    assert second_relay.counts_ms == {}
+    assert second_relay.pair_count == 1
+    assert (
+        TraceSseLane.model_validate_json(second_lane.model_dump_json()) == second_lane
+    )
+    assert buffer.outgoing is not None
+    assert buffer.outgoing.summary(stored=True).relay is None
+
+
+@pytest.mark.asyncio
 async def test_transport_preserves_attempt_bytes_and_private_storage(
     trace_storage: tuple[TraceHttpArtifactStore, TraceBlockWriter],
 ):
@@ -1443,3 +1517,33 @@ async def test_remote_http_evidence_stays_with_overlapping_tools(
     saved = await store.read_tool("session", kf_tool.ref)
     assert saved.input == {"top_k": 2}
     assert saved.output == {"text": "Transformed tool error"}
+
+
+@pytest.mark.parametrize(
+    ("counts_ms", "pair_count"),
+    [({0: 2049}, 2049), ({0: 1024, 1: 1025}, 2049), ({0: 2}, 1), ({-1: 1}, 1)],
+)
+def test_relay_contract_rejects_unbounded_or_invalid_samples(counts_ms, pair_count):
+    with pytest.raises(ValueError):
+        TraceSseRelay(counts_ms=counts_ms, pair_count=pair_count)
+
+
+def test_relay_contract_bounds_whole_segment_and_rejects_outgoing_samples():
+    lane = TraceSseLane(
+        ref="a" * 32,
+        started_ms=0,
+        headers_ms=None,
+        end_ms=1,
+        last_event_ms=1,
+        longest_gap=None,
+        availability=TraceSseAvailability.CAPTURED,
+        ending=TraceSseEnding.COMPLETED,
+        frame_count=1,
+        relay=TraceSseRelay(counts_ms={0: 1025}, pair_count=1025),
+    )
+    with pytest.raises(ValueError, match="relay sample limit"):
+        TraceSseSegment(
+            observed_through_rank=None, outgoing=None, provider=[lane, lane]
+        )
+    with pytest.raises(ValueError, match="provider lane"):
+        TraceSseSegment(observed_through_rank=None, outgoing=lane, provider=[])

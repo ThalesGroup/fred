@@ -116,6 +116,7 @@ from fred_core.logs.http import (
 )
 from fred_core.logs.log_setup import log_setup
 from fred_core.logs.propagation import outbound_context_headers
+from fred_core.model.sse_relay import RelayFrameOrigin, get_relay_frame_origin
 from fred_core.security.delegation import (
     AssertedUser,
     DelegationGrant,
@@ -3425,6 +3426,16 @@ async def _rank_runtime_event(
     return payload
 
 
+class _RelayedRuntimePayload(dict[str, Any]):
+    """Carry frame timing without exposing it in the serialized event."""
+
+    __slots__ = ("origin",)
+
+    def __init__(self, payload: dict[str, Any], origin: RelayFrameOrigin) -> None:
+        super().__init__(payload)
+        self.origin: RelayFrameOrigin | None = origin
+
+
 class _TurnEventExpander:
     def __init__(
         self,
@@ -4583,6 +4594,9 @@ async def _stream(
                 on_start()
             async for runtime_payload in events:
                 for payload in expander.expand(runtime_payload):
+                    origin = None
+                    if isinstance(payload, _RelayedRuntimePayload):
+                        origin, payload.origin = payload.origin, None
                     payload = await _rank_runtime_event(
                         payload,
                         ranker,
@@ -4614,7 +4628,9 @@ async def _stream(
                         yield frame
                         if capture is not None and capture.http is not None:
                             capture.http.emit(
-                                frame.encode("utf-8"), str(payload.get("kind", ""))
+                                frame.encode("utf-8"),
+                                str(payload.get("kind", "")),
+                                origin,
                             )
         finally:
             await complete_cleanup(payloads.aclose())
@@ -6063,7 +6079,9 @@ def _event_payload(event: RuntimeEvent, language: str | None) -> dict[str, Any]:
         event = event.model_copy(
             update={"failure": describe_failure(event.failure, language)}
         )
-    return event.model_dump(mode="json")
+    payload = event.model_dump(mode="json")
+    origin = get_relay_frame_origin(event)
+    return _RelayedRuntimePayload(payload, origin) if origin else payload
 
 
 def _terminal_execute_payload(
@@ -8251,7 +8269,9 @@ def create_agent_app(
         container = build_pod_container(config)
         try:
             container.initialize_kpi_writer()
-            container.initialize_control_plane_client()
+            container.initialize_control_plane_client(
+                workload_token_provider=delegation.workload_token_provider
+            )
             bootstrap_observability(
                 config.observability, kpi_writer=container.get_kpi_writer()
             )

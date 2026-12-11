@@ -27,6 +27,7 @@ import contextvars
 import json
 import logging
 from collections.abc import Iterator
+from pathlib import Path
 from threading import Event, Lock
 from time import monotonic
 from types import SimpleNamespace
@@ -52,6 +53,7 @@ from fred_core.conversation_trace import (
     OtlpTraceSpan,
     TraceAdmission,
     TraceFinalization,
+    TraceFinalizationFacts,
     TraceOutcome,
 )
 from fred_core.filesystem.local_filesystem import LocalFilesystem
@@ -61,6 +63,8 @@ from fred_core.kpi.log_kpi_store import KpiLogStore
 from fred_core.kpi.noop_kpi_writer import NoOpKPIWriter
 from fred_core.kpi.prometheus_kpi_store import PrometheusKPIStore
 from fred_core.logs.context import current_context
+from fred_core.model.openai_chat import FredChatOpenAI
+from fred_core.model.streamed_tool_call_ids import AsyncToolCallIdTransport
 from fred_core.security.delegation import (
     AssertedUser,
     get_delegation_config,
@@ -115,7 +119,7 @@ from fred_sdk.contracts.runtime import (
 )
 from langchain_core.messages import AIMessage
 from langgraph.checkpoint.base import CheckpointTuple, empty_checkpoint
-from pydantic import AnyHttpUrl, ValidationError
+from pydantic import AnyHttpUrl, SecretStr, ValidationError
 from weaver_fixtures import (
     INSTANCE_ID,
     SPACE_ID,
@@ -360,8 +364,9 @@ def _build_test_config(
     return migrate_test_config(config)
 
 
+@pytest.mark.parametrize("control_plane", [False, True])
 def test_lifespan_identifies_this_pod_by_slug_in_logs_and_runtime_config(
-    monkeypatch, tmp_path
+    monkeypatch, tmp_path, restore_pod_security, control_plane
 ) -> None:
     """Both telemetry streams must name the pod by `app.runtime_id`.
 
@@ -385,14 +390,39 @@ def test_lifespan_identifies_this_pod_by_slug_in_logs_and_runtime_config(
 
     monkeypatch.setattr(agent_app_module, "log_setup", _record_log_setup)
 
+    from fred_runtime.common import outbound_credentials
+
+    provider = StaticWorkloadTokens()
+    monkeypatch.setattr(
+        outbound_credentials, "build_workload_token_provider", lambda _: provider
+    )
+    monkeypatch.setattr(ConversationTraceClient, "_clean_storage", AsyncMock())
     app = create_agent_app(
         registry={_EchoAgent().agent_id: _EchoAgent()},
-        config=_build_test_config(tmp_path),
+        config=_build_test_config(
+            tmp_path,
+            control_plane_url="http://control-plane.invalid" if control_plane else None,
+        ),
     )
 
-    with TestClient(app):
+    with TestClient(app) as client:
         assert get_runtime_context().config.service_name == "test-pod"
+        container = get_pod_container_from_app(app)
+        capture = container.conversation_trace_client
+        if control_plane:
+            assert capture is not None and capture.artifacts is not None
+            assert client.portal is not None
+            assert (
+                client.portal.call(capture.binding_authorization)
+                == "Bearer workload-token"
+            )
+            delegation = outbound_credentials.get_delegation_runtime()
+            assert delegation is not None
+            assert delegation.workload_token_provider is provider
+        else:
+            assert capture is None
 
+    assert container.get_control_plane_http_client().is_closed
     assert log_setup_calls == ["test-pod"]
 
 
@@ -1776,6 +1806,7 @@ async def test_lost_admission_ack_finishes_with_facts_only(
         assert capture.http is None
         assert capture.capture_id is None
         capture.note_event({"kind": "final"})
+        capture.content_policy_blocked = True
         capture.finish(
             object(),
             session_id="session",
@@ -1798,6 +1829,8 @@ async def test_lost_admission_ack_finishes_with_facts_only(
     report = json.loads(recovery.content)
     assert report["admission"] == json.loads(admission.content)
     assert report["facts"]["outcome"] == "completed"
+    assert report["facts"]["content_policy_blocked"] is True
+    assert "X-Fred-Trace-Content-Policy" not in recovery.headers
     assert (
         not {"storage", "sse", "http_attempts", "tool_calls", "model_calls"}
         & report["facts"].keys()
@@ -2059,6 +2092,7 @@ async def test_trace_finalization_preserves_otel_evidence(
     def receive(request: httpx.Request) -> httpx.Response:
         payload = json.loads(request.content)
         posted.append(payload)
+        assert "X-Fred-Trace-Content-Policy" not in request.headers
         return httpx.Response(status)
 
     config = _build_test_config(
@@ -2069,6 +2103,7 @@ async def test_trace_finalization_preserves_otel_evidence(
         try:
             result = TraceFinalization(
                 outcome=TraceOutcome.COMPLETED,
+                content_policy_blocked=True,
                 duration_ms=5,
                 otel_spans=[
                     OtlpTraceSpan(
@@ -2084,6 +2119,17 @@ async def test_trace_finalization_preserves_otel_evidence(
         finally:
             await client.drain()
     assert len(posted) == 1
+    assert posted[0]["content_policy_blocked"] is True
+    facts = {
+        key: value
+        for key, value in posted[0].items()
+        if key in TraceFinalizationFacts.model_fields
+    }
+    assert TraceFinalizationFacts.model_validate(facts).content_policy_blocked
+    assert (
+        "content_policy_blocked"
+        in TraceFinalizationFacts.model_json_schema()["properties"]
+    )
     assert posted[0]["otel_spans"] == [result.otel_spans[0].model_dump(mode="json")]
 
 
@@ -6917,3 +6963,97 @@ def test_evaluate_refuses_unsupported_effort_before_model_execution(
     assert response.status_code == 409, response.text
     assert response.json()["detail"]["code"] == "reasoning_effort_unsupported"
     build.assert_not_called()
+
+
+def test_managed_sse_records_relay_pairs_without_changing_client_events(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def frame(delta: dict[str, str], finish_reason: str | None = None) -> bytes:
+        value = {
+            "id": "chatcmpl-test",
+            "object": "chat.completion.chunk",
+            "created": 0,
+            "model": "synthetic",
+            "choices": [{"index": 0, "delta": delta, "finish_reason": finish_reason}],
+        }
+        return b"data: " + json.dumps(value).encode() + b"\n\n"
+
+    provider_body = (
+        frame({"role": "assistant", "content": "same"})
+        + frame({"content": "same"})
+        + frame({}, "stop")
+        + b"data: [DONE]\n\n"
+    )
+    upstream = httpx.AsyncClient(
+        transport=AsyncToolCallIdTransport(
+            httpx.MockTransport(
+                lambda _: httpx.Response(
+                    200,
+                    headers={"content-type": "text/event-stream"},
+                    stream=httpx.ByteStream(provider_body),
+                )
+            )
+        )
+    )
+    model = FredChatOpenAI(
+        api_key=SecretStr("fixture"),  # pragma: allowlist secret
+        base_url="https://provider.test/v1",
+        model="synthetic",
+        streaming=True,
+        http_async_client=upstream,
+    )
+    monkeypatch.setattr(
+        agent_app_module,
+        "_build_chat_model_factory",
+        lambda _: StaticChatModelFactory(model),
+    )
+    writer = MagicMock(spec=TraceBlockWriter)
+    writer.value_capacity = 1024 * 1024
+    writer.remaining_capacity = writer.value_capacity
+    writer.append.return_value = ()
+    buffer = HttpTurnBuffer(block_writer=writer)
+    capture = ManagedTurnCapture("trace-fixture", MagicMock(), http=buffer)
+    monkeypatch.setattr(
+        agent_app_module, "_admit_managed_turn_capture", AsyncMock(return_value=capture)
+    )
+    monkeypatch.setattr(ManagedTurnCapture, "finish", MagicMock())
+    definition = _EchoAgent()
+    app = create_managed_app(
+        monkeypatch,
+        registry={definition.agent_id: definition},
+        config=_build_test_config(tmp_path),
+    )
+    try:
+        with TestClient(
+            app, headers={"Authorization": "Bearer test-person-token"}
+        ) as client:
+            response = client.post(
+                "/pod/v1/agents/execute/stream",
+                json=managed_payload(
+                    {
+                        "agent_id": definition.agent_id,
+                        "input": "Echo identical fragments.",
+                        "session_id": "relay-example",
+                    }
+                ),
+            )
+            response.raise_for_status()
+    finally:
+        asyncio.run(upstream.aclose())
+    events = [
+        json.loads(line[6:])
+        for line in response.text.splitlines()
+        if line.startswith("data: ")
+    ]
+    assert [
+        event["delta"] for event in events if event["kind"] == "assistant_delta"
+    ] == [
+        "same",
+        "same",
+    ]
+    assert "relay_origin" not in response.text
+    (attempt,) = buffer.attempts
+    assert attempt.sse is not None
+    relay = attempt.sse.summary(stored=True).relay
+    assert relay is not None
+    assert relay.pair_count == sum(relay.counts_ms.values()) == 2

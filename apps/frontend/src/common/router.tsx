@@ -42,7 +42,11 @@ import BusinessProcessesPage from "@components/pages/BusinessProcessesPage/Busin
 import TeamProjectsPage from "@components/pages/TeamProjectsPage/TeamProjectsPage.tsx";
 import TeamResourcesPage from "@components/pages/TeamResourcesPage/TeamResourcesPage.tsx";
 import TeamWikiPage from "@components/pages/TeamWikiPage/TeamWikiPage.tsx";
-import TeamSettingsPage from "@components/pages/TeamSettingsPage/TeamSettingsPage.tsx";
+import { useConversationTraceAccess } from "@core/hooks/useConversationTraceAccess";
+import ConversationTraceListPage from "@components/pages/admin/ConversationTraces/ConversationTraceListPage";
+import ConversationTraceInspectorPage from "@components/pages/admin/ConversationTraces/ConversationTraceInspectorPage";
+import { ConversationTraceSettingsPage } from "@components/pages/admin/ConversationTraces/ConversationTraceSettings";
+import TeamSettingsPage, { OrganizationObserversPage } from "@components/pages/TeamSettingsPage/TeamSettingsPage.tsx";
 import TeamLandingPage from "@components/pages/TeamSettingsPage/TeamLandingPage";
 import TeamUsagePage from "@components/pages/TeamUsagePage/TeamUsagePage.tsx";
 import ReleaseNotesPage from "@components/pages/ReleaseNotesPage/ReleaseNotesPage.tsx";
@@ -126,10 +130,17 @@ const AdminIndexRoute = () => {
   const { isLoading, ...capabilities } = useUserCapabilities();
   const manager = useManagerPlatformAdmin();
   const organization = useOrganizationOwner();
+  const trace = useConversationTraceAccess();
+  if (trace.isLoading) return null;
   if (organization.isLoading || (organization.isFetching && !organization.currentData)) return null;
   if (isLoading || manager.isLoading || supervision.loading) return null;
   const target = adminIndexPath({
-    capabilities: { ...capabilities, canManageFeatures: organization.isOwner },
+    capabilities: {
+      ...capabilities,
+      canManageFeatures: organization.isOwner,
+      canManageConversationTraces: trace.canRead,
+      canConfigureConversationTraces: trace.canManage,
+    },
     supervision: supervision.allowed,
     platformAccessEnabled: !!getConfig()?.platform_access_enabled,
     platformOwner: manager.isAdmin,
@@ -332,19 +343,35 @@ const applicationRoutes: RouteObject[] = [
       },
       {
         path: "admin/conversation-traces/settings",
-        element: <Navigate to="/admin" replace />,
+        element: (
+          <Protected requires="conversationTraceSettings">
+            <ConversationTraceSettingsPage />
+          </Protected>
+        ),
       },
       {
         path: "admin/observers",
-        element: <Navigate to="/admin" replace />,
+        element: (
+          <Protected requires="conversationTraceSettings">
+            <OrganizationObserversPage />
+          </Protected>
+        ),
       },
       {
         path: "admin/conversation-traces",
-        element: <Navigate to="/admin" replace />,
+        element: (
+          <Protected requires="conversationTraces">
+            <ConversationTraceListPage />
+          </Protected>
+        ),
       },
       {
         path: "admin/conversation-traces/:sessionId",
-        element: <Navigate to="/admin" replace />,
+        element: (
+          <Protected requires="conversationTraces">
+            <ConversationTraceInspectorPage />
+          </Protected>
+        ),
       },
       {
         path: "admin/analytics",

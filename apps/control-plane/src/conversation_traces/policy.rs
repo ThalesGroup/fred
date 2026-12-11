@@ -31,23 +31,18 @@ pub(super) async fn settings(pool: &PgPool, org: Uuid) -> AppResult<Conversation
         },
     })
 }
-async fn admin(s: &AppState, actor: &str, org: Uuid) -> AppResult<()> {
-    authorization::authorize_organization(
-        &s.pool,
-        actor,
-        org,
-        SpacePermission::AdministerOrganization,
-    )
-    .await?;
-    Ok(())
-}
 #[utoipa::path(get,path="/organizations/{organization_id}/conversation-traces/settings",params(("organization_id"=Uuid,Path)),responses((status=200,body=ConversationTraceSettings)))]
 async fn get_conversation_trace_settings(
     State(s): State<AppState>,
     AdmittedUser(user): AdmittedUser,
     ApiPath(org): ApiPath<Uuid>,
 ) -> AppResult<Json<ConversationTraceSettings>> {
-    admin(&s, &user.uid, org).await?;
+    let facts = authorization::load_facts(&s.pool, &user.uid, org).await?;
+    if facts.space.kind != crate::domain::SpaceKind::Organization {
+        return Err(AppError::NotFound);
+    }
+    authorization::decide(&facts, SpacePermission::ObserveOrganization)
+        .or_else(|_| authorization::decide(&facts, SpacePermission::AdministerOrganization))?;
     Ok(Json(settings(&s.pool, org).await?))
 }
 #[utoipa::path(put,path="/organizations/{organization_id}/conversation-traces/settings",params(("organization_id"=Uuid,Path)),request_body=ConversationTraceSettingsUpdate,responses((status=200,body=ConversationTraceSettings)))]
@@ -112,6 +107,18 @@ async fn delete_conversation_traces(
         org,
         SpacePermission::AdministerOrganization,
     )
+    .await?;
+    // Serialize with consent publication (organization, then session). A separate
+    // statement refreshes the deletion snapshot after waiting for an active writer.
+    sqlx::query_scalar::<_, Uuid>(
+        "select m.session_id from session_metadata m
+         join space sp on sp.id=m.space_id
+         where m.session_id=any($1) and sp.organization_id=$2
+         order by m.session_id for update of m",
+    )
+    .bind(&ids)
+    .bind(org)
+    .fetch_all(&mut *tx)
     .await?;
     let removed: i64=sqlx::query_scalar("with removed as (delete from conversation_trace where organization_id=$1 and session_id=any($2) returning session_id), revoked as (delete from conversation_trace_consent c where c.session_id=any($2) and exists(select 1 from session_metadata m join space s on s.id=m.space_id where m.session_id=c.session_id and s.organization_id=$1) returning session_id) select count(distinct session_id) from (select session_id from removed union select session_id from revoked) affected")
         .bind(org).bind(ids).fetch_one(&mut *tx).await?;

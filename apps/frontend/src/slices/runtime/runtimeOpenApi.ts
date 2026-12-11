@@ -229,6 +229,7 @@ const injectedRtkApi = api.injectEndpoints({
           after_exchange: queryArg.afterExchange,
           exchange_id: queryArg.exchangeId,
           latest_only: queryArg.latestOnly,
+          exchange_ids: queryArg.exchangeIds,
         },
       }),
     }),
@@ -545,6 +546,7 @@ export type ListTraceHistoryTurnsApiArg = {
   afterExchange?: string;
   exchangeId?: string | null;
   latestOnly?: boolean;
+  exchangeIds?: string[] | null;
 };
 export type GetTraceHistoryTranscriptApiResponse = /** status 200 Successful Response */ TraceHistoryTranscript;
 export type GetTraceHistoryTranscriptApiArg = {

@@ -22,7 +22,7 @@ import { InlineDrawer } from "../../InlineDrawer/InlineDrawer";
 import { TOUR_ANCHORS } from "@rework/features/onboarding/tourAnchors";
 import { HitlChoiceRecap } from "../../HitlAnswerSummary/HitlChoiceRecap";
 import { hitlAnswerSummaryForTool } from "@rework/utils/hitlAnswerSummary";
-import { MarkdownRenderer } from "../../MarkdownRenderer/MarkdownRenderer";
+import { MarkdownRenderer, MarkdownImageLabel } from "../../MarkdownRenderer/MarkdownRenderer";
 import type {
   ConversationFileFact,
   RagSearchResult,
@@ -87,10 +87,11 @@ interface TraceDetailDrawerProps {
   /** The conversation's entries, which name the documents a step targeted. */
   entries?: TraceEntry[];
   onClose: () => void;
+  localLinksAsText?: boolean;
 }
 
 /** Pretty, markdown-rendered view for reasoning / note text entries. */
-function TextDetail({ entry }: { entry: TraceEntry }) {
+function TextDetail({ entry, localLinksAsText }: { entry: TraceEntry; localLinksAsText: boolean }) {
   const extras = entry.kind === "solo" ? thoughtExtras(entry.message) : {};
   const phase = phaseKeyForEntry(entry);
   const source = sourceForEntry(entry);
@@ -119,7 +120,14 @@ function TextDetail({ entry }: { entry: TraceEntry }) {
           header + conclusion. */}
       {text && (
         <div className={styles.markdown}>
-          <MarkdownRenderer text={text} streaming={isStreaming} externalImagesAsLinks />
+          <MarkdownRenderer
+            text={text}
+            streaming={isStreaming}
+            externalImagesAsLinks
+            localLinksAsText={localLinksAsText}
+            diagramsAsCode={localLinksAsText}
+            imageRenderer={localLinksAsText ? MarkdownImageLabel : undefined}
+          />
         </div>
       )}
 
@@ -210,21 +218,27 @@ const SqlToolDetail = memo(function SqlToolDetail({ data, content }: { data: Sql
 });
 
 /** Curated view for RAG/vector-search tools: the query plus retrieved sources. */
-function RagToolDetail({ data }: { data: RagSearchResult }) {
+function RagToolDetail({ data, localLinksAsText }: { data: RagSearchResult; localLinksAsText: boolean }) {
   return (
     <div className={styles.detail}>
       <p className={styles.detailTitle}>{data.query}</p>
-      <SourcesPanel sources={data.hits} />
+      <SourcesPanel sources={data.hits} readOnly={localLinksAsText} />
     </div>
   );
 }
 
 /** Curated view for the on-demand document summarizer: the generated summary as prose. */
-function SummarizeDocumentDetail({ text }: { text: string }) {
+function SummarizeDocumentDetail({ text, localLinksAsText }: { text: string; localLinksAsText: boolean }) {
   return (
     <div className={styles.detail}>
       <div className={styles.markdown}>
-        <MarkdownRenderer text={text} externalImagesAsLinks />
+        <MarkdownRenderer
+          text={text}
+          externalImagesAsLinks
+          localLinksAsText={localLinksAsText}
+          diagramsAsCode={localLinksAsText}
+          imageRenderer={localLinksAsText ? MarkdownImageLabel : undefined}
+        />
       </div>
     </div>
   );
@@ -338,10 +352,12 @@ function ToolDetail({
   entry,
   entries,
   messages,
+  localLinksAsText,
 }: {
   entry: Extract<TraceEntry, { kind: "combo" }>;
   entries: TraceEntry[];
   messages?: ChatMessage[];
+  localLinksAsText: boolean;
 }) {
   const data = useMemo(() => (entry.result ? parseToolResultContent(entry.result) : null), [entry.result]);
   const sqlResult = useMemo(() => asSqlQueryResult(data), [data]);
@@ -355,6 +371,7 @@ function ToolDetail({
         kind={webKind}
         target={webResearchTarget(webKind, toolArgs(entry.call))}
         result={webResult}
+        localLinksAsText={localLinksAsText}
       />
     );
   }
@@ -372,6 +389,7 @@ function ToolDetail({
       <TabularToolDetail
         key={toolCallId(entry.call)}
         data={tabular}
+        localLinksAsText={localLinksAsText}
         documentName={
           tabular.kind === "markdown"
             ? (resolveTraceDocument(entries, tabular.documentUid, toolCallId(entry.call))?.name ?? null)
@@ -393,11 +411,11 @@ function ToolDetail({
       />
     );
   const ragResult = asRagSearchResult(data);
-  if (ragResult) return <RagToolDetail data={ragResult} />;
+  if (ragResult) return <RagToolDetail data={ragResult} localLinksAsText={localLinksAsText} />;
   const name = toolName(entry.call);
   if (isReadDocumentTool(name)) return <ReadDocumentDetail target={readDocumentTarget(entry, entries)} />;
   if (entry.result && isSummarizeDocumentTool(name)) {
-    return <SummarizeDocumentDetail text={toolResultContent(entry.result)} />;
+    return <SummarizeDocumentDetail text={toolResultContent(entry.result)} localLinksAsText={localLinksAsText} />;
   }
   if (entry.result && isDocumentTreeTool(name) && toolResultOk(entry.result)) {
     const tree = parseDocumentTreeTrace(toolResultContent(entry.result));
@@ -424,7 +442,13 @@ function ErrorDetail({ entry }: { entry: TraceEntry }) {
   );
 }
 
-export function TraceDetailDrawer({ entry, messages, entries = [], onClose }: TraceDetailDrawerProps) {
+export function TraceDetailDrawer({
+  entry,
+  messages,
+  entries = [],
+  onClose,
+  localLinksAsText = false,
+}: TraceDetailDrawerProps) {
   const { t } = useTranslation();
   const label = entry ? entryLabel(entry, (key, values) => t(key, values), entries) : "";
   const isError = entry?.kind === "solo" && statusForEntry(entry) === "error";
@@ -471,9 +495,9 @@ export function TraceDetailDrawer({ entry, messages, entries = [], onClose }: Tr
         (isError ? (
           <ErrorDetail entry={entry} />
         ) : entry.kind === "combo" ? (
-          <ToolDetail entry={entry} entries={entries} messages={messages} />
+          <ToolDetail entry={entry} entries={entries} messages={messages} localLinksAsText={localLinksAsText} />
         ) : (
-          <TextDetail entry={entry} />
+          <TextDetail entry={entry} localLinksAsText={localLinksAsText} />
         ))}
     </InlineDrawer>
   );

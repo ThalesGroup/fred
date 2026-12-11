@@ -106,12 +106,25 @@ capture controls and collection commands live in the
 [runtime guide](../../libs/fred-runtime/README.md) and
 [collection guide](../../developer_tools/benchmarks/README.md#local-collection-one-turn-then-a-campaign).
 
-Conversation content capture is disabled in Weaver. Its administration and sharing
-controls are not exposed; previous browser routes redirect to administration.
-The runtime does not create a capture client, and Control Plane rejects the retained
-conversation-trace routes with 404, including admission and settings updates.
-Existing lifecycle erasure still applies to stored data. This does not disable
-logs, metrics or OpenTelemetry spans.
+The conversation-trace implementation is connected to the runtime's shared HTTP
+client and workload identity, independently of delegated turn credentials. Capture
+remains disabled by default; organization settings govern sampling, retention and
+capacity. Direct organization Observers and Admins may read those settings; only
+Admins change them, and administration does not grant evidence access. Observers
+use the runtime's existing masked projections without
+consent; original evidence still requires a current grant covering its observed
+history rank. Exports distinguish metadata, masked evidence and consent-scoped
+content, with masked projections outside the grant. These readers reuse the same
+capture indexes and recheck access after reads; they do not create retained copies.
+SSE index pages expose only frame times and kinds, without granting frame content.
+All diagnostic responses use `Cache-Control: no-store`. A conversation owner's
+stop annotation records intent on the existing segment; it distinguishes an
+interrupted stream from a disconnection without controlling execution or changing
+an established success or failure. Existing lifecycle deletion revokes access and
+queues physical erasure; no evidence is retained for later inspection after
+deletion. Code integration and deployed journey acceptance remain separate; this
+implementation description does not establish local k3d or integration-platform
+reception. Logs, metrics and OpenTelemetry spans remain independent.
 
 ## Errors
 

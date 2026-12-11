@@ -46,6 +46,20 @@ vi.mock("@shared/molecules/HitlPrompt/HitlPrompt.tsx", () => ({
   ),
 }));
 
+vi.mock("../TraceIncidentShare", () => ({
+  TraceIncidentShare: ({
+    spaceId,
+    sessionId,
+    errorRef,
+    turnPending,
+  }: {
+    spaceId: string;
+    sessionId: string;
+    errorRef: string;
+    turnPending: boolean;
+  }) => <aside data-incident={`${spaceId}:${sessionId}:${errorRef}`} data-pending={turnPending} />,
+}));
+
 import { ConversationThread } from "./ConversationThread";
 import { toThreadMessages } from "../toThreadMessages";
 
@@ -188,4 +202,39 @@ describe("ConversationThread HITL input policy wiring", () => {
     expect(html).toContain("Second question");
     expect(html).not.toContain('data-has-change-handler="true"');
   });
+});
+
+it.each([undefined, "owner-space"])("offers incident sharing only with the owner's explicit space (%s)", (spaceId) => {
+  const messages = toThreadMessages(
+    [
+      {
+        session_id: "session",
+        exchange_id: "exchange",
+        rank: 1,
+        timestamp: "2026-12-01T10:00:00Z",
+        role: "system",
+        channel: "error",
+        parts: [{ type: "text", text: "Failure" }],
+        metadata: { support_error_ref: "error-reference" },
+      },
+    ],
+    false,
+  );
+  const html = renderToStaticMarkup(
+    <ConversationThread
+      traceConsentSpaceId={spaceId}
+      messages={messages}
+      pendingHitl={null}
+      isLoading={false}
+      isStreaming
+      scrollContainerRef={createRef<HTMLDivElement>()}
+      onHitlAnswer={() => {}}
+      hitlFreeText=""
+      onHitlFreeTextChange={() => {}}
+    />,
+  );
+  if (spaceId) {
+    expect(html).toContain('data-incident="owner-space:session:error-reference"');
+    expect(html).toContain('data-pending="true"');
+  } else expect(html).not.toContain("data-incident");
 });

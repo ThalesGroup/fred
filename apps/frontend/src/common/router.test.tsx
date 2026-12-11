@@ -12,7 +12,9 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { Navigate, type RouteObject } from "react-router-dom";
+import { type RouteObject } from "react-router-dom";
+import { isValidElement } from "react";
+import { Protected } from "@core/guards/Protected";
 import { describe, expect, it, vi } from "vitest";
 import { isWeaverContentRoute } from "@core/utils/weaverContentRoute";
 import { PageError, RouteError } from "@components/pages/PageError/PageError";
@@ -130,14 +132,16 @@ it("serves a team's projects page under Weaver admission only", () => {
   expect(isWeaverContentRoute("/team/team-1/projects")).toBe(true);
 });
 
-it("redirects retired capture URLs to administration without mounting capture screens", () => {
+it("activates diagnostic routes under their distinct native organization guards", () => {
   const main = routes[0].children?.find((route) => route.path === "/");
-  for (const path of [
-    "admin/conversation-traces",
-    "admin/conversation-traces/settings",
-    "admin/conversation-traces/:sessionId",
-    "admin/observers",
+  for (const [path, requires] of [
+    ["admin/conversation-traces", "conversationTraces"],
+    ["admin/conversation-traces/:sessionId", "conversationTraces"],
+    ["admin/conversation-traces/settings", "conversationTraceSettings"],
+    ["admin/observers", "conversationTraceSettings"],
   ]) {
-    expect(main?.children?.find((route) => route.path === path)?.element).toEqual(<Navigate to="/admin" replace />);
+    const element = main?.children?.find((route) => route.path === path)?.element;
+    expect(isValidElement<{ requires: string }>(element) && element.type).toBe(Protected);
+    expect(isValidElement<{ requires: string }>(element) && element.props.requires).toBe(requires);
   }
 });

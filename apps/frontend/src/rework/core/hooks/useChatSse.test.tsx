@@ -127,6 +127,7 @@ function mockMutationResult<T>(promise: Promise<T>): Promise<T> & { unwrap: () =
 }
 
 vi.mock("../../../slices/controlPlane/controlPlaneOpenApi", () => ({
+  useRecordChatStreamStopMutation: () => [() => Promise.resolve({ data: undefined })],
   usePrepareExecutionMutation: () => [
     (args: unknown) => {
       prepareExecutionCalls.push(args);

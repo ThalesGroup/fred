@@ -14,8 +14,7 @@ mod store;
 pub(crate) use store::{create_page_in_transaction, published_file_sources};
 
 #[cfg(test)]
-#[path = "../../tests/support/database.rs"]
-mod test_database;
+use crate::test_database;
 
 use crate::error::AppError;
 use axum::{

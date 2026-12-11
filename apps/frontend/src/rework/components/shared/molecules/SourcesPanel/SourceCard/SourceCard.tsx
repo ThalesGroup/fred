@@ -20,7 +20,7 @@ interface SourceCardProps {
   source: VectorSearchHit;
   index: number;
   active?: boolean;
-  onSelect: (source: VectorSearchHit) => void;
+  onSelect?: (source: VectorSearchHit) => void;
 }
 
 export function SourceCard({ source, index, active = false, onSelect }: SourceCardProps) {
@@ -31,11 +31,11 @@ export function SourceCard({ source, index, active = false, onSelect }: SourceCa
   return (
     <div
       className={`${styles.card} ${active ? styles.active : ""}`}
-      role="button"
-      tabIndex={0}
+      role={onSelect ? "button" : undefined}
+      tabIndex={onSelect ? 0 : undefined}
       aria-label={t("chatbot.sourceDetails.sourceLabel", { index, title })}
-      onClick={() => onSelect(source)}
-      onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && onSelect(source)}
+      onClick={onSelect ? () => onSelect(source) : undefined}
+      onKeyDown={onSelect ? (e) => (e.key === "Enter" || e.key === " ") && onSelect(source) : undefined}
     >
       <div className={styles.header}>
         <span className={styles.index}>[{index}]</span>

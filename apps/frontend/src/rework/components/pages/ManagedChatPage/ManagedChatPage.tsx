@@ -33,6 +33,7 @@ import { CommandMenu } from "@shared/molecules/CommandMenu/CommandMenu";
 import { FullReasoningPanel } from "@shared/molecules/FullReasoningPanel/FullReasoningPanel";
 import { BusinessContextPanel } from "@shared/molecules/BusinessContextPanel/BusinessContextPanel";
 import { DelegatedConversationPanel } from "./DelegatedConversationPanel/DelegatedConversationPanel";
+import { TraceConsentControls } from "@shared/molecules/DebugRawDrawer/TraceConsentControls";
 import { DebugRawDrawer } from "@shared/molecules/DebugRawDrawer/DebugRawDrawer";
 import { AttachmentChips } from "@shared/molecules/AttachmentChips/AttachmentChips";
 import { useConversationFiles } from "../../../features/conversationFiles";
@@ -1098,7 +1099,7 @@ function ManagedChatContent({
       onOpen: () =>
         setActivePushDrawer((v) => (v?.kind === "full-reasoning" ? null : { kind: "full-reasoning" as const })),
     },
-    ...(isAdmin
+    ...(isAdmin || (!chat.isReadOnly && !chat.sessionUnavailable)
       ? [
           {
             key: "debug",
@@ -1256,6 +1257,7 @@ function ManagedChatContent({
                       </div>
                     ) : (
                       <ConversationThread
+                        traceConsentSpaceId={!chat.isReadOnly && !chat.sessionUnavailable ? space.id : undefined}
                         readOnly={chat.executionDisabled || !chat.supportsHitl}
                         onRetryHitlAvailability={chat.retryHitlAvailability}
                         onRetryPendingMessage={chat.retryPendingMessage}
@@ -1395,12 +1397,22 @@ function ManagedChatContent({
             />
           )}
 
-          {isAdmin && (
+          {(isAdmin || (!chat.isReadOnly && !chat.sessionUnavailable)) && (
             <DebugRawDrawer
               open={activePushDrawer?.kind === "debug"}
               onClose={() => setActivePushDrawer((v) => (v?.kind === "debug" ? null : v))}
               messages={chat.messages}
               showRaw={isAdmin}
+              sharing={
+                !chat.isReadOnly && !chat.sessionUnavailable && chat.sessionId ? (
+                  <TraceConsentControls
+                    key={`${space.id}:${chat.sessionId}`}
+                    spaceId={space.id}
+                    sessionId={chat.sessionId}
+                    turnPending={chat.waitResponse}
+                  />
+                ) : undefined
+              }
             />
           )}
 

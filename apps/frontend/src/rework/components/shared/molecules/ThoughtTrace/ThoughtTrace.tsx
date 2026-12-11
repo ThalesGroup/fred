@@ -40,6 +40,9 @@ interface ThoughtTraceProps {
   messages: ChatMessage[];
   // False while the turn is still streaming; the trace auto-collapses once true.
   done?: boolean;
+  /** Keep diagnostic replay expanded and highlight its selected call. */
+  alwaysExpanded?: boolean;
+  selectedEntryKey?: string;
   /** call_ids of every tool call currently gated behind an unanswered HITL prompt, if any — see statusForEntry(). */
   pendingToolCallIds?: readonly string[] | null;
   hitlAnswerSummariesByCallId?: Record<string, HitlAnswerSummary>;
@@ -76,6 +79,8 @@ const EMPTY_ROWS: TraceRow[] = [];
 export function ThoughtTrace({
   messages,
   done = false,
+  alwaysExpanded = false,
+  selectedEntryKey,
   pendingToolCallIds,
   hitlAnswerSummariesByCallId,
 }: ThoughtTraceProps) {
@@ -93,7 +98,8 @@ export function ThoughtTrace({
   const initialSkills = useMemo(() => traceRows(entries.slice(0, initialSkillCount)), [entries, initialSkillCount]);
   const summary = useMemo(() => traceSummary(entries, pendingToolCallIds), [entries, pendingToolCallIds]);
   const label = useSummaryLabel(summary);
-  const { expanded, toggle } = useTraceExpansion(done);
+  const { expanded: userExpanded, toggle } = useTraceExpansion(done);
+  const expanded = alwaysExpanded || userExpanded;
   const hasFailures = entries.some((entry) => statusForEntry(entry) === "error" && !isCancelledByUser(entry));
   // Failed exchanges keep their calls/results visible, including successful
   // retries. Collapsing reasoning must not hide a failure after a later success.
@@ -116,11 +122,16 @@ export function ThoughtTrace({
       {initialSkills.length > 0 && (
         <div className={styles.body}>
           {initialSkills.map(({ entry, index }) => (
-            <TraceEntryRow key={traceEntryKey(entry)} entry={entry} index={index} />
+            <TraceEntryRow
+              key={traceEntryKey(entry)}
+              entry={entry}
+              index={index}
+              selected={traceEntryKey(entry) === selectedEntryKey}
+            />
           ))}
         </div>
       )}
-      {hasActivities && (
+      {hasActivities && !alwaysExpanded && (
         <Tooltip content={t(expanded ? "rework.chatTrace.hide" : "rework.chatTrace.show")} asChild>
           <button
             type="button"
@@ -143,12 +154,19 @@ export function ThoughtTrace({
         <div className={styles.body}>
           {rows.map(({ entry, lane, index, reasoningText, restated }) =>
             lane === "reasoning" ? (
-              <ReasoningRow key={traceEntryKey(entry)} entry={entry} text={reasoningText ?? ""} restated={restated} />
+              <ReasoningRow
+                key={traceEntryKey(entry)}
+                entry={entry}
+                text={reasoningText ?? ""}
+                restated={restated}
+                selected={traceEntryKey(entry) === selectedEntryKey}
+              />
             ) : (
               <TraceEntryRow
                 key={traceEntryKey(entry)}
                 entry={entry}
                 index={index}
+                selected={traceEntryKey(entry) === selectedEntryKey}
                 pendingToolCallIds={pendingToolCallIds}
                 hitlAnswerSummary={
                   entry.kind === "combo" ? hitlAnswerSummariesByCallId?.[toolCallId(entry.call)] : undefined

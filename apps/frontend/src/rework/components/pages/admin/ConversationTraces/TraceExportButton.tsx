@@ -2,85 +2,89 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { useConversationTraceAccess } from "@core/hooks/useConversationTraceAccess";
-import { useId, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import Button from "@shared/atoms/Button/Button";
-import { ConfirmationDialog } from "@shared/molecules/ConfirmationDialog/ConfirmationDialog";
-import { handlePlatformAccessResponse } from "../../../../../common/platformAccess";
-import { KeyCloakService } from "../../../../../security/KeycloakService";
-import type {
-  ExportConversationTracesRequest,
-  TraceExportMode,
-} from "../../../../../slices/controlPlane/controlPlaneOpenApi";
-import { downloadFile, filenameFromDisposition } from "../../../../../utils/downloadUtils";
-import styles from "./ConversationTraces.module.css";
+import { downloadFile } from "../../../../../utils/downloadUtils";
 import { TRACE_TRANSLATION_PREFIX } from "./traceControls";
-
-const modes = ["metadata_only", "shared_content"] as const satisfies readonly TraceExportMode[];
-
-function errorMessage(status: number) {
-  switch (status) {
-    case 404:
-    case 409:
-      return "exportChanged";
-    case 413:
-      return "exportTooLarge";
-    case 429:
-      return "exportBusy";
-    default:
-      return "exportError";
-  }
-}
+import {
+  downloadTraceArchives,
+  exportErrorKey,
+  requestTraceArchive,
+  TraceExportError,
+  traceExportBundleLimitMiB,
+  type TraceContentExportMode,
+} from "./traceExport";
+import { TraceExportDialog } from "./TraceExportDialog";
 
 export function TraceExportButton({
   sessionIds,
+  hasSharedContent,
   single,
   disabled,
 }: {
   sessionIds: string[];
+  hasSharedContent: boolean;
   single?: boolean;
   disabled?: boolean;
 }) {
-  const { organizationId } = useConversationTraceAccess();
   const { t } = useTranslation(undefined, { keyPrefix: TRACE_TRANSLATION_PREFIX });
-  const optionsName = useId();
-  const [targets, setTargets] = useState<string[] | null>(null);
-  const [mode, setMode] = useState<TraceExportMode>("metadata_only");
+  const { organizationId } = useConversationTraceAccess();
+  const [targets, setTargets] = useState<{ sessionIds: string[]; canExportFull: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<ReturnType<typeof errorMessage>>();
+  const [progress, setProgress] = useState<{ done: number; total: number }>();
+  const [error, setError] = useState<{ key: ReturnType<typeof exportErrorKey>; sessionId?: string }>();
+  const exportRequest = useRef<AbortController | null>(null);
+  useEffect(() => () => exportRequest.current?.abort(), []);
 
-  async function confirm() {
-    if (busy || !targets?.length) return;
+  function close() {
+    exportRequest.current?.abort();
+    exportRequest.current = null;
+    setTargets(null);
+    setBusy(false);
+    setProgress(undefined);
+  }
+
+  async function startExport(mode: TraceContentExportMode) {
+    if (exportRequest.current || !targets || (mode === "shared_content" && !targets.canExportFull)) return;
+    const request = new AbortController();
+    exportRequest.current = request;
     setBusy(true);
     setError(undefined);
     try {
-      const request: ExportConversationTracesRequest = { session_ids: targets, mode };
-      // Binary downloads use a Blob outside the RTK Query cache.
-      const response = await fetch(
-        `/control-plane/v1/organizations/${encodeURIComponent(organizationId)}/conversation-traces/export`,
-        {
-          method: "POST",
-          headers: {
-            Authorization: "Bearer " + (KeyCloakService.GetToken() ?? ""),
-            "Content-Type": "application/json",
+      if (targets.sessionIds.length > 100) {
+        await downloadTraceArchives(
+          organizationId,
+          targets.sessionIds,
+          mode,
+          (done, total) => {
+            if (!request.signal.aborted) setProgress({ done, total });
           },
-          body: JSON.stringify(request),
-        },
-      );
-      await handlePlatformAccessResponse(response);
-      if (!response.ok) {
-        setError(errorMessage(response.status));
-        return;
+          request.signal,
+        );
+      } else {
+        const { blob, filename } = await requestTraceArchive(
+          organizationId,
+          { session_ids: targets.sessionIds, mode },
+          request.signal,
+        );
+        request.signal.throwIfAborted();
+        downloadFile(blob, filename);
       }
-      const blob = await response.blob();
-      const filename =
-        filenameFromDisposition(response.headers.get("Content-Disposition")) ?? "conversation-traces.zip";
-      downloadFile(blob, filename);
-      setTargets(null);
-    } catch {
-      setError("exportError");
+      if (!request.signal.aborted) setTargets(null);
+    } catch (error) {
+      if (!request.signal.aborted) {
+        setError({
+          key: exportErrorKey(error),
+          sessionId: error instanceof TraceExportError ? error.sessionId : undefined,
+        });
+      }
     } finally {
-      setBusy(false);
+      if (!request.signal.aborted) {
+        exportRequest.current = null;
+        setBusy(false);
+        setProgress(undefined);
+      }
     }
   }
 
@@ -88,53 +92,35 @@ export function TraceExportButton({
     <>
       <Button
         type="button"
+        aria-haspopup="dialog"
         color="on-surface"
         size="small"
         variant="outlined"
         icon={single ? undefined : { category: "outlined", type: "download" }}
         disabled={disabled || !sessionIds.length}
         onClick={() => {
-          setMode("metadata_only");
           setError(undefined);
-          setTargets(sessionIds);
+          setTargets({ sessionIds, canExportFull: sessionIds.length > 1 || hasSharedContent });
         }}
       >
-        {t("exportShort")}
+        {t(single ? "exportShort" : "exportSelected")}
       </Button>
-      <ConfirmationDialog
+      <TraceExportDialog
         open={targets !== null}
         title={t("exportTitle")}
-        message={t("exportHelp", { count: targets?.length ?? 0 })}
-        details={
-          <>
-            <fieldset className={styles.exportOptions} disabled={busy}>
-              <legend>{t("exportContents")}</legend>
-              {modes.map((option) => (
-                <label key={option}>
-                  <input type="radio" name={optionsName} checked={mode === option} onChange={() => setMode(option)} />
-                  <span>
-                    <strong>{t(`exportMode.${option}.label`)}</strong>
-                    <span>{t(`exportMode.${option}.help`)}</span>
-                  </span>
-                </label>
-              ))}
-            </fieldset>
-            {error && (
-              <p className={styles.error} role="alert">
-                {t(error)}
-              </p>
-            )}
-            {busy && <p role="status">{t("exportPreparing")}</p>}
-          </>
+        help={t("exportHelp", { count: targets?.sessionIds.length ?? 0 })}
+        canExportFull={targets?.canExportFull}
+        status={
+          progress && progress.done < progress.total
+            ? t("exportAllProgress", progress)
+            : busy
+              ? t("exportPreparing")
+              : undefined
         }
-        confirmLabel={t("exportDownload")}
-        cancelLabel={t("cancel")}
-        confirmDisabled={busy}
-        dismissible={!busy}
-        onConfirm={() => void confirm()}
-        onCancel={() => {
-          if (!busy) setTargets(null);
-        }}
+        error={error ? t(error.key, { limit: traceExportBundleLimitMiB, sessionId: error.sessionId }) : undefined}
+        cancelWhilePreparing
+        onChoose={(mode) => void startExport(mode)}
+        onClose={close}
       />
     </>
   );

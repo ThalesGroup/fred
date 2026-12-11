@@ -20,7 +20,10 @@ import { v4 as uuidv4 } from "uuid";
 
 import { KeyCloakService } from "../../../security/KeycloakService";
 import type { ChatControlDescriptor, ExecutionPreparation } from "../../../slices/controlPlane/controlPlaneOpenApi";
-import { usePrepareExecutionMutation } from "../../../slices/controlPlane/controlPlaneOpenApi";
+import {
+  usePrepareExecutionMutation,
+  useRecordChatStreamStopMutation,
+} from "../../../slices/controlPlane/controlPlaneOpenApi";
 import type {
   AssistantDeltaRuntimeEvent,
   AwaitingHumanRuntimeEvent,
@@ -353,6 +356,7 @@ export function useChatSse(
   } = params;
 
   const [prepareExecution] = usePrepareExecutionMutation();
+  const [recordChatStreamStop] = useRecordChatStreamStopMutation({ selectFromResult: () => ({}) });
   const { i18n } = useTranslation();
 
   const reportRequestError = useCallback(
@@ -542,6 +546,8 @@ export function useChatSse(
   const abort = useCallback(() => {
     console.debug("[useChatSse] abort() called — clearing waitResponse");
     const controller = abortRef.current;
+    const turn = liveTurnRef.current;
+    const traceStopTarget = turn && turn.controller === controller ? turn.traceStopTarget : undefined;
     controller?.abort();
     abortRef.current = null;
     // Otherwise an explicit Stop during preflight would leave the lock held
@@ -552,7 +558,17 @@ export function useChatSse(
       stoppedSessionsRef.current.add(turnSessionRef.current);
     }
     setWaitResponse(false);
-  }, []);
+    if (traceStopTarget) {
+      void (async () => {
+        const { error } = await recordChatStreamStop(traceStopTarget);
+        // Admission can still be in flight when Stop aborts the request.
+        if (error && "status" in error && (error.status === 404 || error.status === 503)) {
+          await new Promise((resolve) => setTimeout(resolve, 1000));
+          if (turn.scope.actor === KeyCloakService.GetSessionIdentity()) await recordChatStreamStop(traceStopTarget);
+        }
+      })();
+    }
+  }, [recordChatStreamStop]);
 
   // Parse one SSE block and dispatch it to the turn's thread + callbacks. Reads
   // nothing from this hook: the turn may be detached or adopted by another view.
@@ -1043,6 +1059,7 @@ export function useChatSse(
       const url = runtimeExecuteStreamPath(executeStreamUrl);
       const { signal } = turn.controller;
       const segmentId = uuidv4();
+      turn.traceStopTarget = { spaceId: turn.scope.spaceId, sessionId: turn.sessionId, segmentId };
       const reportInterruption = (error?: unknown) => {
         turn.interrupted = true;
         const { onError, isTurnCurrent } = turnCallbacks(turn);
@@ -1067,16 +1084,19 @@ export function useChatSse(
         body: JSON.stringify(body),
         signal,
       }).catch((error: unknown) => {
+        turn.traceStopTarget = undefined;
         reportInterruption(error);
       });
       if (!response) return;
 
       console.debug(`[useChatSse] fetch response — status=${response.status} ok=${response.ok}`);
       if (!response.ok) {
+        turn.traceStopTarget = undefined;
         throw await runtimeHttpError(response);
       }
 
       if (!response.body) {
+        turn.traceStopTarget = undefined;
         reportInterruption();
         return;
       }
@@ -1126,12 +1146,15 @@ export function useChatSse(
         for await (const event of frames) {
           if (["final", "awaiting_human", "execution_interrupted", "execution_error"].includes(event.kind)) {
             terminal = true;
+            turn.traceStopTarget = undefined;
           }
           processEvent(event, { exchangeId, turn, rankRef, deltaRankRef });
         }
       } catch (error) {
         turn.interrupted = true;
         throw error;
+      } finally {
+        turn.traceStopTarget = undefined;
       }
       if (!terminal) reportInterruption(readError);
     },

@@ -145,6 +145,44 @@ fn validate_facts(body: &TraceFinalization) -> AppResult<()> {
             "Invalid OpenTelemetry identity".into(),
         ));
     }
+    if let Some(segment) = &body.sse {
+        let relays = segment
+            .provider
+            .iter()
+            .filter_map(|lane| lane.relay.as_ref());
+        let mut samples = 0_i64;
+        if segment
+            .outgoing
+            .as_ref()
+            .is_some_and(|lane| lane.relay.is_some())
+        {
+            return Err(AppError::Unprocessable(
+                "Relay samples require a provider lane".into(),
+            ));
+        }
+        for relay in relays {
+            if !(1..=i64::from(i32::MAX)).contains(&relay.pair_count)
+                || relay.counts_ms.len() > 2048
+                || relay.counts_ms.iter().any(|(ms, count)| {
+                    !(0..=i64::from(i32::MAX)).contains(ms) || !(1..=2048).contains(count)
+                })
+            {
+                return Err(AppError::Unprocessable("Invalid SSE relay samples".into()));
+            }
+            let count = relay.counts_ms.values().sum::<i64>();
+            if count > relay.pair_count {
+                return Err(AppError::Unprocessable(
+                    "Invalid SSE relay sample count".into(),
+                ));
+            }
+            samples += count;
+            if samples > 2048 {
+                return Err(AppError::Unprocessable(
+                    "SSE relay sample limit exceeded".into(),
+                ));
+            }
+        }
+    }
     Ok(())
 }
 #[utoipa::path(put,path="/internal/runtimes/{runtime_id}/conversation-traces/{capture_id}",params(("runtime_id"=String,Path),("capture_id"=Uuid,Path)),request_body=TraceFinalization,responses((status=204)))]
@@ -158,23 +196,28 @@ async fn finalize_trace_turn(
     finalize(&s, &runtime, id, body).await?;
     Ok(StatusCode::NO_CONTENT)
 }
-async fn finalize(s: &AppState, runtime: &str, id: Uuid, body: TraceFinalization) -> AppResult<()> {
+pub(super) async fn finalize(
+    s: &AppState,
+    runtime: &str,
+    id: Uuid,
+    body: TraceFinalization,
+) -> AppResult<()> {
     validate_facts(&body)?;
     let segment = body.segment_id.ok_or_else(conflict)?;
     let mut tx = s.pool.begin().await?;
     writable(&mut tx, runtime, id).await?;
-    let complete_before: Option<bool> = sqlx::query_scalar(
-        "select complete from conversation_trace_segment where id=$1 and capture_id=$2",
+    let previous: Option<(bool, Value)> = sqlx::query_as(
+        "select complete,facts from conversation_trace_segment where id=$1 and capture_id=$2 for update",
     )
     .bind(segment)
     .bind(id)
     .fetch_optional(&mut *tx)
     .await?;
-    match complete_before {
-        Some(true) => return Ok(()), // An acknowledged completion is immutable, including on a late degraded retry.
+    let previous = match previous {
+        Some((true, _)) => return Ok(()), // An acknowledged completion is immutable, including on a late degraded retry.
         None => return Err(conflict()),
-        Some(false) => (),
-    }
+        Some((false, facts)) => facts,
+    };
     if let Some(publication) = &body.storage {
         settle(&mut tx, id, publication).await?;
     }
@@ -195,8 +238,10 @@ async fn finalize(s: &AppState, runtime: &str, id: Uuid, body: TraceFinalization
         }
     }
     let complete = !body.evidence_pending;
+    let mut facts = wire(&body)?;
+    stop::annotate(&mut facts, previous["stop_requested"] == true);
     let changed=sqlx::query("update conversation_trace_segment set facts=$3,complete=$4 where id=$1 and capture_id=$2 and (not complete or $4)")
-        .bind(segment).bind(id).bind(wire(&body)?).bind(complete).execute(&mut *tx).await?;
+        .bind(segment).bind(id).bind(facts).bind(complete).execute(&mut *tx).await?;
     if changed.rows_affected() == 0 {
         return Err(conflict());
     }
@@ -369,3 +414,7 @@ async fn get_trace_owner_hidden_sessions(
             .collect(),
     ))
 }
+
+#[cfg(test)]
+#[path = "ingest_tests.rs"]
+mod tests;

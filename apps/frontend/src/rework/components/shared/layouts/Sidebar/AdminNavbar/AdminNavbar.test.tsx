@@ -20,6 +20,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const h = vi.hoisted(() => ({
   spaces: [] as { kind: string; name: string; roles: string[]; id: string }[] | undefined,
+  workingId: "org-3",
   platformOwner: true,
   organizationOwner: true,
   supervision: true,
@@ -55,6 +56,12 @@ vi.mock("@core/hooks/useOrganizationSupervisionAccess", () => ({
     };
   },
 }));
+vi.mock("@core/hooks/useConversationTraceAccess", () => ({
+  useConversationTraceAccess: () => ({
+    canRead: h.spaces?.some((space) => space.id === h.workingId && space.roles.includes("organization_observer")),
+    canManage: h.spaces?.some((space) => space.id === h.workingId && space.roles.includes("organization_admin")),
+  }),
+}));
 vi.mock("@core/hooks/useOrganizationOwner", () => ({
   useOrganizationOwner: () => ({ isOwner: h.organizationOwner, organizationId: "org-1", currentData: h.spaces }),
 }));
@@ -67,22 +74,15 @@ vi.mock("../../../../../../slices/controlPlane/controlPlaneApiEnhancements", () 
     refetch: vi.fn(),
   }),
 }));
-// The working organization is another choice: the admin header must never read or change it.
-vi.mock("@core/hooks/useWorkingOrganization", () => ({
-  useWorkingOrganization: () => ({
-    organizationId: "org-3",
-    organization: { id: "org-3", name: "Initech" },
-    selectOrganization: h.selectWorkingOrganization,
-  }),
-}));
 vi.mock("@core/hooks/useManagerPlatformAdmin", () => ({
   useManagerPlatformAdmin: () => ({ isAdmin: h.platformOwner }),
 }));
 
 vi.mock("@core/hooks/useWorkingOrganization", () => ({
   useWorkingOrganization: () => ({
-    organization: h.spaces?.find((space) => space.kind === "organization"),
-    organizationId: "org-1",
+    organization: h.spaces?.find((space) => space.id === h.workingId) ?? { id: h.workingId, name: "Initech" },
+    organizationId: h.workingId,
+    selectOrganization: h.selectWorkingOrganization,
     memberships: { currentData: h.spaces, isError: false, isLoading: false },
     loading: false,
   }),
@@ -101,7 +101,10 @@ beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   Object.assign(h, { spaces: [], platformOwner: true, organizationOwner: true, supervision: true, adminId: undefined });
   h.selectOrganization.mockClear();
-  h.selectWorkingOrganization.mockClear();
+  h.workingId = "org-3";
+  h.selectWorkingOrganization.mockReset().mockImplementation((id: string) => {
+    h.workingId = id;
+  });
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
@@ -350,4 +353,51 @@ describe("AdminNavbar", () => {
     act(() => items()[0].click());
     expect(path()).toBe("/admin/organizations");
   });
+});
+
+it("names the working organization on diagnostic routes and offers only its observer page", () => {
+  h.spaces = [...ACME, { id: "org-3", name: "Initech", kind: "organization", roles: ["organization_observer"] }];
+  render("/admin/conversation-traces");
+  expect(host.textContent).toContain("Initech");
+  expect(hrefs()).toContain("/admin/conversation-traces");
+  expect(hrefs()).not.toContain("/admin/conversation-traces/settings");
+  expect(hrefs()).not.toContain("/admin/observers");
+  act(() => trigger()!.click());
+  const item = items().find((item) => item.textContent?.includes("Initech"));
+  expect(item?.textContent).toContain("organization_observer");
+  expect(item?.getAttribute("aria-checked")).toBe("true");
+  act(() =>
+    items()
+      .find((item) => item.textContent?.includes("Acme"))!
+      .click(),
+  );
+  expect(h.selectWorkingOrganization).toHaveBeenCalledWith("org-1");
+  expect(h.selectOrganization).not.toHaveBeenCalled();
+});
+
+it.each([
+  [["organization_observer"], "/admin/conversation-traces"],
+  [["organization_admin"], "/admin/conversation-traces/settings"],
+  [["organization_admin", "organization_observer"], "/admin/conversation-traces"],
+] as const)("keeps a diagnostic switch in the new organization with %j", (roles, destination) => {
+  h.spaces = [
+    ...ACME,
+    { id: "org-3", name: "Initech", kind: "organization", roles: ["organization_observer"] },
+    { id: "org-4", name: "New organization", kind: "organization", roles: [...roles] },
+  ];
+  h.adminId = "org-1"; // Supervision remains on Acme throughout the diagnostic switch.
+  render("/admin/conversation-traces/session-from-initech");
+  act(() => trigger()!.click());
+  act(() =>
+    items()
+      .find((item) => item.textContent?.includes("New organization"))!
+      .click(),
+  );
+  expect(path()).toBe(destination);
+  expect(path()).not.toContain("session-from-initech");
+  expect(h.workingId).toBe("org-4");
+  expect(h.adminId).toBe("org-1");
+  expect(h.selectOrganization).not.toHaveBeenCalled();
+  expect(trigger()?.textContent).toContain("New organization");
+  expect(trigger()?.textContent).not.toContain("Acme");
 });

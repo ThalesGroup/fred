@@ -29,6 +29,9 @@ pub mod agents;
 pub mod analytics;
 pub mod api;
 pub mod applications;
+#[cfg(test)]
+#[path = "../tests/support/database.rs"]
+mod test_database;
 pub use fred_rust_sdk::security::authentication as auth;
 pub mod authorization;
 pub mod bootstrap;

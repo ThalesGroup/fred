@@ -28,6 +28,7 @@ from fred_core.kpi.base_kpi_writer import BaseKPIWriter
 from fred_core.kpi.kpi_factory import build_kpi_writer
 from fred_core.kpi.kpi_process import emit_process_kpis, emit_sql_pool_kpis
 from fred_core.kpi.noop_kpi_writer import NoOpKPIWriter
+from fred_core.security.backend_to_backend_auth import M2MBearerAuth, M2MTokenProvider
 from fred_sdk.contracts.runtime import HistoryStorePort
 from prometheus_client import start_http_server
 from sqlalchemy.ext.asyncio import AsyncEngine
@@ -44,9 +45,8 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-# Dedicated to control-plane runtime-binding calls only (TURN-01) — a
-# per-turn resolution, not the LLM/KF traffic shape, hence deliberately
-# smaller pool bounds than fred_core.model.http_clients.
+# Shared by control-plane runtime-binding and bounded diagnostic publication,
+# with smaller pool bounds than the LLM/KF clients in fred_core.model.http_clients.
 _CONTROL_PLANE_CLIENT_TIMEOUT = httpx.Timeout(10.0)
 _CONTROL_PLANE_CLIENT_LIMITS = httpx.Limits(
     max_connections=50, max_keepalive_connections=20, keepalive_expiry=10.0
@@ -154,13 +154,23 @@ class PodApplicationContext:
             log_level=config.app.log_level,
         )
 
-    def initialize_control_plane_client(self) -> None:
-        """Build the pod-wide async HTTP client for control-plane runtime-binding calls."""
+    def initialize_control_plane_client(
+        self, *, workload_token_provider: M2MTokenProvider | None = None
+    ) -> None:
+        """Build shared Control Plane transport and workload-authenticated diagnostics."""
         self._control_plane_http_client = httpx.AsyncClient(
             timeout=_CONTROL_PLANE_CLIENT_TIMEOUT,
             limits=_CONTROL_PLANE_CLIENT_LIMITS,
         )
-        # Conversation capture is disabled in Weaver; no capture client is created.
+        if self.configuration.platform.control_plane_url:
+            self.conversation_trace_client = ConversationTraceClient(
+                self._control_plane_http_client,
+                self.configuration,
+                self.get_kpi_writer(),
+                auth=M2MBearerAuth(workload_token_provider)
+                if workload_token_provider is not None
+                else None,
+            )
 
     async def initialize_filesystem(self) -> None:
         """Build the pod-wide filesystem and the optional private trace backend."""

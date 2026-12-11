@@ -2,17 +2,21 @@
 // SPDX-License-Identifier: Apache-2.0
 use super::*;
 mod artifacts;
+mod catalog;
 mod export;
+mod masked;
+#[cfg(test)]
+mod tests;
 
 pub(super) fn routes() -> utoipa_axum::router::OpenApiRouter<AppState> {
     utoipa_axum::router::OpenApiRouter::new()
-        .routes(utoipa_axum::routes!(list_conversation_traces))
-        .routes(utoipa_axum::routes!(list_conversation_trace_teams))
+        .merge(catalog::routes())
         .routes(utoipa_axum::routes!(get_conversation_trace))
         .routes(utoipa_axum::routes!(get_conversation_trace_history_access))
         .routes(utoipa_axum::routes!(get_conversation_trace_history))
         .merge(artifacts::routes())
         .merge(export::routes())
+        .merge(masked::routes())
 }
 async fn authorized(
     s: &AppState,
@@ -32,204 +36,6 @@ pub(super) async fn facts(pool: &PgPool, id: Uuid) -> AppResult<Vec<Value>> {
 }
 #[derive(Deserialize, utoipa::IntoParams)]
 #[into_params(parameter_in = Query)]
-#[serde(default)]
-struct CatalogQuery {
-    #[param(required = false)]
-    failed_only: bool,
-    #[param(required = false)]
-    outcomes: Vec<String>,
-    #[param(required = false)]
-    team_ids: Vec<Uuid>,
-    #[param(required = false)]
-    user_id: Option<String>,
-    #[param(value_type=TraceConsentFilter)]
-    #[param(required = false)]
-    consent: String,
-    #[param(required = false)]
-    query: String,
-    #[param(required = false)]
-    query_outcomes: Vec<String>,
-    #[param(required = false)]
-    since: Option<DateTime<Utc>>,
-    #[param(required = false)]
-    until: Option<DateTime<Utc>>,
-    #[param(value_type=TraceCatalogSort)]
-    #[param(required = false)]
-    sort: String,
-    #[param(required = false)]
-    direction: String,
-    #[param(required = false)]
-    limit: i64,
-    #[param(required = false)]
-    cursor: Option<String>,
-}
-impl Default for CatalogQuery {
-    fn default() -> Self {
-        Self {
-            failed_only: true,
-            outcomes: vec![],
-            team_ids: vec![],
-            user_id: None,
-            consent: "all".into(),
-            query: String::new(),
-            query_outcomes: vec![],
-            since: None,
-            until: None,
-            sort: "latest".into(),
-            direction: "desc".into(),
-            limit: 50,
-            cursor: None,
-        }
-    }
-}
-fn catalog_query(raw: Option<String>) -> AppResult<CatalogQuery> {
-    let url = reqwest::Url::parse(&format!("http://local/?{}", raw.unwrap_or_default()))
-        .map_err(|_| AppError::Unprocessable("Invalid trace query".into()))?;
-    let mut value = json!({});
-    for (key, v) in url.query_pairs() {
-        match key.as_ref() {
-            "outcomes" | "team_ids" | "query_outcomes" => {
-                let array = value
-                    .as_object_mut()
-                    .ok_or(AppError::NotFound)?
-                    .entry(key.to_string())
-                    .or_insert(json!([]));
-                if let Some(array) = array.as_array_mut() {
-                    array.push(json!(v));
-                }
-            }
-            "failed_only" => {
-                value[key.as_ref()] = json!(
-                    v.parse::<bool>()
-                        .map_err(|_| AppError::Unprocessable("Invalid boolean".into()))?
-                )
-            }
-            "limit" => {
-                value[key.as_ref()] = json!(
-                    v.parse::<i64>()
-                        .map_err(|_| AppError::Unprocessable("Invalid limit".into()))?
-                )
-            }
-            _ => value[key.as_ref()] = json!(v),
-        }
-    }
-    let query: CatalogQuery = serde_json::from_value(value)
-        .map_err(|_| AppError::Unprocessable("Invalid trace query".into()))?;
-    if !(1..=100).contains(&query.limit)
-        || query.query.len() > 255
-        || query.team_ids.len() > 500
-        || query.outcomes.len() > 20
-        || query.query_outcomes.len() > 20
-        || query.since.zip(query.until).is_some_and(|(a, b)| a > b)
-        || !["all", "shared", "masked"].contains(&query.consent.as_str())
-    {
-        return Err(AppError::Unprocessable("Invalid trace query".into()));
-    }
-    Ok(query)
-}
-#[utoipa::path(get,path="/organizations/{organization_id}/conversation-traces",params(("organization_id"=Uuid,Path),CatalogQuery),responses((status=200,body=ConversationTraceCatalog)))]
-async fn list_conversation_traces(
-    State(s): State<AppState>,
-    AdmittedUser(user): AdmittedUser,
-    ApiPath(org): ApiPath<Uuid>,
-    axum::extract::RawQuery(raw): axum::extract::RawQuery,
-) -> AppResult<Json<ConversationTraceCatalog>> {
-    observer(&s, &user.uid, org).await?;
-    catalog(&s, org, catalog_query(raw)?).await.map(Json)
-}
-async fn catalog(s: &AppState, org: Uuid, q: CatalogQuery) -> AppResult<ConversationTraceCatalog> {
-    let sort = match q.sort.as_str() {
-        "latest" => "to_char(latest_started_at at time zone 'UTC','YYYY-MM-DD HH24:MI:SS.US')",
-        "title" => "coalesce(title,'')",
-        "user" => "user_id",
-        "team" => "team_name",
-        "outcome" => "outcome",
-        "consent" => "access",
-        _ => return Err(AppError::Unprocessable("Invalid trace sort".into())),
-    };
-    let direction = match q.direction.as_str() {
-        "asc" => "asc",
-        "desc" => "desc",
-        _ => return Err(AppError::Unprocessable("Invalid trace direction".into())),
-    };
-    let anchor = match q.cursor {
-        Some(v) => Some(
-            serde_json::from_str::<(String, String)>(&v)
-                .map_err(|_| AppError::Unprocessable("Invalid trace cursor".into()))?,
-        ),
-        None => None,
-    };
-    let comparison = if direction == "asc" { ">" } else { "<" };
-    let sql=format!("with catalog as (
-      select m.session_id::text, m.agent_display_name,
-        case when c.cutoff is not null and c.title is not distinct from m.title then m.title end as title,
-        m.user_id,null::text as username,null::text as user_display_name,
-        m.space_id::text as team_id,sp.name as team_name,
-        case when c.cutoff is not null then 'shared' else 'masked' end as access,
-        coalesce(t.started_at,(c.incidents->-1->'cutoff'->>'started_at')::timestamptz,c.updated_at) as latest_started_at,
-        coalesce(g.facts->>'outcome',case when jsonb_array_length(coalesce(c.incidents,'[]'))>0 then 'failed' else 'unknown' end) as outcome,
-        coalesce(g.facts->>'failure_category',c.incidents->-1->>'failure_category') as failure_category,
-        case when t.id is null then 'history_only' when g.facts->'storage' is not null and g.facts->'storage'<>'null' then case when coalesce((g.facts->>'http_incomplete')::boolean,false) then 'partial' else 'captured' end else 'metadata_only' end as availability,
-        coalesce(g.facts->>'support_error_ref',c.incidents->-1->>'support_error_ref') as support_error_ref
-      from session_metadata m join space sp on sp.id=m.space_id join space o on o.id=sp.organization_id
-      left join conversation_trace_consent c on c.session_id=m.session_id and c.expires_at>clock_timestamp()
-      left join lateral(select id,started_at from conversation_trace where session_id=m.session_id and not retired and expires_at>clock_timestamp() order by started_at desc,id limit 1)t on true
-      left join lateral(select facts from conversation_trace_segment where capture_id=t.id order by started_at desc,id limit 1)g on true
-      where sp.organization_id=$1 and sp.deletion_id is null and o.deletion_id is null and m.deletion_id is null
-        and (t.id is not null or c.cutoff is not null)
-        and (cardinality($2::uuid[])=0 or m.space_id=any($2)) and ($3::text is null or m.user_id=$3)
-    ), ordered as (select *,{sort} as sort_key from catalog
-      where (not $4 or outcome='failed') and ($5='all' or access=$5)
-      and (cardinality($6::text[])=0 or outcome=any($6) or failure_category=any($6))
-      and ($7='' or title ilike '%'||$7||'%' or agent_display_name ilike '%'||$7||'%' or session_id=$7 or user_id ilike '%'||$7||'%' or support_error_ref=$7 or outcome=any($8) or failure_category=any($8))
-      and ($9::timestamptz is null or latest_started_at >= $9) and ($10::timestamptz is null or latest_started_at <= $10))
-    select to_jsonb(ordered) from ordered where ($11::text is null or (sort_key,session_id){comparison}($11,$12)) order by sort_key {direction},session_id {direction} limit $13");
-    let mut rows: Vec<Value> = sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
-        .bind(org)
-        .bind(&q.team_ids)
-        .bind(&q.user_id)
-        .bind(q.failed_only)
-        .bind(&q.consent)
-        .bind(&q.outcomes)
-        .bind(&q.query)
-        .bind(&q.query_outcomes)
-        .bind(q.since)
-        .bind(q.until)
-        .bind(anchor.as_ref().map(|v| &v.0))
-        .bind(anchor.as_ref().map(|v| &v.1))
-        .bind(q.limit + 1)
-        .fetch_all(&s.pool)
-        .await?;
-    let more = rows.len() > q.limit as usize;
-    rows.truncate(q.limit as usize);
-    let next_cursor = if more {
-        rows.last()
-            .map(|v| json!([v["sort_key"], v["session_id"]]).to_string())
-    } else {
-        None
-    };
-    Ok(ConversationTraceCatalog {
-        conversations: rows.into_iter().map(decode).collect::<AppResult<_>>()?,
-        next_cursor,
-    })
-}
-#[utoipa::path(get,path="/organizations/{organization_id}/conversation-traces/teams",params(("organization_id"=Uuid,Path)),responses((status=200,body=[TraceTeamOption])))]
-async fn list_conversation_trace_teams(
-    State(s): State<AppState>,
-    AdmittedUser(user): AdmittedUser,
-    ApiPath(org): ApiPath<Uuid>,
-) -> AppResult<Json<Vec<TraceTeamOption>>> {
-    observer(&s, &user.uid, org).await?;
-    let rows:Vec<(String,String)>=sqlx::query_as("select id::text,name from space where organization_id=$1 and deletion_id is null and exists(select 1 from session_metadata m where m.space_id=space.id and m.deletion_id is null and exists(select 1 from conversation_trace t where t.session_id=m.session_id and not t.retired)) order by name,id limit 500")
-        .bind(org).fetch_all(&s.pool).await?;
-    Ok(Json(
-        rows.into_iter()
-            .map(|(team_id, name)| TraceTeamOption { team_id, name })
-            .collect(),
-    ))
-}
-#[derive(Deserialize, utoipa::IntoParams)]
-#[into_params(parameter_in = Query)]
 struct Page {
     limit: Option<i64>,
     cursor: Option<String>,
@@ -243,13 +49,14 @@ async fn get_conversation_trace(
     headers: HeaderMap,
 ) -> AppResult<Json<ConversationTraceDetail>> {
     let c = authorized(&s, &user.uid, org, session).await?;
-    detail(&s, &c, page, &headers).await.map(Json)
+    detail(&s, &c, page, &headers, true).await.map(Json)
 }
 async fn detail(
     s: &AppState,
     c: &Conversation,
     page: Page,
     headers: &HeaderMap,
+    resolve_masked_cutoffs: bool,
 ) -> AppResult<ConversationTraceDetail> {
     let limit = page.limit.unwrap_or(50);
     if !(1..=100).contains(&limit) {
@@ -265,6 +72,16 @@ async fn detail(
     let captures:Vec<ingest::Capture>=sqlx::query_as("select id,session_id,organization_id,exchange_id,history_rank,started_at from conversation_trace where session_id=$1 and not retired and expires_at>clock_timestamp() and ($2::integer is null or (history_rank,exchange_id)>($2,$3)) order by history_rank,exchange_id limit $4")
         .bind(c.session_id).bind(after.as_ref().map(|v|v.0)).bind(after.as_ref().map(|v|&v.1)).bind(limit+1).fetch_all(&s.pool).await?;
     let consent = consent(&s.pool, c.session_id).await?;
+    let summary = catalog::summary(s, c).await?;
+    let projected = catalog::turns(
+        s,
+        c,
+        &captures
+            .iter()
+            .map(|v| v.exchange_id.clone())
+            .collect::<Vec<_>>(),
+    )
+    .await?;
     let mut turns = Vec::new();
     let mut ranks: std::collections::BTreeMap<String, i64> = captures
         .iter()
@@ -272,7 +89,16 @@ async fn detail(
         .collect();
     for capture in captures {
         let segments = facts(&s.pool, capture.id).await?;
-        let latest = segments.last().cloned().unwrap_or(json!({}));
+        let latest = segments
+            .iter()
+            .find(|v| matches!(v["outcome"].as_str(), Some("completed" | "failed")))
+            .or_else(|| segments.last())
+            .cloned()
+            .unwrap_or(json!({}));
+        let result = projected
+            .iter()
+            .find(|v| v["exchange_id"] == capture.exchange_id)
+            .ok_or(AppError::NotFound)?;
         let duration = segments
             .iter()
             .filter_map(|v| v["duration_ms"].as_i64())
@@ -304,19 +130,16 @@ async fn detail(
             turn_number: latest["turn_number"].as_i64(),
             started_at: capture.started_at,
             duration_ms: Some(duration),
-            outcome: decode(latest.get("outcome").cloned().unwrap_or(json!("unknown")))?,
+            outcome: decode(result["outcome"].clone())?,
+            chat_stream_end: decode(result["chat_stream_end"].clone())?,
+            content_policy_http_status: result["http_status"].as_i64(),
             checkpoint_status: decode(
                 latest
                     .get("checkpoint_status")
                     .cloned()
                     .unwrap_or(json!("unknown")),
             )?,
-            failure_category: decode(
-                latest
-                    .get("failure_category")
-                    .cloned()
-                    .unwrap_or(Value::Null),
-            )?,
+            failure_category: decode(result["failure_category"].clone())?,
             availability: if has_evidence {
                 if partial {
                     TraceAvailability::Partial
@@ -346,17 +169,31 @@ async fn detail(
             reported_failures: vec![],
         });
     }
-    if grant(consent.as_ref())?.is_some() {
+    if resolve_masked_cutoffs || grant(consent.as_ref())?.is_some() {
         let mut params = vec![("limit", (limit + 1).to_string())];
         if let Some((rank, exchange)) = &after {
             params.push(("after_rank", rank.to_string()));
             params.push(("after_exchange", exchange.clone()));
         }
-        let retained = match runtime_read(s, c, headers, "trace-history-turns", &params).await {
+        let mut retained = match runtime_read(s, c, headers, "trace-history-turns", &params).await {
             Ok(value) => decode::<Vec<TraceHistoryBoundary>>(value)?,
             Err(AppError::Unavailable(_)) => vec![],
             Err(error) => return Err(error),
         };
+        // A sampled capture may lie beyond the history page; one bounded batch resolves its exact boundary.
+        let mut missing: Vec<_> = turns
+            .iter()
+            .filter(|turn| !retained.iter().any(|b| b.exchange_id == turn.exchange_id))
+            .map(|turn| ("exchange_ids", turn.exchange_id.clone()))
+            .collect();
+        if resolve_masked_cutoffs && !missing.is_empty() {
+            missing.push(("limit", (limit + 1).to_string()));
+            match runtime_read(s, c, headers, "trace-history-turns", &missing).await {
+                Ok(value) => retained.extend(decode::<Vec<TraceHistoryBoundary>>(value)?),
+                Err(AppError::Unavailable(_)) => (),
+                Err(error) => return Err(error),
+            }
+        }
         // This independent read must not release an old title or consent snapshot.
         conversation(&s.pool, c.session_id).await?;
         if wire(grant(consent.as_ref())?)?
@@ -367,16 +204,14 @@ async fn detail(
             return Err(AppError::Forbidden);
         }
         for boundary in retained {
-            if !covers(consent.as_ref(), &boundary.exchange_id, boundary.first_rank) {
-                continue;
-            }
-            ranks.insert(boundary.exchange_id.clone(), boundary.first_rank);
+            let shared = covers(consent.as_ref(), &boundary.exchange_id, boundary.first_rank);
             if let Some(turn) = turns
                 .iter_mut()
                 .find(|v| v.exchange_id == boundary.exchange_id)
             {
                 turn.retained_cutoff = Some(boundary);
-            } else {
+            } else if shared {
+                ranks.insert(boundary.exchange_id.clone(), boundary.first_rank);
                 turns.push(history_turn(boundary, None));
             }
         }
@@ -384,14 +219,27 @@ async fn detail(
     if let Some(incidents) = consent.as_ref().and_then(|v| v.incidents.as_array()) {
         for raw in incidents {
             let incident: TraceHistoryIncident = decode(raw.clone())?;
+            let policy_status = if incident.content_policy_blocked
+                && incident.failure_category == Some(TraceFailureCategory::Http400)
+            {
+                Some(400)
+            } else {
+                None
+            };
+            let failure_category = if incident.content_policy_blocked {
+                Some(TraceFailureCategory::ContentPolicyBlocked)
+            } else {
+                incident.failure_category
+            };
             if let Some(turn) = turns
                 .iter_mut()
                 .find(|v| v.exchange_id == incident.cutoff.exchange_id)
             {
-                turn.retained_cutoff = Some(incident.cutoff.clone());
+                turn.retained_cutoff.get_or_insert(incident.cutoff.clone());
                 turn.reported_failures.push(TraceReportedFailure {
                     support_error_ref: incident.support_error_ref,
-                    failure_category: incident.failure_category,
+                    failure_category,
+                    content_policy_http_status: policy_status,
                 });
             } else if after.as_ref().is_none_or(|(rank, exchange)| {
                 (
@@ -409,8 +257,10 @@ async fn detail(
                     started_at: incident.cutoff.started_at,
                     duration_ms: None,
                     outcome: TraceOutcome::Failed,
+                    chat_stream_end: None,
                     checkpoint_status: TraceCheckpointStatus::Unknown,
-                    failure_category: incident.failure_category,
+                    failure_category,
+                    content_policy_http_status: policy_status,
                     availability: TraceAvailability::HistoryOnly,
                     capture_status: None,
                     degradation_reason: None,
@@ -446,13 +296,24 @@ async fn detail(
             .and_then(|_| c.title.clone()),
         agent_display_name: c.agent_display_name.clone(),
         team_id: c.space_id.to_string(),
+        space_kind: decode(summary["space_kind"].clone())?,
         turns,
         next_cursor,
         consent_cutoff: grant(consent.as_ref())?.map(|v| v.cutoff),
         consent_version: consent.as_ref().map(|v| v.version.to_string()),
         can_renew_title_consent: false,
-        local_content_access: false,
-        retained_after_delete: false,
+        team_name: summary["team_name"].as_str().map(str::to_owned),
+        team_avatar_image_url: None,
+        agent_instance_id: summary["agent_instance_id"].as_str().map(str::to_owned),
+        agent_kind: None,
+        agent_role: None,
+        agent_description: summary["agent_description"].as_str().map(str::to_owned),
+        user_id: Some(c.user_id.clone()),
+        user_display_name: summary["user_display_name"].as_str().map(str::to_owned),
+        user_first_name: summary["user_first_name"].as_str().map(str::to_owned),
+        user_email: summary["user_email"].as_str().map(str::to_owned),
+        user_avatar_image_url: None,
+        has_failed_turn: summary["has_failed_turn"].as_bool().unwrap_or(false),
     })
 }
 fn history_turn(
@@ -471,6 +332,8 @@ fn history_turn(
         },
         checkpoint_status: TraceCheckpointStatus::Unknown,
         failure_category: failure,
+        content_policy_http_status: None,
+        chat_stream_end: None,
         availability: TraceAvailability::HistoryOnly,
         capture_status: None,
         degradation_reason: None,
@@ -502,7 +365,21 @@ async fn history_access(
         return Err(AppError::Forbidden);
     }
     let consent = consent(&s.pool, c.session_id).await?;
-    let grant = grant(consent.as_ref())?.ok_or(AppError::Forbidden)?;
+    let Some(grant) = grant(consent.as_ref())? else {
+        if q.exchange_id.is_some() {
+            return Err(AppError::Forbidden);
+        }
+        require_visible(&s.pool, c.session_id).await?;
+        // The runtime can verify a consent boundary; transcript and evidence readers
+        // still require a cutoff/grant. Organization observation alone grants no content.
+        return Ok(TraceHistoryAccess {
+            owner_id: c.user_id.clone(),
+            cutoff: None,
+            grant_id: None,
+            local_content_access: false,
+            captured_rank: None,
+        });
+    };
     let mut cutoff = grant.cutoff.clone();
     if let Some(exchange) = &q.exchange_id
         && let Ok(capture) = ingest::capture(&s.pool, c.session_id, exchange).await

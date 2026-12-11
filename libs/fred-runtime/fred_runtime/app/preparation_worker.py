@@ -296,7 +296,9 @@ async def run_preparation_worker(config: AgentPodConfig) -> None:
         loop.add_signal_handler(sig, stop.set)
     try:
         container.initialize_kpi_writer()
-        container.initialize_control_plane_client()
+        container.initialize_control_plane_client(
+            workload_token_provider=credentials.workload_token_provider
+        )
         await prepare_authorization(container, conversations=False)
         engine = container.get_sql_engine()
         if engine is None:

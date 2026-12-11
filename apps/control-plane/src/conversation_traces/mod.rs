@@ -3,16 +3,14 @@
 //! Organization diagnostic inventory. Execution admission remains owned by the
 //! resolver; trace ingestion only checks immutable session/runtime provenance.
 //!
-//! Architectural status: under review. Retained to preserve the existing work;
-//! further development is deferred until its scope is agreed. Core logs, metrics
-//! and OpenTelemetry tracing take priority. The retained routes are disabled in
-//! Weaver; capture and inspection cannot be re-enabled through organization settings.
-//! Existing lifecycle erasure remains active.
+//! Capture is opt-in per organization. Diagnostic access and owner consent do not
+//! change execution authority or the existing lifecycle erasure boundary.
 mod consent;
 mod ingest;
 mod inspect;
 pub mod models;
 mod policy;
+mod stop;
 
 use crate::{
     api::AppState,
@@ -36,7 +34,7 @@ use sqlx::{PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
 #[derive(utoipa::OpenApi)]
-#[openapi(components(schemas(TraceCatalogSort, TraceConsentFilter)))]
+#[openapi(components(schemas(TraceCatalogSort, TraceConsentFilter, TraceMaskedKind)))]
 struct TraceApi;
 
 pub fn routes() -> utoipa_axum::router::OpenApiRouter<AppState> {
@@ -45,10 +43,16 @@ pub fn routes() -> utoipa_axum::router::OpenApiRouter<AppState> {
         .merge(ingest::routes())
         .merge(consent::routes())
         .merge(inspect::routes())
-        // Keep the implementation dormant while its scope is under review. Block
-        // the whole route group, including admission, writes and settings updates.
+        .merge(stop::routes())
         .layer(axum::middleware::from_fn(
-            |_: axum::extract::Request, _: axum::middleware::Next| async { StatusCode::NOT_FOUND },
+            |request: axum::extract::Request, next: axum::middleware::Next| async {
+                let mut response = next.run(request).await;
+                response.headers_mut().insert(
+                    header::CACHE_CONTROL,
+                    axum::http::HeaderValue::from_static("no-store"),
+                );
+                response
+            },
         ))
 }
 
@@ -78,6 +82,27 @@ async fn observer(s: &AppState, actor: &str, organization: Uuid) -> AppResult<()
     )
     .await?;
     Ok(())
+}
+
+/// Boundary inspection requires an entry in the existing diagnostic catalogue.
+async fn require_visible<'e>(ex: impl sqlx::PgExecutor<'e>, session: Uuid) -> AppResult<()> {
+    let visible: bool = sqlx::query_scalar(
+        "select exists(
+            select 1 from conversation_trace
+            where session_id=$1 and not retired and expires_at>clock_timestamp()
+        ) or exists(
+            select 1 from conversation_trace_consent
+            where session_id=$1 and cutoff is not null and expires_at>clock_timestamp()
+        )",
+    )
+    .bind(session)
+    .fetch_one(ex)
+    .await?;
+    if visible {
+        Ok(())
+    } else {
+        Err(AppError::NotFound)
+    }
 }
 fn wire<T: Serialize>(value: T) -> AppResult<Value> {
     serde_json::to_value(value).map_err(|e| AppError::Internal(e.into()))
@@ -191,62 +216,4 @@ async fn runtime_read(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use axum::{body::Body, http::Request};
-    use std::sync::Arc;
-    use tower::ServiceExt;
-
-    #[tokio::test]
-    async fn retained_trace_routes_are_disabled_before_any_handler_runs() {
-        let config: crate::config::Configuration =
-            serde_yaml_ng::from_str(include_str!("../../config/configuration.yaml")).unwrap();
-        let mut security = config.security().unwrap();
-        security.enabled = false;
-        security.profile_c3 = false;
-        let state = AppState {
-            // No database or identity server: reaching a handler would fail this test.
-            pool: sqlx::postgres::PgPoolOptions::new()
-                .connect_lazy("postgres://unused:unused@127.0.0.1:1/unused")
-                .unwrap(),
-            auth: Arc::new(crate::auth::Authenticator::start(security).await.unwrap()),
-            history: None,
-            agent_catalog: Default::default(),
-            onboarding: Default::default(),
-            lifecycle: Default::default(),
-            directory: None,
-            content: None,
-            processing: None,
-        };
-        let (app, spec): (axum::Router, _) = routes().with_state(state).split_for_parts();
-        let paths = serde_json::to_value(spec.paths).unwrap();
-        let paths = paths.as_object().unwrap();
-        assert!(!paths.is_empty());
-        for (path, item) in paths {
-            let uri = path
-                .split('/')
-                .map(|part| {
-                    if part.starts_with('{') {
-                        "00000000-0000-0000-0000-000000000001"
-                    } else {
-                        part
-                    }
-                })
-                .collect::<Vec<_>>()
-                .join("/");
-            for method in item.as_object().unwrap().keys() {
-                if !["get", "post", "put", "patch", "delete"].contains(&method.as_str()) {
-                    continue;
-                }
-                let request = Request::builder()
-                    .method(method.to_uppercase().as_str())
-                    .uri(&uri)
-                    .header(header::CONTENT_TYPE, "application/json")
-                    .body(Body::from("{}"))
-                    .unwrap();
-                let response = app.clone().oneshot(request).await.unwrap();
-                assert_eq!(response.status(), StatusCode::NOT_FOUND, "{method} {path}");
-            }
-        }
-    }
-}
+mod tests;
