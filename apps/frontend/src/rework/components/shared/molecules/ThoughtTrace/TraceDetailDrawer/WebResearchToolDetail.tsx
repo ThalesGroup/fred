@@ -57,7 +57,7 @@ function PageItem({ page }: { page: WebResearchPage }) {
   return (
     <li className={webStyles.page}>
       <ExternalLink url={page.url}>{page.title || host}</ExternalLink>
-      <span className={webStyles.host}>{host}</span>
+      <span className={`${webStyles.host} ${styles.technicalValue}`}>{host}</span>
       {page.errorCode ? (
         <span className={webStyles.pageError}>{errorText(page.errorCode)}</span>
       ) : (
@@ -88,7 +88,9 @@ export function WebResearchToolDetail({ kind, target, result }: WebResearchToolD
             {t(kind === "fetchUrl" ? "rework.chatTrace.webResearch.page" : "rework.chatTrace.webResearch.query")}
           </p>
           {kind === "fetchUrl" ? (
-            <ExternalLink url={target}>{target}</ExternalLink>
+            <ExternalLink url={target}>
+              <span className={styles.technicalValue}>{target}</span>
+            </ExternalLink>
           ) : (
             <p className={webStyles.query}>{target}</p>
           )}

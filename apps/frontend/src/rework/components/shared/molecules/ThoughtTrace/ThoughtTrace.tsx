@@ -113,7 +113,11 @@ export function ThoughtTrace({
   );
 
   return (
-    <div className={styles.root} aria-label={t("rework.chatTrace.ariaLabel")}>
+    <div
+      className={styles.root}
+      aria-label={t("rework.chatTrace.ariaLabel")}
+      data-tour={hasActivities && !alwaysExpanded ? TOUR_ANCHORS.chatTraceActivity : undefined}
+    >
       {initialSkills.length > 0 && (
         <div className={styles.body}>
           {initialSkills.map(({ entry, index }) => (

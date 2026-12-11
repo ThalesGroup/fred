@@ -50,7 +50,7 @@ afterEach(() => {
 function toolEntry(
   name: string,
   args: Record<string, unknown>,
-  result: Record<string, unknown>,
+  result: Record<string, unknown> | string,
   callId: string,
 ): Extract<TraceEntry, { kind: "combo" }> {
   const base: ChatMessage = {
@@ -75,7 +75,7 @@ function toolEntry(
           type: "tool_result",
           call_id: callId,
           ok: true,
-          content: JSON.stringify(result),
+          content: typeof result === "string" ? result : JSON.stringify(result),
           latency_ms: 390,
         },
       ],
@@ -413,4 +413,479 @@ it("does not expose full-context usage on failed or unknown tools", () => {
   entry.call.parts = [{ type: "tool_call", name: "custom_tool", call_id: "c", args: {} }];
   act(() => root.render(<TraceDetailDrawer entry={{ ...entry, call: { ...entry.call } }} onClose={() => {}} />));
   expect(container.querySelector("aside")?.firstElementChild?.textContent).not.toMatch(/tokens|59.?260/i);
+});
+
+it.each(["inline", "stored"] as const)("shows the actual workbook in a %s tool result", (mode) => {
+  const entry = toolEntry(
+    "create_spreadsheet",
+    { sheets: [{ name: "Sales" }], access_token: "request-secret" },
+    {},
+    "xlsx",
+  );
+  const part = { type: "spreadsheet_preview", file_name: "Sales.xlsx", version: 2, xlsx_download_url: "signed-secret" };
+  if (mode === "inline") entry.result!.parts.push(part as unknown as ChatMessage["parts"][number]);
+  else {
+    entry.result!.parts = [
+      {
+        type: "tool_result",
+        call_id: "xlsx",
+        ok: true,
+        content: "The Excel file 'Sales.xlsx' has a download button in the chat; do not write a download link.",
+      },
+    ];
+  }
+
+  act(() => root.render(<TraceDetailDrawer entry={entry} onClose={() => {}} />));
+  expect(container.textContent).toContain("Sales.xlsx");
+  expect(container.textContent).not.toContain("sheets");
+  expect(container.querySelector("details")).toBeNull();
+  expect(container.textContent).not.toContain("secret");
+  expect(container.querySelector("pre")).toBeNull();
+});
+
+it("shows a known document name and the recorded excerpt without model instructions", () => {
+  const entry = toolEntry(
+    "read_document",
+    { document_uid: "internal-id", offset: 20 },
+    "The service is available Monday to Friday." +
+      "\n\n[More text remains — chars 20–61 of 200 read. You have NOT seen the whole " +
+      "document yet; do not present this page as the complete document. You may call this tool again with " +
+      "offset=61 to continue reading.]",
+    "read",
+  );
+  entry.call.rank = 3;
+  entry.result!.rank = 4;
+  const userMessage: ChatMessage = {
+    ...entry.call,
+    rank: 1,
+    role: "user",
+    channel: "final",
+    parts: [],
+    metadata: { extras: { attachments: [{ attachment_id: "internal-id", name: "Service charter.pdf" }] } },
+  };
+  act(() =>
+    root.render(
+      <TraceDetailDrawer entry={entry} messages={[userMessage, entry.call, entry.result!]} onClose={() => {}} />,
+    ),
+  );
+  expect(container.textContent).toContain("Service charter.pdf");
+  expect(container.textContent).toContain("available Monday to Friday");
+  expect(container.textContent).toContain("read_range20-61");
+  expect(container.textContent).toContain("total_chars200");
+  expect(container.textContent).toContain("next_offset61");
+  expect(container.textContent).not.toMatch(/internal-id|call this tool again/);
+});
+
+it("resolves a document name from an earlier Graph search result", () => {
+  const search = toolEntry(
+    "find_similar_passages",
+    {},
+    {
+      tool_ref: "find_similar_passages",
+      is_error: false,
+      blocks: [{ kind: "json", data: { hits: [{ uid: "doc-1", file_name: "Reporting.pdf" }] } }],
+    },
+    "search",
+  );
+  const entry = toolEntry(
+    "read_document",
+    { document_uid: "doc-1" },
+    "Monthly totals\n\n[End of document (14 chars total).]",
+    "read",
+  );
+  entry.call.rank = 3;
+  entry.result!.rank = 4;
+  act(() =>
+    root.render(
+      <TraceDetailDrawer
+        entry={entry}
+        messages={[search.call, search.result!, entry.call, entry.result!]}
+        onClose={() => {}}
+      />,
+    ),
+  );
+  expect(container.textContent).toContain("Reporting.pdf");
+  expect(container.textContent).not.toContain("doc-1");
+});
+
+it("reports the end of a read without a continuation position, including an exhausted offset", () => {
+  const render = (offset: number | string, page: string) => {
+    const entry = toolEntry("read_document", { offset }, page + "\n\n[End of document (30 chars total).]", "read");
+    act(() => root.render(<TraceDetailDrawer entry={entry} onClose={() => {}} />));
+  };
+  render("24", "A👍 ok.");
+  expect(container.textContent).toContain("read_range24-30");
+  expect(container.textContent).toContain("End of document reached.");
+  expect(container.textContent).toContain("A👍 ok.");
+  expect(container.textContent).not.toContain("next_offset");
+  render(100, "");
+  expect(container.textContent).toContain("total_chars30");
+  expect(container.textContent).not.toMatch(/100-30|Preview/);
+});
+
+it.each(["react", "graph"])("shows extracted matches and a partial processing notice in a %s trace", (runtime) => {
+  const text =
+    "- Final review: 30 June\n- Handover: 1 July" +
+    "\n\n[Document extraction: 2 matching items in 7 processed text chunks.]" +
+    "\n\n[Note: the document exceeded the processing cap and was read head+tail; some middle content may be omitted.]";
+  const entry = toolEntry(
+    "extract_from_document",
+    { what_to_extract: "List the deadlines." },
+    runtime === "graph"
+      ? {
+          tool_ref: "extract_from_document",
+          is_error: false,
+          blocks: [{ kind: "text", text, data: { document_uid: "internal-id" } }],
+        }
+      : text,
+    "extract",
+  );
+  act(() => root.render(<TraceDetailDrawer entry={entry} onClose={() => {}} />));
+  expect(container.textContent).toContain("List the deadlines.");
+  expect(container.textContent).toContain("item_count2");
+  expect(container.textContent).toContain("chunks_processed7");
+  expect(container.textContent).toContain("Some middle content may have been skipped");
+  expect(container.textContent).toContain("Final review: 30 June");
+  expect(container.textContent).not.toMatch(/head\+tail|\[Document extraction:/);
+});
+
+it("keeps legacy extraction outcomes readable without treating unrecognized text as extracted matches", () => {
+  const render = (result: string) => {
+    const entry = toolEntry("extract_from_document", {}, result, "extract");
+    act(() => root.render(<TraceDetailDrawer entry={entry} onClose={() => {}} />));
+  };
+  render("No items matching 'deadlines' were found in the processed text.");
+  expect(container.textContent).toContain("found no items matching the request");
+  render("- arbitrary private content");
+  expect(container.textContent).not.toContain("arbitrary private content");
+  expect(container.textContent).not.toContain("Preview");
+});
+
+it("previews positional PostgreSQL rows and reports the database limits", () => {
+  const entry = toolEntry(
+    "postgres_run_query",
+    { sql: "SELECT name, label, api_key, notes FROM sites" },
+    {
+      columns: ["name", "name", "api_key", "notes"],
+      rows: Array.from({ length: 12 }, (_, index) => [`Lyon ${index}`, "West", "secret-value", null]),
+      row_count: 12,
+      row_limit_hit: true,
+      rows_dropped: 98,
+      truncated_cells: 1,
+    },
+    "postgres",
+  );
+  act(() => root.render(<TraceDetailDrawer entry={entry} onClose={() => {}} />));
+  expect(container.textContent).toContain("SELECT name, label, api_key, notes FROM sites");
+  expect([...container.querySelectorAll("th")].map((cell) => cell.textContent)).toEqual([
+    "name",
+    "name",
+    "api_key",
+    "notes",
+  ]);
+  expect([...container.querySelectorAll("tbody tr:first-child td")].map((cell) => cell.textContent)).toEqual([
+    "Lyon 0",
+    "West",
+    "[...]",
+    "NULL",
+  ]);
+  expect(container.querySelectorAll("tbody tr")).toHaveLength(10);
+  expect(container.textContent).not.toMatch(/secret-value|Lyon 10/);
+  expect(container.textContent).toContain("row_limit_hittrue");
+  expect(container.textContent).toContain("rows_dropped98");
+  expect(container.textContent).toContain("truncated_cells1");
+  expect(container.textContent).toContain("Preview of 10 rows out of 12.");
+});
+
+it("shows PostgreSQL table estimates and their returned column types", () => {
+  const entry = toolEntry(
+    "postgres_list_tables",
+    {},
+    "public.sites (~3): name text\npublic.measurements (~842): site text, kwh numeric" +
+      "\n…[6 more tables omitted — query pg_class/pg_attribute directly for the rest]",
+    "catalog",
+  );
+  act(() => root.render(<TraceDetailDrawer entry={entry} onClose={() => {}} />));
+  expect(container.textContent).toContain("approx_rows");
+  expect(container.textContent).toContain("public.measurements842site text, kwh numeric");
+  expect(container.textContent).toContain("tables_omitted6");
+  expect(container.textContent).not.toContain("query pg_class");
+});
+
+it.each(["react", "graph"])(
+  "keeps PostgreSQL large integers and special float values exact in a %s trace",
+  (runtime) => {
+    const nan = runtime === "graph" ? '"NaN"' : "NaN";
+    const result =
+      `{"columns":["total","ratio","label","signed_zero"],"rows":[[9007199254740993,${nan},` +
+      '"literal \\"9007199254740993\\"",-0.0]],' +
+      '"row_count":1,"row_limit_hit":false,"rows_dropped":0,"truncated_cells":0}';
+    const entry = toolEntry(
+      "postgres_run_query",
+      { sql: "SELECT total, ratio, label FROM metrics" },
+      runtime === "graph"
+        ? `{"tool_ref":"platform_postgres","is_error":false,"blocks":[{"kind":"json","data":${result}}]}`
+        : result,
+      "postgres-formats",
+    );
+    act(() => root.render(<TraceDetailDrawer entry={entry} onClose={() => {}} />));
+    expect([...container.querySelectorAll("td")].map((cell) => cell.textContent)).toEqual([
+      "9007199254740993",
+      "NaN",
+      'literal "9007199254740993"',
+      "-0.0",
+    ]);
+  },
+);
+
+it("distinguishes no matching rows from an output where PostgreSQL omitted every row", () => {
+  const render = (omitted: number) => {
+    const entry = toolEntry(
+      "postgres_run_query",
+      { sql: "SELECT * FROM sites" },
+      { columns: ["name"], rows: [], row_count: 0, row_limit_hit: false, rows_dropped: omitted },
+      "postgres-empty",
+    );
+    act(() => root.render(<TraceDetailDrawer entry={entry} onClose={() => {}} />));
+  };
+  render(0);
+  expect(container.textContent).toContain("The query returned no rows.");
+  render(1);
+  expect(container.textContent).toContain("rows_dropped1");
+  expect(container.textContent).not.toContain("The query returned no rows.");
+});
+
+it.each(["en", "fr"])(
+  "shows unfamiliar tool fields verbatim and keeps credentials and failures private in %s",
+  async (language) => {
+    await i18next.changeLanguage(language);
+    const entry = toolEntry(
+      "mcp__calendar__new_calendar_tool",
+      { time_zone: "Europe/Paris", include_recurring: false, calendars: ["Services"], accessToken: "private request" },
+      {
+        meetings_found: 0,
+        active_organizer: null,
+        appointment_rules: { workday: "Monday", __name__: "Business calendar", credentials: "nested private result" },
+        secret: "private result",
+        http_body: '{"access_token":"private JSON credential","status":"accepted"}',
+        artifact_href: "/fs/download/private-test-href",
+        artifact_url: "/knowledge-flow/v1/markdown/doc-123/artifact/page.png",
+        ok: false,
+        status: "success",
+      },
+      "mcp",
+    );
+    const render = (entry: TraceEntry) =>
+      act(() => root.render(<TraceDetailDrawer entry={entry} onClose={() => {}} />));
+    render({ ...entry, result: undefined });
+    expect(container.textContent).toContain("time_zoneEurope/Paris");
+    expect(container.textContent).toContain("include_recurringfalse");
+    render(entry);
+    expect(container.textContent).toContain("meetings_found0");
+    expect(container.textContent).toContain("active_organizernull");
+    expect(container.textContent).toContain("okfalse");
+    expect(container.textContent).toContain('"status":"accepted"');
+    expect(container.querySelector("details")).toBeNull();
+    expect(container.textContent).not.toMatch(/appointment_rules|calendars|Monday|Business calendar/);
+    expect(container.textContent).not.toMatch(/private|accessToken|credentials|statussuccess/);
+    expect(container.textContent).not.toMatch(/artifact_url|artifact_href|doc-123/);
+    entry.result = {
+      ...entry.result!,
+      parts: [{ type: "tool_result", call_id: "mcp", ok: false, content: "private error" }],
+    };
+    render(entry);
+    expect(container.textContent).toContain("time_zoneEurope/Paris");
+    expect(container.textContent).not.toMatch(/private|meetings_found/);
+    expect(container.querySelector("pre")).toBeNull();
+  },
+);
+
+it("reveals more fields on demand in a wide tool result", () => {
+  const entry = toolEntry(
+    "new_tool",
+    {},
+    Object.fromEntries(Array.from({ length: 20 }, (_, index) => [`field_${index}`, index])),
+    "wide",
+  );
+  act(() => root.render(<TraceDetailDrawer entry={entry} onClose={() => {}} />));
+  expect(container.querySelectorAll("dt")).toHaveLength(12);
+  const more = [...container.querySelectorAll("button")].find((button) => button.textContent === "Show 8 more items");
+  act(() => more!.click());
+  expect(container.querySelectorAll("dt")).toHaveLength(20);
+  expect(container.textContent).toContain("field_1919");
+  expect(document.activeElement).toBe(container.querySelector('section[aria-label="Result"]'));
+});
+
+it.each(["react", "graph"])("shows native similarity hits and the empty state in a %s trace", (runtime) => {
+  const result = {
+    anchor: "Monthly reporting",
+    hits: [{ uid: "doc-1", file_name: "Reporting.pdf", content: "The reporting team meets monthly.", score: 0.9 }],
+  };
+  const trace = (value: typeof result) =>
+    runtime === "graph"
+      ? {
+          tool_ref: "find_similar_passages",
+          is_error: false,
+          blocks: [
+            { kind: "json", data: value },
+            { kind: "text", text: "", data: { document_uids: ["private-scope"] } },
+          ],
+        }
+      : value;
+  const entry = toolEntry("find_similar_passages", {}, trace(result), "similarity");
+  act(() => root.render(<TraceDetailDrawer entry={entry} onClose={() => {}} />));
+  expect(container.textContent).toContain("Monthly reporting");
+  expect(container.textContent).toContain("Reporting.pdf");
+  expect(container.textContent).not.toMatch(/private-scope|tool_ref|document_uids/);
+  act(() =>
+    root.render(
+      <TraceDetailDrawer
+        entry={toolEntry("find_similar_passages", {}, trace({ ...result, hits: [] }), "empty")}
+        onClose={() => {}}
+      />,
+    ),
+  );
+  expect(container.textContent).toContain("No passages were returned");
+});
+
+it("keeps an unrecognized result body private when its tool shares a built-in name", () => {
+  const entry = toolEntry("read_document", {}, { password: "private-token" }, "mcp");
+  act(() => root.render(<TraceDetailDrawer entry={entry} onClose={() => {}} />));
+  expect(container.textContent).not.toContain("private-token");
+  expect(container.textContent).not.toContain("Preview");
+});
+
+it("shows ten recorded slides and reveals the rest after a conversation reload", () => {
+  const titles = [
+    "Budget review",
+    "Travel costs",
+    "Next steps",
+    ...Array.from({ length: 9 }, (_, i) => `Appendix ${i + 1}`),
+  ];
+  const output = `Delivered: 'Budget.pptx', ${titles.length} slides. A preview opens beside the chat.`;
+  const entry = toolEntry(
+    "build_presentation",
+    { file_name: "Budget", audience: "Finance committee", slides: [{ title: "Budget review" }] },
+    output,
+    "ppt",
+  );
+  const summary = titles.map((title, index) => ({
+    title,
+    number: index + 1,
+    part: 1,
+    parts: 1,
+    kind: "bullets",
+    template: "Bullet list",
+    notes: index === 1 ? [{ code: "text_shortened" }] : [],
+  }));
+  const preview = {
+    type: "ppt_preview",
+    capability_id: "ppt_builder",
+    file_name: "Budget.pptx",
+    pdf_download_url: "/fs/download/private",
+    summary,
+  };
+  const reply: ChatMessage = {
+    ...entry.call,
+    rank: 6,
+    channel: "final",
+    parts: [{ type: "text", text: "The presentation is ready" }],
+    metadata: { ui_parts: [preview] as unknown as NonNullable<ChatMessage["metadata"]>["ui_parts"] },
+  };
+  const render = (messages: ChatMessage[]) =>
+    act(() => root.render(<TraceDetailDrawer entry={entry} messages={messages} onClose={() => {}} />));
+  render([entry.call, entry.result!, reply]);
+  expect(container.textContent).toContain("Budget.pptx");
+  expect(container.textContent).toContain("Finance committee");
+  expect(container.textContent).toContain("slide_count12");
+  expect(container.textContent).toContain("Travel costs");
+  expect(container.textContent).toContain("Some text was shortened to fit.");
+  expect(container.textContent).not.toContain("/fs/download/");
+  expect(container.textContent).not.toContain("10 of 12 slides shown");
+  expect(container.textContent).not.toContain("Appendix 8");
+  expect(container.querySelectorAll("ol > li")).toHaveLength(10);
+  const more = [...container.querySelectorAll("button")].find((button) => button.textContent === "Show 2 more items");
+  expect(more).toBeDefined();
+  act(() => more!.click());
+  expect(container.querySelectorAll("ol > li")).toHaveLength(12);
+  expect(container.textContent).toContain("Appendix 9");
+  expect(container.textContent).not.toContain("Show 2 more items");
+  expect(document.activeElement).toBe(container.querySelector('section[aria-label="Preview"]'));
+
+  const second = toolEntry(
+    "build_presentation",
+    {},
+    {
+      tool_ref: "ppt_builder_build",
+      is_error: false,
+      blocks: [{ kind: "text", text: output }],
+    },
+    "second-ppt",
+  );
+  render([entry.call, entry.result!, { ...second.call, rank: 3 }, { ...second.result!, rank: 4 }, reply]);
+  expect(container.textContent).toContain("slide_count12");
+  expect(container.textContent).not.toContain("Travel costs");
+});
+
+it("shows PowerPoint planning and revision outcomes and their recorded request fields", () => {
+  const render = (result: string) => {
+    const entry = toolEntry(
+      "build_presentation",
+      { changes: { op: "edit", slide: 1, field: "title", value: "Plan" }, message: "Stick to the schedule." },
+      result,
+      "ppt",
+    );
+    act(() => root.render(<TraceDetailDrawer entry={entry} onClose={() => {}} />));
+  };
+  render("Plan proposed: nothing was built yet.");
+  expect(container.textContent).toContain("The tool proposed a presentation outline.");
+  expect(container.textContent).not.toContain("changes");
+  expect(container.textContent).toContain("messageStick to the schedule.");
+  render("Some images could not be loaded. No deck was built: some slides need a revision.");
+  expect(container.textContent).toContain("The presentation still needs to be built.");
+  expect(container.textContent).not.toContain("The PowerPoint file is available");
+});
+
+it("shows a top-level result array and keeps large recorded integers precise without a tool mapping", () => {
+  const entry = toolEntry("new_list_tool", {}, '[9007199254740993, "second"]', "array");
+  act(() => root.render(<TraceDetailDrawer entry={entry} onClose={() => {}} />));
+  expect(container.textContent).toContain("09007199254740993");
+  expect(container.textContent).toContain("1second");
+});
+
+it("shows only the first line of top-level scalars and lists matching request and result fields once", () => {
+  const short = "📊".repeat(160);
+  const entry = toolEntry(
+    "new_tool",
+    { title: "Report", single_line: short, multiline: "first line\nsecond line", list: [1, 2] },
+    {
+      title: "Report",
+      result_count: 7,
+      description: "x".repeat(300_000),
+      multiline: "first line\nresult line",
+      nested: { count: 10 },
+    },
+    "large",
+  );
+  act(() => root.render(<TraceDetailDrawer entry={entry} onClose={() => {}} />));
+  expect(container.textContent).toContain(short);
+  expect(container.textContent).toContain("result_count7");
+  expect(container.textContent).toContain("first line...");
+  expect(container.textContent).toContain("description" + "x".repeat(160) + "...");
+  expect(container.textContent).not.toMatch(/second line|result line|list|nested/);
+  expect(container.textContent).not.toContain("x".repeat(161));
+  const keys = [...container.querySelectorAll("dt")];
+  const [title] = keys.filter((key) => key.textContent === "title");
+  expect(title.closest("section")?.querySelector("h3")?.textContent).toBe("Result");
+  expect(container.textContent?.match(/titleReport/g)).toHaveLength(1);
+  expect(keys.filter((key) => key.textContent === "multiline")).toHaveLength(2);
+  expect(container.querySelector("details")).toBeNull();
+});
+
+it("only skips the argument shown on the trace row when using the generic web result view", () => {
+  const url = "https://example.test/first";
+  const entry = toolEntry("fetch_url", { url }, { url, related_url: "https://example.test/second" }, "web-fallback");
+  act(() => root.render(<TraceDetailDrawer entry={entry} onClose={() => {}} />));
+  expect([...container.querySelectorAll("dt")].map((key) => key.textContent)).toEqual(["related_url"]);
+  expect(container.textContent).not.toContain("example.test");
 });

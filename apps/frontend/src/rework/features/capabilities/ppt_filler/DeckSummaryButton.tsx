@@ -86,6 +86,37 @@ function noteText(t: TFunction, note: BuildNote, slide: BuiltSlide): string | nu
   return t(`${NOTES}.${note.code}`, note.count != null ? { count: note.count } : undefined);
 }
 
+export function DeckSlideList({ slides }: { slides: BuiltSlide[] }) {
+  const { t } = useTranslation();
+  return (
+    <ol className={styles.slides}>
+      {slides.map((slide, index) => {
+        const notes = slide.notes
+          .map((note, position) => ({ position, text: noteText(t, note, slide) }))
+          .filter((note): note is { position: number; text: string } => note.text !== null);
+        return (
+          <li key={index} className={styles.slide}>
+            <span className={styles.number}>{index + 1}</span>
+            <div className={styles.details}>
+              <span className={styles.title}>
+                {slide.title || slide.template || t("capability.ppt_builder.summary.untitled")}
+              </span>
+              <span className={styles.kind}>{kindLabel(t, slide.kind)}</span>
+              {notes.length > 0 && (
+                <ul className={styles.notes}>
+                  {notes.map(({ position, text }) => (
+                    <li key={position}>{text}</li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
 export default function DeckSummaryButton({ summary }: { summary?: BuiltSlide[] | null }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
@@ -117,32 +148,7 @@ export default function DeckSummaryButton({ summary }: { summary?: BuiltSlide[] 
       >
         <div className={styles.body}>
           <p className={styles.count}>{t("capability.ppt_builder.summary.count", { count: summary.length })}</p>
-          <ol className={styles.slides}>
-            {summary.map((slide, index) => {
-              // Keyed by the note's position: two notes may read the same.
-              const notes = slide.notes
-                .map((note, position) => ({ position, text: noteText(t, note, slide) }))
-                .filter((note): note is { position: number; text: string } => note.text !== null);
-              return (
-                <li key={index} className={styles.slide}>
-                  <span className={styles.number}>{index + 1}</span>
-                  <div className={styles.details}>
-                    <span className={styles.title}>
-                      {slide.title || slide.template || t("capability.ppt_builder.summary.untitled")}
-                    </span>
-                    <span className={styles.kind}>{kindLabel(t, slide.kind)}</span>
-                    {notes.length > 0 && (
-                      <ul className={styles.notes}>
-                        {notes.map(({ position, text }) => (
-                          <li key={position}>{text}</li>
-                        ))}
-                      </ul>
-                    )}
-                  </div>
-                </li>
-              );
-            })}
-          </ol>
+          <DeckSlideList slides={summary} />
         </div>
       </Dialog>
     </>
