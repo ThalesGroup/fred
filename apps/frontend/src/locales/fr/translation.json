@@ -5865,7 +5865,7 @@
             "placeholder": "Finalité, utilisateurs cibles, acteurs impactés, données exploitées, productions/livrables, impacts en cas d'erreur de l'agent...",
             "review": {
               "checkbox": "J'ai relu et validé ce contenu",
-              "validatedBy": "Validé par {{user}} le {{date}} à {{time}}",
+              "validatedBy": "Validé par {{user}} le {{date}} - {{time}}",
               "legacy": "Validé avant la mise en place de la validation",
               "pending": "Tant que ce contenu n'est pas validé, l'agent reste désactivé."
             }

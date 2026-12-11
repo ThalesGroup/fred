@@ -278,9 +278,9 @@ it("shows who reviewed the Engagement, a legacy review, or why the agent waits",
   expect(container.textContent).toContain(`${review}.validatedBy`);
   render(true, { ...saved!, usage_validated_by: null });
   expect(container.textContent).toContain(`${review}.legacy`);
-  // An edited text no longer carries the saved review.
+  // An edited text no longer carries the saved review: checked again, it shows the coming stamp.
   render(true, saved, "Edited");
-  expect(container.textContent).not.toContain(`${review}.validatedBy`);
+  expect(container.textContent).toContain(`${review}.validatedBy`);
   render(false);
   expect(container.textContent).toContain(`${review}.pending`);
   const checkbox = container.querySelector('input[type="checkbox"]') as HTMLInputElement;

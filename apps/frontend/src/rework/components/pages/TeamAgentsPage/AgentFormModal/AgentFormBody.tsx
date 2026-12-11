@@ -38,6 +38,7 @@ import type {
   FieldSpec as ManagedAgentFieldSpec,
 } from "../../../../../slices/runtime/runtimeOpenApi";
 import { reservedTagInPromptField } from "@rework/utils/promptValidation";
+import { KeyCloakService } from "../../../../../security/KeycloakService";
 import { TuningFieldRenderer } from "./TuningFieldRenderer.tsx";
 import { StarterPromptsField } from "./StarterPromptsField/StarterPromptsField.tsx";
 import { CapabilityCard, CapabilityConfigForm } from "./CapabilityCard/CapabilityCard.tsx";
@@ -311,18 +312,29 @@ export function AgentFormBody({
   // The saved review still describes this text: show who gave it and when.
   const savedReviewAt =
     usageValidated && usageStatement === editInstance?.usage_statement ? editInstance.usage_validated_at : null;
+  // Checking the box shows the coming stamp at once, so the card keeps its height.
+  const [checkedAt, setCheckedAt] = useState<Date | null>(null);
+  const toggleReview = (value: boolean) => {
+    setCheckedAt(value ? new Date() : null);
+    onUsageValidatedChange(value);
+  };
   const reviewDate = savedReviewAt ? new Date(savedReviewAt) : null;
+  const stamp = (user: string, date: Date) =>
+    t("rework.teams.formAgent.fields.usageStatement.review.validatedBy", {
+      user,
+      date: formatLocalDate(date, false),
+      time: formatLocalTime(date, false),
+    });
   const reviewStatus = !usageValidated
     ? t("rework.teams.formAgent.fields.usageStatement.review.pending")
     : reviewDate && editInstance?.usage_validated_by
-      ? t("rework.teams.formAgent.fields.usageStatement.review.validatedBy", {
-          user: editInstance.usage_validated_by_name ?? t("rework.mcp.authorUnavailable"),
-          date: formatLocalDate(reviewDate, true),
-          time: formatLocalTime(reviewDate, false),
-        })
+      ? stamp(editInstance.usage_validated_by_name ?? t("rework.mcp.authorUnavailable"), reviewDate)
       : reviewDate
         ? t("rework.teams.formAgent.fields.usageStatement.review.legacy")
-        : null;
+        : stamp(
+            KeyCloakService.GetUserFullName() ?? KeyCloakService.GetUserName() ?? t("rework.mcp.authorUnavailable"),
+            checkedAt ?? new Date(),
+          );
 
   // Effective value (current input or declared default) of every tuning field,
   // across sections — drives `ui.visible_when` even when the gating field lives
@@ -771,7 +783,7 @@ export function AgentFormBody({
                   data-disabled={isSubmitting || undefined}
                   onClick={(event) => {
                     if (isSubmitting || (event.target as HTMLElement).closest(`.${styles.engagementCheckbox}`)) return;
-                    onUsageValidatedChange(!usageValidated);
+                    toggleReview(!usageValidated);
                   }}
                 >
                   <Checkbox
@@ -781,7 +793,7 @@ export function AgentFormBody({
                     disabled={isSubmitting}
                     aria-labelledby={`${reviewId}-label`}
                     aria-describedby={reviewStatus ? `${reviewId}-status` : undefined}
-                    onChange={(event) => onUsageValidatedChange(event.target.checked)}
+                    onChange={(event) => toggleReview(event.target.checked)}
                   />
                   <div className={styles.engagementText}>
                     <span id={`${reviewId}-label`} className={styles.engagementCheckLabel}>

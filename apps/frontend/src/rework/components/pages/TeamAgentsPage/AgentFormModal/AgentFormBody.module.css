@@ -60,6 +60,11 @@
   padding: var(--spacing-s) var(--spacing-m);
 }
 
+/* Hover state layer laid over the card's own surface. */
+.engagementReview:not([data-disabled]):hover {
+  background: linear-gradient(var(--state-on-surface-hover), var(--state-on-surface-hover)), var(--surface-container);
+}
+
 .engagementReview[data-disabled] {
   cursor: default;
 }

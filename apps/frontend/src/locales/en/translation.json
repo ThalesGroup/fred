@@ -5865,7 +5865,7 @@
             "placeholder": "Purpose, target users, impacted parties, data handled, outputs/deliverables, impact if the agent errs...",
             "review": {
               "checkbox": "I have read and validated this content",
-              "validatedBy": "Validated by {{user}} on {{date}} at {{time}}",
+              "validatedBy": "Validated by {{user}} on {{date}} - {{time}}",
               "legacy": "Validated before validation was introduced",
               "pending": "Until this content is validated, the agent stays disabled."
             }
