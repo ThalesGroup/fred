@@ -1427,6 +1427,11 @@ async fn process_project_tools_follow_the_conversation_and_the_person() {
         read["structuredContent"]["phases"][0]["activities"][0]["deliverables"][0]["document"]["name"],
         "synthese.pdf"
     );
+    // A later activity's input resolves through the same link, under its prefixed key.
+    let input = &read["structuredContent"]["phases"][1]["activities"][0]["inputs"][0];
+    assert_eq!(input["key"], "deliverable:synthese_dce", "{read:?}");
+    assert_eq!(input["name"], "Synthèse du DCE");
+    assert_eq!(input["document"]["name"], "synthese.pdf");
 
     // Outside a project with a process, the tools say so.
     let elsewhere = conversation("editor", team).await;

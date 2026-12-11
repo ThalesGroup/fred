@@ -614,11 +614,15 @@ async fn read_state(state: &AppState, bound: &Bound) -> AppResult<ProcessStateOu
                         name: None,
                         document: document(Uuid::parse_str(id).ok()),
                     },
-                    None => InputState {
-                        key: input.clone(),
-                        name: deliverable_names.get(input.as_str()).map(|n| name(n)),
-                        document: document(linked(input)),
-                    },
+                    // `expected:x` and `deliverable:x` share the link stored under `x`.
+                    None => {
+                        let key = input.split_once(':').map_or(input.as_str(), |(_, key)| key);
+                        InputState {
+                            key: input.clone(),
+                            name: deliverable_names.get(key).map(|n| name(n)),
+                            document: document(linked(key)),
+                        }
+                    }
                 })
                 .collect(),
             deliverables: activity
