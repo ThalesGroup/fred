@@ -437,7 +437,7 @@ it.each(["inline", "stored"] as const)("shows the actual workbook in a %s tool r
 
   act(() => root.render(<TraceDetailDrawer entry={entry} onClose={() => {}} />));
   expect(container.textContent).toContain("Sales.xlsx");
-  expect(container.textContent).toContain("Sheets requested");
+  expect(container.textContent).toContain("sheets");
   expect(container.textContent).not.toContain("secret");
   expect(container.querySelector("pre")).toBeNull();
 });
@@ -469,9 +469,9 @@ it("shows a known document name and the recorded excerpt without model instructi
   );
   expect(container.textContent).toContain("Service charter.pdf");
   expect(container.textContent).toContain("available Monday to Friday");
-  expect(container.textContent).toContain("Character range read20-61");
-  expect(container.textContent).toContain("Document length (characters)200");
-  expect(container.textContent).toContain("Resume position61");
+  expect(container.textContent).toContain("read_range20-61");
+  expect(container.textContent).toContain("total_chars200");
+  expect(container.textContent).toContain("next_offset61");
   expect(container.textContent).not.toMatch(/internal-id|call this tool again/);
 });
 
@@ -481,12 +481,12 @@ it("reports the end of a read without a continuation position, including an exha
     act(() => root.render(<TraceDetailDrawer entry={entry} onClose={() => {}} />));
   };
   render("24", "A👍 ok.");
-  expect(container.textContent).toContain("Character range read24-30");
+  expect(container.textContent).toContain("read_range24-30");
   expect(container.textContent).toContain("End of document reached.");
   expect(container.textContent).toContain("A👍 ok.");
-  expect(container.textContent).not.toContain("Resume position");
+  expect(container.textContent).not.toContain("next_offset");
   render(100, "");
-  expect(container.textContent).toContain("Document length (characters)30");
+  expect(container.textContent).toContain("total_chars30");
   expect(container.textContent).not.toMatch(/100-30|Text preview/);
 });
 
@@ -509,8 +509,8 @@ it.each(["react", "graph"])("shows extracted matches and a partial processing no
   );
   act(() => root.render(<TraceDetailDrawer entry={entry} onClose={() => {}} />));
   expect(container.textContent).toContain("List the deadlines.");
-  expect(container.textContent).toContain("Matches found2");
-  expect(container.textContent).toContain("Passages processed7");
+  expect(container.textContent).toContain("item_count2");
+  expect(container.textContent).toContain("chunks_processed7");
   expect(container.textContent).toContain("Some middle content may have been skipped");
   expect(container.textContent).toContain("Final review: 30 June");
   expect(container.textContent).not.toMatch(/head\+tail|\[Document extraction:/);
@@ -558,9 +558,9 @@ it("previews positional PostgreSQL rows and reports the database limits", () => 
   ]);
   expect(container.querySelectorAll("tbody tr")).toHaveLength(10);
   expect(container.textContent).not.toMatch(/secret-value|Lyon 10/);
-  expect(container.textContent).toContain("Row limit reachedYes");
-  expect(container.textContent).toContain("Rows omitted98");
-  expect(container.textContent).toContain("Truncated cells1");
+  expect(container.textContent).toContain("row_limit_hittrue");
+  expect(container.textContent).toContain("rows_dropped98");
+  expect(container.textContent).toContain("truncated_cells1");
   expect(container.textContent).toContain("10 of 12 rows shown");
 });
 
@@ -573,9 +573,9 @@ it("shows PostgreSQL table estimates and their returned column types", () => {
     "catalog",
   );
   act(() => root.render(<TraceDetailDrawer entry={entry} onClose={() => {}} />));
-  expect(container.textContent).toContain("Estimated rows");
+  expect(container.textContent).toContain("approx_rows");
   expect(container.textContent).toContain("public.measurements842site text, kwh numeric");
-  expect(container.textContent).toContain("Tables omitted6");
+  expect(container.textContent).toContain("tables_omitted6");
   expect(container.textContent).not.toContain("query pg_class");
 });
 
@@ -618,45 +618,99 @@ it("distinguishes no matching rows from an output where PostgreSQL omitted every
   render(0);
   expect(container.textContent).toContain("The query returned no rows.");
   render(1);
-  expect(container.textContent).toContain("Rows omitted1");
+  expect(container.textContent).toContain("rows_dropped1");
   expect(container.textContent).not.toContain("The query returned no rows.");
 });
 
-it("keeps a custom tool's payload private while showing a readable outcome", () => {
+it.each(["en", "fr"])(
+  "shows unfamiliar tool fields verbatim and keeps credentials and failures private in %s",
+  async (language) => {
+    await i18next.changeLanguage(language);
+    const entry = toolEntry(
+      "mcp__calendar__new_calendar_tool",
+      { time_zone: "Europe/Paris", include_recurring: false, accessToken: "private request" },
+      {
+        meetings_found: 0,
+        active_organizer: null,
+        appointment_rules: { workday: "Monday", __name__: "Business calendar", credentials: "nested private result" },
+        secret: "private result",
+        http_body: '{"access_token":"private JSON credential","status":"accepted"}',
+        artifact_href: "/fs/download/private-test-href",
+        ok: false,
+        status: "success",
+      },
+      "mcp",
+    );
+    const render = (entry: TraceEntry) =>
+      act(() => root.render(<TraceDetailDrawer entry={entry} onClose={() => {}} />));
+    render({ ...entry, result: undefined });
+    expect(container.textContent).toContain("time_zoneEurope/Paris");
+    expect(container.textContent).toContain("include_recurringfalse");
+    render(entry);
+    expect(container.textContent).toContain("meetings_found0");
+    expect(container.textContent).toContain("active_organizernull");
+    expect(container.textContent).toContain("okfalse");
+    expect(container.textContent).toContain('"status":"accepted"');
+    const nested = container.querySelector("details");
+    expect(nested?.textContent).not.toContain("Monday");
+    act(() => {
+      nested!.open = true;
+      nested!.dispatchEvent(new Event("toggle"));
+    });
+    expect(nested?.textContent).toContain("workdayMonday");
+    expect(nested?.textContent).toContain("__name__Business calendar");
+    expect(container.textContent).not.toMatch(/private|accessToken|credentials|statussuccess/);
+    entry.result = {
+      ...entry.result!,
+      parts: [{ type: "tool_result", call_id: "mcp", ok: false, content: "private error" }],
+    };
+    render(entry);
+    expect(container.textContent).toContain("time_zoneEurope/Paris");
+    expect(container.textContent).not.toMatch(/private|meetings_found/);
+    expect(container.querySelector("pre")).toBeNull();
+  },
+);
+
+it("reveals more fields on demand in a wide tool result", () => {
   const entry = toolEntry(
-    "mcp__calendar__write_document",
-    { title: "private input" },
-    { title: "private result" },
-    "mcp",
+    "new_tool",
+    {},
+    Object.fromEntries(Array.from({ length: 20 }, (_, index) => [`field_${index}`, index])),
+    "wide",
   );
-  const render = (entry: TraceEntry) => act(() => root.render(<TraceDetailDrawer entry={entry} onClose={() => {}} />));
-  render({ ...entry, result: undefined });
-  expect(container.textContent).toContain("The result will appear here");
-  render(entry);
-  expect(container.textContent).toContain("No displayable result details");
-  entry.result = {
-    ...entry.result!,
-    parts: [{ type: "tool_result", call_id: "mcp", ok: false, content: "private error" }],
-  };
-  render(entry);
-  expect(container.textContent).toContain("No further usable diagnostic");
-  expect(container.textContent).not.toContain("private");
-  expect(container.querySelector("pre")).toBeNull();
+  act(() => root.render(<TraceDetailDrawer entry={entry} onClose={() => {}} />));
+  expect(container.querySelectorAll("dt")).toHaveLength(12);
+  const more = [...container.querySelectorAll("button")].find((button) => button.textContent === "Show 8 more entries");
+  act(() => more!.click());
+  expect(container.querySelectorAll("dt")).toHaveLength(20);
+  expect(container.textContent).toContain("field_1919");
 });
 
-it("shows native similarity hits with an anchor and gives an explicit empty state", () => {
+it.each(["react", "graph"])("shows native similarity hits and the empty state in a %s trace", (runtime) => {
   const result = {
     anchor: "Monthly reporting",
     hits: [{ uid: "doc-1", file_name: "Reporting.pdf", content: "The reporting team meets monthly.", score: 0.9 }],
   };
-  const entry = toolEntry("find_similar_passages", {}, result, "similarity");
+  const trace = (value: typeof result) =>
+    runtime === "graph"
+      ? {
+          tool_ref: "find_similar_passages",
+          is_error: false,
+          blocks: [
+            { kind: "json", data: value },
+            { kind: "text", text: "", data: { document_uids: ["private-scope"] } },
+          ],
+        }
+      : value;
+  const entry = toolEntry("find_similar_passages", {}, trace(result), "similarity");
   act(() => root.render(<TraceDetailDrawer entry={entry} onClose={() => {}} />));
   expect(container.textContent).toContain("Monthly reporting");
   expect(container.textContent).toContain("Reporting.pdf");
+  expect(container.textContent).not.toMatch(/private-scope|tool_ref|document_uids/);
   act(() =>
     root.render(
       <TraceDetailDrawer
-        entry={toolEntry("find_similar_passages", {}, { ...result, hits: [] }, "empty")}
+        entry={toolEntry("find_similar_passages", {}, trace({ ...result, hits: [] }), "empty")}
         onClose={() => {}}
       />,
     ),
@@ -707,8 +761,8 @@ it("shows the recorded presentation and slide count after a conversation reload"
   render([entry.call, entry.result!, reply]);
   expect(container.textContent).toContain("Budget.pptx");
   expect(container.textContent).toContain("Finance committee");
-  expect(container.textContent).toContain("Slides requested1");
-  expect(container.textContent).toContain("Slides created3");
+  expect(container.textContent).toContain("slides1 item");
+  expect(container.textContent).toContain("slide_count3");
   expect(container.textContent).toContain("Travel costs");
   expect(container.textContent).toContain("Some text was shortened to fit.");
   expect(container.textContent).not.toContain("/fs/download/");
@@ -724,7 +778,7 @@ it("shows the recorded presentation and slide count after a conversation reload"
     "second-ppt",
   );
   render([entry.call, entry.result!, { ...second.call, rank: 3 }, { ...second.result!, rank: 4 }, reply]);
-  expect(container.textContent).toContain("Slides created3");
+  expect(container.textContent).toContain("slide_count3");
   expect(container.textContent).not.toContain("Travel costs");
 });
 
@@ -740,22 +794,24 @@ it("shows PowerPoint planning and revision outcomes and their recorded request f
   };
   render("Plan proposed: nothing was built yet.");
   expect(container.textContent).toContain("The tool proposed a presentation outline.");
-  expect(container.textContent).toContain("Requested changes1");
-  expect(container.textContent).toContain("Main messageStick to the schedule.");
+  expect(container.textContent).toContain("changes4 fields");
+  expect(container.textContent).toContain("messageStick to the schedule.");
   render("Some images could not be loaded. No deck was built: some slides need a revision.");
   expect(container.textContent).toContain("The presentation still needs to be built.");
   expect(container.textContent).not.toContain("The PowerPoint file is available");
 });
 
-it("shows the value of a scalar Prometheus result without counting its timestamp as a series", () => {
-  const entry = toolEntry(
-    "prometheus_query",
-    { query: "1" },
-    { status: "success", data: { resultType: "scalar", result: [1765357200, "1"] } },
-    "scalar",
-  );
+it("shows a top-level result array and keeps large recorded integers precise without a tool mapping", () => {
+  const entry = toolEntry("new_list_tool", {}, '[9007199254740993, "second"]', "array");
   act(() => root.render(<TraceDetailDrawer entry={entry} onClose={() => {}} />));
-  expect(container.textContent).toContain("Returned value1");
-  expect(container.textContent).not.toContain("Series returned");
-  expect(container.textContent).not.toContain("1765357200");
+  expect(container.textContent).toContain("09007199254740993");
+  expect(container.textContent).toContain("1second");
+});
+
+it("keeps the keys and a bounded preview of a large JSON result", () => {
+  const entry = toolEntry("new_tool", {}, { result_count: 7, description: "x".repeat(300_000) }, "large");
+  act(() => root.render(<TraceDetailDrawer entry={entry} onClose={() => {}} />));
+  expect(container.textContent).toContain("result_count7");
+  expect(container.textContent).toContain("...");
+  expect(container.textContent?.length).toBeLessThan(1500);
 });

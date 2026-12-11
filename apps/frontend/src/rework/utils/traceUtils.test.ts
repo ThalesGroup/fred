@@ -377,7 +377,7 @@ describe("categorized tool labels", () => {
     ]);
     if (entry.kind !== "combo") throw new Error("Expected paired tool messages");
     const detail = toolFailureDetail(entry);
-    expect(detail?.arguments).toEqual({ document_uids: ["invalid-id"] });
+    expect(detail?.sql).toBeNull();
     const cause = instances[language].t(detail!.errorKey);
     expect(cause).toContain("HTTP 401");
     expect(cause).not.toMatch(/restored|retry|reconnect|relance|suite/i);

@@ -1021,15 +1021,13 @@ how `ThoughtTrace` trims the rail when a reasoning row opens or closes the seque
 
 - **Close affordance** — `InlineDrawer` already uses the `Icon`-atom close button.
 
-- **Readable tool details (2026-12-10)** - the status and elapsed time stay in the
-  header. Built-in and Knowledge Flow tools display selected business inputs and
-  recorded results, such as document excerpts, named deliverables, edit counts,
-  and service metrics. Empty and unfinished calls carry a localized explanation.
-  External tools without a recognized result shape display a short status
-  explanation. Failures show the approved diagnostic and useful inputs when
-  available. Live messages and reloaded history use the same presentation.
-  The request section reads `Requête` in French. File names, identifiers and
-  other technical values use the shared monospace font.
+- **Readable tool details (2026-12-11)** - status and duration stay in the
+  header. The drawer reads request keys and structured response values from
+  the recorded payload. It uses the shared monospace font for JSON fields,
+  expands nested collections on demand and reveals more entries in batches.
+  The request heading reads `Requête` in French. Empty and unfinished calls
+  carry a localized explanation. Failures show an approved diagnostic when
+  available. The chat and trace replay use the same renderer.
   The advanced chat tutorial points to these details.
 
 - **Document, PostgreSQL and PowerPoint results (2026-12-11)** - document reads

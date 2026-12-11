@@ -36,7 +36,6 @@ import {
   isCancelledByUser,
   isDocumentTreeTool,
   isSummarizeDocumentTool,
-  parseToolResultContent,
   phaseKeyForEntry,
   sourceForEntry,
   statusForEntry,
@@ -59,9 +58,11 @@ import phaseStyles from "../phaseBadge.module.css";
 import { formatSqlForDisplay } from "./formatSqlForDisplay";
 import { toolFailureDetail } from "../../../../../utils/toolFailureTrace";
 import {
+  decodeToolResult,
   detailToolName,
-  parsePostgresResult,
+  previewText,
   projectToolDetail,
+  toolFields,
   unwrapToolResult,
   type DetailFact,
   type ToolResultTable,
@@ -215,56 +216,78 @@ function RagToolDetail({ data }: { data: RagSearchResult }) {
 }
 
 const detailsKey = "rework.chatTrace.toolDetail";
-const PROSE_FACT_LABELS = new Set([
-  "anchor",
-  "audience",
-  "instruction",
-  "keyword",
-  "main_message",
-  "objective",
-  "question",
-  "taskSample",
-  "template",
-  "title",
-]);
+const FIELD_PAGE_SIZE = 12;
 
 function ToolNotice({ message }: { message: string }) {
   const { t } = useTranslation();
   return <p className={styles.toolNotice}>{t(`${detailsKey}.messages.${message}`)}</p>;
 }
 
-function ToolFacts({ section, facts }: { section: "request" | "result"; facts: DetailFact[] }) {
-  const { t, i18n } = useTranslation();
-  if (!facts.length) return null;
+function ToolFieldValue({ value }: { value: unknown }) {
+  const { t } = useTranslation();
+  const [opened, setOpened] = useState(false);
+  const fields = useMemo(() => toolFields(value), [value]);
+  const array = Array.isArray(value);
+  if (!fields) {
+    const text = typeof value === "string" ? previewText(value, 1200) : String(value);
+    return <span className={styles.technicalValue}>{text || '""'}</span>;
+  }
+  if (!fields.length) return <span className={styles.technicalValue}>{array ? "[]" : "{}"}</span>;
+  if (array && fields.length <= 6 && fields.every(({ value: item }) => item === null || typeof item !== "object")) {
+    return (
+      <ul className={styles.technicalValue}>
+        {fields.map(({ label, value }) => (
+          <li key={label}>{typeof value === "string" ? previewText(value, 360) || '""' : String(value)}</li>
+        ))}
+      </ul>
+    );
+  }
   return (
-    <section className={styles.toolSection}>
-      <h3 className={styles.sectionLabel}>{t(`${detailsKey}.${section}`)}</h3>
+    <details className={styles.toolCollection} onToggle={(event) => setOpened(event.currentTarget.open)}>
+      <summary>{t(`${detailsKey}.${array ? "items" : "keys"}`, { count: fields.length })}</summary>
+      {opened && <ToolFieldList facts={fields} />}
+    </details>
+  );
+}
+
+function ToolFieldList({ facts }: { facts: DetailFact[] }) {
+  const { t } = useTranslation();
+  const [count, setCount] = useState(FIELD_PAGE_SIZE);
+  const next = Math.min(FIELD_PAGE_SIZE, facts.length - count);
+  return (
+    <>
       <dl className={styles.toolFacts}>
-        {facts.map(({ label, value }) => (
+        {facts.slice(0, count).map(({ label, value }) => (
           <div className={styles.toolFact} key={label}>
-            <dt>{t(`${detailsKey}.fields.${label}`)}</dt>
-            <dd
-              className={
-                typeof value !== "boolean" && !PROSE_FACT_LABELS.has(label) ? styles.technicalValue : undefined
-              }
-            >
-              {Array.isArray(value) ? (
-                <ul>
-                  {value.map((item, index) => (
-                    <li key={index}>{item}</li>
-                  ))}
-                </ul>
-              ) : typeof value === "boolean" ? (
-                t(`${detailsKey}.${value ? "yes" : "no"}`)
-              ) : typeof value === "number" ? (
-                value.toLocaleString(i18n?.resolvedLanguage)
-              ) : (
-                value
-              )}
+            <dt className={styles.technicalValue}>{label}</dt>
+            <dd>
+              <ToolFieldValue value={value} />
             </dd>
           </div>
         ))}
       </dl>
+      {next > 0 && (
+        <Button
+          color="primary"
+          variant="text"
+          size="2xs"
+          type="button"
+          onClick={() => setCount((visible) => visible + FIELD_PAGE_SIZE)}
+        >
+          {t(`${detailsKey}.showMoreFields`, { count: next })}
+        </Button>
+      )}
+    </>
+  );
+}
+
+function ToolFacts({ section, facts }: { section: "request" | "result"; facts: DetailFact[] }) {
+  const { t } = useTranslation();
+  if (!facts.length) return null;
+  return (
+    <section className={styles.toolSection}>
+      <h3 className={styles.sectionLabel}>{t(`${detailsKey}.${section}`)}</h3>
+      <ToolFieldList facts={facts} />
     </section>
   );
 }
@@ -280,8 +303,8 @@ function ToolTable({ table }: { table: ToolResultTable }) {
           <thead>
             <tr>
               {table.columns.map((column, index) => (
-                <th scope="col" key={index} className={table.label === "queryRows" ? styles.technicalValue : undefined}>
-                  {table.label === "tableCatalog" ? t(`${detailsKey}.${column}`) : column}
+                <th scope="col" key={index} className={styles.technicalValue}>
+                  {column}
                 </th>
               ))}
             </tr>
@@ -313,34 +336,27 @@ function ToolTable({ table }: { table: ToolResultTable }) {
   );
 }
 
-function NamedToolDetail({
+function RecordedToolDetail({
   entry,
-  data,
+  decoded,
   messages,
 }: {
   entry: Extract<TraceEntry, { kind: "combo" }>;
-  data: Record<string, unknown> | null;
+  decoded: ReturnType<typeof decodeToolResult>;
   messages?: ChatMessage[];
 }) {
   const { t } = useTranslation();
-  const projection = useMemo(() => projectToolDetail(entry, data, messages), [entry, data, messages]);
+  const projection = useMemo(() => projectToolDetail(entry, decoded, messages), [entry, decoded, messages]);
   const failure = toolFailureDetail(entry);
-  const argumentsWithoutSql = { ...failure?.arguments };
-  const sql = argumentsWithoutSql.sql;
-  if (typeof sql === "string") delete argumentsWithoutSql.sql;
-  const request = Object.entries(argumentsWithoutSql).map(
-    ([label, value]): DetailFact => ({
-      label,
-      value: Array.isArray(value) ? value.map(String) : value === null ? t(`${detailsKey}.emptyValue`) : String(value),
-    }),
-  );
+  const sql = failure?.sql;
+  const request = sql == null ? projection.request : projection.request.filter(({ label }) => label !== "sql");
   const inactive = inactiveHitlStatus(entry);
   const failed = entry.result && !toolResultOk(entry.result);
   const isSummary = entry.result && !failed && isSummarizeDocumentTool(toolName(entry.call));
 
   return (
     <div className={styles.detail}>
-      <ToolFacts section="request" facts={request.length ? request : projection.request} />
+      <ToolFacts section="request" facts={request} />
       {typeof sql === "string" && <SqlQueryBlock sql={sql} />}
       {!entry.result ? (
         <ToolNotice message={inactive ?? "pending"} />
@@ -378,7 +394,7 @@ function NamedToolDetail({
           )}
           {isSummary && (
             <div className={styles.markdown}>
-              <MarkdownRenderer text={toolResultContent(entry.result)} />
+              <MarkdownRenderer text={decoded.content} />
             </div>
           )}
           {!projection.summary &&
@@ -396,12 +412,12 @@ function NamedToolDetail({
 function ToolDetail({ entry, messages }: { entry: Extract<TraceEntry, { kind: "combo" }>; messages?: ChatMessage[] }) {
   const name = toolName(entry.call);
   const slug = detailToolName(name);
-  const content = entry.result ? toolResultContent(entry.result) : "";
+  const raw = entry.result ? toolResultContent(entry.result) : "";
   const ok = entry.result ? toolResultOk(entry.result) : false;
-  const data = useMemo(() => {
-    if (!ok || !entry.result) return null;
-    return slug === "postgres_run_query" ? parsePostgresResult(content) : parseToolResultContent(entry.result);
-  }, [ok, entry.result, slug, content]);
+  const decoded = useMemo(() => (ok ? decodeToolResult(raw) : { content: raw, payload: undefined }), [ok, raw]);
+  const { content, payload } = decoded;
+  const data =
+    payload && typeof payload === "object" && !Array.isArray(payload) ? (payload as Record<string, unknown>) : null;
   const sqlResult = useMemo(() => asSqlQueryResult(data), [data]);
   const webKind = webResearchToolKind(name);
   const webResult = webKind && entry.result ? parseWebResearchResult(content) : null;
@@ -418,7 +434,10 @@ function ToolDetail({ entry, messages }: { entry: Extract<TraceEntry, { kind: "c
     const summary = messages ? hitlAnswerSummaryForTool(messages, entry.call) : null;
     if (summary) return <HitlChoiceRecap summary={summary} />;
   }
-  if (!ok) return <NamedToolDetail entry={entry} data={data} messages={messages} />;
+  const recorded = (
+    <RecordedToolDetail key={toolCallId(entry.call)} entry={entry} decoded={decoded} messages={messages} />
+  );
+  if (!ok) return recorded;
   if (tabularToolKind(name)) {
     const tabular = parseTabularTraceResult(name, content);
     return tabular ? (
@@ -432,7 +451,12 @@ function ToolDetail({ entry, messages }: { entry: Extract<TraceEntry, { kind: "c
         }
       />
     ) : (
-      <NamedToolDetail entry={entry} data={data} messages={messages} />
+      <RecordedToolDetail
+        key={toolCallId(entry.call)}
+        entry={entry}
+        decoded={{ content, payload: undefined }}
+        messages={messages}
+      />
     );
   }
   if (sqlResult)
@@ -440,7 +464,7 @@ function ToolDetail({ entry, messages }: { entry: Extract<TraceEntry, { kind: "c
       <SqlToolDetail
         key={JSON.stringify([entry.call.session_id, entry.call.exchange_id, toolCallId(entry.call)])}
         data={sqlResult}
-        content={isTabularQueryTool(name) ? content : undefined}
+        content={isTabularQueryTool(name) ? raw : undefined}
       />
     );
   let ragResult = asRagSearchResult(data);
@@ -448,7 +472,7 @@ function ToolDetail({ entry, messages }: { entry: Extract<TraceEntry, { kind: "c
     ragResult = asRagSearchResult({ query: data?.anchor, hits: data?.hits });
   }
   if (!ragResult && ["search_documents_using_vectorization", "similarity_search"].includes(slug)) {
-    const hits = unwrapToolResult(data, content);
+    const hits = Array.isArray(payload) ? payload : unwrapToolResult(data, content);
     const args = toolArgs(entry.call);
     const query = args.question ?? args.anchor;
     if (Array.isArray(hits) && typeof query === "string") ragResult = asRagSearchResult({ query, hits });
@@ -465,7 +489,7 @@ function ToolDetail({ entry, messages }: { entry: Extract<TraceEntry, { kind: "c
         </div>
       );
   }
-  return <NamedToolDetail entry={entry} data={data} messages={messages} />;
+  return recorded;
 }
 
 /** Detail view for a turn-crash error entry: the raw error message (the same

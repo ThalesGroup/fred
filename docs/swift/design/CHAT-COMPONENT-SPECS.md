@@ -533,17 +533,21 @@ While a `combo` has no result yet (`combo.result === undefined`):
 
 ### 3.3 Body
 
-The paired call and result supply the fields shown in the tool drawer. Supported
-tools show selected request fields and recorded outcomes with localized labels.
+The paired call arguments and JSON result supply the fields in the tool drawer.
+Their keys and values use the shared monospace font. Nested objects and lists
+can be expanded, and wide collections reveal entries in batches. The same
+renderer handles new tool payloads. Control labels, headings and status
+messages follow the interface language.
+
 Document previews are bounded. Workspace commands show an exit code when
 recorded. Tool results that contain supported deliverables show their names and
-available counts. Unrecognized payloads produce a status explanation.
+available counts.
 PostgreSQL previews use positional rows and preserve duplicate column names.
 They show at most ten recorded rows and eight columns, with a count when the
 preview is shorter. PowerPoint lists the first eight rendered slides when a
 slide summary is available, with localized build notes.
 
-Failures show the approved diagnostic and any allowlisted input fields. Tabular
+Failures show the approved diagnostic and the recorded request fields. Tabular
 failures retain the submitted SQL, document selectors, keyword and result
 limits where applicable. Invalid arguments remain inspectable. Credentials,
 injected scope fields and arbitrary provider error bodies are excluded. The

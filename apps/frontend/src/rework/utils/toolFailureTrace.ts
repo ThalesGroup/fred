@@ -18,7 +18,6 @@ import {
   toolName,
   toolResultContent,
   toolResultOk,
-  toolSlug,
   type TraceEntry,
 } from "./traceUtils";
 import { isTabularQueryTool, tabularToolKind } from "./tabularTrace";
@@ -44,60 +43,22 @@ const ERROR_MESSAGES: Record<string, string> = {
     "service",
 };
 
-const ARGUMENTS: Record<string, string[]> = {
-  list_tabular_documents: [],
-  describe_tabular_documents: ["document_uids", "table_names"],
-  get_tabular_document_markdown: ["document_uid"],
-  get_tabular_documents_schemas: ["document_uids"],
-  read_query: ["dataset_uids", "sql", "max_rows"],
-  search_tabular_values: ["dataset_uids", "keyword", "max_rows_per_table", "max_matching_tables"],
-};
-
-function displayArgument(value: unknown, budget = { remaining: 20000 }): unknown {
-  if (typeof value === "string") {
-    const redacted = value
-      .replace(/https?:\/\/[^\s'"<>]+/gi, "[URL redacted]")
-      .replace(/Bearer\s+[^\s'"<>]+/gi, "Bearer [redacted]");
-    const preview = redacted.slice(0, budget.remaining);
-    budget.remaining -= preview.length;
-    return redacted.length > preview.length ? `${preview} [truncated]` : preview;
-  }
-  if (Array.isArray(value)) {
-    const preview: unknown[] = [];
-    for (const item of value.slice(0, 1000)) {
-      if (budget.remaining === 0) break;
-      preview.push(typeof item === "string" ? displayArgument(item, budget) : "[invalid argument type]");
-    }
-    return value.length > preview.length ? [...preview, "[truncated]"] : preview;
-  }
-  return value === null || typeof value === "number" || typeof value === "boolean" ? value : "[invalid argument type]";
+function redactDiagnostic(text: string): string {
+  return text
+    .replace(/https?:\/\/[^\s'"<>]+/gi, "[URL redacted]")
+    .replace(/Bearer\s+[^\s'"<>]+/gi, "Bearer [redacted]");
 }
 
-/** Project recorded business arguments and safe diagnoses without revealing provider content. */
+/** Keep the dedicated SQL display and safe diagnoses for failed calls. */
 export function toolFailureDetail(entry: Extract<TraceEntry, { kind: "combo" }>) {
   if (!entry.result || toolResultOk(entry.result)) return null;
   const name = toolName(entry.call);
-  const slug = toolSlug(name);
   const query = isTabularQueryTool(name);
   const tabular = query || tabularToolKind(name) !== null;
   const content = toolResultContent(entry.result).trim();
   const errorKey = Object.prototype.hasOwnProperty.call(ERROR_MESSAGES, content) ? ERROR_MESSAGES[content] : undefined;
   if (!tabular && !errorKey) return null;
-  const args = toolArgs(entry.call);
-  const budget = { remaining: 20000 };
-  const displayed = tabular
-    ? Object.fromEntries(
-        (ARGUMENTS[slug] ?? [])
-          .filter((key) => key in args)
-          .map((key) => [
-            key,
-            displayArgument(
-              args[key],
-              key === "sql" && typeof args[key] === "string" ? { remaining: Infinity } : budget,
-            ),
-          ]),
-      )
-    : null;
+  const submittedSql = toolArgs(entry.call).sql;
   const sqlFailure =
     query &&
     !errorKey &&
@@ -107,8 +68,8 @@ export function toolFailureDetail(entry: Extract<TraceEntry, { kind: "combo" }>)
       ? asFailedSqlQueryResult(entry)
       : null;
   return {
-    arguments: displayed,
+    sql: query && typeof submittedSql === "string" ? redactDiagnostic(submittedSql) : null,
     errorKey: `rework.chatTrace.failure.${errorKey ?? "unknown"}`,
-    error: sqlFailure?.error ? String(displayArgument(sqlFailure.error)) : null,
+    error: sqlFailure?.error ? redactDiagnostic(sqlFailure.error).slice(0, 20000) : null,
   };
 }

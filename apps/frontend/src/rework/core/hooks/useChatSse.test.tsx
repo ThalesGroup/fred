@@ -93,6 +93,7 @@ import { KeyCloakService } from "../../../security/KeycloakService";
 import { requestSidePanelOpen } from "../../features/capabilities/sidePanelOpenRequestSlice";
 import { groupTraceEntries } from "../../utils/traceUtils";
 import { toolFailureDetail } from "../../utils/toolFailureTrace";
+import { projectToolDetail } from "../../utils/toolDetailProjection";
 
 let prepareExecutionImpl: (args: unknown) => Promise<unknown> = async () => ({
   execute_stream_url: "/runtime/agents-v2/agents/execute/stream",
@@ -545,11 +546,16 @@ describe("useChatSse — send() ordering barrier and prepare-execution failure h
     const details = (messages: typeof latest.messages) =>
       groupTraceEntries(messages)
         .filter((entry) => entry.kind === "combo")
-        .map(toolFailureDetail);
+        .map((entry) => {
+          const failure = toolFailureDetail(entry);
+          return failure
+            ? { ...failure, request: projectToolDetail(entry, { content: "", payload: undefined }).request }
+            : null;
+        });
     const live = details(latest.messages);
     expect(live).toHaveLength(2);
     expect(live[0]).toMatchObject({
-      arguments: { document_uids: ["bad-id"] },
+      request: [{ label: "document_uids", value: ["bad-id"] }],
       errorKey: "rework.chatTrace.failure.authentication",
     });
     expect(live[1]).toBeNull();
