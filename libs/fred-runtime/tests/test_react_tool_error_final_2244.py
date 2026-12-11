@@ -93,6 +93,7 @@ async def _run_stream(events: list[object]) -> list[object]:
         binding=_FakeBinding(),  # type: ignore[arg-type]
         services=_FakeServices(),  # type: ignore[arg-type]
         runtime_class_name="ReActRuntime",
+        available_tool_names=("summarize_document",),
     )
     input_model = ReActInput(
         messages=(ReActMessage(role=ReActMessageRole.USER, content="hi"),)
@@ -445,10 +446,7 @@ async def test_tool_call_cap_refusal_keeps_the_model_answer() -> None:
 
 
 @pytest.mark.asyncio
-async def test_answer_deltas_stream_after_a_failed_round() -> None:
-    """Deltas are no longer suppressed after a failure: the streamed text and
-    the final content are the same answer."""
-
+async def test_model_reply_becomes_final_after_a_failed_round() -> None:
     def _chunk(text: str) -> tuple[str, tuple[AIMessageChunk, dict[str, str]]]:
         return ("messages", (AIMessageChunk(content=text), {"langgraph_node": "agent"}))
 
@@ -462,10 +460,7 @@ async def test_answer_deltas_stream_after_a_failed_round() -> None:
 
     collected = await _run_stream(events)
 
-    streamed = "".join(
-        e.delta for e in collected if isinstance(e, AssistantDeltaRuntimeEvent)
-    )
-    assert streamed == "Partial answer."
+    assert not any(isinstance(event, AssistantDeltaRuntimeEvent) for event in collected)
     assert _final(collected).content == "Partial answer."
 
 

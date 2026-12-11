@@ -156,6 +156,7 @@ async def test_native_deep_pin_preserves_stream_completion(
         binding=bound,
         services=RuntimeServices(skills=skills, tracer=tracer),
         runtime_class_name="Deep",
+        available_tool_names=("ls",),
         preload_selected_skill=False,
     )
     config = ExecutionConfig(session_id="offline-pinned-completion")
@@ -171,10 +172,7 @@ async def test_native_deep_pin_preserves_stream_completion(
         )
     ]
 
-    assert (
-        "".join(e.delta for e in events if isinstance(e, AssistantDeltaRuntimeEvent))
-        == ANSWER
-    )
+    assert not any(isinstance(event, AssistantDeltaRuntimeEvent) for event in events)
     finals = [event for event in events if isinstance(event, FinalRuntimeEvent)]
     assert len(finals) == 1
     assert finals[0].content == ANSWER
