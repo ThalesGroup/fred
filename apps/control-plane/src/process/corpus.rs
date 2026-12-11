@@ -107,6 +107,28 @@ pub(super) async fn folders(
             );
         }
     }
+    // A removed phase or activity keeps its folder, without its number, so
+    // it no longer looks like part of the current process.
+    let removed = mapped
+        .phases
+        .iter()
+        .filter(|(key, _)| !def.phases.iter().any(|p| &p.key == *key))
+        .map(|(_, id)| *id)
+        .chain(
+            mapped
+                .activities
+                .iter()
+                .filter(|(key, _)| {
+                    !def.phases
+                        .iter()
+                        .any(|p| p.activities.iter().any(|a| &a.key == *key))
+                })
+                .map(|(_, f)| f.folder_id),
+        )
+        .collect::<Vec<_>>();
+    for id in removed {
+        unnumber(conn, space, id).await?;
+    }
     Ok(next)
 }
 
@@ -147,6 +169,40 @@ async fn folder(
             .await?
             .id,
     )
+}
+
+/// Drop the "1." or "1.2 " number prefix of a live folder, when the plain
+/// name is free among its siblings.
+async fn unnumber(conn: &mut PgConnection, space: Uuid, id: Uuid) -> AppResult<()> {
+    let current: Option<(String, Option<Uuid>)> = sqlx::query_as(
+        "select name, parent_id from folder
+            where id = $1 and space_id = $2 and deletion_id is null for update",
+    )
+    .bind(id)
+    .bind(space)
+    .fetch_optional(&mut *conn)
+    .await?;
+    let Some((name, parent)) = current else {
+        return Ok(());
+    };
+    let Some(plain) = strip_number(&name) else {
+        return Ok(());
+    };
+    if sibling_folder(conn, space, parent, plain).await?.is_none() {
+        require_manual_folder(&mut *conn, id).await?;
+        crate::db::rename_folder(&mut *conn, id, &folder_name(plain)?).await?;
+    }
+    Ok(())
+}
+
+/// "3.2 Relire" → "Relire"; `None` when the name carries no number.
+fn strip_number(name: &str) -> Option<&str> {
+    let (number, rest) = name.split_once(' ')?;
+    let numbered = !number.is_empty()
+        && number
+            .split('.')
+            .all(|part| !part.is_empty() && part.chars().all(|c| c.is_ascii_digit()));
+    (numbered && !rest.trim().is_empty()).then_some(rest)
 }
 
 async fn sibling_folder(
@@ -421,4 +477,21 @@ fn keep(
         .filter(|(key, id)| keys.contains(key.as_str()) && live.contains(id))
         .map(|(key, id)| (key.clone(), *id))
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::strip_number;
+
+    #[test]
+    fn strips_only_a_leading_number() {
+        assert_eq!(
+            strip_number("3.2 Relire le mémoire"),
+            Some("Relire le mémoire")
+        );
+        assert_eq!(strip_number("4 Dépôt"), Some("Dépôt"));
+        assert_eq!(strip_number("Relire le mémoire"), None);
+        assert_eq!(strip_number("3.a Relire"), None);
+        assert_eq!(strip_number("3.2 "), None);
+    }
 }
