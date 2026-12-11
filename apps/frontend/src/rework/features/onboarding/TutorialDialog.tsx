@@ -47,6 +47,7 @@ export function TutorialDialog({ site }: { site: string }) {
       onConfirm={closeTutorialDialog}
       onCancel={closeTutorialDialog}
       hideCancel
+      initialFocus="dialog"
       maxWidth={760}
       dense
       footerStart={

@@ -80,7 +80,13 @@ describe("tutorial tours", () => {
       if (tour.whereKey) keys.push(tour.whereKey);
       if (tour.doneKey) keys.push(tour.doneKey);
     }
-    keys.push("rework.onboarding.prompts.commandHelp", "rework.onboarding.rag.capabilities.requiredToCreate");
+    keys.push(
+      "rework.onboarding.prompts.commandHelp",
+      "rework.onboarding.rag.capabilities.requiredToCreate",
+      "rework.onboarding.tutorial-menu.profile.title_newTours",
+      "rework.onboarding.tutorial-menu.profile.body_newTours",
+      "rework.onboarding.tutorial-menu.tutorial.title_newTours",
+    );
     for (const tour of ALL_TOURS) {
       for (const step of tour.steps) {
         const texts = `rework.onboarding.${step.textFrom ?? tour.id}.${step.key}`;

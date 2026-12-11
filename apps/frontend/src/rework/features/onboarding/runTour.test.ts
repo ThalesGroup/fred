@@ -28,7 +28,7 @@ import {
   useTourBlocksSend,
 } from "./runTour";
 import { TOUR_ANCHORS } from "./tourAnchors";
-import { CREATE_AGENT_TOUR, PROMPTS_TOUR, RAG_TOUR, type TourDefinition } from "./tours";
+import { CREATE_AGENT_TOUR, PROMPTS_TOUR, RAG_TOUR, TUTORIAL_MENU_HINT, type TourDefinition } from "./tours";
 
 const writeRichClipboard = vi.hoisted(() => vi.fn());
 vi.mock("@rework/utils/clipboardUtils", () => ({ writeRichClipboard }));
@@ -483,6 +483,20 @@ describe("action steps", () => {
 });
 
 describe("startTour", () => {
+  it("focuses the profile without a keyboard ring when the hint opens automatically", async () => {
+    const profile = place(TOUR_ANCHORS.profileMenu, true);
+    const focus = vi.spyOn(profile, "focus");
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+
+    try {
+      expect(startTour(TUTORIAL_MENU_HINT, { t, onFinish: vi.fn() })).toBe(true);
+      await vi.waitFor(() => expect(focus).toHaveBeenLastCalledWith({ preventScroll: true, focusVisible: false }));
+      expect(document.activeElement).toBe(profile);
+    } finally {
+      stopTour(TUTORIAL_MENU_HINT.id);
+    }
+  });
+
   it("renders the shared copy action and only shows the checkmark when copying succeeds", async () => {
     writeRichClipboard.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
     const root = createRoot(document.createElement("div"));
