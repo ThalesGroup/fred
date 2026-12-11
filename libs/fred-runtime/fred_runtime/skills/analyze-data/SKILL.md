@@ -21,9 +21,8 @@ metadata:
    inspection and scoped read-only queries. Choose a tool from its declared
    purpose and schema rather than inventing a function named after this skill.
    If no reader or query tool is available, work only from data visible in the
-   conversation. Small complete tables can support transparent manual arithmetic;
-   for larger or inaccessible sources, request a usable excerpt or access and
-   explain which computation remains unverified.
+   conversation. For larger or inaccessible sources, request a usable excerpt
+   or access and explain which computation remains unverified.
 
 3. Check the fields needed for the question: row meaning, duplicate keys,
    missing or non-finite values, units and currencies, date coverage and any
@@ -33,13 +32,10 @@ metadata:
    when possible; use bounded samples for inspection rather than retrieving a
    whole large dataset into the conversation.
 
-4. Calculate the requested metric at the stated grain. Distinguish counts of
-   rows from counts of observed values. For an overall rate, divide the sum of
-   its numerators by the sum of its matching denominators; average subgroup
-   percentages only when that weighting is the requested metric. Treat a zero
-   denominator as undefined. Check period lengths, coverage and units before
-   comparing groups or dates. Label estimates and partial results; use tool
-   results or show the arithmetic, never invent a computed value.
+4. Use `manipulate_data` when available for calculations and data transformations.
+   Apply reproducible rules to compute totals, join or group records, filter rows,
+   convert units, or check values. Pass values in `data_json`, read them from
+   `data`, and end with `result = ...`. Use the returned value in the answer.
 
 5. Validate the result against independent checks useful for this question:
    reconcile subgroup totals, inspect unexpected ranges, and spot-check a

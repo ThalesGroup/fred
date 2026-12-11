@@ -411,6 +411,7 @@ describe("categorized tool labels", () => {
       frLabels.capabilities.teamWiki,
       frLabels.capabilities.htmlArtifact,
       frLabels.capabilities.artifact,
+      frLabels.capabilities.dataManipulation,
       frLabels.capabilities.geo,
       frLabels.capabilities.chart,
       frLabels.capabilities.pptFiller,

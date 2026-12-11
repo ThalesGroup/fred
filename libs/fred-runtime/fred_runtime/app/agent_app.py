@@ -1299,8 +1299,8 @@ def _build_runtime_services(
                 preparation_results or {},
                 platform_preparation_settings or {},
             )
-            if runtime_config.filesystem is not None
-            and (preparation_results or platform_preparation_settings)
+            if platform_preparation_settings
+            or (runtime_config.filesystem is not None and preparation_results)
             else None
         ),
         preparation_enabled_capabilities=runtime_config.preparation_capabilities,

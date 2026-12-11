@@ -1947,6 +1947,7 @@ export type CapabilityCatalogEntry = {
   model_thinking_profile_ids?: string[];
   /** i18n key */
   name: string;
+  platform_settings_fields?: FieldSpec[];
   preparation?: PreparationSpec | null;
   public_version?: string | null;
   route_base_url?: string | null;

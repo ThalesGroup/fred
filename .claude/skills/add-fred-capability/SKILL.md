@@ -142,6 +142,10 @@ Only a removed/renamed/retyped field needs `manifest.version` bumped plus an
 `upgrade_config()` override. See AUTHORING.md's "Evolving a capability's config" section
 for the full rule and the `GreeterCapability` test pattern to copy.
 
+Declare `platform_settings_fields` for administrator settings shared by a runtime.
+Use the [platform settings contract](../../../docs/swift/capabilities/AUTHORING.md#platform-settings)
+to read them and order changes to process-wide limits.
+
 ---
 
 ## Step 3 — Map each runtime need to a hook (RFC §5.1)

@@ -1,0 +1,44 @@
+[project]
+name = "fred-capability-data-manipulation"
+version = "0.1.0"
+description = "Bounded transformations over data supplied by a Fred agent"
+requires-python = ">=3.12,<3.13"
+license = { text = "Apache-2.0" }
+dependencies = [
+  "fred-sdk[agents]>=4.6.12",
+  "langchain-core>=1.6.5",
+  "pydantic>=2.7,<3",
+  "pydantic-monty-runtime==1.7.0",
+]
+
+[project.entry-points."fred.capabilities"]
+data_manipulation = "fred_capability_data_manipulation.capability:DataManipulationCapability"
+
+[project.optional-dependencies]
+dev = [
+  "bandit>=1.8.6",
+  "basedpyright==1.31.0",
+  "detect-secrets>=1.5.0",
+  "pytest>=8.4.2",
+  "pytest-asyncio>=1.2.0",
+  "pytest-cov>=6.2.1",
+  "pytest-socket>=0.7.0",
+  "ruff>=0.12.5",
+]
+
+[build-system]
+requires = ["setuptools>=61", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["fred_capability_data_manipulation*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+
+[tool.uv.sources]
+fred-pod = { path = "../../fred-pod", editable = true }
+fred-core = { path = "../../fred-core", editable = true }
+fred-sdk = { path = "../../fred-sdk", editable = true }

@@ -325,14 +325,20 @@ function RecordedToolDetail({
   entry,
   decoded,
   messages,
+  scripted = false,
 }: {
   entry: Extract<TraceEntry, { kind: "combo" }>;
   decoded: ReturnType<typeof decodeToolResult>;
   messages?: ChatMessage[];
+  scripted?: boolean;
 }) {
   const { t } = useTranslation();
   const [showAllSlides, setShowAllSlides] = useState(false);
-  const projection = useMemo(() => projectToolDetail(entry, decoded, messages), [entry, decoded, messages]);
+  const projection = useMemo<ReturnType<typeof projectToolDetail>>(
+    () => (scripted ? { request: [], result: [] } : projectToolDetail(entry, decoded, messages)),
+    [entry, decoded, messages, scripted],
+  );
+  const code = scripted ? toolArgs(entry.call).code : undefined;
   const { slides } = projection;
   const remainingSlides = Math.max(0, (slides?.length ?? 0) - INITIAL_SLIDE_COUNT);
   const failure = toolFailureDetail(entry);
@@ -353,6 +359,7 @@ function RecordedToolDetail({
 
   return (
     <div className={styles.detail}>
+      {typeof code === "string" && code.trim() && <CodeBlock code={code} language="python" />}
       <ToolFacts section="request" facts={request} />
       {typeof sql === "string" && <SqlQueryBlock sql={sql} />}
       {!entry.result ? (
@@ -363,6 +370,11 @@ function RecordedToolDetail({
             ? t(`${detailsKey}.messages.cancelled`)
             : (failure?.error ?? t(failure?.errorKey ?? "rework.chatTrace.failure.unknown"))}
         </div>
+      ) : scripted && decoded.content ? (
+        <section className={styles.toolSection}>
+          <h3 className={styles.sectionLabel}>{t("rework.chatTrace.scriptResult")}</h3>
+          <CodeBlock code={decoded.content} language="json" wrapLongLines />
+        </section>
       ) : (
         <>
           <ToolFacts section="result" facts={result} />
@@ -417,9 +429,14 @@ function RecordedToolDetail({
 function ToolDetail({ entry, messages }: { entry: Extract<TraceEntry, { kind: "combo" }>; messages?: ChatMessage[] }) {
   const name = toolName(entry.call);
   const slug = detailToolName(name);
+  const scripted = slug === "manipulate_data";
   const raw = entry.result ? toolResultContent(entry.result) : "";
   const ok = entry.result ? toolResultOk(entry.result) : false;
-  const decoded = useMemo(() => (ok ? decodeToolResult(raw) : { content: raw, payload: undefined }), [ok, raw]);
+  // Keep the exact JSON text for copying, including integers outside JavaScript's safe range.
+  const decoded = useMemo(
+    () => (ok && !scripted ? decodeToolResult(raw) : { content: raw, payload: undefined }),
+    [ok, raw, scripted],
+  );
   const { content, payload } = decoded;
   const data =
     payload && typeof payload === "object" && !Array.isArray(payload) ? (payload as Record<string, unknown>) : null;
@@ -440,8 +457,10 @@ function ToolDetail({ entry, messages }: { entry: Extract<TraceEntry, { kind: "c
     if (summary) return <HitlChoiceRecap summary={summary} />;
   }
   const callKey = JSON.stringify([entry.call.session_id, entry.call.exchange_id, toolCallId(entry.call)]);
-  const recorded = <RecordedToolDetail key={callKey} entry={entry} decoded={decoded} messages={messages} />;
-  if (!ok) return recorded;
+  const recorded = (
+    <RecordedToolDetail key={callKey} entry={entry} decoded={decoded} messages={messages} scripted={scripted} />
+  );
+  if (!ok || scripted) return recorded;
   if (tabularToolKind(name)) {
     const tabular = parseTabularTraceResult(name, content);
     return tabular ? (

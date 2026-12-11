@@ -808,7 +808,7 @@ export default function FeaturesPage() {
       size: "5rem",
       cellRenderer: (cap) => (
         <div className={styles.centered}>
-          {platformPanelFor(cap.id) && (
+          {(platformPanelFor(cap.id) || Boolean(cap.runtime_id && cap.platform_settings_fields?.length)) && (
             <Tooltip text={t("rework.admin.capabilities.platformSettings")}>
               <IconButton
                 variant="icon"

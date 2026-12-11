@@ -392,6 +392,18 @@
       "loading": "Chargement du diagramme...",
       "unavailable": "Cette révision du diagramme est indisponible."
     },
+    "data_manipulation": {
+      "name": "Traitements par script",
+      "description": "Exécute un court programme sur les valeurs transmises à l'outil et renvoie le résultat.",
+      "execution_budget": {
+        "title": "Budget d'exécution par script (ms)",
+        "description": "Durée accordée à chaque script, de 1 à 500 ms. Le réglage s'applique à tous les agents qui utilisent cette capability."
+      },
+      "concurrent_scripts": {
+        "title": "Scripts simultanés par processus",
+        "description": "De 1 à 8. Tous les agents servis par un même processus partagent ces créneaux."
+      }
+    },
     "spreadsheet": {
       "name": "Générer un fichier Excel",
       "description": "Capacité de créer un classeur Excel téléchargeable, avec des colonnes typées et des totaux.",
@@ -2703,7 +2715,12 @@
         "emptyKnowledgeBases": "Aucune définition de base de connaissances n'a encore été publiée dans ce déploiement.",
         "platformSettings": "Réglages de la plateforme",
         "platformDrawer": {
-          "title": "{{name}} : réglages de la plateforme"
+          "title": "{{name}} : réglages de la plateforme",
+          "loading": "Chargement des réglages...",
+          "loadError": "Impossible de charger les réglages.",
+          "save": "Enregistrer",
+          "saved": "Réglages enregistrés.",
+          "saveError": "Impossible d'enregistrer les réglages."
         }
       },
       "platformModelBindings": {
@@ -3755,6 +3772,7 @@
       "copyFullResponse": "Le bouton de copie de la réponse copie la réponse enregistrée complète.",
       "sqlQuery": "Requête SQL",
       "sqlResponse": "Réponse :",
+      "scriptResult": "Résultat du script",
       "sources_one": "{{count}} source",
       "sources_other": "{{count}} sources",
       "tables_one": "{{count}} table",
@@ -3942,6 +3960,9 @@
           },
           "htmlArtifact": {
             "render_html_artifact": "Création d'un contenu interactif"
+          },
+          "dataManipulation": {
+            "manipulate_data": "Exécution d'un script"
           },
           "geo": {
             "geo_render_points": "Affichage de la carte"

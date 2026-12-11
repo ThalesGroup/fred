@@ -98,6 +98,7 @@ class CapabilityEnablementItem(BaseModel):
         default_factory=list,
         description="The enable-with-settings form (rendered like config fields).",
     )
+    platform_settings_fields: list[FieldSpec] = Field(default_factory=list)
     kind: Literal["tool", "agent", "model", "app", "knowledge_base"] = Field(
         default="tool",
         description=(

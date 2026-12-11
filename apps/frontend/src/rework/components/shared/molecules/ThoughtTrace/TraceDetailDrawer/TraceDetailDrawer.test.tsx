@@ -29,6 +29,7 @@ vi.mock("react-i18next", () => ({
       if (key === "chatbot.hitlOtherAnswerWithText") return `Other: ${options?.answer ?? ""}`;
       if (key === "rework.chatTrace.sqlQuery") return "Query";
       if (key === "rework.chatTrace.sqlResponse") return "Response";
+      if (key === "rework.chatTrace.scriptResult") return "Script result";
       if (key === "rework.chatTrace.emptyQuerySuccess")
         return "Query executed successfully: 0 rows matched the conditions.";
       if (key === "rework.chatTrace.failure.arguments") return "Call arguments:";
@@ -131,6 +132,50 @@ describe("TraceDetailDrawer inactive HITL", () => {
     expect(html).toContain(`rework.chatTrace.toolStatus.${status}`);
     expect(html).not.toContain('data-status="running"');
     expect(html).not.toContain("running");
+  });
+});
+
+describe("TraceDetailDrawer scripted operations", () => {
+  it.each([
+    { ok: true, status: "success", content: "9007199254740993" },
+    { ok: true, status: "success", content: "null" },
+    { ok: true, status: "success", content: '{"sql_query":"SELECT 1","rows":[[9007199254740993]]}' },
+    { ok: false, status: "failure", content: "Execution timed out." },
+  ])("shows the recorded script and its successful result on $status ($content)", ({ ok, status, content }) => {
+    const code = "total = 0\nfor value in data:\n    total += value\nresult = total";
+    const entry: TraceEntry = {
+      kind: "combo",
+      call: message({
+        channel: "tool_call",
+        parts: [
+          {
+            type: "tool_call",
+            call_id: "script",
+            name: "manipulate_data",
+            args: { code, data_json: '"input-only-marker"' },
+          },
+        ],
+      }),
+      result: message({
+        channel: "tool_result",
+        role: "tool",
+        parts: [{ type: "tool_result", call_id: "script", ok, content }],
+      }),
+    };
+
+    const html = renderToStaticMarkup(<TraceDetailDrawer entry={entry} onClose={() => undefined} />);
+
+    expect(html).toContain(`<pre data-language="python">${code}</pre>`);
+    expect(html).toContain(`data-status="${status}"`);
+    expect(html).not.toContain("input-only-marker");
+    const drawer = document.createElement("div");
+    drawer.innerHTML = html;
+    if (ok) {
+      expect(html).toContain("Script result");
+      expect(drawer.querySelector('pre[data-language="json"]')?.textContent).toBe(content);
+    } else {
+      expect(html).not.toContain("Script result");
+    }
   });
 });
 

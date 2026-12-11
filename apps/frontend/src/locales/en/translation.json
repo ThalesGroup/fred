@@ -392,6 +392,18 @@
       "loading": "Loading diagram...",
       "unavailable": "This diagram revision is unavailable."
     },
+    "data_manipulation": {
+      "name": "Scripted operations",
+      "description": "Runs a short program on the values passed to the tool and returns the result.",
+      "execution_budget": {
+        "title": "Execution budget per script (ms)",
+        "description": "Time allowed per script, from 1 to 500 ms. The setting applies to every agent that uses this capability."
+      },
+      "concurrent_scripts": {
+        "title": "Concurrent scripts per process",
+        "description": "From 1 to 8. All agents served by the same process share these slots."
+      }
+    },
     "spreadsheet": {
       "name": "Generate an Excel file",
       "description": "Ability to create a downloadable Excel workbook with typed columns and totals.",
@@ -2703,7 +2715,12 @@
         "emptyKnowledgeBases": "No Knowledge Base definition has been published into this deployment yet.",
         "platformSettings": "Platform settings",
         "platformDrawer": {
-          "title": "{{name}}: platform settings"
+          "title": "{{name}}: platform settings",
+          "loading": "Loading settings...",
+          "loadError": "Could not load settings.",
+          "save": "Save",
+          "saved": "Settings saved.",
+          "saveError": "Could not save settings."
         }
       },
       "platformModelBindings": {
@@ -3755,6 +3772,7 @@
       "copyFullResponse": "The response copy button copies the complete recorded response.",
       "sqlQuery": "Query:",
       "sqlResponse": "Response:",
+      "scriptResult": "Script result",
       "sources_one": "{{count}} source",
       "sources_other": "{{count}} sources",
       "tables_one": "{{count}} table",
@@ -3942,6 +3960,9 @@
           },
           "htmlArtifact": {
             "render_html_artifact": "Creating interactive content"
+          },
+          "dataManipulation": {
+            "manipulate_data": "Running a script"
           },
           "geo": {
             "geo_render_points": "Displaying the map"

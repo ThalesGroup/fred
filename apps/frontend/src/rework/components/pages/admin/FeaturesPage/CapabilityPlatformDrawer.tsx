@@ -25,6 +25,7 @@ import type { CapabilityEnablementItem } from "../../../../../slices/controlPlan
 import { useUserCapabilities } from "../../../../core/hooks/useUserCapabilities";
 import { platformPanelFor } from "../../../../features/capabilities/platformPanelRegistry";
 import { capabilityLabel } from "./capabilityEnablement";
+import { CapabilityPlatformSettingsForm } from "./CapabilityPlatformSettingsForm";
 
 interface Props {
   capability: CapabilityEnablementItem | null;
@@ -36,6 +37,7 @@ export function CapabilityPlatformDrawer({ capability, onClose }: Props) {
   const dispatch = useDispatch();
   const { canManageFeatures } = useUserCapabilities();
   const Panel = capability ? platformPanelFor(capability.id) : undefined;
+  const hasSettingsForm = Boolean(capability?.runtime_id && capability.platform_settings_fields?.length);
 
   useEffect(() => {
     if (capability?.route_base_url) {
@@ -45,7 +47,7 @@ export function CapabilityPlatformDrawer({ capability, onClose }: Props) {
 
   return (
     <InlineDrawer
-      open={Boolean(capability && Panel)}
+      open={Boolean(capability && (Panel || hasSettingsForm))}
       onClose={onClose}
       title={
         capability ? t("rework.admin.capabilities.platformDrawer.title", { name: capabilityLabel(t, capability) }) : ""
@@ -53,6 +55,9 @@ export function CapabilityPlatformDrawer({ capability, onClose }: Props) {
       width="480px"
     >
       {capability && Panel && <Panel capability={capability} canManage={canManageFeatures} />}
+      {capability && !Panel && hasSettingsForm && (
+        <CapabilityPlatformSettingsForm key={capability.id} capability={capability} canManage={canManageFeatures} />
+      )}
     </InlineDrawer>
   );
 }

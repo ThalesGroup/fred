@@ -5,12 +5,17 @@
 from __future__ import annotations
 
 import asyncio
-from datetime import timedelta
+from datetime import UTC, timedelta
 from typing import Literal, cast
 from uuid import UUID, uuid4
 
 from fred_core.store.base_content_store import ContentStore
-from fred_sdk.contracts.capability.preparation import PreparationAsset, PreparationWork
+from fred_sdk.contracts.capability.preparation import (
+    PLATFORM_SETTINGS_SLOT,
+    PLATFORM_SETTINGS_UPDATED_AT,
+    PreparationAsset,
+    PreparationWork,
+)
 from pydantic import JsonValue
 from sqlalchemy import or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -265,40 +270,56 @@ async def current_agent_results(
 
 
 async def current_platform_results(
-    session: AsyncSession, *, runtime_id: str
+    session: AsyncSession,
+    *,
+    runtime_id: str,
+    include_preparations: bool = True,
 ) -> tuple[dict[str, str], dict[str, dict[str, object]]]:
-    selections = (
-        (
-            await session.execute(
-                select(CapabilityPlatformSelectionRow).where(
-                    CapabilityPlatformSelectionRow.runtime_id == runtime_id
-                )
-            )
-        )
-        .scalars()
-        .all()
+    """Load runtime settings and optionally the active preparation slots."""
+    statement = select(CapabilityPlatformSelectionRow).where(
+        CapabilityPlatformSelectionRow.runtime_id == runtime_id
     )
+    if not include_preparations:
+        statement = statement.where(
+            CapabilityPlatformSelectionRow.slot_key == PLATFORM_SETTINGS_SLOT
+        )
+    selections = (await session.scalars(statement)).all()
     active_ids = [
         selection.active_preparation_id
         for selection in selections
-        if selection.active_preparation_id is not None
+        if include_preparations and selection.active_preparation_id is not None
     ]
-    active_rows = {
-        row.id: row
-        for row in (
-            await session.execute(
-                select(CapabilityPreparationRow).where(
-                    CapabilityPreparationRow.id.in_(active_ids),
-                    CapabilityPreparationRow.is_current.is_(True),
-                    CapabilityPreparationRow.state == "succeeded",
+    active_rows = (
+        {
+            row.id: row
+            for row in (
+                await session.execute(
+                    select(CapabilityPreparationRow).where(
+                        CapabilityPreparationRow.id.in_(active_ids),
+                        CapabilityPreparationRow.is_current.is_(True),
+                        CapabilityPreparationRow.state == "succeeded",
+                    )
                 )
-            )
-        ).scalars()
-    }
+            ).scalars()
+        }
+        if active_ids
+        else {}
+    )
     results = {}
     settings = {}
     for selection in selections:
         key = f"{selection.capability_id}:platform:{selection.slot_key}"
+        if selection.slot_key == PLATFORM_SETTINGS_SLOT:
+            updated_at = selection.updated_at
+            if updated_at.tzinfo is None:
+                updated_at = updated_at.replace(tzinfo=UTC)
+            settings[key] = {
+                **selection.settings_json,
+                PLATFORM_SETTINGS_UPDATED_AT: updated_at.astimezone(UTC).isoformat(
+                    timespec="microseconds"
+                ),
+            }
+            continue
         row = (
             active_rows.get(selection.active_preparation_id)
             if selection.active_preparation_id is not None

@@ -151,6 +151,14 @@ comments, documentation, commit messages and GitHub content:
 
 Write GitHub content and commit messages in English.
 
+## Tool labels
+
+Whenever you add a tool, regardless of how it is defined, registered, or
+exposed, give it a clear user-facing label in both frontend i18n catalogs
+(`apps/frontend/src/locales/fr/translation.json` and
+`apps/frontend/src/locales/en/translation.json`). Use words that describe
+the tool's action and show the label in the chat trace and tool details.
+
 ## Configurable names in user-facing text
 
 Use `siteDisplayName`, `agentsNicknameSingular` and `agentsNicknamePlural`

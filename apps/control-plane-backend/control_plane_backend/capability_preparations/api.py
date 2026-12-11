@@ -35,7 +35,10 @@ from fred_core import (
 )
 from fred_core.common import TeamId
 from fred_core.security.structure import LOCAL_DEV_CLIENT_ID, PrincipalContext
-from fred_sdk.contracts.capability.preparation import PreparationWork
+from fred_sdk.contracts.capability.preparation import (
+    PLATFORM_SETTINGS_SLOT,
+    PreparationWork,
+)
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from control_plane_backend.capability_preparations.admission import (
@@ -71,6 +74,7 @@ from control_plane_backend.capability_preparations.service import (
     publish_worker_result,
     retry_agent_preparation,
 )
+from control_plane_backend.common.field_values import validate_field_values
 from control_plane_backend.models.capability_preparation_models import (
     CapabilityPreparationRow,
 )
@@ -157,7 +161,8 @@ async def get_platform_capability_preparation(
     deps: Dependencies,
     user: KeycloakUser = Depends(require_own_credential),
 ) -> PlatformPreparationSelection:
-    del user
+    if slot_key == PLATFORM_SETTINGS_SLOT:
+        await require_manage_capabilities(deps.team_dependencies.rebac, user)
     return await _platform_view(deps, runtime_id, capability_id, slot_key)
 
 
@@ -374,6 +379,10 @@ async def put_platform_capability_settings(
     user: KeycloakUser = Depends(require_own_credential),
 ) -> PlatformPreparationSelection:
     await require_manage_capabilities(deps.team_dependencies.rebac, user)
+    if slot_key == PLATFORM_SETTINGS_SLOT:
+        settings = await _validate_platform_settings(
+            deps, runtime_id, capability_id, settings
+        )
     async with _sessions(deps)() as session:
         async with session.begin():
             try:
@@ -387,6 +396,40 @@ async def put_platform_capability_settings(
             except ValueError as exc:
                 raise HTTPException(status_code=422, detail=str(exc)) from exc
     return await _platform_view(deps, runtime_id, capability_id, slot_key)
+
+
+async def _validate_platform_settings(
+    deps: ProductServiceDependencies,
+    runtime_id: str,
+    capability_id: str,
+    settings: dict[str, object],
+) -> dict[str, object]:
+    from control_plane_backend.product.service import _available_capabilities_for_source
+
+    source = next(
+        (
+            source
+            for source in deps.configuration.platform.runtime_catalog_sources
+            if source.runtime_id == runtime_id and source.enabled
+        ),
+        None,
+    )
+    if source is not None:
+        entries = await _available_capabilities_for_source(source.base_url)
+        entry = next((entry for entry in entries if entry.id == capability_id), None)
+        if entry is not None and entry.platform_settings_fields:
+            return validate_field_values(
+                entry.platform_settings_fields,
+                settings,
+                fail=lambda key, detail: HTTPException(
+                    status_code=422, detail=f"Field {key!r} {detail}."
+                ),
+                fail_unknown=lambda keys: HTTPException(
+                    status_code=422,
+                    detail=f"Unknown platform settings: {sorted(keys)!r}.",
+                ),
+            )
+    raise HTTPException(status_code=404, detail="Capability settings unavailable")
 
 
 async def _require_agent(

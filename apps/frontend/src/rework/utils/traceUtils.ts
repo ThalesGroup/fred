@@ -241,6 +241,7 @@ const TOOL_LABEL_GROUPS: Record<string, readonly string[]> = {
     "inspect_technical_diagram",
     "edit_technical_diagram",
   ],
+  "capabilities.dataManipulation": ["manipulate_data"],
   "capabilities.geo": ["geo_render_points"],
   "capabilities.chart": ["chart_render"],
   "capabilities.pptFiller": [

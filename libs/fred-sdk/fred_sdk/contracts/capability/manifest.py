@@ -41,7 +41,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from ..context import ModelBinding
 from ..models import FieldSpec, TeamScopePolicy
-from .preparation import PreparationSpec
+from .preparation import PLATFORM_SETTINGS_UPDATED_AT, PreparationSpec
 
 # Capability ids live in OpenFGA object ids (`capability:<id>`, RFC §8.1) and
 # URL path segments (`/capabilities/{id}/...`, §9.1). OpenFGA forbids `:`,
@@ -281,6 +281,8 @@ class CapabilityManifest(BaseModel):
     # (nobody has filled the settings) — enforced at seed time control-plane
     # side.
     team_settings_fields: list[FieldSpec] = Field(default_factory=list)
+    # Non-secret settings editable across teams from Admin > Features.
+    platform_settings_fields: list[FieldSpec] = Field(default_factory=list)
     assets: list[AssetSlot] = Field(default_factory=list)
     preparation: PreparationSpec | None = None
     chat_parts: list[type[BaseModel]] = Field(default_factory=list)
@@ -324,6 +326,13 @@ class CapabilityManifest(BaseModel):
 
     @model_validator(mode="after")
     def _check_execution_models(self) -> "CapabilityManifest":
+        if any(
+            field.key == PLATFORM_SETTINGS_UPDATED_AT
+            for field in self.platform_settings_fields
+        ):
+            raise ValueError(
+                f"{PLATFORM_SETTINGS_UPDATED_AT} is reserved for the runtime."
+            )
         if self.supports_default_activation and (
             self.kind != "tool"
             or any(field.required for field in self.config_fields)
@@ -413,6 +422,7 @@ class CapabilityCatalogEntry(BaseModel):
     # so control-plane can render + validate the admin enable-with-settings form
     # without a parallel hand-declared copy.
     team_settings_fields: list[FieldSpec] = Field(default_factory=list)
+    platform_settings_fields: list[FieldSpec] = Field(default_factory=list)
     assets: list[AssetSlot] = Field(default_factory=list)
     preparation: PreparationSpec | None = None
     team_scope: TeamScopePolicy = TeamScopePolicy.ADMIN_GATED
@@ -522,6 +532,9 @@ class CapabilityCatalogEntry(BaseModel):
             config_fields=[f.model_copy(deep=True) for f in manifest.config_fields],
             team_settings_fields=[
                 f.model_copy(deep=True) for f in manifest.team_settings_fields
+            ],
+            platform_settings_fields=[
+                f.model_copy(deep=True) for f in manifest.platform_settings_fields
             ],
             assets=[slot.model_copy(deep=True) for slot in manifest.assets],
             preparation=manifest.preparation,
