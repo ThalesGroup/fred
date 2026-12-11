@@ -110,6 +110,9 @@ async def test_accepts_a_json_result_of_exactly_eight_kibibytes() -> None:
     ("code", "data", "message"),
     [
         ("result = data", "[", "valid JSON"),
+        (" " * 4097, "null", "Pass source values in data_json"),
+        ("sum(data)", "[1,2,3]", "explicit result ="),
+        ("result = next(x for x in data)", "[1,2,3]", "Use a for loop"),
         ("result = data", json.dumps("é" * 8192, ensure_ascii=False), "16 KiB"),
         ("result = 'x' * 8192", "null", "Output exceeded"),
         (
@@ -120,7 +123,7 @@ async def test_accepts_a_json_result_of_exactly_eight_kibibytes() -> None:
         ("result = len('x' * 24000000)", "null", "memory budget"),
     ],
 )
-async def test_rejects_excess_and_stays_usable(
+async def test_reports_errors_and_stays_usable(
     code: str, data: str, message: str
 ) -> None:
     with pytest.raises(DataManipulationError, match=message):

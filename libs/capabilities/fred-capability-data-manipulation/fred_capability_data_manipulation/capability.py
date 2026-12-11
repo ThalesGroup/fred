@@ -52,11 +52,11 @@ _MAX_RUNS_PER_ACTIVATION = 3
 
 
 class ManipulateDataArgs(BaseModel):
-    code: str = Field(
-        description="A short Python program of at most 4 KiB. Read the supplied values from data and assign all output to result as a single JSON-compatible value.",
-    )
     data_json: str = Field(
-        description="A JSON string of at most 16 KiB containing only the values already available to you for this operation. Use {} when the program needs no input.",
+        description="A JSON string of at most 16 KiB containing the source records and other values already available to you. The tool exposes these values in data. Use {} when the program needs no input.",
+    )
+    code: str = Field(
+        description="Python code of at most 4 KiB. Read inputs from data, use explicit loops for iteration, and finish with an explicit result = ... assignment of one JSON-compatible value.",
     )
 
 
@@ -134,9 +134,9 @@ class DataManipulationCapability(AgentCapability[EmptyModel, EmptyModel, EmptyMo
                 "reproducible rules to compute totals, join or group records, filter "
                 "rows, convert units, or check values. "
                 "When the inputs come from documents or attachments, retrieve "
-                "the values with the appropriate tools first. Pass the required "
-                "values as data_json, use data in the script, and assign "
-                "the output to result. "
+                "the values with the appropriate tools first. Put source records "
+                "and parameters in data_json and read them from data to keep the "
+                "script within 4 KiB. Finish with an explicit result = ... assignment. "
                 "Base your answer on the returned value. For exact decimal arithmetic, "
                 "use Decimal with strings and return decimal values as strings."
             ),

@@ -97,7 +97,10 @@ def _check_json(value: str, message: str) -> None:
 def _prepare_program(code: str, data_json: str) -> bytes:
     try:
         if len(code) > MAX_CODE_BYTES or len(code.encode()) > MAX_CODE_BYTES:
-            raise DataManipulationError("Reduce the program to 4 KiB or less.")
+            raise DataManipulationError(
+                "Reduce the program to 4 KiB or less. Pass source values in data_json "
+                "and read them from data."
+            )
         if len(data_json) > MAX_DATA_BYTES or len(data_json.encode()) > MAX_DATA_BYTES:
             raise DataManipulationError("Reduce the input JSON to 16 KiB or less.")
     except UnicodeError:
@@ -201,6 +204,14 @@ async def manipulate_data(
         if b"MemoryError: memory limit exceeded:" in stderr:
             raise DataManipulationError(
                 "The program exceeded its memory budget. Use fewer rows or smaller intermediate values."
+            )
+        if stderr.rstrip().endswith(b"NameError: name 'result' is not defined"):
+            raise DataManipulationError(
+                "Finish the program with an explicit result = ... assignment of one JSON-compatible value."
+            )
+        if stderr.rstrip().endswith(b"TypeError: 'list' object is not an iterator"):
+            raise DataManipulationError(
+                "Use a for loop to process a list or generator expression."
             )
         raise DataManipulationError(
             "The program failed. Check the Python syntax and assign a JSON-compatible value to result."
