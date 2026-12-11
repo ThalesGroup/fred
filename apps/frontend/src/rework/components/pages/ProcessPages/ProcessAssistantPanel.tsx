@@ -6,7 +6,7 @@
 // the first message opens it, as in the chat page. The assistant edits the draft
 // itself; the page reloads it after each turn. Folding keeps the conversation.
 
-import { useCallback, useEffect, useMemo, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import Icon from "@shared/atoms/Icon/Icon";
@@ -47,22 +47,29 @@ export function ProcessAssistantPanel({ spaceId, processId, open, onClose, onBus
   const space = resolveAgentSpace(spaces.currentData, spaceId);
   const assistant = useProcessAssistantGetQuery({ spaceId, processId }, { refetchOnMountOrArgChange: true });
   const [createConversation] = useProcessAssistantCreateConversationMutation();
-  // Resumed once: a conversation the chat leaves afterwards stays left.
-  const settled = useRef(false);
-  if (sessionId) settled.current = true;
-  const resumed = settled.current ? null : assistant.currentData?.session_id;
-
+  // On opening, the address shows the draft's stored conversation or none: an
+  // address may carry another conversation (an earlier visit, another draft), and
+  // the chat reads the history of any conversation it is given. With none, the
+  // first message opens one, as in the chat page. Afterwards the chat owns it.
+  const [ready, setReady] = useState(false);
+  const stored = assistant.currentData?.session_id ?? null;
+  const known = !!assistant.currentData && !assistant.isFetching;
   useEffect(() => {
-    if (sessionId || !resumed) return;
+    if (ready || !known) return;
+    if (sessionId === stored) {
+      setReady(true);
+      return;
+    }
     setSearchParams(
       (params) => {
         const next = new URLSearchParams(params);
-        next.set(SESSION_PARAM, resumed);
+        if (stored) next.set(SESSION_PARAM, stored);
+        else next.delete(SESSION_PARAM);
         return next;
       },
       { replace: true },
     );
-  }, [sessionId, resumed, setSearchParams]);
+  }, [ready, known, sessionId, stored, setSearchParams]);
 
   // Opening moves the focus into the panel: its composer when it shows one.
   const panelRef = useRef<HTMLElement>(null);
@@ -143,7 +150,7 @@ export function ProcessAssistantPanel({ spaceId, processId, open, onClose, onBus
               description={t("rework.processes.assistant.unavailableHelp")}
             />
           </div>
-        ) : !embedded || !space || (!sessionId && resumed) ? (
+        ) : !embedded || !space || !ready ? (
           <div className={styles.loading}>
             <Spinner />
           </div>

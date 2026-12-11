@@ -28,7 +28,8 @@ vi.mock("../../../../slices/controlPlane/controlPlaneApiEnhancements", () => ({
 }));
 vi.mock("../ManagedChatPage/ManagedChatPage", () => ({
   ManagedChatContent: (props: { agentInstanceId: string }) => {
-    state.chat(props);
+    // The chat reads the history of the conversation in the address.
+    state.chat({ ...props, search: useLocation().search });
     return (
       <div data-testid="chat">
         <textarea aria-label="composer" />
@@ -99,6 +100,16 @@ it("opens the conversation with the first message, as the chat page does", async
     spaceId: "team-1",
     createProcessConversationRequest: { session_id: "s-new", process_id: "p-1" },
   });
+});
+
+it("never hands the chat a conversation the draft does not store", async () => {
+  // An earlier visit left a conversation in the address; the draft has none.
+  state.assistant = { currentData: { agent, session_id: null } };
+  await render(true, "/process?session=s-stale");
+  expect(search).toBe("");
+  expect(state.chat).toHaveBeenCalled();
+  expect(state.chat.mock.calls.every(([props]) => props.search === "")).toBe(true);
+  expect(container.textContent).not.toContain("unavailable");
 });
 
 it("folds without losing the conversation and takes the focus when it unfolds", async () => {

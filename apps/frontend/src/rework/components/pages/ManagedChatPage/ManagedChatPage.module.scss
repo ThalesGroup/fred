@@ -542,3 +542,8 @@
 .embedded .leftStack {
   background: none;
 }
+
+/* The composer sits on the panel's surface: no fade from the chat page's card. */
+.embedded .inputOverlay > :has(textarea) {
+  background: none;
+}
