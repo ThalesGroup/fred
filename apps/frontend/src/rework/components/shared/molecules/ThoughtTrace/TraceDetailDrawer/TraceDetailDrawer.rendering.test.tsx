@@ -720,15 +720,21 @@ it("keeps an unrecognized result body private when its tool shares a built-in na
   expect(container.textContent).not.toContain("Preview");
 });
 
-it("shows the recorded presentation and slide count after a conversation reload", () => {
-  const output = "Delivered: 'Budget.pptx', 3 slides. A preview opens beside the chat.";
+it("shows ten recorded slides and reveals the rest after a conversation reload", () => {
+  const titles = [
+    "Budget review",
+    "Travel costs",
+    "Next steps",
+    ...Array.from({ length: 9 }, (_, i) => `Appendix ${i + 1}`),
+  ];
+  const output = `Delivered: 'Budget.pptx', ${titles.length} slides. A preview opens beside the chat.`;
   const entry = toolEntry(
     "build_presentation",
     { file_name: "Budget", audience: "Finance committee", slides: [{ title: "Budget review" }] },
     output,
     "ppt",
   );
-  const summary = ["Budget review", "Travel costs", "Next steps"].map((title, index) => ({
+  const summary = titles.map((title, index) => ({
     title,
     number: index + 1,
     part: 1,
@@ -756,12 +762,19 @@ it("shows the recorded presentation and slide count after a conversation reload"
   render([entry.call, entry.result!, reply]);
   expect(container.textContent).toContain("Budget.pptx");
   expect(container.textContent).toContain("Finance committee");
-  expect(container.textContent).not.toContain("slides1 item");
-  expect(container.textContent).toContain("slide_count3");
+  expect(container.textContent).toContain("slide_count12");
   expect(container.textContent).toContain("Travel costs");
   expect(container.textContent).toContain("Some text was shortened to fit.");
   expect(container.textContent).not.toContain("/fs/download/");
-  expect(container.querySelector("details")).toBeNull();
+  expect(container.textContent).not.toContain("10 of 12 slides shown");
+  expect(container.textContent).not.toContain("Appendix 8");
+  expect(container.querySelectorAll("ol > li")).toHaveLength(10);
+  const more = [...container.querySelectorAll("button")].find((button) => button.textContent === "Show 2 more items");
+  expect(more).toBeDefined();
+  act(() => more!.click());
+  expect(container.querySelectorAll("ol > li")).toHaveLength(12);
+  expect(container.textContent).toContain("Appendix 9");
+  expect(container.textContent).not.toContain("Show 2 more items");
 
   const second = toolEntry(
     "build_presentation",
@@ -774,7 +787,7 @@ it("shows the recorded presentation and slide count after a conversation reload"
     "second-ppt",
   );
   render([entry.call, entry.result!, { ...second.call, rank: 3 }, { ...second.result!, rank: 4 }, reply]);
-  expect(container.textContent).toContain("slide_count3");
+  expect(container.textContent).toContain("slide_count12");
   expect(container.textContent).not.toContain("Travel costs");
 });
 

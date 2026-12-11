@@ -547,8 +547,9 @@ recorded. Tool results that contain supported deliverables show their names and
 available counts.
 PostgreSQL previews use positional rows and preserve duplicate column names.
 They show at most ten recorded rows and eight columns, with a count when the
-preview is shorter. PowerPoint lists the first eight rendered slides when a
-slide summary is available, with localized build notes.
+preview is shorter. When a PowerPoint slide summary is available, the drawer
+shows the first ten slides with localized build notes and lets users reveal
+the remaining slides at once.
 
 Failures show the approved diagnostic and useful scalar request fields. Tabular
 failures retain the submitted SQL, keyword and result limits where applicable.

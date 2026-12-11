@@ -3813,7 +3813,6 @@
         "request": "Requête",
         "result": "Résultat",
         "preview": "Aperçu",
-        "visibleSlides": "{{shown}} diapositives affichées sur {{total}}",
         "messages": {
           "cancelled": "Vous avez annulé cet appel avant son exécution.",
           "emptyDocument": "Le document ne contient aucun texte lisible.",

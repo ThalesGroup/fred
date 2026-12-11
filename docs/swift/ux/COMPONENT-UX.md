@@ -1039,8 +1039,9 @@ how `ThoughtTrace` trims the rail when a reasoning row opens or closes the seque
   row counts and column types, and previews query results in the returned column
   order. The result states when PostgreSQL truncated or omitted data.
   PowerPoint shows the requested work and the delivered file and PDF availability.
-  The slide list reuses the deck preview's build notes. It appears in saved tool
-  details when the reply's preview identifies a single delivery with a matching
+  The slide list uses the deck preview's build notes. It shows up to ten slides
+  initially, with a button for any remaining slides. Saved tool details show the
+  list when the reply's preview identifies a single delivery with a matching
   filename and slide count in the same exchange.
 
 - **Native web research view (2026-10-06)** — `web_search` and `fetch_url`

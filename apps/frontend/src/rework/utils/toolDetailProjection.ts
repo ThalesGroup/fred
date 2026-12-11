@@ -40,7 +40,7 @@ type ResultDetails = {
   notice?: string;
   excerpt?: string;
   table?: ToolResultTable;
-  slides?: { items: BuiltSlide[]; total: number };
+  slides?: BuiltSlide[];
 };
 const PPT_BUILDER_REF = "ppt_builder_build";
 
@@ -333,12 +333,10 @@ function storedPresentation(result: ChatMessage, artifact: Record<string, unknow
     : undefined;
 }
 
-const SLIDE_PREVIEW_LIMIT = 8;
-
 function presentationSlides(part: unknown): ResultDetails["slides"] {
   const slides = get(part, "summary");
   if (!Array.isArray(slides) || !slides.length) return undefined;
-  const items = slides.slice(0, SLIDE_PREVIEW_LIMIT).map((slide): BuiltSlide => {
+  return slides.map((slide): BuiltSlide => {
     const text = (key: string) => {
       const value = get(slide, key);
       return typeof value === "string" ? previewText(value, 180) : "";
@@ -368,7 +366,6 @@ function presentationSlides(part: unknown): ResultDetails["slides"] {
         : [],
     };
   });
-  return { items, total: slides.length };
 }
 
 const READ_PAGE_FOOTER =
@@ -441,15 +438,15 @@ function presentationDetail(
 ): ResultDetails | undefined {
   const part = recordedPart(result, "ppt_preview");
   const historical = historicalArtifact(name, content);
-  const items =
+  const slides =
     name === "build_presentation"
       ? presentationSlides(part ?? (historical && messages && storedPresentation(result, historical, messages)))
       : undefined;
   const file = get(part, "file_name") ?? historical?.file_name;
-  const count = items?.total ?? historical?.slide_count;
+  const count = slides?.length ?? historical?.slide_count;
   const preview = part ? true : historical?.pdf_preview;
   const fields = toolFields({ file_name: file, slide_count: count, pdf_preview: preview }) ?? [];
-  if (part || historical) return { result: fields.filter(({ value }) => value !== undefined), slides: items };
+  if (part || historical) return { result: fields.filter(({ value }) => value !== undefined), slides };
   if (content.startsWith("Plan proposed: nothing was built yet.")) return { result: [], summary: "presentationPlan" };
   if (
     content.startsWith("No deck was built: unchanged, deck already delivered as '") ||

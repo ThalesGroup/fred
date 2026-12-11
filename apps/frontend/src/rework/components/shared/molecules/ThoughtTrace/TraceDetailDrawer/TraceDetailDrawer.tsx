@@ -217,6 +217,7 @@ function RagToolDetail({ data }: { data: RagSearchResult }) {
 
 const detailsKey = "rework.chatTrace.toolDetail";
 const FIELD_PAGE_SIZE = 12;
+const INITIAL_SLIDE_COUNT = 10;
 const LINE_PREVIEW_LIMIT = 160;
 
 function firstLinePreview(value: string): string {
@@ -326,7 +327,10 @@ function RecordedToolDetail({
   messages?: ChatMessage[];
 }) {
   const { t } = useTranslation();
+  const [showAllSlides, setShowAllSlides] = useState(false);
   const projection = useMemo(() => projectToolDetail(entry, decoded, messages), [entry, decoded, messages]);
+  const { slides } = projection;
+  const remainingSlides = Math.max(0, (slides?.length ?? 0) - INITIAL_SLIDE_COUNT);
   const failure = toolFailureDetail(entry);
   const sql = failure?.sql;
   const inactive = inactiveHitlStatus(entry);
@@ -367,17 +371,14 @@ function RecordedToolDetail({
             </section>
           )}
           {projection.table && <ToolTable table={projection.table} />}
-          {projection.slides && (
+          {slides && (
             <section className={styles.toolSection}>
               <h3 className={styles.sectionLabel}>{t(`${detailsKey}.preview`)}</h3>
-              <DeckSlideList slides={projection.slides.items} />
-              {projection.slides.items.length < projection.slides.total && (
-                <p className={styles.metaInfo}>
-                  {t(`${detailsKey}.visibleSlides`, {
-                    shown: projection.slides.items.length,
-                    total: projection.slides.total,
-                  })}
-                </p>
+              <DeckSlideList slides={showAllSlides ? slides : slides.slice(0, INITIAL_SLIDE_COUNT)} />
+              {!showAllSlides && remainingSlides > 0 && (
+                <Button color="primary" variant="text" size="2xs" type="button" onClick={() => setShowAllSlides(true)}>
+                  {t("rework.chatTrace.showMore", { count: remainingSlides })}
+                </Button>
               )}
             </section>
           )}
@@ -390,7 +391,7 @@ function RecordedToolDetail({
             !projection.notice &&
             !projection.excerpt &&
             !projection.table &&
-            !projection.slides &&
+            !slides &&
             !result.length &&
             !isSummary && <ToolNotice message="noResultDetails" />}
         </>

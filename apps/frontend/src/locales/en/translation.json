@@ -3813,7 +3813,6 @@
         "request": "Request",
         "result": "Result",
         "preview": "Preview",
-        "visibleSlides": "{{shown}} of {{total}} slides shown",
         "messages": {
           "cancelled": "You cancelled this call before it ran.",
           "emptyDocument": "The document contains no readable text.",
