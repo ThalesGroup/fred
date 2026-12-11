@@ -5744,7 +5744,9 @@
           "subtitle": "Les agents choisis deviennent utilisables dans ce projet. Ils restent gérés par l'équipe.",
           "confirm": "Ajouter",
           "empty": "Tous les agents de l'équipe sont déjà dans ce projet.",
-          "loading": "Chargement des agents de l'équipe..."
+          "loading": "Chargement des agents de l'équipe...",
+          "selectedCount_one": "{{count}} agent sélectionné sera ajouté au projet",
+          "selectedCount_other": "{{count}} agents sélectionnés seront ajoutés au projet"
         },
         "addTeamAgentSuccess_one": "{{count}} agent ajouté au projet",
         "addTeamAgentSuccess_other": "{{count}} agents ajoutés au projet",

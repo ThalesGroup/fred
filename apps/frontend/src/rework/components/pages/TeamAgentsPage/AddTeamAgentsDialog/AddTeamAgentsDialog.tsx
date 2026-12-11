@@ -62,6 +62,13 @@ export default function AddTeamAgentsDialog({ projectId, onAdded, onError, onClo
       confirmLabel={t("rework.teams.agents.addTeamAgentDialog.confirm")}
       confirmDisabled={selected.size === 0}
       busy={adding.isLoading}
+      actionsAddon={
+        selected.size > 0 ? (
+          <span className={styles.selectedCount}>
+            {t("rework.teams.agents.addTeamAgentDialog.selectedCount", { count: selected.size })}
+          </span>
+        ) : undefined
+      }
       onConfirm={() => void confirm()}
       onCancel={onClose}
     >

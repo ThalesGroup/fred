@@ -5744,7 +5744,9 @@
           "subtitle": "The chosen agents become usable in this project. The team keeps managing them.",
           "confirm": "Add",
           "empty": "All the team's agents are already in this project.",
-          "loading": "Loading the team's agents..."
+          "loading": "Loading the team's agents...",
+          "selectedCount_one": "{{count}} selected agent will be added to the project",
+          "selectedCount_other": "{{count}} selected agents will be added to the project"
         },
         "addTeamAgentSuccess_one": "{{count}} agent added to the project",
         "addTeamAgentSuccess_other": "{{count}} agents added to the project",

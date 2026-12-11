@@ -75,3 +75,8 @@
   color: var(--on-surface-retreat);
   font: var(--font-body-small);
 }
+
+.selectedCount {
+  color: var(--on-surface-retreat);
+  font: var(--font-body-small);
+}
