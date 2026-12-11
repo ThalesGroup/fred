@@ -73,6 +73,27 @@ pub(super) async fn load(
         .ok_or(AppError::NotFound)
 }
 
+/// Whether the project's applied process names this team agent, as a `team_agent`
+/// entry or a `team/` reference: removing it from the project would break the process.
+pub(crate) async fn process_uses_team_agent(
+    conn: &mut PgConnection,
+    project_id: Uuid,
+    logical_name: &str,
+) -> AppResult<bool> {
+    let row = match load(conn, project_id, false).await {
+        Ok(row) => row,
+        Err(AppError::NotFound) => return Ok(false),
+        Err(error) => return Err(error),
+    };
+    let def = applied(&row)?;
+    let reference = format!("team/{logical_name}");
+    Ok(def
+        .agents
+        .iter()
+        .any(|a| a.team_agent.as_deref() == Some(logical_name))
+        || def.agent_refs().iter().any(|(_, r)| *r == reference))
+}
+
 /// The applied revision was valid when stored; a failure here is an invariant breach.
 pub(super) fn applied(row: &InstanceRow) -> AppResult<ProcessDefinition> {
     bp::parse_process(&row.applied_yaml, ProcessScope::Project)

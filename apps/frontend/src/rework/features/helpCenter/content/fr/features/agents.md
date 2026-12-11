@@ -39,6 +39,7 @@ voulus puis **Ajouter**. Pour en retirer un, ouvrez le menu de sa carte et
 choisissez **Retirer du projet** : l'agent reste dans l'équipe, il n'est
 simplement plus utilisable dans les conversations du projet. Ajouter ou
 retirer un agent demande le même droit que créer un agent dans le projet.
+Un agent que le processus du projet utilise ne peut pas être retiré.
 
 Quand la liste mélange plusieurs provenances, une étiquette à côté de l'icône
 d'information indique d'où vient chaque agent : **Organisation**, **Équipe** ou

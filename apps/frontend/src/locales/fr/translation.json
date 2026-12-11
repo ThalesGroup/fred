@@ -5748,6 +5748,7 @@
         "addTeamAgentSuccess_one": "{{count}} agent ajouté au projet",
         "addTeamAgentSuccess_other": "{{count}} agents ajoutés au projet",
         "removeFromProjectSuccess": "« {{name}} » retiré du projet. Il reste disponible dans l'équipe.",
+        "removeFromProjectUsedByProcess": "Le processus du projet utilise cet agent : il ne peut pas être retiré du projet.",
         "inheritedUnavailable": "Certains agents des espaces parents sont indisponibles.",
         "originHint": {
           "organization": "Ceci est un agent partagé au sein de toute l'organisation",

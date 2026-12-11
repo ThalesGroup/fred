@@ -4053,6 +4053,26 @@ async fn projects_use_only_the_team_agents_they_added() {
     };
     assert!(delegable(&call("alice", "GET", callable.clone()).await.1));
 
+    // The project's process opens this agent: it cannot be removed meanwhile.
+    let process = format!(
+        "schema: 2\nkey: tender\nname: Tender\nroles:\n  - {{ key: lead, name: Lead }}\nphases:\n  - key: study\n    name: Study\n    activities:\n      - key: read\n        name: Read\n        agent: team/{}\n",
+        shared["logical_name"].as_str().unwrap()
+    );
+    sqlx::query("insert into process_instance(space_id, applied_yaml, draft_yaml, status, created_by) values($1,$2,$2,'running','alice')")
+        .bind(project.id)
+        .bind(&process)
+        .execute(&e.pool)
+        .await
+        .unwrap();
+    let refused = call("alice", "DELETE", link(project.id, &shared)).await;
+    assert_eq!(refused.0, 409, "{}", refused.1);
+    assert_eq!(refused.1["code"], "team_agent_used_by_process");
+    sqlx::query("delete from process_instance where space_id=$1")
+        .bind(project.id)
+        .execute(&e.pool)
+        .await
+        .unwrap();
+
     // Removed: gone from the project, kept in the team.
     assert_eq!(
         call("bob", "DELETE", link(project.id, &shared)).await.0,

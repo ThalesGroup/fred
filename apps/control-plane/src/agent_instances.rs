@@ -580,6 +580,26 @@ pub(crate) async fn unlink_from_project(
     agent_instance_id: Uuid,
 ) -> AppResult<()> {
     require_project(project)?;
+    let logical_name: Option<String> = sqlx::query_scalar(
+        "select a.logical_name from project_team_agent l
+         join agent_instance a on a.agent_instance_id = l.agent_instance_id
+         where l.project_space_id = $1 and l.agent_instance_id = $2",
+    )
+    .bind(project.id)
+    .bind(agent_instance_id)
+    .fetch_optional(&mut *conn)
+    .await?;
+    let Some(logical_name) = logical_name else {
+        return Err(AppError::NotFound);
+    };
+    // The project's process opens this agent: removing it would break its activities.
+    if crate::process::process_uses_team_agent(&mut *conn, project.id, &logical_name).await? {
+        return Err(AppError::problem(
+            StatusCode::CONFLICT,
+            "team_agent_used_by_process",
+            "The project's process uses this agent; it cannot be removed from the project.",
+        ));
+    }
     let deleted = sqlx::query(
         "delete from project_team_agent where project_space_id = $1 and agent_instance_id = $2",
     )

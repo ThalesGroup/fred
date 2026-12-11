@@ -34,7 +34,8 @@ its process, and the team agents added to it. To add some, click **Add a team
 agent**, tick the agents you want, then **Add**. To remove one, open its card's
 menu and choose **Remove from project**: the agent stays in the team, it simply
 can no longer be used in the project's conversations. Adding or removing an
-agent takes the same right as creating an agent in the project.
+agent takes the same right as creating an agent in the project. An agent the
+project's process uses cannot be removed.
 
 When the list mixes several origins, a label next to the information icon
 shows where each agent comes from: **Organization**, **Team** or **Project**.

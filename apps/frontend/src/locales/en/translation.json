@@ -5748,6 +5748,7 @@
         "addTeamAgentSuccess_one": "{{count}} agent added to the project",
         "addTeamAgentSuccess_other": "{{count}} agents added to the project",
         "removeFromProjectSuccess": "\"{{name}}\" removed from the project. It stays available in the team.",
+        "removeFromProjectUsedByProcess": "The project's process uses this agent, so it cannot be removed from the project.",
         "inheritedUnavailable": "Some agents of parent spaces are unavailable.",
         "originHint": {
           "organization": "This agent is shared across the whole organization",

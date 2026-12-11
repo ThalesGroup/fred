@@ -343,6 +343,11 @@ function SpaceAgents({ space, parents }: { space: MySpace; parents: MySpace[] })
       if (!live.current) return;
       showSuccess({ summary: t("rework.teams.agents.removeFromProjectSuccess", { name: instance.display_name }) });
     } catch (error) {
+      // The project's process opens this agent: say why it stays.
+      if ((error as { data?: { code?: string } } | null)?.data?.code === "team_agent_used_by_process") {
+        if (live.current) showError({ summary: t("rework.teams.agents.removeFromProjectUsedByProcess") });
+        return;
+      }
       notifyError(error);
     }
   };
