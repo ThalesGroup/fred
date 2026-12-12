@@ -22,8 +22,17 @@ A document can be copied into a folder the person can write, in its space or in
 another space of the same organization; reading the original is enough. The copy
 is a new document, stored, counted and processed like an upload of the same
 bytes, so the original never changes place. A name already used in the folder
-gets a number. A copy made from a conversation also records that conversation's
-agent, shown next to the person who added it.
+gets a number. From the conversation's Files panel, a person saves an attachment,
+a produced file or a draft still being written into a folder the same way; drafts
+stay in the conversation until then.
+
+An agent with the document folders capability can browse the folders of its
+conversation's space, create a folder and save a document there. Every write stops
+on an approval card: the person reads the action, the name, the folder and the
+space, and the write runs only if they accept, with their own rights. Only these
+accepted agent actions record the conversation's agent, shown next to the person
+who added the document. An agent never writes outside its conversation's space,
+and it cannot add a version to an existing document yet.
 
 ## 5.2. Process the content
 

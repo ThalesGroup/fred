@@ -49,6 +49,9 @@ have no separate ACL, sharing grant or role inheritance tree.
 | Create a folder - `POST /folders` | No | Yes | No | No | Same-space parent, valid name, depth <= 15, unique sibling name |
 | Rename a folder - `PATCH /folders/{id}` | No | Yes | No | No | Name changes; space, parent and path stay immutable |
 | Copy a document into a folder - `POST /folders/{id}/documents/copies` | No | Yes | No | No | Write on the destination and Read on the source, same organization; conversation files only through their owner's conversation; new document, quota and processing like an upload; a taken name gets a number |
+| Delete a document - `DELETE /documents/{id}` | No | Yes | No | No | Owning-space Write; accepted once, with a durable receipt, then purged in the background; refused while processing or a replacement is under way and for a knowledge-base-managed document; immediate purge needs the platform permission |
+| Agent: browse folders - documents MCP `list_folder` | Yes, local | Yes | Yes | Yes | The person's Read on the conversation's space; no card |
+| Agent: create a folder or save a copy - documents MCP `create_folder`, `save_to_folder` | No | Yes | No | No | The tool never writes: the person accepts a card that runs the folder or copy route with their token; conversation's space only; provenance records the agent |
 | Rename a document - `PATCH /documents/{id}` | No | Yes | No | No | Same identity, folder and contents; extension kept; unique name in the folder; refused while processing |
 | Delete a folder - `DELETE /folders/{id}` | No | Yes | No | No | Atomic subtree removal; any published document or pending upload refuses the whole subtree |
 | Resolve search scope - `POST /authorize/scope` | Yes, local | Yes | Yes | Yes | Read on requested space; returns it and ancestors, never descendants; personal returns itself; optional levels only narrow |

@@ -56,8 +56,28 @@ number, `name (2).ext`. The request key and a fingerprint of the request identif
 the receipt, so a replay answers the same copy even though the stored name may
 differ. With a conversation, the journal row keeps the conversation, its agent and
 the agent's name at that time (`origin_session_id`, `agent_instance_id`,
-`agent_name`, without foreign keys); a document's ID is the ID of its first
+`agent_name`, without foreign keys) only for an agent action accepted through its
+approval card, never for a person's own copy; a document's ID is the ID of its first
 upload, so the listing reads that provenance directly.
+
+A conversation draft is a copy source too
+([`documents/exports.rs`](../../apps/control-plane/src/documents/exports.rs)): an
+editable document (Markdown, or Word when the name ends in `.docx`), the Word template
+document, or a workspace file. Control Plane exports it from the conversation's pod
+with the person's bearer, bounded by the file size limit, and checks the digest the
+person saw when one is given. The Wiki's file sharing uses the same export.
+
+Agents reach these operations through the native
+[documents MCP](../../apps/control-plane/src/documents/mcp.rs)
+(`/spaces/{space}/documents/mcp`, capability `document_organization`), bound to the
+admitted conversation like the other native services. `list_folder` reads with the
+person's rights and has no card. `create_folder` and `save_to_folder` never write:
+their approval card performs the write with the person's token, the copy keyed by
+`UUIDv5(URL, "fred:agent-action:{session}:{tool_call_id}")`, and the tool then reads
+the folder or the receipt of that key. Control Plane checks the key and keeps both the
+source and the destination in the conversation's space (`422 agent_action_key`,
+`422 outside_conversation_space`). The runtime passes the tool call ID in the MCP
+request metadata (`fred/tool_call_id`).
 
 ## Authority
 

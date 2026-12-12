@@ -643,5 +643,6 @@ prompt size.
 A tool call of the Python runtime pauses for the person's explicit approval when its
 capability declares it (the team wiki's proposal submission, a structural edit, cleanup
 or requested undo of a Word template document, a document summary or extraction while
-its confirmation setting is on, the default) or when the agent's approval policy lists
+its confirmation setting is on, the default, a folder creation or a document save in
+the space's resources) or when the agent's approval policy lists
 the tool; no capability declares approval for the tools of external MCP connections.

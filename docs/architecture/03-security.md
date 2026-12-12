@@ -178,5 +178,7 @@ An editor's confirmation publishes immediately; a member's confirmation awaits
 an editor. It may remember, edit or forget notes only in its own memory, bound to
 Bob's live conversation with it. By default, note changes after the turn read
 external content wait for Bob's approval. If Bob is not an editor, a note
-change only becomes a proposal that an editor approves or rejects. The
+change only becomes a proposal that an editor approves or rejects. It may ask to
+create a folder or save a document in the conversation's space; Bob's approval card
+does it with his own rights, or nothing happens. The
 [technical annex](A6-security.md#delegated-writes) lists the checks.

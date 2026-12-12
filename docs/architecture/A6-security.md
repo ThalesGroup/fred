@@ -349,6 +349,9 @@ are not connected under it.
 Companion to [what an assistant may write](03-security.md#37-what-an-assistant-may-write).
 A delegated call writes no space content. Wiki routes refuse a delegated Write;
 a delegated proposal is a draft bound to the conversation of the admitted turn.
+The documents MCP reads folders with the person's rights; its folder creation and
+saves are written by the person's approval card with their own token, keyed by the
+tool call, in the conversation's space only; the delegated tool reads the outcome.
 The person submits with their own token; `Read` allows submission and `Write`
 allows publication. The admitted turn only reads the outcome.
 Agent memory is the one delegated mutation of instance state: the delegated
