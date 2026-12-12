@@ -24,24 +24,37 @@ active_tool_buffer: ContextVar[HttpTurnBuffer | None] = ContextVar(
 active_tool_capture: ContextVar[RecordedToolCall | None] = ContextVar(
     "active_conversation_tool_capture", default=None
 )
+# The model's id of the tool call being executed, so a native Control Plane tool can
+# find what the person's approval card did for that very call.
+active_tool_call_id: ContextVar[str | None] = ContextVar(
+    "active_tool_call_id", default=None
+)
 
 
 @asynccontextmanager
 async def capture_tool(
     tool_name: str, call_id: str | None, source: TraceToolSource, arguments: object
 ) -> AsyncIterator[RecordedToolCall | None]:
-    buffer = active_tool_buffer.get()
-    tool = buffer.start_tool(tool_name, call_id, source) if buffer is not None else None
-    if tool is not None:
-        await tool.retain("input", arguments)
-    elif active_tool_capture.get() is None:
-        yield None
-        return
-    token = active_tool_capture.set(tool)
+    call = active_tool_call_id.set(call_id)
     try:
-        yield tool
+        buffer = active_tool_buffer.get()
+        tool = (
+            buffer.start_tool(tool_name, call_id, source)
+            if buffer is not None
+            else None
+        )
+        if tool is not None:
+            await tool.retain("input", arguments)
+        elif active_tool_capture.get() is None:
+            yield None
+            return
+        token = active_tool_capture.set(tool)
+        try:
+            yield tool
+        finally:
+            active_tool_capture.reset(token)
     finally:
-        active_tool_capture.reset(token)
+        active_tool_call_id.reset(call)
 
 
 def link_tool_span(span: SpanPort | None, tool: RecordedToolCall) -> None:

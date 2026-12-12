@@ -427,6 +427,7 @@ class ContextAwareTool(BaseTool):
                 "business_process",
                 "process_authoring",
                 "project_process",
+                "document_organization",
             )
             or (self.base_tool.metadata or {}).get("mcp_connection_id")
             or (isinstance(origin, str) and origin.startswith("managed-mcp:"))

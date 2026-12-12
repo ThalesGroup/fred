@@ -37,6 +37,24 @@ the listing incomplete. An incomplete tree establishes nothing about omitted
 items: narrow `folder_id` or use `search_documents`. IDs remain tool arguments,
 never user-facing citations. `general_only` returns an empty corpus tree.
 
+## Document folders (`document_organization`)
+
+A second capability of this package lets a ReAct agent organize documents in
+its conversation's space through Control Plane's native documents MCP:
+
+- `list_folder` lists a folder (subfolders, documents, whether the person can
+  add documents) and the conversation's files that can be saved.
+- `create_folder` asks to create a folder; an existing folder of that name is
+  returned instead.
+- `save_to_folder` asks to save one source in a folder: a document of the
+  space or the conversation, an editable document, the Word template
+  document, or a workspace file.
+
+Both writes stop on an approval card. The card writes with the person's token
+through the same routes people use; the tool only reports the outcome. A name
+already taken gets a number, and the result says so. Agents act only in the
+conversation's space.
+
 ## Chat controls
 
 `chat_controls(config)` emits up to four stock composer widgets behind their

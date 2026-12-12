@@ -1236,6 +1236,7 @@ def _build_runtime_services(
         business_process="business_process" in effective_capability_ids,
         process_authoring="process_authoring" in effective_capability_ids,
         project_process="project_process" in effective_capability_ids,
+        document_organization="document_organization" in effective_capability_ids,
         control_plane_url=runtime_config.control_plane_url,
     )
     workspace_fs = FredWorkspaceFs(binding=binding, credentials=credential_provider)

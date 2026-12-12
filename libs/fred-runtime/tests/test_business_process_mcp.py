@@ -41,7 +41,7 @@ async def test_workspace_right_is_bound_only_to_trusted_delegation(
     client = AsyncMock()
     client.__aenter__.return_value = client
     client.list_tools_mcp.return_value = inventory
-    monkeypatch.setattr(business_process_mcp, "Client", lambda *a, **k: client)
+    monkeypatch.setattr(business_process_mcp, "_NativeClient", lambda *a, **k: client)
     monkeypatch.setattr(business_process_mcp, "StreamableHttpTransport", transport)
     monkeypatch.setattr(
         business_process_mcp, "as_langchain_tool", AsyncMock(return_value=tool)
@@ -97,7 +97,7 @@ async def test_process_assistant_tools_come_from_their_own_service(monkeypatch):
     client = AsyncMock()
     client.__aenter__.return_value = client
     client.list_tools_mcp.return_value = inventory
-    monkeypatch.setattr(business_process_mcp, "Client", lambda *a, **k: client)
+    monkeypatch.setattr(business_process_mcp, "_NativeClient", lambda *a, **k: client)
     monkeypatch.setattr(business_process_mcp, "StreamableHttpTransport", transport)
     monkeypatch.setattr(
         business_process_mcp, "as_langchain_tool", AsyncMock(return_value=tool)
@@ -116,3 +116,30 @@ async def test_process_assistant_tools_come_from_their_own_service(monkeypatch):
     )
     assert loaded.metadata is not None
     assert loaded.metadata["mcp_trusted_service"] == "process_authoring"
+
+
+@pytest.mark.asyncio
+async def test_native_calls_name_the_executing_tool_call(monkeypatch):
+    from fred_runtime.runtime_support.tool_capture import active_tool_call_id
+
+    seen: list[dict] = []
+
+    async def call_tool(self, name, arguments=None, **kwargs):
+        seen.append(kwargs)
+        return "result"
+
+    monkeypatch.setattr(business_process_mcp.Client, "call_tool", call_tool)
+    client = business_process_mcp._NativeClient.__new__(
+        business_process_mcp._NativeClient
+    )
+    await client.call_tool("list_folder", {})
+    token = active_tool_call_id.set("call_7")
+    try:
+        await client.call_tool("save_to_folder", {}, raise_on_error=False)
+    finally:
+        active_tool_call_id.reset(token)
+    assert seen[0] == {}
+    assert seen[1] == {
+        "raise_on_error": False,
+        "meta": {"fred/tool_call_id": "call_7"},
+    }

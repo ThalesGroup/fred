@@ -737,7 +737,10 @@ async def test_native_process_mcp_survives_provider_and_react_binding(
             is_error=failure_status is not None,
         )
 
-    monkeypatch.setattr(business_process_mcp, "Client", lambda *a, **kw: Client(server))
+    native = business_process_mcp._NativeClient
+    monkeypatch.setattr(
+        business_process_mcp, "_NativeClient", lambda *a, **kw: native(server)
+    )
     binding = _binding().model_copy(
         update={
             "runtime_context": RuntimeContext(

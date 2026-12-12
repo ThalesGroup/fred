@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Per-turn native MCP discovery, bound to Control Plane and the admitted space."""
 
+from typing import Any
 from urllib.parse import quote
 
 from fastmcp import Client
@@ -9,6 +10,8 @@ from fastmcp.client.transports import StreamableHttpTransport
 from fred_sdk.contracts.services import FredService
 from langchain.mcp import as_langchain_tool
 from langchain_core.tools import BaseTool, StructuredTool
+
+from fred_runtime.runtime_support.tool_capture import active_tool_call_id
 
 from .managed_mcp import ManagedMcpError, _guard_call
 from .mcp_http_auth import MCPHTTPAuth
@@ -20,6 +23,22 @@ from .mcp_utils import (
     _mcp_http_client_factory,
 )
 from .outbound_credentials import OutboundCredentialProvider, grant_query_url
+
+# Where the server reads the id of the tool call it executes, to find what the
+# person's approval card did for that call.
+TOOL_CALL_META_KEY = "fred/tool_call_id"
+
+
+class _NativeClient(Client):
+    """Names the executing tool call in each call's MCP `_meta`."""
+
+    async def call_tool(  # type: ignore[override]
+        self, name: str, arguments: dict[str, Any] | None = None, **kwargs: Any
+    ):
+        call_id = active_tool_call_id.get()
+        if call_id:
+            kwargs["meta"] = {**(kwargs.get("meta") or {}), TOOL_CALL_META_KEY: call_id}
+        return await super().call_tool(name, arguments, **kwargs)
 
 
 async def load_business_process_tools(
@@ -35,9 +54,10 @@ async def load_business_process_tools(
     """Use the server's schema, without a second Python business model or catalog.
 
     `service` names the native Control Plane surface (`business-process`,
-    `process-assistant` for the process editor's assistant, or `project-process`
-    for agents working on their project's process) and `server_id` the trusted
-    service its tools are tagged with.
+    `process-assistant` for the process editor's assistant, `project-process`
+    for agents working on their project's process, or `documents` for agents
+    organizing the space's documents) and `server_id` the trusted service its
+    tools are tagged with.
     """
     grant = await credentials.credentials()
     parameters = {**grant.parameters, "session_id": session_id}
@@ -47,7 +67,7 @@ async def load_business_process_tools(
         f"{control_plane_url.rstrip('/')}/spaces/{quote(space_id, safe='')}/{service}/mcp",
         parameters,
     )
-    client = Client(
+    client = _NativeClient(
         StreamableHttpTransport(
             url,
             auth=MCPHTTPAuth(credentials, destination=url),

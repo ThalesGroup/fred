@@ -2164,6 +2164,7 @@ class FredMcpToolProvider(ToolProviderPort):
         business_process: bool = False,
         process_authoring: bool = False,
         project_process: bool = False,
+        document_organization: bool = False,
         control_plane_url: str | None = None,
     ) -> None:
         self._settings = settings
@@ -2174,6 +2175,7 @@ class FredMcpToolProvider(ToolProviderPort):
                 (("business-process", "business_process"), business_process),
                 (("process-assistant", "process_authoring"), process_authoring),
                 (("project-process", "project_process"), project_process),
+                (("documents", "document_organization"), document_organization),
             )
             if selected
         )
