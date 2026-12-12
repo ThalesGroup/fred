@@ -48,6 +48,7 @@ pub mod keycloak;
 pub mod lifecycle;
 pub mod logging;
 pub mod marketplaces;
+mod mcp;
 pub mod mcp_connections;
 pub mod model_catalog;
 pub mod onboarding;

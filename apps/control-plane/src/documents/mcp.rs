@@ -11,19 +11,14 @@
 //! person's own token through the Documents routes, the copy keyed by the tool call.
 //! After the run resumes, the tool only reads what became of it.
 
-use std::sync::Arc;
-
 use axum::Router;
 use rmcp::{
     ErrorData, RoleServer, ServerHandler,
     model::{
-        CallToolRequestParams, CallToolResponse, CallToolResult, ListToolsResult,
-        PaginatedRequestParams, ServerCapabilities, ServerConfig,
+        CallToolRequestParams, CallToolResponse, ListToolsResult, PaginatedRequestParams,
+        ServerCapabilities, ServerConfig,
     },
     service::RequestContext,
-    transport::streamable_http_server::{
-        StreamableHttpService, session::never::NeverSessionManager,
-    },
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -39,14 +34,10 @@ use super::{
 };
 use crate::{
     api::AppState,
-    authorization,
-    business_process::mcp::{
-        Conversation, bind_conversation, decode, json, protocol_error, tool, tool_error,
-        transport_config,
-    },
-    db,
+    authorization, db,
     domain::{Permission, Space},
     error::{AppError, AppResult},
+    mcp::{Conversation, bind_conversation, bound, decode, json, reply, service, tool},
     processing::models::ProcessingStatus,
     roles::SpacePermission,
 };
@@ -66,20 +57,16 @@ const NOT_DONE: &str = "Nothing changed: the person's approval did not carry out
      Tell them; they can do it themselves on the Documents page.";
 
 pub fn routes(state: AppState) -> Router {
-    let server = Server {
-        state: state.clone(),
-    };
-    let service = StreamableHttpService::new(
-        move || Ok(server.clone()),
-        Arc::new(NeverSessionManager::default()),
-        transport_config(),
-    );
-    Router::new()
-        .route_service("/spaces/{space_id}/documents/mcp", service)
-        .route_layer(axum::middleware::from_fn_with_state(
-            state,
-            bind_conversation,
-        ))
+    service(
+        "/spaces/{space_id}/documents/mcp",
+        Server {
+            state: state.clone(),
+        },
+    )
+    .route_layer(axum::middleware::from_fn_with_state(
+        state,
+        bind_conversation,
+    ))
 }
 
 #[derive(Clone)]
@@ -592,12 +579,7 @@ impl ServerHandler for Server {
         request: CallToolRequestParams,
         context: RequestContext<RoleServer>,
     ) -> Result<CallToolResponse, ErrorData> {
-        let bound = context
-            .extensions
-            .get::<axum::http::request::Parts>()
-            .and_then(|parts| parts.extensions.get::<Conversation>())
-            .cloned()
-            .ok_or_else(protocol_error)?;
+        let bound: Conversation = bound(&context)?;
         // rmcp moves the request's `_meta` into the context.
         let tool_call = context
             .meta
@@ -606,18 +588,9 @@ impl ServerHandler for Server {
             .filter(|call| (1..=256).contains(&call.chars().count()))
             .map(str::to_owned);
         let args = Value::Object(request.arguments.unwrap_or_default());
-        let result = match Box::pin(self.dispatch(
-            &request.name,
-            args,
-            &bound,
-            tool_call.as_deref(),
+        Ok(reply(
+            Box::pin(self.dispatch(&request.name, args, &bound, tool_call.as_deref())).await,
         ))
-        .await
-        {
-            Ok(value) => CallToolResult::structured(value),
-            Err(error) => tool_error(error),
-        };
-        Ok(result.into())
     }
 }
 

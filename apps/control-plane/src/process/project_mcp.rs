@@ -9,10 +9,7 @@
 //! approval card links with the person's own token through the process actions
 //! route, then `propose_deliverable_link` only reports what became of the link.
 
-use std::{
-    collections::{BTreeMap, BTreeSet},
-    sync::Arc,
-};
+use std::collections::{BTreeMap, BTreeSet};
 
 use axum::Router;
 use fred_business_process::process::{
@@ -22,13 +19,10 @@ use fred_business_process::process::{
 use rmcp::{
     ErrorData, RoleServer, ServerHandler,
     model::{
-        CallToolRequestParams, CallToolResponse, CallToolResult, ListToolsResult,
-        PaginatedRequestParams, ServerCapabilities, ServerConfig,
+        CallToolRequestParams, CallToolResponse, ListToolsResult, PaginatedRequestParams,
+        ServerCapabilities, ServerConfig,
     },
     service::RequestContext,
-    transport::streamable_http_server::{
-        StreamableHttpService, session::never::NeverSessionManager,
-    },
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -43,12 +37,9 @@ use super::{
 use crate::{
     api::AppState,
     authorization,
-    business_process::mcp::{
-        Conversation, bind_conversation, decode, json, protocol_error, tool, tool_error,
-        transport_config,
-    },
     domain::{Permission, Space, SpaceKind},
     error::{AppError, AppResult},
+    mcp::{Conversation, bind_conversation, bound, decode, json, reply, service, tool},
     roles::SpacePermission,
 };
 
@@ -65,24 +56,17 @@ const READ_ONLY: &str = "You can read this project's process but not change it: 
      act for is a read-only member here. Tell them what you would file or link so a member who \
      can write does it.";
 
-/// A call bound to a conversation of the person the runtime acts for.
-type Bound = Conversation;
-
 pub fn routes(state: AppState) -> Router {
-    let server = Server {
-        state: state.clone(),
-    };
-    let service = StreamableHttpService::new(
-        move || Ok(server.clone()),
-        Arc::new(NeverSessionManager::default()),
-        transport_config(),
-    );
-    Router::new()
-        .route_service("/spaces/{space_id}/project-process/mcp", service)
-        .route_layer(axum::middleware::from_fn_with_state(
-            state,
-            bind_conversation,
-        ))
+    service(
+        "/spaces/{space_id}/project-process/mcp",
+        Server {
+            state: state.clone(),
+        },
+    )
+    .route_layer(axum::middleware::from_fn_with_state(
+        state,
+        bind_conversation,
+    ))
 }
 
 #[derive(Clone)]
@@ -328,7 +312,7 @@ fn name(text: &str) -> String {
     truncate(text.trim(), NAME_CHARS)
 }
 
-async fn open(state: &AppState, bound: &Bound) -> AppResult<Opened> {
+async fn open(state: &AppState, bound: &Conversation) -> AppResult<Opened> {
     let mut conn = state.pool.acquire().await?;
     let owned: bool = sqlx::query_scalar(
         "select exists(select 1 from session_metadata where session_id = $1 and space_id = $2
@@ -469,7 +453,7 @@ async fn deliverables_folders(
         .collect())
 }
 
-async fn read_state(state: &AppState, bound: &Bound) -> AppResult<ProcessStateOut> {
+async fn read_state(state: &AppState, bound: &Conversation) -> AppResult<ProcessStateOut> {
     let opened = open(state, bound).await?;
     let def = &opened.def;
     let process_state = &opened.row.state;
@@ -678,7 +662,7 @@ fn produced_path(path: &str, session: Uuid) -> String {
     path.strip_prefix(&prefix).unwrap_or(path).to_owned()
 }
 
-async fn file(state: &AppState, bound: &Bound, input: FileDeliverable) -> AppResult<Filed> {
+async fn file(state: &AppState, bound: &Conversation, input: FileDeliverable) -> AppResult<Filed> {
     let opened = open(state, bound).await?;
     let target = find_activity(&opened.def, &input.activity)?;
     require_write(&opened)?;
@@ -777,7 +761,7 @@ async fn file(state: &AppState, bound: &Bound, input: FileDeliverable) -> AppRes
 
 async fn propose(
     state: &AppState,
-    bound: &Bound,
+    bound: &Conversation,
     input: ProposeDeliverableLink,
 ) -> AppResult<LinkOutcome> {
     let opened = open(state, bound).await?;
@@ -857,7 +841,7 @@ async fn propose(
 }
 
 impl Server {
-    async fn dispatch(&self, name: &str, args: Value, bound: &Bound) -> AppResult<Value> {
+    async fn dispatch(&self, name: &str, args: Value, bound: &Conversation) -> AppResult<Value> {
         match name {
             "read_process_state" => {
                 let _: ReadProcessState = decode(args)?;
@@ -904,18 +888,11 @@ impl ServerHandler for Server {
         request: CallToolRequestParams,
         context: RequestContext<RoleServer>,
     ) -> Result<CallToolResponse, ErrorData> {
-        let bound = context
-            .extensions
-            .get::<axum::http::request::Parts>()
-            .and_then(|parts| parts.extensions.get::<Bound>())
-            .cloned()
-            .ok_or_else(protocol_error)?;
+        let bound: Conversation = bound(&context)?;
         let args = Value::Object(request.arguments.unwrap_or_default());
-        let result = match Box::pin(self.dispatch(&request.name, args, &bound)).await {
-            Ok(value) => CallToolResult::structured(value),
-            Err(error) => tool_error(error),
-        };
-        Ok(result.into())
+        Ok(reply(
+            Box::pin(self.dispatch(&request.name, args, &bound)).await,
+        ))
     }
 }
 

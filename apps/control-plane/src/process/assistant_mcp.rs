@@ -5,27 +5,17 @@
 //! bound to one process assistant conversation of the person it acts for, and so
 //! to the one draft that conversation edits; editing also needs Write right now.
 
-use std::sync::Arc;
-
-use axum::{
-    Router,
-    extract::{Request, State},
-    middleware::Next,
-    response::{IntoResponse, Response},
-};
+use axum::Router;
 use fred_business_process::process::{
     self as bp, EditRefusal, ProcessDiagnostic, ProcessOperation, ProcessScope,
 };
 use rmcp::{
     ErrorData, RoleServer, ServerHandler,
     model::{
-        CallToolRequestParams, CallToolResponse, CallToolResult, ListToolsResult,
-        PaginatedRequestParams, ServerCapabilities, ServerConfig,
+        CallToolRequestParams, CallToolResponse, ListToolsResult, PaginatedRequestParams,
+        ServerCapabilities, ServerConfig,
     },
     service::RequestContext,
-    transport::streamable_http_server::{
-        StreamableHttpService, session::never::NeverSessionManager,
-    },
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -36,93 +26,26 @@ use uuid::Uuid;
 use super::{assistant::PLATFORM_ROLE, project, team, truncate};
 use crate::{
     api::AppState,
-    auth::CurrentUser,
-    authorization::{self, Delegation},
-    business_process::mcp::{decode, json, protocol_error, tool, tool_error, transport_config},
+    authorization,
     domain::{Permission, SpaceKind},
     error::{AppError, AppResult},
-    extract::{ApiPath, ApiQuery},
+    mcp::{Conversation, bind_conversation, bound, decode, json, reply, service, tool},
 };
 
 /// Agents and documents listed to the assistant, at most.
 const MAX_LISTED: i64 = 200;
 
-#[derive(Deserialize)]
-struct Query {
-    #[serde(flatten)]
-    delegation: Delegation,
-    session_id: Option<Uuid>,
-    /// Sent by runtimes for every native process service; unused here.
-    #[serde(default)]
-    #[allow(dead_code)]
-    can_update_workspace: bool,
-}
-
-#[derive(Clone)]
-struct Bound {
-    space: Uuid,
-    person: String,
-    session: Uuid,
-    /// The agent named by a delegated call.
-    agent: Option<Uuid>,
-}
-
 pub fn routes(state: AppState) -> Router {
-    let server = Server {
-        state: state.clone(),
-    };
-    let service = StreamableHttpService::new(
-        move || Ok(server.clone()),
-        Arc::new(NeverSessionManager::default()),
-        transport_config(),
-    );
-    Router::new()
-        .route_service("/spaces/{space_id}/process-assistant/mcp", service)
-        .route_layer(axum::middleware::from_fn_with_state(state, bind))
-}
-
-async fn bind(
-    State(state): State<AppState>,
-    ApiPath(space): ApiPath<Uuid>,
-    ApiQuery(query): ApiQuery<Query>,
-    request: Request,
-    next: Next,
-) -> Response {
-    let (mut parts, body) = request.into_parts();
-    let caller: CurrentUser = match state
-        .auth
-        .authenticate_runtime(crate::auth::bearer(&parts))
-        .await
-    {
-        Ok(caller) => caller,
-        Err(error) => return error.into_response(),
-    };
-    let person = match query.delegation.subject(&state, &caller) {
-        Ok(person) => person.to_owned(),
-        Err(error) => return error.into_response(),
-    };
-    let Some(session) = query.session_id else {
-        return AppError::Unprocessable("A bound conversation is required.".into()).into_response();
-    };
-    let agent = match query.delegation.agent.as_deref().map(Uuid::parse_str) {
-        None => None,
-        Some(Ok(agent)) => Some(agent),
-        Some(Err(_)) => {
-            return AppError::Unprocessable("Invalid bound agent.".into()).into_response();
-        }
-    };
-    parts.extensions.insert(Bound {
-        space,
-        person,
-        session,
-        agent,
-    });
-    let mut response = next.run(Request::from_parts(parts, body)).await;
-    response.headers_mut().insert(
-        axum::http::header::CACHE_CONTROL,
-        axum::http::HeaderValue::from_static("no-store"),
-    );
-    response
+    service(
+        "/spaces/{space_id}/process-assistant/mcp",
+        Server {
+            state: state.clone(),
+        },
+    )
+    .route_layer(axum::middleware::from_fn_with_state(
+        state,
+        bind_conversation,
+    ))
 }
 
 #[derive(Clone)]
@@ -236,7 +159,11 @@ impl Linked {
 }
 
 /// Opens the conversation's draft for its person, with Write on its space now.
-async fn open(state: &AppState, bound: &Bound) -> AppResult<Linked> {
+async fn open(state: &AppState, bound: &Conversation) -> AppResult<Linked> {
+    let agent = match bound.agent.as_deref().map(Uuid::parse_str).transpose() {
+        Ok(agent) => agent,
+        Err(_) => return Err(AppError::Unprocessable("Invalid bound agent.".into())),
+    };
     let mut tx = state.pool.begin().await?;
     let link: Option<(Option<Uuid>, Option<Uuid>)> = sqlx::query_as(
         "select c.definition_id, c.project_space_id from process_conversation c
@@ -251,7 +178,7 @@ async fn open(state: &AppState, bound: &Bound) -> AppResult<Linked> {
     .bind(bound.space)
     .bind(&bound.person)
     .bind(PLATFORM_ROLE)
-    .bind(bound.agent)
+    .bind(agent)
     .fetch_optional(&mut *tx)
     .await?;
     let (definition, _) = link.ok_or(AppError::NotFound)?;
@@ -321,7 +248,7 @@ fn refused(refusal: EditRefusal) -> AppResult<Value> {
 }
 
 impl Server {
-    async fn dispatch(&self, name: &str, args: Value, bound: &Bound) -> AppResult<Value> {
+    async fn dispatch(&self, name: &str, args: Value, bound: &Conversation) -> AppResult<Value> {
         match name {
             "read_process" => {
                 let _: ReadProcess = decode(args)?;
@@ -446,24 +373,16 @@ impl ServerHandler for Server {
         request: CallToolRequestParams,
         context: RequestContext<RoleServer>,
     ) -> Result<CallToolResponse, ErrorData> {
-        let bound = context
-            .extensions
-            .get::<axum::http::request::Parts>()
-            .and_then(|parts| parts.extensions.get::<Bound>())
-            .cloned()
-            .ok_or_else(protocol_error)?;
+        let bound: Conversation = bound(&context)?;
         let args = Value::Object(request.arguments.unwrap_or_default());
-        let result = match self.dispatch(&request.name, args, &bound).await {
-            Ok(value) => CallToolResult::structured(value),
-            Err(error) => tool_error(error),
-        };
-        Ok(result.into())
+        Ok(reply(self.dispatch(&request.name, args, &bound).await))
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::mcp::tool_error;
 
     #[test]
     fn edit_arguments_are_strict_and_located() {
