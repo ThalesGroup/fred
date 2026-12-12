@@ -101,6 +101,7 @@ from control_plane_backend.capabilities.authz import (
     filter_entries_by_usable,
     usable_capability_ids,
 )
+from control_plane_backend.capability_preparations.delivery import schedule_preparations
 from control_plane_backend.capability_preparations.admission import (
     cleanup_staged_assets,
     persist_agent_preparations,
@@ -3338,6 +3339,7 @@ async def enroll_agent_instance(
             raise EnrollmentError(
                 "Capability asset storage is unavailable.", http_status=503
             ) from exc
+    new_preparations: list[str] = []
     try:
         if preparation_enabled:
             if deps.get_sql_session_factory is None:
@@ -3352,7 +3354,7 @@ async def enroll_agent_instance(
                         session=session,
                         recommended_capability_id=recommended_capability_id,
                     )
-                    await persist_agent_preparations(
+                    new_preparations = await persist_agent_preparations(
                         session,
                         owner_id=agent_instance_id,
                         team_id=str(team_id),
@@ -3378,6 +3380,7 @@ async def enroll_agent_instance(
         if content_store is not None:
             await cleanup_staged_assets(content_store, staged)
         raise
+    schedule_preparations(deps, new_preparations)
     created = await settle_capability_save(deps, created, authorization=authorization)
     emit_agent_created_kpi(created, user=user, deps=deps)
     preparation_verdicts = await _preparation_verdicts(deps, [created])
@@ -3671,6 +3674,7 @@ async def update_agent_instance(
             keep_stored_inherited_exclusions=request.excluded_inherited_capability_ids
             is None,
         )
+        new_preparations: list[str] = []
         if preparation_enabled:
             if deps.get_sql_session_factory is None:
                 raise EnrollmentError(
@@ -3681,7 +3685,7 @@ async def update_agent_instance(
                 async with session.begin():
                     updated = await store.update(**update_kwargs, session=session)
                     if updated is not None:
-                        await persist_agent_preparations(
+                        new_preparations = await persist_agent_preparations(
                             session,
                             owner_id=agent_instance_id,
                             team_id=str(team_id),
@@ -3705,6 +3709,7 @@ async def update_agent_instance(
         if content_store is not None:
             await cleanup_staged_assets(content_store, staged)
         raise
+    schedule_preparations(deps, new_preparations)
     # A save that re-validated every ACTIVE capability slice through the pod
     # resolves any earlier suspension (RFC §3.9); readiness then decides, in
     # one write, whether the agent is available or `capability_pending`.

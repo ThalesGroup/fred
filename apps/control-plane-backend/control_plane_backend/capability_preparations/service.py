@@ -21,7 +21,7 @@ from control_plane_backend.capability_preparations.schemas import (
     PreparationStatusPage,
     WorkerPreparationResult,
 )
-from control_plane_backend.models.base import utcnow
+from control_plane_backend.models.base import as_utc, utcnow
 from control_plane_backend.models.capability_preparation_models import (
     CapabilityAssetRow,
     CapabilityPlatformSelectionRow,
@@ -350,7 +350,7 @@ async def begin_worker_attempt(
         return None
     if attempt < row.attempts:
         return None
-    if attempt > row.max_attempts or utcnow() >= row.deadline_at:
+    if attempt > row.max_attempts or utcnow() >= as_utc(row.deadline_at):
         row.state = "failed"
         row.error_code = "preparation_attempts_exhausted"
         row.completed_at = utcnow()
@@ -391,6 +391,7 @@ async def publish_worker_result(
         row is None
         or not row.is_current
         or row.state != "running"
+        or (row.run_id == "memory" and utcnow() >= as_utc(row.deadline_at))
         or row.input_revision != completion.input_revision
         or row.attempts != completion.attempt
         or (row.owner_kind == "platform" and selection is None)
@@ -520,7 +521,7 @@ async def finish_cleanup(
         or row.cleaned_at is not None
         or row.dispatch_owner != claim_id
         or row.dispatch_until is None
-        or row.dispatch_until <= utcnow()
+        or as_utc(row.dispatch_until) <= utcnow()
     ):
         return False
     row.cleaned_at = utcnow()

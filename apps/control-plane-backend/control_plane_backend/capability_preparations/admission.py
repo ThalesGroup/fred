@@ -131,8 +131,9 @@ async def persist_agent_preparations(
     selected_ids: Sequence[str],
     capability_config: Mapping[str, dict[str, object]],
     staged: Sequence[StagedAsset],
-) -> None:
+) -> list[str]:
     """Upsert current intentions in the same transaction as the agent revision."""
+    created: list[str] = []
     current_rows = (
         (
             await session.execute(
@@ -285,6 +286,7 @@ async def persist_agent_preparations(
                 previous.state = "obsolete"
             await session.flush()
         preparation_id = str(uuid4())
+        created.append(preparation_id)
         revision = str(uuid4())
         session.add(
             CapabilityPreparationRow(
@@ -321,3 +323,4 @@ async def persist_agent_preparations(
                     asset_id=asset_id,
                 )
             )
+    return created
