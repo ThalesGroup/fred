@@ -29,7 +29,7 @@ from .outbound_credentials import OutboundCredentialProvider, grant_query_url
 TOOL_CALL_META_KEY = "fred/tool_call_id"
 
 
-class _NativeClient(Client):
+class _NativeServiceClient(Client):
     """Names the executing tool call in each call's MCP `_meta`."""
 
     async def call_tool(  # type: ignore[override]
@@ -41,15 +41,15 @@ class _NativeClient(Client):
         return await super().call_tool(name, arguments, **kwargs)
 
 
-async def load_business_process_tools(
+async def load_native_service_tools(
     *,
     control_plane_url: str,
     space_id: str,
     session_id: str,
     credentials: OutboundCredentialProvider,
     can_update_workspace: bool,
-    service: str = "business-process",
-    server_id: str = "business_process",
+    service: str,
+    server_id: str,
 ) -> tuple[BaseTool, ...]:
     """Use the server's schema, without a second Python business model or catalog.
 
@@ -67,7 +67,7 @@ async def load_business_process_tools(
         f"{control_plane_url.rstrip('/')}/spaces/{quote(space_id, safe='')}/{service}/mcp",
         parameters,
     )
-    client = _NativeClient(
+    client = _NativeServiceClient(
         StreamableHttpTransport(
             url,
             auth=MCPHTTPAuth(credentials, destination=url),

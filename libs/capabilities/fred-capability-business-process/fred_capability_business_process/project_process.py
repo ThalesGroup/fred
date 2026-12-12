@@ -8,8 +8,7 @@ deliverable stays the person's decision: `propose_deliverable_link` pauses for
 their confirmation in the chat, and their card links it with their own rights.
 """
 
-import json
-from collections.abc import Awaitable, Callable, Iterable, Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from typing import Any
 
 from fred_sdk.contracts.capability import (
@@ -74,37 +73,8 @@ class _ToolContract(AgentMiddleware):
         )
 
 
-def _tool_results(messages: Iterable[Any], name: str) -> list[dict[str, Any]]:
-    """Structured results of earlier `name` calls, oldest first."""
-
-    results: list[dict[str, Any]] = []
-    for message in messages:
-        if (
-            getattr(message, "type", None) != "tool"
-            or getattr(message, "name", None) != name
-        ):
-            continue
-        content = getattr(message, "content", None)
-        parts = [content] if isinstance(content, str) else list(content or ())
-        texts = [
-            part if isinstance(part, str) else part.get("text")
-            for part in parts
-            if isinstance(part, (str, dict))
-        ]
-        for text in texts:
-            if not isinstance(text, str):
-                continue
-            try:
-                value = json.loads(text)
-            except (TypeError, ValueError):
-                continue
-            if isinstance(value, dict):
-                results.append(value)
-    return results
-
-
-def _latest_state(messages: Sequence[Any]) -> dict[str, Any] | None:
-    results = _tool_results(messages, READ_TOOL)
+def _latest_state(request: HitlGateRequest) -> dict[str, Any] | None:
+    results = request.tool_results(READ_TOOL)
     return results[-1] if results else None
 
 
@@ -131,7 +101,7 @@ def _needs_confirmation(request: HitlGateRequest) -> bool:
     a file of this conversation rather than a project document. The refusal is
     the server's own rule, read as is. Without a read, ask."""
 
-    state = _latest_state(request.messages)
+    state = _latest_state(request)
     if state is None:
         return True
     if state.get("can_write") is False:
@@ -154,7 +124,7 @@ def _needs_confirmation(request: HitlGateRequest) -> bool:
     return False
 
 
-def _document_name(messages: Sequence[Any], document_id: str) -> str | None:
+def _document_name(request: HitlGateRequest, document_id: str) -> str | None:
     """The document's name as an earlier tool result gave it."""
 
     def walk(value: object) -> str | None:
@@ -173,7 +143,7 @@ def _document_name(messages: Sequence[Any], document_id: str) -> str | None:
         return None
 
     for name in (FILE_TOOL, READ_TOOL):
-        for result in reversed(_tool_results(messages, name)):
+        for result in reversed(request.tool_results(name)):
             found = walk(result)
             if found:
                 return found
@@ -187,7 +157,7 @@ def _approval_metadata(request: HitlGateRequest) -> dict[str, str]:
     document_id = args.get("document_id") if isinstance(args, dict) else None
     if not isinstance(document_id, str):
         return {}
-    name = _document_name(request.messages, document_id)
+    name = _document_name(request, document_id)
     return {"document_name": name} if name else {}
 
 

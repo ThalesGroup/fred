@@ -7,7 +7,7 @@ from unittest.mock import AsyncMock
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
-from fred_runtime.common import business_process_mcp
+from fred_runtime.common import native_service_mcp
 from fred_runtime.common.outbound_credentials import (
     DelegationRuntime,
     RunRecord,
@@ -41,10 +41,12 @@ async def test_workspace_right_is_bound_only_to_trusted_delegation(
     client = AsyncMock()
     client.__aenter__.return_value = client
     client.list_tools_mcp.return_value = inventory
-    monkeypatch.setattr(business_process_mcp, "_NativeClient", lambda *a, **k: client)
-    monkeypatch.setattr(business_process_mcp, "StreamableHttpTransport", transport)
     monkeypatch.setattr(
-        business_process_mcp, "as_langchain_tool", AsyncMock(return_value=tool)
+        native_service_mcp, "_NativeServiceClient", lambda *a, **k: client
+    )
+    monkeypatch.setattr(native_service_mcp, "StreamableHttpTransport", transport)
+    monkeypatch.setattr(
+        native_service_mcp, "as_langchain_tool", AsyncMock(return_value=tool)
     )
     runtime = DelegationRuntime()
     runtime.records.admit(
@@ -55,12 +57,14 @@ async def test_workspace_right_is_bound_only_to_trusted_delegation(
         if delegated
         else static_person_provider("person-token")
     )
-    await business_process_mcp.load_business_process_tools(
+    await native_service_mcp.load_native_service_tools(
         control_plane_url="https://control-plane.invalid",
         space_id="project",
         session_id="conversation",
         credentials=credentials,
         can_update_workspace=writable,
+        service="business-process",
+        server_id="business_process",
     )
     query = parse_qs(urlsplit(transports[0]).query)
     assert query["session_id"] == ["conversation"]
@@ -97,12 +101,14 @@ async def test_process_assistant_tools_come_from_their_own_service(monkeypatch):
     client = AsyncMock()
     client.__aenter__.return_value = client
     client.list_tools_mcp.return_value = inventory
-    monkeypatch.setattr(business_process_mcp, "_NativeClient", lambda *a, **k: client)
-    monkeypatch.setattr(business_process_mcp, "StreamableHttpTransport", transport)
     monkeypatch.setattr(
-        business_process_mcp, "as_langchain_tool", AsyncMock(return_value=tool)
+        native_service_mcp, "_NativeServiceClient", lambda *a, **k: client
     )
-    (loaded,) = await business_process_mcp.load_business_process_tools(
+    monkeypatch.setattr(native_service_mcp, "StreamableHttpTransport", transport)
+    monkeypatch.setattr(
+        native_service_mcp, "as_langchain_tool", AsyncMock(return_value=tool)
+    )
+    (loaded,) = await native_service_mcp.load_native_service_tools(
         control_plane_url="https://control-plane.invalid/control-plane/v1/",
         space_id="team",
         session_id="conversation",
@@ -128,9 +134,9 @@ async def test_native_calls_name_the_executing_tool_call(monkeypatch):
         seen.append(kwargs)
         return "result"
 
-    monkeypatch.setattr(business_process_mcp.Client, "call_tool", call_tool)
-    client = business_process_mcp._NativeClient.__new__(
-        business_process_mcp._NativeClient
+    monkeypatch.setattr(native_service_mcp.Client, "call_tool", call_tool)
+    client = native_service_mcp._NativeServiceClient.__new__(
+        native_service_mcp._NativeServiceClient
     )
     await client.call_tool("list_folder", {})
     token = active_tool_call_id.set("call_7")

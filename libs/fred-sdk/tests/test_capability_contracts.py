@@ -325,6 +325,34 @@ def test_hitl_gate_request_exposes_typed_context() -> None:
     assert request.context.config.threshold == 5
 
 
+def test_hitl_gate_request_reads_earlier_tool_results() -> None:
+    from langchain_core.messages import AIMessage, ToolMessage
+
+    ctx = CapabilityContext(
+        identity=_identity(),
+        config=_StoredConfig(threshold=5),
+        turn_options=_TurnOptions(),
+        services=RuntimeServices(),
+    )
+    request = HitlGateRequest(
+        tool_call={"name": "save", "args": {}},
+        tool=None,
+        context=ctx,
+        messages=(
+            ToolMessage('{"n": 1}', name="list", tool_call_id="a"),
+            AIMessage('{"n": 0}'),
+            ToolMessage('{"n": 9}', name="other", tool_call_id="b"),
+            ToolMessage(
+                [{"type": "text", "text": '{"n": 2}'}, "[1]", "not json"],
+                name="list",
+                tool_call_id="c",
+            ),
+        ),
+    )
+    assert request.tool_results("list") == [{"n": 1}, {"n": 2}]
+    assert request.tool_results("missing") == []
+
+
 # ---------------------------------------------------------------------------
 # Manifest and chat-part kinds
 # ---------------------------------------------------------------------------

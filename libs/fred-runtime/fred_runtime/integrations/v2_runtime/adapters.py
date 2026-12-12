@@ -2152,7 +2152,7 @@ class DocumentExtractionAdapter(DocumentExtractionPort):
 
 
 class FredMcpToolProvider(ToolProviderPort):
-    """Expose configured MCPs and the selected, space-bound native process MCP."""
+    """Expose configured MCPs and the selected, space-bound native Control Plane MCP services."""
 
     def __init__(
         self,
@@ -2179,9 +2179,9 @@ class FredMcpToolProvider(ToolProviderPort):
             )
             if selected
         )
-        self._business_process = bool(self._native_services)
+        self._native = bool(self._native_services)
         self._control_plane_url = control_plane_url
-        self._process_tools: tuple[BaseTool, ...] | None = None
+        self._native_tools: tuple[BaseTool, ...] | None = None
         self._agent = _McpRuntimeAgentShim(
             binding=binding,
             settings=settings,
@@ -2192,18 +2192,18 @@ class FredMcpToolProvider(ToolProviderPort):
 
     def bind(self, binding: BoundRuntimeContext) -> None:
         self._agent.rebind(binding)
-        self._process_tools = None
+        self._native_tools = None
 
     async def activate(self) -> None:
         if self._has_configured_servers():
             if self._mcp_runtime is None:
                 self._mcp_runtime = MCPRuntime(agent=self._agent)
             await self._mcp_runtime.init()
-        if self._business_process and self._process_tools is None:
-            from fred_runtime.common.business_process_mcp import (
-                load_business_process_tools,
-            )
+        if self._native and self._native_tools is None:
             from fred_runtime.common.context_aware_tool import ContextAwareTool
+            from fred_runtime.common.native_service_mcp import (
+                load_native_service_tools,
+            )
 
             context = self._agent.runtime_context
             if (
@@ -2212,15 +2212,15 @@ class FredMcpToolProvider(ToolProviderPort):
                 or not context.session_id
             ):
                 raise RuntimeError(
-                    "Business processes require Control Plane and a bound conversation."
+                    "Native Control Plane services require Control Plane and a bound conversation."
                 )
             credentials = resolve_credential_provider(
                 explicit=self._agent.credential_provider,
                 person_token_getter=partial(_workspace_access_token, context),
             )
-            process_tools: tuple[BaseTool, ...] = ()
+            native_tools: tuple[BaseTool, ...] = ()
             for service, server_id in self._native_services:
-                process_tools += await load_business_process_tools(
+                native_tools += await load_native_service_tools(
                     control_plane_url=self._control_plane_url,
                     space_id=context.space_id,
                     session_id=context.session_id,
@@ -2235,13 +2235,13 @@ class FredMcpToolProvider(ToolProviderPort):
                 )
             # Use the same result/error boundary as other MCP tools: the raw
             # LangChain MCP artifact is not a Fred ToolInvocationResult.
-            self._process_tools = tuple(
+            self._native_tools = tuple(
                 ContextAwareTool(
                     tool,
                     lambda: self._agent.runtime_context,
                     lambda: self._settings,
                 )
-                for tool in process_tools
+                for tool in native_tools
             )
 
     def get_tools(self) -> tuple[BaseTool, ...]:
@@ -2249,21 +2249,21 @@ class FredMcpToolProvider(ToolProviderPort):
             raise RuntimeError(
                 "FredMcpToolProvider must be activated before requesting tools."
             )
-        if self._business_process and self._process_tools is None:
+        if self._native and self._native_tools is None:
             raise RuntimeError(
-                "Business-process MCP must be activated before requesting tools."
+                "Native Control Plane MCP must be activated before requesting tools."
             )
         return (
             tuple(self._mcp_runtime.get_tools())
             if self._mcp_runtime is not None
             else ()
-        ) + (self._process_tools or ())
+        ) + (self._native_tools or ())
 
     async def aclose(self) -> None:
         if self._mcp_runtime is not None:
             await self._mcp_runtime.aclose()
             self._mcp_runtime = None
-        self._process_tools = None
+        self._native_tools = None
 
     def _has_configured_servers(self) -> bool:
         return bool(

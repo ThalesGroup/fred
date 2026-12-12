@@ -9,9 +9,7 @@ pauses on an approval card in the chat, which does it with the person's own righ
 before the run resumes; the tool then only reads what became of it.
 """
 
-import json
-from collections.abc import Awaitable, Callable, Iterable, Sequence
-from typing import Any
+from collections.abc import Awaitable, Callable, Sequence
 
 from fred_sdk.contracts.capability import (
     AgentCapability,
@@ -62,47 +60,20 @@ class _ToolContract(AgentMiddleware):
         )
 
 
-def _tool_results(messages: Iterable[Any], name: str) -> list[dict[str, Any]]:
-    """Structured results of earlier `name` calls, oldest first."""
-
-    results: list[dict[str, Any]] = []
-    for message in messages:
-        if (
-            getattr(message, "type", None) != "tool"
-            or getattr(message, "name", None) != name
-        ):
-            continue
-        content = getattr(message, "content", None)
-        parts = [content] if isinstance(content, str) else list(content or ())
-        for part in parts:
-            text = part if isinstance(part, str) else None
-            if isinstance(part, dict):
-                text = part.get("text")
-            if not isinstance(text, str):
-                continue
-            try:
-                value = json.loads(text)
-            except (TypeError, ValueError):
-                continue
-            if isinstance(value, dict):
-                results.append(value)
-    return results
-
-
 def _needs_confirmation(request: HitlGateRequest) -> bool:
     """Ask the person, unless the last listing says they can only read here: the
     tool then refuses by itself without acting. Without a listing, ask."""
 
-    listings = _tool_results(request.messages, LIST_TOOL)
+    listings = request.tool_results(LIST_TOOL)
     return not listings or listings[-1].get("can_write") is not False
 
 
-def _named(messages: Sequence[Any], wanted: object) -> str | None:
+def _named(request: HitlGateRequest, wanted: object) -> str | None:
     """The name an earlier listing gave the entry with id `wanted`."""
 
     if not isinstance(wanted, str):
         return None
-    for listing in reversed(_tool_results(messages, LIST_TOOL)):
+    for listing in reversed(request.tool_results(LIST_TOOL)):
         for key in ("folders", "documents", "conversation_files"):
             for entry in listing.get(key) or ():
                 if isinstance(entry, dict) and entry.get("id") == wanted:
@@ -122,10 +93,8 @@ def _approval_metadata(request: HitlGateRequest) -> dict[str, str]:
     args = request.tool_call.get("args")
     args = args if isinstance(args, dict) else {}
     found = {
-        "folder_name": _named(
-            request.messages, args.get("folder_id") or args.get("parent_id")
-        ),
-        "source_name": _named(request.messages, args.get("document_id")),
+        "folder_name": _named(request, args.get("folder_id") or args.get("parent_id")),
+        "source_name": _named(request, args.get("document_id")),
     }
     return {key: value for key, value in found.items() if value}
 

@@ -31,6 +31,7 @@ How to use:
 
 from __future__ import annotations
 
+import json
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
@@ -64,6 +65,31 @@ class HitlGateRequest:
     tool: Any | None
     context: CapabilityContext[Any, Any]
     messages: Sequence[Any] = ()
+
+    def tool_results(self, name: str) -> list[dict[str, Any]]:
+        """The JSON object results of this turn's earlier `name` calls, oldest
+        first. Text parts that are not a JSON object are skipped."""
+
+        results: list[dict[str, Any]] = []
+        for message in self.messages:
+            if (
+                getattr(message, "type", None) != "tool"
+                or getattr(message, "name", None) != name
+            ):
+                continue
+            content = getattr(message, "content", None)
+            parts = [content] if isinstance(content, str) else list(content or ())
+            for part in parts:
+                text = part.get("text") if isinstance(part, dict) else part
+                if not isinstance(text, str):
+                    continue
+                try:
+                    value = json.loads(text)
+                except ValueError:
+                    continue
+                if isinstance(value, dict):
+                    results.append(value)
+        return results
 
 
 class HitlSpec(BaseModel):

@@ -722,7 +722,7 @@ async def test_native_process_mcp_survives_provider_and_react_binding(
     payload: dict[str, object],
     failure_status: int | None,
 ) -> None:
-    from fred_runtime.common import business_process_mcp
+    from fred_runtime.common import native_service_mcp
     from fred_runtime.common.outbound_credentials import static_person_provider
     from fred_runtime.integrations.v2_runtime.adapters import FredMcpToolProvider
     from fred_runtime.react.react_tool_binding import ReActToolBinder
@@ -737,9 +737,9 @@ async def test_native_process_mcp_survives_provider_and_react_binding(
             is_error=failure_status is not None,
         )
 
-    native = business_process_mcp._NativeClient
+    native = native_service_mcp._NativeServiceClient
     monkeypatch.setattr(
-        business_process_mcp, "_NativeClient", lambda *a, **kw: native(server)
+        native_service_mcp, "_NativeServiceClient", lambda *a, **kw: native(server)
     )
     binding = _binding().model_copy(
         update={
@@ -1239,7 +1239,7 @@ async def test_mcp_receiver_403_is_local_after_discovery(
 async def test_project_process_tools_come_from_the_conversation_space(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from fred_runtime.common import business_process_mcp
+    from fred_runtime.common import native_service_mcp
     from fred_runtime.common.outbound_credentials import static_person_provider
     from fred_runtime.integrations.v2_runtime.adapters import FredMcpToolProvider
 
@@ -1249,7 +1249,7 @@ async def test_project_process_tools_come_from_the_conversation_space(
         calls.append(kwargs)
         return ()
 
-    monkeypatch.setattr(business_process_mcp, "load_business_process_tools", load)
+    monkeypatch.setattr(native_service_mcp, "load_native_service_tools", load)
     binding = _binding().model_copy(
         update={
             "runtime_context": RuntimeContext(
