@@ -33,18 +33,18 @@ class Workspace:
 @pytest.mark.asyncio
 async def test_office_fork_is_limited_to_the_configured_workload(monkeypatch):
     settings = SimpleNamespace(conversation_fork_client_id="local-cp")
-    monkeypatch.setattr(controller, "get_configuration", lambda: SimpleNamespace(security=settings))
+    monkeypatch.setattr(controller, "get_configuration", lambda: SimpleNamespace(security=settings, storage=SimpleNamespace(postgres=SimpleNamespace(sqlite_path=None))))
     caller = KeycloakUser(uid="cp", username="cp", client_id="local-cp", roles=[])
     with pytest.raises(HTTPException) as same_client:
-        await controller._office_workload(caller)
+        await controller._office_workload(AsyncMock(), caller)
     assert same_client.value.status_code == 403
     with pytest.raises(HTTPException) as other_workload:
-        await controller._office_workload(caller.model_copy(update={"client_id": "other", "service_account": True}))
+        await controller._office_workload(AsyncMock(), caller.model_copy(update={"client_id": "other", "service_account": True}))
     assert other_workload.value.status_code == 403
-    await controller._office_workload(caller.model_copy(update={"service_account": True}))
+    await controller._office_workload(AsyncMock(), caller.model_copy(update={"service_account": True}))
     settings.conversation_fork_client_id = None
     with pytest.raises(HTTPException) as disabled:
-        await controller._office_workload(caller.model_copy(update={"service_account": True}))
+        await controller._office_workload(AsyncMock(), caller.model_copy(update={"service_account": True}))
     assert disabled.value.status_code == 403
 
 
@@ -140,37 +140,38 @@ async def test_erasure_removes_generated_files_and_previews_only_from_the_target
 
 
 @pytest.mark.asyncio
-async def test_office_erasure_requires_a_fenced_session_and_uses_its_owner(monkeypatch):
-    from contextlib import asynccontextmanager
-
+async def test_office_erasure_requires_a_fenced_session_and_uses_its_owner(monkeypatch, tmp_path):
     from fastapi import FastAPI
     from httpx import ASGITransport, AsyncClient
-    from sqlalchemy import create_engine, text
+    from sqlalchemy import text
+    from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+    from fred_core.security.local_forks import local_fork_bearer
 
-    db = create_engine("sqlite://")
+    monkeypatch.setenv("HOME", str(tmp_path))
+    settings = SimpleNamespace(conversation_fork_client_id="local-dev", user=SimpleNamespace(enabled=False), m2m=SimpleNamespace(enabled=False), rebac=None, profile=None)
+    config = SimpleNamespace(security=settings, storage=SimpleNamespace(postgres=SimpleNamespace(sqlite_path="dev.db")))
+    monkeypatch.setattr(controller, "get_configuration", lambda: config)
+    db = create_async_engine("sqlite+aiosqlite://")
     workspace = AsyncMock()
     monkeypatch.setattr(controller, "McpFilesystemService", lambda: workspace)
-
-    @asynccontextmanager
-    async def lock(target):
-        with db.begin() as conn:
-            yield SimpleNamespace(execute=AsyncMock(side_effect=conn.execute))
-
-    monkeypatch.setattr(controller, "_office_copy_lock", lock)
-    with db.begin() as conn:
-        conn.execute(text("CREATE TABLE session_metadata (session_id TEXT, user_id TEXT, team_id TEXT, agent_instance_id TEXT, trace_erasing BOOLEAN)"))
-        conn.execute(text("INSERT INTO session_metadata VALUES ('chat.1', 'owner', 'team', 'agent', false)"))
+    monkeypatch.setattr(controller, "attachment_sessions", lambda: async_sessionmaker(db))
+    async with db.begin() as conn:
+        await conn.execute(text("CREATE TABLE session_metadata (session_id TEXT, user_id TEXT, team_id TEXT, agent_instance_id TEXT, trace_erasing BOOLEAN)"))
+        await conn.execute(text("INSERT INTO session_metadata VALUES ('chat.1', 'owner', 'team', 'agent', false)"))
     app = FastAPI()
     router = APIRouter()
     controller.McpFilesystemController(router)
     app.include_router(router)
-    app.dependency_overrides[controller._office_workload] = lambda: None
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+    app.dependency_overrides[controller.require_own_credential_or_service] = lambda: KeycloakUser(uid="admin", username="admin", roles=[])
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost") as client:
         path = "/internal/conversation-fork/office/chat.1"
+        assert (await client.delete(path)).status_code == 403
+        client.headers["authorization"] = await local_fork_bearer("http://localhost")
         assert (await client.delete(path)).status_code == 409
         workspace.scoped_areas.erase_conversation_exports.assert_not_awaited()
-        with db.begin() as conn:
-            conn.execute(text("UPDATE session_metadata SET trace_erasing=true"))
+        async with db.begin() as conn:
+            await conn.execute(text("UPDATE session_metadata SET trace_erasing=true"))
         assert (await client.delete(path)).status_code == 204
         user, team, agent, target = workspace.scoped_areas.erase_conversation_exports.await_args.args
         assert (user.uid, team, agent, target) == ("owner", "team", "agent", "chat.1")
+    await db.dispose()

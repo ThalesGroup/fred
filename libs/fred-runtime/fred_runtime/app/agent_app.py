@@ -130,6 +130,11 @@ from fred_core.security.delegation import (
     enforce_account_status,
     holds_caller_role,
 )
+from fred_core.security.local_forks import (
+    local_forks_enabled,
+    local_fork_request,
+    loopback_service,
+)
 from fred_core.security.models import AuthorizationError
 from fred_core.security.rebac.rebac_engine import (
     ORGANIZATION_ID,
@@ -6921,6 +6926,7 @@ def _build_agent_router(
     base_url: str = "",
     *,
     conversation_fork_client_id: str | None = None,
+    local_forks: bool = False,
 ) -> APIRouter:
     """
     Build the FastAPI router for agent execution.
@@ -6952,20 +6958,33 @@ def _build_agent_router(
     )
     _execution_subject = _make_execution_dependency(get_current_user, security_enabled)
 
+    # In single-user mode CP owns the admin workspace while unauthenticated
+    # turns (including queued turns) are stored under the anonymous history ID.
+    local_owner = "admin"
+
+    def _history_owner(owner: str) -> str:
+        return "unknown" if local_forks else owner
+
     async def _authorize_erasure(
         session_id: str,
         request: Request,
         container: PodApplicationContext = Depends(get_pod_container),
         caller: KeycloakUser | None = Depends(_erase_credential),
     ) -> tuple[KeycloakUser | None, bool]:
-        if (
-            caller is not None
-            and is_managed_fork_session_id(session_id)
-            and is_conversation_fork_workload(caller, conversation_fork_client_id)
+        if is_managed_fork_session_id(session_id) and (
+            local_forks
+            or (
+                caller is not None
+                and is_conversation_fork_workload(caller, conversation_fork_client_id)
+            )
         ):
             base_url = container.configuration.platform.control_plane_url
             if not base_url:
                 raise HTTPException(503, "fork_erasure_unavailable")
+            if local_forks and (
+                not loopback_service(base_url) or not await local_fork_request(request)
+            ):
+                raise HTTPException(403, "fork_service_required")
             try:
                 response = await container.get_control_plane_http_client().get(
                     f"{base_url.rstrip('/')}/internal/sessions/{session_id}/fork-erasure",
@@ -8023,6 +8042,8 @@ def _build_agent_router(
                 detail="No history store configured — session history is unavailable.",
             )
         caller_uid = caller.uid if caller is not None else None
+        if local_forks and is_managed_fork_session_id(session_id):
+            caller_uid = _history_owner(local_owner)
         if isinstance(history_store, PostgresHistoryStore):
             messages = await history_store.get(
                 session_id=session_id,
@@ -8061,7 +8082,13 @@ def _build_agent_router(
                     await history_store.office_export_paths(session_id, caller_uid)
                     or {}
                 )
-                scope_office_links(inherited, prefix, caller_uid, scope, copies)
+                scope_office_links(
+                    inherited,
+                    prefix,
+                    local_owner if local_forks else caller_uid,
+                    scope,
+                    copies,
+                )
             if registry is not None and inherited:
                 anchored = dict(
                     await history_store.editing_version_anchors(session_id, caller_uid)
@@ -8105,9 +8132,10 @@ def _build_agent_router(
         history = get_runtime_context().config.history_store
         if not isinstance(history, PostgresHistoryStore) or index < 0:
             raise HTTPException(404)
+        history_owner = _history_owner(caller.uid)
         rows = await history.get(
             session_id,
-            caller.uid,
+            history_owner,
             rank=rank,
             hidden_sessions=partial(
                 hidden_managed_sessions,
@@ -8117,7 +8145,7 @@ def _build_agent_router(
         )
         parts = (rows[0].metadata.ui_parts or []) if rows else []
         scope = (
-            await history.conversation_workspace_scope(session_id, caller.uid)
+            await history.conversation_workspace_scope(session_id, history_owner)
             if index < len(parts)
             else None
         )
@@ -8128,7 +8156,7 @@ def _build_agent_router(
         )
         if href is None:
             raise HTTPException(404)
-        copies = await history.office_export_paths(session_id, caller.uid) or {}
+        copies = await history.office_export_paths(session_id, history_owner) or {}
         if href not in copies:
             raise HTTPException(404)
         return RedirectResponse(copies[href])
@@ -8324,15 +8352,23 @@ def _build_agent_router(
         return cp
 
     async def _authorize_conversation_fork(
+        request: Request,
         caller: KeycloakUser = Depends(require_own_credential_or_service),
     ) -> None:
-        if not is_conversation_fork_workload(caller, conversation_fork_client_id):
+        authorized = (
+            not security_enabled and await local_fork_request(request)
+            if local_forks
+            else is_conversation_fork_workload(caller, conversation_fork_client_id)
+        )
+        if not authorized:
             raise HTTPException(status_code=403, detail="fork_service_required")
 
     def _fork_definition(
         request: _ConversationForkScope,
     ) -> ReActAgentDefinition | GraphAgentDefinition:
         _refuse_reserved_session_id(request.source_session_id)
+        if local_forks and request.owner_user_id != local_owner:
+            raise HTTPException(403, "fork_owner_unavailable")
         definition = registry.get(request.template_id)
         if definition is None:
             raise HTTPException(status_code=409, detail="fork_agent_unavailable")
@@ -8357,7 +8393,7 @@ def _build_agent_router(
             return await list_runtime_fork_anchors(
                 _fork_checkpointer(),
                 source=request.source_session_id,
-                user_id=request.owner_user_id,
+                user_id=_history_owner(request.owner_user_id),
                 team_id=request.team_id,
                 agent_instance_id=request.agent_instance_id,
                 graph=isinstance(definition, GraphAgentDefinition),
@@ -8387,7 +8423,7 @@ def _build_agent_router(
                 source=request.source_session_id,
                 target=request.target_session_id,
                 exchange_id=request.exchange_id,
-                user_id=request.owner_user_id,
+                user_id=_history_owner(request.owner_user_id),
                 team_id=request.team_id,
                 agent_instance_id=request.agent_instance_id,
                 graph=isinstance(definition, GraphAgentDefinition),
@@ -8407,6 +8443,7 @@ def _build_agent_router(
                     request.agent_instance_id,
                     receipt.final_rank,
                     http_request.headers.get("Authorization", ""),
+                    history_owner=_history_owner(request.owner_user_id),
                 )
                 if failure:
                     raise ConversationForkUnavailable(failure)
@@ -9845,6 +9882,12 @@ def create_agent_app(
             max_chat_input_chars=config.app.max_chat_input_chars,
             base_url=base_url,
             conversation_fork_client_id=config.security.conversation_fork_client_id,
+            local_forks=(
+                local_forks_enabled(
+                    config.security, config.storage.postgres.sqlite_path
+                )
+                and loopback_service(config.ai.knowledge_flow_url)
+            ),
         )
     )
     api_router.include_router(conversation_trace_history_router)

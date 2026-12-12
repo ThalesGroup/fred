@@ -5,6 +5,7 @@ import httpx
 from fred_core.filesystem.office_files import office_workspace_path
 from fred_core.history.history_schema import ChatMessage
 from fred_core.history.postgres_history_store import PostgresHistoryStore
+from fred_core.security.local_forks import loopback_service
 from pydantic import TypeAdapter
 
 from fred_runtime.runtime_context import get_runtime_context
@@ -108,12 +109,15 @@ async def prepare_office_copies(
     agent: str,
     final_rank: int,
     authorization: str,
+    *,
+    history_owner: str | None = None,
 ) -> str | None:
-    existing = await history.office_export_paths(target, owner)
+    history_owner = history_owner or owner
+    existing = await history.office_export_paths(target, history_owner)
     if existing is not None:
         return None
-    candidates = await history.office_file_parts(target, owner, final_rank)
-    inherited = await history.office_export_paths(source, owner) or {}
+    candidates = await history.office_file_parts(target, history_owner, final_rank)
+    inherited = await history.office_export_paths(source, history_owner) or {}
     hrefs: dict[str, str] = {}
     workspace = f"teams/{team}/agents/{agent}/users/{owner}/"
     source_namespaces = (
@@ -134,7 +138,9 @@ async def prepare_office_copies(
     if len(hrefs) > 250:
         return "office_copy_limit"
     url = get_runtime_context().get_knowledge_flow_base_url()
-    async with httpx.AsyncClient(timeout=18) as client:
+    async with httpx.AsyncClient(
+        timeout=18, trust_env=not loopback_service(url)
+    ) as client:
         response = await client.post(
             f"{url}/internal/conversation-fork/office",
             headers={"Authorization": authorization},
@@ -162,13 +168,15 @@ async def prepare_office_copies(
         for name, href in copies.items()
     ):
         raise ValueError("invalid_office_copy_receipt")
-    await history.save_office_export_paths(target, owner, copies)
+    await history.save_office_export_paths(target, history_owner, copies)
     return None
 
 
 async def erase_office_copies(session_id: str, authorization: str) -> None:
     url = get_runtime_context().get_knowledge_flow_base_url()
-    async with httpx.AsyncClient(timeout=18) as client:
+    async with httpx.AsyncClient(
+        timeout=18, trust_env=not loopback_service(url)
+    ) as client:
         response = await client.delete(
             f"{url}/internal/conversation-fork/office/{session_id}",
             headers={"Authorization": authorization},

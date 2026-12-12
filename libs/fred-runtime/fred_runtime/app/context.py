@@ -28,6 +28,7 @@ from fred_core.kpi.base_kpi_writer import BaseKPIWriter
 from fred_core.kpi.kpi_factory import build_kpi_writer
 from fred_core.kpi.kpi_process import emit_process_kpis, emit_sql_pool_kpis
 from fred_core.kpi.noop_kpi_writer import NoOpKPIWriter
+from fred_core.security.local_forks import local_forks_enabled
 from fred_sdk.contracts.runtime import HistoryStorePort
 from prometheus_client import start_http_server
 from sqlalchemy.ext.asyncio import AsyncEngine
@@ -170,6 +171,11 @@ class PodApplicationContext:
         self._control_plane_http_client = httpx.AsyncClient(
             timeout=_CONTROL_PLANE_CLIENT_TIMEOUT,
             limits=_CONTROL_PLANE_CLIENT_LIMITS,
+            # Never route private loopback credentials through an environment proxy.
+            trust_env=not local_forks_enabled(
+                self.configuration.security,
+                self.configuration.storage.postgres.sqlite_path,
+            ),
         )
         if self.configuration.platform.control_plane_url is not None:
             auth = runtime_workload_auth(self.configuration)

@@ -22,6 +22,7 @@ from urllib.parse import quote
 from fastapi import APIRouter, Depends, File, HTTPException, Path, Query, Request, Response, UploadFile
 from fred_core import AuthorizationError, KeycloakUser, get_current_user
 from fred_core.filesystem.office_files import OFFICE_DOWNLOAD_ROUTE, OFFICE_SESSION_PATTERN, office_workspace_path
+from fred_core.security.local_forks import local_fork_request, local_forks_enabled
 from fred_core.security.oidc import is_conversation_fork_workload, require_own_credential_or_service
 from pydantic import BaseModel, Field
 from sqlalchemy import text
@@ -48,14 +49,26 @@ class _OfficeCopyRequest(BaseModel):
     hrefs: dict[str, str] = Field(max_length=250)
 
 
-async def _office_workload(caller: KeycloakUser = Depends(require_own_credential_or_service)) -> None:
-    if not is_conversation_fork_workload(caller, get_configuration().security.conversation_fork_client_id):
+async def _office_workload(request: Request, caller: KeycloakUser = Depends(require_own_credential_or_service)) -> None:
+    config = get_configuration()
+    authorized = (
+        await local_fork_request(request)
+        if local_forks_enabled(config.security, config.storage.postgres.sqlite_path)
+        else is_conversation_fork_workload(caller, config.security.conversation_fork_client_id)
+    )
+    if not authorized:
         raise HTTPException(403)
 
 
 @asynccontextmanager
 async def _office_copy_lock(session_id: str):
     async with attachment_sessions()() as session, session.begin():
+        if session.get_bind().dialect.name == "sqlite":
+            # SQLite has no advisory locks. Serialize with other writers,
+            # including any concurrent erasure of the reservation.
+            await session.execute(text("BEGIN IMMEDIATE"))
+            yield session
+            return
         # The dedicated Temporal queue bounds concurrent copies. A conflicting request retries.
         acquired = await session.scalar(
             text("SELECT pg_try_advisory_xact_lock(hashtextextended(:key, 0))"),

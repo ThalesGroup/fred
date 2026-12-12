@@ -27,6 +27,7 @@ from fred_core.history.postgres_history_store import (
     PostgresHistoryStore,
     create_history_schema,
 )
+from fred_core.security.local_forks import local_fork_bearer
 from fred_core.security.oidc import require_own_credential_or_service
 from fred_runtime.app import agent_app
 from fred_runtime.app.context import PodApplicationContext
@@ -614,10 +615,15 @@ async def test_graph_fork_isolates_agent_scoped_carry_state(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("local", [False, True])
 async def test_internal_fork_copy_requires_an_authorized_service(
     savers: tuple[FredSqlCheckpointer, FredSqlCheckpointer],
     monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    local: bool,
 ) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path))
+    history_user = "unknown" if local else "owner"
     writer, reader = savers
     source = f"source-{uuid4().hex}"
     target = f"fork-{uuid5(NAMESPACE_URL, source)}"
@@ -628,7 +634,7 @@ async def test_internal_fork_copy_requires_an_authorized_service(
     history = PostgresHistoryStore(writer.store.engine)
     await history.save_managed_turn(
         session_id=source,
-        user_id="owner",
+        user_id=history_user,
         team_id="team",
         agent_instance_id="instance",
         fork_checkpoint_id=checkpoint.checkpoint["id"],
@@ -639,9 +645,10 @@ async def test_internal_fork_copy_requires_an_authorized_service(
     app.include_router(
         agent_app._build_agent_router(
             {"template": _ForkGraphAgent()},
-            True,
+            not local,
             100,
             conversation_fork_client_id="local-cp",
+            local_forks=local,
         )
     )
     caller = KeycloakUser(
@@ -657,7 +664,7 @@ async def test_internal_fork_copy_requires_an_authorized_service(
         "source_session_id": source,
         "target_session_id": target,
         "exchange_id": "completed",
-        "owner_user_id": "owner",
+        "owner_user_id": "admin" if local else "owner",
         "team_id": "team",
         "agent_instance_id": "instance",
         "template_id": "template",
@@ -665,7 +672,7 @@ async def test_internal_fork_copy_requires_an_authorized_service(
     path = "/agents/internal/conversation-forks"
     assert path not in app.openapi()["paths"]
     async with httpx.AsyncClient(
-        transport=httpx.ASGITransport(app=app), base_url="http://test"
+        transport=httpx.ASGITransport(app=app), base_url="http://localhost"
     ) as client:
         assert (await client.post(path, json=body)).status_code == 403
         caller = caller.model_copy(
@@ -673,6 +680,11 @@ async def test_internal_fork_copy_requires_an_authorized_service(
         )
         assert (await client.post(path, json=body)).status_code == 403
         caller = caller.model_copy(update={"client_id": "local-cp"})
+        if local:
+            assert (await client.post(path, json=body)).status_code == 403
+            client.headers["authorization"] = await local_fork_bearer(
+                "http://localhost"
+            )
         assert (
             await client.post(
                 path, json=body | {"target_session_id": "ordinary-conversation"}
@@ -685,8 +697,8 @@ async def test_internal_fork_copy_requires_an_authorized_service(
         ).json() == []
         assert (
             await client.post(path, json=body | {"owner_user_id": "other"})
-        ).status_code == 409
-        assert not await history.get(target, "owner")
+        ).status_code == (403 if local else 409)
+        assert not await history.get(target, history_user)
         response = await client.post(path, json=body)
         assert response.status_code == 200
         receipt = {
@@ -705,12 +717,16 @@ async def test_internal_fork_copy_requires_an_authorized_service(
             response = await client.post(path, json=retry)
             assert response.status_code == 200
             assert response.json() == receipt
-    assert [row.rank for row in await history.get(target, "owner")] == [0]
+    assert [row.rank for row in await history.get(target, history_user)] == [0]
     assert await _run_graph(reader, target, "read") == "keep this state"
 
 
 @pytest.mark.asyncio
-async def test_fork_erasure_workload_requires_control_plane_confirmation(monkeypatch):
+@pytest.mark.parametrize("local", [False, True])
+async def test_fork_erasure_workload_requires_control_plane_confirmation(
+    monkeypatch, tmp_path, local
+):
+    monkeypatch.setenv("HOME", str(tmp_path))
     session_id = "fork-132b07c7-62c2-56bd-85ca-4897a560c003"
     confirmed = False
     store = SimpleNamespace(delete_session=AsyncMock(return_value=1))
@@ -729,7 +745,11 @@ async def test_fork_erasure_workload_requires_control_plane_confirmation(monkeyp
     app = FastAPI()
     app.include_router(
         agent_app._build_agent_router(
-            {}, True, 100, conversation_fork_client_id="local-cp"
+            {},
+            not local,
+            100,
+            conversation_fork_client_id="local-cp",
+            local_forks=local,
         )
     )
     app.dependency_overrides[require_own_credential_or_service] = lambda: caller
@@ -748,16 +768,24 @@ async def test_fork_erasure_workload_requires_control_plane_confirmation(monkeyp
             configuration=SimpleNamespace(
                 app=SimpleNamespace(runtime_id="runtime"),
                 platform=SimpleNamespace(
-                    control_plane_url="http://control-plane/control-plane/v1"
+                    control_plane_url="http://localhost/control-plane/v1"
                 ),
             ),
             get_control_plane_http_client=lambda: cp_client,
         )
         async with httpx.AsyncClient(
-            transport=httpx.ASGITransport(app=app), base_url="http://runtime"
+            transport=httpx.ASGITransport(app=app), base_url="http://localhost"
         ) as client:
-            response = await client.delete("/agents/sessions/ordinary-conversation")
-            assert response.status_code == 403
+            if local:
+                assert (
+                    await client.delete(f"/agents/sessions/{session_id}")
+                ).status_code == 403
+                client.headers["authorization"] = await local_fork_bearer(
+                    "http://localhost"
+                )
+            else:
+                response = await client.delete("/agents/sessions/ordinary-conversation")
+                assert response.status_code == 403
             response = await client.delete(f"/agents/sessions/{session_id}")
             assert response.status_code == 403
             store.delete_session.assert_not_awaited()
