@@ -876,7 +876,7 @@ impl ServerHandler for Server {
             tools: vec![
                 tool::<ReadProcessState>(
                     "read_process_state",
-                    "Read the business process of this conversation's project: phases and activities with their numbers (activity 1.2 is the second activity of phase 1), statuses and gates, roles that validate, expected deliverables with their linked document or none, each activity's inputs (the documents it works from, with the project document linked to each, to read by its id, or none), each activity's Livrables folder, and the files of this conversation. Designate activities by number.",
+                    "Read the business process of this conversation's project: phases and activities with their numbers (activity 1.2 is the second activity of phase 1), statuses and gates, roles that validate, expected deliverables with their linked document or none, each activity's inputs (the documents it works from, with the project document linked to each, to read by its id, or none: an input with none is not available yet), each activity's Livrables folder, and the files of this conversation. Designate activities by number.",
                 )?,
                 tool::<FileDeliverable>(
                     "file_deliverable",

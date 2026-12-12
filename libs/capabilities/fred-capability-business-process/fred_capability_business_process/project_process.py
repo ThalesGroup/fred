@@ -44,7 +44,9 @@ activity's Livrables folder and the files of this conversation.
 Each activity lists its inputs, the documents it works from. An input with a
 document is a project document the people linked to it: when asked what an
 activity works from or about its inputs, name that document and read it by its
-id before answering. An input without a document is not available yet: say so.
+id before answering. An input without a document is not available yet, even
+when another activity is meant to produce it: say so for each one, and never
+present it as a source.
 file_deliverable puts a copy of a document into an activity's Livrables folder;
 it does not link it. propose_deliverable_link asks the person to link a project
 document to an expected deliverable; they confirm or refuse in the conversation.
