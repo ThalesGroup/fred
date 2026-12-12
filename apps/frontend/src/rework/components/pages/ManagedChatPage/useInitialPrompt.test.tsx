@@ -98,6 +98,14 @@ describe("useInitialPrompt", () => {
     expect(seen.input).toBe("Autre chose");
   });
 
+  it("only puts a draft in the composer, trailing space kept, and never sends it", () => {
+    render(initialPromptState("Activité 1.1 « Lire » : ", { draft: true }), true);
+    render(undefined, true);
+    expect(seen.state).toBeNull();
+    expect(seen.input).toBe("Activité 1.1 « Lire » : ");
+    expect(send).not.toHaveBeenCalled();
+  });
+
   it("sends nothing on a fresh mount without router state (reload, back)", () => {
     render(undefined, true);
     expect(send).not.toHaveBeenCalled();

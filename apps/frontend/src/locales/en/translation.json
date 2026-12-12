@@ -8678,6 +8678,7 @@
           "tokensChart": "Tokens over the period"
         },
         "process": "Process",
+        "chatDraft": "Activity {{number}} “{{name}}”: ",
         "adjust": "Adjust process",
         "closeEditor": "Close the editor",
         "noMember": "no member",

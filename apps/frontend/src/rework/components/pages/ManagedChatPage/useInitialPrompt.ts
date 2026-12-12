@@ -18,13 +18,20 @@ import { useLocation, useNavigate } from "react-router-dom";
 /** Router state that opens a new conversation with a question already asked. */
 export interface InitialPromptState {
   initialPrompt: string;
+  /** Only put in the composer, for the person to finish: never sent. */
+  draft?: boolean;
 }
 
-export const initialPromptState = (text: string): InitialPromptState => ({ initialPrompt: text });
+export const initialPromptState = (text: string, options?: { draft?: boolean }): InitialPromptState => ({
+  initialPrompt: text,
+  ...(options?.draft ? { draft: true } : {}),
+});
 
-function readInitialPrompt(state: unknown): string | null {
-  const text = (state as Partial<InitialPromptState> | null)?.initialPrompt;
-  return typeof text === "string" && text.trim() ? text.trim() : null;
+function readInitialPrompt(state: unknown): { text: string; draft: boolean } | null {
+  const { initialPrompt: text, draft = false } = (state as Partial<InitialPromptState> | null) ?? {};
+  if (typeof text !== "string" || !text.trim()) return null;
+  // A draft keeps its trailing space, so the person types right after it.
+  return { text: draft ? text.trimStart() : text.trim(), draft };
 }
 
 interface UseInitialPromptOptions {
@@ -41,6 +48,7 @@ const MAX_COPIES = 3;
 
 /**
  * A question asked from the home page: shown in the composer, then sent once.
+ * A draft (e.g. the activity a process card launched the agent for) is only shown.
  * It travels in router state, not the URL, and the state is cleared at once so
  * a reload or a back navigation never sends it again.
  */
@@ -48,10 +56,12 @@ export function useInitialPrompt({ input, setInput, send, ready }: UseInitialPro
   const location = useLocation();
   const navigate = useNavigate();
   // A ref, so double effects cannot send twice.
-  const pending = useRef<{ text: string; step: "copy" | "send" | "done"; copies: number } | null>(null);
+  const pending = useRef<{ text: string; draft: boolean; step: "copy" | "send" | "done"; copies: number } | null>(null);
   if (pending.current === null) {
-    const text = readInitialPrompt(location.state);
-    pending.current = text ? { text, step: "copy", copies: 0 } : { text: "", step: "done", copies: 0 };
+    const prompt = readInitialPrompt(location.state);
+    pending.current = prompt
+      ? { ...prompt, step: "copy", copies: 0 }
+      : { text: "", draft: false, step: "done", copies: 0 };
   }
   const hasRouterPrompt = readInitialPrompt(location.state) !== null;
 
@@ -65,7 +75,7 @@ export function useInitialPrompt({ input, setInput, send, ready }: UseInitialPro
     if (!current || current.step === "done" || !ready) return;
     if (current.step === "send" && input === current.text) {
       current.step = "done";
-      send();
+      if (!current.draft) send();
       return;
     }
     // Something else typed by the person wins over the home question.

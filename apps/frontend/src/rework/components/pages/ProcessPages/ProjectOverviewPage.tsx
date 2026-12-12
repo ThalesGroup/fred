@@ -52,6 +52,7 @@ import { ProcessEditorPanel } from "./ProcessEditorPanel";
 import { useProcessAssistant } from "./useProcessAssistant";
 import { ProcessJournal } from "./ProcessJournal";
 import { LinkDeliverableDialog } from "./LinkDeliverableDialog";
+import { initialPromptState } from "../ManagedChatPage/useInitialPrompt";
 import { ProjectProcessView } from "./ProjectProcessView";
 import { ProjectActivityView } from "./ProjectActivityView";
 import { ACTIVITY_PERIODS, overviewTabs, selectedTab, type ActivityPeriod, type OverviewTab } from "./projectActivity";
@@ -68,7 +69,7 @@ import {
   toRoleHolders,
   toViewState,
 } from "./processApi";
-import { parseProcessYaml } from "./processYaml";
+import { parseProcessYaml, activityNumbers } from "./processYaml";
 import type { ProcessActionInput, ProcessDiagnostic, ResolvedProcessAgent } from "./processTypes";
 import { TYPING_PAUSE_MS, useDraftAutosave } from "./useDraftAutosave";
 import styles from "./ProcessPages.module.css";
@@ -306,8 +307,17 @@ export default function ProjectOverviewPage() {
   };
 
   // The same route as the Agents page's chat button, in this project.
-  const launchAgent = (_activity: string, agent: ResolvedProcessAgent) => {
-    if (agent.agent_instance_id) navigate(`/team/${spaceId}/managed-chat/${agent.agent_instance_id}`);
+  // The chat opens with the activity named in its draft, so the agent knows what « cette activité » is.
+  const launchAgent = (activityKey: string, agent: ResolvedProcessAgent) => {
+    if (!agent.agent_instance_id) return;
+    const activity = applied?.phases.flatMap((phase) => phase.activities).find((item) => item.key === activityKey);
+    const number = applied ? activityNumbers(applied).get(activityKey) : undefined;
+    const draft =
+      activity && number ? t("rework.processes.project.chatDraft", { number, name: activity.name }) : undefined;
+    navigate(
+      `/team/${spaceId}/managed-chat/${agent.agent_instance_id}`,
+      draft ? { state: initialPromptState(draft, { draft: true }) } : undefined,
+    );
   };
 
   const openApply = async () => {
