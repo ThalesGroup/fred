@@ -85,9 +85,12 @@ Deux façons de choisir, via l'interrupteur **Avancé** en haut de l'onglet :
 Le mode Simple couvre les usages courants. Le mode Avancé reste accessible à
 tout moment.
 
-Vous pouvez désactiver un outil inclus par la plateforme pour cet agent dans
-**Avancé**. Si vous modifiez les réglages d'un outil hérité, l'agent conserve
-sa propre sélection.
+Une capacité imposée par la plateforme reste active dans les espaces où elle
+est disponible. Vous pouvez modifier ses réglages et ses fichiers. Quand un
+administrateur coupe l'ajout auto, les capacités ajoutées automatiquement
+deviennent inactives. Vous pouvez les réactiver dans **Avancé** et retrouver
+leurs réglages et fichiers. Les capacités déjà sélectionnées manuellement
+restent actives.
 
 > Dépliez un pack (**Capacités incluses**) pour voir son détail. Ce que fait
 > chaque capacité, ses limites et un exemple d'emploi figurent sur la page

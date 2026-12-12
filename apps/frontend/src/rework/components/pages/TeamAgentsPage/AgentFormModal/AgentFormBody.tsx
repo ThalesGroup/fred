@@ -43,6 +43,7 @@ import {
   CAP_PPT_FILLER,
   CAP_TEAM_WIKI,
   CAP_WORD_TEMPLATE,
+  DOC_ACCESS_ATTACHMENTS,
   DOC_ACCESS_TEAM_DOCUMENTS,
   type ToolPack,
 } from "./toolPacks.ts";
@@ -128,7 +129,6 @@ type AgentFormBodyProps = {
   recommendedChatProfileId: string | null;
   tuningFieldValues: Record<string, unknown>;
   /** Capabilities selected directly in this form. */
-  selectedCapabilityIds: string[];
   effectiveCapabilityIds: string[];
   /** Per-capability config values: outer key = capability id, inner key = config_fields[].key. */
   capabilityConfigValues: Record<string, Record<string, unknown>>;
@@ -170,7 +170,6 @@ export function AgentFormBody({
   usageStatement,
   recommendedChatProfileId,
   tuningFieldValues,
-  selectedCapabilityIds,
   effectiveCapabilityIds,
   capabilityConfigValues,
   capabilityAssetFiles,
@@ -221,6 +220,7 @@ export function AgentFormBody({
   const selectedTemplate = templates.find((tpl) => tpl.template_id === templateId);
   const templateMissing = mode === "edit" && !selectedTemplate;
   const capabilities = selectedTemplate?.available_capabilities ?? [];
+  const requiredIds = new Set(selectedTemplate?.inherited_capability_ids);
   // False: `capabilities` are included with the agent, always on, only configured.
   const supportsCapabilities = selectedTemplate?.supports_capabilities ?? true;
 
@@ -326,6 +326,15 @@ export function AgentFormBody({
       />
     ));
 
+  const documentSources = capabilityConfigValues[CAP_DOCUMENT_ACCESS];
+  const lockedDocumentSource = !requiredIds.has(CAP_DOCUMENT_ACCESS)
+    ? undefined
+    : documentSources?.[DOC_ACCESS_ATTACHMENTS] === false
+      ? DOC_ACCESS_TEAM_DOCUMENTS
+      : documentSources?.[DOC_ACCESS_TEAM_DOCUMENTS] === false
+        ? DOC_ACCESS_ATTACHMENTS
+        : undefined;
+
   // One capability's `config_fields` form, shared by the Advanced cards and the
   // Simple view's included capabilities.
   const renderConfigForm = (capability: CapabilityCatalogEntry) =>
@@ -336,6 +345,7 @@ export function AgentFormBody({
         configFields={capability.config_fields ?? []}
         configValues={capabilityConfigValues[capability.id] ?? {}}
         disabled={isSubmitting}
+        lockedFieldKey={capability.id === CAP_DOCUMENT_ACCESS ? lockedDocumentSource : undefined}
         teamId={teamId}
         agentInstanceId={editInstance?.agent_instance_id}
         agentDisplayName={editInstance?.display_name}
@@ -565,6 +575,7 @@ export function AgentFormBody({
                     availableIds={availableCapabilityIds}
                     supportsCapabilities={supportsCapabilities}
                     includedCapabilities={capabilities}
+                    requiredIds={requiredIds}
                     renderIncludedOptions={renderIncludedOptions}
                     selection={{ selectedCapabilityIds: effectiveCapabilityIds, capabilityConfigValues }}
                     disabled={isSubmitting}
@@ -587,8 +598,7 @@ export function AgentFormBody({
                           />
                         );
                       }
-                      const inherited = selectedTemplate?.inherited_capability_ids?.includes(capability.id);
-                      const explicitlySelected = selectedCapabilityIds.includes(capability.id);
+                      const required = requiredIds.has(capability.id);
                       const checked = effectiveCapabilityIds.includes(capability.id);
                       const toggle = () => {
                         onCapabilitySelectionReplace({
@@ -602,13 +612,14 @@ export function AgentFormBody({
                         <CapabilityCard
                           key={capability.id}
                           name={name}
+                          platformDefault={required}
                           description={
-                            inherited && !explicitlySelected
+                            required
                               ? `${description} ${t("rework.teams.formAgent.capabilities.inheritedHint")}`
                               : description
                           }
                           checked={checked}
-                          disabled={isSubmitting}
+                          disabled={isSubmitting || required}
                           onToggle={toggle}
                           badge={BETA_CAPABILITY_IDS.has(capability.id) && <BetaBadge />}
                           subForm={checked && renderConfigForm(capability)}

@@ -244,7 +244,7 @@ async def put_capability_default_on(
 @router.put(
     "/admin/capabilities/{capability_id}/agent-default",
     response_model=CapabilityAgentDefaultResult,
-    summary="Set whether eligible agents inherit a tool by default.",
+    summary="Set whether the platform requires a tool on eligible agents.",
 )
 async def put_capability_agent_default(
     capability_id: Annotated[str, Path(min_length=1)],

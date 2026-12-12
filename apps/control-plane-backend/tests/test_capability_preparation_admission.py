@@ -116,6 +116,78 @@ def _second_entry() -> CapabilityCatalogEntry:
 
 
 @pytest.mark.asyncio
+async def test_dormant_capability_keeps_its_prepared_asset(control_plane_sql_engine):
+    entry = _entry()
+    config = {entry.id: {"config": {"mode": "a"}}}
+    upload = StagedAsset(
+        id=str(uuid4()),
+        capability_id=entry.id,
+        slot_key="source",
+        filename="input.txt",
+        content_type="text/plain",
+        sha256="a" * 64,
+        size=1,
+        object_key=f"capability-assets/{uuid4()}",
+    )
+    sessions = async_sessionmaker(control_plane_sql_engine, expire_on_commit=False)
+    async with sessions() as session, session.begin():
+        await persist_agent_preparations(
+            session,
+            owner_id="a1",
+            team_id="t1",
+            runtime_id="runtime",
+            available=[entry],
+            selected_ids=[entry.id],
+            capability_config=config,
+            staged=[upload],
+        )
+        preparation_id = await session.scalar(select(CapabilityPreparationRow.id))
+
+    async with sessions() as session, session.begin():
+        await persist_agent_preparations(
+            session,
+            owner_id="a1",
+            team_id="t1",
+            runtime_id="runtime",
+            available=[entry],
+            selected_ids=[],
+            capability_config=config,
+            staged=[],
+            retained_ids={entry.id},
+        )
+        assert not await agent_preparation_readiness(
+            session,
+            team_id="t1",
+            agent_instance_ids=["a1"],
+            active_ids_by_agent={"a1": set()},
+        )
+
+    async with sessions() as session, session.begin():
+        await persist_agent_preparations(
+            session,
+            owner_id="a1",
+            team_id="t1",
+            runtime_id="runtime",
+            available=[entry],
+            selected_ids=[entry.id],
+            capability_config=config,
+            staged=[],
+        )
+        active = await session.scalar(
+            select(CapabilityPreparationRow.id).where(
+                CapabilityPreparationRow.is_current.is_(True)
+            )
+        )
+        assert active == preparation_id
+        link = await session.scalar(
+            select(CapabilityPreparationAssetRow.asset_id).where(
+                CapabilityPreparationAssetRow.preparation_id == active
+            )
+        )
+        assert link == upload.id
+
+
+@pytest.mark.asyncio
 @pytest.mark.integration
 @pytest.mark.integration_postgres
 async def test_hashed_library_preserves_selected_originals_on_replacement() -> None:
