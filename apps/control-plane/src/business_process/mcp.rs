@@ -99,6 +99,67 @@ async fn bind(
     response
 }
 
+/// The query of a native tool service bound to one conversation.
+#[derive(Deserialize)]
+pub(crate) struct ConversationQuery {
+    #[serde(flatten)]
+    delegation: crate::authorization::Delegation,
+    session_id: Option<Uuid>,
+    /// Sent by runtimes for every native process service; unused here.
+    #[serde(default)]
+    #[allow(dead_code)]
+    can_update_workspace: bool,
+}
+
+/// A native tool call bound to a conversation of the person the runtime acts for. Tools
+/// check that the conversation is theirs, in `space`, before using it.
+#[derive(Clone)]
+pub(crate) struct Conversation {
+    pub space: Uuid,
+    pub person: String,
+    pub session: Uuid,
+    /// The authenticated caller, whose token must stay current during a copy.
+    pub caller: CurrentUser,
+}
+
+/// Authenticates the runtime and binds the person and conversation before dispatch.
+pub(crate) async fn bind_conversation(
+    State(state): State<AppState>,
+    ApiPath(space): ApiPath<Uuid>,
+    ApiQuery(query): ApiQuery<ConversationQuery>,
+    request: Request,
+    next: Next,
+) -> Response {
+    let (mut parts, body) = request.into_parts();
+    let caller: CurrentUser = match state
+        .auth
+        .authenticate_runtime(crate::auth::bearer(&parts))
+        .await
+    {
+        Ok(caller) => caller,
+        Err(error) => return error.into_response(),
+    };
+    let person = match query.delegation.subject(&state, &caller) {
+        Ok(person) => person.to_owned(),
+        Err(error) => return error.into_response(),
+    };
+    let Some(session) = query.session_id else {
+        return AppError::Unprocessable("A bound conversation is required.".into()).into_response();
+    };
+    parts.extensions.insert(Conversation {
+        space,
+        person,
+        session,
+        caller,
+    });
+    let mut response = next.run(Request::from_parts(parts, body)).await;
+    response.headers_mut().insert(
+        axum::http::header::CACHE_CONTROL,
+        axum::http::HeaderValue::from_static("no-store"),
+    );
+    response
+}
+
 #[derive(Clone)]
 struct Server {
     state: AppState,

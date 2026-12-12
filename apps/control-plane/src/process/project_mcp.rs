@@ -14,12 +14,7 @@ use std::{
     sync::Arc,
 };
 
-use axum::{
-    Router,
-    extract::{Request, State},
-    middleware::Next,
-    response::{IntoResponse, Response},
-};
+use axum::Router;
 use fred_business_process::process::{
     self as bp, ActionKind, Activity, ActivityStatus, GateType, PhaseStatus, ProcessDefinition,
     ProcessStatus,
@@ -47,20 +42,20 @@ use super::{
 };
 use crate::{
     api::AppState,
-    auth::CurrentUser,
-    authorization::{self, Delegation},
-    business_process::mcp::{decode, json, protocol_error, tool, tool_error, transport_config},
+    authorization,
+    business_process::mcp::{
+        Conversation, bind_conversation, decode, json, protocol_error, tool, tool_error,
+        transport_config,
+    },
     domain::{Permission, Space, SpaceKind},
     error::{AppError, AppResult},
-    extract::{ApiPath, ApiQuery},
     roles::SpacePermission,
 };
 
 /// Names are cut to this many characters in what the model reads.
 const NAME_CHARS: usize = 120;
-/// Documents listed per `Livrables` folder, and conversation files listed.
+/// Documents listed per `Livrables` folder.
 const LISTED_PER_FOLDER: usize = 10;
-const LISTED_FILES: i64 = 50;
 /// Activities named in an unknown-activity error.
 const LISTED_ACTIVITIES: usize = 60;
 
@@ -70,25 +65,8 @@ const READ_ONLY: &str = "You can read this project's process but not change it: 
      act for is a read-only member here. Tell them what you would file or link so a member who \
      can write does it.";
 
-#[derive(Deserialize)]
-struct Query {
-    #[serde(flatten)]
-    delegation: Delegation,
-    session_id: Option<Uuid>,
-    /// Sent by runtimes for every native process service; unused here.
-    #[serde(default)]
-    #[allow(dead_code)]
-    can_update_workspace: bool,
-}
-
-#[derive(Clone)]
-struct Bound {
-    space: Uuid,
-    person: String,
-    session: Uuid,
-    /// The authenticated caller, whose token must stay current during a copy.
-    caller: CurrentUser,
-}
+/// A call bound to a conversation of the person the runtime acts for.
+type Bound = Conversation;
 
 pub fn routes(state: AppState) -> Router {
     let server = Server {
@@ -101,44 +79,10 @@ pub fn routes(state: AppState) -> Router {
     );
     Router::new()
         .route_service("/spaces/{space_id}/project-process/mcp", service)
-        .route_layer(axum::middleware::from_fn_with_state(state, bind))
-}
-
-async fn bind(
-    State(state): State<AppState>,
-    ApiPath(space): ApiPath<Uuid>,
-    ApiQuery(query): ApiQuery<Query>,
-    request: Request,
-    next: Next,
-) -> Response {
-    let (mut parts, body) = request.into_parts();
-    let caller: CurrentUser = match state
-        .auth
-        .authenticate_runtime(crate::auth::bearer(&parts))
-        .await
-    {
-        Ok(caller) => caller,
-        Err(error) => return error.into_response(),
-    };
-    let person = match query.delegation.subject(&state, &caller) {
-        Ok(person) => person.to_owned(),
-        Err(error) => return error.into_response(),
-    };
-    let Some(session) = query.session_id else {
-        return AppError::Unprocessable("A bound conversation is required.".into()).into_response();
-    };
-    parts.extensions.insert(Bound {
-        space,
-        person,
-        session,
-        caller,
-    });
-    let mut response = next.run(Request::from_parts(parts, body)).await;
-    response.headers_mut().insert(
-        axum::http::header::CACHE_CONTROL,
-        axum::http::HeaderValue::from_static("no-store"),
-    );
-    response
+        .route_layer(axum::middleware::from_fn_with_state(
+            state,
+            bind_conversation,
+        ))
 }
 
 #[derive(Clone)]
@@ -274,16 +218,6 @@ struct RoleState {
 }
 
 #[derive(Serialize)]
-struct ConversationFile {
-    id: Uuid,
-    name: String,
-    /// `attachment` or `produced`.
-    kind: &'static str,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    path: Option<String>,
-}
-
-#[derive(Serialize)]
 struct ProcessStateOut {
     process: String,
     status: ProcessStatus,
@@ -297,7 +231,7 @@ struct ProcessStateOut {
     /// Documents the project brings, expected by the process.
     expected_documents: Vec<DeliverableState>,
     /// Attachments and produced files of this conversation, that file_deliverable can file.
-    conversation_files: Vec<ConversationFile>,
+    conversation_files: Vec<crate::documents::mcp::ConversationFile>,
 }
 
 #[derive(Serialize)]
@@ -697,16 +631,6 @@ async fn read_state(state: &AppState, bound: &Bound) -> AppResult<ProcessStateOu
     }
     let validating = def.validating_roles();
     let roles: &RoleAssignments = &opened.row.role_assignments;
-    let files: Vec<(Uuid, String, String, String)> = sqlx::query_as(
-        "select id, name, purpose, parent_path from document where space_id = $1
-            and session_id = $2 and deletion_id is null and purpose in ('source', 'output')
-         order by created_at desc, id limit $3",
-    )
-    .bind(opened.space.id)
-    .bind(bound.session)
-    .bind(LISTED_FILES)
-    .fetch_all(&state.pool)
-    .await?;
     Ok(ProcessStateOut {
         process: name(&def.name),
         status: view.status,
@@ -737,25 +661,12 @@ async fn read_state(state: &AppState, bound: &Bound) -> AppResult<ProcessStateOu
                 link_refused: link_refused.get(e.key.as_str()).cloned(),
             })
             .collect(),
-        conversation_files: files
-            .into_iter()
-            .map(|(id, file, purpose, parent)| ConversationFile {
-                id,
-                kind: if purpose == "output" {
-                    "produced"
-                } else {
-                    "attachment"
-                },
-                path: (purpose == "output").then(|| {
-                    if parent.is_empty() {
-                        file.clone()
-                    } else {
-                        format!("{parent}/{file}")
-                    }
-                }),
-                name: name(&file),
-            })
-            .collect(),
+        conversation_files: crate::documents::mcp::conversation_files(
+            &state.pool,
+            opened.space.id,
+            bound.session,
+        )
+        .await?,
     })
 }
 
@@ -821,18 +732,25 @@ async fn file(state: &AppState, bound: &Bound, input: FileDeliverable) -> AppRes
         .as_deref()
         .filter(|processing| processing.config.enabled);
     // The shared folder copy, recording this conversation and its agent.
+    let call = Uuid::new_v4().to_string();
     let (_, receipt) = Box::pin(storage.copy_to_folder(
         &bound.person,
         &bound.caller,
-        Uuid::new_v4(),
+        crate::documents::copies::agent_action_key(bound.session, &call),
         folder.id,
         &crate::documents::models::DocumentCopy {
-            source_document_id: source,
+            source_document_id: Some(source),
+            draft: None,
             session_id: Some(bound.session),
             name: None,
             profile: processing.map(|_| crate::processing::models::Profile::Fast),
+            tool_call_id: Some(call),
         },
-        processing,
+        crate::documents::copies::CopyServices {
+            processing,
+            platform: &state.agent_catalog,
+            bearer: None,
+        },
     ))
     .await?;
     let copy = receipt

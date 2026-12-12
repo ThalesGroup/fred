@@ -19,7 +19,7 @@ use crate::{
     error::{AppError, AppResult},
     sessions,
 };
-use axum::http::StatusCode;
+use axum::http::{HeaderValue, StatusCode};
 use sha2::{Digest, Sha256};
 use sqlx::{Postgres, Transaction};
 use uuid::Uuid;
@@ -65,6 +65,8 @@ fn fingerprint(folder: Uuid, request: &DocumentCopy, name: Option<&str>) -> Stri
         request.session_id,
         name,
         request.profile,
+        request.draft,
+        request.tool_call_id,
     ]);
     format!("{:x}", Sha256::digest(identity.to_string()))
 }
@@ -157,14 +159,50 @@ impl Storage {
     }
 }
 
+/// The key of an agent's action accepted on its approval card: the card writes with it,
+/// and the agent's tool reads the outcome by it after the run resumes.
+pub fn agent_action_key(session: Uuid, tool_call: &str) -> Uuid {
+    Uuid::new_v5(
+        &Uuid::NAMESPACE_URL,
+        format!("fred:agent-action:{session}:{tool_call}").as_bytes(),
+    )
+}
+
+/// What a copy reaches beyond storage: processing, the pods holding drafts, and the
+/// person's bearer, which alone may export a draft.
+#[derive(Clone, Copy)]
+pub struct CopyServices<'a> {
+    pub processing: Option<&'a crate::processing::Processing>,
+    pub platform: &'a crate::agents::PlatformConfig,
+    pub bearer: Option<&'a HeaderValue>,
+}
+
+/// One of the caller's live conversations, with its agent named as it is now.
+struct Conversation {
+    space: Space,
+    runtime_id: String,
+    agent_instance_id: Uuid,
+    agent_name: String,
+}
+
+fn outside_conversation_space() -> AppError {
+    AppError::problem(
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "outside_conversation_space",
+        "An agent's action stays in its conversation's space",
+    )
+}
+
 impl Storage {
-    /// Copies a document's current bytes into `folder` as a new document for `actor`.
+    /// Copies a document's current bytes, or a conversation's draft, into `folder` as a
+    /// new document for `actor`.
     ///
-    /// `token` authenticates the caller: the person, or later a workload acting for them.
-    /// The source must be readable by `actor`: a drive document of their organization,
-    /// or, with `session_id`, a file of that conversation of theirs. The destination
-    /// needs Write. A name already taken gets the first free number, `name (2).ext`.
-    /// With `session_id`, the copy records that conversation and its agent. Replaying
+    /// `token` authenticates the caller: the person, or a workload acting for them.
+    /// A drive source must be readable by `actor` in the destination's organization; an
+    /// attachment, produced file or draft is reached through `session_id`, a conversation
+    /// of theirs. The destination needs Write. A name already taken gets the first free
+    /// number, `name (2).ext`. With `tool_call_id`, the copy is an agent's action the person
+    /// accepted: it stays in the conversation's space and records its agent. Replaying
     /// `key` answers the stored receipt; the boolean says whether this call created it.
     pub async fn copy_to_folder(
         &self,
@@ -173,8 +211,35 @@ impl Storage {
         key: Uuid,
         folder: Uuid,
         request: &DocumentCopy,
-        processing: Option<&crate::processing::Processing>,
+        services: CopyServices<'_>,
     ) -> AppResult<(bool, UploadReceipt)> {
+        if usize::from(request.source_document_id.is_some()) + usize::from(request.draft.is_some())
+            != 1
+        {
+            return Err(invalid("Name exactly one source: a document or a draft."));
+        }
+        if let Some(draft) = &request.draft {
+            draft.validate()?;
+            if request.session_id.is_none() {
+                return Err(invalid("A draft is copied from its conversation."));
+            }
+        }
+        if let Some(call) = request.tool_call_id.as_deref() {
+            let session = request
+                .session_id
+                .ok_or_else(|| invalid("An agent's action names its conversation."))?;
+            if !(1..=256).contains(&call.chars().count()) || call.chars().any(char::is_control) {
+                return Err(invalid("Invalid tool call."));
+            }
+            if key != agent_action_key(session, call) {
+                return Err(AppError::problem(
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    "agent_action_key",
+                    "An agent's action is written with its tool call's key",
+                ));
+            }
+        }
+        let processing = services.processing;
         let wanted = request.name.as_deref().map(name).transpose()?;
         let fingerprint = fingerprint(folder, request, wanted.as_deref());
         if let Some(receipt) = self.copy_replay(actor, key, &fingerprint).await? {
@@ -193,20 +258,18 @@ impl Storage {
                 "All document transfer slots are busy",
             )
         })?;
-        let (source, organization, provenance) = self.copy_source(actor, request).await?;
-        let wanted = match wanted {
-            Some(wanted) => {
-                if super::rename::extension(&wanted) != super::rename::extension(&source.file.name)
-                {
-                    return Err(AppError::problem(
-                        StatusCode::UNPROCESSABLE_ENTITY,
-                        "extension_changed",
-                        "A copy keeps the file extension",
-                    ));
-                }
-                wanted
-            }
-            None => source.file.name.clone(),
+        let conversation = match request.session_id {
+            Some(session) => Some(self.conversation(actor, session).await?),
+            None => None,
+        };
+        let agent = request.tool_call_id.is_some();
+        let provenance = match (&conversation, request.session_id) {
+            (Some(conversation), Some(session)) if agent => Some(Provenance {
+                session,
+                agent_instance_id: conversation.agent_instance_id,
+                agent_name: conversation.agent_name.clone(),
+            }),
+            _ => None,
         };
         if request.profile.is_some() {
             Box::pin(
@@ -218,18 +281,61 @@ impl Storage {
             .await
             .map_err(|_| crate::processing::unavailable())?;
         }
-        let mut spool = tokio::time::timeout(
-            self.deadline(),
-            self.spool_object(
-                &source.object_key,
-                wanted.clone(),
-                source.file.mime.clone(),
-                source.file.size,
-                &source.file.sha256,
-            ),
-        )
-        .await
-        .map_err(|_| exceeded())??;
+        let (mut spool, organization) = match (request.source_document_id, &request.draft) {
+            (Some(document), _) => {
+                let (source, organization) = self
+                    .copy_source(actor, document, request.session_id)
+                    .await?;
+                if agent
+                    && conversation
+                        .as_ref()
+                        .is_some_and(|c| c.space.id != source.space_id)
+                {
+                    return Err(outside_conversation_space());
+                }
+                let wanted = match wanted {
+                    Some(wanted) => {
+                        if super::rename::extension(&wanted)
+                            != super::rename::extension(&source.file.name)
+                        {
+                            return Err(AppError::problem(
+                                StatusCode::UNPROCESSABLE_ENTITY,
+                                "extension_changed",
+                                "A copy keeps the file extension",
+                            ));
+                        }
+                        wanted
+                    }
+                    None => source.file.name.clone(),
+                };
+                let spool = tokio::time::timeout(
+                    self.deadline(),
+                    self.spool_object(
+                        &source.object_key,
+                        wanted,
+                        source.file.mime.clone(),
+                        source.file.size,
+                        &source.file.sha256,
+                    ),
+                )
+                .await
+                .map_err(|_| exceeded())??;
+                (spool, organization)
+            }
+            (None, Some(draft)) => {
+                let conversation = conversation.as_ref().ok_or(AppError::NotFound)?;
+                let session = request.session_id.ok_or(AppError::NotFound)?;
+                let name = draft.file_name(wanted.as_deref())?;
+                let endpoint =
+                    draft.endpoint(services.platform, &conversation.runtime_id, session, &name)?;
+                let spool = draft
+                    .export(self, &endpoint, &name, services.bearer)
+                    .await?;
+                (spool, conversation.space.organization)
+            }
+            (None, None) => return Err(invalid("Missing source")),
+        };
+        let wanted = spool.name.clone();
         let destination = Destination::Folder(folder);
         let reserved = async {
             let space = db::folder(&self.pool, folder).await?.space_id;
@@ -246,6 +352,13 @@ impl Storage {
                 || db::folder(&mut *tx, folder).await?.space_id != space.id
             {
                 return Err(AppError::NotFound);
+            }
+            if agent
+                && conversation
+                    .as_ref()
+                    .is_some_and(|c| c.space.id != space.id)
+            {
+                return Err(outside_conversation_space());
             }
             crate::knowledge_bases::documents::require_manual_folder(&mut *tx, folder).await?;
             spool.name = free_name(&mut tx, space.id, folder, &wanted).await?;
@@ -290,7 +403,7 @@ impl Storage {
         .await;
         match outcome {
             Ok(receipt) => {
-                tracing::info!(target: "fred.security.audit", audit_event="document.copied", operation_id=%row.id, source_document_id=%request.source_document_id, space_id=%row.receipt.space_id, actor_uid=%actor, agent_instance_id=?provenance.as_ref().map(|p| p.agent_instance_id), outcome="succeeded", "Document copied");
+                tracing::info!(target: "fred.security.audit", audit_event="document.copied", operation_id=%row.id, source_document_id=?request.source_document_id, draft=?request.draft.as_ref().map(|_| "conversation"), space_id=%row.receipt.space_id, actor_uid=%actor, agent_instance_id=?provenance.as_ref().map(|p| p.agent_instance_id), outcome="succeeded", "Document copied");
                 Ok((true, receipt))
             }
             Err(error) => {
@@ -340,13 +453,38 @@ impl Storage {
         Ok(Some(row.receipt))
     }
 
-    /// The source's current content, after checking `actor` may read it, its organization,
-    /// and the provenance of a copy made from one of their conversations.
+    /// One of `actor`'s live conversations, in a space they still read.
+    async fn conversation(&self, actor: &str, session: Uuid) -> AppResult<Conversation> {
+        let (space_id, runtime_id, agent_instance_id, agent_name): (Uuid, String, Uuid, String) =
+            sqlx::query_as(
+                "select space_id, runtime_id, agent_instance_id, agent_display_name
+                 from session_metadata
+                 where session_id = $1 and user_id = $2 and deletion_id is null",
+            )
+            .bind(session)
+            .bind(actor)
+            .fetch_optional(&self.pool)
+            .await?
+            .ok_or(AppError::NotFound)?;
+        let space = sessions::require_owner(&self.pool, actor, space_id, session)
+            .await
+            .map_err(dependency_error)?;
+        Ok(Conversation {
+            space,
+            runtime_id,
+            agent_instance_id,
+            agent_name,
+        })
+    }
+
+    /// The source's current content and organization, after checking `actor` may read it:
+    /// a drive document, or a file of their conversation `session`.
     async fn copy_source(
         &self,
         actor: &str,
-        request: &DocumentCopy,
-    ) -> AppResult<(Source, Uuid, Option<Provenance>)> {
+        document: Uuid,
+        session: Option<Uuid>,
+    ) -> AppResult<(Source, Uuid)> {
         let source: Source = sqlx::query_as(
             "select d.space_id, d.session_id, c.object_key, d.name, c.mime, c.size, c.sha256
              from document d join document_content c on c.id = d.current_content_id
@@ -355,8 +493,8 @@ impl Storage {
                and ((d.session_id is null and d.purpose = 'source')
                  or (d.session_id = $2 and d.purpose in ('source', 'output')))",
         )
-        .bind(request.source_document_id)
-        .bind(request.session_id)
+        .bind(document)
+        .bind(session)
         .fetch_optional(&self.pool)
         .await?
         .ok_or(AppError::NotFound)?;
@@ -369,29 +507,7 @@ impl Storage {
             }
         }
         .map_err(dependency_error)?;
-        let provenance = match request.session_id {
-            Some(session) => {
-                let (space_id, agent_instance_id, agent_name): (Uuid, Uuid, String) = sqlx::query_as(
-                    "select space_id, agent_instance_id, agent_display_name from session_metadata
-                     where session_id = $1 and user_id = $2 and deletion_id is null",
-                )
-                .bind(session)
-                .bind(actor)
-                .fetch_optional(&self.pool)
-                .await?
-                .ok_or(AppError::NotFound)?;
-                sessions::require_owner(&self.pool, actor, space_id, session)
-                    .await
-                    .map_err(dependency_error)?;
-                Some(Provenance {
-                    session,
-                    agent_instance_id,
-                    agent_name,
-                })
-            }
-            None => None,
-        };
-        Ok((source, space.organization, provenance))
+        Ok((source, space.organization))
     }
 }
 

@@ -96,21 +96,27 @@ pub(crate) struct UploadRow {
     pub receipt: UploadReceipt,
 }
 
-/// A copy of a document into the destination folder.
+/// A copy of a document, or of a conversation's draft, into the destination folder.
 #[derive(Deserialize, utoipa::ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DocumentCopy {
     /// The document to copy: a drive document the caller can read in the destination's
     /// organization or, with `session_id`, an attachment or produced file of that conversation.
-    pub source_document_id: Uuid,
-    /// One of the caller's conversations, the copy's origin: it and its agent are recorded
-    /// as the copy's provenance.
+    pub source_document_id: Option<Uuid>,
+    /// Or a draft of the conversation `session_id`, exported from the capability that holds it.
+    pub draft: Option<super::exports::Draft>,
+    /// One of the caller's conversations, holding the attachment, produced file or draft.
     pub session_id: Option<Uuid>,
     /// The copy's name, with the source's extension; defaults to the source's name.
     /// A name taken in the folder gets the first free number: `name (2).ext`.
     pub name: Option<String>,
     /// Omitted means store only; a profile requests processing, like an upload.
     pub profile: Option<crate::processing::models::Profile>,
+    /// The agent's tool call the person accepted in `session_id`, from its approval card.
+    /// The copy then records the conversation and its agent, stays in that conversation's
+    /// space, and its `Idempotency-Key` must be the call's key (UUID v5, URL namespace, of
+    /// `fred:agent-action:<session_id>:<tool_call_id>`).
+    pub tool_call_id: Option<String>,
 }
 
 #[derive(Deserialize, utoipa::ToSchema)]

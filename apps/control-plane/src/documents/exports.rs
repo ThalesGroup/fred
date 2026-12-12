@@ -1,0 +1,247 @@
+// Copyright Thales 2026
+// SPDX-License-Identifier: Apache-2.0
+
+//! A conversation's draft lives in the pod of the capability that wrote it: a written
+//! document (Markdown or Word export), the Word document built from a template, or a
+//! workspace file. Copying one, into the Wiki or a folder, pulls its current saved state
+//! from that pod with the person's own bearer, outside any SQL transaction.
+use super::{Spool, Storage, conflict, invalid, unavailable};
+use crate::{
+    agents::PlatformConfig,
+    error::{AppError, AppResult},
+};
+use axum::http::{HeaderValue, StatusCode};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use uuid::Uuid;
+
+const DOCX: &str = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+
+/// A draft of the conversation, named by the capability that holds it.
+#[derive(Clone, Debug, Deserialize, Serialize, utoipa::ToSchema)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Draft {
+    /// A document written in the conversation's editor; exported as Markdown, or as Word
+    /// when its name ends with `.docx`.
+    WritableDocument {
+        document_id: String,
+        /// SHA-256 of the saved Markdown the person saw; the export must still match it.
+        #[serde(default)]
+        sha256: Option<String>,
+    },
+    /// The conversation's Word document built from a template.
+    WordTemplate {},
+    /// A file of the conversation's workspace, by its relative path.
+    WorkspaceFile {
+        path: String,
+        /// SHA-256 of the bytes the person saw; the file must still match it.
+        #[serde(default)]
+        sha256: Option<String>,
+    },
+}
+
+fn digest_ok(digest: &str) -> bool {
+    digest.len() == 64
+        && digest
+            .bytes()
+            .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
+}
+
+fn extension(name: &str) -> &str {
+    name.rfind('.')
+        .filter(|dot| *dot > 0)
+        .map_or("", |dot| &name[dot..])
+}
+
+impl Draft {
+    /// Identities checked by their owner, never URLs.
+    pub(crate) fn validate(&self) -> AppResult<()> {
+        let valid = match self {
+            Self::WritableDocument {
+                document_id,
+                sha256,
+            } => {
+                (1..=128).contains(&document_id.len())
+                    && document_id
+                        .bytes()
+                        .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_'))
+                    && sha256.as_deref().is_none_or(digest_ok)
+            }
+            Self::WordTemplate {} => true,
+            Self::WorkspaceFile { path, sha256 } => {
+                path.len() <= 4096
+                    && !path.contains('\\')
+                    && !path.contains(':')
+                    && !path.chars().any(char::is_control)
+                    && !path
+                        .split('/')
+                        .any(|part| part.is_empty() || matches!(part, "." | ".." | ".deep"))
+                    && sha256.as_deref().is_none_or(digest_ok)
+            }
+        };
+        if valid {
+            Ok(())
+        } else {
+            Err(invalid("Invalid conversation draft."))
+        }
+    }
+
+    /// The exported file's name: `wanted`, else the draft's own. A written document is
+    /// exported as Word for a `.docx` name, else as Markdown; the others keep their type.
+    pub(crate) fn file_name(&self, wanted: Option<&str>) -> AppResult<String> {
+        let default = match self {
+            Self::WritableDocument { .. } => "document.md",
+            Self::WordTemplate {} => "document.docx",
+            Self::WorkspaceFile { path, .. } => path.rsplit('/').next().unwrap_or(path),
+        };
+        let name = wanted.unwrap_or(default);
+        let allowed = match self {
+            Self::WritableDocument { .. } => matches!(extension(name), ".md" | ".docx"),
+            _ => extension(name) == extension(default),
+        };
+        if allowed {
+            Ok(name.to_owned())
+        } else {
+            Err(AppError::problem(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "extension_changed",
+                "A copy keeps the file extension",
+            ))
+        }
+    }
+
+    /// The export route of the pod that runs the conversation.
+    pub(crate) fn endpoint(
+        &self,
+        platform: &PlatformConfig,
+        runtime: &str,
+        session: Uuid,
+        name: &str,
+    ) -> AppResult<reqwest::Url> {
+        let pod = platform
+            .runtime_catalog_sources
+            .iter()
+            .find(|pod| pod.enabled && pod.runtime_id == runtime)
+            .ok_or_else(unavailable)?;
+        let mut url = reqwest::Url::parse(&pod.base_url).map_err(|_| unavailable())?;
+        let session = session.to_string();
+        let mut segments = url.path_segments_mut().map_err(|_| unavailable())?;
+        segments.pop_if_empty();
+        match self {
+            Self::WritableDocument { document_id, .. } => {
+                segments.extend([
+                    "capabilities",
+                    "writable_document",
+                    "sessions",
+                    &session,
+                    "documents",
+                    document_id,
+                    "export",
+                ]);
+            }
+            Self::WordTemplate {} => {
+                segments.extend([
+                    "capabilities",
+                    "word_template",
+                    "sessions",
+                    &session,
+                    "document.docx",
+                ]);
+            }
+            Self::WorkspaceFile { .. } => {
+                segments.extend(["agents", "sessions", &session, "workspace", "content"]);
+            }
+        }
+        drop(segments);
+        match self {
+            Self::WritableDocument { sha256, .. } => {
+                let mut query = url.query_pairs_mut();
+                query.append_pair(
+                    "format",
+                    if extension(name) == ".docx" {
+                        "docx"
+                    } else {
+                        "md"
+                    },
+                );
+                if let Some(sha256) = sha256 {
+                    query.append_pair("expected_sha256", sha256);
+                }
+            }
+            Self::WorkspaceFile { path, .. } => {
+                url.query_pairs_mut().append_pair("path", path);
+            }
+            Self::WordTemplate {} => {}
+        }
+        Ok(url)
+    }
+
+    /// Pulls the draft with the person's bearer, bounded by the upload limit, into a spool
+    /// named `name`. A changed draft answers `content_changed`.
+    pub(crate) async fn export(
+        &self,
+        storage: &Storage,
+        endpoint: &reqwest::Url,
+        name: &str,
+        bearer: Option<&HeaderValue>,
+    ) -> AppResult<Spool> {
+        let client = crate::agents::catalog_client().map_err(|_| unavailable())?;
+        let mut request = client.get(endpoint.clone()).timeout(storage.deadline());
+        // Forward only the authenticated person's bearer to the platform-approved pod.
+        if let Some(token) = bearer {
+            request = request.header(axum::http::header::AUTHORIZATION, token);
+        }
+        let mut response = request.send().await.map_err(|_| unavailable())?;
+        match response.status() {
+            StatusCode::OK => {}
+            StatusCode::FORBIDDEN => return Err(AppError::Forbidden),
+            StatusCode::NOT_FOUND => return Err(AppError::NotFound),
+            StatusCode::CONFLICT => return Err(content_changed()),
+            _ => return Err(unavailable()),
+        }
+        let source_digest = response
+            .headers()
+            .get("x-source-sha256")
+            .and_then(|v| v.to_str().ok())
+            .map(str::to_owned);
+        let limit = storage.config.limits.file_bytes.min(32 * 1024 * 1024) as usize;
+        let mut bytes = Vec::new();
+        while let Some(chunk) = response.chunk().await.map_err(|_| unavailable())? {
+            if chunk.len() > limit.saturating_sub(bytes.len()) {
+                return Err(AppError::problem(
+                    StatusCode::PAYLOAD_TOO_LARGE,
+                    "file_too_large",
+                    "The document exceeds the upload limit",
+                ));
+            }
+            bytes.extend_from_slice(&chunk);
+        }
+        let docx = extension(name) == ".docx";
+        let (mime, expected) = match self {
+            Self::WritableDocument { sha256, .. } => {
+                (if docx { DOCX } else { "text/markdown" }, sha256)
+            }
+            Self::WordTemplate {} => (DOCX, &None),
+            Self::WorkspaceFile { sha256, .. } => ("text/plain", sha256),
+        };
+        if let Some(expected) = expected {
+            // A Word export is checked by the digest of the Markdown it was made from.
+            let actual = if docx && matches!(self, Self::WritableDocument { .. }) {
+                source_digest.ok_or_else(unavailable)?
+            } else {
+                format!("{:x}", Sha256::digest(&bytes))
+            };
+            if actual != *expected {
+                return Err(content_changed());
+            }
+        }
+        storage.spool_bytes(name, mime, &bytes).await
+    }
+}
+
+pub(crate) fn content_changed() -> AppError {
+    conflict(
+        "content_changed",
+        "The conversation file changed; read it again before copying it",
+    )
+}

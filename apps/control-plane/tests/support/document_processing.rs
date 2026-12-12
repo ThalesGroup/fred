@@ -3236,6 +3236,9 @@ mod attachments;
 #[path = "document_copy.rs"]
 mod document_copy;
 
+#[path = "document_agent_tools.rs"]
+mod document_agent_tools;
+
 #[tokio::test]
 #[ignore = "needs disposable PostgreSQL and SeaweedFS"]
 async fn processing_content_binding_and_atomic_republication_foundation() {

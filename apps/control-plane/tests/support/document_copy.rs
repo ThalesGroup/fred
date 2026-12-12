@@ -283,7 +283,8 @@ async fn document_copy_needs_read_on_the_source_and_write_on_the_folder() {
     assert_eq!(receipts, 0, "refusals reserve nothing");
 }
 
-// A copy made from a conversation records it and its agent, named as it was then.
+// A copy the person accepted for an agent records the conversation and its agent, named
+// as it was then; a person filing their own attachment records no agent.
 #[tokio::test]
 #[ignore = "needs disposable PostgreSQL and SeaweedFS"]
 async fn document_copy_from_a_conversation_records_its_agent() {
@@ -332,12 +333,32 @@ async fn document_copy_from_a_conversation_records_its_agent() {
     .await;
     assert_eq!(status, 404);
 
-    let (status, receipt) = copy(
+    // Filing their own attachment, the person acts alone: no agent is recorded.
+    let (status, own) = copy(
         &d,
         "writer",
         d.folder.id,
         Uuid::new_v4(),
         json!({"source_document_id": attachment, "session_id": session}),
+    )
+    .await;
+    assert_eq!(status, 201, "{own}");
+    assert_eq!(
+        provenance(&d, id(&own["document_id"])).await,
+        (None, None, None)
+    );
+
+    // The agent's request, accepted on its card, is keyed by its tool call.
+    let key = Uuid::new_v5(
+        &Uuid::NAMESPACE_URL,
+        format!("fred:agent-action:{session}:call_1").as_bytes(),
+    );
+    let (status, receipt) = copy(
+        &d,
+        "writer",
+        d.folder.id,
+        key,
+        json!({"source_document_id": attachment, "session_id": session, "tool_call_id": "call_1"}),
     )
     .await;
     assert_eq!(status, 201, "{receipt}");
@@ -384,4 +405,9 @@ async fn document_copy_from_a_conversation_records_its_agent() {
     assert_eq!(status, 200, "{listing}");
     assert_eq!(listing["agents"][copied.to_string()], "Assistant juridique");
     assert_eq!(listing["agents"].as_object().unwrap().len(), 1);
+    assert!(
+        listing["agents"]
+            .get(id(&own["document_id"]).to_string())
+            .is_none()
+    );
 }

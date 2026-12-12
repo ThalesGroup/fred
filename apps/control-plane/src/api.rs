@@ -1261,7 +1261,8 @@ pub fn routes(state: AppState) -> Router {
         .0
         .merge(crate::business_process::mcp::routes(state.clone()))
         .merge(crate::process::assistant_mcp_routes(state.clone()))
-        .merge(crate::process::project_mcp_routes(state))
+        .merge(crate::process::project_mcp_routes(state.clone()))
+        .merge(crate::documents::mcp::routes(state))
 }
 
 /// One registration list serves both the runtime router and the OpenAPI contract.

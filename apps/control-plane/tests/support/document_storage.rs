@@ -173,6 +173,17 @@ impl PreparationPod {
                 assert!(body["asset_files"]["template.pptx"].is_string());
                 axum::Json(json!({"schema_version":"1","config":{"use_vision":false},"notices":[]}))
             }));
+        // A written draft, exported only with the person's own bearer.
+        let app = app.route(
+            "/capabilities/writable_document/sessions/{session}/documents/{document}/export",
+            axum::routing::get(|headers: axum::http::HeaderMap| async move {
+                if headers.contains_key("authorization") {
+                    (axum::http::StatusCode::OK, "# Compte rendu\n")
+                } else {
+                    (axum::http::StatusCode::UNAUTHORIZED, "")
+                }
+            }),
+        );
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let base = format!("http://{}", listener.local_addr().unwrap());
         let task = tokio::spawn(async move {
