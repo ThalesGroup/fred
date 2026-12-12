@@ -293,8 +293,8 @@ export interface CapabilityConversationFiles {
     mime?: string;
     actions: ReactNode;
     remove?: () => Promise<void>;
-    /** Preparation belongs to the source owner; the Wiki owns publication. */
-    prepareWikiShare?: () => Promise<import("../../../slices/controlPlane/controlPlaneOpenApi").ProposeWikiFileRequest>;
+    /** Preparation belongs to the source owner; the Wiki or the folder owns the copy. */
+    prepareSource?: () => Promise<import("../conversationFileSource").ConversationFileSource>;
   }[];
 }
 

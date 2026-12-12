@@ -47,6 +47,15 @@ fn digest_ok(digest: &str) -> bool {
             .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
 }
 
+/// A workspace file's type, read from its name as a browser types an upload. The pod
+/// serves every workspace file as `text/plain` for download safety, so its reply says
+/// nothing of the file.
+fn file_type(name: &str) -> &'static str {
+    mime_guess::from_path(name)
+        .first_raw()
+        .unwrap_or("application/octet-stream")
+}
+
 /// A written document is exported as Word under a `.docx` name, else as Markdown.
 fn is_docx(name: &str) -> bool {
     names::extension(name).as_deref() == Some("docx")
@@ -82,6 +91,16 @@ impl Draft {
             Ok(())
         } else {
             Err(invalid("Invalid conversation draft."))
+        }
+    }
+
+    /// The SHA-256 the person saw, which the export must still match.
+    pub(crate) fn digest(&self) -> Option<&str> {
+        match self {
+            Self::WritableDocument { sha256, .. } | Self::WorkspaceFile { sha256, .. } => {
+                sha256.as_deref()
+            }
+            Self::WordTemplate {} => None,
         }
     }
 
@@ -207,21 +226,20 @@ impl Draft {
             bytes.extend_from_slice(&chunk);
         }
         let docx = is_docx(name);
-        let (mime, expected) = match self {
-            Self::WritableDocument { sha256, .. } => {
-                (if docx { DOCX } else { "text/markdown" }, sha256)
-            }
-            Self::WordTemplate {} => (DOCX, &None),
-            Self::WorkspaceFile { sha256, .. } => ("text/plain", sha256),
+        let mime = match self {
+            Self::WritableDocument { .. } if docx => DOCX,
+            Self::WritableDocument { .. } => "text/markdown",
+            Self::WordTemplate {} => DOCX,
+            Self::WorkspaceFile { .. } => file_type(name),
         };
-        if let Some(expected) = expected {
+        if let Some(expected) = self.digest() {
             // A Word export is checked by the digest of the Markdown it was made from.
             let actual = if docx && matches!(self, Self::WritableDocument { .. }) {
                 source_digest.ok_or_else(unavailable)?
             } else {
                 format!("{:x}", Sha256::digest(&bytes))
             };
-            if actual != *expected {
+            if actual != expected {
                 return Err(content_changed());
             }
         }
@@ -260,5 +278,17 @@ mod tests {
         assert_eq!(file.file_name(Some("final.pdf")).unwrap(), "final.pdf");
         assert!(file.file_name(Some("final.docx")).is_err());
         assert!(Draft::WordTemplate {}.file_name(Some("Offre.Docx")).is_ok());
+    }
+
+    #[test]
+    fn workspace_files_keep_their_type() {
+        let mime = file_type;
+        assert_eq!(mime("out/Report.PDF"), "application/pdf");
+        assert_eq!(
+            mime("tables/data.xlsx"),
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        );
+        assert_eq!(mime("notes.md"), "text/markdown");
+        assert_eq!(mime("README"), "application/octet-stream");
     }
 }

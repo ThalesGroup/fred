@@ -3403,7 +3403,7 @@ async fn writable_fixture(
 }
 
 fn writable_request(parent: &Value, bytes: &[u8]) -> Value {
-    json!({"writable_document":{"document_id":"recipe","sha256":format!("{:x}",Sha256::digest(bytes))},
+    json!({"draft":{"kind":"writable_document","document_id":"recipe","sha256":format!("{:x}",Sha256::digest(bytes))},
         "title":"Mayonnaise.md","parent_slug":parent["slug"]})
 }
 
@@ -3532,7 +3532,7 @@ async fn wiki_writable_refuses_foreign_sources_changed_content_and_invalid_desti
     );
     for identity in ["https://untrusted.test/private", "../recipe", ""] {
         let mut unsafe_source = body.clone();
-        unsafe_source["writable_document"]["document_id"] = json!(identity);
+        unsafe_source["draft"]["document_id"] = json!(identity);
         assert_eq!(
             share_writable(&d, "reader", space, session, unsafe_source, Uuid::new_v4())
                 .await
@@ -3549,16 +3549,20 @@ async fn wiki_writable_refuses_foreign_sources_changed_content_and_invalid_desti
         422
     );
     let mut foreign = body.clone();
-    foreign["writable_document"]["document_id"] = json!("foreign");
+    foreign["draft"]["document_id"] = json!("foreign");
     assert_eq!(
         share_writable(&d, "reader", space, session, foreign, Uuid::new_v4())
             .await
             .0,
         403
     );
-    for field in ["parent_slug", "title"] {
+    for field in ["parent_slug", "sha256"] {
         let mut missing = body.clone();
-        missing.as_object_mut().unwrap().remove(field);
+        if field == "sha256" {
+            missing["draft"].as_object_mut().unwrap().remove(field);
+        } else {
+            missing.as_object_mut().unwrap().remove(field);
+        }
         assert_eq!(
             share_writable(&d, "reader", space, session, missing, Uuid::new_v4())
                 .await
@@ -3780,10 +3784,12 @@ async fn wiki_conversation_sources_keep_bytes_formats_and_authority() {
     let (d, space, session, parent, source) = writable_fixture("writer", 4096).await;
     let bytes = b"name,score\nDimi,12\n";
     *source.lock().await = bytes.to_vec();
-    let body = json!({ "workspace_file": { "path": "tables/example.csv", "sha256": format!("{:x}", Sha256::digest(bytes)) }, "parent_slug": parent["slug"] });
+    let body = json!({ "draft": { "kind": "workspace_file", "path": "tables/example.csv", "sha256": format!("{:x}", Sha256::digest(bytes)) }, "parent_slug": parent["slug"] });
     let first = share_writable(&d, "writer", space, session, body.clone(), Uuid::new_v4()).await;
     assert_eq!(first.0, 201, "{first:?}");
     assert_eq!(first.1["title"], "example.csv");
+    // The pod serves workspace files as text/plain; the copy keeps the file's type.
+    assert_eq!(first.1["mime"], "text/csv");
     for path in [
         "../example.csv",
         "https://foreign/file",
@@ -3792,7 +3798,7 @@ async fn wiki_conversation_sources_keep_bytes_formats_and_authority() {
         "unknown.csv",
     ] {
         let mut invalid = body.clone();
-        invalid["workspace_file"]["path"] = json!(path);
+        invalid["draft"]["path"] = json!(path);
         let refused = share_writable(&d, "writer", space, session, invalid, Uuid::new_v4()).await;
         assert!(refused.0 >= 400, "{path}: {refused:?}");
     }
@@ -3804,7 +3810,6 @@ async fn wiki_conversation_sources_keep_bytes_formats_and_authority() {
         404
     );
     let mut word = writable_request(&parent, bytes);
-    word["writable_document"]["format"] = json!("docx");
     word["title"] = json!("recipe.docx");
     let word_copy = share_writable(&d, "writer", space, session, word, Uuid::new_v4()).await;
     assert_eq!(word_copy.0, 201, "{word_copy:?}");

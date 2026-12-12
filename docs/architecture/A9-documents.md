@@ -65,7 +65,10 @@ A conversation draft is a copy source too
 editable document (Markdown, or Word when the name ends in `.docx`), the Word template
 document, or a workspace file. Control Plane exports it from the conversation's pod
 with the person's bearer, bounded by the file size limit, and checks the digest the
-person saw when one is given. The Wiki's file sharing uses the same export.
+person saw when one is given. A workspace file takes the type its name gives, as a
+browser types an upload, since the pod serves every workspace file as plain text.
+The Wiki's file sharing takes the same `Draft` and uses the same export, and the
+conversation's Files panel prepares one source for both.
 
 Agents reach these operations through the native
 [documents MCP](../../apps/control-plane/src/documents/mcp.rs)

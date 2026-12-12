@@ -9250,32 +9250,19 @@ export type ProposeWikiEditRequest = {
   content_md: string;
   slug: string;
 };
-export type WorkspaceWikiSource = {
-  path: string;
-  /** SHA-256 of the selected bytes, checked against the authenticated source. */
-  sha256: string;
-};
-export type WritableWikiFormat = "md" | "docx";
-export type WritableWikiSource = {
-  document_id: string;
-  format?: WritableWikiFormat | null;
-  /** SHA-256 of the saved Markdown at preparation (UTF-8), before export. */
-  sha256: string;
-};
 export type ProposeWikiFileRequest = {
   base_revision_id?: string | null;
   /** Create or use a page with this name under parent_slug, on confirmation.
     Editors only. The page and the first successful file appear together. */
   destination_title?: string | null;
-  /** Exactly one source: catalogue document, editable document, or workspace file. */
+  /** Exactly one source: a conversation's attachment or output, or a draft. */
   document_id?: string | null;
+  draft?: Draft | null;
   /** The content the person read; without it, the content current at the request. */
   expected_content_id?: string | null;
   parent_slug?: string | null;
   slug?: string | null;
   title?: string | null;
-  workspace_file?: WorkspaceWikiSource | null;
-  writable_document?: WritableWikiSource | null;
 };
 export type ProposeWikiPageRequest = {
   content_md: string;

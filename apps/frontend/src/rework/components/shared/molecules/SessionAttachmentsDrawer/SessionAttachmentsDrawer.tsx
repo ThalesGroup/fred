@@ -33,8 +33,11 @@ import { capabilityUiPlugins } from "@rework/features/capabilities";
 import type { CapabilityConversationFiles, CapabilityUiPlugin } from "@rework/features/capabilities/types";
 import DataTable from "@shared/molecules/DataTable/LocalizedDataTable";
 import { ConversationFilesWikiDialog } from "@rework/features/teamWiki/ConversationFilesWikiDialog";
-import { sha256, type WikiShareFile } from "@rework/features/teamWiki/wikiFileShare";
-import type { DocumentCopy, ProposeWikiFileRequest } from "../../../../../slices/controlPlane/controlPlaneOpenApi";
+import {
+  sha256,
+  type ConversationFileSource,
+  type CopyableConversationFile,
+} from "@rework/features/conversationFileSource";
 import { useCopyDocumentMutation } from "../../../../../slices/controlPlane/controlPlaneApiEnhancements";
 import {
   CopyToFolderDialog,
@@ -84,7 +87,7 @@ interface DrawerFile {
   downloadUrl?: string | null;
   preview?: DocumentPreviewTarget | null;
   actions?: ReactNode;
-  prepareWikiShare?: () => Promise<ProposeWikiFileRequest>;
+  prepareSource?: () => Promise<ConversationFileSource>;
 }
 
 interface DrawerSection {
@@ -120,21 +123,6 @@ function CapabilityFiles({
     return () => onCount(id, 0);
   }, [id, files.items.length, onCount]);
   return render(files);
-}
-
-/** A conversation file's copy source, from the same preparation as a wiki share; drafts keep their checked digest. */
-function copySource(request: ProposeWikiFileRequest, name: string): DocumentCopy {
-  if (request.writable_document)
-    return {
-      draft: {
-        kind: "writable_document",
-        document_id: request.writable_document.document_id,
-        sha256: request.writable_document.sha256,
-      },
-      name: request.title ?? name,
-    };
-  if (request.workspace_file) return { draft: { kind: "workspace_file", ...request.workspace_file }, name };
-  return { source_document_id: request.document_id };
 }
 
 // Only a numeric HTTP status is safe to display from an untrusted error payload.
@@ -174,8 +162,8 @@ export function SessionAttachmentsDrawer({
 }: SessionAttachmentsDrawerProps) {
   const { t } = useTranslation();
   const [selected, setSelected] = useState<Record<string, DrawerFile>>({});
-  const [sharing, setSharing] = useState<{ sessionId: string; files: WikiShareFile[] } | null>(null);
-  const [saving, setSaving] = useState<{ sessionId: string; files: WikiShareFile[] } | null>(null);
+  const [sharing, setSharing] = useState<{ sessionId: string; files: CopyableConversationFile[] } | null>(null);
+  const [saving, setSaving] = useState<{ sessionId: string; files: CopyableConversationFile[] } | null>(null);
   const [savingBusy, setSavingBusy] = useState(false);
   const [copyDocument] = useCopyDocumentMutation();
   const { showSuccess, showError } = useToast();
@@ -197,7 +185,7 @@ export function SessionAttachmentsDrawer({
   const saveTo = (entries: Record<string, DrawerFile>) => setSaving({ sessionId, files: shareable(entries) });
   const shareable = (entries: Record<string, DrawerFile>) =>
     Object.entries(entries).flatMap(([key, file]) =>
-      file.prepareWikiShare ? [{ key, name: file.name, prepareWikiShare: file.prepareWikiShare }] : [],
+      file.prepareSource ? [{ key, name: file.name, prepareSource: file.prepareSource }] : [],
     );
   // Saving files in the space's resources: one copy each, processed as an upload is
   // by default. Drafts are exported at this moment and stay in the conversation.
@@ -209,11 +197,12 @@ export function SessionAttachmentsDrawer({
     try {
       for (const file of target.files) {
         try {
+          const source = await file.prepareSource();
           await copyDocument({
             id: destination.folderId,
             "Idempotency-Key": crypto.randomUUID(),
             documentCopy: {
-              ...copySource(await file.prepareWikiShare(), file.name),
+              ...("draft" in source ? source : { source_document_id: source.document_id }),
               session_id: target.sessionId,
               profile: destination.processingEnabled ? "fast" : null,
             },
@@ -303,8 +292,9 @@ export function SessionAttachmentsDrawer({
         status: "ready" as const,
         remove: onDeleteWorkspaceFile ? () => onDeleteWorkspaceFile(file.path) : undefined,
         error: undefined,
-        prepareWikiShare: async () => ({
-          workspace_file: {
+        prepareSource: async () => ({
+          draft: {
+            kind: "workspace_file" as const,
             path: file.path,
             sha256: await sha256(
               new Uint8Array(
@@ -337,7 +327,7 @@ export function SessionAttachmentsDrawer({
         status: "ready" as const,
         remove: onDeleteFile ? () => onDeleteFile(file.document_id) : undefined,
         error: undefined,
-        prepareWikiShare: async () => ({ document_id: file.document_id, expected_content_id: file.content_id }),
+        prepareSource: async () => ({ document_id: file.document_id, expected_content_id: file.content_id }),
         downloadUrl: conversationFileUrl(spaceId, sessionId, file.document_id),
         preview:
           file.preview_content_id || file.mime === "application/pdf"
@@ -364,7 +354,7 @@ export function SessionAttachmentsDrawer({
         status: attachment.status,
         error: attachment.error,
         remove: attachment.status !== "ingesting" ? () => onDelete(attachment.attachmentId) : undefined,
-        prepareWikiShare:
+        prepareSource:
           attachment.documentUid && attachment.status === "ready"
             ? async () => ({ document_id: attachment.documentUid! })
             : undefined,
@@ -445,7 +435,7 @@ export function SessionAttachmentsDrawer({
               const key = `${section.key}:${file.id}`;
               const spec = fileIconSpec(file.name, file.mime ?? "");
               const modified = file.modified ? new Date(file.modified).toLocaleString() : undefined;
-              const options: OptionModel<string>[] = file.prepareWikiShare
+              const options: OptionModel<string>[] = file.prepareSource
                 ? [
                     {
                       key: "publish",
@@ -463,7 +453,7 @@ export function SessionAttachmentsDrawer({
                   icon: { category: "outlined", type: "download" },
                   disabled: downloading[key],
                 });
-              if (file.prepareWikiShare && !readOnly)
+              if (file.prepareSource && !readOnly)
                 options.push({
                   key: "save",
                   value: "save",
@@ -576,7 +566,7 @@ export function SessionAttachmentsDrawer({
               variant="text"
               size="small"
               icon={{ category: "outlined", type: "upload" }}
-              disabled={Object.values(selected).some((file) => !file.prepareWikiShare)}
+              disabled={Object.values(selected).some((file) => !file.prepareSource)}
               onClick={() => share(selected)}
             >
               {t("chatbot.sessionAttachments.share.action")}
@@ -587,7 +577,7 @@ export function SessionAttachmentsDrawer({
                 variant="text"
                 size="small"
                 icon={{ category: "outlined", type: "drive_file_move" }}
-                disabled={Object.values(selected).some((file) => !file.prepareWikiShare)}
+                disabled={Object.values(selected).some((file) => !file.prepareSource)}
                 onClick={() => saveTo(selected)}
               >
                 {t("chatbot.sessionAttachments.save.action")}
@@ -602,7 +592,7 @@ export function SessionAttachmentsDrawer({
             />
           </div>
         )}
-        {Object.values(selected).some((file) => !file.prepareWikiShare) && (
+        {Object.values(selected).some((file) => !file.prepareSource) && (
           <p className={styles.empty}>{t("chatbot.sessionAttachments.share.notReady")}</p>
         )}
         {visibleSections.length === 0 && contributors.length === 0 && (

@@ -7,7 +7,7 @@ import {
   useDeleteWritableDocumentMutation,
 } from "./api/writableDocumentCapabilityOpenApi";
 import { selectDocumentSaves, documentDeleted } from "./writableDocumentSlice";
-import { sha256 } from "../../teamWiki/wikiFileShare";
+import { sha256 } from "../../conversationFileSource";
 import { writableFilename, writableExportFormat } from "./writableDocumentUtils";
 import { useTranslation } from "react-i18next";
 import IconButton from "@shared/atoms/IconButton/IconButton";
@@ -50,7 +50,7 @@ export function useWritableDocumentFiles(sessionId: string): CapabilityConversat
           writableExportFormat(title) === "docx"
             ? "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
             : "text/markdown",
-        prepareWikiShare: async () => {
+        prepareSource: async () => {
           const checkSaved = () => {
             const save = selectDocumentSaves(store.getState() as Parameters<typeof selectDocumentSaves>[0])?.[
               `${sessionId}/${doc.document_id}`
@@ -62,12 +62,8 @@ export function useWritableDocumentFiles(sessionId: string): CapabilityConversat
           const digest = await sha256(new TextEncoder().encode(saved.content_md));
           checkSaved();
           return {
-            title: writableFilename(saved.title),
-            writable_document: {
-              document_id: doc.document_id,
-              sha256: digest,
-              format: writableExportFormat(saved.title),
-            },
+            draft: { kind: "writable_document" as const, document_id: doc.document_id, sha256: digest },
+            name: writableFilename(saved.title),
           };
         },
         actions: (
