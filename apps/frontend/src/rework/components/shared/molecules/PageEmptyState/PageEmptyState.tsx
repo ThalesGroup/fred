@@ -20,6 +20,8 @@ import styles from "./PageEmptyState.module.scss";
 export interface PageEmptyStateAction {
   label: string;
   onClick: () => void;
+  /** Material symbol of the button; a creation ("add", "groups") when omitted. */
+  icon?: IconType;
   disabled?: boolean;
   disabledReason?: string;
   /** `data-tour` anchor, for a guided tour to point at this button. */
@@ -72,7 +74,7 @@ export default function PageEmptyState({ icon, message, description, action, sec
               color="primary"
               variant="filled"
               size="medium"
-              icon={{ category: "outlined", type: "add" }}
+              icon={{ category: "outlined", type: action.icon ?? "add" }}
               onClick={action.onClick}
               disabled={action.disabled}
               disabledReason={action.disabledReason}
@@ -87,7 +89,7 @@ export default function PageEmptyState({ icon, message, description, action, sec
               color="primary"
               variant="outlined"
               size="medium"
-              icon={{ category: "outlined", type: "groups" }}
+              icon={{ category: "outlined", type: secondaryAction.icon ?? "groups" }}
               onClick={secondaryAction.onClick}
               disabled={secondaryAction.disabled}
               disabledReason={secondaryAction.disabledReason}

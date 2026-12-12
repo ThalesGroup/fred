@@ -38,9 +38,21 @@ export interface ProcessAssistantPanelProps {
   onClose: () => void;
   /** A turn starts (true) or ends (false). */
   onBusyChange: (busy: boolean) => void;
+  /** Runs before a turn is sent (the draft is saved); false keeps the message. */
+  beforeTurn?: () => Promise<boolean>;
+  /** The panel goes away (the editor closes), a turn may still be running. */
+  onLeave?: () => void;
 }
 
-export function ProcessAssistantPanel({ spaceId, processId, open, onClose, onBusyChange }: ProcessAssistantPanelProps) {
+export function ProcessAssistantPanel({
+  spaceId,
+  processId,
+  open,
+  onClose,
+  onBusyChange,
+  beforeTurn,
+  onLeave,
+}: ProcessAssistantPanelProps) {
   const { t } = useTranslation();
   const [searchParams, setSearchParams] = useSearchParams();
   const sessionId = searchParams.get(SESSION_PARAM);
@@ -94,7 +106,11 @@ export function ProcessAssistantPanel({ spaceId, processId, open, onClose, onBus
   });
 
   // Leaving the editor ends any turn display; the draft lock goes with it.
-  useEffect(() => () => onBusyChange(false), [onBusyChange]);
+  const leaveRef = useRef(onLeave);
+  useEffect(() => {
+    leaveRef.current = onLeave;
+  });
+  useEffect(() => () => leaveRef.current?.(), []);
 
   const createSession = useCallback(
     (sid: string) =>
@@ -123,9 +139,10 @@ export function ProcessAssistantPanel({ spaceId, processId, open, onClose, onBus
             createSession,
             aboveComposer: (attachments: SessionAttachment[]) => <DocumentsRead attachments={attachments} />,
             onBusyChange,
+            beforeTurn,
           }
         : undefined,
-    [assistant.currentData, createSession, onBusyChange, processId, t],
+    [assistant.currentData, createSession, onBusyChange, beforeTurn, processId, t],
   );
 
   const unavailable = assistant.isError || (!spaces.isFetching && spaces.currentData && !space);

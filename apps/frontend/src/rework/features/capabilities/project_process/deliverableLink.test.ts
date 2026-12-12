@@ -13,7 +13,7 @@
 // limitations under the License.
 
 import { describe, expect, it } from "vitest";
-import { SPEC_EXAMPLE_YAML } from "@rework/components/pages/ProcessPages/processFixture";
+import { SPEC_EXAMPLE_YAML } from "@rework/components/pages/ProcessPages/process.testUtils";
 import { parseProcessYaml } from "@rework/components/pages/ProcessPages/processYaml";
 import { linkArgsFrom, resolveDeliverableLink } from "./deliverableLink";
 

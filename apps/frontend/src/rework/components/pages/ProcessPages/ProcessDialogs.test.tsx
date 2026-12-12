@@ -20,7 +20,7 @@ import { ApplyToProjectDialog } from "./ApplyToProjectDialog";
 import { AssociateProcessDialog } from "./AssociateProcessDialog";
 import { LinkDeliverableDialog } from "./LinkDeliverableDialog";
 import { ownProcessOption, toRoleHolders } from "./processApi";
-import { SPEC_EXAMPLE_YAML } from "./processFixture";
+import { SPEC_EXAMPLE_YAML } from "./process.testUtils";
 import { parseProcessYaml } from "./processYaml";
 import type { SpaceMember } from "../../../../slices/controlPlane/controlPlaneOpenApi";
 

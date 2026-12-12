@@ -17,7 +17,7 @@ vi.mock("../../../../hooks/useFrontendProperties", () => ({
 }));
 import { ProcessEditorView } from "./ProcessEditorView";
 import { ProjectProcessView } from "./ProjectProcessView";
-import { DEMO_AGENTS, DEMO_VIEW_STATE, SPEC_EXAMPLE_YAML } from "./processFixture";
+import { DEMO_AGENTS, DEMO_VIEW_STATE, SPEC_EXAMPLE_YAML } from "./process.testUtils";
 import { parseProcessYaml } from "./processYaml";
 
 let container: HTMLDivElement;

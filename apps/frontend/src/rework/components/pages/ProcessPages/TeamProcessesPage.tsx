@@ -70,7 +70,7 @@ export default function TeamProcessesPage() {
         <PageEmptyState
           icon="error"
           message={t("rework.processes.errors.load")}
-          action={{ label: t("rework.processes.errors.reload"), onClick: () => void list.refetch() }}
+          action={{ label: t("rework.processes.errors.reload"), icon: "refresh", onClick: () => void list.refetch() }}
         />
       ) : processes.length === 0 ? (
         <PageEmptyState

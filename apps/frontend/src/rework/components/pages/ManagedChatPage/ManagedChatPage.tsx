@@ -176,6 +176,8 @@ export interface EmbeddedChat {
   aboveComposer?: (attachments: SessionAttachment[]) => ReactNode;
   /** A turn starts (true) or ends (false). */
   onBusyChange?: (busy: boolean) => void;
+  /** Runs before a new turn is sent; false keeps the message in the composer. */
+  beforeTurn?: () => Promise<boolean>;
 }
 
 export function ManagedChatContent({
@@ -243,6 +245,7 @@ export function ManagedChatContent({
     agentInstanceId,
     agent: embedded?.agent,
     createSession: embedded?.createSession,
+    beforeTurn: embedded?.beforeTurn,
   });
   const onBusyChange = embedded?.onBusyChange;
   useEffect(() => {

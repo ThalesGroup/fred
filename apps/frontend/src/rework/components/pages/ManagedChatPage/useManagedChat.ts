@@ -121,9 +121,18 @@ interface UseManagedChatParams {
   agent?: ManagedAgentInstanceSummary;
   /** Registers a new conversation in its page's own way (linked to what the page edits). */
   createSession?: (sessionId: string) => Promise<unknown>;
+  /** Runs before a new turn is sent; false keeps the message in the composer. */
+  beforeTurn?: () => Promise<boolean>;
 }
 
-export function useManagedChat({ teamId, agentInstanceId, spaceId = "", agent, createSession }: UseManagedChatParams) {
+export function useManagedChat({
+  teamId,
+  agentInstanceId,
+  spaceId = "",
+  agent,
+  createSession,
+  beforeTurn,
+}: UseManagedChatParams) {
   const [searchParams, setSearchParams] = useSearchParams();
   const { showError, showWarn } = useToast();
   const { notifyApiError } = useApiErrorToast();
@@ -1275,6 +1284,8 @@ export function useManagedChat({ teamId, agentInstanceId, spaceId = "", agent, c
       const attempt = { sessionId: sessionId ?? uuidv4(), originSessionId: sessionId, cancelled: false };
       sendAttemptRef.current = attempt;
       try {
+        // The page settles what the turn depends on first (a process draft saved).
+        if (beforeTurn && (!(await beforeTurn()) || attempt.cancelled || !isScopeCurrent())) return false;
         // Composer input is left untouched until the session write barrier below
         // confirms success — clearing it eagerly would lose the user's message if
         // session creation fails, forcing a retype on retry.
@@ -1410,6 +1421,7 @@ export function useManagedChat({ teamId, agentInstanceId, spaceId = "", agent, c
       notifySessionSaveFailed,
       showError,
       t,
+      beforeTurn,
     ],
   );
 

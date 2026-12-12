@@ -24,6 +24,7 @@ import { useTranslation } from "react-i18next";
 import { useParams } from "react-router-dom";
 import Icon from "@shared/atoms/Icon/Icon";
 import { Spinner } from "@shared/atoms/Spinner/Spinner";
+import { errorStatus } from "@rework/components/pages/ProcessPages/processApi";
 import { parseProcessYaml } from "@rework/components/pages/ProcessPages/processYaml";
 import { resolveAgentSpace } from "../../../components/pages/TeamAgentsPage/weaverAgents";
 import {
@@ -34,8 +35,6 @@ import {
 import type { CapabilityHitlRendererProps } from "../types";
 import { linkArgsFrom, resolveDeliverableLink } from "./deliverableLink";
 import styles from "./DeliverableLinkReview.module.css";
-
-const errorStatus = (error: unknown) => (error as { status?: number } | undefined)?.status;
 
 export function DeliverableLinkReview({ call, metadata, onDecide }: CapabilityHitlRendererProps) {
   const { t } = useTranslation();
@@ -76,7 +75,8 @@ export function DeliverableLinkReview({ call, metadata, onDecide }: CapabilityHi
       try {
         // A fresh state: the revision the action expects, and a link already made.
         const current = await refetch().unwrap();
-        if (current.view.deliverables[link.deliverableKey]?.document_id === args.documentId) return true;
+        const linked = current.view.deliverables.find((deliverable) => deliverable.key === link.deliverableKey);
+        if (linked?.document_id === args.documentId) return true;
         if (preflight) return true;
         await act({
           spaceId,

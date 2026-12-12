@@ -44,7 +44,16 @@ export function ProcessEditorPanel({
     ? []
     : parsed.ok
       ? diagnostics
-      : [{ severity: "error", path: "", line: parsed.error.line, rule: "yaml_syntax", message: parsed.error.message }];
+      : [
+          {
+            severity: "error",
+            path: "",
+            line: parsed.error.line,
+            rule: "yaml_syntax",
+            message: parsed.error.message,
+            suggestions: [],
+          },
+        ];
 
   return (
     <section className={styles.pane} aria-label={t("rework.processes.editor.title")}>

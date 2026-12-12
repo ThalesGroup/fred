@@ -4,7 +4,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { ProcessView } from "../../../../slices/controlPlane/controlPlaneOpenApi";
 import { deliverableFolderId, diffProcesses, toAgentDirectory, toApplyPlan, toViewState } from "./processApi";
-import { SPEC_EXAMPLE_YAML } from "./processFixture";
+import { SPEC_EXAMPLE_YAML } from "./process.testUtils";
 import { parseProcessYaml } from "./processYaml";
 import { DraftAutosave } from "./useDraftAutosave";
 
@@ -135,4 +135,25 @@ it("saves after a pause with the latest revision, and reports a conflict once", 
   expect(save).toHaveBeenLastCalledWith("abc", 2);
   expect(handlers.onConflict).toHaveBeenCalledOnce();
   expect(handlers.onError).not.toHaveBeenCalled();
+});
+
+it("retries a failed save on flush, and resolves to null after a conflict", async () => {
+  const save = vi
+    .fn()
+    .mockRejectedValueOnce({ status: 500 })
+    .mockResolvedValueOnce({ draft_revision: 3, draft_valid: true, diagnostics: [] })
+    .mockRejectedValueOnce({ status: 409 });
+  const handlers = { onSaved: vi.fn(), onConflict: vi.fn(), onError: vi.fn() };
+  const engine = new DraftAutosave(save, handlers, 800);
+  engine.reset(2);
+  engine.change("a", true);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(handlers.onError).toHaveBeenCalledOnce();
+  expect(await engine.flush()).toBe(3);
+  expect(save).toHaveBeenLastCalledWith("a", 2);
+  engine.change("ab", true);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(handlers.onConflict).toHaveBeenCalledOnce();
+  expect(await engine.flush()).toBeNull();
+  expect(save).toHaveBeenCalledTimes(3);
 });

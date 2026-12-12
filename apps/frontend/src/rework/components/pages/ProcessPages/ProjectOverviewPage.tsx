@@ -7,7 +7,7 @@
 // project draft (saved as it is edited), "Appliquer au projet" previews the
 // changes and the agents to create (F4) before applying them.
 
-import { useEffect, useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { ThunkDispatch, UnknownAction } from "@reduxjs/toolkit";
 import { useDispatch } from "react-redux";
 import { useNavigate, useParams } from "react-router-dom";
@@ -136,7 +136,7 @@ export default function ProjectOverviewPage() {
         void query
           .refetch()
           .unwrap()
-          .then(openDraft)
+          .then(loadDraft)
           .catch(() => undefined);
       },
       onError: (error) => notifyApiError(error, { summary: t("rework.processes.errors.save"), fallbackDetail: retry }),
@@ -144,14 +144,31 @@ export default function ProjectOverviewPage() {
   );
 
   // The assistant edits the project's saved draft.
-  const assistant = useProcessAssistant(engine, () => query.refetch().unwrap().then(openDraft));
+  const assistant = useProcessAssistant(engine, () => query.refetch().unwrap().then(loadDraft));
 
-  function openDraft(current: ProjectProcess) {
+  // The server's draft becomes the editor's text; the editor stays open or closed.
+  function loadDraft(current: ProjectProcess) {
     engine.reset(current.draft_revision);
     setDraft(current.draft_yaml);
     setChecks({ valid: current.draft_valid, diagnostics: current.draft_diagnostics });
-    setMode("edit");
   }
+
+  // The editor opens on the saved draft: the cached one may be older than the last save.
+  const adjust = async () => {
+    if ((await engine.flush()) === null) return;
+    try {
+      loadDraft(await query.refetch().unwrap());
+      setMode("edit");
+    } catch (error) {
+      notifyApiError(error, { summary: t("rework.processes.errors.load"), fallbackDetail: retry });
+    }
+  };
+
+  // Closing keeps the last typing: it is saved without waiting for the pause.
+  const closeEditor = () => {
+    void engine.flush();
+    setMode("view");
+  };
 
   useEffect(() => {
     if (!associating || !available.isError) return;
@@ -161,12 +178,17 @@ export default function ProjectOverviewPage() {
   }, [associating, available.isError]);
 
   // The project's own process is checked by the server as it is written, before it exists.
+  // Only the answer for the latest text counts: an older, slower one is dropped.
+  const latestCheck = useRef(0);
   useEffect(() => {
+    const request = ++latestCheck.current;
     if (mode !== "own" || draft.trim() === "") return;
     const timer = setTimeout(() => {
       validate({ spaceId, validateProcessRequest: { yaml: draft, scope: "project" } })
         .unwrap()
-        .then((result) => setChecks({ valid: result.valid, diagnostics: result.diagnostics }))
+        .then((result) => {
+          if (request === latestCheck.current) setChecks({ valid: result.valid, diagnostics: result.diagnostics });
+        })
         .catch(() => undefined);
     }, TYPING_PAUSE_MS);
     return () => clearTimeout(timer);
@@ -235,7 +257,6 @@ export default function ProjectOverviewPage() {
         },
       }).unwrap();
       store(created);
-      void query.refetch();
       setAssociating(false);
       setChosenTab(null);
       showSuccess({ summary: t("rework.processes.associate.done") });
@@ -256,7 +277,6 @@ export default function ProjectOverviewPage() {
         },
       }).unwrap();
       store(created);
-      void query.refetch();
       setConfirmingOwn(false);
       setMode("view");
       setChosenTab(null);
@@ -422,7 +442,7 @@ export default function ProjectOverviewPage() {
     )
   ) : (
     <>
-      <Button color="primary" variant="text" size="small" onClick={() => setMode("view")}>
+      <Button color="primary" variant="text" size="small" onClick={closeEditor}>
         {t("rework.processes.project.closeEditor")}
       </Button>
       {mode === "edit" && access.allowed && <AssistantToggle assistant={assistant} />}
@@ -480,6 +500,8 @@ export default function ProjectOverviewPage() {
               open={assistant.open}
               onClose={assistant.close}
               onBusyChange={assistant.onBusyChange}
+              beforeTurn={assistant.beforeTurn}
+              onLeave={assistant.leave}
             />
           )}
         </div>
@@ -490,7 +512,7 @@ export default function ProjectOverviewPage() {
         <PageEmptyState
           icon="error"
           message={t("rework.processes.errors.load")}
-          action={{ label: t("rework.processes.errors.reload"), onClick: () => void query.refetch() }}
+          action={{ label: t("rework.processes.errors.reload"), icon: "refresh", onClick: () => void query.refetch() }}
         />
       );
     }
@@ -509,7 +531,7 @@ export default function ProjectOverviewPage() {
           readOnly={!access.allowed}
           busy={acting.isLoading || openingPage.isLoading}
           onAction={(input) => runAction(input)}
-          onAdjust={() => openDraft(process)}
+          onAdjust={() => void adjust()}
           onLaunchAgent={launchAgent}
           onLinkDeliverable={(key, inputsOf) => setLinking({ key, inputsOf })}
           onUnlinkDeliverable={(key) => runAction({ action: "link_deliverable", target: key })}

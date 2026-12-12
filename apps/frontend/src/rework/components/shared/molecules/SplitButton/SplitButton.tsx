@@ -26,7 +26,7 @@ export interface SplitButtonProps<T> extends Omit<ButtonProps, "children" | "onS
   onSelect: (value: T) => void;
   /** Accessible name of the chevron, e.g. "Other actions". */
   menuLabel: string;
-  /** Disables the chevron only; `disabled` disables both halves. */
+  /** Disables the chevron; `disabled` disables the main action only, each half has its own reason. */
   menuDisabled?: boolean;
 }
 
@@ -61,7 +61,7 @@ export default function SplitButton<T>({
             color,
             variant,
             size,
-            disabled: disabled || menuDisabled,
+            disabled: menuDisabled,
             "aria-label": menuLabel,
             children: (
               <span className={styles.chevron} aria-hidden>

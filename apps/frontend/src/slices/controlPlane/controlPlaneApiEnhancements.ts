@@ -262,10 +262,12 @@ export const enhancedControlPlaneApi = controlPlaneApi.enhanceEndpoints({
     "McpOAuthConnections",
     "SpaceCapabilityPolicies",
     "Processes",
+    "ProjectProcess",
   ],
   endpoints: {
     // Team process list: creating, publishing or archiving changes its rows.
     processList: { providesTags: (_result, _error, { spaceId }) => [{ type: "Processes", id: spaceId }] },
+    processGet: { providesTags: (_result, _error, { processId }) => [{ type: "Processes", id: processId }] },
     processCreate: {
       invalidatesTags: (_result, error, { spaceId }) => (error ? [] : [{ type: "Processes", id: spaceId }]),
     },
@@ -275,25 +277,70 @@ export const enhancedControlPlaneApi = controlPlaneApi.enhanceEndpoints({
       invalidatesTags: (_result, error, { spaceId }) => (error ? [] : [{ type: "Processes", id: spaceId }]),
     },
     processPublish: {
-      invalidatesTags: (_result, error, { spaceId }) => (error ? [] : [{ type: "Processes", id: spaceId }]),
+      invalidatesTags: (_result, error, { spaceId, processId }) =>
+        error
+          ? []
+          : [
+              { type: "Processes", id: spaceId },
+              { type: "Processes", id: processId },
+            ],
     },
     processArchive: {
-      invalidatesTags: (_result, error, { spaceId }) => (error ? [] : [{ type: "Processes", id: spaceId }]),
+      invalidatesTags: (_result, error, { spaceId, processId }) =>
+        error
+          ? []
+          : [
+              { type: "Processes", id: spaceId },
+              { type: "Processes", id: processId },
+            ],
+    },
+    // A project's process, refreshed for every reader once it changes. Its draft
+    // saves are not listed: the editor keeps the draft from the save answers and
+    // reloads it when it opens.
+    processGetProject: {
+      providesTags: (_result, _error, { spaceId }) => [{ type: "ProjectProcess", id: spaceId }],
+    },
+    processAct: {
+      invalidatesTags: (_result, error, { spaceId }) => (error ? [] : [{ type: "ProjectProcess", id: spaceId }]),
+    },
+    processAssignRoles: {
+      invalidatesTags: (_result, error, { spaceId }) => (error ? [] : [{ type: "ProjectProcess", id: spaceId }]),
     },
     // A project's process: associating counts in its team's list, and both
     // associating and applying may create `process/` agents in the project,
     // and its Resources folders and Wiki pages.
     processAssociate: {
       invalidatesTags: (_result, error, { spaceId }) =>
-        error ? [] : ["Processes", { type: "AgentInstances", id: spaceId }, { type: "Wiki", id: spaceId }, "Folders"],
+        error
+          ? []
+          : [
+              "Processes",
+              { type: "ProjectProcess", id: spaceId },
+              { type: "AgentInstances", id: spaceId },
+              { type: "Wiki", id: spaceId },
+              "Folders",
+            ],
     },
     processApply: {
       invalidatesTags: (_result, error, { spaceId }) =>
-        error ? [] : [{ type: "AgentInstances", id: spaceId }, { type: "Wiki", id: spaceId }, "Folders"],
+        error
+          ? []
+          : [
+              { type: "ProjectProcess", id: spaceId },
+              { type: "AgentInstances", id: spaceId },
+              { type: "Wiki", id: spaceId },
+              "Folders",
+            ],
     },
     // Creates the activity's page in the project wiki.
     processOpenActivityPage: {
-      invalidatesTags: (_result, error, { spaceId }) => (error ? [] : [{ type: "Wiki", id: spaceId }]),
+      invalidatesTags: (_result, error, { spaceId }) =>
+        error
+          ? []
+          : [
+              { type: "ProjectProcess", id: spaceId },
+              { type: "Wiki", id: spaceId },
+            ],
     },
     platformUiSettings: { providesTags: ["PlatformUiSettings"] },
     setPlatformUiSettings: { invalidatesTags: (_result, error) => (error ? [] : ["PlatformUiSettings"]) },

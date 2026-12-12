@@ -6,7 +6,8 @@ import { useTranslation } from "react-i18next";
 import { Dialog } from "@shared/molecules/Dialog/Dialog";
 import { ProcessItem } from "./ProcessItem";
 import { ProcessChangeList } from "./ProcessChangeList";
-import type { ProcessApplyPlan, ProcessCorpusEffect } from "./processTypes";
+import type { ProcessCorpusPlan } from "../../../../slices/controlPlane/controlPlaneOpenApi";
+import type { ProcessApplyPlan } from "./processTypes";
 import styles from "./ProcessDialogs.module.css";
 
 export interface ApplyToProjectDialogProps {
@@ -23,7 +24,7 @@ export interface ApplyToProjectDialogProps {
 }
 
 /** "Crée 3 dossiers … et 1 page …" then "Renomme …", leaving out what is zero. */
-function corpusLine(corpus: ProcessCorpusEffect, t: (key: string, options?: Record<string, unknown>) => string) {
+function corpusLine(corpus: ProcessCorpusPlan, t: (key: string, options?: Record<string, unknown>) => string) {
   const sentence = (verb: string, folders: number, pages: number) => {
     const parts = [
       folders > 0 && t(`rework.processes.apply.${verb}Folders`, { count: folders }),

@@ -413,9 +413,7 @@ export function ProjectProcessView({
             <span className={styles.review}>
               <span className={styles.kicker}>{t("rework.processes.project.reviewBy")}</span>
               <span className={styles.reviewRole}>
-                <span className={`${styles.text} ${styles.reviewRoleName}`} title={roleName(activity.review_by)}>
-                  {roleName(activity.review_by)}
-                </span>
+                <span className={`${styles.text} ${styles.reviewRoleName}`}>{roleName(activity.review_by)}</span>
                 {holders(activity.review_by).map((id) => (
                   <Tooltip key={id} text={personName(id)} asChild>
                     <span className={styles.reviewAvatar} role="img" aria-label={personName(id)}>
@@ -529,7 +527,6 @@ export function ProjectProcessView({
                 icon={DECISIONS.includes(action) ? { category: "outlined", type: "check" } : undefined}
                 disabled={busy || !actions.includes(action)}
                 disabledReason={whyNot(action)}
-                title={action === "decide_no_go" ? t("rework.processes.project.noGoHint") : undefined}
                 onClick={() => setDeciding(action)}
               >
                 {t(`rework.processes.actions.${action}`)}

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from "vitest";
-import { SPEC_EXAMPLE_YAML } from "./processFixture";
+import { SPEC_EXAMPLE_YAML } from "./process.testUtils";
 import {
   activityNumbers,
   applyProcessEdit,

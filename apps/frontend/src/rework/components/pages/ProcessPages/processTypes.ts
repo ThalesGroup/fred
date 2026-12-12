@@ -2,18 +2,19 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Props shapes of the process views. They mirror the Control Plane process API
-// responses (snake_case kept) so the pages map the generated types one to one.
+// responses (snake_case kept) so the pages map the generated types one to one;
+// what the API already names is taken from the generated client.
 
-/** A server validation finding on the YAML. */
-export interface ProcessDiagnostic {
-  severity: "error" | "warning";
-  /** Key path, e.g. `phases[1].activities[0].review_by`. */
-  path: string;
-  line?: number | null;
-  rule: string;
-  message: string;
-  suggestions?: string[];
-}
+import type {
+  ActionKind,
+  PhaseStatus,
+  ProcessActivityStatus,
+  ProcessCorpusPlan,
+  ProcessDiagnostic,
+  ProcessStatus,
+} from "../../../../slices/controlPlane/controlPlaneOpenApi";
+
+export type { ProcessActivityStatus, ProcessDiagnostic, ProcessStatus };
 
 /** Where an advised agent comes from; `to_create` is a `process/<key>` entry not created yet. */
 export type ProcessAgentOrigin = "organization" | "team" | "project" | "to_create";
@@ -56,14 +57,7 @@ export interface ProcessApplyPlan {
   refused: ProcessChange[];
   agents_to_create: ProcessAgentToCreate[];
   /** Project folders and wiki pages the application creates or renames. */
-  corpus: ProcessCorpusEffect;
-}
-
-export interface ProcessCorpusEffect {
-  folders_created: number;
-  folders_renamed: number;
-  pages_created: number;
-  pages_renamed: number;
+  corpus: ProcessCorpusPlan;
 }
 
 /** A published team process a project can associate. */
@@ -89,19 +83,17 @@ export interface ProcessMember {
 /** `{role_key: [user_id]}` */
 export type ProcessRoleAssignments = Record<string, string[]>;
 
-export type ProcessPhaseStatus = "locked" | "ready" | "in_progress" | "validated" | "go" | "no_go" | "skipped";
-export type ProcessActivityStatus = "todo" | "in_progress" | "awaiting_validation" | "done" | "skipped";
-export type ProcessStatus = "running" | "to_validate" | "done" | "no_go";
+export type ProcessPhaseStatus = PhaseStatus;
 
-export type ProcessActivityAction =
-  | "start_activity"
-  | "cancel_activity"
-  | "finish_activity"
-  | "validate_activity"
-  | "reopen_activity"
-  | "skip_activity";
-export type ProcessPhaseAction = "validate_phase" | "decide_go" | "decide_no_go" | "skip_phase" | "reopen_phase";
-export type ProcessActionKind = ProcessActivityAction | ProcessPhaseAction | "complete_process" | "link_deliverable";
+export type ProcessActivityAction = Extract<
+  ActionKind,
+  "start_activity" | "cancel_activity" | "finish_activity" | "validate_activity" | "reopen_activity" | "skip_activity"
+>;
+export type ProcessPhaseAction = Extract<
+  ActionKind,
+  "validate_phase" | "decide_go" | "decide_no_go" | "skip_phase" | "reopen_phase"
+>;
+export type ProcessActionKind = ActionKind;
 
 /** The derived view of a project's process: statuses and possible actions, never stored. */
 export interface ProcessViewState {

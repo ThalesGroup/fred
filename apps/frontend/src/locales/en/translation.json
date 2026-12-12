@@ -6338,10 +6338,6 @@
     },
     "wiki": {
       "title": "Wiki",
-      "betaBadge": {
-        "label": "Beta",
-        "tooltip": "This is a proposal, not a finished feature. We're collecting feedback before committing to its design — tell us what works and what doesn't."
-      },
       "resizeRail": "Resize the page list",
       "newPage": "New page",
       "missingTeam": "Missing team id in route.",
@@ -8724,7 +8720,6 @@
         "activitiesFirst": "Validate every required activity first",
         "deliverablesFirst": "Link first: {{names}}",
         "decidedBy": "Only the {{role}} role can decide",
-        "noGoHint": "Stops the process for good",
         "noGoConfirm": "Are you sure you want to stop the process? This decision is final: no activity or phase will be able to move forward.",
         "gateTitle": "Phase validation",
         "decisionTitle": "Go / No-Go decision",

@@ -134,14 +134,8 @@ export function ProcessAgentCard({ agent, onChat }: { agent: ResolvedProcessAgen
           <Icon category="outlined" type={icon} />
         </span>
         <span className={styles.agentIdentity}>
-          <span className={styles.agentName} title={agent.display_name}>
-            {agent.display_name}
-          </span>
-          {agent.role && (
-            <span className={styles.agentRole} title={agent.role}>
-              {agent.role}
-            </span>
-          )}
+          <span className={styles.agentName}>{agent.display_name}</span>
+          {agent.role && <span className={styles.agentRole}>{agent.role}</span>}
         </span>
       </span>
       <span className={styles.agentActions}>

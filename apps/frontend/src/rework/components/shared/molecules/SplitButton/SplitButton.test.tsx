@@ -79,6 +79,12 @@ describe("SplitButton", () => {
     expect(onClick).not.toHaveBeenCalled();
   });
 
+  it("keeps the chevron usable when only the main action is disabled", () => {
+    render({ disabled: true });
+    expect(mainButton().disabled).toBe(true);
+    expect(chevron().disabled).toBe(false);
+  });
+
   it("disables only the chevron with menuDisabled", () => {
     render({ menuDisabled: true });
     expect(mainButton().disabled).toBe(false);

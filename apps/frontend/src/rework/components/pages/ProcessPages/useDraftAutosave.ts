@@ -79,15 +79,20 @@ export class DraftAutosave {
   change(yaml: string, immediate: boolean) {
     this.pending = yaml;
     this.failed = false;
+    // A new edit tries again; a draft still stale gets a new conflict and its reload.
+    this.conflicted = false;
     clearTimeout(this.timer);
     this.timer = setTimeout(() => void this.run(), immediate ? 0 : this.pause);
     if (!this.inflight) this.listener("pending");
   }
 
-  /** Saves what is pending now; resolves to the saved revision, or null if it could not be saved. */
+  /**
+   * Saves what is pending now, retrying a failed save once; resolves to the saved
+   * revision, or null if it could not be saved or the draft is in conflict.
+   */
   async flush(): Promise<number | null> {
     clearTimeout(this.timer);
-    this.conflicted = false;
+    this.failed = false;
     while (this.inflight || (this.pending !== null && !this.failed && !this.conflicted)) {
       await (this.inflight ?? this.run());
     }

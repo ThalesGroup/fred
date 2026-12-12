@@ -162,13 +162,6 @@ describe("TeamWikiPage — interactions", () => {
     });
   };
 
-  it("keeps the beta badge out of the rail header", async () => {
-    mount();
-    await settle();
-
-    expect(container.querySelector('[aria-label="rework.wiki.betaBadge.label"]')).toBeNull();
-  });
-
   const openEditor = async () => {
     mount();
     await settle();

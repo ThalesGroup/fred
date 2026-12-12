@@ -113,7 +113,11 @@ export default function ProcessEditorPage() {
           message={
             errorStatus(query.error) === 404 ? t("rework.processes.errors.notFound") : t("rework.processes.errors.load")
           }
-          action={{ label: t("rework.processes.editor.back"), onClick: () => navigate(`/team/${teamId}/processes`) }}
+          action={{
+            label: t("rework.processes.editor.back"),
+            icon: "arrow_back",
+            onClick: () => navigate(`/team/${teamId}/processes`),
+          }}
         />
       </div>
     );
@@ -210,6 +214,8 @@ export default function ProcessEditorPage() {
             open={assistant.open}
             onClose={assistant.close}
             onBusyChange={assistant.onBusyChange}
+            beforeTurn={assistant.beforeTurn}
+            onLeave={assistant.leave}
           />
         )}
       </div>
