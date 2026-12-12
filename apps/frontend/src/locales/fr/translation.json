@@ -933,6 +933,8 @@
       "attachment": "Pièce jointe"
     },
     "fork": {
+      "noReply": "Impossible de créer une branche à partir de la dernière réponse. Vérifiez que l'action Brancher est disponible.",
+      "queued": "En attente de la dernière réponse pour créer la branche.",
       "action": "Brancher à partir de cette réponse",
       "branch": "Branche de conversation",
       "preparing": "Préparation de la branche...",
@@ -966,7 +968,13 @@
         "team": "Équipe « {{name}} »",
         "teamFallback": "Équipe",
         "personal": "Espace personnel",
-        "platform": "Skills plateforme"
+        "platform": "Skills plateforme",
+        "actions": "Commandes"
+      },
+      "actions": {
+        "new": "Nouvelle conversation avec le même agent",
+        "fork": "Créer une branche à partir de la dernière réponse",
+        "clear": "Supprimer cette conversation et repartir à zéro"
       },
       "loading": "Chargement des commandes…",
       "error": "Les commandes n'ont pas pu être chargées. Tapez / ou $ à nouveau pour réessayer.",
@@ -4689,6 +4697,9 @@
         "answering": "Réponse en cours",
         "awaitingInput": "Réponse attendue",
         "deleteDialog": {
+          "resetTitle": "Réinitialiser cette conversation ?",
+          "resetMessage": "La conversation « {{name}} » sera supprimée avec son historique, ses points de reprise, ses pièces jointes et ses fichiers générés selon les règles de conservation de cet espace. Cette action est irréversible.",
+          "resetConfirm": "Supprimer et recommencer",
           "checkingConsent": "Vérification du partage de la conversation avec le support...",
           "consentError": "Impossible de vérifier le partage de cette conversation. Réessayez.",
           "consentChanged": "Les diagnostics partagés avec le support ont changé. Vérifiez les options actuelles avant de confirmer à nouveau.",
@@ -6715,7 +6726,7 @@
         },
         "fork": {
           "title": "Repartir d'une réponse",
-          "body": "Utilisez Brancher pour repartir de cette réponse dans une nouvelle conversation. La branche reprend le contexte, les pièces jointes envoyées jusque-là et encore disponibles, ainsi que les exports Office éligibles."
+          "body": "Utilisez Brancher sur la réponse de votre choix ou tapez /fork pour repartir de la dernière réponse. La branche reprend le contexte, les pièces jointes envoyées jusque-là et encore disponibles, ainsi que les exports Office éligibles."
         },
         "trace": {
           "title": "Comment l'agent a travaillé",
@@ -6731,7 +6742,7 @@
         },
         "menu": {
           "title": "La liste des commandes",
-          "body": "Elle regroupe les prompts de l'équipe, les vôtres et, sous \"Skills plateforme\", les skills de l'agent. Choisissez avec ↑/↓ puis Entrée, ou continuez à taper pour filtrer."
+          "body": "Elle regroupe les prompts de l'équipe, les vôtres et, sous \"Skills plateforme\", les skills de l'agent. Avec /, la rubrique Commandes propose /new pour ouvrir une conversation, /fork pour créer une branche et /clear pour supprimer la conversation après confirmation."
         },
         "skill": {
           "title": "Utiliser un skill",

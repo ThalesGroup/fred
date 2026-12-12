@@ -163,7 +163,9 @@ export function useManagedChat({
     if (!answer) return "waiting";
     return answer.skipped ? "skipped" : "answered";
   });
-  const [resumingAgentQuestionSessionId, setResumingAgentQuestionSessionId] = useState<string | null>(null);
+  // An approval card disappears before transport preflight finishes. A queued
+  // fork must still see the turn as active until that resume settles.
+  const [resumingHitl, setResumingHitl] = useState<RuntimeAwaitingHumanEvent | null>(null);
   const hitlResumeOwnerRef = useRef<RuntimeAwaitingHumanEvent | null>(null);
   const hitlResumePreparingRef = useRef<RuntimeAwaitingHumanEvent | null>(null);
   const waitResponseRef = useRef(false);
@@ -637,7 +639,7 @@ export function useManagedChat({
     replacePendingHitls([]);
     hitlResumeOwnerRef.current = null;
     hitlResumePreparingRef.current = null;
-    setResumingAgentQuestionSessionId(null);
+    setResumingHitl(null);
     lastHitlExchangeRef.current = null;
     submittedBatchKeysRef.current = new Set();
     hitlDraftsRef.current.clear();
@@ -1335,7 +1337,7 @@ export function useManagedChat({
       const prompt = pendingHitl;
       hitlResumeOwnerRef.current = prompt;
       hitlResumePreparingRef.current = prompt;
-      if (prompt.payload.stage === "agent_question") setResumingAgentQuestionSessionId(prompt.session_id);
+      setResumingHitl(prompt);
       const draftOwner = hitlDraftOwnerRef.current;
       const promptsBeforeResume = pendingHitlsRef.current;
       const remaining =
@@ -1423,7 +1425,7 @@ export function useManagedChat({
           if (hitlResumeOwnerRef.current !== prompt) return;
           hitlResumeOwnerRef.current = null;
           if (hitlResumePreparingRef.current === prompt) hitlResumePreparingRef.current = null;
-          if (prompt.payload.stage === "agent_question") setResumingAgentQuestionSessionId(null);
+          setResumingHitl(null);
         });
     },
     [agentInstanceId, maxChatInputChars, pendingHitl, replacePendingHitls, send, sendHitlResume, showError, t],
@@ -1457,7 +1459,7 @@ export function useManagedChat({
       const owner = prompts[0];
       hitlResumeOwnerRef.current = owner;
       hitlResumePreparingRef.current = owner;
-      setResumingAgentQuestionSessionId(owner.session_id);
+      setResumingHitl(owner);
       const submittedKeys = new Set(prompts.map(hitlKey));
       submittedBatchKeysRef.current = submittedKeys;
       let cleared = false;
@@ -1496,7 +1498,7 @@ export function useManagedChat({
           if (hitlResumeOwnerRef.current !== owner) return;
           hitlResumeOwnerRef.current = null;
           if (hitlResumePreparingRef.current === owner) hitlResumePreparingRef.current = null;
-          setResumingAgentQuestionSessionId(null);
+          setResumingHitl(null);
         });
     },
     [maxChatInputChars, replacePendingHitls, replaceStagedHitlAnswers, sendHitlResume],
@@ -1697,7 +1699,8 @@ export function useManagedChat({
     canSendAllHitl,
     stageHitlAnswer,
     selectHitlTab,
-    resumingAgentQuestionSessionId,
+    resumingAgentQuestionSessionId: resumingHitl?.payload.stage === "agent_question" ? resumingHitl.session_id : null,
+    isResumingHitl: resumingHitl?.session_id === sessionId,
     hitlFreeText,
     setHitlFreeText: setSelectedHitlFreeText,
     selectedLibraryIds: composer.selectedLibraryIds,

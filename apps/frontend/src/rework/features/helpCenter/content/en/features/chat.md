@@ -33,6 +33,8 @@ Use **Branch from this reply** to start a separate conversation from a
 completed reply. The branch keeps the conversation through that reply and
 starts with the source title. Older replies may lack this action.
 
+To branch from the latest reply, send `/fork` on its own.
+
 While the branch is preparing, its row shows a spinner. You can send messages
 when the branch is ready. It inherits attachments sent by the selected reply
 that are still available, along with Office exports whose versions can be

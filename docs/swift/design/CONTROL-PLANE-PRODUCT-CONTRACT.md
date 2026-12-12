@@ -2424,7 +2424,13 @@ is fixed by dependency: attachments/Knowledge-Flow and KPI first
 and runtime transcript in that order (the runtime proves checkpoint and
 filesystem ownership via the transcript), then the `session_metadata` row
 **last** — so a retry can always re-resolve and finish. The filesystem step
-idempotently purges both `scratchpad` and `.deep`; a failure skips transcript
+idempotently purges both `scratchpad` and `.deep`. Before transcript deletion,
+Knowledge Flow also removes the owner's `outputs/<session>/` and
+`spreadsheets/<session>/` trees, including previews. Control Plane calls the
+internal Office deletion route with its service identity for ordinary managed
+sessions. The runtime already calls it for forks. Knowledge Flow requires
+`trace_erasing=true` and derives the workspace from the locked session's
+persisted team, agent and owner. A failure skips transcript
 deletion and preserves metadata for retry. Returns an
 `ErasureReceipt` (per store: count, ok, error); `receipt.ok` is true only when
 every touched store erased cleanly. Idempotent and retry-safe: re-running

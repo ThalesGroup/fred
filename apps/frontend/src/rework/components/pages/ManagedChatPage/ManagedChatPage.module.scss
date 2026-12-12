@@ -173,6 +173,15 @@
   }
 }
 
+.queuedFork {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--spacing-s);
+  color: var(--on-surface);
+  font: var(--font-body-small);
+}
+
 .forkNotice {
   display: grid;
   place-content: center;

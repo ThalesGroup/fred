@@ -5,6 +5,7 @@ import re
 from urllib.parse import unquote, urlsplit
 
 OFFICE_DOWNLOAD_ROUTE = "/fs/download/"
+OFFICE_SESSION_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9._:@+-]*$"
 _VERSIONED = re.compile(
     r"(?:outputs/[^/]+/office-versions/[0-9a-f]{64}/[^/]+\.(?:pptx|pdf|xlsx|preview\.json)"
     r"|spreadsheets/[^/]+/[^/]+-[0-9a-f]{8}\.(?:xlsx|preview\.json))",

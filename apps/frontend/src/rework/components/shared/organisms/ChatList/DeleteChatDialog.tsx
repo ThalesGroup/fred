@@ -19,6 +19,7 @@ export function DeleteChatDialog({
   sessionId,
   agentInstanceId,
   label,
+  resetConversation = false,
   onClose,
   onDeleted,
 }: {
@@ -26,6 +27,7 @@ export function DeleteChatDialog({
   sessionId: string;
   agentInstanceId: string;
   label: string;
+  resetConversation?: boolean;
   onClose: () => void;
   onDeleted: () => void;
 }) {
@@ -36,7 +38,12 @@ export function DeleteChatDialog({
   const consent = useGetTraceConsentQuery({ teamId, sessionId }, { refetchOnMountOrArgChange: true });
   const [remove, removing] = useDeleteTeamSessionControlPlaneV1TeamsTeamIdSessionsSessionIdDeleteMutation();
   const grant = consent.currentData?.consent;
-  const choice = selection?.grantId === grant?.grant_id ? selection : undefined;
+  const choice =
+    resetConversation && grant
+      ? { option: "everyone" as const, grantId: grant.grant_id }
+      : selection?.grantId === grant?.grant_id
+        ? selection
+        : undefined;
   const ready = consent.isSuccess && !consent.isFetching && !consent.isError;
 
   async function confirm() {
@@ -69,8 +76,10 @@ export function DeleteChatDialog({
   return (
     <ConfirmationDialog
       open
-      title={t("title")}
-      message={ready ? t(grant ? "sharedMessage" : "message", { name: label }) : undefined}
+      title={t(resetConversation ? "resetTitle" : "title")}
+      message={
+        ready ? t(resetConversation ? "resetMessage" : grant ? "sharedMessage" : "message", { name: label }) : undefined
+      }
       details={
         <>
           {consent.isError ? (
@@ -82,6 +91,8 @@ export function DeleteChatDialog({
             </>
           ) : !ready ? (
             <p role="status">{t("checkingConsent")}</p>
+          ) : grant && resetConversation ? (
+            <p>{t("everyoneHelp")}</p>
           ) : grant ? (
             <fieldset className={styles.deleteOptions} disabled={removing.isLoading}>
               <legend>{t("sharedOptions")}</legend>
@@ -104,7 +115,7 @@ export function DeleteChatDialog({
           {error && <p role="alert">{t(error)}</p>}
         </>
       }
-      confirmLabel={t(choice?.option ?? "confirm")}
+      confirmLabel={t(resetConversation ? "resetConfirm" : (choice?.option ?? "confirm"))}
       cancelLabel={t("cancel")}
       criticalAction
       confirmDisabled={!ready || removing.isLoading || Boolean(grant && !choice)}

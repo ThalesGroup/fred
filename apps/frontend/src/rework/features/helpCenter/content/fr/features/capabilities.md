@@ -273,8 +273,8 @@ reprend pas un fichier que vous avez modifié vous-même dans Excel. Les modific
 qui ne peuvent pas conserver les références des formules sont refusées avec une
 explication. Certaines
 formules ne sont pas disponibles, comme les nombres aléatoires, les liens vers des
-sites ou vers d'autres fichiers. Supprimer la conversation ne
-supprime pas encore les fichiers qu'elle a produits.
+sites ou vers d'autres fichiers. Les classeurs et leurs aperçus sont
+supprimés avec la conversation selon les règles de conservation de votre espace.
 
 **L'aperçu** — le bouton **Aperçu** de la carte du fichier ouvre le classeur à
 côté de la conversation : une feuille par onglet, les montants et les dates au

@@ -3310,6 +3310,11 @@ def _patch_runtime_erase_ok(monkeypatch: pytest.MonkeyPatch) -> None:
     removes the session), stub the runtime resolution + calls to succeed.
     """
 
+    monkeypatch.setattr(
+        "control_plane_backend.app.context.ApplicationContext.get_service_bearer",
+        AsyncMock(return_value="Bearer workload"),
+    )
+
     async def _resolve(
         self: Any,
         *,
@@ -3517,6 +3522,8 @@ def _build_erasure_deps(
     `team_wiki_store` is the WIKI-05 addition; defaults to a fake that rejects
     nothing rather than `None`, since that step now runs unconditionally.
     """
+    if configuration and not hasattr(configuration.platform, "knowledge_flow_base_url"):
+        configuration.platform.knowledge_flow_base_url = "http://knowledge.internal"
     runtime_http_client: Any = None
 
     def _get_runtime_http_client() -> Any:
@@ -3561,6 +3568,7 @@ def _build_erasure_deps(
         get_task_service=lambda: task_service or _NoopTaskService(),  # type: ignore[arg-type,return-value]
         get_platform_bootstrap_store=lambda: None,  # type: ignore[arg-type,return-value]
         get_runtime_http_client=_get_runtime_http_client,
+        get_service_bearer=AsyncMock(return_value="Bearer workload"),
     )
 
 
@@ -3663,8 +3671,13 @@ def _make_runtime_client(
         async def delete(
             self, url: str, *, headers: dict[str, str], auth: httpx.Auth | None = None
         ) -> httpx.Response:
-            self.calls.append((url, headers))
             request = httpx.Request("DELETE", url, headers=headers)
+            if "/internal/conversation-fork/office/" in url:
+                assert headers == {"Authorization": "Bearer workload"}
+                if self.filesystem_failure == "exports":
+                    return httpx.Response(503, request=request)
+                return httpx.Response(204, request=request)
+            self.calls.append((url, headers))
             if "/agents/checkpoints/" in url:
                 if self.checkpoint_error:
                     return httpx.Response(502, text="boom", request=request)
@@ -4019,7 +4032,7 @@ async def test_erase_session_history_failure_isolated_others_still_erased(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    "filesystem_failure", ["false", "malformed", "http", "network"]
+    "filesystem_failure", ["false", "malformed", "http", "network", "exports"]
 )
 async def test_erase_session_filesystem_failure_retains_history_and_retries(
     monkeypatch: pytest.MonkeyPatch,
@@ -4069,7 +4082,12 @@ async def test_erase_session_filesystem_failure_retains_history_and_retries(
     )
 
     first_by_store = {result.store: result for result in first.stores}
-    assert first_by_store[STORE_CONVERSATION_FILESYSTEM].ok is False
+    failed_store = (
+        "workspace_exports"
+        if filesystem_failure == "exports"
+        else STORE_CONVERSATION_FILESYSTEM
+    )
+    assert first_by_store[failed_store].ok is False
     assert first_by_store["runtime_history"].ok is False
     assert "skipped" in (first_by_store["runtime_history"].error or "")
     assert first_by_store["session_metadata"].ok is False
