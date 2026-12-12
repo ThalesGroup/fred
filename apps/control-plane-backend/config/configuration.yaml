@@ -24,10 +24,10 @@ observability:
     process_metrics_interval_sec: 0
 
 scheduler:
-  enabled: false
+  enabled: true
   # temporal: requires Temporal server + run-worker process
-  # memory: execute lifecycle pass in API process (no worker needed)
-  backend: temporal
+  # memory: run tasks in the API process, as for local ingestion
+  backend: memory
   temporal:
     host: localhost:7233
     namespace: default

@@ -145,7 +145,7 @@ async def test_office_erasure_requires_a_fenced_session_and_uses_its_owner(monke
     from httpx import ASGITransport, AsyncClient
     from sqlalchemy import text
     from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
-    from fred_core.security.local_forks import local_fork_bearer
+    from fred_core.security.fork_workload import ForkWorkload
 
     monkeypatch.setenv("HOME", str(tmp_path))
     settings = SimpleNamespace(conversation_fork_client_id="local-dev", user=SimpleNamespace(enabled=False), m2m=SimpleNamespace(enabled=False), rebac=None, profile=None)
@@ -166,7 +166,7 @@ async def test_office_erasure_requires_a_fenced_session_and_uses_its_owner(monke
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost") as client:
         path = "/internal/conversation-fork/office/chat.1"
         assert (await client.delete(path)).status_code == 403
-        client.headers["authorization"] = await local_fork_bearer("http://localhost")
+        client.headers["authorization"] = await ForkWorkload(loopback_only=True).bearer("http://localhost", None)
         assert (await client.delete(path)).status_code == 409
         workspace.scoped_areas.erase_conversation_exports.assert_not_awaited()
         async with db.begin() as conn:

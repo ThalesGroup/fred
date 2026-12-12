@@ -130,11 +130,7 @@ from fred_core.security.delegation import (
     enforce_account_status,
     holds_caller_role,
 )
-from fred_core.security.local_forks import (
-    local_forks_enabled,
-    local_fork_request,
-    loopback_service,
-)
+from fred_core.security.fork_workload import ForkWorkload, loopback_service
 from fred_core.security.models import AuthorizationError
 from fred_core.security.rebac.rebac_engine import (
     ORGANIZATION_ID,
@@ -6925,8 +6921,7 @@ def _build_agent_router(
     max_chat_input_chars: int,
     base_url: str = "",
     *,
-    conversation_fork_client_id: str | None = None,
-    local_forks: bool = False,
+    fork_workload: ForkWorkload = ForkWorkload(),
 ) -> APIRouter:
     """
     Build the FastAPI router for agent execution.
@@ -6940,7 +6935,6 @@ def _build_agent_router(
     """
     from fred_core.security.oidc import (
         get_current_user,
-        is_conversation_fork_workload,
         require_own_credential_or_service,
     )
 
@@ -6960,10 +6954,14 @@ def _build_agent_router(
 
     # In single-user mode CP owns the admin workspace while unauthenticated
     # turns (including queued turns) are stored under the anonymous history ID.
-    local_owner = "admin"
+    workspace_owner = "admin" if fork_workload.loopback_only else None
 
     def _history_owner(owner: str) -> str:
-        return "unknown" if local_forks else owner
+        if workspace_owner is None:
+            return owner
+        if owner != workspace_owner:
+            raise HTTPException(403, "fork_owner_unavailable")
+        return "unknown"
 
     async def _authorize_erasure(
         session_id: str,
@@ -6971,19 +6969,15 @@ def _build_agent_router(
         container: PodApplicationContext = Depends(get_pod_container),
         caller: KeycloakUser | None = Depends(_erase_credential),
     ) -> tuple[KeycloakUser | None, bool]:
-        if is_managed_fork_session_id(session_id) and (
-            local_forks
-            or (
-                caller is not None
-                and is_conversation_fork_workload(caller, conversation_fork_client_id)
-            )
-        ):
+        is_fork = is_managed_fork_session_id(session_id)
+        workload = is_fork and await fork_workload.accepts(request, caller)
+        if is_fork and fork_workload.loopback_only and not workload:
+            raise HTTPException(403, "fork_service_required")
+        if workload:
             base_url = container.configuration.platform.control_plane_url
             if not base_url:
                 raise HTTPException(503, "fork_erasure_unavailable")
-            if local_forks and (
-                not loopback_service(base_url) or not await local_fork_request(request)
-            ):
+            if fork_workload.loopback_only and not loopback_service(base_url):
                 raise HTTPException(403, "fork_service_required")
             try:
                 response = await container.get_control_plane_http_client().get(
@@ -8042,8 +8036,8 @@ def _build_agent_router(
                 detail="No history store configured — session history is unavailable.",
             )
         caller_uid = caller.uid if caller is not None else None
-        if local_forks and is_managed_fork_session_id(session_id):
-            caller_uid = _history_owner(local_owner)
+        if workspace_owner and is_managed_fork_session_id(session_id):
+            caller_uid = _history_owner(workspace_owner)
         if isinstance(history_store, PostgresHistoryStore):
             messages = await history_store.get(
                 session_id=session_id,
@@ -8085,7 +8079,7 @@ def _build_agent_router(
                 scope_office_links(
                     inherited,
                     prefix,
-                    local_owner if local_forks else caller_uid,
+                    workspace_owner or caller_uid,
                     scope,
                     copies,
                 )
@@ -8180,7 +8174,12 @@ def _build_agent_router(
             )
         ):
             raise HTTPException(404)
-        snapshot = await history.editing_version(session_id, caller.uid, version)
+        owner = (
+            _history_owner(caller.uid)
+            if is_managed_fork_session_id(session_id)
+            else caller.uid
+        )
+        snapshot = await history.editing_version(session_id, owner, version)
         if snapshot is None or snapshot.capability_id not in registry:
             raise HTTPException(404)
         capability = registry.capability(snapshot.capability_id)
@@ -8355,20 +8354,13 @@ def _build_agent_router(
         request: Request,
         caller: KeycloakUser = Depends(require_own_credential_or_service),
     ) -> None:
-        authorized = (
-            not security_enabled and await local_fork_request(request)
-            if local_forks
-            else is_conversation_fork_workload(caller, conversation_fork_client_id)
-        )
-        if not authorized:
+        if not await fork_workload.accepts(request, caller):
             raise HTTPException(status_code=403, detail="fork_service_required")
 
     def _fork_definition(
         request: _ConversationForkScope,
     ) -> ReActAgentDefinition | GraphAgentDefinition:
         _refuse_reserved_session_id(request.source_session_id)
-        if local_forks and request.owner_user_id != local_owner:
-            raise HTTPException(403, "fork_owner_unavailable")
         definition = registry.get(request.template_id)
         if definition is None:
             raise HTTPException(status_code=409, detail="fork_agent_unavailable")
@@ -9881,12 +9873,11 @@ def create_agent_app(
             security_enabled=security_enabled,
             max_chat_input_chars=config.app.max_chat_input_chars,
             base_url=base_url,
-            conversation_fork_client_id=config.security.conversation_fork_client_id,
-            local_forks=(
-                local_forks_enabled(
-                    config.security, config.storage.postgres.sqlite_path
-                )
-                and loopback_service(config.ai.knowledge_flow_url)
+            fork_workload=ForkWorkload.from_config(
+                config.security,
+                config.storage.postgres.sqlite_path
+                if loopback_service(config.ai.knowledge_flow_url)
+                else None,
             ),
         )
     )

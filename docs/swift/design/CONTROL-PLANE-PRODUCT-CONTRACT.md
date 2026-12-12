@@ -5886,14 +5886,15 @@ with an idempotent workflow ID. Temporal retries the Runtime copy up to three
 times. The queue is the configured lifecycle task queue with `-forks` appended
 and has two concurrent activity slots per worker replica. Temporal receives
 the target ID and retry generation, with copy settings stored in PostgreSQL.
-Shared deployments require Temporal and Control Plane workload credentials.
+Temporal delivery requires Control Plane workload credentials.
 
-The [single-user SQLite configuration](../ops/migrations/local-conversation-forks.md)
-also supports preparation on loopback (2026-12-12). With the same local scheduler
-selection as ingestion, FastAPI runs a background task after the create or
-retry response. It claims the pending generation once in SQL, then calls the
-same Runtime copy and completion code. There is no local polling worker or
-automatic redelivery after shutdown. Other configurations offer no anchors.
+Control Plane selects the backend just like Knowledge Flow ingestion
+(2026-12-12). With `scheduler.enabled: true` and `scheduler.backend: memory`,
+FastAPI runs a background task after the create or retry response. It claims
+the pending generation once in SQL, then calls the same Runtime copy and
+completion code. There is no polling worker or automatic redelivery after
+shutdown in this mode. The [single-user SQLite configuration](../ops/migrations/local-conversation-forks.md)
+uses private loopback credentials. Disabling the scheduler hides fork anchors.
 
 A reservation expires after five minutes, including when all workers are
 unavailable. The owner can retry a retryable failed target using

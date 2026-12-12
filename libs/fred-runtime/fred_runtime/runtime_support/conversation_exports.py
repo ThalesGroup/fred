@@ -5,7 +5,7 @@ import httpx
 from fred_core.filesystem.office_files import office_workspace_path
 from fred_core.history.history_schema import ChatMessage
 from fred_core.history.postgres_history_store import PostgresHistoryStore
-from fred_core.security.local_forks import loopback_service
+from fred_core.security.fork_workload import loopback_service
 from pydantic import TypeAdapter
 
 from fred_runtime.runtime_context import get_runtime_context

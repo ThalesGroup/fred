@@ -48,7 +48,7 @@ from control_plane_backend.sessions.fork_preparation import (
     prepare_fork,
     reserve_conversation_fork,
     retry_conversation_fork,
-    schedule_local_fork,
+    schedule_fork,
 )
 from control_plane_backend.sessions.fork_workflow import (
     ConversationForkWorkflow,
@@ -59,7 +59,7 @@ from control_plane_backend.sessions.store import (
     SessionMetadataStore,
 )
 from fastapi import BackgroundTasks, HTTPException, Request
-from fred_core.security.local_forks import local_fork_bearer
+from fred_core.security.fork_workload import ForkWorkload
 from fred_core import KeycloakUser
 from fred_core.common import TeamId
 from fred_core.history.managed_session_erasure import SESSION_ERASURE_HEADER
@@ -105,7 +105,7 @@ async def test_fork_erasure_confirms_only_a_pending_fork_on_the_bound_runtime(
     deps = cast(
         ProductServiceDependencies,
         SimpleNamespace(
-            local_forks=local,
+            fork_workload=ForkWorkload("local-cp", loopback_only=local),
             configuration=SimpleNamespace(
                 security=SimpleNamespace(m2m=SimpleNamespace(client_id="local-cp"))
             ),
@@ -124,7 +124,7 @@ async def test_fork_erasure_confirms_only_a_pending_fork_on_the_bound_runtime(
     assert unrelated_caller.value.status_code == 403
     store.get.assert_not_awaited()
     if local:
-        token = await local_fork_bearer("http://localhost")
+        token = await deps.fork_workload.bearer("http://localhost", None)
         request = Request(
             {
                 **request.scope,
@@ -229,7 +229,7 @@ def _dependencies(
     return cast(
         ProductServiceDependencies,
         SimpleNamespace(
-            local_forks=False,
+            fork_workload=ForkWorkload("local-cp"),
             get_session_metadata_store=lambda: store,
             get_session_attachment_store=lambda: SessionAttachmentStore(engine),
             get_agent_instance_store=lambda: agents,
@@ -533,14 +533,47 @@ async def test_expiry_and_manual_retry_fence_the_previous_workflow(
 
 
 @pytest.mark.asyncio
-async def test_memory_scheduler_without_local_opt_in_refuses_forks(
+async def test_only_memory_dispatches_after_the_response(engines):
+    copies = []
+
+    async def runtime(req: httpx.Request) -> httpx.Response:
+        assert req.headers["authorization"] == "Bearer test-workload"
+        if req.url.path.endswith("anchors"):
+            return httpx.Response(200, json=["selected"])
+        copies.append(json.loads(req.content)["target_session_id"])
+        return httpx.Response(200, json={"final_rank": 1, "attachment_ids": []})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(runtime)) as client:
+        api = _dependencies(engines[0], client)
+        for backend in (SchedulerBackend.TEMPORAL, SchedulerBackend.MEMORY):
+            api.configuration.scheduler.backend = backend
+            target = await _reserve(
+                api,
+                CreateConversationForkRequest(
+                    exchange_id="selected", creation_key=uuid4()
+                ),
+            )
+            tasks = BackgroundTasks()
+            schedule_fork(tasks, api, target)
+            assert not copies
+            await tasks()
+            stored = await api.get_session_metadata_store().get(target.session_id)
+            assert stored is not None
+            if backend == SchedulerBackend.TEMPORAL:
+                assert stored.fork_status == "preparing" and not copies
+            else:
+                assert stored.fork_status == "ready" and copies == [target.session_id]
+
+
+@pytest.mark.asyncio
+async def test_disabled_scheduler_refuses_forks(
     tmp_path: Path,
 ) -> None:
     engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'unused.sqlite'}")
     runtime = AsyncMock(side_effect=AssertionError("Forks must be disabled"))
     async with httpx.AsyncClient(transport=httpx.MockTransport(runtime)) as http:
         api = _dependencies(engine, http)
-        api.configuration.scheduler.backend = SchedulerBackend.MEMORY
+        api.configuration.scheduler.enabled = False
         assert (
             await list_conversation_fork_anchors(
                 deps=api, team_id=TEAM, user_id=OWNER, source_session_id=SOURCE
@@ -827,8 +860,8 @@ async def test_local_background_task_claims_once_and_retries_the_same_branch(
     async with httpx.AsyncClient(transport=httpx.MockTransport(runtime)) as client:
         api, other = (_dependencies(engine, client) for engine in engines)
         for deps in (api, other):
-            deps.local_forks = True
-            deps.configuration.scheduler.enabled = False
+            deps.fork_workload = ForkWorkload(loopback_only=True)
+            deps.configuration.scheduler.backend = SchedulerBackend.MEMORY
             deps.configuration.security.m2m.enabled = False
             # A catalog entry without local opt-in must not receive the credential.
             assert (
@@ -850,8 +883,8 @@ async def test_local_background_task_claims_once_and_retries_the_same_branch(
         )
         target = await _reserve(api, key)
         tasks, duplicate = BackgroundTasks(), BackgroundTasks()
-        schedule_local_fork(tasks, api, target)
-        schedule_local_fork(duplicate, other, await _reserve(other, key))
+        schedule_fork(tasks, api, target)
+        schedule_fork(duplicate, other, await _reserve(other, key))
         assert not copies
         await asyncio.gather(tasks(), duplicate())
         assert copies == [target.session_id]
@@ -868,7 +901,7 @@ async def test_local_background_task_claims_once_and_retries_the_same_branch(
                 deps=deps, team_id=TEAM, user_id=OWNER, session_id=target.session_id
             )
             tasks = BackgroundTasks()
-            schedule_local_fork(tasks, deps, record)
+            schedule_fork(tasks, deps, record)
             return tasks
 
         tasks, concurrent = await asyncio.gather(retry(api), retry(other))

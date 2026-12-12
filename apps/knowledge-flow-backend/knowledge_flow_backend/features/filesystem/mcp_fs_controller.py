@@ -22,8 +22,8 @@ from urllib.parse import quote
 from fastapi import APIRouter, Depends, File, HTTPException, Path, Query, Request, Response, UploadFile
 from fred_core import AuthorizationError, KeycloakUser, get_current_user
 from fred_core.filesystem.office_files import OFFICE_DOWNLOAD_ROUTE, OFFICE_SESSION_PATTERN, office_workspace_path
-from fred_core.security.local_forks import local_fork_request, local_forks_enabled
-from fred_core.security.oidc import is_conversation_fork_workload, require_own_credential_or_service
+from fred_core.security.fork_workload import ForkWorkload
+from fred_core.security.oidc import require_own_credential_or_service
 from pydantic import BaseModel, Field
 from sqlalchemy import text
 
@@ -51,12 +51,8 @@ class _OfficeCopyRequest(BaseModel):
 
 async def _office_workload(request: Request, caller: KeycloakUser = Depends(require_own_credential_or_service)) -> None:
     config = get_configuration()
-    authorized = (
-        await local_fork_request(request)
-        if local_forks_enabled(config.security, config.storage.postgres.sqlite_path)
-        else is_conversation_fork_workload(caller, config.security.conversation_fork_client_id)
-    )
-    if not authorized:
+    workload = ForkWorkload.from_config(config.security, config.storage.postgres.sqlite_path)
+    if not await workload.accepts(request, caller):
         raise HTTPException(403)
 
 

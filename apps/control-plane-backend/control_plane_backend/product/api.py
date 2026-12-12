@@ -55,10 +55,8 @@ from fred_core.history.history_schema import (
     SESSION_BINDING_HEADER,
 )
 from fred_core.kpi import runtime_stage_timer
-from fred_core.security.local_forks import local_fork_request
 from fred_core.security.oidc import (
     decode_jwt,
-    is_conversation_fork_workload,
     require_own_credential_or_service,
 )
 from fred_core.security.structure import LOCAL_DEV_CLIENT_ID, PrincipalContext
@@ -184,7 +182,7 @@ from control_plane_backend.sessions.fork_preparation import (
     list_conversation_fork_anchors,
     reserve_conversation_fork,
     retry_conversation_fork,
-    schedule_local_fork,
+    schedule_fork,
 )
 from control_plane_backend.teams.service import require_team_access
 
@@ -2074,14 +2072,7 @@ async def authorize_fork_erasure(
     request: Request,
     caller: KeycloakUser = Depends(require_own_credential_or_service),
 ) -> Response:
-    authorized = (
-        await local_fork_request(request)
-        if deps.local_forks
-        else is_conversation_fork_workload(
-            caller, deps.configuration.security.m2m.client_id
-        )
-    )
-    if not authorized:
+    if not await deps.fork_workload.accepts(request, caller):
         raise HTTPException(403, "fork_service_required")
     session = await deps.get_session_metadata_store().get(session_id)
     if (
@@ -2207,7 +2198,7 @@ async def post_conversation_fork(
         source_session_id=session_id,
         request=body,
     )
-    schedule_local_fork(background_tasks, deps, record)
+    schedule_fork(background_tasks, deps, record)
     return SessionListItem.model_validate(record, from_attributes=True)
 
 
@@ -2238,7 +2229,7 @@ async def post_retry_conversation_fork(
     record = await retry_conversation_fork(
         deps=deps, team_id=team_id, user_id=user.uid, session_id=session_id
     )
-    schedule_local_fork(background_tasks, deps, record)
+    schedule_fork(background_tasks, deps, record)
     return SessionListItem.model_validate(record, from_attributes=True)
 
 

@@ -3,7 +3,7 @@ schema: 1
 title: "Prepare conversation forks on a single-user SQLite workstation"
 impact: minor
 configuration: local
-configuration_reason: "Only the three development configuration.yaml files opt into local-dev forks. Knowledge Flow now uses the Control Plane SQLite path for session and attachment access. Production values and the Temporal worker are unchanged."
+configuration_reason: "The development configuration.yaml files opt into local-dev forks and select the memory scheduler in Control Plane as in Knowledge Flow. Knowledge Flow now uses the Control Plane SQLite path for session and attachment access. Production values and the Temporal worker are unchanged."
 ---
 
 ## Applicability
@@ -23,7 +23,10 @@ home for a fresh demo. Keep the workstation services private.
 Use the development `configuration.yaml` files. They select
 `security.conversation_fork_client_id: local-dev`, SQLite and disabled user,
 M2M and ReBAC security without a security profile. Control Plane must bind to
-loopback and select the local scheduler (including `scheduler.enabled: false`).
+loopback. As in Knowledge Flow, the development config sets
+`scheduler.enabled: true` and `scheduler.backend: memory`. This also enables
+the existing in-process lifecycle pass after team member removal. Disabling
+the scheduler disables branching. The Temporal worker requires M2M credentials.
 The fred-agents catalog entry must use `preparation_client_id: local-dev`.
 Keep the three service URLs on loopback. Control Plane creates
 `~/.fred/local-fork.key` with owner-only permissions on first use.
