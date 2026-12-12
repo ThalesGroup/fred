@@ -166,6 +166,22 @@ impl Files {
     async fn copy(&self, document: Uuid, content: Uuid) -> (u16, Value) {
         self.f.worker("POST", &format!("/session-forks/{}/files", self.target), json!({"attempt_id":self.attempt,"source_document_id":document,"source_content_id":content}), "fork-worker").await
     }
+    async fn work(&self) -> Value {
+        let response = self
+            .f
+            .worker(
+                "GET",
+                &format!(
+                    "/session-forks/{}/work?attempt_id={}",
+                    self.target, self.attempt
+                ),
+                Value::Null,
+                "fork-worker",
+            )
+            .await;
+        assert_eq!(response.0, 200, "{response:?}");
+        response.1
+    }
     async fn bytes(&self, result: &Value) -> Bytes {
         let id = Uuid::parse_str(result["target_content_id"].as_str().unwrap()).unwrap();
         let key: String = sqlx::query_scalar("select object_key from document_content where id=$1")
@@ -241,6 +257,8 @@ async fn fork_files_missing_bytes_are_terminal_but_outages_and_failed_puts_retry
     .await
     .unwrap();
     assert!(!terminal);
+    assert_eq!(t.work().await["files_ready"], false);
+    assert_eq!(t.f.confirm(t.target, t.attempt, None).await.0, 409);
     t.objects.unavailable.store(false, Ordering::SeqCst);
     t.objects.fail_put.store(true, Ordering::SeqCst);
     assert_eq!(t.copy(doc, content).await.0, 503);
@@ -418,6 +436,258 @@ async fn fork_files_attachments_reingest_and_charge_new_bytes_with_unique_versio
     let full = t.copy(other, content).await;
     assert_eq!(full.0, 422, "{full:?}");
     assert_eq!(full.1["code"], "conversation_files_exceeded");
+}
+
+#[tokio::test]
+#[ignore = "needs disposable Postgres: CONTROL_PLANE_IT_POSTGRES"]
+async fn fork_files_readiness_waits_for_publication_and_retries_ingestion_without_recopying() {
+    let mut t = Files::new(Limits::default()).await;
+    t.enable_processing().await;
+    let (source, content) = t.file("source", "attachment.pdf", b"bytes").await;
+    let copied = t.copy(source, content).await;
+    assert_eq!(copied.0, 200, "{copied:?}");
+    let document = Uuid::parse_str(copied.1["target_document_id"].as_str().unwrap()).unwrap();
+    let first: Uuid = sqlx::query_scalar("select id from document_processing where document_id=$1")
+        .bind(document)
+        .fetch_one(&t.f.pool)
+        .await
+        .unwrap();
+    let pending = t.work().await;
+    assert_eq!(pending["files_ready"], false);
+    assert!(pending["files_error"].is_null());
+    assert_eq!(t.f.confirm(t.target, t.attempt, None).await.0, 409);
+
+    sqlx::query("update document_processing set status='failed',completed_at=clock_timestamp(),error_code='worker_failed' where id=$1")
+        .bind(first).execute(&t.f.pool).await.unwrap();
+    let failed = t.work().await;
+    assert_eq!(failed["files_ready"], false);
+    assert_eq!(
+        failed["files_error"],
+        "Conversation attachment processing failed."
+    );
+    assert_eq!(t.f.confirm(t.target, t.attempt, None).await.0, 409);
+    assert_eq!(
+        t.f.confirm(t.target, t.attempt, Some("Processing failed."))
+            .await
+            .0,
+        204
+    );
+    let previous = t.attempt;
+    let (a, b) = tokio::join!(t.f.fork(t.target, "reply"), t.f.fork(t.target, "reply"));
+    assert_eq!(a.0, 202, "{a:?}");
+    assert_eq!(b.0, 202, "{b:?}");
+    t.attempt = t.f.attempt(t.target).await;
+    assert_ne!(t.attempt, previous);
+    assert_eq!(t.f.confirm(t.target, previous, None).await.0, 409);
+    let attempts: Vec<(Uuid,Option<Uuid>,String)> = sqlx::query_as("select id,retry_of,status from document_processing where document_id=$1 order by created_at,id")
+        .bind(document).fetch_all(&t.f.pool).await.unwrap();
+    assert_eq!(attempts.len(), 2);
+    assert_eq!(attempts[1].1, Some(first));
+    assert_eq!(attempts[1].2, "pending");
+    assert_eq!(t.copy(source, content).await, copied);
+    let uploads: i64 =
+        sqlx::query_scalar("select count(*) from document_upload where session_id=$1")
+            .bind(t.target)
+            .fetch_one(&t.f.pool)
+            .await
+            .unwrap();
+    assert_eq!(uploads, 1);
+    let pending = t.work().await;
+    assert_eq!(pending["files_ready"], false);
+    assert!(pending["files_error"].is_null());
+
+    // Simulate the processor's committed indexing result, preserving SQL constraints.
+    let generation = Uuid::new_v4();
+    sqlx::query("insert into generation(id,processing_id,document_id,stage,execution_id,activity_id,attempt,expires_at,prefix,committed_at,vector_ordinals,cleanup_after) values($1,$2,$3,'indexing',$1,$1,1,clock_timestamp()+interval '1 hour',$1::text,clock_timestamp(),'{}',clock_timestamp()+interval '2 hours')")
+        .bind(generation).bind(attempts[1].0).bind(document).execute(&t.f.pool).await.unwrap();
+    sqlx::query("update document_processing set status='succeeded',stage='done',completed_at=clock_timestamp() where id=$1")
+        .bind(attempts[1].0).execute(&t.f.pool).await.unwrap();
+    // Processing success without official publication is insufficient.
+    assert_eq!(t.work().await["files_ready"], false);
+    assert_eq!(t.f.confirm(t.target, t.attempt, None).await.0, 409);
+    sqlx::query("update document set published_generation=$2 where id=$1")
+        .bind(document)
+        .bind(generation)
+        .execute(&t.f.pool)
+        .await
+        .unwrap();
+    assert_eq!(t.work().await["files_ready"], false);
+    sqlx::query("update document set retrievable=true,retrieval_id=$2,retrieval_actor='alice',retrieval_target=true,retrieval_phase='ready',retrieval_confirmed=false where id=$1")
+        .bind(document).bind(Uuid::new_v4()).execute(&t.f.pool).await.unwrap();
+    assert_eq!(t.work().await["files_ready"], false);
+    sqlx::query("update document set retrieval_confirmed=true where id=$1")
+        .bind(document)
+        .execute(&t.f.pool)
+        .await
+        .unwrap();
+    // Neither readiness nor confirmation reopens the source after a completed copy.
+    sqlx::query("delete from document where session_id=$1")
+        .bind(t.f.source)
+        .execute(&t.f.pool)
+        .await
+        .unwrap();
+    sqlx::query("delete from session_metadata where session_id=$1")
+        .bind(t.f.source)
+        .execute(&t.f.pool)
+        .await
+        .unwrap();
+    assert_eq!(t.work().await["files_ready"], true);
+    assert_eq!(t.f.confirm(t.target, t.attempt, None).await.0, 204);
+    assert_eq!(t.f.confirm(t.target, t.attempt, None).await.0, 204);
+    assert_eq!(
+        t.f.confirm(t.target, t.attempt, Some("Late failure"))
+            .await
+            .0,
+        409
+    );
+}
+
+#[tokio::test]
+#[ignore = "needs disposable Postgres: CONTROL_PLANE_IT_POSTGRES"]
+async fn fork_files_readiness_warns_for_missing_sources_but_refuses_deleted_copies() {
+    let t = Files::new(Limits::default()).await;
+    assert_eq!(t.work().await["files_ready"], true);
+    let unavailable = t.copy(Uuid::new_v4(), Uuid::new_v4()).await;
+    assert_eq!(unavailable.0, 200, "{unavailable:?}");
+    let work = t.work().await;
+    assert_eq!(work["files_ready"], true);
+    assert_eq!(
+        work["file_warnings"],
+        json!(["Some source files are unavailable."])
+    );
+    let (source, content) = t.source("output.pdf", b"bytes").await;
+    let copied = t.copy(source, content).await;
+    assert_eq!(copied.0, 200, "{copied:?}");
+    assert_eq!(t.work().await["files_ready"], true);
+    let document = Uuid::parse_str(copied.1["target_document_id"].as_str().unwrap()).unwrap();
+    sqlx::query("delete from document where id=$1")
+        .bind(document)
+        .execute(&t.f.pool)
+        .await
+        .unwrap();
+    let missing = t.work().await;
+    assert_eq!(missing["files_ready"], false);
+    assert_eq!(
+        missing["files_error"],
+        "A copied conversation file is no longer available."
+    );
+    assert_eq!(missing["file_warnings"], work["file_warnings"]);
+    assert_eq!(t.f.confirm(t.target, t.attempt, None).await.0, 409);
+}
+
+#[tokio::test]
+#[ignore = "needs disposable Postgres: CONTROL_PLANE_IT_POSTGRES"]
+async fn fork_files_processing_claims_and_publishes_only_while_target_is_live() {
+    use control_plane::processing::{cleanup::VectorPlan, models::*, store};
+    for retire in [false, true] {
+        let mut t = Files::new(Limits::default()).await;
+        t.enable_processing().await;
+        // Keep the synthetic original JSON-readable for the HTTP fixture helper.
+        let (source, content) = t.file("source", "attachment.pdf", b"\"bytes\"").await;
+        let copied = t.copy(source, content).await;
+        assert_eq!(copied.0, 200, "{copied:?}");
+        let document = Uuid::parse_str(copied.1["target_document_id"].as_str().unwrap()).unwrap();
+        let id: Uuid =
+            sqlx::query_scalar("select id from document_processing where document_id=$1")
+                .bind(document)
+                .fetch_one(&t.f.pool)
+                .await
+                .unwrap();
+        let processing = t.f.state.processing.as_ref().unwrap();
+        let work = store::row(&t.f.pool, id)
+            .await
+            .unwrap()
+            .work(processing.installation);
+        for stage in [Stage::Preparation, Stage::Extraction, Stage::Indexing] {
+            let descriptor = processing
+                .claim(Claim {
+                    work: work.clone(),
+                    stage,
+                    execution_id: Uuid::new_v4(),
+                    activity_id: Uuid::new_v4(),
+                    attempt: 1,
+                })
+                .await
+                .unwrap();
+            if stage == Stage::Preparation {
+                let original =
+                    t.f.worker(
+                        "GET",
+                        &format!(
+                            "/document-processing/{id}/original?generation={}",
+                            descriptor.generation
+                        ),
+                        Value::Null,
+                        "worker",
+                    )
+                    .await;
+                assert_eq!(original.0, 200, "{original:?}");
+            }
+            let indexing = stage == Stage::Indexing;
+            if indexing {
+                processing
+                    .plan_vectors(VectorPlan {
+                        work: work.clone(),
+                        generation: descriptor.generation,
+                        count: 1,
+                    })
+                    .await
+                    .unwrap();
+            }
+            let metadata = json!({"identity":{"document_uid":document},"source":{"retrievable":true},"processing":{"stages":{"vector":"done"}}}).to_string();
+            let mut artifacts = vec![];
+            for (name, bytes) in [
+                ("metadata.json", metadata.as_bytes()),
+                ("output.md", b"text".as_slice()),
+                ("chunks.jsonl", b"{}".as_slice()),
+            ] {
+                t.objects.values.lock().unwrap().insert(
+                    format!("/fixture/{}{name}", descriptor.output_prefix),
+                    (
+                        Bytes::copy_from_slice(bytes),
+                        processing.installation.to_string(),
+                    ),
+                );
+                artifacts.push(Artifact {
+                    path: name.into(),
+                    size: bytes.len() as i64,
+                    sha256: format!("{:x}", Sha256::digest(bytes)),
+                });
+            }
+            if indexing && retire {
+                assert_eq!(
+                    t.f.person("DELETE", &t.f.path(t.target), Value::Null)
+                        .await
+                        .0,
+                    202
+                );
+            }
+            let result = processing
+                .commit(Commit {
+                    work: work.clone(),
+                    stage,
+                    manifest: Manifest {
+                        generation: descriptor.generation,
+                        artifacts,
+                        chunks: i64::from(indexing),
+                        vectors: i64::from(indexing),
+                        vector_ordinals: if indexing { vec![0] } else { vec![] },
+                        rows: None,
+                    },
+                })
+                .await;
+            if indexing && retire {
+                assert!(result.is_err());
+                assert_eq!(t.f.confirm(t.target, t.attempt, None).await.0, 404);
+            } else {
+                assert!(result.is_ok(), "{result:?}");
+                assert_eq!(t.work().await["files_ready"], indexing);
+            }
+        }
+        if !retire {
+            assert_eq!(t.f.confirm(t.target, t.attempt, None).await.0, 204);
+        }
+    }
 }
 
 #[tokio::test]

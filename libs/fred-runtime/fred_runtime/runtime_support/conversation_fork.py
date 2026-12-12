@@ -1,6 +1,6 @@
 # Copyright Thales 2026
 # SPDX-License-Identifier: Apache-2.0
-"""Internal SQL snapshot copy; no API, worker or product readiness is enabled.
+"""Internal SQL snapshot copy; product readiness remains owned by Control Plane.
 
 The future Control Plane caller must reserve a non-executable target and authorize
 both identities before calling. Resource references require copying/remapping before
@@ -265,6 +265,79 @@ async def _resource_values(conn, cp, table, where, resources, target):
             )
 
 
+def validate_fork_warnings(warnings: tuple[str, ...]) -> None:
+    if len(warnings) > 20 or any(
+        not isinstance(item, str) or not 1 <= len(item) <= 256 for item in warnings
+    ):
+        raise ValueError("fork_invalid_warnings")
+
+
+async def read_runtime_fork(
+    cp: FredSqlCheckpointer,
+    history: PostgresHistoryStore,
+    *,
+    source: str,
+    target: str,
+    exchange_id: str,
+    association: dict[str, str],
+    active_turn: ActiveTurn,
+) -> HistoryForkReply | None:
+    """Verify a complete runtime receipt without reading its source or copying again.
+
+    This is storage evidence only: the worker must still wait for Control Plane's
+    file readiness before confirming the complete conversation preparation.
+    """
+    if (
+        source == target
+        or any(str(UUID(value)) != value for value in (source, target))
+        or active_turn.session_id != target
+        or history._engine is not cp.store.engine
+        or active_turn.store.engine is not cp.store.engine
+    ):
+        raise ValueError("fork_invalid_receipt_context")
+    await cp._ensure_tables()
+    async with (
+        asyncio.timeout(_COPY_TIMEOUT_SECONDS),
+        make_session_factory(cp.store.engine).begin() as session,
+    ):
+        conn = await session.connection()
+        if conn.dialect.name == "postgresql":
+            await conn.execute(text("SET LOCAL statement_timeout = '15s'"))
+            await conn.execute(text("SET LOCAL lock_timeout = '100ms'"))
+        await active_turn.fence(conn)
+        receipt = await history.fork_reply(
+            session, target, exchange_id, association, _MAX_DECODE_BYTES
+        )
+        if receipt is None:
+            return None
+        owner = cp.thread_owner_table
+        binding = (
+            await conn.execute(
+                select(owner.c.user_id, owner.c.binding_json)
+                .where(owner.c.thread_id == target)
+                .with_for_update(read=True, nowait=True)
+            )
+        ).first()
+        if (
+            receipt.copied_from != source
+            or receipt.anchor is None
+            or receipt.anchor.thread_id
+            not in (target, f"{target}:{association['instance_id']}")
+            or receipt.resources_hash is None
+            or len(receipt.resources_hash) != 64
+            or receipt.warnings is None
+            or binding is None
+            or binding.user_id != association["subject_id"]
+            or binding.binding_json != association
+        ):
+            raise ValueError("fork_receipt_mismatch")
+        validate_fork_warnings(receipt.warnings)
+        await _checkpoints(
+            conn, cp, receipt.anchor.thread_id, None, receipt.anchor.checkpoint_id
+        )
+        return receipt
+
+
 async def plan_runtime_fork(cp, history, **kwargs) -> ForkResourcePlan:
     """Plan the exact retained prefix under the existing target lease, without writes."""
     resources = ForkResources(
@@ -290,6 +363,7 @@ async def copy_runtime_fork(
     | None = None,
     capability_registry: CapabilityRegistry | None = None,
     prepared_capabilities: PreparedCapabilityFork | None = None,
+    warnings: tuple[str, ...] = (),
     _planning: ForkResources | None = None,
 ) -> HistoryForkReply:
     """Materialize trusted CP inputs atomically; the receipt never means ready.
@@ -299,6 +373,7 @@ async def copy_runtime_fork(
     not access. The caller owns target lease acquisition/release. No source lease is
     needed: a later source turn cannot change the selected committed ancestry.
     """
+    validate_fork_warnings(warnings)
     if source == target or any(str(UUID(value)) != value for value in (source, target)):
         raise ValueError("fork_invalid_sessions")
     if (
@@ -368,7 +443,7 @@ async def copy_runtime_fork(
         ):
             if _planning is not None:
                 raise ValueError("fork_target_already_exists")
-            if receipt.resources_hash != digest:
+            if receipt.resources_hash != digest or receipt.warnings != warnings:
                 raise ValueError("fork_resource_receipt_mismatch")
             if target_owner is None:
                 raise ValueError("fork_binding_missing")
@@ -508,7 +583,19 @@ async def copy_runtime_fork(
             await conn.execute(
                 update(SessionHistoryRow)
                 .where(h.c.session_id == target, h.c.rank == reply.rank)
-                .values(fork_copy_resources_hash=digest)
+                .values(
+                    fork_copy_resources_hash=digest,
+                    fork_copy_warnings_json=list(warnings),
+                )
+            )
+        if resources is None:
+            await conn.execute(
+                update(SessionHistoryRow)
+                .where(
+                    SessionHistoryRow.session_id == target,
+                    SessionHistoryRow.rank == reply.rank,
+                )
+                .values(fork_copy_warnings_json=list(warnings))
             )
         for thread in {target, target_thread}:
             await conn.execute(

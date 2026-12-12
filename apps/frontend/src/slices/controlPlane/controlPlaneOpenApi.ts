@@ -6494,8 +6494,13 @@ export type ForkFileRequest = {
   source_content_id: string;
   source_document_id: string;
 };
+export type Readiness = {
+  file_warnings: string[];
+  files_error: string | null;
+  files_ready: boolean;
+};
 export type ForkState = "pending" | "ready" | "failed";
-export type ForkWork = {
+export type ForkWork = Readiness & {
   agent_configuration_revision: number;
   agent_instance_id: string;
   attempt_id: string;

@@ -6,6 +6,7 @@
 
 pub(crate) mod dispatch;
 mod files;
+pub(crate) use files::processing_writer;
 
 use super::{SessionDetails, SessionRecord, association_conflict, owned};
 use crate::{
@@ -232,6 +233,7 @@ async fn create(
             current.agent_configuration_revision,
             instance.configuration_revision,
         )?;
+        files::retry_processing(&s, &mut tx, body.session_id, &user.uid).await?;
         sqlx::query("update session_metadata set fork_state='pending',fork_attempt_id=$2,fork_error=null,fork_warnings='{}' where session_id=$1")
             .bind(body.session_id).bind(attempt).execute(&mut *tx).await?;
     } else {
@@ -296,6 +298,10 @@ pub struct ForkWork {
     pub agent_configuration_revision: i64,
     pub state: ForkState,
     pub installation_id: Uuid,
+    /// Derived only for the worker response; copying files needs identity alone.
+    #[sqlx(skip)]
+    #[serde(flatten)]
+    pub(crate) files: files::Readiness,
 }
 
 async fn work(pool: &PgPool, id: Uuid) -> AppResult<ForkWork> {
@@ -332,11 +338,12 @@ async fn context(
     ApiPath(id): ApiPath<Uuid>,
     ApiQuery(attempt): ApiQuery<Attempt>,
 ) -> AppResult<Json<ForkWork>> {
-    let row = work(&s.pool, id).await?;
+    let mut row = work(&s.pool, id).await?;
     crate::capability_preparation::worker(&s, &caller, &row.runtime_id)?;
     if row.attempt_id != attempt.attempt_id {
         return Err(stale());
     }
+    row.files = files::readiness(&s.pool, id).await?;
     Ok(Json(row))
 }
 
@@ -394,6 +401,13 @@ async fn confirm(pool: &PgPool, id: Uuid, input: ForkConfirmation) -> AppResult<
             .bind(id).fetch_one(&mut *tx).await?;
         if !timely {
             return Err(stale());
+        }
+        if !files::readiness(&mut *tx, id).await?.files_ready {
+            return Err(AppError::problem(
+                StatusCode::CONFLICT,
+                "session_fork_files_not_ready",
+                "Conversation files have not completed preparation.",
+            ));
         }
     }
     sqlx::query("update session_metadata set fork_state=$2,fork_error=$3,fork_warnings=$4 where session_id=$1")

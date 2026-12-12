@@ -538,8 +538,25 @@ and the existing object write fence and purge. Object transfers precede the SQL
 transaction; restoration uses the capability's own stores in that transaction.
 All retained reply manifests travel with the prefix so earlier replies can be
 forked again. Capture failure preserves the transcript but withholds its fork
-anchor. These internal primitives are not wired to a worker and never declare a
-conversation ready.
+anchor.
+
+The existing preparation worker also runs `PrepareConversationFork`. It reads
+canonical work from Control Plane, takes the existing target active-turn lease,
+copies exact files and capability objects, then commits history, checkpoints and
+editing state in one SQL transaction. No model or tool runs during preparation.
+Its private receipt retains bounded warnings, so a restarted worker can verify
+the target and reconfirm after source erasure without reconstructing the plan.
+Control Plane's derived file readiness must also pass: copied attachments need a
+published, retrievable generation before the conversation can become ready.
+Missing sources produce warnings; quota refusal, invalid snapshots and failed
+ingestion refuse completion. An explicit retry reuses file receipts and retries
+failed ingestion. Retirement and superseded attempts never reopen the target.
+
+This worker shares the existing Temporal queue, workload identity, HTTP transport,
+heartbeat and two-activity concurrency bound with capability preparation. The
+native `fred_agents --mode worker` entrypoint supplies the existing writable-document
+restore function. Template advertisement and the browser fork flow remain disabled;
+worker checks alone do not establish a deployed user journey.
 
 Each private capability namespace is bounded to 128 MiB and 10,000 objects;
 manifests are bounded to 8 MiB. Fork preparation also bounds the union of retained

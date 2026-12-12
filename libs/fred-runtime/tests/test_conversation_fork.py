@@ -587,3 +587,60 @@ async def test_receipt_is_unique_and_not_rebound(sqlite):
                 )
     finally:
         await lease.release()
+
+
+async def test_complete_receipt_replay_survives_source_and_rejects_mismatches(sqlite):
+    cp, history, lease, _, _ = await seed(sqlite)
+    args: dict[str, Any] = dict(
+        source=SESSION,
+        target=OTHER,
+        exchange_id="exchange-1",
+        association=ASSOCIATION,
+        active_turn=lease,
+    )
+    try:
+        assert await fork.read_runtime_fork(cp, history, **args) is None
+        plan = await fork.plan_runtime_fork(cp, history, **args)
+        warnings = ("Some source files are unavailable.",)
+        receipt = await fork.copy_runtime_fork(
+            cp, history, **args, resource_plan=plan, file_mappings=(), warnings=warnings
+        )
+        await history.delete_session(SESSION)
+        await cp.adelete_session_threads(SESSION, derived_prefix=f"{SESSION}:")
+        assert await fork.read_runtime_fork(cp, history, **args) == receipt
+        assert receipt.warnings == warnings
+        with pytest.raises(ValueError, match="receipt_mismatch"):
+            await fork.read_runtime_fork(
+                cp, history, **{**args, "source": str(uuid4())}
+            )
+        with pytest.raises(ValueError, match="resource_receipt_mismatch"):
+            await fork.copy_runtime_fork(
+                cp, history, **args, resource_plan=plan, file_mappings=()
+            )
+        async with sqlite.begin() as conn:
+            await conn.execute(
+                delete(cp.blobs_table).where(cp.blobs_table.c.thread_id == OTHER)
+            )
+        with pytest.raises(ValueError, match="blob_missing"):
+            await fork.read_runtime_fork(cp, history, **args)
+    finally:
+        await lease.release()
+
+
+@pytest.mark.integration_postgres
+@pytest.mark.parametrize(
+    "warnings", [[1], [""], ["x"] * 21, ["x" * 257], ["a\n" * 129], {}]
+)
+async def test_receipt_warning_sql_bounds(database, warnings):
+    _, engine = database
+    _, _, lease, _, _ = await seed(engine)
+    try:
+        with pytest.raises(DBAPIError):
+            async with engine.begin() as conn:
+                await conn.execute(
+                    update(SessionHistoryRow)
+                    .where(SessionHistoryRow.session_id == SESSION)
+                    .values(fork_copy_warnings_json=warnings)
+                )
+    finally:
+        await lease.release()

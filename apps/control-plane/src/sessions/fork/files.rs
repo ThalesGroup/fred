@@ -9,6 +9,127 @@ use crate::documents::{
     models::{Destination, FileMetadata, UploadRow},
 };
 
+#[derive(Default, Serialize, ToSchema)]
+pub(crate) struct Readiness {
+    pub files_ready: bool,
+    #[schema(required = true)]
+    pub files_error: Option<String>,
+    pub file_warnings: Vec<String>,
+}
+
+/// A copy receipt proves independent bytes, not completed attachment ingestion.
+/// Read only target-owned facts so a committed copy survives source erasure.
+pub(super) async fn readiness<'e>(ex: impl sqlx::PgExecutor<'e>, id: Uuid) -> AppResult<Readiness> {
+    let (pending, missing, failed, unavailable): (bool, bool, bool, bool) = sqlx::query_as(
+        "select coalesce(bool_or(f.target_document_id is null and f.unavailable_code is null
+            or d.purpose='source' and not coalesce(d.current_content_id=f.target_content_id
+                and g.id is not null and g.committed_at is not null and g.stage='indexing'
+                and published.content_id=f.target_content_id and published.status='succeeded'
+                and d.retrievable and not d.retrievable_pending, false)),false),
+            coalesce(bool_or(f.target_document_id is not null and
+                (d.id is null or d.deletion_id is not null or d.session_id is distinct from $1
+                or c.id is null or c.published_at is null or c.cleaned_at is not null)),false),
+            coalesce(bool_or(d.purpose='source' and latest.status='failed'),false),
+            coalesce(bool_or(f.unavailable_code is not null),false)
+        from session_fork_file f
+        left join document d on d.id=f.target_document_id
+        left join document_content c on c.id=f.target_content_id and c.document_id=d.id
+        left join generation g on g.id=d.published_generation and g.document_id=d.id
+        left join document_processing published on published.id=g.processing_id
+        left join lateral (select p.status from document_processing p
+            where p.document_id=d.id and p.content_id=f.target_content_id
+            order by p.created_at desc,p.id desc limit 1) latest on true
+        where f.target_session_id=$1",
+    )
+    .bind(id)
+    .fetch_one(ex)
+    .await?;
+    Ok(Readiness {
+        files_ready: !pending && !missing && !failed,
+        files_error: if missing {
+            Some("A copied conversation file is no longer available.".into())
+        } else if failed {
+            Some("Conversation attachment processing failed.".into())
+        } else {
+            None
+        },
+        file_warnings: if unavailable {
+            vec!["Some source files are unavailable.".into()]
+        } else {
+            vec![]
+        },
+    })
+}
+
+/// Only an explicit fork retry starts another ingestion attempt; activity retries
+/// and file-receipt replays must not repeatedly restart a failing processor.
+pub(super) async fn retry_processing(
+    s: &AppState,
+    tx: &mut Transaction<'_, Postgres>,
+    id: Uuid,
+    actor: &str,
+) -> AppResult<()> {
+    let failed: Vec<(Uuid, Uuid)> = sqlx::query_as(
+        "select distinct d.id,p.id from session_fork_file f
+        join document d on d.id=f.target_document_id and d.current_content_id=f.target_content_id
+        join lateral (select p.id,p.status from document_processing p
+            where p.document_id=d.id and p.content_id=f.target_content_id
+            order by p.created_at desc,p.id desc limit 1) p on p.status='failed'
+        where f.target_session_id=$1 and d.session_id=$1 and d.purpose='source'
+            and d.deletion_id is null order by d.id",
+    )
+    .bind(id)
+    .fetch_all(&mut **tx)
+    .await?;
+    for (document, previous) in failed {
+        s.processing
+            .as_deref()
+            .ok_or_else(crate::processing::unavailable)?
+            .admit(
+                tx,
+                actor,
+                Uuid::new_v4(),
+                document,
+                &crate::processing::models::Start {
+                    profile: crate::processing::models::Profile::Fast,
+                    retry_of: Some(previous),
+                },
+            )
+            .await?;
+    }
+    Ok(())
+}
+
+/// A pending fork's exact copied attachment can finish its admitted ingestion.
+/// Ordinary attachment writers still require a ready conversation.
+pub(crate) async fn processing_writer(
+    storage: &Storage,
+    row: &crate::processing::store::Row,
+) -> AppResult<Option<Transaction<'static, Postgres>>> {
+    let Some(id) = row.session_id else {
+        return Ok(None);
+    };
+    let preparing: bool = sqlx::query_scalar(
+        "select exists(select 1 from session_metadata where session_id=$1 and fork_state='pending')",
+    )
+    .bind(id)
+    .fetch_one(&storage.pool)
+    .await?;
+    if !preparing {
+        return Ok(None);
+    }
+    let work = work(&storage.pool, id).await?;
+    let mut tx = transaction(storage, &work).await?;
+    pending(&mut tx, &work).await?;
+    let copied: bool = sqlx::query_scalar("select exists(select 1 from session_fork_file f join document d on d.id=f.target_document_id where f.target_session_id=$1 and f.target_document_id=$2 and f.target_content_id=$3 and d.session_id=$1 and d.space_id=$4 and d.deletion_id is null and d.purpose='source')")
+        .bind(id).bind(row.summary.document_id).bind(row.content_id).bind(work.space_id)
+        .fetch_one(&mut *tx).await?;
+    if !copied || row.actor != work.subject_id || row.space_id != work.space_id {
+        return Err(AppError::Forbidden);
+    }
+    Ok(Some(tx))
+}
+
 #[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ForkFileRequest {

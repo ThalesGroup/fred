@@ -4,11 +4,13 @@
 
 import asyncio
 import hashlib
+import json
 import os
 from datetime import datetime, timezone
 from io import BytesIO
 from uuid import uuid4
 
+import httpx
 import pytest
 import pytest_asyncio
 from alembic import command
@@ -43,6 +45,7 @@ from fred_core.history.postgres_history_store import (
     PostgresHistoryStore,
     create_history_schema,
 )
+from fred_runtime.app.conversation_fork_worker import ConversationForkWorker
 from fred_runtime.capabilities.objects import bind_capability_objects
 from fred_runtime.capabilities.registry import CapabilityRegistry
 from fred_runtime.conversation_filesystem import ConversationFilesystemService
@@ -63,6 +66,8 @@ from langgraph.checkpoint.base import empty_checkpoint
 from sqlalchemy import delete, select, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+from temporalio.exceptions import ApplicationError
+from temporalio.testing import ActivityEnvironment
 
 
 @pytest_asyncio.fixture(
@@ -127,8 +132,9 @@ async def editor_database(tmp_path, monkeypatch, request):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("selected_rank", [0, 1])
+@pytest.mark.parametrize("through_worker", [False, True])
 async def test_editor_reply_states_survive_source_erasure_and_recursive_fork(
-    tmp_path, monkeypatch, selected_rank, editor_database
+    tmp_path, monkeypatch, selected_rank, through_worker, editor_database
 ):
     engine = editor_database
     fence = SessionFence(engine) if engine.dialect.name == "postgresql" else None
@@ -238,7 +244,84 @@ async def test_editor_reply_states_survive_source_erasure_and_recursive_fork(
                 ),
             )
 
-        async def fork(origin, destination, rank):
+        installation = uuid4()
+        worker_states = {}
+        confirmations = {}
+
+        async def fork(origin, destination, rank, *, resume=False):
+            if through_worker:
+                if destination not in worker_states:
+                    worker_states[destination] = {
+                        "session_id": destination,
+                        "attempt_id": str(uuid4()),
+                        "source_session_id": origin,
+                        "source_exchange_id": f"reply-{rank}",
+                        "subject_id": association["subject_id"],
+                        "space_id": association["space_id"],
+                        "agent_instance_id": association["instance_id"],
+                        "template_id": association["template_id"],
+                        "runtime_id": association["runtime_id"],
+                        "agent_configuration_revision": 1,
+                        "installation_id": str(installation),
+                        "state": "pending",
+                        "files_ready": True,
+                        "files_error": None,
+                        "file_warnings": [],
+                    }
+                    confirmations[destination] = []
+                work = worker_states[destination]
+
+                async def control_plane(request):
+                    if request.url.path.endswith("/work"):
+                        assert request.url.params["attempt_id"] == work["attempt_id"]
+                        return httpx.Response(200, json=work)
+                    assert request.url.path.endswith("/confirm")
+                    result = json.loads(request.content)
+                    assert result["error"] is None
+                    confirmations[destination].append(result)
+                    if destination == target and not resume:
+                        raise httpx.ReadError("lost acknowledgement", request=request)
+                    work["state"] = "ready"
+                    return httpx.Response(204)
+
+                async with httpx.AsyncClient(
+                    base_url="http://cp.invalid",
+                    transport=httpx.MockTransport(control_plane),
+                ) as client:
+
+                    async def request(method, path, **kwargs):
+                        response = await client.request(method, path, **kwargs)
+                        response.raise_for_status()
+                        return response
+
+                    # A new worker instance represents process restart; no cached plan.
+                    worker = ConversationForkWorker(
+                        request,
+                        association["runtime_id"],
+                        installation,
+                        registry,
+                        filesystem,
+                        fence,
+                        cp,
+                        history,
+                        None,
+                    )
+                    submission = {
+                        "session_id": destination,
+                        "attempt_id": work["attempt_id"],
+                    }
+                    if destination == target and not resume:
+                        with pytest.raises(ApplicationError, match="fork_interrupted"):
+                            await ActivityEnvironment().run(worker.prepare, submission)
+                    else:
+                        await ActivityEnvironment().run(worker.prepare, submission)
+                        assert work["state"] == "ready"
+                        if resume:
+                            assert (
+                                confirmations[destination][0]
+                                == confirmations[destination][1]
+                            )
+                return
             lease = await ActiveTurnStore(engine).take(destination)
             assert lease is not None
             args = dict(
@@ -326,6 +409,10 @@ async def test_editor_reply_states_survive_source_erasure_and_recursive_fork(
                 )
                 is None
             )
+
+        if through_worker:
+            # Both source SQL and objects are gone. Only target receipt can recover.
+            await fork(source, target, selected_rank, resume=True)
 
         async def rendered(session):
             async def load_base():

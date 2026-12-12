@@ -1692,3 +1692,41 @@ fn fork_file_copy_requires_exact_ids_and_publishes_typed_terminal_receipts() {
             .contains(&json!("content_id"))
     );
 }
+
+#[test]
+fn fork_work_includes_required_readiness_without_a_nested_wire_object() {
+    let api = schema();
+    let operation = &api["paths"]["/control-plane/v1/session-forks/{session_id}/work"]["get"];
+    assert_eq!(
+        operation["responses"]["200"]["content"]["application/json"]["schema"]["$ref"],
+        "#/components/schemas/ForkWork"
+    );
+    let schemas = &api["components"]["schemas"];
+    let work = schemas["ForkWork"]["allOf"].as_array().unwrap();
+    assert!(
+        work.iter()
+            .any(|part| part["$ref"] == "#/components/schemas/Readiness")
+    );
+    assert!(
+        work.iter()
+            .all(|part| part["properties"].get("files").is_none())
+    );
+    let readiness = &schemas["Readiness"];
+    for field in ["files_ready", "files_error", "file_warnings"] {
+        assert!(
+            readiness["required"]
+                .as_array()
+                .unwrap()
+                .contains(&json!(field))
+        );
+    }
+    assert_eq!(readiness["properties"]["files_ready"]["type"], "boolean");
+    assert_eq!(
+        readiness["properties"]["files_error"]["type"],
+        json!(["string", "null"])
+    );
+    assert_eq!(
+        readiness["properties"]["file_warnings"]["items"]["type"],
+        "string"
+    );
+}

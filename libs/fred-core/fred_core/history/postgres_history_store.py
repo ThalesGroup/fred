@@ -244,6 +244,7 @@ class HistoryForkReply:
     anchor: HistoryForkAnchor | None
     copied_from: str | None
     resources_hash: str | None = None
+    warnings: tuple[str, ...] | None = None
 
 
 class PostgresHistoryStore(BaseHistoryStore):
@@ -319,6 +320,7 @@ class PostgresHistoryStore(BaseHistoryStore):
                     h.fork_checkpoint_id,
                     h.fork_copy_source_session_id,
                     h.fork_copy_resources_hash,
+                    h.fork_copy_warnings_json,
                     case((size <= max_settings_bytes, h.fork_capabilities_json)).label(
                         "fork_capabilities_json"
                     ),
@@ -372,6 +374,9 @@ class PostgresHistoryStore(BaseHistoryStore):
             anchor,
             row.fork_copy_source_session_id,
             row.fork_copy_resources_hash,
+            tuple(row.fork_copy_warnings_json)
+            if row.fork_copy_warnings_json is not None
+            else None,
         )
 
     async def copy_fork_prefix(
@@ -499,6 +504,7 @@ class PostgresHistoryStore(BaseHistoryStore):
             "session_id": literal(target),
             "metadata_json": metadata,
             "fork_copy_resources_hash": literal(None),
+            "fork_copy_warnings_json": literal(None),
             "fork_copy_source_session_id": case(
                 (h.rank == final_rank, literal(source))
             ),

@@ -967,8 +967,9 @@ An identical request replays the reservation; after failure it starts a new atte
 A completed replay does not need the source conversation. New reservations require
 current agent access and configuration and a discovered template advertising
 `supports_conversation_fork`; absence means false. They also require the existing
-preparation workload identity and storage installation. Current native runtimes do
-not advertise this complete preparation contract, so no incomplete fork is activated.
+preparation workload identity and storage installation. The native preparation
+worker implements the copy protocol; template advertisement and the browser fork
+flow remain disabled pending their integration.
 
 Session detail/list responses retain incomplete forks with `fork.state` equal to
 `pending`, `ready` or `failed`, source provenance, a bounded error and warnings.
@@ -991,7 +992,13 @@ a runtime SQL copy receipt alone is insufficient. Missing source files become
 warnings. The worker must fence target writes using the runtime's existing active
 turn mechanism and honour retirement. Late/superseded callbacks cannot revive a
 conversation. Retry preserves its pinned agent revision; a changed revision needs
-a new fork. These CP contract tests do not establish an integrated worker or UI journey.
+a new fork. Work responses derive `files_ready`, `files_error` and `file_warnings`
+from existing copy receipts, documents and processing state. Confirmation checks
+the same readiness under the target locks: source attachments need their exact
+published content and a retrievable generation; deliverables need their exact
+live content. A failed ingestion or deleted copy refuses completion. Retrying a
+failed fork reuses `Processing::admit` for failed attachment ingestions without
+recopying their bytes. These local contracts do not establish a deployed UI journey.
 
 The same owning workload calls `POST /session-forks/{session_id}/files` with
 `{attempt_id, source_document_id, source_content_id}`. It copies only the exact
@@ -1006,8 +1013,8 @@ retryable errors; a settled failed upload is retried through the existing journa
 Reservation and publication require the current pending attempt. Completed receipts
 remain replayable after source deletion, including after the fork becomes ready.
 `session_fork_file` is target-owned data, not a delivery observation; source UUIDs
-are provenance and carry no cascading foreign keys. This endpoint remains a dormant
-worker protocol and does not activate a native worker, turn admission or UI fork.
+are provenance and carry no cascading foreign keys. The native preparation worker
+uses this endpoint; public template advertisement and UI activation are separate.
 
 Admission and current space Read apply to all operations. Session ownership is
 always the authenticated subject; space membership, Write/Manage and platform roles

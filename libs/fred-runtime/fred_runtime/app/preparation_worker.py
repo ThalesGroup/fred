@@ -6,11 +6,14 @@ import asyncio
 import hashlib
 import logging
 import signal
+from collections.abc import Awaitable
 from contextlib import suppress
 from datetime import timedelta
+from typing import TypeVar
 from uuid import UUID
 
 import httpx
+from fred_core.history.postgres_history_store import PostgresHistoryStore
 from fred_core.logs.context import operation_log_scope
 from fred_core.logs.log_setup import dependency_wait_level, log_setup
 from fred_core.scheduler.temporal_client_provider import TemporalClientProvider
@@ -29,16 +32,24 @@ from temporalio.worker.workflow_sandbox import (
 
 from fred_runtime.app.config import AgentPodConfig
 from fred_runtime.app.container import build_pod_container
+from fred_runtime.app.conversation_fork_worker import (
+    ConversationForkWorker,
+    RestoreWritable,
+)
 from fred_runtime.app.security import prepare_authorization
 from fred_runtime.capabilities import CapabilityRegistry, boot_capability_registry
 from fred_runtime.capabilities.objects import bind_capability_objects
-from fred_runtime.capabilities.preparation_workflow import PrepareCapability
+from fred_runtime.capabilities.preparation_workflow import (
+    PrepareCapability,
+    PrepareConversationFork,
+)
 from fred_runtime.capabilities.text_client import KnowledgeFlowTextClient
 from fred_runtime.common.outbound_credentials import (
     DelegationRuntime,
     build_workload_token_provider,
 )
 from fred_runtime.runtime_support import aclose_token_refresh_client
+from fred_runtime.runtime_support.sql_checkpointer import FredSqlCheckpointer
 
 logger = logging.getLogger(__name__)
 # Fred's package entrypoint imports its HTTP client. Keep that import outside
@@ -57,6 +68,22 @@ def failure_summary(error: Exception) -> str:
             f" status={error.response.status_code} {request.method} {request.url.path}"
         )
     return summary
+
+
+T = TypeVar("T")
+
+
+async def with_heartbeat(operation: Awaitable[T]) -> T:
+    task = asyncio.ensure_future(operation)
+    try:
+        while not task.done():
+            activity.heartbeat()
+            await asyncio.wait({task}, timeout=20)
+        return task.result()
+    finally:
+        if not task.done():
+            task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
 
 
 class PreparationWorker:
@@ -92,7 +119,7 @@ class PreparationWorker:
             raise ValueError("Preparation requires a workload identity")
         async with self.client.stream(
             method,
-            f"{base.rstrip('/')}/capability-preparations{path}",
+            f"{base.rstrip('/')}{path}",
             headers={"Authorization": f"Bearer {lease.token}"},
             follow_redirects=False,
             params=params,
@@ -110,7 +137,7 @@ class PreparationWorker:
 
     async def context(self, preparation_id: str) -> PreparationContext:
         identity = str(UUID(preparation_id))
-        response = await self.request("GET", f"/{identity}")
+        response = await self.request("GET", f"/capability-preparations/{identity}")
         work = PreparationWork.model_validate(response.json())
         if (
             work.installation_id != self.installation_id
@@ -142,7 +169,9 @@ class PreparationWorker:
             )
             capability = self.registry.capability(ctx.work.capability_id)
             content = await self.request(
-                "GET", f"/{ctx.work.preparation_id}/content", max_bytes=ctx.work.size
+                "GET",
+                f"/capability-preparations/{ctx.work.preparation_id}/content",
+                max_bytes=ctx.work.size,
             )
             if (
                 len(content.content) != ctx.work.size
@@ -160,26 +189,17 @@ class PreparationWorker:
                     credentials=self.credentials,
                 ),
             )
-            task = asyncio.create_task(capability.prepare(ctx))
-            try:
-                while not task.done():
-                    activity.heartbeat()
-                    await asyncio.wait({task}, timeout=20)
-                result = task.result()
-                # SQL result precedes confirmation. A retry reuses it, then reconfirms.
-                await self.request(
-                    "POST",
-                    f"/{ctx.work.preparation_id}/confirm",
-                    json=result.model_dump(),
-                )
-                logger.info(
-                    "Capability preparation confirmed",
-                    extra={"outcome": "failed" if result.error else "ready"},
-                )
-            finally:
-                if not task.done():
-                    task.cancel()
-                await asyncio.gather(task, return_exceptions=True)
+            result = await with_heartbeat(capability.prepare(ctx))
+            # SQL result precedes confirmation. A retry reuses it, then reconfirms.
+            await self.request(
+                "POST",
+                f"/capability-preparations/{ctx.work.preparation_id}/confirm",
+                json=result.model_dump(),
+            )
+            logger.info(
+                "Capability preparation confirmed",
+                extra={"outcome": "failed" if result.error else "ready"},
+            )
         except ApplicationError as error:
             logger.warning(
                 "Capability preparation refused",
@@ -204,7 +224,9 @@ class PreparationWorker:
         if ctx.work.state != "obsolete":
             return
         await self.registry.capability(ctx.work.capability_id).retire_preparation(ctx)
-        await self.request("POST", f"/{ctx.work.preparation_id}/cleaned")
+        await self.request(
+            "POST", f"/capability-preparations/{ctx.work.preparation_id}/cleaned"
+        )
 
     async def cleanup_once(self) -> None:
         def retrying(identity: str | None, error: Exception) -> None:
@@ -219,7 +241,9 @@ class PreparationWorker:
 
         try:
             reply = await self.request(
-                "GET", "/cleanup", params={"runtime_id": self.config.app.runtime_id}
+                "GET",
+                "/capability-preparations/cleanup",
+                params={"runtime_id": self.config.app.runtime_id},
             )
             identities = reply.json()
         except Exception as error:
@@ -243,7 +267,9 @@ class PreparationWorker:
         while True:
             try:
                 reply = await self.request(
-                    "GET", "/worker", params={"runtime_id": self.config.app.runtime_id}
+                    "GET",
+                    "/capability-preparations/worker",
+                    params={"runtime_id": self.config.app.runtime_id},
                 )
                 return reply.json()
             except (httpx.TransportError, httpx.HTTPStatusError) as error:
@@ -273,7 +299,9 @@ class PreparationWorker:
             await asyncio.sleep(10)
 
 
-async def run_preparation_worker(config: AgentPodConfig) -> None:
+async def run_preparation_worker(
+    config: AgentPodConfig, *, restore_writable: RestoreWritable | None = None
+) -> None:
     # The API's lifespan does not run here.
     log_setup(
         service_name=config.app.runtime_id,
@@ -299,12 +327,14 @@ async def run_preparation_worker(config: AgentPodConfig) -> None:
         container.initialize_control_plane_client(
             workload_token_provider=credentials.workload_token_provider
         )
-        await prepare_authorization(container, conversations=False)
+        await prepare_authorization(container)
         engine = container.get_sql_engine()
         if engine is None:
             raise ValueError("Capability worker requires SQL storage")
         await container.initialize_filesystem()
-        bind_capability_objects(registry, container.get_filesystem())
+        bind_capability_objects(
+            registry, container.get_filesystem(), container.session_fence
+        )
         runner = PreparationWorker(
             config,
             registry,
@@ -318,14 +348,33 @@ async def run_preparation_worker(config: AgentPodConfig) -> None:
             return
         queue = binding["task_queue"]
         runner.installation_id = UUID(binding["installation_id"])
+        checkpointer, history = (
+            container.get_checkpointer(),
+            container.get_history_store(),
+        )
+        if not isinstance(checkpointer, FredSqlCheckpointer) or not isinstance(
+            history, PostgresHistoryStore
+        ):
+            raise ValueError("Preparation worker requires conversation SQL storage")
+        forks = ConversationForkWorker(
+            runner.request,
+            config.app.runtime_id,
+            runner.installation_id,
+            registry,
+            container.get_filesystem(),
+            container.session_fence,
+            checkpointer,
+            history,
+            restore_writable,
+        )
         temporal = await TemporalClientProvider(config.scheduler.temporal).get_client()
         cleanup = asyncio.create_task(runner.cleanup())
         async with Worker(
             temporal,
             task_queue=queue,
-            workflows=[PrepareCapability],
+            workflows=[PrepareCapability, PrepareConversationFork],
             workflow_runner=WORKFLOW_RUNNER,
-            activities=[runner.prepare],
+            activities=[runner.prepare, forks.prepare],
             max_concurrent_activities=2,
             graceful_shutdown_timeout=timedelta(seconds=30),
         ):
