@@ -37,7 +37,7 @@ Keep the three service URLs on loopback. Control Plane creates
    Use the same home directory and the development `configuration.yaml`
    files. All three applications point to `~/.fred/fred.sqlite3`.
    Knowledge Flow checks session ownership in this database directly.
-2. Start the development stack with `make run HOST=127.0.0.1`. The root
+2. Run `CONFIG_FILE=./config/configuration.yaml make run HOST=127.0.0.1`. The root
    command upgrades all schemas before starting the services. For custom
    paths, use one database for all three services.
 
