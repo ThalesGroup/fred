@@ -993,7 +993,9 @@ pub(crate) async fn rename_page_in_transaction(
 }
 
 /// Rewrites an ordinary page's text from its current text as a new published
-/// revision, same contract as `create_page_in_transaction`.
+/// revision, same contract as `create_page_in_transaction`. The page row is
+/// locked first: a concurrent save waits for the transaction instead of making
+/// this edit stale between its read and its write.
 pub(crate) async fn edit_page_in_transaction(
     conn: &mut PgConnection,
     space: Uuid,
@@ -1001,6 +1003,11 @@ pub(crate) async fn edit_page_in_transaction(
     id: Uuid,
     edit: impl FnOnce(&str) -> Option<String>,
 ) -> crate::error::AppResult<()> {
+    sqlx::query("select 1 from wiki_page where page_id=$1 and space_id=$2 for update")
+        .bind(id)
+        .bind(space)
+        .execute(&mut *conn)
+        .await?;
     let current = page(conn, space, id).await.map_err(app_error)?;
     // The edit may decline: the page then stays as it is.
     let Some(content_md) = edit(&current.content_md) else {

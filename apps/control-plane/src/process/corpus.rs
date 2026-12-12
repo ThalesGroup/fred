@@ -503,10 +503,18 @@ pub(super) async fn follow_up(
             }
         }
     };
-    crate::wiki::edit_page_in_transaction(conn, space, person, page, |content| {
+    let edited = crate::wiki::edit_page_in_transaction(conn, space, person, page, |content| {
         follow_up_within(content, &line, crate::wiki::MAX_PAGE_CHARS)
     })
-    .await?;
+    .await;
+    match edited {
+        // The line is a record of the decision, never a condition of it: a page
+        // that changed under it goes without the line rather than undo the decision.
+        Err(AppError::Conflict(_)) => {
+            tracing::warn!(%space, %page, "process follow-up line skipped: the page changed");
+        }
+        other => other?,
+    }
     Ok(pages)
 }
 
