@@ -8470,6 +8470,14 @@ export type ActionKind =
   | "reopen_phase"
   | "complete_process"
   | "link_deliverable";
+export type DenialReason = "role_required" | "decider_required" | "phase_decided" | "process_finished";
+export type ActionDenial = {
+  /** Phase key, for `phase_decided`. */
+  phase: string | null;
+  reason: DenialReason;
+  /** Role key, for `role_required` and `decider_required`. */
+  role: string | null;
+};
 export type DeliverableView = {
   document_id: string | null;
   /** True for an expected document coming from outside. */
@@ -8477,10 +8485,16 @@ export type DeliverableView = {
   /** Listed in `completion.deliverables`, or every deliverable without completion. */
   is_final: boolean;
   key: string;
+  link_denied: ActionDenial | null;
+};
+export type DeniedAction = {
+  action: ActionKind;
+  denial: ActionDenial;
 };
 export type ProcessActivityStatus = "todo" | "in_progress" | "awaiting_validation" | "done" | "skipped";
 export type ActivityView = {
   actions: ActionKind[];
+  denied: DeniedAction[];
   key: string;
   status: ProcessActivityStatus;
   validated_by: string | null;
@@ -8489,17 +8503,20 @@ export type PhaseStatus = "locked" | "ready" | "in_progress" | "validated" | "go
 export type PhaseView = {
   actions: ActionKind[];
   activities: ActivityView[];
+  denied: DeniedAction[];
   key: string;
   required_done: number;
   required_total: number;
   status: PhaseStatus;
 };
 export type ProcessView = {
-  /** Process-level actions the state allows; roles are checked on submission. */
+  /** Process-level actions the person can take now. */
   actions: ActionKind[];
   /** First phase in progress, else first ready phase. */
   current_phase: string | null;
   deliverables: DeliverableView[];
+  /** Process-level actions the state allows but the person cannot take, and why. */
+  denied: DeniedAction[];
   phases: PhaseView[];
   /** Validated or Go phases. */
   phases_done: number;

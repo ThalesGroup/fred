@@ -175,8 +175,10 @@ pub struct ProcessView {
     pub phases_total: u32,
     pub phases: Vec<PhaseView>,
     pub deliverables: Vec<DeliverableView>,
-    /// Process-level actions the state allows; roles are checked on submission.
+    /// Process-level actions the person can take now.
     pub actions: Vec<ActionKind>,
+    /// Process-level actions the state allows but the person cannot take, and why.
+    pub denied: Vec<DeniedAction>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
@@ -186,6 +188,7 @@ pub struct PhaseView {
     pub required_done: u32,
     pub required_total: u32,
     pub actions: Vec<ActionKind>,
+    pub denied: Vec<DeniedAction>,
     pub activities: Vec<ActivityView>,
 }
 
@@ -196,6 +199,7 @@ pub struct ActivityView {
     #[schema(required = true)]
     pub validated_by: Option<String>,
     pub actions: Vec<ActionKind>,
+    pub denied: Vec<DeniedAction>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
@@ -207,6 +211,50 @@ pub struct DeliverableView {
     pub is_final: bool,
     #[schema(required = true)]
     pub document_id: Option<String>,
+    /// Why the person cannot link or unlink a document now; none when they can.
+    #[schema(required = true)]
+    pub link_denied: Option<ActionDenial>,
+}
+
+/// Why an action the person sees is not theirs to take now.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum DenialReason {
+    /// Only members of `role` can take it.
+    RoleRequired,
+    /// Only members of `role`, who decide, or a project Owner can take it.
+    DeciderRequired,
+    /// `phase` is decided: it must be reopened first.
+    PhaseDecided,
+    /// The process is finished: one of its phases must be reopened first.
+    ProcessFinished,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct ActionDenial {
+    pub reason: DenialReason,
+    /// Role key, for `role_required` and `decider_required`.
+    #[schema(required = true)]
+    pub role: Option<String>,
+    /// Phase key, for `phase_decided`.
+    #[schema(required = true)]
+    pub phase: Option<String>,
+}
+
+impl ActionDenial {
+    fn new(reason: DenialReason) -> Self {
+        Self {
+            reason,
+            role: None,
+            phase: None,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct DeniedAction {
+    pub action: ActionKind,
+    pub denial: ActionDenial,
 }
 
 /// A human action on the instance; the caller adds idempotency and revision.
@@ -250,12 +298,27 @@ pub enum RefusalKind {
 pub struct ActionRefusal {
     pub kind: RefusalKind,
     pub message: String,
+    /// The reason a person can be shown before trying, when there is one.
+    pub denial: Option<ActionDenial>,
 }
 
 fn refuse<T>(kind: RefusalKind, message: impl Into<String>) -> Result<T, ActionRefusal> {
     Err(ActionRefusal {
         kind,
         message: message.into(),
+        denial: None,
+    })
+}
+
+fn denied<T>(
+    kind: RefusalKind,
+    message: impl Into<String>,
+    denial: ActionDenial,
+) -> Result<T, ActionRefusal> {
+    Err(ActionRefusal {
+        kind,
+        message: message.into(),
+        denial: Some(denial),
     })
 }
 
@@ -368,16 +431,48 @@ fn required_counts(state: &ProcessState, phase: &Phase) -> (u32, u32) {
     )
 }
 
-/// Derives every displayed status from the definition and the stored facts.
-pub fn derive_view(def: &ProcessDefinition, state: &ProcessState) -> ProcessView {
-    let allowed = |action, target: Option<&str>| {
+/// Derives every displayed status from the definition and the stored facts, and
+/// what `actor` can do: the same checks as `apply_action`, so they cannot diverge.
+pub fn derive_view(
+    def: &ProcessDefinition,
+    state: &ProcessState,
+    actor: &Actor<'_>,
+) -> ProcessView {
+    // Actions the state allows, split into the actor's and the denied ones.
+    let offer = |kinds: &[ActionKind], target: Option<&str>| {
+        let mut actions = Vec::new();
+        let mut denied = Vec::new();
+        for &action in kinds {
+            let request = ProcessAction {
+                action,
+                target: target.map(str::to_owned),
+                comment: Some("-".into()),
+                document_id: None,
+            };
+            if check_action(def, state, &request).is_err() {
+                continue;
+            }
+            match check_actor(def, state, &request, actor) {
+                Ok(()) => actions.push(action),
+                Err(ActionRefusal {
+                    denial: Some(denial),
+                    ..
+                }) => denied.push(DeniedAction { action, denial }),
+                Err(_) => {}
+            }
+        }
+        (actions, denied)
+    };
+    let link_denied = |key: &str| {
         let request = ProcessAction {
-            action,
-            target: target.map(str::to_owned),
-            comment: Some("-".into()),
+            action: ActionKind::LinkDeliverable,
+            target: Some(key.to_owned()),
+            comment: None,
             document_id: None,
         };
-        check_action(def, state, &request).is_ok()
+        check_action(def, state, &request)
+            .err()
+            .and_then(|refusal| refusal.denial)
     };
     let mut phases = Vec::with_capacity(def.phases.len());
     let (mut done, mut total) = (0u32, 0u32);
@@ -405,26 +500,24 @@ pub fn derive_view(def: &ProcessDefinition, state: &ProcessState) -> ProcessView
             .iter()
             .map(|activity| {
                 let stored = state.activities.get(&activity.key);
+                let (actions, denied) = offer(&ACTIVITY_ACTIONS, Some(&activity.key));
                 ActivityView {
                     key: activity.key.clone(),
                     status: activity_status(state, activity),
                     validated_by: stored.and_then(|s| s.validated_by.clone()),
-                    actions: ACTIVITY_ACTIONS
-                        .into_iter()
-                        .filter(|a| allowed(*a, Some(&activity.key)))
-                        .collect(),
+                    actions,
+                    denied,
                 }
             })
             .collect();
+        let (actions, denied) = offer(&PHASE_ACTIONS, Some(&phase.key));
         phases.push(PhaseView {
             key: phase.key.clone(),
             status,
             required_done,
             required_total,
-            actions: PHASE_ACTIONS
-                .into_iter()
-                .filter(|a| allowed(*a, Some(&phase.key)))
-                .collect(),
+            actions,
+            denied,
             activities,
         });
     }
@@ -450,6 +543,7 @@ pub fn derive_view(def: &ProcessDefinition, state: &ProcessState) -> ProcessView
             expected: true,
             is_final: is_final(&e.key, true),
             document_id: link(&e.key),
+            link_denied: link_denied(&e.key),
         })
         .collect();
     deliverables.extend(def.activities().flat_map(|(_, a)| {
@@ -458,8 +552,10 @@ pub fn derive_view(def: &ProcessDefinition, state: &ProcessState) -> ProcessView
             expected: false,
             is_final: is_final(&d.key, false),
             document_id: link(&d.key),
+            link_denied: link_denied(&d.key),
         })
     }));
+    let (actions, denied) = offer(&[ActionKind::CompleteProcess], None);
     ProcessView {
         status: process_status(def, state),
         current_phase: current_in_progress.or(current_ready),
@@ -467,10 +563,8 @@ pub fn derive_view(def: &ProcessDefinition, state: &ProcessState) -> ProcessView
         phases_total: total,
         phases,
         deliverables,
-        actions: [ActionKind::CompleteProcess]
-            .into_iter()
-            .filter(|a| allowed(*a, None))
-            .collect(),
+        actions,
+        denied,
     }
 }
 
@@ -520,7 +614,11 @@ pub fn check_action(
     if matches!(status, ProcessStatus::Done | ProcessStatus::NoGo)
         && request.action != A::ReopenPhase
     {
-        return conflict("The process is finished: reopen one of its phases first.");
+        return denied(
+            RefusalKind::Conflict,
+            "The process is finished: reopen one of its phases first.",
+            ActionDenial::new(DenialReason::ProcessFinished),
+        );
     }
     match request.action {
         A::StartActivity
@@ -661,10 +759,17 @@ pub fn check_action(
                 return refuse(RefusalKind::NotFound, "Unknown deliverable.");
             }
             if let Some(phase) = frozen_by(def, state, key) {
-                return conflict(format!(
-                    "Phase \"{}\" is decided: reopen it before changing its deliverables.",
-                    phase.name
-                ));
+                return denied(
+                    RefusalKind::Conflict,
+                    format!(
+                        "Phase \"{}\" is decided: reopen it before changing its deliverables.",
+                        phase.name
+                    ),
+                    ActionDenial {
+                        phase: Some(phase.key.clone()),
+                        ..ActionDenial::new(DenialReason::PhaseDecided)
+                    },
+                );
             }
             Ok(())
         }
@@ -675,11 +780,15 @@ pub fn check_action(
 /// activity or phase, else any writer, and always a project Owner.
 fn require_decider(actor: &Actor<'_>, role: Option<&str>, what: &str) -> Result<(), ActionRefusal> {
     match role {
-        Some(role) if !actor.is_owner && !actor.roles.contains(role) => refuse(
+        Some(role) if !actor.is_owner && !actor.roles.contains(role) => denied(
             RefusalKind::Forbidden,
             format!(
                 "Only a member of role `{role}`, who validates {what}, or a project Owner can do this."
             ),
+            ActionDenial {
+                role: Some(role.to_owned()),
+                ..ActionDenial::new(DenialReason::DeciderRequired)
+            },
         ),
         _ => Ok(()),
     }
@@ -687,11 +796,70 @@ fn require_decider(actor: &Actor<'_>, role: Option<&str>, what: &str) -> Result<
 
 fn require_role(actor: &Actor<'_>, role: Option<&str>) -> Result<(), ActionRefusal> {
     match role {
-        Some(role) if !actor.roles.contains(role) => refuse(
+        Some(role) if !actor.roles.contains(role) => denied(
             RefusalKind::Forbidden,
             format!("Only a member of role `{role}` can decide."),
+            ActionDenial {
+                role: Some(role.to_owned()),
+                ..ActionDenial::new(DenialReason::RoleRequired)
+            },
         ),
         _ => Ok(()),
+    }
+}
+
+/// Whether the actor's roles let them take an action the state allows.
+pub fn check_actor(
+    def: &ProcessDefinition,
+    state: &ProcessState,
+    request: &ProcessAction,
+    actor: &Actor<'_>,
+) -> Result<(), ActionRefusal> {
+    use ActionKind as A;
+    let key = request.target.as_deref().unwrap_or_default();
+    let phase = || {
+        def.phase(key).ok_or(ActionRefusal {
+            kind: RefusalKind::NotFound,
+            message: "Unknown phase.".into(),
+            denial: None,
+        })
+    };
+    match request.action {
+        A::ValidateActivity | A::ReopenActivity | A::SkipActivity => {
+            let Some((_, activity)) = def.activity(key) else {
+                return refuse(RefusalKind::NotFound, "Unknown activity.");
+            };
+            let role = activity.review_by.as_deref();
+            if request.action == A::ValidateActivity {
+                require_role(actor, role)
+            } else {
+                require_decider(actor, role, "this activity")
+            }
+        }
+        A::ValidatePhase | A::DecideGo | A::DecideNoGo => {
+            require_role(actor, phase()?.gate.as_ref().and_then(|g| g.by.as_deref()))
+        }
+        A::SkipPhase => require_decider(
+            actor,
+            phase()?.gate.as_ref().and_then(|g| g.by.as_deref()),
+            "this phase",
+        ),
+        A::ReopenPhase => {
+            let gate_role = phase()?.gate.as_ref().and_then(|g| g.by.as_deref());
+            // While the process waits for its final validation, the completing role
+            // can reopen a phase too.
+            let completion_role = (process_status(def, state) == ProcessStatus::ToValidate)
+                .then(|| def.completion.as_ref().and_then(|c| c.by.as_deref()))
+                .flatten();
+            if completion_role.is_some_and(|r| actor.roles.contains(r)) {
+                return Ok(());
+            }
+            require_decider(actor, gate_role, "this phase")
+        }
+        A::CompleteProcess => {
+            require_role(actor, def.completion.as_ref().and_then(|c| c.by.as_deref()))
+        }
+        A::StartActivity | A::CancelActivity | A::FinishActivity | A::LinkDeliverable => Ok(()),
     }
 }
 
@@ -704,6 +872,7 @@ pub fn apply_action(
 ) -> Result<ProcessState, ActionRefusal> {
     use ActionKind as A;
     check_action(def, state, request)?;
+    check_actor(def, state, request, actor)?;
     let mut next = state.clone();
     let key = request.target.clone().unwrap_or_default();
     match request.action {
@@ -713,16 +882,6 @@ pub fn apply_action(
         | A::ValidateActivity
         | A::ReopenActivity
         | A::SkipActivity => {
-            let Some((_, activity)) = def.activity(&key) else {
-                return refuse(RefusalKind::NotFound, "Unknown activity.");
-            };
-            match request.action {
-                A::ValidateActivity => require_role(actor, activity.review_by.as_deref())?,
-                A::ReopenActivity | A::SkipActivity => {
-                    require_decider(actor, activity.review_by.as_deref(), "this activity")?;
-                }
-                _ => {}
-            }
             let entry = next.activities.entry(key.clone()).or_default();
             match request.action {
                 A::StartActivity => entry.status = ActivityProgress::InProgress,
@@ -744,11 +903,6 @@ pub fn apply_action(
             }
         }
         A::ValidatePhase | A::DecideGo | A::DecideNoGo => {
-            let phase = def.phase(&key).ok_or(ActionRefusal {
-                kind: RefusalKind::NotFound,
-                message: "Unknown phase.".into(),
-            })?;
-            require_role(actor, phase.gate.as_ref().and_then(|g| g.by.as_deref()))?;
             next.phases.entry(key).or_default().decision = Some(match request.action {
                 A::ValidatePhase => PhaseDecision::Validated,
                 A::DecideGo => PhaseDecision::Go,
@@ -756,35 +910,9 @@ pub fn apply_action(
             });
         }
         A::SkipPhase => {
-            let phase = def.phase(&key).ok_or(ActionRefusal {
-                kind: RefusalKind::NotFound,
-                message: "Unknown phase.".into(),
-            })?;
-            require_decider(
-                actor,
-                phase.gate.as_ref().and_then(|g| g.by.as_deref()),
-                "this phase",
-            )?;
             next.phases.entry(key).or_default().decision = Some(PhaseDecision::Skipped);
         }
         A::ReopenPhase => {
-            let phase = def.phase(&key).ok_or(ActionRefusal {
-                kind: RefusalKind::NotFound,
-                message: "Unknown phase.".into(),
-            })?;
-            let gate_role = phase.gate.as_ref().and_then(|g| g.by.as_deref());
-            let completion_role = (process_status(def, state) == ProcessStatus::ToValidate)
-                .then(|| def.completion.as_ref().and_then(|c| c.by.as_deref()))
-                .flatten();
-            let allowed = actor.is_owner
-                || gate_role.is_none_or(|r| actor.roles.contains(r))
-                || completion_role.is_some_and(|r| actor.roles.contains(r));
-            if !allowed {
-                return refuse(
-                    RefusalKind::Forbidden,
-                    "Only the phase's deciding role or a project Owner can reopen it.",
-                );
-            }
             // Dependents lock again; their decisions are cancelled, kept in the journal.
             for dependent in def.dependents(&key).into_iter().chain([key]) {
                 if let Some(phase) = next.phases.get_mut(&dependent) {
@@ -794,7 +922,6 @@ pub fn apply_action(
             next.completion = None;
         }
         A::CompleteProcess => {
-            require_role(actor, def.completion.as_ref().and_then(|c| c.by.as_deref()))?;
             next.completion = Some(CompletionState::Done);
         }
         A::LinkDeliverable => {

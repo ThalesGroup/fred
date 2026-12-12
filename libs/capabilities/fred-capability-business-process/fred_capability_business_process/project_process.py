@@ -53,8 +53,9 @@ document to an expected deliverable; they confirm or refuse in the conversation.
 A file of this conversation is not a project document: file it first, then
 propose the copy that file_deliverable returns.
 Once a phase is decided, the links of its deliverables stay as they are until
-someone reopens it, and a finished process takes no link: propose_deliverable_link
-then answers refused with the reason; tell the person instead of proposing again.
+someone reopens it, and a finished process takes no link: read_process_state
+gives such a deliverable a link_refused reason, and propose_deliverable_link
+answers refused with it; tell the person instead of proposing.
 Never claim a document is filed or linked unless the tool confirmed it. When the
 person can only read the project, say what you would file or link instead.
 """
@@ -107,10 +108,6 @@ def _latest_state(messages: Sequence[Any]) -> dict[str, Any] | None:
     return results[-1] if results else None
 
 
-_DECIDED = {"validated", "go", "no_go", "skipped"}
-_FINISHED = {"done", "no_go"}
-
-
 def _activity(
     state: dict[str, Any], designation: object
 ) -> tuple[dict[str, Any], dict[str, Any]] | None:
@@ -128,14 +125,16 @@ def _activity(
 
 def _needs_confirmation(request: HitlGateRequest) -> bool:
     """Ask the person, unless the last read shows the tool will refuse by itself
-    without acting: a read-only person, a finished process, a decided phase whose
-    links wait for its reopening, an unknown activity or deliverable, or a file of
-    this conversation rather than a project document. Without a read, ask."""
+    without acting: a read-only person, a deliverable whose link the process
+    refuses now (`link_refused`: its phase or a later gate requiring it is
+    decided, or the process is finished), an unknown activity or deliverable, or
+    a file of this conversation rather than a project document. The refusal is
+    the server's own rule, read as is. Without a read, ask."""
 
     state = _latest_state(request.messages)
     if state is None:
         return True
-    if state.get("can_write") is False or state.get("status") in _FINISHED:
+    if state.get("can_write") is False:
         return False
     args = request.tool_call.get("args")
     args = args if isinstance(args, dict) else {}
@@ -145,12 +144,14 @@ def _needs_confirmation(request: HitlGateRequest) -> bool:
     found = _activity(state, args.get("activity"))
     if found is None:
         return False
-    phase, activity = found
-    if phase.get("status") in _DECIDED:
-        return False
-    keys = {d.get("key") for d in activity.get("deliverables") or ()}
+    _, activity = found
     deliverable = args.get("deliverable")
-    return isinstance(deliverable, str) and deliverable.strip() in keys
+    if not isinstance(deliverable, str):
+        return False
+    for item in activity.get("deliverables") or ():
+        if item.get("key") == deliverable.strip():
+            return not item.get("link_refused")
+    return False
 
 
 def _document_name(messages: Sequence[Any], document_id: str) -> str | None:

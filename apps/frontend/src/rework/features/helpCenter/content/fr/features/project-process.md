@@ -46,8 +46,10 @@ Cliquez une phase pour voir ses activités. Pour chaque activité :
 - son état : **À faire**, **En cours**, **À valider**, **Terminée** ou
   **Ignorée** ;
 - les boutons du moment, par exemple **Commencer**, **Terminer** ou
-  **Valider**. Un bouton grisé explique pourquoi l'action n'est pas encore
-  possible, par exemple quand elle est réservée à un rôle ;
+  **Valider**. Un bouton grisé explique pourquoi l'action ne vous est pas
+  possible maintenant : elle est réservée à un rôle, sa phase est déjà
+  décidée, ou le processus est terminé. C'est vrai pour tous les boutons de la
+  page, **Relier un document** et **Retirer le lien** compris ;
 - **À valider par** : le rôle qui valide l'activité, et les personnes qui le
   portent ;
 - les **entrants**, c'est-à-dire les documents produits plus tôt dont
@@ -67,16 +69,20 @@ commentaire.
 
 ## Qui ignore et rouvre, ce qui est figé
 
-- Ignorer ou rouvrir une activité revient au rôle qui la valide ; ignorer ou
-  rouvrir une phase facultative revient au rôle qui la décide. Le
-  **Responsable** du projet peut toujours le faire. Quand aucun rôle ne valide,
-  tout membre qui peut écrire le peut.
-- Une fois une phase validée, décidée ou ignorée, les documents reliés à ses
-  livrables restent tels quels : rouvrez la phase pour les changer.
+- Ignorer ou rouvrir une activité revient au rôle qui la valide. Ignorer une
+  phase facultative, ou rouvrir toute phase déjà validée, décidée (Go ou
+  No-Go) ou ignorée, revient au rôle qui la décide. Tant que le processus
+  attend **Terminer le processus**, le rôle qui le termine peut aussi rouvrir
+  une phase. Le **Responsable** du projet peut toujours tout cela. Quand aucun
+  rôle ne valide ni ne décide, tout membre qui peut écrire le peut.
+- Une fois une phase validée, décidée (Go ou No-Go) ou ignorée, les documents
+  reliés à ses livrables restent tels quels, comme ceux que sa décision
+  exige : rouvrez la phase pour les changer.
 - Un document supprimé ne compte plus comme relié : reliez-en un autre avant
   de valider la phase. Les décisions déjà prises restent dans le journal.
-- Un processus terminé, achevé ou arrêté par un No-Go, n'accepte plus aucun
-  changement, ajustements compris, tant qu'aucune de ses phases n'est rouverte.
+- Un processus terminé, achevé ou arrêté par un No-Go, n'accepte plus
+  d'action, de lien ni d'ajustement appliqué tant qu'aucune de ses phases
+  n'est rouverte. Son brouillon reste modifiable et ses rôles aussi.
 
 ## Relier les livrables
 
@@ -103,9 +109,14 @@ suivi tant qu'elles ne sont pas appliquées.
   fait ;
 - **À confirmer** : les changements qui touchent le travail en cours, avec
   leur conséquence ;
-- **Refusés** : les changements sur une phase déjà validée ou ignorée, qu'il
-  faut d'abord rouvrir, et tout changement d'un processus terminé ;
+- **Refusés** : les changements sur une phase déjà validée, décidée (Go ou
+  No-Go) ou ignorée, qu'il faut d'abord rouvrir, et tout changement d'un
+  processus terminé ;
 - les **agents à créer** dans le projet.
+
+Un agent d'équipe nommé par le processus n'est ajouté que s'il est activé
+dans une équipe que vous pouvez lire ; sinon il apparaît **À confirmer** et
+il est retiré du processus à l'application.
 
 Seule la copie du projet change : le processus de l'équipe reste tel quel.
 **Fermer l'éditeur** revient au suivi ; le brouillon est conservé pour la

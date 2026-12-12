@@ -124,6 +124,28 @@ pub(crate) async fn process_uses_team_agent(
 }
 
 /// The applied revision was valid when stored; a failure here is an invariant breach.
+/// The person's process roles and whether they own the project: what decides
+/// which actions are theirs, in the view and on submission alike.
+pub(super) async fn person(
+    conn: &mut PgConnection,
+    row: &InstanceRow,
+    uid: &str,
+    project: Uuid,
+) -> AppResult<(BTreeSet<String>, bool)> {
+    let facts = authorization::load_facts(&mut *conn, uid, project).await?;
+    let is_owner = authorization::decide(&facts, SpacePermission::Manage).is_ok();
+    Ok((roles_of(row, uid), is_owner))
+}
+
+/// The process roles a person holds in the instance.
+pub(super) fn roles_of(row: &InstanceRow, uid: &str) -> BTreeSet<String> {
+    row.role_assignments
+        .iter()
+        .filter(|(_, members)| members.iter().any(|m| m == uid))
+        .map(|(role, _)| role.clone())
+        .collect()
+}
+
 pub(super) fn applied(row: &InstanceRow) -> AppResult<ProcessDefinition> {
     bp::parse_process(&row.applied_yaml, ProcessScope::Project)
         .valid_definition()
@@ -183,6 +205,7 @@ async fn view(s: &AppState, user: &CurrentUser, space: &Space) -> AppResult<Proj
     .await?;
     let (folders, wiki_pages) =
         corpus::live(&mut conn, space.id, &def, &row.folders, &row.wiki_pages).await?;
+    let (roles, is_owner) = person(&mut conn, &row, &user.uid, space.id).await?;
     drop(conn);
     let resolved = agents::resolve(&s.pool, &user.uid, space, &def).await?;
     let mut draft_diagnostics = report.diagnostics.clone();
@@ -201,7 +224,12 @@ async fn view(s: &AppState, user: &CurrentUser, space: &Space) -> AppResult<Proj
             },
         ));
     }
-    let view = bp::derive_view(&def, &row.state);
+    let actor = bp::Actor {
+        user: &user.uid,
+        roles: &roles,
+        is_owner,
+    };
+    let view = bp::derive_view(&def, &row.state, &actor);
     Ok(ProjectProcess {
         source_definition_id: row.source_definition_id,
         source_version: row.source_version,
@@ -863,14 +891,7 @@ pub(super) async fn act_on_project_process(
             ));
         }
     }
-    let roles: BTreeSet<String> = row
-        .role_assignments
-        .iter()
-        .filter(|(_, members)| members.contains(&user.uid))
-        .map(|(role, _)| role.clone())
-        .collect();
-    let facts = authorization::load_facts(&mut *tx, &user.uid, space.id).await?;
-    let is_owner = authorization::decide(&facts, SpacePermission::Manage).is_ok();
+    let (roles, is_owner) = person(&mut tx, &row, &user.uid, space.id).await?;
     let actor = bp::Actor {
         user: &user.uid,
         roles: &roles,
@@ -1008,6 +1029,7 @@ mod tests {
             axum::response::IntoResponse::into_response(refusal(ActionRefusal {
                 kind,
                 message: "x".into(),
+                denial: None,
             }))
             .status()
         };

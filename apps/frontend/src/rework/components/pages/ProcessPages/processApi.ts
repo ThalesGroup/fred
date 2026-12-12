@@ -10,6 +10,7 @@ import type {
   ActionKind,
   ApplyPlan,
   AvailableProcess as AvailableProcessResponse,
+  DeniedAction,
   LinkedDocument,
   ManagedAgentInstanceSummary,
   ProcessEventEntry,
@@ -26,6 +27,7 @@ import type {
   ProcessActivityAction,
   ProcessApplyPlan,
   ProcessChange,
+  ProcessDeniedAction,
   ProcessMember,
   ProcessPhaseAction,
   ProcessViewState,
@@ -100,6 +102,8 @@ const PHASE_ACTIONS: ProcessPhaseAction[] = [
 ];
 const only = <T extends ActionKind>(allowed: T[], actions: ActionKind[]) =>
   actions.filter((action): action is T => (allowed as ActionKind[]).includes(action));
+const onlyDenied = <T extends ActionKind>(allowed: T[], denied: DeniedAction[] = []) =>
+  denied.filter((item): item is ProcessDeniedAction<T> => (allowed as ActionKind[]).includes(item.action));
 
 /**
  * The server's derived view in the shape the project view draws. A phase shows
@@ -126,6 +130,7 @@ export function toViewState(
           done: phase.required_done,
           total: phase.required_total,
           actions: only(PHASE_ACTIONS, phase.actions),
+          denied: onlyDenied(PHASE_ACTIONS, phase.denied),
           comment: latestComment(phase.key),
           wiki_page_id: wikiPages?.phases?.[phase.key] ?? null,
         },
@@ -138,6 +143,7 @@ export function toViewState(
           {
             status: activity.status,
             actions: only(ACTIVITY_ACTIONS, activity.actions),
+            denied: onlyDenied(ACTIVITY_ACTIONS, activity.denied),
             validated_by: activity.validated_by ? personName(activity.validated_by) : null,
             wiki_page_id: wikiPages?.activities?.[activity.key] ?? null,
           },
@@ -150,10 +156,12 @@ export function toViewState(
         {
           document_id: deliverable.document_id,
           document_name: deliverable.document_id ? (documentNames.get(deliverable.document_id) ?? null) : null,
+          link_denied: deliverable.link_denied ?? null,
         },
       ]),
     ),
     completion_actions: view.actions.includes("complete_process") ? ["complete_process"] : [],
+    completion_denied: view.denied?.find((item) => item.action === "complete_process")?.denial ?? null,
   };
 }
 

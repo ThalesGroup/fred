@@ -30,9 +30,11 @@ import {
   activityNumbers,
 } from "./processYaml";
 import type {
+  ActionDenial,
   ProcessActionInput,
   ProcessActivityAction,
   ProcessActivityStatus,
+  ProcessDeniedAction,
   ProcessPhaseAction,
   ProcessPhaseStatus,
   ProcessStatus,
@@ -101,23 +103,30 @@ type ButtonLook = "primary" | "secondary" | "validate" | "other";
 
 /**
  * The buttons of an activity, secondary first. To do: Ignorer, Commencer. In progress:
- * Annuler, Valider (the reviewer's validation when offered, else finishing). Otherwise
- * Valider stands out and the rest stays discreet.
+ * Annuler, Valider (the reviewer's validation when theirs, else finishing). Otherwise
+ * Valider stands out and the rest stays discreet. `offered` holds the person's actions
+ * and those the state allows but their role does not, shown disabled.
  */
 function activityButtons(
   status: ProcessActivityStatus,
   actions: ProcessActivityAction[],
+  offered: ProcessActivityAction[],
 ): { action: ProcessActivityAction; look: ButtonLook }[] {
-  const has = (action: ProcessActivityAction) => actions.includes(action);
+  const has = (action: ProcessActivityAction) => offered.includes(action);
   const pick = (...items: [ProcessActivityAction, ButtonLook][]) =>
     items.filter(([action]) => has(action)).map(([action, look]) => ({ action, look }));
   if (status === "todo") return pick(["skip_activity", "secondary"], ["start_activity", "primary"]);
   if (status === "in_progress")
     return pick(
       ["cancel_activity", "secondary"],
-      [has("validate_activity") ? "validate_activity" : "finish_activity", "validate"],
+      [
+        actions.includes("validate_activity") || !actions.includes("finish_activity")
+          ? "validate_activity"
+          : "finish_activity",
+        "validate",
+      ],
     );
-  return actions.map((action) => ({ action, look: action === "validate_activity" ? "validate" : "other" }));
+  return offered.map((action) => ({ action, look: action === "validate_activity" ? "validate" : "other" }));
 }
 const DECISIONS: ProcessPhaseAction[] = ["validate_phase", "decide_go"];
 /** Every decision on a gate, No-Go included: all wait for the required activities. */
@@ -209,10 +218,47 @@ export function ProjectProcessView({
   const act = (action: ProcessActionInput) => {
     if (!busy) onAction(action);
   };
+  // Why the server says this person cannot take an action now.
+  const phaseName = (key?: string | null) => definition.phases.find((phase) => phase.key === key)?.name ?? key;
+  const denialText = (denial: ActionDenial) => {
+    switch (denial.reason) {
+      case "role_required":
+        return t("rework.processes.project.decidedBy", { role: roleName(denial.role ?? undefined) });
+      case "decider_required":
+        return t("rework.processes.project.deciderOnly", { role: roleName(denial.role ?? undefined) });
+      case "phase_decided":
+        return t("rework.processes.project.phaseDecided", { phase: phaseName(denial.phase) });
+      case "process_finished":
+        return t("rework.processes.project.processFinished");
+    }
+  };
+  const deniedReason = <T extends string>(denied: ProcessDeniedAction[] | undefined, action: T) => {
+    const denial = denied?.find((item) => item.action === action)?.denial;
+    return denial ? denialText(denial) : undefined;
+  };
+  // Link or Unlink a deliverable: disabled, with the reason, while its link is frozen.
+  const linkButton = (deliverableKey: string, linked: boolean, onClick: () => void) => {
+    const denial = state.deliverables[deliverableKey]?.link_denied;
+    return (
+      <Button
+        size="small"
+        color="primary"
+        variant="text"
+        disabled={busy || !!denial}
+        disabledReason={denial ? denialText(denial) : undefined}
+        onClick={onClick}
+      >
+        {t(linked ? "rework.processes.project.unlinkDocument" : "rework.processes.project.linkDocument")}
+      </Button>
+    );
+  };
 
   const phaseLabel = (phase: ProcessPhase) => {
     const view = state.phases[phase.key];
-    const toValidate = view?.actions.some((action) => DECISIONS.includes(action));
+    // A phase waits for its decision whoever looks at it: denied decisions count too.
+    const toValidate = [...(view?.actions ?? []), ...(view?.denied ?? []).map((item) => item.action)].some((action) =>
+      DECISIONS.includes(action),
+    );
     return toValidate && view?.status !== "validated"
       ? { label: t("rework.processes.project.toValidate"), tone: "warning" as const }
       : {
@@ -258,7 +304,8 @@ export function ProjectProcessView({
   };
 
   const renderActivity = (activity: ProcessActivity) => {
-    const view = state.activities[activity.key] ?? { status: "todo" as const, actions: [] };
+    const view = state.activities[activity.key] ?? { status: "todo" as const, actions: [], denied: [] };
+    const offered = [...view.actions, ...(view.denied ?? []).map((item) => item.action)];
     const resolved = activity.agent.map((ref) => resolveAgent(ref, agents, definition.agents));
     // An agent is launched only for an activity someone can still work on.
     const canWork = !readOnly && (view.status === "todo" || view.status === "in_progress") && view.actions.length > 0;
@@ -325,26 +372,18 @@ export function ProjectProcessView({
                     </button>
                   )}
                   {/* A deliverable input shares its producer's link; a `document:` input is fixed. */}
-                  {linkable && documentId && onUnlinkDeliverable && !readOnly && (
-                    <button
-                      type="button"
-                      className={styles.textAction}
-                      disabled={busy}
-                      onClick={() => onUnlinkDeliverable(key)}
-                    >
-                      {t("rework.processes.project.unlinkDocument")}
-                    </button>
-                  )}
-                  {linkable && !documentId && onLinkDeliverable && !readOnly && (
-                    <button
-                      type="button"
-                      className={styles.textAction}
-                      disabled={busy}
-                      onClick={() => onLinkDeliverable(key, kind === "expected" ? activity.key : undefined)}
-                    >
-                      {t("rework.processes.project.linkDocument")}
-                    </button>
-                  )}
+                  {linkable &&
+                    documentId &&
+                    onUnlinkDeliverable &&
+                    !readOnly &&
+                    linkButton(key, true, () => onUnlinkDeliverable(key))}
+                  {linkable &&
+                    !documentId &&
+                    onLinkDeliverable &&
+                    !readOnly &&
+                    linkButton(key, false, () =>
+                      onLinkDeliverable(key, kind === "expected" ? activity.key : undefined),
+                    )}
                 </ProcessItem>
               );
             })}
@@ -383,26 +422,14 @@ export function ProjectProcessView({
                       {t("rework.processes.project.linked", { name: link.document_name ?? "" })}
                     </span>
                   )}
-                  {linked && onUnlinkDeliverable && !readOnly && (
-                    <button
-                      type="button"
-                      className={styles.textAction}
-                      disabled={busy}
-                      onClick={() => onUnlinkDeliverable(deliverable.key)}
-                    >
-                      {t("rework.processes.project.unlinkDocument")}
-                    </button>
-                  )}
-                  {!linked && onLinkDeliverable && !readOnly && (
-                    <button
-                      type="button"
-                      className={styles.textAction}
-                      disabled={busy}
-                      onClick={() => onLinkDeliverable(deliverable.key)}
-                    >
-                      {t("rework.processes.project.linkDocument")}
-                    </button>
-                  )}
+                  {linked &&
+                    onUnlinkDeliverable &&
+                    !readOnly &&
+                    linkButton(deliverable.key, true, () => onUnlinkDeliverable(deliverable.key))}
+                  {!linked &&
+                    onLinkDeliverable &&
+                    !readOnly &&
+                    linkButton(deliverable.key, false, () => onLinkDeliverable(deliverable.key))}
                 </ProcessItem>
               );
             })}
@@ -429,7 +456,7 @@ export function ProjectProcessView({
               {!validated && unassigned(activity.review_by)}
             </span>
           )}
-          {(validated || (!readOnly && view.actions.length > 0)) && (
+          {(validated || (!readOnly && offered.length > 0)) && (
             <span className={styles.actions}>
               {/* Shown only while validated: a reopened activity drops it. */}
               {validated && (
@@ -437,14 +464,15 @@ export function ProjectProcessView({
                   {t("rework.processes.project.validatedBy", { name: view.validated_by })}
                 </span>
               )}
-              {activityButtons(view.status, view.actions).map(({ action, look }) => (
+              {activityButtons(view.status, view.actions, offered).map(({ action, look }) => (
                 <Button
                   key={action}
                   size="small"
                   color={look === "validate" ? "success" : "primary"}
                   variant={look === "secondary" ? "outlined" : look === "other" ? "text" : "filled"}
                   icon={look === "validate" ? { category: "outlined", type: "check" } : undefined}
-                  disabled={busy}
+                  disabled={busy || !view.actions.includes(action)}
+                  disabledReason={deniedReason(view.denied, action)}
                   onClick={() =>
                     action === "skip_activity"
                       ? setSkipping({ key: activity.key, reason: "" })
@@ -468,6 +496,7 @@ export function ProjectProcessView({
   const renderGate = (phase: ProcessPhase) => {
     const view = state.phases[phase.key];
     const actions = readOnly ? [] : (view?.actions ?? []);
+    const denied = readOnly ? [] : (view?.denied ?? []);
     const goNoGo = phase.gate?.type === "go_no_go";
     // Required activities done (or skipped) over required activities: the server's count.
     const ready = (view?.done ?? 0) >= (view?.total ?? 0);
@@ -476,12 +505,17 @@ export function ProjectProcessView({
     const open = !readOnly && (view?.status === "ready" || view?.status === "in_progress");
     const decisions: ProcessPhaseAction[] = open ? (goNoGo ? ["decide_no_go", "decide_go"] : ["validate_phase"]) : [];
     // Secondary actions first, the positive decision last, at the right edge.
-    const visible = [...actions.filter((action) => !GATE_DECISIONS.includes(action)), ...decisions];
+    const visible = [
+      ...[...actions, ...denied.map((item) => item.action)].filter((action) => !GATE_DECISIONS.includes(action)),
+      ...decisions,
+    ];
     const missing = (phase.gate?.requires ?? [])
       .filter((key) => !state.deliverables[key]?.document_id && !excused(key))
       .map((key) => deliverables.get(key)?.name ?? key);
     const whyNot = (action: ProcessPhaseAction) => {
       if (actions.includes(action)) return undefined;
+      const reason = deniedReason(denied, action);
+      if (reason) return reason;
       if (!ready) return t("rework.processes.project.activitiesFirst");
       if (action !== "decide_no_go" && missing.length > 0)
         return t("rework.processes.project.deliverablesFirst", { names: missing.join(", ") });
@@ -748,13 +782,14 @@ export function ProjectProcessView({
                 })}
               </span>
               {state.status !== "done" && state.status !== "no_go" && unassigned(definition.completion?.by)}
-              {!readOnly && state.completion_actions.includes("complete_process") && (
+              {!readOnly && (state.completion_actions.includes("complete_process") || state.completion_denied) && (
                 <span className={styles.actions}>
                   <Button
                     size="small"
                     color="primary"
                     variant="filled"
-                    disabled={busy}
+                    disabled={busy || !state.completion_actions.includes("complete_process")}
+                    disabledReason={state.completion_denied ? denialText(state.completion_denied) : undefined}
                     onClick={() => act({ action: "complete_process", target: "" })}
                   >
                     {t("rework.processes.actions.complete_process")}

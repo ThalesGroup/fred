@@ -6,6 +6,7 @@
 // what the API already names is taken from the generated client.
 
 import type {
+  ActionDenial,
   ActionKind,
   PhaseStatus,
   ProcessActivityStatus,
@@ -94,6 +95,13 @@ export type ProcessPhaseAction = Extract<
   "validate_phase" | "decide_go" | "decide_no_go" | "skip_phase" | "reopen_phase"
 >;
 export type ProcessActionKind = ActionKind;
+export type { ActionDenial };
+
+/** An action the state allows but this person cannot take, and why. */
+export interface ProcessDeniedAction<T extends ActionKind = ActionKind> {
+  action: T;
+  denial: ActionDenial;
+}
 
 /** The derived view of a project's process: statuses and possible actions, never stored. */
 export interface ProcessViewState {
@@ -107,6 +115,8 @@ export interface ProcessViewState {
       done: number;
       total: number;
       actions: ProcessPhaseAction[];
+      /** Shown disabled, with the reason. */
+      denied?: ProcessDeniedAction<ProcessPhaseAction>[];
       decided_by?: string | null;
       comment?: string | null;
       /** The phase's page in the project wiki, while it exists. */
@@ -118,13 +128,25 @@ export interface ProcessViewState {
     {
       status: ProcessActivityStatus;
       actions: ProcessActivityAction[];
+      /** Shown disabled, with the reason. */
+      denied?: ProcessDeniedAction<ProcessActivityAction>[];
       validated_by?: string | null;
       /** The activity's page in the project wiki, once created. */
       wiki_page_id?: string | null;
     }
   >;
-  deliverables: Record<string, { document_id?: string | null; document_name?: string | null }>;
+  deliverables: Record<
+    string,
+    {
+      document_id?: string | null;
+      document_name?: string | null;
+      /** Why this person cannot link or unlink a document now; absent when they can. */
+      link_denied?: ActionDenial | null;
+    }
+  >;
   completion_actions: "complete_process"[];
+  /** Why this person cannot complete the process, when the state allows it. */
+  completion_denied?: ActionDenial | null;
 }
 
 /** What the project view asks the page to send; the page adds request id and state revision. */

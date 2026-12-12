@@ -28,7 +28,16 @@ it("maps the server view: phase and activity actions, validator name, decision c
     phases_done: 0,
     phases_total: 1,
     actions: ["complete_process"],
-    deliverables: [{ key: "d", document_id: null, expected: false, is_final: true }],
+    denied: [],
+    deliverables: [
+      {
+        key: "d",
+        document_id: null,
+        expected: false,
+        is_final: true,
+        link_denied: { reason: "phase_decided", phase: "p1", role: null },
+      },
+    ],
     phases: [
       {
         key: "p1",
@@ -36,7 +45,16 @@ it("maps the server view: phase and activity actions, validator name, decision c
         required_done: 1,
         required_total: 2,
         actions: ["decide_no_go", "start_activity"],
-        activities: [{ key: "a1", status: "done", validated_by: "u1", actions: ["reopen_activity", "decide_go"] }],
+        denied: [{ action: "skip_phase", denial: { reason: "decider_required", role: "lead", phase: null } }],
+        activities: [
+          {
+            key: "a1",
+            status: "done",
+            validated_by: "u1",
+            actions: ["reopen_activity", "decide_go"],
+            denied: [],
+          },
+        ],
       },
     ],
   };
@@ -59,6 +77,7 @@ it("maps the server view: phase and activity actions, validator name, decision c
     done: 1,
     total: 2,
     actions: ["decide_no_go"],
+    denied: [{ action: "skip_phase", denial: { reason: "decider_required", role: "lead", phase: null } }],
     comment: "Missing price",
     wiki_page_id: "page-p1",
   });
@@ -68,6 +87,8 @@ it("maps the server view: phase and activity actions, validator name, decision c
     wiki_page_id: null,
   });
   expect(state.completion_actions).toEqual(["complete_process"]);
+  expect(state.completion_denied).toBeNull();
+  expect(state.deliverables.d.link_denied).toEqual({ reason: "phase_decided", phase: "p1", role: null });
 });
 
 it("finds the Livrables folder of the activity producing a deliverable", () => {

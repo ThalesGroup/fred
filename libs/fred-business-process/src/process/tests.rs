@@ -385,7 +385,7 @@ fn lifecycle_with_roles_and_reopening() {
         is_owner: false,
     };
     let mut state = ProcessState::default();
-    let view = derive_view(&def, &state);
+    let view = derive_view(&def, &state, &boss);
     assert_eq!(view.status, ProcessStatus::Running);
     assert_eq!(view.current_phase.as_deref(), Some("qualification"));
     assert_eq!(view.phases[0].status, PhaseStatus::Ready);
@@ -407,7 +407,7 @@ fn lifecycle_with_roles_and_reopening() {
     let cancel = act(ActionKind::CancelActivity, "analyser_dce");
     let cancelled = apply_action(&def, &state, &cancel, &member).unwrap();
     assert_eq!(
-        derive_view(&def, &cancelled).phases[0].activities[0].status,
+        derive_view(&def, &cancelled, &boss).phases[0].activities[0].status,
         ActivityStatus::Todo
     );
     assert_eq!(
@@ -424,7 +424,7 @@ fn lifecycle_with_roles_and_reopening() {
     )
     .unwrap();
     assert_eq!(
-        derive_view(&def, &state).phases[0].activities[0].status,
+        derive_view(&def, &state, &boss).phases[0].activities[0].status,
         ActivityStatus::AwaitingValidation
     );
     let validate = act(ActionKind::ValidateActivity, "analyser_dce");
@@ -468,7 +468,7 @@ fn lifecycle_with_roles_and_reopening() {
         "No-Go requires a comment"
     );
     state = apply_action(&def, &state, &go, &boss).unwrap();
-    let view = derive_view(&def, &state);
+    let view = derive_view(&def, &state, &boss);
     assert_eq!(view.phases[0].status, PhaseStatus::Go);
     assert_eq!(view.phases[1].status, PhaseStatus::Ready);
     assert_eq!((view.phases_done, view.phases_total), (1, 4));
@@ -522,7 +522,7 @@ fn lifecycle_with_roles_and_reopening() {
         is_owner: true,
     };
     state = apply_action(&def, &state, &reopen, &owner).unwrap();
-    let view = derive_view(&def, &state);
+    let view = derive_view(&def, &state, &boss);
     assert_eq!(view.phases[0].status, PhaseStatus::InProgress);
     assert_eq!(view.phases[1].status, PhaseStatus::Locked);
     // Work is kept: the activity stays validated.
@@ -585,7 +585,7 @@ fn completion_and_no_go_are_final() {
     let mut no_go = act(ActionKind::DecideNoGo, "two");
     no_go.comment = Some("Too expensive".into());
     state = apply_action(&def, &state, &no_go, &lead).unwrap();
-    assert_eq!(derive_view(&def, &state).status, ProcessStatus::NoGo);
+    assert_eq!(derive_view(&def, &state, &lead).status, ProcessStatus::NoGo);
     assert_eq!(
         apply_action(
             &def,
@@ -755,7 +755,7 @@ fn any_activity_can_be_skipped_with_a_reason() {
         ..bare
     };
     let skipped = apply_action(&def, &state, &skip, &boss).unwrap();
-    let view = derive_view(&def, &skipped);
+    let view = derive_view(&def, &skipped, &boss);
     assert_eq!(view.phases[0].activities[0].status, ActivityStatus::Skipped);
     // Its deliverable is no longer owed: the gate's `requires` lets Go through.
     assert!(view.phases[0].actions.contains(&ActionKind::DecideGo));
@@ -1057,4 +1057,128 @@ fn facts_of_removed_keys_do_not_come_back() {
     let next = reconcile_state(&def, &state);
     assert!(next.activities.is_empty());
     assert!(next.phases.is_empty());
+}
+
+#[test]
+fn the_view_says_what_the_person_can_do_and_why_not() {
+    let def = definition(SMALL);
+    let nobody = BTreeSet::new();
+    let lead_roles = BTreeSet::from(["lead".to_owned()]);
+    let member = Actor {
+        user: "member",
+        roles: &nobody,
+        is_owner: false,
+    };
+    let lead = Actor {
+        user: "lead",
+        roles: &lead_roles,
+        is_owner: false,
+    };
+    let owner = Actor {
+        user: "owner",
+        roles: &nobody,
+        is_owner: true,
+    };
+    let role = |reason, role: &str| ActionDenial {
+        reason,
+        role: Some(role.into()),
+        phase: None,
+    };
+    let denied_of = |denied: &[DeniedAction], action| {
+        denied
+            .iter()
+            .find(|d| d.action == action)
+            .map(|d| d.denial.clone())
+    };
+
+    // Any writer works; skipping a reviewed activity belongs to its reviewer or an owner.
+    let mut state = ProcessState::default();
+    let draft = &derive_view(&def, &state, &member).phases[0].activities[0];
+    assert!(draft.actions.contains(&ActionKind::StartActivity));
+    assert!(!draft.actions.contains(&ActionKind::SkipActivity));
+    assert_eq!(
+        denied_of(&draft.denied, ActionKind::SkipActivity),
+        Some(role(DenialReason::DeciderRequired, "lead"))
+    );
+    let draft = &derive_view(&def, &state, &owner).phases[0].activities[0];
+    assert!(draft.actions.contains(&ActionKind::SkipActivity));
+    assert!(draft.denied.is_empty());
+
+    // Awaiting validation: the reviewer validates, others see why not.
+    state = apply_action(
+        &def,
+        &state,
+        &act(ActionKind::FinishActivity, "draft"),
+        &member,
+    )
+    .unwrap();
+    let draft = &derive_view(&def, &state, &member).phases[0].activities[0];
+    assert!(draft.actions.is_empty());
+    assert_eq!(
+        denied_of(&draft.denied, ActionKind::ValidateActivity),
+        Some(role(DenialReason::RoleRequired, "lead"))
+    );
+    assert_eq!(
+        denied_of(&draft.denied, ActionKind::ReopenActivity),
+        Some(role(DenialReason::DeciderRequired, "lead"))
+    );
+    let draft = &derive_view(&def, &state, &lead).phases[0].activities[0];
+    assert!(draft.actions.contains(&ActionKind::ValidateActivity));
+
+    // The gate's role decides; a denied decision is listed, never offered.
+    state = apply_action(
+        &def,
+        &state,
+        &act(ActionKind::ValidateActivity, "draft"),
+        &lead,
+    )
+    .unwrap();
+    let mut link = act(ActionKind::LinkDeliverable, "note");
+    link.document_id = Some("doc".into());
+    state = apply_action(&def, &state, &link, &member).unwrap();
+    let view = derive_view(&def, &state, &member);
+    assert!(!view.phases[0].actions.contains(&ActionKind::ValidatePhase));
+    assert_eq!(
+        denied_of(&view.phases[0].denied, ActionKind::ValidatePhase),
+        Some(role(DenialReason::RoleRequired, "lead"))
+    );
+    assert_eq!(view.deliverables[0].link_denied, None);
+    // What the state refuses is neither offered nor denied: it is not a role matter.
+    assert!(denied_of(&view.phases[1].denied, ActionKind::DecideGo).is_none());
+
+    // A decided phase freezes its deliverables and reopens for its role or an owner.
+    state = apply_action(&def, &state, &act(ActionKind::ValidatePhase, "one"), &lead).unwrap();
+    let view = derive_view(&def, &state, &member);
+    assert_eq!(
+        view.deliverables[0].link_denied,
+        Some(ActionDenial {
+            reason: DenialReason::PhaseDecided,
+            role: None,
+            phase: Some("one".into()),
+        })
+    );
+    assert_eq!(
+        denied_of(&view.phases[0].denied, ActionKind::ReopenPhase),
+        Some(role(DenialReason::DeciderRequired, "lead"))
+    );
+    assert!(
+        derive_view(&def, &state, &owner).phases[0]
+            .actions
+            .contains(&ActionKind::ReopenPhase)
+    );
+
+    // A finished process takes nothing but a reopening.
+    state = apply_action(&def, &state, &act(ActionKind::SkipPhase, "two"), &member).unwrap();
+    let view = derive_view(&def, &state, &lead);
+    assert_eq!(view.status, ProcessStatus::Done);
+    assert_eq!(
+        view.deliverables[0].link_denied,
+        Some(ActionDenial {
+            reason: DenialReason::ProcessFinished,
+            role: None,
+            phase: None,
+        })
+    );
+    assert!(view.phases[1].activities[0].actions.is_empty());
+    assert!(view.phases[0].actions.contains(&ActionKind::ReopenPhase));
 }

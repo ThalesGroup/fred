@@ -47,7 +47,9 @@ to see its activities. For each activity:
   **Skipped**;
 - the buttons available now, for example **Start**, **Finish** or
   **Validate**. A greyed-out button explains why the action is not possible
-  yet, for example when it is reserved to a role;
+  for you now: it is reserved to a role, its phase is already decided, or the
+  process is finished. This holds for every button of the page, **Link a
+  document** and **Unlink** included;
 - **To be validated by**: the role that validates the activity, and the people
   who hold it;
 - the **inputs**: documents produced earlier that the activity needs;
@@ -65,16 +67,20 @@ through, **Complete the process** closes the work.
 
 ## Who skips and reopens, and what is frozen
 
-- Skipping or reopening an activity is for the role that validates it; skipping
-  or reopening an optional phase is for the role that decides it. The project's
-  **Owner** can always do both. When no role validates, any member who can
-  write can.
-- Once a phase is validated, decided or skipped, the documents linked to its
-  deliverables stay as they are: reopen the phase to change them.
+- Skipping or reopening an activity is for the role that validates it.
+  Skipping an optional phase, or reopening any phase already validated,
+  decided (Go or No-Go) or skipped, is for the role that decides it. While the
+  process waits for **Complete the process**, the role that completes it can
+  also reopen a phase. The project's **Owner** can always do all of this. When
+  no role validates or decides, any member who can write can.
+- Once a phase is validated, decided (Go or No-Go) or skipped, the documents
+  linked to its deliverables stay as they are, and so do the documents its
+  decision requires: reopen the phase to change them.
 - A deleted document no longer counts as linked: link another one before the
   phase is validated. Decisions already taken stay in the journal.
-- A finished process, done or stopped by a No-Go, takes no more changes,
-  adjustments included, until someone reopens one of its phases.
+- A finished process, done or stopped by a No-Go, takes no more actions,
+  links or applied adjustments until someone reopens one of its phases. Its
+  draft can still be edited and its roles changed.
 
 ## Linking deliverables
 
@@ -100,9 +106,14 @@ applied.
 - **Applied without impact**: changes that touch no work already done;
 - **To confirm**: changes that touch work in progress, with their
   consequence;
-- **Refused**: changes to a phase already validated or skipped, which must be
-  reopened first, and any change to a finished process;
+- **Refused**: changes to a phase already validated, decided (Go or No-Go)
+  or skipped, which must be reopened first, and any change to a finished
+  process;
 - the **agents to create** in the project.
+
+A team agent the process names is added only if it is enabled in a team you
+can read; otherwise it is listed **To confirm** and removed from the
+process when applied.
 
 Only the project's copy changes: the team's process stays as it is. **Close
 the editor** goes back to the follow-up; the draft is kept for next time.

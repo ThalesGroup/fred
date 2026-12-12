@@ -1889,3 +1889,406 @@ phases:
     assert_eq!(reopened.0, 200, "{reopened:?}");
     assert_eq!(reopened.1["status"], "running");
 }
+
+/// What a person may do is decided once, by the domain, and shown before they
+/// try: team agents only for those who read the team and only when enabled, the
+/// view's denied actions and frozen links, and the agent's link proposals refused
+/// with the same reason. Disposable database only.
+#[tokio::test]
+#[ignore = "needs disposable Postgres"]
+async fn process_permissions_follow_the_person_before_they_act() {
+    let pool = super::environment::database::database().await;
+    control_plane::bootstrap::grant_root(&pool, "root")
+        .await
+        .unwrap();
+    let (org, team, project) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+    for (id, kind, parent) in [
+        (org, "organization", None),
+        (team, "team", Some(org)),
+        (project, "project", Some(team)),
+    ] {
+        sqlx::query(
+            "insert into space(id,kind,name,organization_id,parent_id) values($1,$2::text::space_kind,$2,$3,$4)",
+        )
+        .bind(id)
+        .bind(kind)
+        .bind(org)
+        .bind(parent)
+        .execute(&pool)
+        .await
+        .unwrap();
+        // `outsider` writes in the project without reading its team.
+        let people: &[&str] = if id == team {
+            &["lead", "editor"]
+        } else {
+            &["lead", "editor", "outsider"]
+        };
+        for person in people {
+            sqlx::query("insert into space_role_grant(space_id,subject,role) values($1,$2,'member'),($1,$2,'editor')")
+                .bind(id).bind(person).execute(&pool).await.unwrap();
+        }
+    }
+    let template = Uuid::new_v4();
+    sqlx::query("insert into agent_template_policy(organization_id,template_id) values($1,$2)")
+        .bind(org)
+        .bind(template)
+        .execute(&pool)
+        .await
+        .unwrap();
+    // One enabled team agent, one disabled.
+    for (name, enabled) in [("team-helper", true), ("team-off", false)] {
+        sqlx::query("insert into agent_instance(agent_instance_id,space_id,template_id,source_runtime_id,source_agent_id,display_name,tuning,created_by,updated_by,logical_name,enabled) values($1,$2,$3,'native',$4,$4,'{}','lead','lead',$4,$5)")
+            .bind(Uuid::new_v4()).bind(team).bind(template).bind(name).bind(enabled).execute(&pool).await.unwrap();
+    }
+    let identity = IdentityServer::start().await;
+    let mut config: Configuration =
+        serde_yaml_ng::from_str(include_str!("../../config/configuration.yaml")).unwrap();
+    config.security.user.realm_url = identity.realm.clone();
+    config.security.m2m = None;
+    let app = routes(AppState {
+        pool: pool.clone(),
+        auth: Arc::new(
+            Authenticator::start(config.security().unwrap())
+                .await
+                .unwrap(),
+        ),
+        agent_catalog: Default::default(),
+        history: None,
+        directory: None,
+        content: None,
+        processing: None,
+        onboarding: Default::default(),
+        lifecycle: Default::default(),
+    });
+    let call = |actor: &'static str, method: &'static str, path: String, body: Value| {
+        let app = app.clone();
+        let identity = &identity;
+        async move { request(&app, identity, Some(actor), method, &path, body).await }
+    };
+    let instance = format!("/spaces/{project}/process");
+    let yaml = "schema: 2
+key: review
+name: Review
+roles:
+  - { key: lead, name: Lead }
+phases:
+  - key: one
+    name: One
+    activities:
+      - key: draft
+        name: Draft
+        deliverables: [{ key: note, name: Note }]
+        review_by: lead
+    gate: { by: lead, requires: [note] }
+  - key: two
+    name: Two
+    needs: [one]
+    optional: true
+    activities:
+      - key: use
+        name: Use
+    gate: { by: lead }
+";
+    let associated = call(
+        "editor",
+        "POST",
+        instance.clone(),
+        json!({"source": {"yaml": yaml}, "role_assignments": {"lead": ["lead"]}}),
+    )
+    .await;
+    assert_eq!(associated.0, 201, "{associated:?}");
+
+    // 1. Team agents: added only for a person who reads the team, and only when enabled.
+    let with_agents = yaml
+        .replace(
+            "phases:\n",
+            "agents:\n  - { key: helper, name: Helper, mission: Help, team_agent: team-helper }\n  - { key: off, name: Off, mission: Rest, team_agent: team-off }\nphases:\n",
+        )
+        .replace(
+            "        name: Use\n",
+            "        name: Use\n        agent: [process/helper, process/off]\n",
+        );
+    let saved = call(
+        "editor",
+        "PUT",
+        format!("{instance}/draft"),
+        json!({"yaml": with_agents, "base_revision": associated.1["draft_revision"]}),
+    )
+    .await;
+    assert_eq!(saved.0, 200, "{saved:?}");
+    let rules = |plan: &Value, list: &str, rule: &str| -> Vec<String> {
+        plan[list]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|c| c["rule"] == rule)
+            .map(|c| c["target"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    let outsider = call(
+        "outsider",
+        "POST",
+        format!("{instance}/apply/preview"),
+        Value::Null,
+    )
+    .await;
+    assert_eq!(outsider.0, 200, "{outsider:?}");
+    let plan = &outsider.1["plan"];
+    assert_eq!(
+        rules(plan, "to_confirm", "team_agent_unavailable"),
+        ["helper", "off"],
+        "{plan:?}"
+    );
+    assert!(
+        rules(plan, "direct", "team_agent_added").is_empty(),
+        "{plan:?}"
+    );
+    assert_eq!(plan["team_agents"], json!([]));
+    let editor = call(
+        "editor",
+        "POST",
+        format!("{instance}/apply/preview"),
+        Value::Null,
+    )
+    .await;
+    let plan = &editor.1["plan"];
+    assert_eq!(
+        rules(plan, "direct", "team_agent_added"),
+        ["helper"],
+        "{plan:?}"
+    );
+    assert_eq!(rules(plan, "to_confirm", "team_agent_unavailable"), ["off"]);
+    let applied = call(
+        "editor",
+        "POST",
+        format!("{instance}/apply"),
+        json!({"base_revision": saved.1["draft_revision"], "create_agents": []}),
+    )
+    .await;
+    assert_eq!(applied.0, 200, "{applied:?}");
+    let linked: Vec<String> = sqlx::query_scalar(
+        "select a.logical_name from project_team_agent l
+         join agent_instance a on a.agent_instance_id = l.agent_instance_id
+         where l.project_space_id = $1",
+    )
+    .bind(project)
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(linked, ["team-helper"]);
+    let applied_yaml = applied.1["applied_yaml"].as_str().unwrap();
+    assert!(applied_yaml.contains("team/team-helper"), "{applied_yaml}");
+    assert!(!applied_yaml.contains("team-off"), "{applied_yaml}");
+
+    // 2. The process assistant lists team agents only to a person who reads the team.
+    let (assistant, assistant_template) = (Uuid::new_v4(), Uuid::new_v4());
+    sqlx::query("insert into agent_instance(agent_instance_id,space_id,template_id,source_runtime_id,source_agent_id,display_name,tuning,created_by,logical_name,platform_role) values($1,$2,$3,'native','assistant','Assistant','{}','lead','process-assistant','process_assistant')")
+        .bind(assistant).bind(project).bind(assistant_template).execute(&pool).await.unwrap();
+    let conversation = |owner: &'static str, agent: Uuid| {
+        let pool = pool.clone();
+        async move {
+            let session = Uuid::new_v4();
+            sqlx::query("insert into session_metadata (session_id,user_id,space_id,agent_instance_id,template_id,runtime_id,agent_display_name,agent_configuration_revision) values ($1,$2,$3,$4,$5,'native','Assistant',1)")
+                .bind(session).bind(owner).bind(project).bind(agent).bind(assistant_template).execute(&pool).await.unwrap();
+            session
+        }
+    };
+    let transport = [
+        ("host", "control-plane-backend:8222".into()),
+        ("accept", "application/json, text/event-stream".into()),
+        ("mcp-protocol-version", "2025-03-26".into()),
+    ];
+    let tool = |actor: &'static str,
+                service: &'static str,
+                session: Uuid,
+                name: &'static str,
+                arguments: Value| {
+        let app = app.clone();
+        let identity = &identity;
+        let transport = transport.clone();
+        async move {
+            let response = request_with_headers(
+                &app,
+                identity,
+                Some(actor),
+                "POST",
+                &format!("/spaces/{project}/{service}/mcp?session_id={session}"),
+                json!({"jsonrpc":"2.0","id":1,"method":"tools/call",
+                    "params":{"name":name,"arguments":arguments}}),
+                &transport,
+            )
+            .await;
+            assert_eq!(response.0, 200, "{response:?}");
+            response.1["result"].clone()
+        }
+    };
+    let listed = |read: &Value| -> Vec<String> {
+        read["structuredContent"]["agents"]
+            .as_array()
+            .unwrap_or_else(|| panic!("{read:?}"))
+            .iter()
+            .map(|a| a["reference"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    for (person, expected) in [("outsider", vec![]), ("editor", vec!["team/team-helper"])] {
+        let session = conversation(person, assistant).await;
+        sqlx::query("insert into process_conversation(session_id, project_space_id) values($1,$2)")
+            .bind(session)
+            .bind(project)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let read = tool(
+            person,
+            "process-assistant",
+            session,
+            "read_process",
+            json!({}),
+        )
+        .await;
+        assert_eq!(listed(&read), expected, "{person}: {read:?}");
+    }
+
+    // 3. The view says who may act, and links a decided phase freezes.
+    let livrables = Uuid::parse_str(
+        applied.1["folders"]["activities"]["draft"]["deliverables_folder_id"]
+            .as_str()
+            .unwrap(),
+    )
+    .unwrap();
+    sqlx::query("insert into storage_budget(space_id,scope,limit_bytes,used_bytes,reserved_bytes) values($1,'organization_total',100,0,0),($2,'local',100,0,0) on conflict do nothing")
+        .bind(org).bind(team).execute(&pool).await.unwrap();
+    let (first, second) = (Uuid::new_v4(), Uuid::new_v4());
+    for (document, name) in [(first, "note.pdf"), (second, "note-2.pdf")] {
+        sqlx::query("insert into document(id,space_id,folder_id,name,created_by,quota_owner,purpose) values($1,$2,$3,$4,'lead',$5,'source')")
+            .bind(document).bind(project).bind(livrables).bind(name).bind(team).execute(&pool).await.unwrap();
+    }
+    let revision = std::cell::Cell::new(applied.1["state_revision"].as_i64().unwrap());
+    let act = |actor: &'static str, action: &'static str, target: &'static str, extra: Value| {
+        let mut body = json!({"request_id": Uuid::new_v4(), "action": action, "target": target,
+            "expected_state_revision": revision.get()});
+        for (key, value) in extra.as_object().cloned().unwrap_or_default() {
+            body[key] = value;
+        }
+        let call = call(actor, "POST", format!("{instance}/actions"), body);
+        let revision = &revision;
+        async move {
+            let response = call.await;
+            assert_eq!(response.0, 200, "{action}: {response:?}");
+            revision.set(response.1["state_revision"].as_i64().unwrap());
+            response
+        }
+    };
+    act("editor", "finish_activity", "draft", json!({})).await;
+    let view = call("editor", "GET", instance.clone(), Value::Null).await.1["view"].clone();
+    let draft = &view["phases"][0]["activities"][0];
+    assert_eq!(draft["actions"], json!([]), "{view:?}");
+    assert_eq!(
+        draft["denied"],
+        json!([
+            {"action": "validate_activity", "denial": {"reason": "role_required", "role": "lead", "phase": null}},
+            {"action": "reopen_activity", "denial": {"reason": "decider_required", "role": "lead", "phase": null}},
+        ])
+    );
+    let lead_view = call("lead", "GET", instance.clone(), Value::Null).await.1["view"].clone();
+    assert_eq!(
+        lead_view["phases"][0]["activities"][0]["actions"],
+        json!(["validate_activity", "reopen_activity"])
+    );
+    act("lead", "validate_activity", "draft", json!({})).await;
+    act(
+        "lead",
+        "link_deliverable",
+        "note",
+        json!({"document_id": first}),
+    )
+    .await;
+    act("lead", "validate_phase", "one", json!({})).await;
+    let view = call("editor", "GET", instance.clone(), Value::Null).await.1["view"].clone();
+    let note = view["deliverables"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|d| d["key"] == "note")
+        .unwrap()
+        .clone();
+    assert_eq!(
+        note["link_denied"],
+        json!({"reason": "phase_decided", "role": null, "phase": "one"})
+    );
+    assert_eq!(
+        view["phases"][0]["denied"],
+        json!([{"action": "reopen_phase", "denial": {"reason": "decider_required", "role": "lead", "phase": null}}])
+    );
+
+    // 4. The agent's proposal is refused with the reason, and its read says so first.
+    let linking = conversation("lead", assistant).await;
+    let read = tool(
+        "lead",
+        "project-process",
+        linking,
+        "read_process_state",
+        json!({}),
+    )
+    .await;
+    let refused_link =
+        &read["structuredContent"]["phases"][0]["activities"][0]["deliverables"][0]["link_refused"];
+    assert!(
+        refused_link.as_str().unwrap().contains("is decided"),
+        "{read:?}"
+    );
+    let propose = json!({"activity": "1.1", "deliverable": "note", "document_id": second});
+    let decided = tool(
+        "lead",
+        "project-process",
+        linking,
+        "propose_deliverable_link",
+        propose.clone(),
+    )
+    .await;
+    assert_eq!(
+        decided["structuredContent"]["status"], "refused",
+        "{decided:?}"
+    );
+    assert!(
+        decided["structuredContent"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("Phase \"One\" is decided"),
+        "{decided:?}"
+    );
+    let done = act("lead", "skip_phase", "two", json!({"comment": "Raison"})).await;
+    assert_eq!(done.1["status"], "done");
+    assert_eq!(
+        done.1["view"]["deliverables"][0]["link_denied"]["reason"],
+        "process_finished"
+    );
+    let finished = tool(
+        "lead",
+        "project-process",
+        linking,
+        "propose_deliverable_link",
+        propose,
+    )
+    .await;
+    assert_eq!(
+        finished["structuredContent"]["status"], "refused",
+        "{finished:?}"
+    );
+    assert!(
+        finished["structuredContent"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("The process is finished"),
+        "{finished:?}"
+    );
+    // A finished process still takes role changes.
+    let roles = call(
+        "lead",
+        "PUT",
+        format!("{instance}/roles"),
+        json!({"role_assignments": {"lead": ["lead", "editor"]}}),
+    )
+    .await;
+    assert_eq!(roles.0, 200, "{roles:?}");
+}

@@ -122,22 +122,25 @@ def _gate(messages, args):
     return spec.when(request), spec.metadata(request)
 
 
-def _read(can_write: bool, status: str = "running", phase_status: str = "ready"):
+def _read(can_write: bool, link_refused: str | None = None):
     import json
 
     from langchain_core.messages import ToolMessage
 
+    deliverable: dict[str, object] = {"key": "summary", "document": None}
+    if link_refused:
+        deliverable["link_refused"] = link_refused
     state = {
         "can_write": can_write,
-        "status": status,
+        "status": "running",
         "phases": [
             {
-                "status": phase_status,
+                "status": "ready",
                 "activities": [
                     {
                         "number": "1.1",
                         "key": "read_rfp",
-                        "deliverables": [{"key": "summary", "document": None}],
+                        "deliverables": [deliverable],
                         "deliverables_folder": {
                             "documents": [{"id": "doc-1", "name": "rapport.docx"}]
                         },
@@ -171,9 +174,13 @@ def test_link_proposal_the_tool_refuses_skips_the_card():
     assert not _gate([_read(True)], {**args, "deliverable": "other"})[0]
     # A file of this conversation is not a project document: it must be filed first.
     assert not _gate([_read(True)], {**args, "document_id": "chat-file"})[0]
-    # A decided phase or a finished process takes no link until it is reopened.
-    assert not _gate([_read(True, phase_status="validated")], args)[0]
-    assert not _gate([_read(True, status="done")], args)[0]
+    # The server refuses the link now (its phase or a later gate requiring it is
+    # decided, or the process is finished): its read says so, nothing to confirm.
+    for reason in (
+        'Phase "Review" is decided: reopen it before changing its deliverables.',
+        "The process is finished: reopen one of its phases first.",
+    ):
+        assert not _gate([_read(True, link_refused=reason)], args)[0]
 
 
 @pytest.mark.asyncio

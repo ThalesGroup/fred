@@ -9,7 +9,10 @@
 //! approval card links with the person's own token through the process actions
 //! route, then `propose_deliverable_link` only reports what became of the link.
 
-use std::{collections::BTreeMap, sync::Arc};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::Arc,
+};
 
 use axum::{
     Router,
@@ -197,6 +200,9 @@ struct DeliverableState {
     name: String,
     /// The linked document, or none: "not linked".
     document: Option<DocumentRef>,
+    /// Why no document can be linked or unlinked here now, e.g. its phase is decided.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    link_refused: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -320,6 +326,8 @@ struct Opened {
     row: InstanceRow,
     def: ProcessDefinition,
     can_write: bool,
+    roles: BTreeSet<String>,
+    is_owner: bool,
 }
 
 /// One numbered activity: `phase.activity`, both counted from 1 in YAML order.
@@ -412,11 +420,15 @@ async fn open(state: &AppState, bound: &Bound) -> AppResult<Opened> {
     let def = project::applied(&row)?;
     let facts = authorization::load_facts(&mut *conn, &bound.person, space.id).await?;
     let can_write = authorization::decide(&facts, SpacePermission::Write).is_ok();
+    let is_owner = authorization::decide(&facts, SpacePermission::Manage).is_ok();
+    let roles = project::roles_of(&row, &bound.person);
     Ok(Opened {
         space,
         row,
         def,
         can_write,
+        roles,
+        is_owner,
     })
 }
 
@@ -527,7 +539,28 @@ async fn read_state(state: &AppState, bound: &Bound) -> AppResult<ProcessStateOu
     let opened = open(state, bound).await?;
     let def = &opened.def;
     let process_state = &opened.row.state;
-    let view = bp::derive_view(def, process_state);
+    let actor = bp::Actor {
+        user: &bound.person,
+        roles: &opened.roles,
+        is_owner: opened.is_owner,
+    };
+    let view = bp::derive_view(def, process_state, &actor);
+    // The same check that refuses a link on submission.
+    let link_refused: BTreeMap<&str, String> = view
+        .deliverables
+        .iter()
+        .filter(|d| d.link_denied.is_some())
+        .filter_map(|d| {
+            let request = bp::ProcessAction {
+                action: ActionKind::LinkDeliverable,
+                target: Some(d.key.clone()),
+                comment: None,
+                document_id: None,
+            };
+            let refusal = bp::check_action(def, process_state, &request).err()?;
+            Some((d.key.as_str(), refusal.message))
+        })
+        .collect();
     let linked = |key: &str| {
         process_state
             .deliverables
@@ -655,6 +688,7 @@ async fn read_state(state: &AppState, bound: &Bound) -> AppResult<ProcessStateOu
                     key: d.key.clone(),
                     name: name(&d.name),
                     document: document(linked(&d.key)),
+                    link_refused: link_refused.get(d.key.as_str()).cloned(),
                 })
                 .collect(),
             deliverables_folder: folders.remove(&activity.key),
@@ -700,6 +734,7 @@ async fn read_state(state: &AppState, bound: &Bound) -> AppResult<ProcessStateOu
                 key: e.key.clone(),
                 name: name(&e.name),
                 document: document(linked(&e.key)),
+                link_refused: link_refused.get(e.key.as_str()).cloned(),
             })
             .collect(),
         conversation_files: files
