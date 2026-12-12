@@ -89,3 +89,17 @@ def test_only_runtime_installed(tmp_path):
     )
     with closing(sqlite3.connect(merge_local_databases(tmp_path))) as db:
         assert db.execute("SELECT * FROM history").fetchall() == []
+
+
+def test_missing_parent_reports_the_relationship_without_publishing(tmp_path):
+    _create(
+        tmp_path / "knowledge-flow/knowledge-flow.db",
+        """
+        CREATE TABLE metadata (id INTEGER PRIMARY KEY);
+        CREATE TABLE labels (doc INTEGER REFERENCES metadata(id));
+        INSERT INTO labels VALUES (3);
+        """,
+    )
+    with pytest.raises(ValueError, match="labels .*missing parent in metadata"):
+        merge_local_databases(tmp_path)
+    assert not (tmp_path / "fred.sqlite3").exists()
