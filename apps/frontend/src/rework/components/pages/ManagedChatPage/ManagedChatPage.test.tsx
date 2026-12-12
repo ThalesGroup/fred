@@ -713,13 +713,15 @@ describe("ManagedChatPage new conversation action", () => {
   it.each([true, false])("handles /fork locally even when streaming is %s", (waitResponse) => {
     const handleSend = vi.fn();
     const startNewConversation = vi.fn();
+    const setInput = vi.fn();
     forkLatest.mockClear();
-    chatValue = { ...baseChatValue([]), input: "/fork", waitResponse, handleSend, startNewConversation };
+    chatValue = { ...baseChatValue([]), input: "/fork", waitResponse, handleSend, startNewConversation, setInput };
     const root = createRoot(document.createElement("div"));
     try {
       act(() => root.render(<ManagedChatPage />));
       act(() => composerKeys.send?.());
       expect(forkLatest).toHaveBeenCalledOnce();
+      expect(setInput).toHaveBeenCalledWith("");
       expect(handleSend).not.toHaveBeenCalled();
       expect(startNewConversation).not.toHaveBeenCalled();
     } finally {
@@ -727,26 +729,24 @@ describe("ManagedChatPage new conversation action", () => {
     }
   });
 
-  it("allows cancellation while queued and keeps the composer locked during branch creation", () => {
-    chatValue = { ...baseChatValue([]), input: "/fork", waitResponse: true };
+  it("waits for the branch silently and prevents additional sends until creation", () => {
+    chatValue = { ...baseChatValue([]), waitResponse: true };
     const container = document.createElement("div");
     const root = createRoot(container);
     try {
+      act(() => root.render(<ManagedChatPage />));
+      const composer = () => container.querySelector('[data-testid="composer"]')!;
+      const before = composer().textContent;
       forkState.queued = true;
       act(() => root.render(<ManagedChatPage />));
-      expect(container.textContent).toContain("chatbot.fork.queued");
-      expect(container.querySelector('[data-testid="composer"]')?.getAttribute("data-composer-disabled")).toBe("true");
-      const cancel = Array.from(container.querySelectorAll("button")).find(
-        (button) => button.textContent === "common.cancel",
-      );
-      act(() => cancel!.click());
-      expect(forkState.cancelQueuedFork).toHaveBeenCalledOnce();
+      expect(composer().textContent).toBe(before);
+      expect(composer().querySelector('[role="status"]')).toBeNull();
+      expect(composer().getAttribute("data-composer-disabled")).toBe("true");
       forkState.queued = false;
       forkState.busy = true;
       chatValue.waitResponse = false;
       act(() => root.render(<ManagedChatPage />));
-      expect(container.textContent).not.toContain("chatbot.fork.queued");
-      expect(container.querySelector('[data-testid="composer"]')?.getAttribute("data-composer-disabled")).toBe("true");
+      expect(composer().getAttribute("data-composer-disabled")).toBe("true");
     } finally {
       forkState.queued = false;
       forkState.busy = false;

@@ -934,7 +934,6 @@
     },
     "fork": {
       "noReply": "Cannot branch from the latest reply. Check that the Branch action is available.",
-      "queued": "Waiting for the final reply before branching.",
       "action": "Branch from this reply",
       "branch": "Conversation branch",
       "preparing": "Preparing branch...",

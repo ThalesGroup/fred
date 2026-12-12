@@ -49,10 +49,11 @@ menu, press **Enter** after inserting it.
   attachments and generated files are erased according to your space's
   retention policy.
 
-If the agent is still working, `/fork` waits for the current reply and any
-messages already queued. The command stays in this tab. Choose **Cancel**
-or leave the conversation to stop waiting. If branching is unavailable on
-the latest reply, you see an error. Earlier replies are never selected automatically.
+If the agent is still working, `/fork` silently waits for the current reply
+and any messages already queued. The branch opens automatically. Stopping
+the reply or leaving the conversation cancels the command. If branching is
+unavailable on the latest reply, you see an error. Earlier replies are never
+selected automatically.
 
 `$new`, `$fork` and `$clear` can still invoke prompts or skills with those names.
 They never trigger conversation actions.

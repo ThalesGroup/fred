@@ -110,6 +110,7 @@ describe("useConversationFork navigation", () => {
     await act(async () => root.render(<SourceChat messages={[first, reply("middle"), reply("last")]} />));
     expect(mocks.create).toHaveBeenCalledTimes(1);
     expect(mocks.create.mock.calls[0][0].createConversationForkRequest.exchange_id).toBe("last");
+    expect(mocks.showError).not.toHaveBeenCalled();
     expect(api.queued).toBe(false);
   });
 

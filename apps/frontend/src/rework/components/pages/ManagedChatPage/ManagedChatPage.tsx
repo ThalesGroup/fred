@@ -726,6 +726,7 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
     onChatAction: (action) => {
       if (composerInputDisabled || chat.attachmentsUploading) return;
       if (action === "fork") {
+        chat.setInput("");
         fork.forkLatest();
         return;
       }
@@ -875,14 +876,7 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
         })),
       }}
       aboveTextSlot={
-        fork.queued ? (
-          <div className={styles.queuedFork}>
-            <span role="status">{t("chatbot.fork.queued")}</span>
-            <Button type="button" color="secondary" variant="text" size="small" onClick={fork.cancelQueuedFork}>
-              {t("common.cancel")}
-            </Button>
-          </div>
-        ) : chat.attachments.length > 0 ? (
+        chat.attachments.length > 0 ? (
           <AttachmentChips attachments={chat.attachments} onRemove={chat.removeAttachment} />
         ) : undefined
       }
