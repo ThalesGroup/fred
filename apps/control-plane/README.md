@@ -968,8 +968,9 @@ A completed replay does not need the source conversation. New reservations requi
 current agent access and configuration and a discovered template advertising
 `supports_conversation_fork`; absence means false. They also require the existing
 preparation workload identity and storage installation. The native preparation
-worker implements the copy protocol; template advertisement and the browser fork
-flow remain disabled pending their integration.
+worker implements the copy protocol. The native API advertises support when its
+existing durable storage, scheduler and workload connection are configured. The
+chat action also requires a reply with a committed runtime anchor.
 
 Session detail/list responses retain incomplete forks with `fork.state` equal to
 `pending`, `ready` or `failed`, source provenance, a bounded error and warnings.
@@ -1014,7 +1015,8 @@ Reservation and publication require the current pending attempt. Completed recei
 remain replayable after source deletion, including after the fork becomes ready.
 `session_fork_file` is target-owned data, not a delivery observation; source UUIDs
 are provenance and carry no cascading foreign keys. The native preparation worker
-uses this endpoint; public template advertisement and UI activation are separate.
+uses this endpoint. The browser follows canonical session state, keeps sending
+disabled until ready, and retries failed preparation through the same reservation.
 
 Admission and current space Read apply to all operations. Session ownership is
 always the authenticated subject; space membership, Write/Manage and platform roles

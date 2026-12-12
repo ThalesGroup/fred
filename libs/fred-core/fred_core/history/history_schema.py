@@ -53,7 +53,14 @@ from datetime import datetime, timezone
 from enum import Enum, StrEnum
 from typing import Annotated, Any, Dict, List, Literal, Optional, TypeAlias, Union
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    JsonValue,
+    field_validator,
+    model_validator,
+)
 
 from fred_core.store import VectorSearchHit
 
@@ -703,6 +710,28 @@ class ContentPolicyContext(BaseModel):
     tool_name: str | None = Field(default=None, min_length=1, max_length=128)
 
 
+class ChatForkModelChoice(BaseModel):
+    source_id: str
+    upstream_model_id: str
+
+
+class ChatForkSettings(BaseModel):
+    """Inert composer choices; current admission must authorize them again."""
+
+    ask_user: bool | None = None
+    model_choice: ChatForkModelChoice | None = None
+    reasoning: bool | None = None
+    reasoning_effort: Literal["none", "low", "medium", "high"] | None = None
+    search_policy: Literal["strict", "hybrid", "semantic"] | None = None
+    search_rag_scope: Literal["corpus_only", "hybrid", "general_only"] | None = None
+    include_session_scope: bool | None = None
+    include_corpus_scope: bool | None = None
+    deep_search: bool | None = None
+    selected_document_libraries_ids: list[str] | None = None
+    selected_document_uids: list[str] | None = None
+    turn_options: dict[str, dict[str, JsonValue]] | None = None
+
+
 class ChatMetadata(BaseModel):
     """
     Small structured metadata attached to each stored message.
@@ -716,6 +745,9 @@ class ChatMetadata(BaseModel):
 
     model_config = ConfigDict(extra="allow")
 
+    # Derived from the committed private anchor, never trusted from metadata_json.
+    forkable: bool = False
+    fork_settings: ChatForkSettings | None = None
     model: Optional[str] = None
     token_usage: Optional[ChatTokenUsage] = None
     # Assistant-final rows: size of the context at the end of the turn, i.e.

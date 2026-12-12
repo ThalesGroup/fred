@@ -87,6 +87,7 @@ from fred_core.diagnostics import install_gc_diagnostics
 from fred_core.documents.selection import DocumentScope
 from fred_core.history.history_schema import (
     Channel,
+    ChatForkSettings,
     ChatMessage,
     CommandDescriptor,
     ContentNotice,
@@ -1516,6 +1517,7 @@ class _AgentTemplateSummary(BaseModel):
     supports_managed_mcp: bool = False
     # Managed resume needs the native interrupt protocol and durable single-use claims.
     supports_hitl: bool
+    supports_conversation_fork: bool = False
     # This template's declared default capability ids (RFC §2), verbatim from
     # `definition.default_mcp_servers` — MCP-derived and native ids alike, no
     # filtering. `available_mcp_servers` above stays MCP-only (it carries full
@@ -3501,6 +3503,7 @@ async def _write_turn_history(
     active_turn: ActiveTurn | None = None,
     observe_saved_rank: bool = False,
     fork_anchor: HistoryForkAnchor | None = None,
+    supports_conversation_fork: bool = False,
     capability_registry: CapabilityRegistry | None = None,
 ) -> int | None:
     """
@@ -3550,6 +3553,11 @@ async def _write_turn_history(
         make_user_text,
     )
     from fred_core.store.vector_search import VectorSearchHit
+
+    # Executors cannot advertise persistence; only this committed write can.
+    for payload in payloads:
+        if payload.get("kind") == "final":
+            payload["forkable"] = False
 
     if _ran_no_turn(payloads):
         if prewritten_initial and isinstance(history_store, PostgresHistoryStore):
@@ -4126,6 +4134,15 @@ async def _write_turn_history(
         ):
             return terminal_rank
         return None
+    if (
+        supports_conversation_fork
+        and active_turn is not None
+        and fork_anchor is not None
+    ):
+        for payload in reversed(payloads):
+            if payload.get("kind") == "final":
+                payload["forkable"] = True
+                break
     # This batch belongs to this segment even if another pod resumes the exchange.
     if observe_saved_rank:
         return max(max(message.rank for message in messages), delivered_rank or 0)
@@ -4556,6 +4573,7 @@ async def _stream(
     prewritten_initial: bool = False,
     on_start: Callable[[], None] | None = None,
     chat_stream: _ManagedChatStream | None = None,
+    supports_conversation_fork: bool = False,
     response_start: asyncio.Future[tuple[float, list[tuple[bytes, bytes]]]]
     | None = None,
 ) -> AsyncGenerator[str, None]:
@@ -4721,6 +4739,7 @@ async def _stream(
                             prewritten_initial=prewritten_initial,
                             active_turn=request._active_turn,
                             observe_saved_rank=capture is not None,
+                            supports_conversation_fork=supports_conversation_fork,
                             fork_anchor=request._checkpoint_write.fork_anchor()
                             if request._checkpoint_write is not None
                             else None,
@@ -5846,19 +5865,7 @@ async def _iterate_runtime_event_payloads_inner(
         # Typed composer data only, never the context envelope or authority.
         settings = runtime_context.model_dump(
             mode="json",
-            include={
-                "ask_user",
-                "model_choice",
-                "reasoning",
-                "reasoning_effort",
-                "search_policy",
-                "search_rag_scope",
-                "include_session_scope",
-                "include_corpus_scope",
-                "deep_search",
-                "selected_document_libraries_ids",
-                "selected_document_uids",
-            },
+            include=set(ChatForkSettings.model_fields),
         )
         selection = current_turn().binding.inference.selection
         settings["model_choice"] = selection.key.model_dump(mode="json")
@@ -6174,6 +6181,8 @@ def _event_payload(event: RuntimeEvent, language: str | None) -> dict[str, Any]:
             update={"failure": describe_failure(event.failure, language)}
         )
     payload = event.model_dump(mode="json")
+    if payload.get("kind") == "final":
+        payload["forkable"] = False
     origin = get_relay_frame_origin(event)
     return _RelayedRuntimePayload(payload, origin) if origin else payload
 
@@ -6264,6 +6273,7 @@ def _build_agent_router(
     security_enabled: bool,
     max_chat_input_chars: int,
     base_url: str = "",
+    supports_conversation_fork: bool = False,
 ) -> APIRouter:
     """
     Build the FastAPI router for agent execution.
@@ -6278,6 +6288,17 @@ def _build_agent_router(
     from fred_runtime.app.security import current_user, current_user_or_service
 
     router = APIRouter(prefix="/agents", tags=["Agents"])
+
+    def fork_supported() -> bool:
+        storage = get_runtime_context().config
+        credentials = get_delegation_runtime()
+        return (
+            supports_conversation_fork
+            and credentials is not None
+            and credentials.workload_token_provider is not None
+            and isinstance(storage.checkpointer, FredSqlCheckpointer)
+            and isinstance(storage.history_store, PostgresHistoryStore)
+        )
 
     # Admission for non-execute routes that do not need user injection.
     _auth_deps = [Depends(current_user)] if security_enabled else []
@@ -6517,6 +6538,10 @@ def _build_agent_router(
                 )
                 and isinstance(
                     get_runtime_context().config.checkpointer, FredSqlCheckpointer
+                ),
+                supports_conversation_fork=fork_supported()
+                and isinstance(
+                    definition, (ReActAgentDefinition, GraphAgentDefinition)
                 ),
                 default_capability_ids=[
                     ref.id for ref in definition.default_mcp_servers
@@ -6983,6 +7008,9 @@ def _build_agent_router(
             raise HTTPException(status_code=503, detail="History storage unavailable")
         response.headers["Cache-Control"] = "no-store"
         messages = await history_store.get(session_id=session_id, user_id=person.uid)
+        if not fork_supported():
+            for message in messages:
+                message.metadata.forkable = False
         return await _annotate_hitl_availability(messages)
 
     async def readable_workspace(
@@ -7757,6 +7785,7 @@ def _build_agent_router(
                             pending_message_id=request.pending_message_id,
                             prewritten_initial=prewritten_initial,
                             active_turn=internal_req._active_turn,
+                            supports_conversation_fork=fork_supported(),
                             observe_saved_rank=capture is not None,
                             fork_anchor=internal_req._checkpoint_write.fork_anchor()
                             if internal_req._checkpoint_write is not None
@@ -7948,6 +7977,7 @@ def _build_agent_router(
                             pending_message_id=request.pending_message_id,
                             prewritten_initial=prewritten_initial,
                             active_turn=internal_req._active_turn,
+                            supports_conversation_fork=fork_supported(),
                             fork_anchor=internal_req._checkpoint_write.fork_anchor()
                             if internal_req._checkpoint_write is not None
                             else None,
@@ -8228,6 +8258,7 @@ def _build_agent_router(
             prewritten_initial=prewritten_initial,
             on_start=mark_stream_started,
             chat_stream=chat_stream,
+            supports_conversation_fork=fork_supported(),
             response_start=response_start,
         )
         response = _RunStreamingResponse(
@@ -8252,6 +8283,7 @@ def create_agent_app(
     config: AgentPodConfig,
     extra_routers: list[APIRouter] | None = None,
     model_provider: ModelProvider | None = None,
+    supports_conversation_fork: bool = False,
 ) -> FastAPI:
     """
     Create a ready-to-serve FastAPI app for a Fred agent pod.
@@ -8553,6 +8585,9 @@ def create_agent_app(
             security_enabled=security_enabled,
             max_chat_input_chars=config.app.max_chat_input_chars,
             base_url=base_url,
+            supports_conversation_fork=supports_conversation_fork
+            and config.scheduler.enabled
+            and bool(config.platform.control_plane_url),
         )
     )
     api_router.include_router(conversation_trace_history_router)

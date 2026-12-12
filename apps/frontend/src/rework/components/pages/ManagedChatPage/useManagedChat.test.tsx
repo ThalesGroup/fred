@@ -171,6 +171,7 @@ vi.mock("@shared/molecules/DocumentLibraryScopePicker/documentLibrarySelection",
 const composerResetMock = vi.fn();
 const composerBindSessionMock = vi.fn();
 const composerValue = {
+  restoreForkSettings: vi.fn(),
   agentConfigurationRevision: 7,
   acceptPreparation: vi.fn(),
   documentSelection: null as { folderIds: string[]; documentIds: string[] } | null,
@@ -249,15 +250,19 @@ const registerSessionCalls: unknown[] = [];
 const patchSessionCalls: unknown[] = [];
 let sessionData:
   | {
+      fork?: import("../../../../slices/controlPlane/controlPlaneOpenApi").ForkDetails;
       context_prompt_ids?: string[];
       title?: string;
       agent_deleted?: boolean;
+      agent_disabled?: boolean;
+      agent_configuration_changed?: boolean;
       agent_display_name?: string | null;
       agent_instance_id?: string;
     }
   | undefined;
 let sessionQueryUnresolved = false;
 const refetchSessionMock = vi.fn();
+const createForkMock = vi.fn();
 // True only for the regression test below modeling RTK Query's data/
 // currentData divergence during a session switch (`data` reuses the last
 // resolved result across an arg change; `currentData` doesn't). Every other
@@ -322,6 +327,7 @@ vi.mock("../../../../slices/controlPlane/controlPlaneApiEnhancements", () => ({
     },
     { isLoading: false },
   ],
+  useCreateSessionForkMutation: () => [createForkMock, { isLoading: false }],
   useCreateSessionMutation: () => [
     (args: unknown) => {
       registerSessionCalls.push(args);
@@ -373,6 +379,143 @@ describe("useManagedChat — session write reliability", () => {
     });
   };
 
+  it("branches a durable older reply during a later turn, then creates a distinct copy on a new click", async () => {
+    mount();
+    chatSseMessages = [
+      {
+        session_id: "source",
+        exchange_id: "reply",
+        role: "assistant",
+        channel: "final",
+        parts: [],
+        timestamp: "2026-01-01",
+        metadata: { forkable: true },
+      },
+    ];
+    chatSseWaitResponse = true;
+    act(() => capturedSetSearchParams?.(new URLSearchParams("session=source")));
+    createForkMock.mockImplementation((args) =>
+      mockMutationResult(Promise.resolve({ session_id: args.forkSessionRequest.session_id })),
+    );
+    await act(async () => {
+      await latest.forkConversation("reply");
+    });
+    const first = createForkMock.mock.calls[0][0].forkSessionRequest.session_id;
+    expect(latest.sessionId).toBe(first);
+    expect(patchSessionCalls).toEqual([]);
+    expect(abortMock).not.toHaveBeenCalled();
+    act(() => capturedSetSearchParams?.(new URLSearchParams("session=source")));
+    await act(async () => {
+      await latest.forkConversation("reply");
+    });
+    expect(createForkMock.mock.calls[1][0].forkSessionRequest.session_id).not.toBe(first);
+  });
+
+  it.each([false, true])(
+    "allows a new fork after configuration change only while the agent is available (disabled=%s)",
+    async (disabled) => {
+      mount();
+      chatSseMessages = [
+        {
+          session_id: "source",
+          exchange_id: "reply",
+          role: "assistant",
+          channel: "final",
+          parts: [],
+          timestamp: "2026-01-01",
+          metadata: { forkable: true },
+        },
+      ];
+      sessionData = { agent_configuration_changed: true, agent_disabled: disabled };
+      act(() => capturedSetSearchParams?.(new URLSearchParams("session=source")));
+      expect(latest.executionDisabled).toBe(true);
+      expect(latest.canFork).toBe(!disabled);
+      createForkMock.mockImplementation((args) =>
+        mockMutationResult(Promise.resolve({ session_id: args.forkSessionRequest.session_id })),
+      );
+      await act(async () => {
+        await latest.forkConversation("reply");
+      });
+      expect(createForkMock).toHaveBeenCalledTimes(disabled ? 0 : 1);
+    },
+  );
+
+  it("reuses the destination after an uncertain creation and ignores double clicks", async () => {
+    mount();
+    chatSseMessages = [
+      {
+        session_id: "source",
+        exchange_id: "reply",
+        role: "assistant",
+        channel: "final",
+        parts: [],
+        timestamp: "2026-01-01",
+        metadata: { forkable: true },
+      },
+    ];
+    act(() => capturedSetSearchParams?.(new URLSearchParams("session=source")));
+    const pending = deferred<{ session_id: string }>();
+    createForkMock.mockImplementationOnce(() => mockMutationResult(pending.promise));
+    let attempt: Promise<void>;
+    act(() => {
+      attempt = latest.forkConversation("reply");
+      void latest.forkConversation("reply");
+    });
+    expect(createForkMock).toHaveBeenCalledTimes(1);
+    const target = createForkMock.mock.calls[0][0].forkSessionRequest.session_id;
+    await act(async () => {
+      pending.reject({ status: "FETCH_ERROR" });
+      await attempt!;
+    });
+    expect(latest.sessionId).toBe("source");
+    createForkMock.mockImplementationOnce(() => mockMutationResult(Promise.resolve({ session_id: target })));
+    await act(async () => {
+      await latest.forkConversation("reply");
+    });
+    expect(createForkMock.mock.calls[1][0].forkSessionRequest.session_id).toBe(target);
+    expect(latest.sessionId).toBe(target);
+  });
+
+  it.each(["pending", "failed"] as const)(
+    "keeps a %s copy inert after navigation and retries the same failed destination",
+    async (state) => {
+      useRealSessionHistory = true;
+      const fetcher = vi.fn();
+      vi.stubGlobal("fetch", fetcher);
+      mount();
+      sessionData = {
+        fork: {
+          source_session_id: "source",
+          source_exchange_id: "reply",
+          state,
+          error: state === "failed" ? "fork_files_rejected" : null,
+          warnings: [],
+        },
+      };
+      act(() => capturedSetSearchParams?.(new URLSearchParams("session=copy")));
+      const before = prepareChatControlsMock.mock.calls.length;
+      act(() => latest.setInput("continue"));
+      await act(async () => {
+        await latest.handleSend();
+      });
+      expect(latest.executionDisabled).toBe(true);
+      expect(fetcher).not.toHaveBeenCalled();
+      expect(sendMock).not.toHaveBeenCalled();
+      expect(prepareChatControlsMock).toHaveBeenCalledTimes(before);
+      if (state === "failed") {
+        createForkMock.mockImplementationOnce(() => mockMutationResult(Promise.resolve({ session_id: "copy" })));
+        await act(async () => {
+          await latest.forkConversation();
+        });
+        expect(createForkMock).toHaveBeenCalledWith({
+          spaceId: "space-1",
+          sessionId: "source",
+          forkSessionRequest: { session_id: "copy", source_exchange_id: "reply" },
+        });
+      }
+    },
+  );
+
   it("sends the pinned draft revision and permits a clean restart after a configuration refusal", async () => {
     registerSessionImpl = async () => {
       throw { status: 409, data: { code: "agent_configuration_changed" } };
@@ -405,6 +548,7 @@ describe("useManagedChat — session write reliability", () => {
   });
 
   beforeEach(() => {
+    createForkMock.mockReset();
     abortTurn("session-1");
     historyToLoad = undefined;
     useRealSessionHistory = false;
@@ -897,6 +1041,17 @@ describe("useManagedChat — session write reliability", () => {
 
     expect(sendMock).toHaveBeenCalledTimes(1);
     expect(sendMock.mock.calls[0][2]).not.toHaveProperty("ask_user");
+  });
+
+  it.each([false, true])("sends the restored ask_user choice only for an offered control (%s)", async (askUser) => {
+    composerValue.askUser = askUser;
+    chatSseChatControls = [{ capability_id: "platform", widget: "ask_user_toggle", params: { default: true } }];
+    mount();
+    act(() => latest.setInput("continue"));
+    await act(async () => {
+      await latest.handleSend();
+    });
+    expect(sendMock.mock.calls[0][2]).toMatchObject({ ask_user: askUser });
   });
 
   it.each([false, true])(

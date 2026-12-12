@@ -1037,6 +1037,19 @@
     }
   },
   "chatbot": {
+    "fork": {
+      "conversation": "Conversation issue d'une branche",
+      "action": "Créer une branche depuis cette réponse",
+      "pending": "Préparation de la conversation…",
+      "failed": "La conversation n'a pas pu être préparée.",
+      "retry": "Réessayer la préparation",
+      "snapshotUnavailable": "Cette réponse n'est plus disponible pour créer une branche. Choisissez une autre réponse.",
+      "requestFailed": "La branche n'a pas pu être créée. Veuillez réessayer.",
+      "warnings": "Certains fichiers sources sont indisponibles dans cette copie.",
+      "source": "Branche de : {{title}}",
+      "sourceUntitled": "Conversation d'origine",
+      "sourceUnavailable": "Conversation d'origine indisponible"
+    },
     "agentConfigurationChanged": "Depuis que cette conversation a démarré, l'agent a été modifié. Vous ne pouvez plus continuer cette conversation, veuillez commencer une nouvelle conversation pour utiliser la dernière version de l'agent.",
     "artifactLinks": {
       "ariaLabel": "Fichiers générés",

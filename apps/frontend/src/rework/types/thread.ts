@@ -35,6 +35,8 @@ export interface ThreadMessage {
   role: "user" | "assistant" | "hitl_request" | "hitl_response";
   text: string;
   isStreaming: boolean;
+  /** Exact durable answer selected by the runtime, independent of later turns. */
+  forkExchangeId?: string;
   steeringState?: "pending";
   pendingMessageId?: string;
   traceMessages: ChatMessage[];

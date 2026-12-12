@@ -64,8 +64,11 @@ async def _anchors(app):
 
 @pytest.mark.parametrize("definition", [_PingAgent(), _DeepAgent(), _GraphAgent()])
 @pytest.mark.parametrize("route", ["execute", "execute/stream", "evaluate"])
+@pytest.mark.parametrize(
+    "enabled,scheduler", [(False, True), (True, False), (True, True)]
+)
 def test_managed_reply_anchors_exact_checkpoint_without_diagnostics(
-    monkeypatch, tmp_path, definition, route
+    monkeypatch, tmp_path, definition, route, enabled, scheduler
 ):
     model = ToolFriendlyFakeChatModel(
         responses=[
@@ -79,11 +82,15 @@ def test_managed_reply_anchors_exact_checkpoint_without_diagnostics(
         lambda _: StaticChatModelFactory(model),
     )
     config = _build_config(tmp_path)
+    config.scheduler.enabled = scheduler
     config.storage.object_store = LocalRuntimeFilesystemConfig(
         root=str(tmp_path / "files")
     )
     app = create_managed_app(
-        monkeypatch, registry={definition.agent_id: definition}, config=config
+        monkeypatch,
+        registry={definition.agent_id: definition},
+        config=config,
+        supports_conversation_fork=enabled,
     )
     with TestClient(
         app, headers={"Authorization": "Bearer test-person-token"}
@@ -102,6 +109,18 @@ def test_managed_reply_anchors_exact_checkpoint_without_diagnostics(
         )
         response = client.post(f"/pod/v1/agents/{route}", json=request)
         assert response.status_code == 200, response.text
+        if route != "evaluate":
+            terminal = (
+                response.json()
+                if route == "execute"
+                else next(
+                    json.loads(line[6:])
+                    for line in response.text.splitlines()
+                    if line.startswith("data: ")
+                    and json.loads(line[6:]).get("kind") == "final"
+                )
+            )
+            assert terminal["forkable"] is (enabled and scheduler)
         rows = asyncio.run(_anchors(app))
         assert len(rows) == 1, response.text
         first = dict(rows[0])
@@ -146,7 +165,14 @@ def test_managed_reply_anchors_exact_checkpoint_without_diagnostics(
         history = asyncio.run(history_store.get("anchor-session", "alice"))
         public = json.dumps([message.model_dump(mode="json") for message in history])
         assert first["fork_checkpoint_id"] not in public
-        assert "fork_settings" not in public
+        assert history[-1].metadata.forkable
+        assert history[-1].metadata.fork_settings.ask_user is False
+        response = client.get("/pod/v1/agents/sessions/anchor-session/messages")
+        assert response.status_code == 200, response.text
+        assert response.json()[-1]["metadata"]["forkable"] is (enabled and scheduler)
+        templates = client.get("/pod/v1/agents/templates").json()
+        assert templates[0]["supports_conversation_fork"] is (enabled and scheduler)
+        assert response.json()[-1]["metadata"]["fork_settings"]["ask_user"] is False
 
 
 def test_graph_error_final_has_no_anchor(monkeypatch, tmp_path):
@@ -171,6 +197,7 @@ def test_graph_error_final_has_no_anchor(monkeypatch, tmp_path):
         assert response.status_code == 200, response.text
         assert response.json()["kind"] == "final"
         assert response.json()["finish_reason"] == "error"
+        assert response.json()["forkable"] is False
         assert asyncio.run(_anchors(app)) == []
 
 
@@ -264,8 +291,15 @@ def test_internal_fork_continues_in_its_own_thread(monkeypatch, tmp_path, defini
             copied_state.checkpoint["channel_values"]
             == original_state.checkpoint["channel_values"]
         )
+    second_app = create_managed_app(
+        monkeypatch, registry={definition.agent_id: definition}, config=config
+    )
+    with TestClient(
+        second_app, headers={"Authorization": "Bearer test-person-token"}
+    ) as client:
+        assert get_runtime_context().config.checkpointer is not cp
         turn(target, "branch question")
-        after = [dict(row) for row in asyncio.run(_anchors(app))]
+        after = [dict(row) for row in asyncio.run(_anchors(second_app))]
         assert [row for row in after if row["session_id"] == source] == before
         target_rows = [row for row in after if row["session_id"] == target]
         assert len(target_rows) == 2
@@ -377,10 +411,13 @@ def test_missing_checkpoint_or_empty_final_preserves_turn_history(
         ),
     )
     definition = EmptyGraph() if empty else _PingAgent()
+    config = _build_config(tmp_path)
+    config.scheduler.enabled = True
     app = create_managed_app(
         monkeypatch,
         registry={definition.agent_id: definition},
-        config=_build_config(tmp_path),
+        config=config,
+        supports_conversation_fork=True,
     )
     original = agent_app_module._write_turn_history
 
@@ -404,6 +441,7 @@ def test_missing_checkpoint_or_empty_final_preserves_turn_history(
         )
         assert response.status_code == 200, response.text
         assert response.json()["kind"] == "final", response.text
+        assert response.json()["forkable"] is False
         history_store = get_runtime_context().config.history_store
         assert history_store is not None
         history = asyncio.run(history_store.get("anchor-race", "alice"))
@@ -411,6 +449,7 @@ def test_missing_checkpoint_or_empty_final_preserves_turn_history(
         if not empty:
             assert history[-1].parts[0].model_dump()["text"] == "answer"
         assert asyncio.run(_anchors(app)) == []
+        assert not any(message.metadata.forkable for message in history)
 
 
 @pytest.mark.parametrize("route", ["execute", "execute/stream", "evaluate"])
@@ -433,10 +472,13 @@ def test_failed_capability_capture_keeps_reply_without_anchor(
         ),
     )
     definition = _PingAgent()
+    config = _build_config(tmp_path)
+    config.scheduler.enabled = True
     app = create_managed_app(
         monkeypatch,
         registry={definition.agent_id: definition},
-        config=_build_config(tmp_path),
+        config=config,
+        supports_conversation_fork=True,
     )
     with TestClient(
         app, headers={"Authorization": "Bearer test-person-token"}
@@ -450,4 +492,45 @@ def test_failed_capability_capture_keeps_reply_without_anchor(
         assert history_store is not None
         history = asyncio.run(history_store.get("capture-failed", "alice"))
         assert history[-1].parts[0].model_dump()["text"] == "answer"
+        assert asyncio.run(_anchors(app)) == []
+        assert not any(message.metadata.forkable for message in history)
+
+
+def test_failed_history_commit_does_not_advertise_live_fork(monkeypatch, tmp_path):
+    monkeypatch.setattr(
+        agent_app_module,
+        "_build_chat_model_factory",
+        lambda _: StaticChatModelFactory(
+            ToolFriendlyFakeChatModel(responses=[AIMessage(content="answer")])
+        ),
+    )
+    config = _build_config(tmp_path)
+    config.scheduler.enabled = True
+    definition = _PingAgent()
+    app = create_managed_app(
+        monkeypatch,
+        registry={definition.agent_id: definition},
+        config=config,
+        supports_conversation_fork=True,
+    )
+    with TestClient(
+        app, headers={"Authorization": "Bearer test-person-token"}
+    ) as client:
+        history = get_runtime_context().config.history_store
+
+        async def fail_commit(*args, **kwargs):
+            raise OSError("history unavailable")
+
+        monkeypatch.setattr(history, "save", fail_commit)
+        response = client.post(
+            "/pod/v1/agents/execute/stream",
+            json=managed_payload({"input": "question", "session_id": "write-failed"}),
+        )
+        assert response.status_code == 200, response.text
+        terminal = next(
+            json.loads(line[6:])
+            for line in response.text.splitlines()
+            if line.startswith("data: ") and json.loads(line[6:]).get("kind") == "final"
+        )
+        assert terminal["forkable"] is False
         assert asyncio.run(_anchors(app)) == []

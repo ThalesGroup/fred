@@ -840,6 +840,13 @@ export const enhancedControlPlaneApi = controlPlaneApi.enhanceEndpoints({
       keepUnusedDataFor: 0,
       providesTags: (_result, _error, { spaceId, sessionId }) => [{ type: "Sessions", id: `${spaceId}:${sessionId}` }],
     },
+    createSessionFork: {
+      extraOptions: { retryUnauthorized: false },
+      invalidatesTags: (_result, _error, { spaceId, forkSessionRequest }) => [
+        { type: "Sessions", id: spaceId },
+        { type: "Sessions", id: `${spaceId}:${forkSessionRequest.session_id}` },
+      ],
+    },
     createSession: {
       extraOptions: { retryUnauthorized: false },
       invalidatesTags: (_result, error, { spaceId }) => (error ? [] : [{ type: "Sessions", id: spaceId }]),
@@ -1226,6 +1233,7 @@ export const {
   useListSessionsQuery,
   useGetSessionQuery,
   useCreateSessionMutation,
+  useCreateSessionForkMutation,
   useUpdateSessionMutation,
   useDeleteSessionMutation,
   usePrepareExecutionMutation,

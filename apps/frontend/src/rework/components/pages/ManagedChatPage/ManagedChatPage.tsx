@@ -18,9 +18,11 @@ import {
   DOCUMENT_SELECTION_SUPPORTED,
 } from "@shared/molecules/DocumentLibraryScopePicker/documentLibrarySelection";
 import { DragEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useParams } from "react-router-dom";
+import { Link, useParams } from "react-router-dom";
 import { useSelector } from "react-redux";
 import { useTranslation } from "react-i18next";
+import { ThinkingDots } from "@shared/atoms/ThinkingDots/ThinkingDots";
+import { conversationHref } from "@core/hooks/useBackgroundTurnNotifications";
 import { ConversationThread } from "./ConversationThread/ConversationThread";
 import { ConversationOutlineRail } from "@shared/molecules/ConversationOutlineRail/ConversationOutlineRail";
 import { sameTurnIds, toOutlinePreview, toTurnIds } from "@shared/molecules/ConversationOutlineRail/outlineItems";
@@ -339,7 +341,8 @@ function ManagedChatContent({
   // false BEFORE a load starts and stays false on a cache hit, so an empty
   // thread never means an empty conversation on its own. Drives the loading
   // state, the welcome stage and the hold below. Rationale: COMPONENT-UX.md.
-  const conversationUnresolved = chat.threadMessages.length === 0 && !chat.isHistorySettled;
+  const conversationUnresolved =
+    (!chat.fork || chat.fork.state === "ready") && chat.threadMessages.length === 0 && !chat.isHistorySettled;
 
   // Capability part renderers ask for their own panel (the ppt_filler preview
   // card after a fill); this page stays the single open-state authority and
@@ -421,12 +424,59 @@ function ManagedChatContent({
     !chat.executionDisabled &&
     !chat.historyUnavailable;
 
-  const conversationNotice = (chat.historyUnavailable || chat.sessionUnavailable || chat.preparationUnavailable) && (
-    <p className={styles.conversationNotice} role="status">
-      {chat.historyUnavailable || chat.sessionUnavailable
-        ? t(chat.historyErrorKey ?? "chatbot.historyUnavailable")
-        : chat.preparationErrorDetail || t("chatbot.preparationUnavailable")}
-    </p>
+  const forkNotice = chat.fork && (
+    <div className={styles.conversationNotice} role="status">
+      {chat.fork.state === "pending" && (
+        <>
+          <ThinkingDots size="small" /> {t("chatbot.fork.pending")}
+        </>
+      )}
+      {chat.fork.state === "failed" && (
+        <>
+          <p>
+            {t(
+              chat.fork.error === "fork_snapshot_unavailable"
+                ? "chatbot.fork.snapshotUnavailable"
+                : "chatbot.fork.failed",
+            )}
+          </p>
+          {chat.fork.error !== "fork_snapshot_unavailable" && (
+            <Button
+              color="primary"
+              size="small"
+              variant="outlined"
+              disabled={chat.forkBusy}
+              onClick={() => void chat.forkConversation()}
+            >
+              {t("chatbot.fork.retry")}
+            </Button>
+          )}
+        </>
+      )}
+      {chat.fork.warnings.length > 0 && <p>{t("chatbot.fork.warnings")}</p>}
+      <p>
+        {chat.forkSource ? (
+          <Link to={conversationHref(teamId, chat.forkSource.agent_instance_id, chat.forkSource.session_id)}>
+            {t("chatbot.fork.source", { title: chat.forkSource.title ?? t("chatbot.fork.sourceUntitled") })}
+          </Link>
+        ) : (
+          <span>{t("chatbot.fork.sourceUnavailable")}</span>
+        )}
+      </p>
+    </div>
+  );
+
+  const conversationNotice = (
+    <>
+      {forkNotice}
+      {(chat.historyUnavailable || chat.sessionUnavailable || chat.preparationUnavailable) && (
+        <p className={styles.conversationNotice} role="status">
+          {chat.historyUnavailable || chat.sessionUnavailable
+            ? t(chat.historyErrorKey ?? "chatbot.historyUnavailable")
+            : chat.preparationErrorDetail || t("chatbot.preparationUnavailable")}
+        </p>
+      )}
+    </>
   );
 
   const attachmentsCount = chat.persistedAttachments.length;
@@ -1262,6 +1312,8 @@ function ManagedChatContent({
                         onRetryHitlAvailability={chat.retryHitlAvailability}
                         onRetryPendingMessage={chat.retryPendingMessage}
                         messages={chat.threadMessages}
+                        onFork={chat.canFork ? chat.forkConversation : undefined}
+                        forkBusy={chat.forkBusy}
                         sessionAttachments={chat.persistedAttachments}
                         pendingHitl={chat.pendingHitl}
                         pendingHitlTabs={chat.pendingHitlTabs}
@@ -1274,6 +1326,7 @@ function ManagedChatContent({
                         onSendAllHitl={chat.handleSendAllHitl}
                         onSkipAllHitl={chat.handleSkipAllHitl}
                         isLoading={conversationUnresolved}
+                        emptyState={chat.fork && chat.fork.state !== "ready" ? false : undefined}
                         isStreaming={chat.waitResponse}
                         scrollContainerRef={scrollContainerRef}
                         onHitlAnswer={chat.handleHitlAnswer}

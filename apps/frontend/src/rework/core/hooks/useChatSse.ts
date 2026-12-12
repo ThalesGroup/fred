@@ -675,6 +675,7 @@ export function useChatSse(
             channel: "final",
             parts,
             metadata: {
+              forkable: event.forkable === true,
               model: event.model_name ?? null,
               finish_reason: event.finish_reason ?? null,
               sources: event.sources ?? [],

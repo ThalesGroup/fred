@@ -994,6 +994,23 @@ describe("useChatSse — send() ordering barrier and prepare-execution failure h
     fetchSpy.mockRestore();
   });
 
+  it.each([true, false])("retains the durable fork marker from the final frame (%s)", async (forkable) => {
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(
+        new Response(`data: ${JSON.stringify({ kind: "final", content: "done", forkable })}\n\n`, { status: 200 }),
+      );
+    mount();
+    await act(async () => {
+      await latest.send("question", "session-1");
+    });
+    expect(
+      latest.messages.find((message) => message.role === "assistant" && message.channel === "final")?.metadata
+        ?.forkable,
+    ).toBe(forkable);
+    fetchSpy.mockRestore();
+  });
+
   it("ignores retired tool attribution while retaining conversation usage", async () => {
     const usage = { input_tokens: 20672, output_tokens: 679, model_call_id: "response-1", tool_call_count: 2 };
     const events = [

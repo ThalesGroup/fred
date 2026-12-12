@@ -35,6 +35,8 @@ import {
   useListCallableAgentsQuery,
   useUpdateSessionMutation,
   useCreateSessionMutation,
+  useCreateSessionForkMutation,
+  useGetSessionQuery,
 } from "../../../../slices/controlPlane/controlPlaneApiEnhancements";
 
 import { useConversationAvailability } from "./useConversationAvailability";
@@ -302,7 +304,14 @@ export function useManagedChat({ teamId, agentInstanceId, spaceId = "" }: UseMan
     refetchSession,
   } = useConversationAvailability(spaceId, agentInstanceId, sessionId, locallyCreatingSession);
   const agentConfigurationChanged = configurationRefused || sessionData?.agent_configuration_changed === true;
+  const fork = sessionData?.fork;
+  const [restoredForkSession, setRestoredForkSession] = useState<string | null>(null);
+  const restoringFork = fork?.state === "ready" && restoredForkSession !== sessionId;
   const executionDisabled = availabilityDisabled || agentConfigurationChanged;
+  const forkSource = useGetSessionQuery(
+    { spaceId, sessionId: fork?.source_session_id ?? "" },
+    { skip: !fork, refetchOnMountOrArgChange: true },
+  );
   const agentDisplayName =
     (isReadOnly ? sessionData?.agent_display_name : (agentInstance?.display_name ?? sessionData?.agent_display_name)) ??
     t("rework.sidebar.chatList.unknownAgent", { agentsNicknameSingular });
@@ -318,6 +327,74 @@ export function useManagedChat({ teamId, agentInstanceId, spaceId = "" }: UseMan
   refetchSessionRef.current = refetchSession;
 
   const [registerSession] = useCreateSessionMutation();
+  const [createFork, { isLoading: forkBusy }] = useCreateSessionForkMutation();
+  const forkRequestRef = useRef<{ source: string; exchange: string; target: string; busy: boolean } | null>(null);
+  const forkConversation = useCallback(
+    async (exchangeId?: string) => {
+      const source = exchangeId ? sessionId : fork?.source_session_id;
+      const exchange = exchangeId ?? fork?.source_exchange_id;
+      if (!source || !exchange || forkRequestRef.current?.busy || !isScopeCurrent()) return;
+      if (
+        exchangeId &&
+        (availabilityDisabled ||
+          !sameSession ||
+          !latestMessagesRef.current.some(
+            (message) => message.exchange_id === exchangeId && message.metadata?.forkable,
+          ))
+      )
+        return;
+      if (!exchangeId && fork?.state !== "failed") return;
+      const previous = forkRequestRef.current;
+      const target = !exchangeId
+        ? sessionId!
+        : previous?.source === source && previous.exchange === exchange
+          ? previous.target
+          : uuidv4();
+      const request = { source, exchange, target, busy: true };
+      forkRequestRef.current = request;
+      let confirmed = false;
+      try {
+        const created = await createFork({
+          spaceId,
+          sessionId: source,
+          forkSessionRequest: { session_id: target, source_exchange_id: exchange },
+        }).unwrap();
+        confirmed = true;
+        if (!isScopeCurrent() || activeSessionIdRef.current !== sessionId) return;
+        setSearchParams((previous) => {
+          const next = new URLSearchParams(previous);
+          next.set("session", created.session_id);
+          return next;
+        });
+        refetchSessionRef.current();
+      } catch (error) {
+        if (isScopeCurrent() && activeSessionIdRef.current === sessionId) {
+          const code = normalizeApiError(error).code;
+          showError({
+            summary: t("chatbot.fork.failed"),
+            detail: t(
+              code === "fork_snapshot_unavailable" ? "chatbot.fork.snapshotUnavailable" : "chatbot.fork.requestFailed",
+            ),
+          });
+        }
+      } finally {
+        request.busy = false;
+        if (confirmed && forkRequestRef.current === request) forkRequestRef.current = null;
+      }
+    },
+    [
+      sessionId,
+      fork,
+      spaceId,
+      availabilityDisabled,
+      sameSession,
+      createFork,
+      isScopeCurrent,
+      setSearchParams,
+      showError,
+      t,
+    ],
+  );
   const [refreshSession] = useUpdateSessionMutation();
   const refreshSessionTitle = useCallback(
     (sid: string) => {
@@ -557,7 +634,7 @@ export function useManagedChat({ teamId, agentInstanceId, spaceId = "" }: UseMan
   const composer = useComposerSettings(
     sessionId,
     chatControls,
-    executionDisabled ? undefined : preparation?.models,
+    executionDisabled || restoringFork ? undefined : preparation?.models,
     `${spaceId}:${agentInstanceId}`,
     handleModelChoiceDropped,
   );
@@ -598,11 +675,14 @@ export function useManagedChat({ teamId, agentInstanceId, spaceId = "" }: UseMan
 
   const requestedModel = useMemo(() => {
     try {
-      return { choice: composer.chatProfileId ? parseModelChoice(composer.chatProfileId) : undefined, error: null };
+      return {
+        choice: !restoringFork && composer.chatProfileId ? parseModelChoice(composer.chatProfileId) : undefined,
+        error: null,
+      };
     } catch {
       return { choice: undefined, error: "chatbot.savedModelChoiceInvalid" };
     }
-  }, [composer.chatProfileId]);
+  }, [composer.chatProfileId, restoringFork]);
   const preparedModelKey = preparation?.model_choice ? modelChoiceKey(preparation.model_choice) : null;
   const requestedModelKey = requestedModel.choice ? modelChoiceKey(requestedModel.choice) : null;
   const modelPreparationCurrent = preparation !== undefined && preparedModelKey === requestedModelKey;
@@ -672,7 +752,14 @@ export function useManagedChat({ teamId, agentInstanceId, spaceId = "" }: UseMan
     sessionId: locallyCreatingSession && !sessionData ? null : sessionId,
     spaceId,
     revision: historyRevision,
-    messagesUrl: sessionData ? (sessionData.messages_url ?? null) : sessionUnavailable ? null : undefined,
+    messagesUrl:
+      fork && fork.state !== "ready"
+        ? undefined
+        : sessionData
+          ? (sessionData.messages_url ?? null)
+          : sessionUnavailable
+            ? null
+            : undefined,
     historySupported: !(
       sessionData &&
       !sessionUnavailable &&
@@ -690,8 +777,27 @@ export function useManagedChat({ teamId, agentInstanceId, spaceId = "" }: UseMan
     markSessionRead(sessionId);
   }, [sessionId, isHistoryAuthorized, sessionUnavailable, isScopeCurrent, adoptBackgroundTurn]);
 
-  const mayShowMessages = sameSession && !sessionUnavailable && (!historyUnavailable || waitResponse);
-  executionDisabledRef.current = executionDisabled;
+  useEffect(() => {
+    if (!sameSession || !restoringFork || !isHistoryAuthorized || !isHistorySettled || !preparation) return;
+    const saved = [...messages]
+      .reverse()
+      .find((message) => message.session_id === sessionId && message.metadata?.fork_settings)?.metadata?.fork_settings;
+    composer.restoreForkSettings(saved, preparation.models);
+    setRestoredForkSession(sessionId);
+  }, [
+    sameSession,
+    restoringFork,
+    isHistorySettled,
+    isHistoryAuthorized,
+    preparation,
+    messages,
+    composer.restoreForkSettings,
+    sessionId,
+  ]);
+
+  const mayShowMessages =
+    sameSession && !sessionUnavailable && (!fork || fork.state === "ready") && (!historyUnavailable || waitResponse);
+  executionDisabledRef.current = executionDisabled || restoringFork;
   // The backend links no document to a turn, so timestamps tell sent files from pending ones.
   const sentBefore = useMemo(
     () =>
@@ -834,6 +940,7 @@ export function useManagedChat({ teamId, agentInstanceId, spaceId = "" }: UseMan
   const buildTurnContext = useCallback(
     (_resumedExchangeId?: string) => ({
       runtimeContext: {
+        ...(chatControls.some((control) => control.widget === "ask_user_toggle") ? { ask_user: composer.askUser } : {}),
         ...(composer.chatProfileId ? { model_choice: parseModelChoice(composer.chatProfileId) } : {}),
         ...(offersReasoning(chatControls, preparation?.models, composer.chatProfileId)
           ? { reasoning: composer.reasoning }
@@ -856,6 +963,7 @@ export function useManagedChat({ teamId, agentInstanceId, spaceId = "" }: UseMan
     }),
     [
       composer.chatProfileId,
+      composer.askUser,
       composer.reasoning,
       composer.searchPolicy,
       composer.ragScope,
@@ -1526,13 +1634,21 @@ export function useManagedChat({ teamId, agentInstanceId, spaceId = "" }: UseMan
     sessionId,
     // The embedded Rust agent has no Python runtime workspace.
     workspaceFilesUrl:
-      sessionData?.runtime_id !== "control-plane"
+      (!fork || fork.state === "ready") && sessionData?.runtime_id !== "control-plane"
         ? sessionData?.messages_url?.replace(/\/messages$/, "/workspace/files")
         : undefined,
     sessionTitle: sameSession && !sessionUnavailable ? sessionTitle : null,
     agentDisplayName,
     isReadOnly,
-    executionDisabled,
+    executionDisabled: executionDisabled || restoringFork,
+    fork,
+    forkBusy,
+    canFork: !availabilityDisabled && sameSession,
+    forkConversation,
+    forkSource:
+      !forkSource.error && forkSource.currentData?.session_id === fork?.source_session_id
+        ? forkSource.currentData
+        : undefined,
     sessionUnavailable,
     agentConfigurationChanged,
     preparationUnavailable,

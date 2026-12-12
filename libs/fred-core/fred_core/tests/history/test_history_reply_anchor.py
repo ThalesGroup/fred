@@ -1,5 +1,7 @@
 """An anchored reply is private, immutable, and owned by its history row."""
 
+from uuid import uuid4
+
 import pytest
 from fred_core.history.history_models import SessionHistoryRow
 from fred_core.history.history_schema import make_assistant_final, make_user_text
@@ -19,7 +21,10 @@ async def test_reply_anchor_survives_retries_generic_save_and_later_turns(tmp_pa
     await create_history_schema(engine)
     store = PostgresHistoryStore(engine)
     reply = make_assistant_final("s", "e", 1, "original")
-    anchor = HistoryForkAnchor("s", "cp", {"reasoning": False})
+    private_marker = str(uuid4())
+    anchor = HistoryForkAnchor(
+        "s", "cp", {"reasoning": False, "access_token": private_marker}
+    )
     try:
         await store.save(
             "s", [reply], "u", agent_instance_id="agent", fork_anchor=anchor
@@ -57,7 +62,10 @@ async def test_reply_anchor_survives_retries_generic_save_and_later_turns(tmp_pa
         messages = await store.get("s", "u")
         assert messages[0].parts[0].model_dump()["text"] == "original"
         assert "fork_checkpoint" not in messages[0].model_dump_json()
-        assert "fork_settings" not in messages[0].model_dump_json()
+        assert messages[0].metadata.forkable
+        assert messages[0].metadata.fork_settings is not None
+        assert messages[0].metadata.fork_settings.reasoning is False
+        assert private_marker not in messages[0].model_dump_json()
         # PostgreSQL's FK uses SET NULL: losing state preserves text and settings.
         async with engine.begin() as conn:
             await conn.execute(
@@ -70,6 +78,7 @@ async def test_reply_anchor_survives_retries_generic_save_and_later_turns(tmp_pa
                 )
             )
         await store.save("s", [changed], "u")
+        assert not (await store.get("s", "u"))[0].metadata.forkable
         assert (await store.get("s", "u"))[0].parts[0].model_dump()[
             "text"
         ] == "original"
@@ -109,12 +118,15 @@ async def test_sql_rejects_partial_foreign_or_nonroot_anchors(tmp_path, values):
     await create_history_schema(engine)
     store = PostgresHistoryStore(engine)
     try:
+        unanchored = make_assistant_final("s", "e", 1, "answer")
+        unanchored.metadata.forkable = True
         await store.save(
             "s",
-            [make_assistant_final("s", "e", 1, "answer")],
+            [unanchored],
             "u",
             agent_instance_id="agent",
         )
+        assert not (await store.get("s", "u"))[0].metadata.forkable
         with pytest.raises(IntegrityError):
             async with engine.begin() as conn:
                 await conn.execute(update(SessionHistoryRow).values(**values))

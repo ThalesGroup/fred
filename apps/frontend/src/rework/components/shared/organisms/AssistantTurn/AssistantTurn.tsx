@@ -49,6 +49,9 @@ interface AssistantTurnProps {
    *  it per message told the reader nothing they could act on. */
   marginalTokenUsage?: TokenUsage | null;
   isStreaming: boolean;
+  forkExchangeId?: string;
+  onFork?: (exchangeId: string) => void;
+  forkBusy?: boolean;
   /** Keep replayed file references inert; conversation grants do not authorize owner files. */
   localLinksAsText?: boolean;
   /** call_ids of every tool call currently gated behind an unanswered HITL prompt, if any — see statusForEntry(). */
@@ -67,6 +70,9 @@ export const AssistantTurn = memo(function AssistantTurn({
   tokenUsage,
   marginalTokenUsage,
   isStreaming,
+  forkExchangeId,
+  onFork,
+  forkBusy = false,
   pendingToolCallIds,
   localLinksAsText = false,
 }: AssistantTurnProps) {
@@ -117,8 +123,19 @@ export const AssistantTurn = memo(function AssistantTurn({
         label: copied ? t("chatbot.copyMessage.copied") : t("chatbot.copyMessage.response"),
         onClick: copyAction,
       },
+      ...(onFork && forkExchangeId
+        ? [
+            {
+              id: "fork",
+              icon: "fork_right" as const,
+              label: t("chatbot.fork.action"),
+              onClick: () => onFork(forkExchangeId),
+              disabled: forkBusy,
+            },
+          ]
+        : []),
     ],
-    [copied, copyAction, t],
+    [copied, copyAction, t, onFork, forkExchangeId, forkBusy],
   );
 
   const hasContent = traceMessages.length > 0 || text.length > 0 || uiParts.length > 0 || isStreaming;
@@ -178,7 +195,7 @@ export const AssistantTurn = memo(function AssistantTurn({
 
       {!isStreaming && visibleParts.length > 0 && <UiParts parts={visibleParts} />}
 
-      {!isStreaming && text && (
+      {!isStreaming && (text || (onFork && forkExchangeId)) && (
         <div className={styles.footer}>
           <ActionBar actions={actions} alwaysVisible />
           {/* Marginal by default; the billed total only when the marginal

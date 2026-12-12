@@ -78,6 +78,7 @@ from fred_core.history.history_models import (
 )
 from fred_core.history.history_schema import (
     Channel,
+    ChatForkSettings,
     ChatMessage,
     ChatMetadata,
     MessagePart,
@@ -687,6 +688,23 @@ class PostgresHistoryStore(BaseHistoryStore):
                     metadata = ChatMetadata.model_validate(md_raw)
                 except ValidationError:
                     metadata = ChatMetadata()
+                metadata.forkable = False
+                metadata.fork_settings = None
+                if row.role == "assistant" and row.channel == "final":
+                    if row.fork_settings_json is not None:
+                        try:
+                            metadata.fork_settings = ChatForkSettings.model_validate(
+                                row.fork_settings_json
+                            )
+                        except ValidationError:
+                            pass  # Keep the reply readable, without offering a fork.
+                    metadata.forkable = (
+                        metadata.fork_settings is not None
+                        and row.fork_checkpoint_thread_id is not None
+                        and row.fork_checkpoint_ns == ""
+                        and row.fork_checkpoint_id is not None
+                        and metadata.finish_reason in (None, "stop")
+                    )
                 # The persisted target identifies the graph thread on history reads.
                 if row.channel == Channel.hitl_request.value and row.agent_instance_id:
                     metadata.agent_id = row.agent_instance_id

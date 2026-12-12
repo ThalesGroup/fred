@@ -555,8 +555,18 @@ failed ingestion. Retirement and superseded attempts never reopen the target.
 This worker shares the existing Temporal queue, workload identity, HTTP transport,
 heartbeat and two-activity concurrency bound with capability preparation. The
 native `fred_agents --mode worker` entrypoint supplies the existing writable-document
-restore function. Template advertisement and the browser fork flow remain disabled;
-worker checks alone do not establish a deployed user journey.
+restore function. The native API opts into fork support through application
+composition; it advertises support only with the existing scheduler, Control Plane
+connection, workload identity and durable SQL stores available. Extension pods do
+not advertise this worker contract by default.
+
+History projects `metadata.forkable` and typed `metadata.fork_settings` from the
+private reply anchor. A final streaming event advertises eligibility only after
+history commits. Capture or persistence failure leaves the reply non-forkable.
+Private checkpoint IDs and editor manifests never enter these public fields.
+The saved composer choices grant no authority: a new turn uses current Control
+Plane admission, model offers and resource access. Local checks do not replace
+deployed end-to-end reception.
 
 Each private capability namespace is bounded to 128 MiB and 10,000 objects;
 manifests are bounded to 8 MiB. Fork preparation also bounds the union of retained

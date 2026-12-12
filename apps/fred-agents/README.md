@@ -63,6 +63,8 @@ Runtime contract:
 
 - entrypoint: `python -m fred_agents`; `--mode worker` runs the existing shared
   capability and conversation-fork preparation worker without HTTP or an agent loop
+- the native API advertises conversation-fork support with durable SQL, the existing
+  scheduler and workload connection; no extra feature setting is required
 - host / port / log level come from the mounted YAML config
 - `.env` + `configuration.yaml` stay externalized under `/app/config`
 - `mcp_catalog_external.yaml` is mounted by the Fred chart when configured.

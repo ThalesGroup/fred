@@ -36,6 +36,8 @@ import type { MentionableAgent } from "@rework/utils/agentMentions";
 
 interface ConversationThreadProps {
   readOnly?: boolean;
+  onFork?: (exchangeId: string) => void;
+  forkBusy?: boolean;
   traceConsentSpaceId?: string;
   onRetryHitlAvailability?: () => void;
   onRetryPendingMessage?: (messageId: string) => void;
@@ -79,6 +81,8 @@ interface ConversationThreadProps {
 // character typed, with cost scaling with conversation length (#2221).
 export const ConversationThread = memo(function ConversationThread({
   readOnly = false,
+  onFork,
+  forkBusy,
   traceConsentSpaceId,
   onRetryHitlAvailability,
   onRetryPendingMessage,
@@ -190,6 +194,9 @@ export const ConversationThread = memo(function ConversationThread({
           <Fragment key={msg.id}>
             <AssistantTurn
               text={msg.text}
+              forkExchangeId={msg.forkExchangeId}
+              onFork={onFork}
+              forkBusy={forkBusy}
               traceMessages={
                 policyError ? msg.traceMessages.filter((message) => message !== policyError) : msg.traceMessages
               }

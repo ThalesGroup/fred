@@ -1037,6 +1037,19 @@
     }
   },
   "chatbot": {
+    "fork": {
+      "conversation": "Branched conversation",
+      "action": "Branch from this reply",
+      "pending": "Preparing conversation…",
+      "failed": "The conversation could not be prepared.",
+      "retry": "Retry preparation",
+      "snapshotUnavailable": "This reply is no longer available for branching. Choose another reply.",
+      "requestFailed": "Could not create the branch. Please try again.",
+      "warnings": "Some source files are unavailable in this copy.",
+      "source": "Branched from: {{title}}",
+      "sourceUntitled": "Original conversation",
+      "sourceUnavailable": "Original conversation unavailable"
+    },
     "agentConfigurationChanged": "The agent has been modified since this conversation started. You can no longer continue this conversation. Please start a new conversation to use the latest version of the agent.",
     "artifactLinks": {
       "ariaLabel": "Generated files",
