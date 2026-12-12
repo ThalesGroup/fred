@@ -76,6 +76,11 @@ export class DraftAutosave {
     return this.revision;
   }
 
+  /** A save met someone else's: the text to edit is the server's, to reload. */
+  get inConflict() {
+    return this.conflicted;
+  }
+
   change(yaml: string, immediate: boolean) {
     this.pending = yaml;
     this.failed = false;

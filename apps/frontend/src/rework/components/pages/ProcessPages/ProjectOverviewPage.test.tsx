@@ -1,0 +1,219 @@
+// @vitest-environment happy-dom
+// Copyright Thales 2026
+// SPDX-License-Identifier: Apache-2.0
+
+// "Ajuster" opens the editor on the server's saved draft, closing saves the last
+// typing at once, and a draft left in conflict reopens instead of doing nothing.
+// The server is a fake keeping the draft and its revision; the heavy children are stubs.
+
+import type { ReactNode } from "react";
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { SPEC_EXAMPLE_YAML } from "./process.testUtils";
+
+globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+
+const server = vi.hoisted(() => ({
+  revision: 3,
+  yaml: "",
+  saves: [] as { yaml: string; base: number }[],
+  failReloads: 0,
+}));
+const toast = vi.hoisted(() => ({ showWarn: vi.fn(), showSuccess: vi.fn(), notifyApiError: vi.fn() }));
+
+const projectProcess = () => ({
+  source_definition_id: null,
+  source_version: null,
+  draft_valid: true,
+  draft_differs: false,
+  applied_yaml: SPEC_EXAMPLE_YAML,
+  applied_revision: 1,
+  draft_yaml: server.yaml,
+  draft_revision: server.revision,
+  draft_diagnostics: [],
+  role_assignments: {},
+  state_revision: 1,
+  status: "running",
+  view: {
+    status: "running",
+    current_phase: null,
+    phases_done: 0,
+    phases_total: 0,
+    phases: [],
+    deliverables: [],
+    actions: [],
+    denied: [],
+  },
+  agents: [],
+  journal: [],
+  linked_documents: [],
+  folders: {},
+  wiki_pages: {},
+});
+// The page's cached process: the draft as it was before the last saves.
+const cached = vi.hoisted(() => ({ current: undefined as unknown }));
+
+vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
+vi.mock("react-router-dom", () => ({ useParams: () => ({ teamId: "project-1" }), useNavigate: () => vi.fn() }));
+vi.mock("react-redux", () => ({ useDispatch: () => vi.fn() }));
+vi.mock("@shared/molecules/Toast/ToastProvider", () => ({
+  useToast: () => ({ showWarn: toast.showWarn, showSuccess: toast.showSuccess }),
+}));
+vi.mock("@core/hooks/useApiErrorToast.ts", () => ({
+  useApiErrorToast: () => ({ notifyApiError: toast.notifyApiError }),
+}));
+vi.mock("@core/hooks/useSpaceAccess", () => ({ useSpaceAccess: () => ({ allowed: true, offered: true }) }));
+vi.mock("../../../../slices/controlPlane/controlPlaneApiEnhancements", () => {
+  const unwrapped = <T,>(value: () => Promise<T>) => ({ unwrap: value });
+  const mutation = () => [vi.fn(() => unwrapped(() => new Promise(() => undefined))), { isLoading: false }];
+  const listed = () => ({ currentData: { items: [] } });
+  return {
+    enhancedControlPlaneApi: { util: { upsertQueryData: vi.fn() } },
+    useProcessGetProjectQuery: () => ({
+      currentData: cached.current,
+      isLoading: false,
+      isError: false,
+      error: undefined,
+      refetch: () =>
+        unwrapped(async () => {
+          if (server.failReloads > 0) {
+            server.failReloads -= 1;
+            throw { status: 503 };
+          }
+          return projectProcess();
+        }),
+    }),
+    useProcessSaveProjectDraftMutation: () => [
+      ({ saveProcessDraftRequest }: { saveProcessDraftRequest: { yaml: string; base_revision: number } }) =>
+        unwrapped(async () => {
+          if (saveProcessDraftRequest.base_revision !== server.revision) throw { status: 409 };
+          server.saves.push({ yaml: saveProcessDraftRequest.yaml, base: saveProcessDraftRequest.base_revision });
+          server.revision += 1;
+          server.yaml = saveProcessDraftRequest.yaml;
+          return { draft_revision: server.revision, draft_valid: true, diagnostics: [] };
+        }),
+      { isLoading: false },
+    ],
+    useListAgentInstancesQuery: listed,
+    useListInheritedAgentInstancesQuery: listed,
+    useSpaceMembersQuery: listed,
+    useMySpacesQuery: () => ({ currentData: [] }),
+    useProcessAvailableQuery: () => ({ currentData: undefined, isError: false }),
+    useWikiPagesQuery: () => ({ currentData: undefined }),
+    useProcessActMutation: mutation,
+    useProcessApplyMutation: mutation,
+    useProcessAssignRolesMutation: mutation,
+    useProcessAssociateMutation: mutation,
+    useProcessOpenActivityPageMutation: mutation,
+    useProcessPreviewApplyMutation: mutation,
+    useProcessValidateMutation: mutation,
+  };
+});
+vi.mock("@shared/molecules/PageHeader/PageHeader", () => ({
+  default: ({ actions }: { actions?: ReactNode }) => <header>{actions}</header>,
+}));
+vi.mock("./ProcessEditorHead", () => ({
+  ProcessEditorHead: ({ actions }: { actions?: ReactNode }) => <header>{actions}</header>,
+  AssistantToggle: () => null,
+  processEditorStatus: () => "",
+}));
+vi.mock("./ProcessEditorPanel", () => ({
+  ProcessEditorPanel: ({ yaml, onChange }: { yaml: string; onChange: (text: string, source: "yaml") => void }) => (
+    <textarea aria-label="draft" value={yaml} onChange={(event) => onChange(event.target.value, "yaml")} />
+  ),
+}));
+vi.mock("./ProjectProcessView", () => ({
+  ProjectProcessView: ({ onAdjust }: { onAdjust?: () => void }) => (
+    <button type="button" onClick={onAdjust}>
+      adjust
+    </button>
+  ),
+}));
+vi.mock("./ProcessAssistantPanel", () => ({ ProcessAssistantPanel: () => null }));
+vi.mock("./ProjectActivityView", () => ({ ProjectActivityView: () => null }));
+vi.mock("./LinkDeliverableDialog", () => ({ LinkDeliverableDialog: () => null }));
+vi.mock("./ApplyToProjectDialog", () => ({ ApplyToProjectDialog: () => null }));
+vi.mock("./AssociateProcessDialog", () => ({ AssociateProcessDialog: () => null }));
+vi.mock("@shared/molecules/DocumentPreviewDrawer/DocumentPreviewDrawer", () => ({ default: () => null }));
+
+import ProjectOverviewPage from "./ProjectOverviewPage";
+
+let container: HTMLDivElement;
+let root: Root;
+beforeEach(() => {
+  vi.useFakeTimers();
+  server.revision = 3;
+  server.yaml = "first: draft\n";
+  server.saves = [];
+  server.failReloads = 0;
+  cached.current = projectProcess();
+  Object.values(toast).forEach((mock) => mock.mockClear());
+  container = document.createElement("div");
+  document.body.appendChild(container);
+  root = createRoot(container);
+  act(() => root.render(<ProjectOverviewPage />));
+});
+afterEach(() => {
+  act(() => root.unmount());
+  container.remove();
+  vi.useRealTimers();
+});
+
+const button = (label: string) =>
+  [...container.querySelectorAll<HTMLButtonElement>("button")].find((item) => item.textContent === label)!;
+const editor = () => container.querySelector<HTMLTextAreaElement>("textarea[aria-label='draft']");
+const settle = () => act(async () => await vi.runAllTimersAsync());
+const type = (text: string) =>
+  act(() => {
+    const area = editor()!;
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(area, text);
+    area.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+const adjust = async () => {
+  act(() => button("adjust").click());
+  await settle();
+};
+const close = async () => {
+  act(() => button("rework.processes.project.closeEditor").click());
+  await settle();
+};
+
+it("reopens on the draft saved at its new revision, the last typing saved on close", async () => {
+  await adjust();
+  expect(editor()?.value).toBe("first: draft\n");
+  // Closed within the typing pause: the text is still saved, at once.
+  type("second: draft\n");
+  await close();
+  expect(editor()).toBeNull();
+  expect(server.saves).toEqual([{ yaml: "second: draft\n", base: 3 }]);
+
+  // The cache still holds revision 3: Ajuster opens on the server's revision 4.
+  await adjust();
+  expect(editor()?.value).toBe("second: draft\n");
+  type("third: draft\n");
+  await settle();
+  expect(server.saves).toEqual([
+    { yaml: "second: draft\n", base: 3 },
+    { yaml: "third: draft\n", base: 4 },
+  ]);
+  expect(toast.showWarn).not.toHaveBeenCalled();
+});
+
+it("reopens a draft left in conflict even when its first reload failed", async () => {
+  await adjust();
+  // Someone else saved meanwhile, and the reload after the conflict fails.
+  server.revision = 9;
+  server.yaml = "theirs: draft\n";
+  server.failReloads = 1;
+  type("mine: draft\n");
+  await close();
+  expect(toast.showWarn).toHaveBeenCalledTimes(1);
+  expect(server.saves).toEqual([]);
+
+  await adjust();
+  expect(editor()?.value).toBe("theirs: draft\n");
+  type("mine again\n");
+  await settle();
+  expect(server.saves).toEqual([{ yaml: "mine again\n", base: 9 }]);
+});

@@ -154,8 +154,10 @@ export default function ProjectOverviewPage() {
   }
 
   // The editor opens on the saved draft: the cached one may be older than the last save.
+  // A draft in conflict reopens on the server's text, even when its first reload failed;
+  // only a failed save keeps the editor closed, its error already shown.
   const adjust = async () => {
-    if ((await engine.flush()) === null) return;
+    if ((await engine.flush()) === null && !engine.inConflict) return;
     try {
       loadDraft(await query.refetch().unwrap());
       setMode("edit");
