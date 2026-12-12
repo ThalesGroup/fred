@@ -319,10 +319,10 @@ class ScopedAreaFilesystem:
             root_prefix=target.root_prefix,
         )
 
-    async def erase_fork_office_exports(self, user: KeycloakUser, team: str, agent: str, session_id: str) -> None:
+    async def erase_conversation_exports(self, user: KeycloakUser, team: str, agent: str, session_id: str) -> None:
         # Only the internal lifecycle endpoint can use the persisted CP ownership.
         owner = (team, SUBAREA_AGENTS, agent, SUBAREA_USERS, user.uid)
-        for folder in (("outputs", session_id, "office-versions"), ("spreadsheets", session_id)):
+        for folder in (("outputs", session_id), ("spreadsheets", session_id)):
             target = await self._resolve_target(user, (*owner, *folder), want_write=True, check_membership=False)
             with suppress(FileNotFoundError):
                 await self.scoped_storage.delete(
