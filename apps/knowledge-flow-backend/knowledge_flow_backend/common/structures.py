@@ -895,7 +895,6 @@ DocumentSourceConfig = Annotated[Union[PushSourceConfig, PullSourceConfig], Fiel
 
 class StorageConfig(BaseModel):
     postgres: PostgresStoreConfig
-    control_plane_sqlite_path: str | None = Field(default=None, description="Existing Control Plane file for separate local SQLite stores. Omit for a shared database.")
     opensearch: Optional[OpenSearchStoreConfig] = Field(default=None, description="Optional OpenSearch store")
     clickhouse: Optional[ClickHouseStoreConfig] = Field(default=None, description="Optional ClickHouse store")
     resource_store: StoreConfig

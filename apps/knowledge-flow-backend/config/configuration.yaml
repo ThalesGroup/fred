@@ -407,8 +407,6 @@ crossencoder_model:
 #     base_url: https://models.example/v1
 
 storage:
-  # Session and attachment ownership stay in the local Control Plane database.
-  control_plane_sqlite_path: "~/.fred/control-plane/control_plane.sqlite3"
   postgres:
     sqlite_path: "~/.fred/knowledge-flow/knowledge-flow.db"
   opensearch:

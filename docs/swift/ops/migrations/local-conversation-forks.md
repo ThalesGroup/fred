@@ -3,7 +3,7 @@ schema: 1
 title: "Prepare conversation forks on a single-user SQLite workstation"
 impact: minor
 configuration: local
-configuration_reason: "The development configuration.yaml files opt into local-dev forks and select the memory scheduler in Control Plane as in Knowledge Flow. The default SQLite paths are unchanged. Knowledge Flow attaches the existing Control Plane SQLite file for local session and attachment access. PostgreSQL uses its existing shared database. Production values and the Temporal worker are unchanged."
+configuration_reason: "The development configuration.yaml files opt into local-dev forks and select the memory scheduler in Control Plane as in Knowledge Flow. All three applications use the shared development database. PostgreSQL uses its existing shared database. Production values and the Temporal worker are unchanged."
 ---
 
 ## Applicability
@@ -33,33 +33,13 @@ Keep the three service URLs on loopback. Control Plane creates
 
 ## Upgrade
 
-The three development SQLite paths stay unchanged. Knowledge Flow keeps
-documents in its own database. Its development configuration sets
-`storage.control_plane_sqlite_path` to the existing Control Plane file
-(`~/.fred/control-plane/control_plane.sqlite3`). SQLite attaches that file
-to each Knowledge Flow application connection. This lets the existing
-attachment queries and Office checks use live session rows. The Runtime
-keeps history and checkpoints in its own file. No data moves.
-
-1. With the services stopped, use the usual development `configuration.yaml`
-   files and the same home directory. Clear unrelated `DATABASE_URL`,
-   `CONFIG_FILE` or `ALEMBIC_CONFIG_FILE` overrides. For custom paths, match
-   the Knowledge Flow setting to Control Plane's `storage.postgres.sqlite_path`.
-   Omit the new setting if the two services already use a combined database.
-2. Run the existing migrations before starting the services. From the
-   repository root, run these commands in order.
-
-   ```sh
-   make -C apps/control-plane-backend db-upgrade
-   make -C apps/knowledge-flow-backend db-upgrade
-   make -C apps/fred-agents db-upgrade
-   ```
-
-3. Start the development stack with `make run HOST=127.0.0.1`. Knowledge
-   Flow refuses an absent or unmigrated Control Plane file and rejects
-   local tables that would hide the attached ownership records. If it
-   reports a conflict, verify the paths before restarting. Preserve both
-   databases if they contain data. PostgreSQL requires no changes.
+1. Follow the [shared SQLite upgrade](shared-development-sqlite.md) first.
+   Use the same home directory and the development `configuration.yaml`
+   files. All three applications point to `~/.fred/fred.sqlite3`.
+   Knowledge Flow checks session ownership in this database directly.
+2. Start the development stack with `make run HOST=127.0.0.1`. The root
+   command upgrades all schemas before starting the services. For custom
+   paths, use one database for all three services.
 
 ## Validation
 

@@ -11059,19 +11059,6 @@
                       "type": "object",
                       "additionalProperties": false
                     },
-                    "control_plane_sqlite_path": {
-                      "anyOf": [
-                        {
-                          "type": "string"
-                        },
-                        {
-                          "type": "null"
-                        }
-                      ],
-                      "default": null,
-                      "description": "Existing Control Plane file for separate local SQLite stores. Omit for a shared database.",
-                      "title": "Control Plane Sqlite Path"
-                    },
                     "opensearch": {
                       "anyOf": [
                         {
@@ -16400,19 +16387,6 @@
                       "type": "object",
                       "additionalProperties": false
                     },
-                    "control_plane_sqlite_path": {
-                      "anyOf": [
-                        {
-                          "type": "string"
-                        },
-                        {
-                          "type": "null"
-                        }
-                      ],
-                      "default": null,
-                      "description": "Existing Control Plane file for separate local SQLite stores. Omit for a shared database.",
-                      "title": "Control Plane Sqlite Path"
-                    },
                     "opensearch": {
                       "anyOf": [
                         {
@@ -21619,19 +21593,6 @@
                       "type": "object",
                       "additionalProperties": false
                     },
-                    "control_plane_sqlite_path": {
-                      "anyOf": [
-                        {
-                          "type": "string"
-                        },
-                        {
-                          "type": "null"
-                        }
-                      ],
-                      "default": null,
-                      "description": "Existing Control Plane file for separate local SQLite stores. Omit for a shared database.",
-                      "title": "Control Plane Sqlite Path"
-                    },
                     "opensearch": {
                       "anyOf": [
                         {
@@ -26742,19 +26703,6 @@
                       "type": "object",
                       "additionalProperties": false
                     },
-                    "control_plane_sqlite_path": {
-                      "anyOf": [
-                        {
-                          "type": "string"
-                        },
-                        {
-                          "type": "null"
-                        }
-                      ],
-                      "default": null,
-                      "description": "Existing Control Plane file for separate local SQLite stores. Omit for a shared database.",
-                      "title": "Control Plane Sqlite Path"
-                    },
                     "opensearch": {
                       "anyOf": [
                         {
@@ -31864,19 +31812,6 @@
                       "title": "PostgresStoreConfig",
                       "type": "object",
                       "additionalProperties": false
-                    },
-                    "control_plane_sqlite_path": {
-                      "anyOf": [
-                        {
-                          "type": "string"
-                        },
-                        {
-                          "type": "null"
-                        }
-                      ],
-                      "default": null,
-                      "description": "Existing Control Plane file for separate local SQLite stores. Omit for a shared database.",
-                      "title": "Control Plane Sqlite Path"
                     },
                     "opensearch": {
                       "anyOf": [

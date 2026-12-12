@@ -22,9 +22,14 @@ different questions on a shared database:
   autogenerate and ``alembic check`` never touch tables migrated by
   control-plane or fred-runtime.
 - ``REQUIRED_TABLES`` — what a knowledge-flow process cannot serve without:
-  the owned set plus Control Plane user, team, session and attachment tables.
-  API and worker validate these in the shared database, or on their respective
-  connections when the local Control Plane SQLite file is attached.
+  the owned set plus foreign tables it reads at runtime (``users`` and
+  ``teammetadata``, both migrated by control-plane's tree but queried by
+  ingestion/metadata code). Both entrypoints (``main.py`` and
+  ``main_worker.py``) pass it to ``require_tables`` so a deployment that
+  skipped its migration jobs fails at boot instead of self-creating tables
+  (the #2313 defect: an unfiltered ``create_all`` over the shared
+  ``CoreBase`` created ``document_labels`` in production ahead of its
+  migration, wedging the migration job on ``DuplicateTableError``).
 
 ``tag``/``metadata``/``document_labels`` live on the shared ``CoreBase``
 (control-plane's import/export reads them directly) but their DDL belongs to

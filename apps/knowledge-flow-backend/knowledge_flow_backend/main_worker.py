@@ -35,7 +35,7 @@ from prometheus_client import start_http_server
 from knowledge_flow_backend.application_context import ApplicationContext
 from knowledge_flow_backend.common.config_loader import load_configuration
 from knowledge_flow_backend.features.scheduler.worker import run_worker
-from knowledge_flow_backend.models.local_sqlite import required_main_tables
+from knowledge_flow_backend.models.table_ownership import REQUIRED_TABLES
 
 logger = logging.getLogger(__name__)
 
@@ -111,7 +111,7 @@ async def main() -> None:
     # retries on UndefinedTableError mid-task instead of failing here.
     await require_tables(
         app_context.get_pg_async_engine(),
-        sorted(required_main_tables(configuration.storage)),
+        sorted(REQUIRED_TABLES),
         component="knowledge-flow-worker",
         migrate_command="make db-upgrade (apps/knowledge-flow-backend)",
         version_table="alembic_version_knowledge_flow",
