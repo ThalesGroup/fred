@@ -934,7 +934,6 @@
     },
     "fork": {
       "noReply": "Impossible de créer une branche à partir de la dernière réponse. Vérifiez que l'action Brancher est disponible.",
-      "queued": "En attente de la dernière réponse pour créer la branche.",
       "action": "Brancher à partir de cette réponse",
       "branch": "Branche de conversation",
       "preparing": "Préparation de la branche...",

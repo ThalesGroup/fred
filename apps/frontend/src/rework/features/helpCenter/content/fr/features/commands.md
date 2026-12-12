@@ -51,11 +51,11 @@ dans le menu, appuyez sur **Entrée** après l'avoir insérée.
   de l'historique, des points de reprise, des pièces jointes et des fichiers
   générés suit le délai de conservation de votre espace.
 
-Si l'agent répond encore, `/fork` attend aussi les réponses aux messages déjà
-en file. La commande reste dans cet onglet. Pour annuler l'attente, cliquez
-sur **Annuler** ou quittez la conversation. Si la dernière réponse ne permet
-pas de créer une branche, un message vous en informe. Aucune réponse
-plus ancienne n'est sélectionnée automatiquement.
+Si l'agent répond encore, `/fork` attend discrètement la fin de la réponse
+et le traitement des messages déjà en file. La branche s'ouvre automatiquement.
+Arrêter la réponse ou quitter la conversation annule la commande. Si la dernière
+réponse ne permet pas de créer une branche, un message vous en informe.
+Aucune réponse plus ancienne n'est sélectionnée automatiquement.
 
 `$new`, `$fork` et `$clear` restent disponibles pour des prompts ou skills de ces noms.
 Ils ne modifient jamais la conversation eux-mêmes.
