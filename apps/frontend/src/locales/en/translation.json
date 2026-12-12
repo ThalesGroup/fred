@@ -8720,7 +8720,7 @@
         "activitiesFirst": "Validate every required activity first",
         "deliverablesFirst": "Link first: {{names}}",
         "decidedBy": "Only the {{role}} role can decide",
-        "noGoConfirm": "Are you sure you want to stop the process? This decision is final: no activity or phase will be able to move forward.",
+        "noGoConfirm": "Are you sure you want to stop the process? No activity or phase will be able to move forward until this phase is reopened.",
         "gateTitle": "Phase validation",
         "decisionTitle": "Go / No-Go decision",
         "openDocument": "Open the document",

@@ -81,7 +81,8 @@ through, **Complete the process** closes the work.
 Each activity expects **deliverables**. **Link a document** opens the
 project's documents, by folder, with a search; a double-click links the chosen
 document right away. The linked document shows under the deliverable, and
-**Unlink** detaches it without deleting it from the project.
+**Unlink** detaches it without deleting it from the project, as long as its
+phase is not validated, decided or skipped (see above).
 
 An agent of the process can also offer to link a document it produced: a card
 asks for your agreement in the conversation, and nothing is linked without

@@ -672,6 +672,10 @@ export const enhancedControlPlaneApi = controlPlaneApi.enhanceEndpoints({
       keepUnusedDataFor: 0,
       providesTags: (_result, _error, { id }) => [{ type: "SpaceMembers", id }],
     },
+    recentSpaceMembers: {
+      keepUnusedDataFor: 0,
+      providesTags: (_result, _error, { id }) => [{ type: "SpaceMembers", id }],
+    },
     spaceMemberCandidates: {
       keepUnusedDataFor: 0,
       providesTags: (_result, _error, { id }) => [{ type: "SpaceMembers", id }],
@@ -1306,6 +1310,7 @@ export const {
   useRemovePowerpointTemplateMutation,
   useResolvePowerpointTemplateQuery,
   useSpaceMembersQuery,
+  useRecentSpaceMembersQuery,
   useSpaceMemberCandidatesQuery,
   useGrantMutation,
   useRevokeMutation,

@@ -24,6 +24,7 @@ import { useProjectAgentTurnsQuery, useQueryAnalyticsQuery } from "../../../../s
 import {
   useListAgentInstancesQuery,
   useListInheritedAgentInstancesQuery,
+  useRecentSpaceMembersQuery,
   useSpaceMembersQuery,
   useSummaryQuery,
   useWikiAvailabilityQuery,
@@ -31,7 +32,7 @@ import {
 } from "../../../../slices/controlPlane/controlPlaneApiEnhancements";
 import { chartRows } from "../TeamUsagePage/personalUsage";
 import { toMember } from "./processApi";
-import { mostActiveAgents, periodRange, projectActivityQueries, recentMembers, wikiActivity } from "./projectActivity";
+import { mostActiveAgents, periodRange, projectActivityQueries, wikiActivity } from "./projectActivity";
 import styles from "./ProjectActivityView.module.css";
 
 const LISTED = 5;
@@ -48,6 +49,9 @@ export function ProjectActivityView({ spaceId, days }: { spaceId: string; days: 
   const ownAgents = useListAgentInstancesQuery({ spaceId }, { refetchOnMountOrArgChange: true });
   const teamAgents = useListInheritedAgentInstancesQuery({ spaceId }, { refetchOnMountOrArgChange: true });
   const storage = useSummaryQuery({ id: spaceId }, { refetchOnMountOrArgChange: true });
+  // The latest members come from the server, ordered by join time; the first
+  // page of the full list only gives the count on "Voir tous".
+  const recent = useRecentSpaceMembersQuery({ id: spaceId, limit: LISTED }, { refetchOnMountOrArgChange: true });
   const members = useSpaceMembersQuery({ id: spaceId }, { refetchOnMountOrArgChange: true });
   const wikiAvailability = useWikiAvailabilityQuery({ spaceId }, { refetchOnMountOrArgChange: true });
   const wikiEnabled = !wikiAvailability.isError && wikiAvailability.currentData?.enabled === true;
@@ -89,8 +93,8 @@ export function ProjectActivityView({ spaceId, days }: { spaceId: string; days: 
     () => mostActiveAgents(turns, results, agentNames, LISTED),
     [turns, results, agentNames],
   );
-  const memberItems = useMemo(() => members.currentData?.items ?? [], [members.currentData]);
-  const latestMembers = useMemo(() => recentMembers(memberItems, LISTED), [memberItems]);
+  const latestMembers = recent.currentData?.items ?? [];
+  const memberCount = members.currentData?.items.length ?? 0;
   const tokenTotal = results?.total?.rows[0]?.values["usage.total_tokens"];
   const series = chartRows(results?.series);
   const compact = new Intl.NumberFormat(i18n.language, { notation: "compact", maximumFractionDigits: 1 });
@@ -143,7 +147,7 @@ export function ProjectActivityView({ spaceId, days }: { spaceId: string; days: 
       </div>
 
       <div className={styles.panels}>
-        {!members.isError && memberItems.length > 0 && (
+        {!recent.isError && latestMembers.length > 0 && (
           <section className={styles.panel} aria-labelledby="project-activity-members">
             <div className={styles.panelHead}>
               <h2 id="project-activity-members" className={styles.panelTitle}>
@@ -155,9 +159,9 @@ export function ProjectActivityView({ spaceId, days }: { spaceId: string; days: 
                 size="small"
                 onClick={() => navigate(`/team/${spaceId}/settings/members`)}
               >
-                {members.currentData?.next_cursor
-                  ? t("rework.processes.project.activity.seeAllMore")
-                  : t("rework.processes.project.activity.seeAll", { count: memberItems.length })}
+                {members.currentData && !members.currentData.next_cursor
+                  ? t("rework.processes.project.activity.seeAll", { count: memberCount })
+                  : t("rework.processes.project.activity.seeAllMore")}
               </Button>
             </div>
             <ul className={styles.rows}>

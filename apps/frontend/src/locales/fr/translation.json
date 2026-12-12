@@ -8720,7 +8720,7 @@
         "activitiesFirst": "Validez d’abord toutes les activités obligatoires",
         "deliverablesFirst": "Associez d’abord : {{names}}",
         "decidedBy": "Réservé au rôle {{role}}",
-        "noGoConfirm": "Êtes-vous certain de vouloir arrêter le processus ? Cette décision est définitive : plus aucune activité ni phase ne pourra avancer.",
+        "noGoConfirm": "Êtes-vous certain de vouloir arrêter le processus ? Plus aucune activité ni phase ne pourra avancer tant que cette phase ne sera pas rouverte.",
         "gateTitle": "Validation de la phase",
         "decisionTitle": "Décision Go / No-Go",
         "openDocument": "Ouvrir le document",

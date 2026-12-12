@@ -2,13 +2,12 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // The project overview's tabs and the data of its Activité tab: pure helpers over
-// the analytics, agent turns, members, Wiki and agent reads the page makes.
+// the analytics, agent turns, Wiki and agent reads the page makes.
 
 import type {
   AgentTurns,
   AnalyticsQuery,
   AnalyticsResponse,
-  SpaceMember,
   WikiPageSummary,
 } from "../../../../slices/controlPlane/controlPlaneOpenApi";
 import type { TimeRange } from "@shared/molecules/TimeRangeSelector/timeRange.types";
@@ -89,12 +88,6 @@ export function mostActiveAgents(
       return tokens === 0n ? a.name.localeCompare(b.name) : tokens > 0n ? 1 : -1;
     })
     .slice(0, limit);
-}
-
-/** The members who joined last come first; a membership without a date goes last. */
-export function recentMembers(members: readonly SpaceMember[], limit = 5): SpaceMember[] {
-  const joined = (member: SpaceMember) => (member.joined_at ? Date.parse(member.joined_at) : -Infinity);
-  return [...members].sort((a, b) => joined(b) - joined(a) || a.user.id.localeCompare(b.user.id)).slice(0, limit);
 }
 
 /** Ordinary Wiki pages only: no rules page, no attached file, as the projects list counts them. */

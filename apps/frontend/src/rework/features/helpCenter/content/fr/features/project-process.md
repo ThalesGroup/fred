@@ -65,13 +65,13 @@ passées, **Terminer le processus** clôt le travail.
 **Historique** liste toutes les actions, avec leur auteur, leur date et leur
 commentaire.
 
-## Qui passe et rouvre, ce qui est figé
+## Qui ignore et rouvre, ce qui est figé
 
-- Passer ou rouvrir une activité revient au rôle qui la valide ; passer ou
+- Ignorer ou rouvrir une activité revient au rôle qui la valide ; ignorer ou
   rouvrir une phase facultative revient au rôle qui la décide. Le
   **Responsable** du projet peut toujours le faire. Quand aucun rôle ne valide,
   tout membre qui peut écrire le peut.
-- Une fois une phase validée, décidée ou passée, les documents reliés à ses
+- Une fois une phase validée, décidée ou ignorée, les documents reliés à ses
   livrables restent tels quels : rouvrez la phase pour les changer.
 - Un document supprimé ne compte plus comme relié : reliez-en un autre avant
   de valider la phase. Les décisions déjà prises restent dans le journal.
@@ -83,7 +83,8 @@ commentaire.
 Chaque activité attend des **livrables**. **Relier un document** ouvre les
 documents du projet, rangés par dossier, avec une recherche ; un double-clic
 relie directement le document choisi. Le document relié s'affiche sous le
-livrable, et **Retirer le lien** le détache sans le supprimer du projet.
+livrable, et **Retirer le lien** le détache sans le supprimer du projet, tant
+que sa phase n'est pas validée, décidée ou ignorée (voir ci-dessus).
 
 Un agent du processus peut aussi proposer de relier un document qu'il a
 produit : une carte vous demande votre accord dans la conversation, et rien
@@ -102,7 +103,7 @@ suivi tant qu'elles ne sont pas appliquées.
   fait ;
 - **À confirmer** : les changements qui touchent le travail en cours, avec
   leur conséquence ;
-- **Refusés** : les changements sur une phase déjà validée ou passée, qu'il
+- **Refusés** : les changements sur une phase déjà validée ou ignorée, qu'il
   faut d'abord rouvrir, et tout changement d'un processus terminé ;
 - les **agents à créer** dans le projet.
 

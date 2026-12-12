@@ -2,17 +2,12 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from "vitest";
-import type {
-  AnalyticsResult,
-  SpaceMember,
-  WikiPageSummary,
-} from "../../../../slices/controlPlane/controlPlaneOpenApi";
+import type { AnalyticsResult, WikiPageSummary } from "../../../../slices/controlPlane/controlPlaneOpenApi";
 import {
   mostActiveAgents,
   overviewTabs,
   periodRange,
   projectActivityQueries,
-  recentMembers,
   selectedTab,
   wikiActivity,
 } from "./projectActivity";
@@ -83,20 +78,6 @@ describe("activity data", () => {
       ["B", 5n, undefined],
       ["a", 2n, undefined],
     ]);
-  });
-
-  it("lists the members who joined last first", () => {
-    const member = (id: string, joined_at?: string) => ({ user: { id }, roles: ["member"], joined_at }) as SpaceMember;
-    const members = recentMembers(
-      [
-        member("anne", "2026-11-01T00:00:00Z"),
-        member("undated"),
-        member("bruno", "2026-12-10T00:00:00Z"),
-        member("chloe", "2026-12-01T00:00:00Z"),
-      ],
-      3,
-    );
-    expect(members.map((item) => item.user.id)).toEqual(["bruno", "chloe", "anne"]);
   });
 
   it("counts ordinary Wiki pages and lists the latest edited first", () => {
