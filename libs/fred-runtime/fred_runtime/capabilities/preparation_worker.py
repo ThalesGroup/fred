@@ -332,6 +332,12 @@ class CapabilityPreparationActivities:
         work = await self._work(preparation_id, worker_token)
         if work is None or work.attempt != attempt:
             return
+        await self._publish_parallel_failure(work, attempt, worker_token)
+
+    async def _publish_parallel_failure(
+        self, work: PreparationWork, attempt: int, worker_token: str
+    ) -> httpx.Response:
+        preparation_id = str(work.preparation_id)
         response = await self._client.post(
             f"/internal/capability-preparations/{preparation_id}/result",
             json={
@@ -344,11 +350,12 @@ class CapabilityPreparationActivities:
         )
         response.raise_for_status()
         logger.warning(
-            "Parallel preparation failed: capability=%s preparation=%s attempt=%s",
+            "Parallel preparation failure reported: capability=%s preparation=%s attempt=%s",
             work.capability_id,
             preparation_id,
             attempt,
         )
+        return response
 
     async def run_in_process(
         self, preparation_id: str, worker_token: str, enabled: tuple[str, ...]
@@ -376,18 +383,20 @@ class CapabilityPreparationActivities:
                             )
                             for index in range(len(work.assets))
                         ]
-                except Exception:
-                    await self.cleanup_parallel_preparation(preparation_id, 1)
-                    await self.fail_parallel_preparation(
-                        preparation_id, 1, worker_token
-                    )
-                else:
                     await self.complete_parallel_preparation(
                         preparation_id,
                         1,
                         [task.result() for task in tasks],
                         worker_token,
                     )
+                except Exception:
+                    # An interrupted acknowledgement can hide a committed
+                    # success. Never delete a published library.
+                    failure = await self._publish_parallel_failure(
+                        work, 1, worker_token
+                    )
+                    if failure.json()["accepted"] is True:
+                        await self.cleanup_parallel_preparation(preparation_id, 1)
         return True
 
     async def prepare_once(

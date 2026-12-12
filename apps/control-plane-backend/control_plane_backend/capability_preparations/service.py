@@ -348,6 +348,10 @@ async def begin_worker_attempt(
     ).scalar_one_or_none()
     if row is None or not row.is_current or row.state != "running":
         return None
+    # Local delivery has exactly one attempt per ID. A simultaneous replay
+    # cannot write into the original attempt's artifact directory.
+    if row.run_id == "memory" and (row.attempts or attempt != 1):
+        return None
     if attempt < row.attempts:
         return None
     if attempt > row.max_attempts or utcnow() >= as_utc(row.deadline_at):

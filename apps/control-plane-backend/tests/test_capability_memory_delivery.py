@@ -92,6 +92,12 @@ async def test_memory_claim_retry_and_lost_response(tmp_path) -> None:
                 session, preparation_id=preparation_id, attempt=1
             )
             assert work is not None
+            assert (
+                await begin_worker_attempt(
+                    session, preparation_id=preparation_id, attempt=1
+                )
+                is None
+            )
             if preparation_id != job:
                 assert await publish_worker_result(
                     session,
@@ -128,6 +134,7 @@ async def test_memory_claim_retry_and_lost_response(tmp_path) -> None:
                 get_sql_session_factory=lambda: factory,
                 get_runtime_http_client=lambda: client,
                 background_tasks=BackgroundTasks(),
+                preparation_ids=None,
             )
 
         first, replay = dependencies(sessions), dependencies(second)
@@ -172,3 +179,40 @@ async def test_memory_claim_retry_and_lost_response(tmp_path) -> None:
             )
     await other.dispose()
     await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_multiple_destinations_share_one_bounded_background_task(
+    monkeypatch,
+) -> None:
+    from control_plane_backend.capability_preparations import delivery
+
+    deps: Any = SimpleNamespace(
+        configuration=SimpleNamespace(
+            scheduler=SimpleNamespace(enabled=True, backend="memory")
+        ),
+        background_tasks=BackgroundTasks(),
+        preparation_ids=None,
+    )
+    active = peak = 0
+    started = []
+
+    async def deliver(_deps, job):
+        nonlocal active, peak
+        started.append(job)
+        active += 1
+        peak = max(active, peak)
+        await asyncio.sleep(0)
+        active -= 1
+        if job == "0":
+            raise RuntimeError("claim failed")
+
+    monkeypatch.setattr(delivery, "_deliver", deliver)
+    jobs = [str(i) for i in range(10)]
+    for i in range(0, len(jobs), 2):
+        schedule_preparations(deps, jobs[i : i + 2])
+    assert len(deps.background_tasks.tasks) == 1
+    assert not started
+    await deps.background_tasks()
+    assert sorted(started) == jobs
+    assert 1 < peak <= 4

@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from itertools import batched
 from typing import TYPE_CHECKING
 
 from fred_core.scheduler import SchedulerBackend, resolve_scheduler_backend
@@ -40,8 +41,27 @@ def schedule_preparations(deps: ProductServiceDependencies, ids: list[str]) -> N
         return
     if deps.background_tasks is None:
         raise RuntimeError("In-process preparation requires a request background task")
-    for preparation_id in ids:
-        deps.background_tasks.add_task(_deliver, deps, preparation_id)
+    # All destinations of an agent copy share this request. Starlette runs
+    # callbacks serially, so register a single callback for the committed IDs.
+    if deps.preparation_ids is None:
+        deps.preparation_ids = []
+        deps.background_tasks.add_task(_deliver_batch, deps, deps.preparation_ids)
+    deps.preparation_ids.extend(ids)
+
+
+async def _deliver_batch(deps: ProductServiceDependencies, ids: list[str]) -> None:
+    async def deliver_one(preparation_id: str) -> None:
+        try:
+            await _deliver(deps, preparation_id)
+        except Exception as exc:
+            # Even a failed SQL claim must not prevent unrelated deliveries.
+            logger.warning(
+                "Preparation interrupted: %s (%s)", preparation_id, type(exc).__name__
+            )
+
+    # Bound simultaneous HTTP calls per request, including multi-team copies.
+    for batch in batched(ids, 4):
+        await asyncio.gather(*(deliver_one(job) for job in batch))
 
 
 async def _deliver(deps: ProductServiceDependencies, preparation_id: str) -> None:

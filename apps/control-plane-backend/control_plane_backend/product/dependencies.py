@@ -144,6 +144,7 @@ class ProductServiceDependencies:
     get_service_bearer: Callable[[], Awaitable[str]] | None = None
     fork_workload: ForkWorkload = ForkWorkload()
     background_tasks: BackgroundTasks | None = None
+    preparation_ids: list[str] | None = None
 
 
 def build_product_service_dependencies(
