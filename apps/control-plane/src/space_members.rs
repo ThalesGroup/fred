@@ -3,6 +3,7 @@
 
 //! Space roster reads and person removal; mutations remain owned by `spaces`.
 use axum::{Json, extract::State, http::StatusCode};
+use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
 use utoipa_axum::{router::OpenApiRouter, routes};
@@ -36,6 +37,9 @@ pub struct SpaceMember {
     /// removal enforces it. Not computed for candidates.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub removal_blocked: Option<RemovalBlocked>,
+    /// When the person joined the managed space; absent for a candidate who has not.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub joined_at: Option<DateTime<Utc>>,
 }
 
 #[derive(Serialize, utoipa::ToSchema)]
@@ -90,8 +94,8 @@ async fn search(
         let users = directory.search(&query).await?;
         authorize_roster(&mut *pool.acquire().await?, caller, id, candidates).await?;
         let subjects: Vec<_> = users.iter().map(|u| u.id.clone()).collect();
-        let roles: Vec<(String, String)> = sqlx::query_as(
-            "select subject,role from space_role_grant where space_id=$1 and subject=any($2)",
+        let roles: Vec<(String, String, DateTime<Utc>)> = sqlx::query_as(
+            "select subject,role,granted_at from space_role_grant where space_id=$1 and subject=any($2)",
         )
         .bind(id)
         .bind(&subjects)
@@ -103,10 +107,11 @@ async fn search(
                 .map(|user| {
                     let own_roles = roles
                         .iter()
-                        .filter(|(subject, _)| subject == &user.id)
-                        .filter_map(|(_, r)| Role::parse(r))
+                        .filter(|(subject, _, _)| subject == &user.id)
+                        .filter_map(|(_, r, _)| Role::parse(r))
                         .collect();
                     SpaceMember {
+                        joined_at: joined(&roles, &user.id),
                         user,
                         roles: own_roles,
                         removal_blocked: None,
@@ -144,6 +149,13 @@ async fn search(
         items,
         next_cursor: after,
     })
+}
+
+/// The time of the person's `member` grant, which every other role implies.
+fn joined(rows: &[(String, String, DateTime<Utc>)], subject: &str) -> Option<DateTime<Utc>> {
+    rows.iter()
+        .find(|(s, role, _)| s == subject && role == Role::Member.as_str())
+        .map(|(_, _, at)| *at)
 }
 
 async fn authorize_roster(
@@ -208,13 +220,13 @@ pub async fn list(
     let more = subjects.len() > 50;
     subjects.truncate(50);
     let next_cursor = more.then(|| subjects.last().cloned()).flatten();
-    let rows: Vec<(String, String)> = sqlx::query_as(
-        "select subject, role from space_role_grant where space_id=$1 and subject=any($2) order by subject, role"
+    let rows: Vec<(String, String, DateTime<Utc>)> = sqlx::query_as(
+        "select subject, role, granted_at from space_role_grant where space_id=$1 and subject=any($2) order by subject, role"
     ).bind(id).bind(&subjects).fetch_all(&mut *tx).await?;
     let roles_of = |subject: &str| -> Vec<Role> {
         rows.iter()
-            .filter(|(s, _)| s == subject)
-            .filter_map(|(_, role)| Role::parse(role))
+            .filter(|(s, _, _)| s == subject)
+            .filter_map(|(_, role, _)| Role::parse(role))
             .collect()
     };
     let blockers = if candidates {
@@ -237,6 +249,7 @@ pub async fn list(
         .into_iter()
         .map(|user| SpaceMember {
             roles: roles_of(&user.id),
+            joined_at: joined(&rows, &user.id),
             removal_blocked: blockers
                 .iter()
                 .find(|(subject, _)| *subject == user.id)

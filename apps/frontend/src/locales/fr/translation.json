@@ -8664,7 +8664,7 @@
           "tokens": "Tokens consommés",
           "periodCaption_one": "sur le dernier jour",
           "periodCaption_other": "sur les {{count}} derniers jours",
-          "members": "Membres",
+          "recentMembers": "Membres récents",
           "seeAll": "Voir tous ({{count}})",
           "seeAllMore": "Voir tous",
           "recentWiki": "Pages Wiki récentes",

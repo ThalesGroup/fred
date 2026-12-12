@@ -1154,6 +1154,15 @@ const injectedRtkApi = api.injectEndpoints({
         body: queryArg.teamParameters,
       }),
     }),
+    projectAgentTurns: build.query<ProjectAgentTurnsApiResponse, ProjectAgentTurnsApiArg>({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/spaces/${queryArg.id}/agent-turns`,
+        params: {
+          since: queryArg.since,
+          until: queryArg.until,
+        },
+      }),
+    }),
     getTeamAvatar: build.query<GetTeamAvatarApiResponse, GetTeamAvatarApiArg>({
       query: (queryArg) => ({ url: `/control-plane/v1/spaces/${queryArg.id}/avatar` }),
     }),
@@ -3452,6 +3461,14 @@ export type UpdateTeamParametersApiResponse = /** status 200 undefined */ Space;
 export type UpdateTeamParametersApiArg = {
   id: string;
   teamParameters: TeamParameters;
+};
+export type ProjectAgentTurnsApiResponse = /** status 200 undefined */ AgentTurns[];
+export type ProjectAgentTurnsApiArg = {
+  id: string;
+  /** Inclusive start; at most 366 days before `until`. */
+  since: string;
+  /** Exclusive end. */
+  until: string;
 };
 export type GetTeamAvatarApiResponse = /** status 200 undefined */ string;
 export type GetTeamAvatarApiArg = {
@@ -6959,6 +6976,13 @@ export type TeamParameters = {
   name?: string | null;
   visibility?: TeamVisibility | null;
 };
+export type AgentTurns = {
+  agent_instance_id: string;
+  /** Current agent name, absent once the agent is deleted. */
+  display_name: string | null;
+  /** Turns that called a model in the period, delegated turns included. */
+  turns: number;
+};
 export type ConversationRetention = {
   /** NULL inherits; zero is immediate purge eligibility. */
   configured_seconds: number | null;
@@ -7027,6 +7051,8 @@ export type TeamJoinLink = {
 };
 export type RemovalBlocked = "forbidden" | "last_owner" | "child_roles";
 export type SpaceMember = {
+  /** When the person joined the managed space; absent for a candidate who has not. */
+  joined_at?: string | null;
   removal_blocked?: RemovalBlocked | null;
   /** Roles on the managed space, also for candidates from its parent. */
   roles: Role[];
@@ -9475,6 +9501,8 @@ export const {
   useCreateSpaceMutation,
   useDeleteSpaceMutation,
   useUpdateTeamParametersMutation,
+  useProjectAgentTurnsQuery,
+  useLazyProjectAgentTurnsQuery,
   useGetTeamAvatarQuery,
   useLazyGetTeamAvatarQuery,
   usePutTeamAvatarMutation,

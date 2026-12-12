@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // The overview's Activité tab: what the project holds and who works in it. Each
-// block reads an existing route and disappears when its data cannot be read;
-// tokens and turns stay with the roles that read the project's analytics.
+// block reads an existing route and disappears when its data cannot be read.
+// Every member sees the agents' turns; tokens stay with the roles that read the
+// project's analytics.
 
 import { useMemo } from "react";
 import { Link, useNavigate } from "react-router-dom";
@@ -19,7 +20,7 @@ import { useWorkingOrganization } from "@core/hooks/useWorkingOrganization";
 import { relativeTime } from "@rework/features/tasks/taskLabels";
 import { useFrontendProperties } from "../../../../hooks/useFrontendProperties";
 import { sessionQueryArgs } from "../../../../slices/controlPlane/controlPlaneApi";
-import { useQueryAnalyticsQuery } from "../../../../slices/controlPlane/controlPlaneOpenApi";
+import { useProjectAgentTurnsQuery, useQueryAnalyticsQuery } from "../../../../slices/controlPlane/controlPlaneOpenApi";
 import {
   useListAgentInstancesQuery,
   useListInheritedAgentInstancesQuery,
@@ -30,7 +31,7 @@ import {
 } from "../../../../slices/controlPlane/controlPlaneApiEnhancements";
 import { chartRows } from "../TeamUsagePage/personalUsage";
 import { toMember } from "./processApi";
-import { mostActiveAgents, periodRange, projectActivityQueries, wikiActivity } from "./projectActivity";
+import { mostActiveAgents, periodRange, projectActivityQueries, recentMembers, wikiActivity } from "./projectActivity";
 import styles from "./ProjectActivityView.module.css";
 
 const LISTED = 5;
@@ -62,6 +63,11 @@ export function ProjectActivityView({ spaceId, days }: { spaceId: string; days: 
     [canReadUsage, range, spaceId],
   );
   const analytics = useQueryAnalyticsQuery(analyticsArgs, { refetchOnMountOrArgChange: true });
+  const agentTurns = useProjectAgentTurnsQuery(
+    { id: spaceId, since: range.since, until: range.until },
+    { refetchOnMountOrArgChange: true },
+  );
+  const turns = agentTurns.isError ? undefined : agentTurns.currentData;
   const results = analytics.isError ? undefined : analytics.currentData?.results;
 
   const agentLists = [ownAgents, teamAgents];
@@ -79,8 +85,12 @@ export function ProjectActivityView({ spaceId, days }: { spaceId: string; days: 
   );
   const agentCount = (ownAgents.currentData?.items.length ?? 0) + (teamAgents.currentData?.items.length ?? 0);
   const wiki = useMemo(() => wikiActivity(wikiPages.currentData?.pages ?? [], LISTED), [wikiPages.currentData]);
-  const activeAgents = useMemo(() => mostActiveAgents(results, agentNames, LISTED), [results, agentNames]);
-  const memberItems = members.currentData?.items ?? [];
+  const activeAgents = useMemo(
+    () => mostActiveAgents(turns, results, agentNames, LISTED),
+    [turns, results, agentNames],
+  );
+  const memberItems = useMemo(() => members.currentData?.items ?? [], [members.currentData]);
+  const latestMembers = useMemo(() => recentMembers(memberItems, LISTED), [memberItems]);
   const tokenTotal = results?.total?.rows[0]?.values["usage.total_tokens"];
   const series = chartRows(results?.series);
   const compact = new Intl.NumberFormat(i18n.language, { notation: "compact", maximumFractionDigits: 1 });
@@ -137,7 +147,7 @@ export function ProjectActivityView({ spaceId, days }: { spaceId: string; days: 
           <section className={styles.panel} aria-labelledby="project-activity-members">
             <div className={styles.panelHead}>
               <h2 id="project-activity-members" className={styles.panelTitle}>
-                {t("rework.processes.project.activity.members")}
+                {t("rework.processes.project.activity.recentMembers")}
               </h2>
               <Button
                 color="primary"
@@ -151,7 +161,7 @@ export function ProjectActivityView({ spaceId, days }: { spaceId: string; days: 
               </Button>
             </div>
             <ul className={styles.rows}>
-              {memberItems.slice(0, LISTED).map((member) => {
+              {latestMembers.map((member) => {
                 const { name } = toMember(member);
                 return (
                   <li key={member.user.id} className={styles.row}>
@@ -205,7 +215,7 @@ export function ProjectActivityView({ spaceId, days }: { spaceId: string; days: 
           </section>
         )}
 
-        {canReadUsage && results && (
+        {turns && (
           <section className={styles.panel} aria-labelledby="project-activity-agents">
             <div className={styles.panelHead}>
               <h2 id="project-activity-agents" className={styles.panelTitle}>

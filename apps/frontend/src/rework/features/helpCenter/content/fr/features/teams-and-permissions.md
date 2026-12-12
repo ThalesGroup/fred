@@ -188,9 +188,9 @@ projet, ces deux derniers réglages concernent les membres de l'équipe :
 Un projet caché ne peut pas être rejoint librement, même s'il est ouvert.
 
 La **Vue d'ensemble** d'un projet a un onglet **Activité** : ses agents, ses
-documents, ses pages Wiki récentes et ses membres. Les Responsables et les
-Analystes y voient aussi les tokens consommés et les agents les plus actifs,
-sur 7, 30 ou 90 jours. Quand le projet suit un processus, l'onglet
+documents, ses pages Wiki récentes, ses derniers membres arrivés et ses agents
+les plus actifs sur 7, 30 ou 90 jours. Les Responsables et les Analystes y
+voient aussi les tokens consommés sur la même période. Quand le projet suit un processus, l'onglet
 **Processus** s'ouvre en premier.
 
 Tant qu'un projet n'a pas son propre délai de rétention, il suit celui de son

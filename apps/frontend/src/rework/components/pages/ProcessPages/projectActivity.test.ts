@@ -2,12 +2,17 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from "vitest";
-import type { AnalyticsResult, WikiPageSummary } from "../../../../slices/controlPlane/controlPlaneOpenApi";
+import type {
+  AnalyticsResult,
+  SpaceMember,
+  WikiPageSummary,
+} from "../../../../slices/controlPlane/controlPlaneOpenApi";
 import {
   mostActiveAgents,
   overviewTabs,
   periodRange,
   projectActivityQueries,
+  recentMembers,
   selectedTab,
   wikiActivity,
 } from "./projectActivity";
@@ -29,11 +34,11 @@ describe("overview tabs", () => {
 });
 
 describe("activity data", () => {
-  it("reads one project's tokens and turns over a rolling window", () => {
+  it("reads one project's tokens over a rolling window", () => {
     const range = periodRange(7, Date.parse("2026-12-11T12:00:00Z"));
     expect(range).toEqual({ since: "2026-12-04T12:00:00.000Z", until: "2026-12-11T12:00:00.000Z" });
     const queries = projectActivityQueries(range, "p1");
-    expect(queries.map((query) => query.name)).toEqual(["total", "series", "agent_tokens", "agent_turns"]);
+    expect(queries.map((query) => query.name)).toEqual(["total", "series", "agent_tokens"]);
     expect(queries.every((query) => query.scope.kind === "space" && query.scope.id === "p1")).toBe(true);
   });
 
@@ -45,11 +50,11 @@ describe("activity data", () => {
 
   it("ranks agents by turns then tokens, preferring their current name", () => {
     const agents = mostActiveAgents(
+      [
+        { agent_instance_id: "a", display_name: "Old A", turns: 3 },
+        { agent_instance_id: "b", display_name: "B", turns: 12 },
+      ],
       {
-        agent_turns: result([
-          agentRow("a", "activity.completed_turns", "3", "Old A"),
-          agentRow("b", "activity.completed_turns", "12", "B"),
-        ]),
         agent_tokens: result([
           agentRow("a", "usage.total_tokens", "900"),
           agentRow("b", "usage.total_tokens", "100"),
@@ -64,6 +69,34 @@ describe("activity data", () => {
       ["Analyste", 3n, 900n],
       ["C", undefined, 50n],
     ]);
+  });
+
+  it("ranks agents by turns alone for a member who cannot read tokens", () => {
+    const agents = mostActiveAgents(
+      [
+        { agent_instance_id: "a", display_name: null, turns: 2 },
+        { agent_instance_id: "b", display_name: "B", turns: 5 },
+      ],
+      undefined,
+    );
+    expect(agents.map((agent) => [agent.name, agent.turns, agent.tokens])).toEqual([
+      ["B", 5n, undefined],
+      ["a", 2n, undefined],
+    ]);
+  });
+
+  it("lists the members who joined last first", () => {
+    const member = (id: string, joined_at?: string) => ({ user: { id }, roles: ["member"], joined_at }) as SpaceMember;
+    const members = recentMembers(
+      [
+        member("anne", "2026-11-01T00:00:00Z"),
+        member("undated"),
+        member("bruno", "2026-12-10T00:00:00Z"),
+        member("chloe", "2026-12-01T00:00:00Z"),
+      ],
+      3,
+    );
+    expect(members.map((item) => item.user.id)).toEqual(["bruno", "chloe", "anne"]);
   });
 
   it("counts ordinary Wiki pages and lists the latest edited first", () => {

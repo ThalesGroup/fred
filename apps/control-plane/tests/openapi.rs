@@ -259,6 +259,7 @@ fn all_registered_routes_have_a_unique_operation_and_auth_contract() {
         "get /spaces/{id}/storage",
         "get /spaces/{id}/document-uploads",
         "get /spaces/{id}/document-activity",
+        "get /spaces/{id}/agent-turns",
         "get /document-uploads/{id}",
         "put /document-uploads/{id}/acknowledgment",
         "get /documents/{id}/content",
