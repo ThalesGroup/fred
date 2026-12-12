@@ -1,0 +1,34 @@
+/*
+ * Copyright Thales 2026
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+.brief {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--spacing-2xs);
+  min-width: 0;
+}
+
+/* Two lines at most; the button opens the rest. */
+.text {
+  display: -webkit-box;
+  flex: 1;
+  -webkit-box-orient: vertical;
+  min-width: 0;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+  color: var(--on-surface-retreat);
+  font: var(--font-body-small);
+  overflow-wrap: anywhere;
+}
+
+.full {
+  display: block;
+  width: 100%;
+  color: var(--on-surface);
+  font: var(--font-body-medium);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

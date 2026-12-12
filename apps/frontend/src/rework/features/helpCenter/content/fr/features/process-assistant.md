@@ -55,6 +55,8 @@ retiré du processus. Quand aucun ne convient, il vous propose un nouvel
 agent en une phrase. Une fois accepté, il le décrit précisément : son rôle et
 les phases qu'il sert, les documents qu'il utilise, les livrables qu'il
 produit, le ton attendu, qui l'utilise et les principaux risques.
+Dans la vue de l'éditeur, les deux premières lignes de cette description
+s'affichent sous l'agent ; le bouton **Lire le brief** l'ouvre en entier.
 
 Quand le processus est appliqué à un projet, les instructions, la
 description et l'engagement de chaque nouvel agent sont rédigés

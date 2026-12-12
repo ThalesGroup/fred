@@ -8554,6 +8554,7 @@
         "deliverables": "Expected deliverables",
         "noAgent": "No agent",
         "noDeliverable": "No deliverable",
+        "readBrief": "Read the brief",
         "remove": "Remove {{name}}",
         "emptyView": "This process is empty. Describe it in the YAML tab.",
         "saving": "Saving…",

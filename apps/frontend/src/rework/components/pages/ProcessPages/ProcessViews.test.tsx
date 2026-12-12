@@ -51,6 +51,29 @@ it("draws phases, parallel group, agent chips and emits a removal", () => {
   expect(onEdit).toHaveBeenCalledWith({ kind: "remove_agent", activityKey: "analyser_dce", ref: "team/analyste-ao" });
 });
 
+it("shows an agent's brief clamped and opens it whole in a dialog", () => {
+  const brief = "Relire le CCAP.\nSignaler les pénalités.\nComparer avec nos conditions générales.";
+  const withBrief = {
+    ...definition,
+    agents: definition.agents.map((spec) => (spec.key === "juriste_ccap" ? { ...spec, brief } : spec)),
+  };
+  // happy-dom lays nothing out: make the two clamped lines overflow.
+  const scrollHeight = vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(100);
+  try {
+    act(() => root.render(<ProcessEditorView definition={withBrief} agents={DEMO_AGENTS} onEdit={vi.fn()} />));
+    expect(container.textContent).toContain("Signaler les pénalités.");
+    const read = container.querySelector<HTMLButtonElement>('button[aria-label="rework.processes.editor.readBrief"]');
+    expect(read).not.toBeNull();
+    act(() => read?.click());
+    const dialog = document.querySelector<HTMLElement>('[role="dialog"]');
+    expect(dialog?.textContent).toContain("Juriste marchés publics");
+    expect(dialog?.textContent).toContain(brief);
+    expect(dialog?.contains(document.activeElement)).toBe(true);
+  } finally {
+    scrollHeight.mockRestore();
+  }
+});
+
 it("shows the current phase's activities and emits an activity action", () => {
   const onAction = vi.fn();
   act(() =>

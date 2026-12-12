@@ -9,6 +9,7 @@ import { Fragment } from "react";
 import { useTranslation } from "react-i18next";
 import Chip from "@shared/atoms/Chip/Chip";
 import Select, { type SelectOption } from "@shared/molecules/Select/Select";
+import { ProcessAgentBrief } from "./ProcessAgentBrief";
 import { ProcessAgentChip, ProcessItem, ProcessItemGroup } from "./ProcessItem";
 import {
   phaseColumns,
@@ -43,6 +44,12 @@ export function ProcessEditorView({ definition, agents, readOnly = false, onEdit
   const phaseName = new Map(definition.phases.map((phase) => [phase.key, phase.name]));
   const number = new Map(definition.phases.map((phase, index) => [phase.key, index + 1]));
   const activityNumber = activityNumbers(definition);
+  // The brief of a `process/` agent to create; a team agent reference has none.
+  const briefs = new Map<string, string>(
+    definition.agents.flatMap((spec) =>
+      spec.brief && !spec.team_agent ? [[`process/${spec.key}`, spec.brief] as const] : [],
+    ),
+  );
 
   const renderActivity = (activity: ProcessActivity) => {
     const resolved = activity.agent.map((ref) => resolveAgent(ref, agents, definition.agents));
@@ -92,7 +99,11 @@ export function ProcessEditorView({ definition, agents, readOnly = false, onEdit
                     ? undefined
                     : () => onEdit({ kind: "remove_agent", activityKey: activity.key, ref: agent.ref })
                 }
-              />
+              >
+                {briefs.has(agent.ref) && (
+                  <ProcessAgentBrief name={agent.display_name} brief={briefs.get(agent.ref) ?? ""} />
+                )}
+              </ProcessItem>
             ))}
           </ProcessItemGroup>
           <ProcessItemGroup

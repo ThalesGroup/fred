@@ -52,6 +52,8 @@ it proposes a new agent in one sentence.
 Once you accept, it describes it precisely: its role and the phases it
 serves, the documents it uses, the deliverables it produces, the expected
 tone, who uses it and the main risks.
+In the editor's view, the first two lines of this description show under the
+agent; the **Read the brief** button opens it in full.
 
 When the process is applied to a project, each new agent's instructions,
 description and Commitments text are written automatically from that description.

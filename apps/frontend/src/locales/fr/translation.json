@@ -8554,6 +8554,7 @@
         "deliverables": "Livrables attendus",
         "noAgent": "Aucun agent",
         "noDeliverable": "Aucun livrable",
+        "readBrief": "Lire le brief",
         "remove": "Retirer {{name}}",
         "emptyView": "Ce processus est vide. Décrivez-le dans l'onglet YAML.",
         "saving": "Enregistrement…",
