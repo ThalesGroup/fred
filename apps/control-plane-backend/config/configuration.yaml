@@ -36,6 +36,8 @@ scheduler:
     connect_timeout_seconds: 5
 
 security:
+  # Single-user SQLite stack only. Internal fork calls require a private loopback credential.
+  conversation_fork_client_id: local-dev
   m2m:
     enabled: false
     realm_url: http://localhost:8080/realms/app

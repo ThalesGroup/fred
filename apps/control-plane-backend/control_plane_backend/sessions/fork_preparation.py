@@ -7,16 +7,19 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 from typing import TYPE_CHECKING
 from uuid import NAMESPACE_URL, uuid5
 
 import httpx
-from fastapi import HTTPException
+from fastapi import BackgroundTasks, HTTPException
 from fred_core.common import TeamId
 from fred_core.scheduler import SchedulerBackend
+from fred_core.security.local_forks import local_fork_bearer, loopback_service
+from fred_core.security.structure import LOCAL_DEV_CLIENT_ID
 from fred_sdk.contracts.execution import MANAGED_FORK_SESSION_PREFIX
 from pydantic import BaseModel, Field, JsonValue, TypeAdapter, ValidationError
-from sqlalchemy import select
+from sqlalchemy import select, text, update
 from temporalio import activity
 from temporalio.exceptions import ApplicationError
 
@@ -84,6 +87,8 @@ class ForkReceipt(BaseModel):
 
 def _fork_enabled(deps: ProductServiceDependencies) -> bool:
     config = deps.configuration
+    if deps.local_forks:
+        return deps.get_sql_session_factory is not None
     return (
         config.scheduler.enabled
         and config.scheduler.backend == SchedulerBackend.TEMPORAL
@@ -91,6 +96,60 @@ def _fork_enabled(deps: ProductServiceDependencies) -> bool:
         and deps.get_sql_session_factory is not None
         and deps.get_service_bearer is not None
     )
+
+
+async def fork_bearer(deps: ProductServiceDependencies, url: str) -> str:
+    if deps.local_forks:
+        return await local_fork_bearer(url)
+    if deps.get_service_bearer is None:
+        raise RuntimeError("Missing workload credential")
+    return await deps.get_service_bearer()
+
+
+def schedule_local_fork(
+    tasks: BackgroundTasks,
+    deps: ProductServiceDependencies,
+    record: SessionMetadataRecord,
+) -> None:
+    if deps.local_forks and record.fork and record.fork.status == "preparing":
+        tasks.add_task(
+            _prepare_local_fork,
+            deps,
+            ForkWork(record.session_id, record.fork.generation),
+        )
+
+
+async def _prepare_local_fork(deps: ProductServiceDependencies, work: ForkWork) -> None:
+    # As with ingestion, FastAPI runs the copy after the HTTP response. Claim
+    # once in SQL so a replay of the same creation key cannot race the copy.
+    assert deps.get_sql_session_factory is not None
+    async with deps.get_sql_session_factory().begin() as session:
+        claimed = await session.scalar(
+            update(SessionMetadataRow)
+            .where(
+                SessionMetadataRow.session_id == work.session_id,
+                SessionMetadataRow.fork_due_at.is_not(None),
+                SessionMetadataRow.conversation_fork["generation"].as_integer()
+                == work.generation,
+                SessionMetadataRow.deleted_at.is_(None),
+                SessionMetadataRow.trace_erasing.is_(False),
+                SessionMetadataRow.trace_retained_after_delete.is_(False),
+            )
+            .values(fork_due_at=None)
+            .returning(SessionMetadataRow.session_id)
+        )
+    if claimed is None:
+        return
+    try:
+        error = await prepare_fork(deps, work)
+    except Exception:
+        logging.getLogger(__name__).exception(
+            "Local conversation fork preparation failed"
+        )
+        await finish_fork(deps, work, error="fork_runtime_unavailable", retryable=True)
+    else:
+        if error is not None:
+            await finish_fork(deps, work, error=error)
 
 
 async def reserve_conversation_fork(
@@ -225,6 +284,12 @@ def _configured_runtime(
     )
 
 
+def _supports_local_forks(runtime: RuntimeCatalogSourceConfig) -> bool:
+    return runtime.preparation_client_id == LOCAL_DEV_CLIENT_ID and loopback_service(
+        str(runtime.base_url)
+    )
+
+
 async def _runtime_anchors(
     deps: ProductServiceDependencies,
     instance: AgentInstanceRecord,
@@ -233,14 +298,15 @@ async def _runtime_anchors(
     source_session_id: str,
     exchange_id: str | None = None,
 ) -> list[str]:
-    bearer = deps.get_service_bearer
-    if bearer is None:
-        raise HTTPException(503, "fork_service_unavailable")
+    if deps.local_forks and not _supports_local_forks(runtime):
+        return []
     try:
         async with asyncio.timeout(4):
             response = await deps.get_runtime_http_client().post(
                 f"{str(runtime.base_url).rstrip('/')}/agents/internal/conversation-fork-anchors",
-                headers={"Authorization": await bearer()},
+                headers={
+                    "Authorization": await fork_bearer(deps, str(runtime.base_url))
+                },
                 json={
                     "source_session_id": source_session_id,
                     "exchange_id": exchange_id,
@@ -280,6 +346,13 @@ def _check_existing_reservation(
     return record
 
 
+async def _lock_sqlite_writer(session: AsyncSession) -> None:
+    # SQLite ignores FOR UPDATE. Serialize the short read/modify/write
+    # transactions before reading the generation, never across Runtime I/O.
+    if session.get_bind().dialect.name == "sqlite":
+        await session.execute(text("BEGIN IMMEDIATE"))
+
+
 async def retry_conversation_fork(
     *, deps: ProductServiceDependencies, team_id: TeamId, user_id: str, session_id: str
 ) -> SessionMetadataRecord:
@@ -287,6 +360,7 @@ async def retry_conversation_fork(
     if provider is None or not _fork_enabled(deps):
         raise HTTPException(503, "fork_service_unavailable")
     async with provider()() as session, session.begin():
+        await _lock_sqlite_writer(session)
         row = await session.scalar(
             select(SessionMetadataRow)
             .where(
@@ -352,6 +426,7 @@ async def finish_fork(
     if provider is None:
         raise RuntimeError("Fork preparation has no session store")
     async with provider()() as session, session.begin():
+        await _lock_sqlite_writer(session)
         pending = await lock_pending_fork(session, work)
         if pending is None:
             return
@@ -407,6 +482,7 @@ async def prepare_fork(deps: ProductServiceDependencies, work: ForkWork) -> str 
         or not instance.enabled
         or instance.suspension_reason is not None
         or runtime is None
+        or (deps.local_forks and not _supports_local_forks(runtime))
         or instance.source_runtime_id != target.source_runtime_id
     ):
         return "fork_agent_unavailable"
@@ -421,9 +497,6 @@ async def prepare_fork(deps: ProductServiceDependencies, work: ForkWork) -> str 
         and not source.trace_retained_after_delete
         and source.fork_status not in {"preparing", "failed"}
     )
-    bearer = deps.get_service_bearer
-    if bearer is None:
-        raise ApplicationError("fork_runtime_unavailable")
     attachments = (
         await deps.get_session_attachment_store().list_for_session(
             target.fork.source_session_id
@@ -435,7 +508,9 @@ async def prepare_fork(deps: ProductServiceDependencies, work: ForkWork) -> str 
         async with asyncio.timeout(_RUNTIME_TIMEOUT):
             response = await deps.get_runtime_http_client().post(
                 f"{str(runtime.base_url).rstrip('/')}/agents/internal/conversation-forks",
-                headers={"Authorization": await bearer()},
+                headers={
+                    "Authorization": await fork_bearer(deps, str(runtime.base_url))
+                },
                 json={
                     "source_session_id": target.fork.source_session_id,
                     "target_session_id": target.session_id,

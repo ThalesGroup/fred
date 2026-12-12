@@ -48,6 +48,7 @@ from control_plane_backend.sessions.fork_preparation import (
     prepare_fork,
     reserve_conversation_fork,
     retry_conversation_fork,
+    schedule_local_fork,
 )
 from control_plane_backend.sessions.fork_workflow import (
     ConversationForkWorkflow,
@@ -57,7 +58,8 @@ from control_plane_backend.sessions.store import (
     SessionMetadataRecord,
     SessionMetadataStore,
 )
-from fastapi import HTTPException
+from fastapi import BackgroundTasks, HTTPException, Request
+from fred_core.security.local_forks import local_fork_bearer
 from fred_core import KeycloakUser
 from fred_core.common import TeamId
 from fred_core.history.managed_session_erasure import SESSION_ERASURE_HEADER
@@ -80,7 +82,19 @@ RUNTIME = RuntimeCatalogSourceConfig(
 
 
 @pytest.mark.asyncio
-async def test_fork_erasure_confirms_only_a_pending_fork_on_the_bound_runtime():
+@pytest.mark.parametrize("local", [False, True])
+async def test_fork_erasure_confirms_only_a_pending_fork_on_the_bound_runtime(
+    local, tmp_path, monkeypatch
+):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    request = Request(
+        {
+            "type": "http",
+            "path": "/",
+            "client": ("127.0.0.1", 1234),
+            "headers": [(b"host", b"localhost")],
+        }
+    )
     caller = KeycloakUser(
         uid="cp", username="cp", client_id="local-cp", roles=["service_agent"]
     )
@@ -91,6 +105,7 @@ async def test_fork_erasure_confirms_only_a_pending_fork_on_the_bound_runtime():
     deps = cast(
         ProductServiceDependencies,
         SimpleNamespace(
+            local_forks=local,
             configuration=SimpleNamespace(
                 security=SimpleNamespace(m2m=SimpleNamespace(client_id="local-cp"))
             ),
@@ -103,10 +118,23 @@ async def test_fork_erasure_confirms_only_a_pending_fork_on_the_bound_runtime():
             target,
             "runtime",
             deps,
+            request,
             caller.model_copy(update={"client_id": "unrelated"}),
         )
     assert unrelated_caller.value.status_code == 403
     store.get.assert_not_awaited()
+    if local:
+        token = await local_fork_bearer("http://localhost")
+        request = Request(
+            {
+                **request.scope,
+                "headers": [
+                    (b"host", b"localhost"),
+                    (b"authorization", token.encode()),
+                ],
+            }
+        )
+        caller = KeycloakUser(uid="admin", username="admin", roles=[])
     for fork, erasing, runtime_id in (
         (None, True, "runtime"),
         (object(), False, "runtime"),
@@ -114,10 +142,10 @@ async def test_fork_erasure_confirms_only_a_pending_fork_on_the_bound_runtime():
     ):
         session.fork, session.trace_erasing = fork, erasing
         with pytest.raises(HTTPException) as unavailable:
-            await authorize_fork_erasure(target, runtime_id, deps, caller)
+            await authorize_fork_erasure(target, runtime_id, deps, request, caller)
         assert unavailable.value.status_code == 404
     assert (
-        await authorize_fork_erasure(target, "runtime", deps, caller)
+        await authorize_fork_erasure(target, "runtime", deps, request, caller)
     ).status_code == 204
 
 
@@ -201,6 +229,7 @@ def _dependencies(
     return cast(
         ProductServiceDependencies,
         SimpleNamespace(
+            local_forks=False,
             get_session_metadata_store=lambda: store,
             get_session_attachment_store=lambda: SessionAttachmentStore(engine),
             get_agent_instance_store=lambda: agents,
@@ -504,7 +533,7 @@ async def test_expiry_and_manual_retry_fence_the_previous_workflow(
 
 
 @pytest.mark.asyncio
-async def test_memory_scheduler_hides_fork_anchors_and_refuses_new_reservations(
+async def test_memory_scheduler_without_local_opt_in_refuses_forks(
     tmp_path: Path,
 ) -> None:
     engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'unused.sqlite'}")
@@ -773,3 +802,85 @@ async def test_temporal_exhaustion_and_manual_retry_keep_the_same_target(
             await asyncio.wait_for(handle.result(), 10)
             ready = await api.get_session_metadata_store().get(target.session_id)
             assert ready is not None and ready.fork_status == "ready" and copies == 4
+
+
+@pytest.mark.asyncio
+async def test_local_background_task_claims_once_and_retries_the_same_branch(
+    engines: tuple[AsyncEngine, AsyncEngine],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    copies = []
+
+    async def runtime(req: httpx.Request) -> httpx.Response:
+        assert req.url.host == "127.0.0.1"
+        assert req.headers["authorization"].startswith("Bearer ")
+        assert req.headers["authorization"] != "Bearer test-workload"
+        if req.url.path.endswith("anchors"):
+            return httpx.Response(200, json=["selected"])
+        copies.append(json.loads(req.content)["target_session_id"])
+        if len(copies) == 1:
+            return httpx.Response(503)
+        return httpx.Response(200, json={"final_rank": 4, "attachment_ids": []})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(runtime)) as client:
+        api, other = (_dependencies(engine, client) for engine in engines)
+        for deps in (api, other):
+            deps.local_forks = True
+            deps.configuration.scheduler.enabled = False
+            deps.configuration.security.m2m.enabled = False
+            # A catalog entry without local opt-in must not receive the credential.
+            assert (
+                await list_conversation_fork_anchors(
+                    deps=deps, team_id=TEAM, user_id=OWNER, source_session_id=SOURCE
+                )
+                == []
+            )
+            deps.configuration.platform.runtime_catalog_sources = [
+                RUNTIME.model_copy(
+                    update={
+                        "preparation_client_id": "local-dev",
+                        "base_url": "http://127.0.0.1:8310",
+                    }
+                )
+            ]
+        key = CreateConversationForkRequest(
+            exchange_id="selected", creation_key=uuid4()
+        )
+        target = await _reserve(api, key)
+        tasks, duplicate = BackgroundTasks(), BackgroundTasks()
+        schedule_local_fork(tasks, api, target)
+        schedule_local_fork(duplicate, other, await _reserve(other, key))
+        assert not copies
+        await asyncio.gather(tasks(), duplicate())
+        assert copies == [target.session_id]
+        failed = await other.get_session_metadata_store().get(target.session_id)
+        assert (
+            failed
+            and failed.fork
+            and failed.fork.retryable
+            and failed.fork_status == "failed"
+        )
+
+        async def retry(deps):
+            record = await retry_conversation_fork(
+                deps=deps, team_id=TEAM, user_id=OWNER, session_id=target.session_id
+            )
+            tasks = BackgroundTasks()
+            schedule_local_fork(tasks, deps, record)
+            return tasks
+
+        tasks, concurrent = await asyncio.gather(retry(api), retry(other))
+        await duplicate()  # a late delivery of generation zero
+        assert copies == [target.session_id]
+        await asyncio.gather(tasks(), concurrent())
+        ready = await api.get_session_metadata_store().get(target.session_id)
+        assert ready and ready.fork and ready.fork_status == "ready"
+        assert ready.fork.final_rank == 4 and ready.fork.generation == 1
+        assert copies == [target.session_id, target.session_id]
+        with pytest.raises(HTTPException) as foreign:
+            await list_conversation_fork_anchors(
+                deps=api, team_id=TEAM, user_id="other", source_session_id=SOURCE
+            )
+        assert foreign.value.status_code == 404

@@ -46,6 +46,7 @@ from pydantic import BaseModel, Field, computed_field
 
 from control_plane_backend.product import service as product_service
 from control_plane_backend.product.dependencies import ProductServiceDependencies
+from control_plane_backend.sessions.fork_preparation import fork_bearer
 
 # Stable store identifiers used as receipt keys.
 STORE_ATTACHMENTS = "attachments"
@@ -231,11 +232,7 @@ class ConversationErasureService:
             and self._token_provider is None
         ):
             try:
-                if deps.get_service_bearer is None:
-                    raise RuntimeError(
-                        "Fork erasure requires the runtime service credential"
-                    )
-                runtime_authorization = await deps.get_service_bearer()
+                runtime_authorization = await fork_bearer(deps, base_url)
             except Exception:
                 base_url, resolve_error = (
                     None,
@@ -568,13 +565,10 @@ class ConversationErasureService:
         try:
             if not re.fullmatch(OFFICE_SESSION_PATTERN, session_id):
                 raise ValueError("Invalid export directory")
-            bearer = self._deps.get_service_bearer
-            if bearer is None:
-                raise RuntimeError("Missing workload credential")
             base = self._deps.configuration.platform.knowledge_flow_base_url.rstrip("/")
             response = await self._deps.get_runtime_http_client().delete(
                 f"{base}/internal/conversation-fork/office/{session_id}",
-                headers={"Authorization": await bearer()},
+                headers={"Authorization": await fork_bearer(self._deps, base)},
             )
             if response.status_code != 204:
                 raise RuntimeError("Export erasure not confirmed")
