@@ -408,9 +408,7 @@ crossencoder_model:
 
 storage:
   postgres:
-    # Attachment references and Office exports read the Control Plane session tables.
-    # Run both migration trees on this shared development database.
-    sqlite_path: "~/.fred/control-plane/control_plane.sqlite3"
+    sqlite_path: "~/.fred/knowledge-flow/knowledge-flow.db"
   opensearch:
     host: https://localhost:9200
     secure: true

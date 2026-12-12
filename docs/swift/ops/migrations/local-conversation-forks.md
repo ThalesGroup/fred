@@ -3,7 +3,7 @@ schema: 1
 title: "Prepare conversation forks on a single-user SQLite workstation"
 impact: minor
 configuration: local
-configuration_reason: "The development configuration.yaml files opt into local-dev forks and select the memory scheduler in Control Plane as in Knowledge Flow. Knowledge Flow now uses the Control Plane SQLite path for session and attachment access. Production values and the Temporal worker are unchanged."
+configuration_reason: "The development configuration.yaml files opt into local-dev forks and select the memory scheduler in Control Plane as in Knowledge Flow. The default SQLite paths are unchanged. The full local fork test uses a shared file selected in private configuration copies. Production values and the Temporal worker are unchanged."
 ---
 
 ## Applicability
@@ -33,20 +33,41 @@ Keep the three service URLs on loopback. Control Plane creates
 
 ## Upgrade
 
-1. Stop local services and back up existing databases before upgrading.
-   Knowledge Flow previously used `~/.fred/knowledge-flow/knowledge-flow.db`.
-   The default now shares `~/.fred/control-plane/control_plane.sqlite3` with
-   Control Plane so it can check attachment ownership and Office reservations.
-   The old file is untouched. Its data is **not imported**. If you already
-   have a combined database, point both configurations at that same file.
-   Keep separate data-bearing installations on their existing configurations
-   until you have reconciled their data or set up a fresh local stack.
-2. Run `make -C apps/control-plane-backend db-upgrade`, then
-   `make -C apps/knowledge-flow-backend db-upgrade` with the same home and
-   the intended development configuration for each service. Avoid an
-   unrelated `DATABASE_URL` override. The Runtime keeps its own SQLite file.
-3. Start the services with their usual local targets, including the Runtime
-   migrations. No new tables, queue or worker are needed for local forks.
+The three development SQLite paths stay unchanged. No database merge,
+schema change or data transfer is part of this feature.
+
+Knowledge Flow needs the Control Plane session tables for attachment references
+and to verify Office copy and erasure requests. Separate SQLite files do not
+share these rows. Running the Knowledge Flow migrations alone on an empty
+file also leaves its existing startup checks for Control Plane tables unsatisfied.
+The Runtime can keep its own database.
+
+To test all three services on one database, use a disposable home and private
+copies of their development configurations. From the repository root, in a
+test shell with the usual local dependencies and model settings available:
+
+```sh
+test_home="$(mktemp -d)" || exit 1
+export HOME="$test_home"
+unset DATABASE_URL ALEMBIC_CONFIG_FILE
+for service in control-plane-backend knowledge-flow-backend fred-agents; do
+    mkdir -p "$HOME/$service"
+    sed 's@sqlite_path: .*@sqlite_path: "~/.fred/fred.sqlite3"@' \
+        "apps/$service/config/configuration.yaml" > "$HOME/$service/configuration.yaml"
+done
+cp apps/control-plane-backend/config/conversation_policy_catalog.yaml "$HOME/control-plane-backend/"
+cp apps/fred-agents/config/models_catalog.yaml apps/fred-agents/config/mcp_catalog_external.yaml \
+    apps/fred-agents/config/platform_prompt.json "$HOME/fred-agents/"
+for service in control-plane-backend knowledge-flow-backend fred-agents; do
+    CONFIG_FILE="$HOME/$service/configuration.yaml" make -C "apps/$service" db-upgrade || break
+done
+```
+
+After all three upgrades succeed, keep that same test home for each backend.
+For each service, set `service` to its directory name and run
+`CONFIG_FILE="$HOME/$service/configuration.yaml" make -C "apps/$service" run HOST=127.0.0.1`.
+Start the frontend as usual. The test database starts empty. Existing local
+documents, conversations and Office files stay in the original home.
 
 ## Validation
 
@@ -54,12 +75,13 @@ Send a managed message with fred-agents. Use the branch button or send
 `/fork`. Check the 202 response, then open the ready branch and send another
 message. The source stays unchanged. With a queued message, check that the
 branch includes the last completed reply. A browser credential alone must
-receive 403 on the private copy route.
+receive 403 on the private copy route. For an Office export, verify that
+the copy matches the source and that erasing the branch keeps the original.
 
 ## Rollback
 
-Stop the services and restore the previous development YAML files and
-matching database backups together. Preserve newer data before restoring.
+Stop the test services, leave the test shell and start with your original
+home and development configurations. Preserve any test data you need.
 Removing the local client ID disables local forks. Rotate the key by removing
 it while all three services are stopped.
 
