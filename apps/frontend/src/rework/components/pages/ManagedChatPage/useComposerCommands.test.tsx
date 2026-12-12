@@ -292,6 +292,21 @@ describe("the command menu", () => {
     expect(focusedLabel()).toBe("/search");
   });
 
+  it("opens on $ and keeps the prefix when completing a prompt", async () => {
+    type("$");
+    expect(labels()).toEqual(["$search", "$summary"]);
+    type("$su");
+    press("Tab");
+    expect(textarea().value).toBe("$summary ");
+    await pressAsync("Enter");
+    expect(onRunCommand).toHaveBeenCalledWith(
+      expect.objectContaining({
+        text: "Résume le document en :",
+        command: expect.objectContaining({ command: "summary", draft_text: "$summary " }),
+      }),
+    );
+  });
+
   it("offers every command the endpoint returns, in its order", () => {
     type("/");
 
@@ -765,6 +780,30 @@ describe("platform skills", () => {
     expect(onRunSkill).toHaveBeenCalledWith({ text: draft, skills: [{ name: "meeting-minutes" }, { name: "review" }] });
     expect(onRunCommand).not.toHaveBeenCalled();
   });
+  it("completes and deletes a dollar skill inline", () => {
+    activateSkills(true);
+    cmType("Before $meet");
+    cmPress("Tab");
+    expect(cm().state.doc.toString()).toBe("Before $meeting-minutes ");
+    expect(selected()).toEqual({ name: "meeting-minutes" });
+    act(() => cm().dispatch({ selection: { anchor: "Before $meeting-minutes".length } }));
+    cmPress("Backspace");
+    expect(cm().state.doc.toString()).toBe("Before ");
+  });
+
+  it("resolves pasted commands with mixed prefixes and leaves unrelated dollars alone", async () => {
+    activateSkills(true);
+    const draft = "$review /review $summary $5 x$summary $HOME";
+    cmType(draft);
+    expect(container.querySelector(".cm-content [role=group]")?.textContent).toContain("$summary");
+    await act(async () => renders[renders.length - 1]!.submit());
+    expect(onRunCommand).toHaveBeenCalledWith({
+      text: "$review /review\n\nRésume le document en :\n\n$5 x$summary $HOME",
+      command: expect.objectContaining({ command: "summary", draft_text: draft, draft_command_offset: 16 }),
+      skills: [{ name: "review" }],
+    });
+  });
+
   it("deduplicates loads while displaying repeated invocations and keeps other tokens after deletion", () => {
     activateSkills(true);
     cmType("Before /review middle /meeting-minutes after /review ");

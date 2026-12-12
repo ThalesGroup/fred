@@ -42,7 +42,7 @@ import { skillPresentation } from "@rework/utils/skillPresentation";
 import type { SkillInvocation, TurnCommand } from "../../../../slices/runtime/runtimeOpenApi";
 
 /**
- * The composer's command trigger: the menu `/` opens, and the resolution of a
+ * The composer's command trigger: the menu `/` or `$` opens, and the resolution of a
  * command on submit.
  *
  * The menu only ever inserts a command: `Tab`, `Enter` and a click all complete
@@ -51,7 +51,7 @@ import type { SkillInvocation, TurnCommand } from "../../../../slices/runtime/ru
 
 /** A composer line that starts with a command, split from its trailing text. */
 export function parseCommandLine(value: string): { command: string; appended: string } | null {
-  const match = /^\/(\S+)(?:\s+([\s\S]*))?$/.exec(value.trim());
+  const match = /^[/$](\S+)(?:\s+([\s\S]*))?$/.exec(value.trim());
   return match ? { command: match[1], appended: (match[2] ?? "").trim() } : null;
 }
 
@@ -149,6 +149,7 @@ function answerOf<T>(source: { missing: boolean; refetch: () => PromiseLike<{ da
 }
 
 export interface ComposerCommandsMenu {
+  prefix: string;
   id: string;
   entries: CommandMenuEntry[];
   activeIndex: number;
@@ -564,7 +565,7 @@ export function useComposerCommands(params: {
       const input = paramsRef.current.input;
       const range = completionRange(input, activeRange);
       const name = entry.command;
-      const token = `/${name}`;
+      const token = input[range.start] + name;
       const trailing = input.slice(range.end);
       const separator = /^\s/.test(trailing) ? "" : " ";
       const value = input.slice(0, range.start) + token + separator + trailing;
@@ -659,7 +660,7 @@ export function useComposerCommands(params: {
           return;
         }
         const originalLength = input.trimEnd().length;
-        input = `/${match[1]}${match[2] ? " " + match[2] : ""}`;
+        input = `${input.trimStart()[0]}${match[1]}${match[2] ? " " + match[2] : ""}`;
         choiceOffset = input.length - originalLength;
       }
       // Legacy prefix normalization must preserve the chosen prompt's owner.
@@ -903,10 +904,13 @@ export function useComposerCommands(params: {
       : commands.length > 0 || skillEntries.length > 0
         ? "noMatch"
         : "none";
+  const prefix = params.input[commandRange?.start ?? 0];
   const menu = useMemo<ComposerCommandsMenu | null>(
     () =>
-      panelOpen ? { id: listboxId, entries, activeIndex: safeIndex, empty, optionId, onActivate, onFocusEntry } : null,
-    [panelOpen, listboxId, entries, safeIndex, empty, optionId, onActivate, onFocusEntry],
+      panelOpen
+        ? { prefix, id: listboxId, entries, activeIndex: safeIndex, empty, optionId, onActivate, onFocusEntry }
+        : null,
+    [panelOpen, prefix, listboxId, entries, safeIndex, empty, optionId, onActivate, onFocusEntry],
   );
 
   return {

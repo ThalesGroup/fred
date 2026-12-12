@@ -953,8 +953,8 @@
       "citationAria": "Ouvrir la source « {{name}} » ({{host}}) dans un nouvel onglet"
     },
     "commandTurn": {
-      "open": "Ouvrir le prompt de la commande /{{command}}",
-      "openWithText": "Ouvrir le prompt de la commande /{{command}}, suivie de « {{appended}} »",
+      "open": "Ouvrir le prompt de la commande {{prefix}}{{command}}",
+      "openWithText": "Ouvrir le prompt de la commande {{prefix}}{{command}}, suivie de « {{appended}} »",
       "panelTitle": "Prompt de la commande",
       "previewLoading": "Chargement du prompt…",
       "previewEmpty": "Ce prompt est vide.",
@@ -969,15 +969,15 @@
         "platform": "Skills plateforme"
       },
       "loading": "Chargement des commandes…",
-      "error": "Les commandes n'ont pas pu être chargées. Tapez / à nouveau pour réessayer.",
+      "error": "Les commandes n'ont pas pu être chargées. Tapez / ou $ à nouveau pour réessayer.",
       "none": "Aucune commande pour l'instant. Ajoutez-en une à l'un de vos prompts personnels depuis la page Prompts. Dans une équipe, un éditeur peut aussi en ajouter une à un prompt de l'équipe.",
       "noMatch": "Aucune commande ne correspond.",
       "runErrorSummary": "Commande impossible à lancer",
-      "runErrorDetail": "Le prompt de la commande /{{command}} n'a pas pu être lu. Réessayez dans un instant.",
-      "runErrorStale": "La commande /{{command}} n'est plus disponible : son prompt a été supprimé ou renommé, ou elle vient d'un autre agent ou d'une autre équipe. Retirez-la de votre message et choisissez-la à nouveau.",
+      "runErrorDetail": "Le prompt de la commande {{command}} n'a pas pu être lu. Réessayez dans un instant.",
+      "runErrorStale": "La commande {{command}} n'est plus disponible : son prompt a été supprimé ou renommé, ou elle vient d'un autre agent ou d'une autre équipe. Retirez-la de votre message et choisissez-la à nouveau.",
       "runErrorTooMany": "Un message peut contenir au plus {{limit}} commandes de prompt. Retirez-en quelques-unes, puis envoyez à nouveau."
     },
-    "composerPlaceholder": "Posez votre question, ou tapez / pour une commande",
+    "composerPlaceholder": "Posez votre question, ou tapez / ou $ pour une commande",
     "diagramTargetUnavailable": "L'édition du diagramme n'est plus disponible dans cette conversation. Votre message est conservé.",
     "steering": {
       "pending": "En attente de l'agent",
@@ -6639,7 +6639,7 @@
       "chat": {
         "composer": {
           "title": "Posez votre question",
-          "body": "Écrivez votre demande comme à un collègue : plus elle est précise (contexte, format attendu), meilleure sera la réponse. Vous pouvez aussi la dicter avec le micro. Tapez / pour insérer une commande de prompt de votre équipe ou un skill de l'agent : une marche à suivre toute prête."
+          "body": "Écrivez votre demande comme à un collègue : plus elle est précise (contexte, format attendu), meilleure sera la réponse. Vous pouvez aussi la dicter avec le micro. Tapez / ou $ pour insérer une commande de prompt de votre équipe ou un skill de l'agent : une marche à suivre toute prête."
         },
         "actions": {
           "title": "Ajouter du contexte",
@@ -6727,7 +6727,7 @@
         },
         "typeSlash": {
           "title": "Commandes et skills",
-          "body": "Tapez / dans la zone de saisie pour ouvrir la liste des commandes."
+          "body": "Tapez / ou $ dans la zone de saisie pour ouvrir la liste des commandes."
         },
         "menu": {
           "title": "La liste des commandes",
@@ -6762,7 +6762,7 @@
         },
         "prompts": {
           "title": "Prompts partagés",
-          "body": "Les prompts de l'équipe. Ceux qui portent une commande se lancent en tapant / dans les conversations de l'équipe."
+          "body": "Les prompts de l'équipe. Ceux qui portent une commande se lancent en tapant / ou $ dans les conversations de l'équipe."
         },
         "wiki": {
           "title": "Wiki",
@@ -6904,7 +6904,7 @@
         },
         "intro": {
           "title": "Prompts et skills : de quoi parle-t-on ?",
-          "body": "Un prompt est une demande toute prête que vous enregistrez pour la réutiliser : \"Relis ce texte et corrige les fautes\", \"Résume en 5 points\"... Avec une commande, vous le lancez en tapant / dans une conversation. Un skill, lui, est une marche à suivre fournie par la plateforme à certains agents. Avant de commencer, vérifiez que vous pouvez lancer une conversation depuis votre espace personnel. Créez ensuite votre premier prompt."
+          "body": "Un prompt est une demande toute prête que vous enregistrez pour la réutiliser : \"Relis ce texte et corrige les fautes\", \"Résume en 5 points\"... Avec une commande, vous le lancez en tapant / ou $ dans une conversation. Un skill, lui, est une marche à suivre fournie par la plateforme à certains agents. Avant de commencer, vérifiez que vous pouvez lancer une conversation depuis votre espace personnel. Créez ensuite votre premier prompt."
         },
         "goHome": {
           "title": "Direction l'accueil",
@@ -6928,11 +6928,11 @@
         },
         "typeSlash": {
           "title": "Ouvrez le menu des commandes",
-          "body": "Tapez / dans le champ de message pour afficher vos commandes."
+          "body": "Tapez / ou $ dans le champ de message pour afficher vos commandes."
         },
         "selectPrompt": {
           "title": "Sélectionnez votre prompt de relecture",
-          "body": "Choisissez un prompt dans le menu /. Utilisez la commande mise en surbrillance pour essayer le prompt que vous venez d'enregistrer. Vous pouvez aussi cliquer sur Suivant pour afficher le texte d'exemple."
+          "body": "Choisissez un prompt dans le menu des commandes. Utilisez la commande mise en surbrillance pour essayer le prompt que vous venez d'enregistrer. Vous pouvez aussi cliquer sur Suivant pour afficher le texte d'exemple."
         },
         "sendExample": {
           "title": "Envoyez un texte à relire",
@@ -6948,7 +6948,7 @@
           "title": "Lisez le résultat",
           "body": "Comparez le texte corrigé avec l'original. Votre prompt enregistré a fourni les consignes de relecture. Vous pourrez réutiliser la même commande dans une autre conversation pour relire un autre texte."
         },
-        "commandHelp": "Saisissez une commande pour pouvoir sélectionner ce prompt dans le menu / pendant la démo.",
+        "commandHelp": "Saisissez une commande pour pouvoir sélectionner ce prompt dans le menu des commandes pendant la démo.",
         "form": {
           "title": "Votre premier prompt",
           "body": "Remplissez le formulaire, puis cliquez sur Créer ou sur Suivant pour repérer le bouton. Utilisez proofread comme commande ou choisissez un autre nom court si elle est déjà prise.",

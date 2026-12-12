@@ -1,18 +1,21 @@
 ---
 title: Les commandes
 order: 45
-description: Lancer un prompt depuis le champ de saisie, en tapant /.
+description: Lancer un prompt depuis le champ de saisie, en tapant / ou $.
 icon: bolt
 ---
 
 # Les commandes
 
 Une **commande** est un raccourci vers un prompt, le vôtre ou celui d'une
-équipe. Dans une conversation, tapez `/` puis son nom : à l'envoi, l'agent
+équipe. Dans une conversation, tapez `/` ou `$` puis son nom : à l'envoi, l'agent
 reçoit directement le texte du prompt, sans passer par la bibliothèque.
 
 C'est utile pour les demandes que vous refaites souvent : une relecture, un
 résumé, une recherche cadrée.
+
+Vous pouvez mélanger les deux préfixes dans un message, par exemple
+`$resume /relecture`.
 
 ## Donner une commande à un prompt
 
@@ -36,7 +39,7 @@ joignables.
 
 ## Lancer une commande
 
-Dans le champ de saisie d'une conversation, tapez `/` : la liste des commandes
+Dans le champ de saisie d'une conversation, tapez `/` ou `$` : la liste des commandes
 s'ouvre au-dessus. Vous pouvez le faire n'importe où dans votre message, même
 quand le champ contient déjà du texte : commencez la commande après un espace
 ou sur une nouvelle ligne.
@@ -56,7 +59,7 @@ La liste est rangée en trois parties, chacune sous son titre :
 Une partie qui n'a rien à proposer n'apparaît pas. Dans votre espace
 personnel, vos commandes ne sont listées qu'une fois, sous **Espace
 personnel**. Si les commandes ne peuvent pas être chargées, la liste le dit :
-tapez `/` à nouveau pour réessayer.
+tapez `/` ou `$` à nouveau pour réessayer.
 
 Si l'équipe et vous avez une commande du même nom, elle apparaît dans les deux
 parties : choisissez la ligne voulue, c'est ce prompt précis qui sera lancé. Si
@@ -112,7 +115,7 @@ voir [Les prompts](/help/fr/features/prompts) et
 
 Certains agents disposent de skills : des marches à suivre toutes prêtes,
 fournies par la plateforme. Quand l'agent en propose, ils apparaissent dans la
-liste sous **Skills plateforme**. Tapez `/`, choisissez un skill avec **↑/↓**
+liste sous **Skills plateforme**. Tapez `/` ou `$`, choisissez un skill avec **↑/↓**
 puis **Entrée**, **Tab** ou un clic, et ajoutez une demande si vous le
 souhaitez. Par exemple :
 
@@ -126,9 +129,9 @@ après leur nom une indication de ce qu'il est utile de leur fournir ; elle
 n'est jamais obligatoire.
 
 Le skill reste à l'endroit où vous l'insérez dans le texte. Écrire son nom
-exact avec un slash, puis un espace (par exemple `/meeting-minutes `), le
+exact après `/` ou `$`, puis un espace (par exemple `$meeting-minutes `), le
 sélectionne aussi ; un collage utilise le même format. Copier tout le message
-ou sélectionner seulement le nom du skill conserve `/nom-du-skill`. Si un
+ou sélectionner seulement le nom du skill conserve le préfixe choisi. Si un
 prompt porte le même nom qu'un skill, choisissez la ligne voulue dans la
 liste : leur icône les distingue.
 

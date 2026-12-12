@@ -42,6 +42,7 @@ export type CommandMenuEmptyReason = "loading" | "error" | "none" | "noMatch";
 const SECTION_ORDER: readonly CommandMenuSource[] = ["team", "personal", "platform"];
 
 interface CommandMenuProps {
+  prefix?: string;
   /** Id the composer points at with `aria-controls`. */
   id: string;
   entries: CommandMenuEntry[];
@@ -61,6 +62,7 @@ interface CommandMenuProps {
 
 export const CommandMenu = memo(function CommandMenu({
   id,
+  prefix = "/",
   entries,
   activeIndex,
   empty,
@@ -171,7 +173,7 @@ export const CommandMenu = memo(function CommandMenu({
                     ? entry.name !== entry.command
                       ? `${entry.name} (${entry.command})`
                       : entry.command
-                    : `/${entry.command}`}
+                    : `${prefix}${entry.command}`}
                 </span>
                 <em className={styles.rowDescription}>{entry.description?.trim() || entry.name}</em>
               </span>

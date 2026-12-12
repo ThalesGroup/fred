@@ -102,22 +102,25 @@ export function usablePromptList(
   return list;
 }
 
-/** Every `/name`-shaped word: a name delimited by whitespace or a text boundary. */
+/** Every `/name` or `$name`: a name delimited by whitespace or a text boundary. */
 export function findCommandWords(value: string) {
   const result: { name: string; from: number; to: number }[] = [];
-  for (const match of value.matchAll(/(?:^|\s)\/([a-z0-9_-]+)(?=\s|$)/g)) {
+  for (const match of value.matchAll(/(?:^|\s)[/$]([a-z0-9_-]+)(?=\s|$)/g)) {
     const from = match.index + match[0].length - match[1].length - 1;
+    // A price must not trigger catalog loading or run a numeric prompt.
+    if (value[from] === "$" && /^\d+$/.test(match[1])) continue;
     result.push({ name: match[1], from, to: from + match[1].length + 1 });
   }
   return result;
 }
 
-/** The one rule for a token: `/name` at `from`, delimited on both sides by
+/** The one rule for a token: `/name` or `$name` at `from`, delimited on both sides by
  *  whitespace or a text boundary. A character glued to it makes it plain text. */
 export function isCommandTokenAt(value: string, from: number, name: string): boolean {
   const to = from + name.length + 1;
   return (
-    value.slice(from, to) === `/${name}` &&
+    (value[from] === "/" || (value[from] === "$" && !/^\d+$/.test(name))) &&
+    value.slice(from + 1, to) === name &&
     (from === 0 || /\s/.test(value[from - 1])) &&
     (to === value.length || /\s/.test(value[to]))
   );
@@ -158,10 +161,14 @@ export function skillInvocationsText(
   return [...names].reverse().reduce((value, name) => skillInvocationText(value, name), text);
 }
 
+function skillLabelText(label: HTMLElement): string {
+  return `${label.dataset.skillPrefix ?? "/"}${label.dataset.skillName}`;
+}
+
 /** Preserve native cross-message separators, replacing only the selected badge labels. */
 function nativeSkillSelectionText(range: Range, container: HTMLElement, selection: Selection): string | null {
   const labels = Array.from(container.querySelectorAll<HTMLElement>("[data-skill-name]")).filter(
-    (label) => range.intersectsNode(label) && label.textContent !== `/${label.dataset.skillName}`,
+    (label) => range.intersectsNode(label) && label.textContent !== skillLabelText(label),
   );
   if (!labels.length || selection.rangeCount !== 1) return null;
   const { anchorNode, anchorOffset, focusNode, focusOffset } = selection;
@@ -188,7 +195,7 @@ function nativeSkillSelectionText(range: Range, container: HTMLElement, selectio
       if (!text || !nativeText.startsWith(before)) return null;
       const from = nativeText.indexOf(text, before.length);
       if (from < 0) return null;
-      edits.push({ from, to: from + text.length, text: `/${label.dataset.skillName}` });
+      edits.push({ from, to: from + text.length, text: skillLabelText(label) });
     }
     return edits
       .sort((a, b) => b.from - a.from)
@@ -214,7 +221,7 @@ export function selectedSkillText(range: Range, container: HTMLElement, selectio
   const fragment = copiedRange.cloneContents();
   fragment.querySelectorAll('.material-symbols-outlined[aria-hidden="true"]').forEach((icon) => icon.remove());
   fragment.querySelectorAll<HTMLElement>("[data-skill-name]").forEach((label) => {
-    label.textContent = `/${label.dataset.skillName}`;
+    label.textContent = skillLabelText(label);
   });
   const text = fragment.textContent ?? "";
   const touchesBadge = Array.from(region.querySelectorAll("[data-skill-name]")).some((label) =>
