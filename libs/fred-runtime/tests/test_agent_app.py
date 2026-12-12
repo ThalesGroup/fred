@@ -4529,6 +4529,72 @@ def test_local_registry_invoker_drains_runtime_events_after_final(monkeypatch) -
     assert seen["cleaned_up"] is True
 
 
+def test_local_registry_invoker_preserves_final_sources(monkeypatch) -> None:
+    """Verify nested in-process invocation retains callee wiki/document sources."""
+
+    async def _fake_iterate_runtime_event_payloads(
+        definition,
+        request,
+        access_token=None,
+        *,
+        team_id=None,
+        registry=None,
+        exchange_id=None,
+        **_kwargs,
+    ):
+        _ = (definition, request, access_token, team_id, registry, exchange_id)
+        yield {
+            "kind": "final",
+            "sequence": 0,
+            "content": "answered",
+            "sources": [
+                {
+                    "type": "wiki_page",
+                    "uid": "ops-runbook",
+                    "title": "Ops Runbook",
+                    "content": "Restart guide",
+                    "score": 1.0,
+                    "preview_url": "/team/team-alpha/wiki/ops-runbook",
+                }
+            ],
+        }
+
+    monkeypatch.setattr(
+        agent_app_module,
+        "_iterate_runtime_event_payloads",
+        _fake_iterate_runtime_event_payloads,
+    )
+
+    definition = _EchoAgent()
+    invoker = agent_app_module.LocalRegistryAgentInvoker(
+        registry={definition.agent_id: definition},
+        access_token="token-1",
+    )
+
+    result = asyncio.run(
+        invoker.invoke(
+            AgentInvocationRequest(
+                agent_id=definition.agent_id,
+                message="hello",
+                context=PortableContext(
+                    request_id="req-1",
+                    correlation_id="corr-1",
+                    actor="alice",
+                    tenant="tenant-a",
+                    environment=PortableEnvironment.DEV,
+                    session_id="session-1",
+                    user_id="alice",
+                    team_id="team-alpha",
+                ),
+            )
+        )
+    )
+
+    assert len(result.sources) == 1
+    assert result.sources[0].type == "wiki_page"
+    assert result.sources[0].preview_url == "/team/team-alpha/wiki/ops-runbook"
+
+
 def test_local_registry_invoker_applies_invocation_scope(monkeypatch) -> None:
     """
     RFC AGENT-INVOKE: a per-call ``InvocationScope`` narrows the callee's retrieval.

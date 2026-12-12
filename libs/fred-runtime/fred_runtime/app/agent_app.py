@@ -138,6 +138,7 @@ from fred_core.security.rebac.rebac_engine import (
 )
 from fred_core.security.rebac.rebac_factory import rebac_factory
 from fred_core.security.structure import KeycloakUser, is_service_agent
+from fred_core.store.vector_search import VectorSearchHit
 from fred_sdk.contracts.agent_draft import (
     AgentDraftPodRequest,
     AgentDraftResult,
@@ -1021,10 +1022,21 @@ class LocalRegistryAgentInvoker(AgentInvokerPort):
         ):
             kind = payload.get("kind")
             if kind == "final":
+                raw_sources = payload.get("sources")
+                sources = (
+                    tuple(
+                        VectorSearchHit.model_validate(item)
+                        for item in raw_sources
+                        if isinstance(item, dict)
+                    )
+                    if isinstance(raw_sources, list)
+                    else ()
+                )
                 final_result = AgentInvocationResult(
                     agent_id=request.agent_id,
                     content=str(payload.get("content") or ""),
                     structured=payload.get("structured"),
+                    sources=sources,
                     is_error=False,
                 )
                 continue
