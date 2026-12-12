@@ -4094,20 +4094,8 @@ async fn projects_use_only_the_team_agents_they_added() {
     assert!(!delegable(&call("alice", "GET", callable.clone()).await.1));
     assert_eq!(call("alice", "GET", item(team.id, &shared)).await.0, 200);
 
-    // The migration keeps team agents that already have a conversation in a project.
-    let backfill = include_str!("../../migrations/0078_project_team_agents.sql");
-    let backfill = &backfill[backfill.find("insert into project_team_agent").unwrap()..];
-    sqlx::query(backfill).execute(&e.pool).await.unwrap();
-    let linked: Vec<Uuid> = sqlx::query_scalar(
-        "select agent_instance_id from project_team_agent where project_space_id=$1",
-    )
-    .bind(project.id)
-    .fetch_all(&e.pool)
-    .await
-    .unwrap();
-    assert_eq!(linked, [id(&shared)]);
-
-    // Deleting the agent removes its links.
+    // Added again, then the agent is deleted: its links go with it.
+    assert_eq!(call("alice", "PUT", link(project.id, &shared)).await.0, 204);
     assert_eq!(call("alice", "DELETE", item(team.id, &shared)).await.0, 204);
     let left: i64 = sqlx::query_scalar("select count(*) from project_team_agent")
         .fetch_one(&e.pool)

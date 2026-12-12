@@ -418,6 +418,49 @@
     },
     {
       "columns": [
+        "process_model_source_id",
+        "process_model_upstream_id"
+      ],
+      "comment": null,
+      "references": "model_offer",
+      "table": "organization_prompt_settings"
+    },
+    {
+      "columns": [
+        "space_id"
+      ],
+      "comment": null,
+      "references": "space",
+      "table": "process_definition"
+    },
+    {
+      "columns": [
+        "definition_id"
+      ],
+      "comment": null,
+      "references": "process_definition",
+      "table": "process_version"
+    },
+    {
+      "columns": [
+        "agent_instance_id",
+        "team_space_id"
+      ],
+      "comment": null,
+      "references": "agent_instance",
+      "table": "project_team_agent"
+    },
+    {
+      "columns": [
+        "project_space_id",
+        "team_space_id"
+      ],
+      "comment": null,
+      "references": "space",
+      "table": "project_team_agent"
+    },
+    {
+      "columns": [
         "space_id"
       ],
       "comment": null,
@@ -835,6 +878,30 @@
     {
       "comment": "data",
       "table": "powerpoint_file"
+    },
+    {
+      "comment": "data",
+      "table": "process_conversation"
+    },
+    {
+      "comment": "configuration",
+      "table": "process_definition"
+    },
+    {
+      "comment": "data",
+      "table": "process_event"
+    },
+    {
+      "comment": "data",
+      "table": "process_instance"
+    },
+    {
+      "comment": "configuration",
+      "table": "process_version"
+    },
+    {
+      "comment": "configuration",
+      "table": "project_team_agent"
     },
     {
       "comment": "configuration",
