@@ -789,7 +789,13 @@ pub(super) async fn act_on_project_process(
     }
     let (mut tx, space) = mutation(&s, &user, space_id).await?;
     let row = load(&mut tx, space.id, true).await?;
-    let kind = body.action.event_kind();
+    let request = bp::ProcessAction {
+        action: body.action,
+        target: body.target.clone(),
+        comment: comment.map(str::to_owned),
+        document_id: body.document_id.map(|id| id.to_string()),
+    };
+    let kind = request.event_kind();
     let earlier: Option<(String, Option<String>)> = sqlx::query_as(
         "select kind, target from process_event where space_id = $1 and request_id = $2",
     )
@@ -836,12 +842,6 @@ pub(super) async fn act_on_project_process(
         .collect();
     let facts = authorization::load_facts(&mut *tx, &user.uid, space.id).await?;
     let is_owner = authorization::decide(&facts, SpacePermission::Manage).is_ok();
-    let request = bp::ProcessAction {
-        action: body.action,
-        target: body.target.clone(),
-        comment: comment.map(str::to_owned),
-        document_id: body.document_id.map(|id| id.to_string()),
-    };
     let actor = bp::Actor {
         user: &user.uid,
         roles: &roles,

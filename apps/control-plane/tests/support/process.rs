@@ -1437,6 +1437,26 @@ async fn process_project_tools_follow_the_conversation_and_the_person() {
     assert_eq!(input["name"], "Synthèse du DCE");
     assert_eq!(input["document"]["name"], "synthese.pdf");
     assert_eq!(input["available"], true);
+    // Removing the link is journaled as its own event.
+    let current = call(
+        "editor",
+        "GET",
+        format!("/spaces/{project}/process"),
+        Value::Null,
+    )
+    .await;
+    assert_eq!(current.1["journal"][0]["kind"], "deliverable_linked");
+    let unlinked = call(
+        "editor",
+        "POST",
+        format!("/spaces/{project}/process/actions"),
+        json!({"request_id": Uuid::new_v4(), "action": "link_deliverable", "target": "synthese_dce",
+            "expected_state_revision": current.1["state_revision"]}),
+    )
+    .await;
+    assert_eq!(unlinked.0, 200, "{unlinked:?}");
+    assert_eq!(unlinked.1["journal"][0]["kind"], "deliverable_unlinked");
+    assert_eq!(unlinked.1["journal"][0]["target"], "synthese_dce");
 
     // Outside a project with a process, the tools say so.
     let elsewhere = conversation("editor", team).await;

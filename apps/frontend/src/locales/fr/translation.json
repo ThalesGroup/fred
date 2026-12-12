@@ -8844,7 +8844,8 @@
           "phase_skipped": "Phase ignorée",
           "phase_reopened": "Phase rouverte",
           "process_completed": "Processus terminé",
-          "deliverable_linked": "Livrable relié"
+          "deliverable_linked": "Livrable relié",
+          "deliverable_unlinked": "Lien du livrable retiré"
         },
         "close": "Fermer"
       },

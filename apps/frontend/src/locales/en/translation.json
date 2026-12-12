@@ -8844,7 +8844,8 @@
           "phase_skipped": "Phase skipped",
           "phase_reopened": "Phase reopened",
           "process_completed": "Process completed",
-          "deliverable_linked": "Deliverable linked"
+          "deliverable_linked": "Deliverable linked",
+          "deliverable_unlinked": "Deliverable unlinked"
         },
         "close": "Close"
       },

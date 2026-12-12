@@ -846,3 +846,15 @@ fn an_agent_entry_names_a_team_agent_or_a_brief_never_both() {
         Some(AgentRefs::One("team/legal-reviewer".into()))
     );
 }
+
+#[test]
+fn removing_a_link_is_journaled_as_unlinked() {
+    let mut link = act(ActionKind::LinkDeliverable, "note");
+    assert_eq!(link.event_kind(), "deliverable_unlinked");
+    link.document_id = Some("doc".into());
+    assert_eq!(link.event_kind(), "deliverable_linked");
+    assert_eq!(
+        act(ActionKind::StartActivity, "draft").event_kind(),
+        "activity_started"
+    );
+}

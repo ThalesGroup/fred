@@ -219,6 +219,16 @@ pub struct ProcessAction {
     pub document_id: Option<String>,
 }
 
+impl ProcessAction {
+    /// Journal event kind written for the action: removing a link is its own event.
+    pub fn event_kind(&self) -> &'static str {
+        match (self.action, &self.document_id) {
+            (ActionKind::LinkDeliverable, None) => "deliverable_unlinked",
+            (action, _) => action.event_kind(),
+        }
+    }
+}
+
 /// The acting person: current roles of the process and project ownership.
 /// The caller already checked that the person can write in the project.
 pub struct Actor<'a> {
