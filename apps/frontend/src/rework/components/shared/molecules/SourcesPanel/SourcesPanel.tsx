@@ -48,7 +48,7 @@ export function SourcesPanel({ sources, activeIndex, readOnly = false }: Sources
         <div className={styles.list}>
           {sources.map((src, i) => (
             <SourceCard
-              key={src.uid ?? i}
+              key={`${src.uid}-${i}`}
               source={src}
               index={i + 1}
               active={activeIndex === i + 1}

@@ -15,6 +15,8 @@
 import { FaviconIcon } from "@shared/atoms/FaviconIcon/FaviconIcon.tsx";
 import { RestrictedBadge } from "@shared/atoms/RestrictedBadge/RestrictedBadge.tsx";
 import type { Source } from "@rework/types/conversation.ts";
+import { useTranslation } from "react-i18next";
+import { FilenameLabel } from "@shared/atoms/FilenameLabel/FilenameLabel";
 import styles from "./SourceCard.module.css";
 
 interface SourceCardProps {
@@ -24,6 +26,9 @@ interface SourceCardProps {
 }
 
 export function SourceCard({ source, index, onClick }: SourceCardProps) {
+  const { t } = useTranslation();
+  const title = source.title || t("chatbot.sourceDetails.title");
+  const origin = source.isAttachment ? t("chatbot.sourceDetails.attachment") : source.domain;
   const inner = (
     <>
       <div className={styles.header}>
@@ -31,8 +36,10 @@ export function SourceCard({ source, index, onClick }: SourceCardProps) {
         {index !== undefined && <span className={styles.index}>{index}</span>}
         {source.restricted && <RestrictedBadge />}
       </div>
-      <p className={styles.title}>{source.title}</p>
-      <p className={styles.domain}>{source.domain}</p>
+      <p className={styles.title} title={title}>
+        {source.isFileName ? <FilenameLabel name={title} /> : title}
+      </p>
+      {origin && <p className={styles.domain}>{origin}</p>}
     </>
   );
 
@@ -42,7 +49,7 @@ export function SourceCard({ source, index, onClick }: SourceCardProps) {
         type="button"
         className={`${styles.card} ${styles.clickable}`}
         onClick={() => onClick(source)}
-        aria-label={source.title}
+        aria-label={title}
       >
         {inner}
       </button>

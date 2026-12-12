@@ -202,5 +202,6 @@ export function buildDocumentViewerPath(
 
 /** Managed source references are routing metadata, not repository display names. */
 export function sourceRepositoryLabel(repository: string | null | undefined): string | undefined {
-  return repository?.startsWith("manager:") ? undefined : repository || undefined;
+  const label = repository?.trim();
+  return !label || label === "manual" || label.startsWith("manager:") ? undefined : label;
 }

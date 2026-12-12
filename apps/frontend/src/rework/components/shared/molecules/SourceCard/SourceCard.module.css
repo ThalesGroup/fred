@@ -60,6 +60,7 @@
   /* clamp to 2 lines */
   display: -webkit-box;
   margin: 0;
+  min-width: 0;
   -webkit-line-clamp: 2;
   color: var(--on-surface);
   font: var(--font-body-small);
@@ -69,9 +70,7 @@
 
 .domain {
   margin: 0;
-  overflow: hidden;
   color: var(--on-surface-retreat);
   font: var(--font-label-small);
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }

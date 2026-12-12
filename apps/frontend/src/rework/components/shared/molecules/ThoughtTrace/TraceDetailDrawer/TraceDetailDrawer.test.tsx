@@ -1084,3 +1084,31 @@ describe("TraceDetailDrawer conversation filesystem", () => {
     expect(html).not.toContain("Confidential");
   });
 });
+
+it("uses filename cards for every search chunk, keeping full paths and attachment origins", () => {
+  const base = {
+    uid: "same-doc",
+    title: "Anonymous template",
+    file_name: "report.PDF",
+    content: "First chunk",
+    score: 0.9,
+  };
+  const entry = tabularEntry("search_documents", {
+    query: "report",
+    hits: [
+      { ...base, folder_path: "Research / Reports", repository: "manual" },
+      { ...base, content: "Second chunk", is_attachment: true },
+      { ...base, uid: "segment", type: "document-segment", title: "Section 4", file_name: "preview.md" },
+    ],
+  });
+  const html = renderToStaticMarkup(<TraceDetailDrawer entry={entry} onClose={() => undefined} />);
+  expect(html.match(/title="report.PDF"/g)).toHaveLength(2);
+  expect(html).toContain("First chunk");
+  expect(html).toContain("Second chunk");
+  expect(html).toContain("Research / Reports");
+  expect(html).toContain("chatbot.sourceDetails.attachment");
+  expect(html).toContain("Section 4");
+  expect(html).not.toContain("preview.md");
+  expect(html).not.toContain("Anonymous template");
+  expect(html).not.toContain("manual");
+});

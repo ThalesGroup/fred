@@ -1133,6 +1133,8 @@ class FredKnowledgeSearchToolInvoker(ToolInvokerPort):
             "title",
             "content",
             "file_name",
+            "folder_path",
+            "is_attachment",
             "page",
             "section",
             "score",

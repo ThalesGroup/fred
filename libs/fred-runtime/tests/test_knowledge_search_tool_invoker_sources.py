@@ -21,6 +21,7 @@ the third and last place that builds a chat "Sources" panel from raw hits
 
 from __future__ import annotations
 
+import json
 from collections.abc import Sequence
 from typing import Any, cast
 
@@ -56,10 +57,24 @@ class _FakeSearchClientWithNoise:
     async def search(self, **kwargs: Any) -> list[VectorSearchHit]:
         return [
             VectorSearchHit(
-                uid="d1", title="Doc 1", content="alpha", score=0.5, type="document"
+                uid="d1",
+                title="Doc 1",
+                content="alpha",
+                score=0.5,
+                type="document",
+                file_name="Current name.pdf",
+                folder_path="Engineering / Guides",
+                is_attachment=False,
+                file_path="/tmp/internal-source",
             ),
             VectorSearchHit(
-                uid="d2", title="Doc 2", content="beta", score=0.05, type="document"
+                uid="d2",
+                title="Doc 2",
+                content="beta",
+                score=0.05,
+                type="document",
+                file_name="Attachment.pdf",
+                is_attachment=True,
             ),
         ]
 
@@ -112,5 +127,14 @@ async def test_low_relevance_hit_excluded_from_knowledge_search_sources(
     assert result.blocks[0].data is not None
     hits_payload = cast(list[dict[str, Any]], result.blocks[0].data["hits"])
     assert any(hit.get("content") == "beta" for hit in hits_payload)
+    serialized_hits = json.loads(result.model_dump_json())["blocks"][0]["data"]["hits"]
+    assert [
+        (hit["file_name"], hit["folder_path"], hit["is_attachment"])
+        for hit in serialized_hits
+    ] == [
+        ("Current name.pdf", "Engineering / Guides", False),
+        ("Attachment.pdf", None, True),
+    ]
+    assert all("file_path" not in hit for hit in serialized_hits)
     # Only the strong hit clears the default 0.5 score ratio.
     assert [hit.uid for hit in result.sources] == ["d1"]

@@ -375,6 +375,10 @@ export type VectorSearchHit = {
   created?: string | null;
   modified?: string | null;
   file_name?: string | null;
+  /** Current human-readable corpus folder path, from SQL */
+  folder_path?: string | null;
+  /** Verified source belongs to the conversation */
+  is_attachment?: boolean;
   file_path?: string | null;
   repository?: string | null;
   pull_location?: string | null;

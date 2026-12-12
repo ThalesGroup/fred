@@ -58,3 +58,61 @@ it("keeps the historical excerpt without offering to open an unavailable file", 
   expect(dialog.textContent).toContain("Le fichier n'est plus disponible");
   expect(dialog.querySelector("a")).toBeNull();
 });
+
+it("shows the uploaded filename, meaningful embedded title and every full folder path", async () => {
+  root = createRoot(container);
+  await act(async () =>
+    root.render(
+      <SourceDetailModal
+        source={{
+          uid: "doc",
+          title: "A useful embedded title",
+          file_name: "a-very-long-original-filename.PDF",
+          score: 0.8,
+          content: " ",
+          folder_path: "Research / Reports / 2026",
+          tag_full_paths: ["Research / Reports / 2026", "Shared / Annual reports", " "],
+          repository: "manual",
+          author: " ",
+          language: " ",
+        }}
+        index={1}
+        onClose={vi.fn()}
+      />,
+    ),
+  );
+  const dialog = document.body.querySelector('[role="dialog"]')!;
+  expect(dialog.querySelector("h2")?.textContent).toBe("a-very-long-original-filename.PDF");
+  expect(dialog.querySelector("h2 span span:last-child")?.textContent).toBe(".PDF");
+  expect(dialog.textContent).toContain("A useful embedded title");
+  expect(dialog.textContent).toContain("Research / Reports / 2026");
+  expect(dialog.textContent).toContain("Shared / Annual reports");
+  expect(dialog.textContent).not.toContain("manual");
+  expect(dialog.textContent).not.toContain("Auteur");
+  expect(dialog.textContent).not.toContain("Extrait");
+});
+
+it.each([false, true])("labels only explicit attachments: %s", async (isAttachment) => {
+  root = createRoot(container);
+  await act(async () =>
+    root.render(
+      <SourceDetailModal
+        source={{
+          uid: "doc",
+          title: "report",
+          file_name: "report.pdf",
+          content: "body",
+          score: 0.8,
+          file_path: "fast_ingest",
+          is_attachment: isAttachment,
+        }}
+        index={1}
+        onClose={vi.fn()}
+      />,
+    ),
+  );
+  const dialog = document.body.querySelector('[role="dialog"]')!;
+  expect(dialog.textContent?.includes("Pièce jointe")).toBe(isAttachment);
+  expect(dialog.textContent).not.toContain("fast_ingest");
+  expect(dialog.textContent).not.toContain("Titre");
+});

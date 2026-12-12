@@ -23,15 +23,35 @@ import { isFinalChannel, isTraceChannel, textOf } from "./traceUtils.ts";
 
 // ── Source mapping ────────────────────────────────────────────────────────────
 
+export function hasSourceText(value: unknown): value is string {
+  return typeof value === "string" && value.trim().length > 0;
+}
+
+export function sourceName(hit: VectorSearchHit): Pick<Source, "title" | "isFileName"> {
+  const title = hasSourceText(hit.title) ? hit.title.trim() : "";
+  if ((hit.type === "document-segment" && title) || !hasSourceText(hit.file_name)) {
+    return { title, isFileName: false };
+  }
+  return { title: hit.file_name, isFileName: true };
+}
+
+export function getSourceProvenance(hit: VectorSearchHit) {
+  const folderPaths = [
+    ...new Set(
+      [hit.folder_path, ...(Array.isArray(hit.tag_full_paths) ? hit.tag_full_paths : [])].filter(hasSourceText),
+    ),
+  ];
+  const repository = sourceRepositoryLabel(hit.repository);
+  return { folderPaths, repository, isAttachment: hit.is_attachment === true };
+}
+
 export function hitToSource(hit: VectorSearchHit, index: number): Source {
-  const domain =
-    sourceRepositoryLabel(hit.repository) ??
-    (hit.repository?.startsWith("manager:") ? "Fred" : hit.file_path?.split("/")[0]) ??
-    "document";
+  const { folderPaths, repository, isAttachment } = getSourceProvenance(hit);
   return {
     id: `${hit.uid}-${index}`,
-    title: hit.title,
-    domain,
+    ...sourceName(hit),
+    domain: folderPaths[0] ?? repository,
+    isAttachment,
     faviconUrl: undefined,
     url: hit.citation_url ?? hit.repo_url ?? undefined,
     restricted: hit.confidential ?? false,

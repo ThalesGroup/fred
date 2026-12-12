@@ -31,6 +31,12 @@ The document-access agent capability leaves reranking off by default and lets it
 advanced settings enable it. Knowledge Flow ranks only visible hits in the
 same search request.
 
+Search citations carry the current filename, readable `folder_path` and
+`is_attachment` from the existing Control Plane SQL facts, alongside the verified
+published chunks. Folder names are resolved in ancestor order within the same
+space; an incomplete path is omitted. Index metadata cannot override these facts.
+Saved conversation citations remain snapshots and are not rewritten by a search.
+
 ## Configuration
 
 `CONFIG_FILE` and `ENV_FILE` retain their existing meaning. See [configuration](config/README.md).

@@ -1107,6 +1107,9 @@
     "hideNavPanel": "Masquer le panneau de navigation",
     "showNavPanel": "Afficher le panneau de navigation",
     "sourceDetails": {
+      "attachment": "Pièce jointe",
+      "origin": "Origine",
+      "folder": "Dossier",
       "title": "Document",
       "information": "Informations du document",
       "file": "Fichier",

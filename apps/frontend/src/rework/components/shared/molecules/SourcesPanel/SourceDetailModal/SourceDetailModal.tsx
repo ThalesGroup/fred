@@ -19,7 +19,10 @@ import { TOUR_ANCHORS } from "@rework/features/onboarding/tourAnchors";
 import type { VectorSearchHit } from "../../../../../../slices/runtime/runtimeOpenApi";
 import { MarkdownRenderer } from "../../MarkdownRenderer/MarkdownRenderer";
 import { Portal, uiPortalRoot } from "@shared/utils/Portal.tsx";
-import { buildDocumentViewerPath, sourceRepositoryLabel } from "../../../../../utils/documentViewerUtils";
+import { buildDocumentViewerPath } from "../../../../../utils/documentViewerUtils";
+import { getSourceProvenance, hasSourceText, sourceName } from "@rework/utils/conversationUtils";
+import { embeddedTitle } from "../../DocumentNameCell/documentNaming";
+import { FilenameLabel } from "@shared/atoms/FilenameLabel/FilenameLabel";
 import styles from "./SourceDetailModal.module.css";
 
 interface SourceDetailModalProps {
@@ -29,7 +32,7 @@ interface SourceDetailModalProps {
 }
 
 function MetaRow({ label, value }: { label: string; value: string | number | null | undefined }) {
-  if (!value && value !== 0) return null;
+  if (typeof value !== "number" && !hasSourceText(value)) return null;
   return (
     <div className={styles.metaRow}>
       <span className={styles.metaLabel}>{label}</span>
@@ -40,7 +43,9 @@ function MetaRow({ label, value }: { label: string; value: string | number | nul
 
 export function SourceDetailModal({ source, index, onClose }: SourceDetailModalProps) {
   const { t } = useTranslation();
-  const title = source.title || source.file_name || t("chatbot.sourceDetails.title");
+  const name = sourceName(source);
+  const title = name.title || t("chatbot.sourceDetails.title");
+  const { folderPaths, repository, isAttachment } = getSourceProvenance(source);
   const score = typeof source.score === "number" ? Math.round(source.score * 100) : null;
   const originRef = useRef<HTMLSpanElement>(null);
   const [portalRoot, setPortalRoot] = useState<HTMLElement | null>(null);
@@ -73,7 +78,9 @@ export function SourceDetailModal({ source, index, onClose }: SourceDetailModalP
             <header className={styles.header}>
               <div className={styles.titleRow}>
                 <span className={styles.index}>[{index}]</span>
-                <h2 className={styles.title}>{title}</h2>
+                <h2 className={styles.title} title={title}>
+                  {name.isFileName ? <FilenameLabel name={title} /> : title}
+                </h2>
                 {score !== null && <span className={styles.score}>{score}%</span>}
               </div>
               <IconButton
@@ -88,18 +95,27 @@ export function SourceDetailModal({ source, index, onClose }: SourceDetailModalP
             <div className={styles.body}>
               <div className={styles.meta}>
                 <MetaRow label={t("chatbot.sourceDetails.file")} value={source.file_name} />
+                {name.isFileName && (
+                  <MetaRow
+                    label={t("chatbot.sourceDetails.documentTitle")}
+                    value={embeddedTitle(source.title, source.file_name)}
+                  />
+                )}
+                {isAttachment && (
+                  <MetaRow label={t("chatbot.sourceDetails.origin")} value={t("chatbot.sourceDetails.attachment")} />
+                )}
+                {folderPaths.map((path, i) => (
+                  <MetaRow key={`${path}-${i}`} label={t("chatbot.sourceDetails.folder")} value={path} />
+                ))}
                 <MetaRow label={t("chatbot.sourceDetails.page")} value={source.page} />
                 <MetaRow label={t("chatbot.sourceDetails.section")} value={source.section} />
                 <MetaRow label={t("chatbot.sourceDetails.type")} value={source.mime_type} />
                 <MetaRow label={t("chatbot.sourceDetails.language")} value={source.language} />
                 <MetaRow label={t("chatbot.sourceDetails.author")} value={source.author} />
-                <MetaRow
-                  label={t("chatbot.sourceDetails.repository")}
-                  value={sourceRepositoryLabel(source.repository)}
-                />
+                <MetaRow label={t("chatbot.sourceDetails.repository")} value={repository} />
               </div>
 
-              {source.content && (
+              {hasSourceText(source.content) && (
                 <div className={styles.contentSection}>
                   <p className={styles.contentLabel}>{t("chatbot.sourceDetails.extract")}</p>
                   <div className={styles.content}>

@@ -4,6 +4,7 @@
 
 import asyncio
 from contextlib import nullcontext
+from dataclasses import replace
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 from uuid import UUID, uuid5
@@ -38,7 +39,7 @@ def search(monkeypatch):
     engine = MagicMock()
     conn = engine.connect.return_value.__aenter__.return_value
     result = MagicMock()
-    facts = dict(space_id=SPACE, visible=True, rejection_reasons=[], generation_id=GENERATION, vector_ordinals=list(range(110)), folder_id=None, session_id=None)
+    facts = dict(space_id=SPACE, visible=True, rejection_reasons=[], generation_id=GENERATION, vector_ordinals=list(range(110)), folder_id=None, session_id=None, name="current.pdf", folder_path=None)
     result.mappings.return_value.all.return_value = [
         dict(facts, id=DOC),
         dict(facts, id=OUTSIDE),
@@ -120,6 +121,38 @@ async def test_no_visible_hits_never_loads_or_calls_the_reranker(search):
     search.candidates[:] = [search.hit(0, uid=HIDDEN)]
     assert await search.service.search(**search.args, rerank=True) == []
     search.model.predict.assert_not_called()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("folder_path,is_attachment", [("Engineering / Guides", False), (None, False), (None, True)])
+async def test_citation_provenance_ignores_forged_index_metadata(search, folder_path, is_attachment):
+    del search.service._to_hit  # Exercise the actual DTO projection after SQL verification.
+    scope = search.scope
+    row = search.conn.execute.return_value.mappings.return_value.all.return_value[0]
+    row.update(name="Current name.pdf", folder_path=folder_path)
+    if is_attachment:
+        conversation = UUID(int=99)
+        scope = replace(scope, conversation_id=conversation, attachment_ids=(DOC,), user_id="alice")
+        row.update(session_id=conversation, session_user_id="alice")
+    doc = search.candidates[0].document
+    doc.metadata.update(
+        document_name="Forged.pdf",
+        title="Relevant segment",
+        folder_path="Forged / Folder",
+        tag_full_paths=["Forged / Tag"],
+        is_attachment=not is_attachment,
+        session_id="" if is_attachment else "forged-session",
+        repository="fast_ingest",
+        source="/tmp/index-source",
+    )
+    hits = await search.service._visible_hits(scope, [(doc, 0.9), (search.hit(999).document, 0.8), (search.hit(0, uid=HIDDEN).document, 0.7)], search.args["user"])
+    assert len(hits) == 1
+    hit = hits[0]
+    assert (hit.file_name, hit.folder_path, hit.is_attachment) == ("Current name.pdf", folder_path, is_attachment)
+    assert hit.title == "Relevant segment"
+    assert hit.tag_full_paths == []
+    assert (hit.uid, hit.content, hit.score, hit.rank) == (str(DOC), doc.page_content, 0.9, 1)
+    search.conn.execute.assert_awaited_once()
 
 
 @pytest.mark.parametrize(

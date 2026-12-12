@@ -261,7 +261,7 @@ async def test_search_union_prefilters_concurrently_then_verifies_sql_and_bounds
     engine = MagicMock()
     conn = engine.connect.return_value.__aenter__.return_value
     result = MagicMock()
-    facts = dict(space_id=SPACE, visible=True, rejection_reasons=[], generation_id=generation, vector_ordinals=[0, 1])
+    facts = dict(space_id=SPACE, visible=True, rejection_reasons=[], generation_id=generation, vector_ordinals=[0, 1], name="current.pdf", folder_path=None)
     result.mappings.return_value.all.return_value = [
         dict(facts, id=DOC, folder_id=FOLDER, session_id=None),
         dict(facts, id=attachment_id, folder_id=None, session_id=CONVERSATION, session_user_id=PERSON.uid),
@@ -331,6 +331,8 @@ async def test_direct_attachment_chunks_require_sql_publication_and_requested_do
     result.mappings.return_value.all.return_value = [
         dict(
             id=DOC,
+            name="attachment.pdf",
+            folder_path=None,
             space_id=SPACE,
             session_id=CONVERSATION,
             session_user_id=PERSON.uid,

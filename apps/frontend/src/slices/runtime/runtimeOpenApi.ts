@@ -1219,7 +1219,11 @@ export type VectorSearchHit = {
   embedding_model?: string | null;
   file_name?: string | null;
   file_path?: string | null;
+  /** Current human-readable corpus folder path, from SQL */
+  folder_path?: string | null;
   has_visual_evidence?: boolean | null;
+  /** Verified source belongs to the conversation */
+  is_attachment?: boolean;
   language?: string | null;
   license?: string | null;
   mime_type?: string | null;

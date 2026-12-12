@@ -1107,6 +1107,9 @@
     "hideNavPanel": "Hide navigation panel",
     "showNavPanel": "Show navigation panel",
     "sourceDetails": {
+      "attachment": "Attachment",
+      "origin": "Origin",
+      "folder": "Folder",
       "title": "Document",
       "information": "Document information",
       "file": "File",

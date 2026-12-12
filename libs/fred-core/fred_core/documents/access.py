@@ -60,6 +60,19 @@ _DOCUMENTS = text(
     + " FROM cp_read.document_visibility d WHERE d.document_id = ANY(:document_ids)"
 ).bindparams(bindparam("document_ids", type_=ARRAY(Uuid)))
 
+_CANDIDATE_DOCUMENTS = text(
+    # The UUID path locates ancestors; only their current SQL names are displayed.
+    "SELECT " + _DOCUMENT_FACTS + ", d.name,"  # nosec B608
+    " (SELECT CASE WHEN count(a.id) = count(*)"
+    " THEN string_agg(a.name, ' / ' ORDER BY ancestors.ordinality) END"
+    " FROM cp_read.folder_path f"
+    " CROSS JOIN LATERAL unnest(string_to_array(trim(both '/' FROM f.path), '/')::uuid[])"
+    " WITH ORDINALITY AS ancestors(id, ordinality)"
+    " LEFT JOIN cp_read.folder_path a ON a.id = ancestors.id AND a.space_id = f.space_id"
+    " WHERE f.id = d.folder_id AND f.space_id = d.space_id) AS folder_path"
+    " FROM cp_read.document_visibility d WHERE d.document_id = ANY(:document_ids)"
+).bindparams(bindparam("document_ids", type_=ARRAY(Uuid)))
+
 _PUBLISHED_ARTIFACT = text(
     # _DOCUMENT_FACTS is a fixed column list; document_id and path are bound
     # parameters passed separately to execute(), never interpolated into SQL.
@@ -129,6 +142,13 @@ class SearchScope:
 class Candidate:
     document_uid: str
     chunk_uid: str
+
+
+@dataclass(frozen=True)
+class DocumentProvenance:
+    name: str
+    folder_path: str | None
+    is_attachment: bool
 
 
 def _document_id(candidate: Candidate) -> UUID | None:
@@ -311,8 +331,8 @@ async def resolve_scope(
 
 async def verify_candidates(
     conn: AsyncConnection, scope: SearchScope, candidates: Sequence[Candidate]
-) -> list[Candidate]:
-    """Database errors propagate: a failure is not an empty, refused result."""
+) -> dict[Candidate, DocumentProvenance]:
+    """Return verified provenance; database failures propagate rather than refuse."""
     document_ids = list(
         dict.fromkeys(
             document_id
@@ -330,8 +350,8 @@ async def verify_candidates(
                 "reason": "no_valid_document_ids",
             },
         )
-        return []
-    result = await conn.execute(_DOCUMENTS, {"document_ids": document_ids})
+        return {}
+    result = await conn.execute(_CANDIDATE_DOCUMENTS, {"document_ids": document_ids})
     documents = result.mappings().all()
     kept = filter_candidates(scope, candidates, documents)
     # Aggregate facts only; no document content or additional database reads.
@@ -354,7 +374,15 @@ async def verify_candidates(
             "document_rejection_facts": dict(rejected),
         },
     )
-    return kept
+    provenance = {
+        row["id"]: DocumentProvenance(
+            name=row["name"],
+            folder_path=row["folder_path"],
+            is_attachment=row["session_id"] is not None,
+        )
+        for row in documents
+    }
+    return {candidate: provenance[UUID(candidate.document_uid)] for candidate in kept}
 
 
 async def published_chunk_ids(

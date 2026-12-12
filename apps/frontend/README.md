@@ -476,6 +476,13 @@ Assistant messages are rendered by `rework/components/shared/molecules/MarkdownR
 | Collapsible sections                               | `:::details[Title] … :::`              |
 | Citation badges                                    | `[1]`, `[2]`, … linked to source cards |
 
+Citation cards and search-tool details prefer the uploaded filename, preserving
+its extension when shortened. The shared detail dialog retains the full filename,
+embedded title, author and passage when available. Each retrieved chunk keeps its
+own card. Folder paths and attachment labels come from the search contract; storage
+references are not display locations. Saved citations without these fields retain
+their available metadata rather than guessing their origin.
+
 ### SSE transport
 
 `rework/core/hooks/useChatSse.ts` handles the full SSE lifecycle:

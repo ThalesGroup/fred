@@ -573,6 +573,42 @@ async def test_tool_adds_only_the_turn_pick_to_the_runtime_scope() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "folder_path,is_attachment",
+    [("Engineering / Guides", False), (None, False), (None, True)],
+)
+async def test_search_tool_json_preserves_verified_citation_provenance(
+    folder_path, is_attachment
+) -> None:
+    cap = DocumentAccessCapability()
+    hit = _hit("d1").model_copy(
+        update={
+            "file_name": "Current name.pdf",
+            "folder_path": folder_path,
+            "is_attachment": is_attachment,
+            "file_path": "/tmp/internal-source",
+        }
+    )
+    ctx = build_capability_context(
+        cap,
+        identity=_identity(),
+        services=RuntimeServices(document_search=_FakePort(hits=(hit,))),
+        config={},
+    )
+    message = await _invoke_tool(cap, ctx)
+    payload = json.loads(message.content)
+    citation = payload["hits"][0]
+    assert (
+        citation["file_name"],
+        citation["folder_path"],
+        citation["is_attachment"],
+    ) == ("Current name.pdf", folder_path, is_attachment)
+    assert "file_path" not in citation
+    assert message.artifact.blocks[0].data == payload
+    assert message.artifact.sources == (hit,)
+
+
+@pytest.mark.asyncio
 async def test_search_policy_enforced_only_when_picker_hidden() -> None:
     """With the search-policy picker shown, the configured policy is only the
     picker's default (the port gets None and the per-turn RuntimeContext value

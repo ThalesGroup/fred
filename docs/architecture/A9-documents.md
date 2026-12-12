@@ -25,6 +25,13 @@ contain UUIDs, not display names. Renaming changes one label without rewriting
 descendants or permissions. Sibling folder names are unique. Document placement
 is immutable and its folder belongs to the same space.
 
+Citation display reuses the bounded publication check in
+[`verify_candidates`](../../libs/fred-core/fred_core/documents/access.py): the
+document name, conversation placement and readable ancestor names come from
+`cp_read`, not indexed storage paths. The
+[search contract](../../apps/knowledge-flow-backend/README.md) exposes this
+provenance without adding a tag catalogue or changing access decisions.
+
 ## Authority
 
 The owning space is the authorization boundary. Folders and documents have no
@@ -389,8 +396,8 @@ Implementation references for [conversation documents](05-documents.md#55-docume
 | Conversation file panel and text preview | [`conversationFiles.ts`](../../apps/frontend/src/rework/features/conversationFiles.ts) routes the generated runtime contract to the pod selected by Control Plane's session metadata; [`SessionAttachmentsDrawer`](../../apps/frontend/src/rework/components/shared/molecules/SessionAttachmentsDrawer/SessionAttachmentsDrawer.tsx) and the shared [`DocumentViewer`](../../apps/frontend/src/rework/components/shared/organisms/DocumentViewer/DocumentViewer.tsx) show workspace files alongside catalogue deliverables and attachments. |
 | Runtime adapter to the Control Plane catalogue | [`FredWorkspaceFs`](../../libs/fred-runtime/fred_runtime/integrations/v2_runtime/adapters.py) |
 | Catalogue, upload receipts and conversation-bound reads | [`documents/conversation.rs`](../../apps/control-plane/src/documents/conversation.rs); [storage contract](../../apps/control-plane/README.md#conversation-file-catalogue) |
-| Dormant exact fork-file protocol | [`sessions/fork/files.rs`](../../apps/control-plane/src/sessions/fork/files.rs) reuses source/output reservations, verified transfers and attachment processing; [`session_fork_file`](../../apps/control-plane/migrations/0004_session_fork_file.sql) retains independent target receipts. No native worker or UI journey is activated. |
-| Dormant editor-state copy | [`conversation_fork_capabilities.py`](../../libs/fred-runtime/fred_runtime/runtime_support/conversation_fork_capabilities.py) transfers immutable conversation objects before the SQL copy; Word Template and PowerPoint Builder restore their reply-bound manifests through their own stores. Private history retains the full prefix's manifests for recursive forks. |
+| Exact fork-file protocol | [`sessions/fork/files.rs`](../../apps/control-plane/src/sessions/fork/files.rs) reuses source/output reservations, verified transfers and attachment processing; [`session_fork_file`](../../apps/control-plane/migrations/0004_session_fork_file.sql) retains independent target receipts. The [native worker](../../apps/fred-agents/README.md) and [chat UI](../../apps/frontend/README.md#conversation-forks) are wired; local checks do not establish deployed reception. |
+| Editor-state copy | [`conversation_fork_capabilities.py`](../../libs/fred-runtime/fred_runtime/runtime_support/conversation_fork_capabilities.py) transfers immutable conversation objects before the SQL copy; Word Template and PowerPoint Builder restore their reply-bound manifests through their own stores. Private history retains the full prefix's manifests for recursive forks. |
 | Object erasure before final metadata removal | [`lifecycle/cleanup.rs`](../../apps/control-plane/src/lifecycle/cleanup.rs), [`documents/cleanup.rs`](../../apps/control-plane/src/documents/cleanup.rs) and runtime [`session_fence.py`](../../libs/fred-runtime/fred_runtime/runtime_support/session_fence.py) |
 | Space-owned Wiki, file copies and arbitration | [Wiki schema](../../apps/control-plane/migrations/0001_schema.sql); [`wiki/files.rs`](../../apps/control-plane/src/wiki/files.rs) copies a conversation output through the upload journal |
 

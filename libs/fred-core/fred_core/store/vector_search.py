@@ -68,6 +68,12 @@ class VectorSearchHit(BaseModel):
 
     # File/source
     file_name: Optional[str] = None
+    folder_path: Optional[str] = Field(
+        default=None, description="Current human-readable corpus folder path, from SQL"
+    )
+    is_attachment: bool = Field(
+        default=False, description="Verified source belongs to the conversation"
+    )
     file_path: Optional[str] = None
     repository: Optional[str] = None
     pull_location: Optional[str] = None
