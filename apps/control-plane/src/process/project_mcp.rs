@@ -203,6 +203,11 @@ struct InputState {
     key: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     name: Option<String>,
+    /// False while no document is linked: the input cannot be worked from yet.
+    available: bool,
+    /// The number of the activity meant to produce a `deliverable:` input.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    produced_by: Option<String>,
     document: Option<DocumentRef>,
 }
 
@@ -587,6 +592,15 @@ async fn read_state(state: &AppState, bound: &Bound) -> AppResult<ProcessStateOu
             activities: Vec::new(),
         })
         .collect();
+    let producers: BTreeMap<&str, String> = numbered(def)
+        .into_iter()
+        .flat_map(|n| {
+            n.activity
+                .deliverables
+                .iter()
+                .map(move |d| (d.key.as_str(), n.number.clone()))
+        })
+        .collect();
     for n in numbered(def) {
         let activity = n.activity;
         let (status, validated_by) = statuses
@@ -608,20 +622,27 @@ async fn read_state(state: &AppState, bound: &Bound) -> AppResult<ProcessStateOu
             inputs: activity
                 .inputs
                 .iter()
-                .map(|input| match input.strip_prefix("document:") {
-                    Some(id) => InputState {
-                        key: input.clone(),
-                        name: None,
-                        document: document(Uuid::parse_str(id).ok()),
-                    },
-                    // `expected:x` and `deliverable:x` share the link stored under `x`.
-                    None => {
-                        let key = input.split_once(':').map_or(input.as_str(), |(_, key)| key);
-                        InputState {
-                            key: input.clone(),
-                            name: deliverable_names.get(key).map(|n| name(n)),
-                            document: document(linked(key)),
+                .map(|input| {
+                    let (document, name, produced_by) = match input.strip_prefix("document:") {
+                        Some(id) => (document(Uuid::parse_str(id).ok()), None, None),
+                        // `expected:x` and `deliverable:x` share the link stored under `x`.
+                        None => {
+                            let (kind, key) = input.split_once(':').unwrap_or(("", input));
+                            (
+                                document(linked(key)),
+                                deliverable_names.get(key).map(|n| name(n)),
+                                (kind == "deliverable")
+                                    .then(|| producers.get(key).cloned())
+                                    .flatten(),
+                            )
                         }
+                    };
+                    InputState {
+                        key: input.clone(),
+                        name,
+                        available: document.is_some(),
+                        produced_by,
+                        document,
                     }
                 })
                 .collect(),
@@ -876,7 +897,7 @@ impl ServerHandler for Server {
             tools: vec![
                 tool::<ReadProcessState>(
                     "read_process_state",
-                    "Read the business process of this conversation's project: phases and activities with their numbers (activity 1.2 is the second activity of phase 1), statuses and gates, roles that validate, expected deliverables with their linked document or none, each activity's inputs (the documents it works from, with the project document linked to each, to read by its id, or none: an input with none is not available yet), each activity's Livrables folder, and the files of this conversation. Designate activities by number.",
+                    "Read the business process of this conversation's project: phases and activities with their numbers (activity 1.2 is the second activity of phase 1), statuses and gates, roles that validate, expected deliverables with their linked document or none, each activity's inputs (the documents it works from, whether each is available, the activity meant to produce it, and the project document linked to it, to read by its id), each activity's Livrables folder, and the files of this conversation. Designate activities by number.",
                 )?,
                 tool::<FileDeliverable>(
                     "file_deliverable",

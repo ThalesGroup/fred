@@ -1318,6 +1318,10 @@ async fn process_project_tools_follow_the_conversation_and_the_person() {
     assert_eq!(analyse["number"], "1.1");
     assert_eq!(analyse["deliverables"][0]["key"], "synthese_dce");
     assert_eq!(analyse["deliverables"][0]["document"], Value::Null);
+    // Until it is linked, a later activity's input says it is not available and who produces it.
+    let pending = &state["phases"][1]["activities"][0]["inputs"][0];
+    assert_eq!(pending["available"], false, "{read:?}");
+    assert_eq!(pending["produced_by"], "1.1");
     assert_eq!(
         analyse["deliverables_folder"]["documents"][0]["name"],
         "synthese.pdf"
@@ -1432,6 +1436,7 @@ async fn process_project_tools_follow_the_conversation_and_the_person() {
     assert_eq!(input["key"], "deliverable:synthese_dce", "{read:?}");
     assert_eq!(input["name"], "Synthèse du DCE");
     assert_eq!(input["document"]["name"], "synthese.pdf");
+    assert_eq!(input["available"], true);
 
     // Outside a project with a process, the tools say so.
     let elsewhere = conversation("editor", team).await;
