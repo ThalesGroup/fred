@@ -396,6 +396,13 @@ const injectedRtkApi = api.injectEndpoints({
         },
       }),
     }),
+    renameDocument: build.mutation<RenameDocumentApiResponse, RenameDocumentApiArg>({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/documents/${queryArg.id}`,
+        method: "PATCH",
+        body: queryArg.documentRename,
+      }),
+    }),
     content: build.query<ContentApiResponse, ContentApiArg>({
       query: (queryArg) => ({ url: `/control-plane/v1/documents/${queryArg.id}/content` }),
     }),
@@ -2883,6 +2890,11 @@ export type DeleteDocumentApiArg = {
   id: string;
   /** Request immediate purge for an eligible resource as a platform administrator. */
   immediate?: boolean;
+};
+export type RenameDocumentApiResponse = unknown;
+export type RenameDocumentApiArg = {
+  id: string;
+  documentRename: DocumentRename;
 };
 export type ContentApiResponse = /** status 200 undefined */ string;
 export type ContentApiArg = {
@@ -5549,6 +5561,10 @@ export type UploadReceipt = {
   status: UploadStatus;
   /** Request key of the retry that replaced this failed upload. */
   successor_key?: string | null;
+};
+export type DocumentRename = {
+  /** The new filename, with the same extension; a name equal to the current one changes nothing. */
+  name: string;
 };
 export type EmailHeaders = {
   cc: string[];
@@ -9381,6 +9397,7 @@ export const {
   useLazyReceiptQuery,
   useAcknowledgeMutation,
   useDeleteDocumentMutation,
+  useRenameDocumentMutation,
   useContentQuery,
   useLazyContentQuery,
   usePreviewQuery,

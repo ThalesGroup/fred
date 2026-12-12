@@ -35,6 +35,8 @@ mod business_process_workspace;
 mod content_bucket;
 #[path = "support/creation_assistant.rs"]
 mod creation_assistant;
+#[path = "support/document_rename.rs"]
+mod document_rename;
 #[path = "support/document_storage.rs"]
 mod document_storage;
 #[path = "support/environment.rs"]

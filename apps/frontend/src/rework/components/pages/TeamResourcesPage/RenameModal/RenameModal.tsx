@@ -14,23 +14,19 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import Button from "@shared/atoms/Button/Button.tsx";
-import IconButton from "@shared/atoms/IconButton/IconButton.tsx";
 import TextInput from "@shared/atoms/TextInput/TextInput.tsx";
-import { Portal } from "@shared/utils/Portal.tsx";
-import styles from "./RenameModal.module.css";
+import { Dialog } from "@shared/molecules/Dialog/Dialog";
 
 interface RenameModalProps {
   open: boolean;
   onClose: () => void;
   initialName: string;
   onSubmit: (name: string) => Promise<void>;
-  /** A file extension (e.g. ".pdf") that must not change — only the part of
-   *  `initialName` before it is editable; it's shown as a fixed suffix and
-   *  silently re-appended on submit. Omit for renames with no fixed
-   *  extension (folders, tags). A rename that changes the extension is
-   *  rejected server-side (DOCUMENT-RENAME-RFC.md §4) — locking it here
-   *  avoids the user ever hitting that error. */
+  /** A file extension (e.g. ".pdf") that must not change: only the part of
+   *  `initialName` before it is editable; it is shown as a fixed suffix and
+   *  re-appended on submit. Omit for renames with no fixed extension
+   *  (folders, tags). The server refuses an extension change, since the
+   *  extension selects how a document is processed. */
   lockedSuffix?: string;
 }
 
@@ -48,9 +44,6 @@ export default function RenameModal({ open, onClose, initialName, onSubmit, lock
       mounted.current = false;
     };
   }, []);
-  const requestClose = () => {
-    if (!pending.current) onClose();
-  };
 
   const initialBase =
     lockedSuffix && initialName.endsWith(lockedSuffix) ? initialName.slice(0, -lockedSuffix.length) : initialName;
@@ -65,32 +58,20 @@ export default function RenameModal({ open, onClose, initialName, onSubmit, lock
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, initialName, lockedSuffix]);
 
-  useEffect(() => {
-    if (!open) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !pending.current) onClose();
-    };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [open, onClose]);
-
-  if (!open) return null;
-
   const trimmed = name.trim();
   const unchanged = trimmed === initialBase.trim();
 
   const submit = async () => {
-    if (!trimmed || isSaving || unchanged || pending.current) return;
+    if (!trimmed || unchanged || pending.current) return;
     pending.current = true;
     setIsSaving(true);
     try {
       await onSubmit(trimmed + (lockedSuffix ?? ""));
       if (mounted.current) onClose();
     } catch {
-      // Every onSubmit caller (renameTag/renameDocument/the /fs rename) already
-      // shows its own, more specific error toast before rethrowing —
-      // a second generic one here was a duplicate. Keep the modal open (no
-      // onClose()) so the user can retry with the toast's detail in view.
+      // Every onSubmit caller already shows its own, specific error toast
+      // before rethrowing. Keep the dialog open so the person can retry with
+      // the toast's detail in view.
     } finally {
       pending.current = false;
       if (mounted.current) setIsSaving(false);
@@ -98,57 +79,22 @@ export default function RenameModal({ open, onClose, initialName, onSubmit, lock
   };
 
   return (
-    <Portal id="modal-portal">
-      <div className={styles.overlay} onClick={requestClose}>
-        <div
-          className={styles.dialog}
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="rename-title"
-          onClick={(e) => e.stopPropagation()}
-        >
-          <div className={styles.body}>
-            <div className={styles.header}>
-              <p id="rename-title" className={styles.title}>
-                {t("rework.resources.renameModal.title")}
-              </p>
-              <IconButton
-                variant="icon"
-                size="small"
-                icon={{ category: "outlined", type: "close" }}
-                aria-label={t("common.close")}
-                onClick={requestClose}
-              />
-            </div>
-
-            <TextInput
-              autoFocus
-              label={t("rework.resources.renameModal.nameLabel")}
-              value={name}
-              suffix={lockedSuffix}
-              onChange={(e) => setName(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") void submit();
-              }}
-            />
-          </div>
-
-          <div className={styles.actions}>
-            <Button color="on-surface" variant="outlined" size="medium" onClick={requestClose}>
-              {t("rework.resources.folderModal.cancel")}
-            </Button>
-            <Button
-              color="primary"
-              variant="filled"
-              size="medium"
-              disabled={!trimmed || isSaving || unchanged}
-              onClick={() => void submit()}
-            >
-              {t("rework.resources.renameModal.save")}
-            </Button>
-          </div>
-        </div>
-      </div>
-    </Portal>
+    <Dialog
+      open={open}
+      title={t("rework.resources.renameModal.title")}
+      confirmLabel={t("rework.resources.renameModal.save")}
+      confirmDisabled={!trimmed || unchanged}
+      busy={isSaving}
+      maxWidth={440}
+      onConfirm={() => void submit()}
+      onCancel={onClose}
+    >
+      <TextInput
+        label={t("rework.resources.renameModal.nameLabel")}
+        value={name}
+        suffix={lockedSuffix}
+        onChange={(e) => setName(e.target.value)}
+      />
+    </Dialog>
   );
 }

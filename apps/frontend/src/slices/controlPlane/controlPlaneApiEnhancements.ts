@@ -1233,6 +1233,7 @@ export const enhancedControlPlaneApi = controlPlaneApi.enhanceEndpoints({
     createFolder: { extraOptions: { retryUnauthorized: false }, invalidatesTags: ["Folders"] },
     renameFolder: { extraOptions: { retryUnauthorized: false }, invalidatesTags: ["Folders"] },
     deleteDocument: { extraOptions: { retryUnauthorized: false }, invalidatesTags: ["Documents"] },
+    renameDocument: { extraOptions: { retryUnauthorized: false }, invalidatesTags: ["Documents"] },
     deleteFolder: { extraOptions: { retryUnauthorized: false }, invalidatesTags: ["Folders", "KnowledgeBases"] },
     createPersonalSpace: {
       extraOptions: { retryUnauthorized: false },
@@ -1435,6 +1436,7 @@ export const {
   useRenameFolderMutation,
   useDeleteFolderMutation,
   useDeleteDocumentMutation,
+  useRenameDocumentMutation,
   useMeQuery,
   useGetTeamAvatarQuery,
   usePutTeamAvatarMutation,

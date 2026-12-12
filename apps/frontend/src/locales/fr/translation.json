@@ -4808,6 +4808,7 @@
         "back": "Revenir au dossier précédent",
         "delete": "Supprimer",
         "deleteDisabledWhileProcessing": "Indisponible tant que l’ingestion est en attente ou en cours",
+        "renameDisabledWhileProcessing": "Indisponible tant que le document est en cours de traitement",
         "download": "Télécharger",
         "includeInSearch": "Inclure à la recherche",
         "manageLabels": "Gérer les labels",
@@ -4909,7 +4910,11 @@
         "title": "Renommer",
         "nameLabel": "Nom",
         "save": "Enregistrer",
-        "error": "Impossible de renommer"
+        "error": "Impossible de renommer",
+        "nameTaken": "Un document porte déjà ce nom dans ce dossier. Choisissez un autre nom.",
+        "extensionKept": "Le nom doit garder l'extension du fichier.",
+        "invalidName": "Ce nom n'est pas valide : évitez « / », « \\ » et les caractères invisibles.",
+        "processing": "Ce document est en cours de traitement. Réessayez quand il sera terminé."
       },
       "labelsModal": {
         "title": "Gérer les labels",

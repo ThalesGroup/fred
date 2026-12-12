@@ -140,6 +140,7 @@ Operations: [`/admin`](#admin-routes) · [`/agents`](#agents-routes) · [`/analy
 
 | Method | Path | Operation | Authentication |
 | --- | --- | --- | --- |
+| PATCH | `/documents/{id}` | `rename_document` | Required |
 | DELETE | `/documents/{id}` | `delete_document` | Required |
 | GET | `/documents/{id}/content` | `content` | Required |
 | GET | `/documents/{id}/preview` | `preview` | Required |
@@ -336,6 +337,7 @@ Operations: [`/admin`](#admin-routes) · [`/agents`](#agents-routes) · [`/analy
 | GET | `/spaces/{id}/members` | `space_members` | Required |
 | DELETE | `/spaces/{id}/members/{user}` | `remove_space_member` | Required |
 | GET | `/spaces/{id}/projects` | `team_projects` | Required |
+| GET | `/spaces/{id}/recent-members` | `recent_space_members` | Required |
 | PUT | `/spaces/{id}/roles/{role}/{user}` | `grant` | Required |
 | DELETE | `/spaces/{id}/roles/{role}/{user}` | `revoke` | Required |
 | GET | `/spaces/{id}/storage` | `summary` | Required |

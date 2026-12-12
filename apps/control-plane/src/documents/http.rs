@@ -254,6 +254,33 @@ async fn delete_document(
     Ok(crate::lifecycle::deletion_response(&s.lifecycle.config, receipt, query.immediate).await)
 }
 
+#[derive(serde::Deserialize, utoipa::ToSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct DocumentRename {
+    /// The new filename, with the same extension; a name equal to the current one changes nothing.
+    name: String,
+}
+
+/// Change a drive document's name. Its identity, folder, contents and links stay.
+#[utoipa::path(patch,path="/documents/{id}",params(("id"=Uuid,Path)),request_body=DocumentRename,responses(
+(status=204,description="Renamed, or already named so"),
+(status=401,body=crate::error::ErrorBody),
+(status=403,body=crate::error::ErrorBody),
+(status=404,body=crate::error::ErrorBody),
+(status=409,description="`name_conflict`: another document of the folder, or a pending upload, has this name; `processing_active`: processing or a replacement is under way; `knowledge_base_managed`",body=crate::error::ErrorBody),
+(status=422,description="`extension_changed`, or an invalid filename",body=crate::error::ErrorBody),
+(status=503,body=crate::error::ErrorBody)
+))]
+async fn rename_document(
+    State(s): State<AppState>,
+    AdmittedUser(user): AdmittedUser,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiJson(req): ApiJson<DocumentRename>,
+) -> AppResult<StatusCode> {
+    super::rename::rename(&s.pool, &user.uid, id, &req.name).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
 pub fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .routes(routes!(upload).layer(DefaultBodyLimit::max(
@@ -266,7 +293,7 @@ pub fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(receipt))
         .routes(routes!(acknowledge))
         .routes(routes!(content))
-        .routes(routes!(delete_document))
+        .routes(routes!(delete_document, rename_document))
         .route_layer(axum::middleware::from_fn(no_store))
 }
 

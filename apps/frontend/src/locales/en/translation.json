@@ -4808,6 +4808,7 @@
         "back": "Back to previous folder",
         "delete": "Delete",
         "deleteDisabledWhileProcessing": "Unavailable while ingestion is pending or running",
+        "renameDisabledWhileProcessing": "Unavailable while the document is being processed",
         "download": "Download",
         "includeInSearch": "Include in search",
         "manageLabels": "Manage labels",
@@ -4909,7 +4910,11 @@
         "title": "Rename",
         "nameLabel": "Name",
         "save": "Save",
-        "error": "Could not rename"
+        "error": "Could not rename",
+        "nameTaken": "A document with this name already exists in this folder. Choose another name.",
+        "extensionKept": "The name must keep the file extension.",
+        "invalidName": "This name is not valid: avoid \"/\", \"\\\" and invisible characters.",
+        "processing": "This document is being processed. Try again once it is done."
       },
       "labelsModal": {
         "title": "Manage labels",

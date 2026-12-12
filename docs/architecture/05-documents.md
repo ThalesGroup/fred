@@ -49,7 +49,9 @@ vectors, does not make a document available to agent search. The
 
 ## 5.4. Remove folders and clean up failures
 
-Folders can be renamed. A folder subtree can be deleted only when it contains
+Folders and documents can be renamed. A renamed document stays the same
+document: links from processes, conversations and the Wiki remain valid, and
+search results show its new name. A folder subtree can be deleted only when it contains
 neither documents nor pending uploads; space retirement has the same restriction.
 Document replacement and deletion are unavailable in this path.
 

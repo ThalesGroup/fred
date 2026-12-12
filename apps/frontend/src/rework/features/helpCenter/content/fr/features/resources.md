@@ -172,6 +172,17 @@ Chaque équipe dispose d'un **espace de stockage**, dont la page montre la
 consommation. En approchant de la limite, un dépôt peut être refusé : faites du
 ménage, ou demandez un ajustement à un administrateur de l'équipe.
 
+### Renommer un document
+
+Ouvrez les actions du document, puis **Renommer**. Le document reste le même :
+ce qui le citait (un processus, une conversation, une page du wiki) le retrouve
+toujours, et les agents le citent désormais sous son nouveau nom.
+
+- L'extension du fichier (**.pdf**, **.docx**…) ne change pas.
+- Deux documents d'un même dossier ne peuvent pas porter le même nom :
+  choisissez-en un autre.
+- Un document en cours de traitement se renomme une fois le traitement terminé.
+
 ## Comment un agent lit vos documents
 
 Ce fonctionnement explique la forme des réponses. Le choix ne vous appartient

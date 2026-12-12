@@ -48,6 +48,7 @@ have no separate ACL, sharing grant or role inheritance tree.
 | Download original - `GET /documents/{id}/content` | Yes, local | Yes | Yes | Yes | Current owning-space authority; private attachment |
 | Create a folder - `POST /folders` | No | Yes | No | No | Same-space parent, valid name, depth <= 15, unique sibling name |
 | Rename a folder - `PATCH /folders/{id}` | No | Yes | No | No | Name changes; space, parent and path stay immutable |
+| Rename a document - `PATCH /documents/{id}` | No | Yes | No | No | Same identity, folder and contents; extension kept; unique name in the folder; refused while processing |
 | Delete a folder - `DELETE /folders/{id}` | No | Yes | No | No | Atomic subtree removal; any published document or pending upload refuses the whole subtree |
 | Resolve search scope - `POST /authorize/scope` | Yes, local | Yes | Yes | Yes | Read on requested space; returns it and ancestors, never descendants; personal returns itself; optional levels only narrow |
 | List/read prompts and categories - `GET /spaces/{id}/prompts`, `GET /spaces/{id}/prompts/{prompt_id}`, `GET /spaces/{id}/prompt-categories` | Yes, local | Yes | Yes | Yes | Owning-space Read; all four space kinds; no author privilege |

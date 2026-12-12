@@ -51,6 +51,7 @@ const probe = vi.hoisted(() => ({
   deletes: [] as string[],
   folderDeleteError: undefined as unknown,
   deleteDocument: vi.fn().mockResolvedValue({}),
+  renameDocument: vi.fn().mockResolvedValue({}),
   showSuccess: vi.fn(),
   showError: vi.fn(),
   renames: [] as Record<string, unknown>[],
@@ -118,6 +119,7 @@ vi.mock("../../../../../slices/controlPlane/controlPlaneApiEnhancements", () => 
     }),
   ],
   useDeleteDocumentMutation: () => [(args: unknown) => ({ unwrap: () => probe.deleteDocument(args) })],
+  useRenameDocumentMutation: () => [(args: unknown) => ({ unwrap: () => probe.renameDocument(args) })],
   useDeleteFolderMutation: () => [
     (args: { id: string }) => ({
       unwrap: () => {
@@ -244,6 +246,7 @@ async function menuAction(name: string) {
 beforeEach(async () => {
   probe.documents = [];
   probe.deleteDocument.mockReset().mockResolvedValue({});
+  probe.renameDocument.mockReset().mockResolvedValue({});
   probe.showSuccess.mockClear();
   probe.showError.mockClear();
   probe.refetch.mockClear();
@@ -780,6 +783,75 @@ it("shows the backend detail when a manager document deletion fails", async () =
     await probe.confirm!.onConfirm();
   });
   expect(probe.showError).toHaveBeenCalledWith({ summary: "validation.error", detail: "processing_active" });
+});
+
+const saveRename = () =>
+  click(
+    [...document.querySelectorAll('[role="dialog"] button')].find((b) => b.textContent?.includes("renameModal.save"))!,
+  );
+
+it("renames a manager document by id, keeping its extension, then closes the dialog", async () => {
+  await openDocuments();
+  await menuAction("rename");
+  const input = document.querySelector('[role="dialog"] input') as HTMLInputElement;
+  expect(input.value).toBe("report-0");
+  expect(document.activeElement).toBe(input);
+  setName("Contrat Dupont");
+  await saveRename();
+  expect(probe.renameDocument).toHaveBeenCalledExactlyOnceWith({
+    id: "doc-0",
+    documentRename: { name: "Contrat Dupont.pdf" },
+  });
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+  expect(probe.legacyRequests).toEqual([]);
+});
+
+it.each([
+  [{ status: 409, data: { code: "name_conflict", detail: "taken" } }, "rework.resources.renameModal.nameTaken"],
+  [{ status: 409, data: { code: "processing_active", detail: "busy" } }, "rework.resources.renameModal.processing"],
+  [{ status: 422, data: { code: "invalid_fields", detail: "bad" } }, "rework.resources.renameModal.invalidName"],
+  [{ status: 500, data: { detail: "internal error" } }, "rework.resources.renameModal.error"],
+])("keeps the rename dialog open and explains a refusal (%o)", async (error, detail) => {
+  probe.renameDocument.mockRejectedValueOnce(error);
+  await openDocuments();
+  await menuAction("rename");
+  setName("minutes");
+  await saveRename();
+  expect(probe.showError).toHaveBeenCalledWith({ summary: "validation.error", detail });
+  expect(document.querySelector('[role="dialog"]')).not.toBeNull();
+});
+
+it("disables manager document rename while processing is under way", async () => {
+  probe.processing = {
+    "doc-0": {
+      id: "processing",
+      document_id: "doc-0",
+      status: "running",
+      stage: "extraction",
+      profile: "fast",
+      revision: 1,
+      created_at: "2026-10-24T10:00:00Z",
+      chunks: 0,
+      vectors: 0,
+    },
+  };
+  await openDocuments();
+  await click(action("action.more"));
+  const item = [...document.querySelectorAll('[role="presentation"] li')].find((node) =>
+    node.textContent?.includes("rework.resources.action.rename"),
+  )!;
+  expect(item.getAttribute("aria-disabled")).toBe("true");
+  expect(item.textContent).toContain("rework.resources.action.renameDisabledWhileProcessing");
+  await click(item);
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+});
+
+it("offers no document rename to a reader", async () => {
+  probe.canWrite = false;
+  await openDocuments();
+  await click(action("action.more"));
+  const labels = [...document.querySelectorAll('[role="presentation"] li')].map((node) => node.textContent);
+  expect(labels.some((label) => label?.includes("rework.resources.action.rename"))).toBe(false);
 });
 
 it("roots a KB explorer inside its managed folder and withholds writes", async () => {

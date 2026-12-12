@@ -160,6 +160,16 @@ name on the clipboard.
 Each team has a **storage allowance**, whose usage the page shows. Near the
 limit, an upload can be refused: tidy up, or ask a team Admin for an increase.
 
+### Renaming a document
+
+Open the document's actions, then **Rename**. It stays the same document:
+whatever cited it (a process, a conversation, a wiki page) still finds it, and
+agents now cite it under its new name.
+
+- The file extension (**.pdf**, **.docx**…) does not change.
+- Two documents in the same folder cannot share a name: pick another one.
+- A document being processed can be renamed once processing is done.
+
 ## How an agent reads your documents
 
 This behaviour explains the shape of the answers. The choice is not yours: the

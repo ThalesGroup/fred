@@ -12,6 +12,7 @@ pub mod models;
 pub mod object_store;
 pub mod powerpoint;
 mod reads;
+pub mod rename;
 mod upload;
 pub(crate) use upload::{
     SourceUpload, Spool, StoredSource, exceeded, in_progress, replayed, token_current,

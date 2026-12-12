@@ -32,6 +32,17 @@ document name, conversation placement and readable ancestor names come from
 [search contract](../../apps/knowledge-flow-backend/README.md) exposes this
 provenance without adding a tag catalogue or changing access decisions.
 
+A document's name is a mutable label of the same identity. An editor's rename
+([`documents::rename`](../../apps/control-plane/src/documents/rename.rs)) runs in one
+short transaction under the organization guard, like a folder rename. It keeps the
+filename rules of an upload and the lowercase extension, which selects processing.
+It refuses a name held in the same folder by a live document or a pending upload,
+and waits for processing or a pending replacement to finish, since that work carries
+the old name. Repeating the current name changes nothing. The `document.renamed`
+audit event records the actor. Indexed chunks keep the name they were written with;
+search results take the current name from the `cp_read.document_visibility` facts
+that already verify each hit, so a rename needs no re-indexing.
+
 ## Authority
 
 The owning space is the authorization boundary. Folders and documents have no

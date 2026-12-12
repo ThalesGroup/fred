@@ -116,6 +116,7 @@ import {
   useRenameFolderMutation,
   useDeleteFolderMutation,
   useDeleteDocumentMutation,
+  useRenameDocumentMutation,
 } from "../../../../../slices/controlPlane/controlPlaneApiEnhancements";
 import {
   presentManagerDocument,
@@ -188,6 +189,16 @@ function managerDeletionDetail(error: unknown, t: TFunction): string | undefined
     return t("rework.resources.toast.deleteFolderNotEmpty");
   }
   return detail;
+}
+
+/** The rename refusals a person can act on, in their words; anything else stays generic. */
+function managerRenameDetail(error: unknown, t: TFunction): string {
+  const { code, status } = normalizeApiError(error);
+  if (code === "name_conflict") return t("rework.resources.renameModal.nameTaken");
+  if (code === "extension_changed") return t("rework.resources.renameModal.extensionKept");
+  if (code === "processing_active") return t("rework.resources.renameModal.processing");
+  if (status === 422) return t("rework.resources.renameModal.invalidName");
+  return t("rework.resources.renameModal.error");
 }
 
 const pathIsWithinFolder = (path: string | null, folder: string) =>
@@ -305,6 +316,7 @@ function DocumentWorkspace({
   const [createManagerFolder] = useCreateFolderMutation();
   const [renameManagerFolder] = useRenameFolderMutation();
   const [deleteDocument] = useDeleteDocumentMutation();
+  const [renameManagerDocument] = useRenameDocumentMutation();
   const [deleteManagerFolder] = useDeleteFolderMutation();
   const folderDeletions = useRef(new Map<string, Promise<unknown>>());
   const deleteManagerOnce = useCallback(
@@ -447,7 +459,7 @@ function DocumentWorkspace({
     return () => document.removeEventListener("pointerdown", clearSelectedText, true);
   }, []);
   const [renameTarget, setRenameTarget] = useState<
-    { kind: "folder"; node: TagNode } | { kind: "document"; doc: DocumentMetadata; tagId?: string } | null
+    { kind: "folder"; node: TagNode } | { kind: "document"; doc: ResourceDocument; tagId?: string } | null
   >(null);
   // Document whose per-stage ingestion errors are being shown (#2315).
   // The vocabulary query itself lives inside ManageLabelsModal — it only
@@ -1803,19 +1815,26 @@ function DocumentWorkspace({
       ? options.map((option) =>
           option.value === "delete" || option.value === "copyName"
             ? option
-            : {
-                ...option,
-                disabled:
-                  option.value !== "download" &&
-                  option.value !== "searchable" &&
-                  !(option.value === "relaunch" && directory?.processing_enabled),
-                tooltip:
-                  option.value !== "download" &&
-                  option.value !== "searchable" &&
-                  !(option.value === "relaunch" && directory?.processing_enabled)
-                    ? t("rework.resources.documentsUnavailable")
-                    : undefined,
-              },
+            : option.value === "rename"
+              ? {
+                  ...option,
+                  // Work in flight carries the current name; the server refuses the rename too.
+                  disabled: !!activeTask,
+                  tooltip: activeTask ? t("rework.resources.action.renameDisabledWhileProcessing") : undefined,
+                }
+              : {
+                  ...option,
+                  disabled:
+                    option.value !== "download" &&
+                    option.value !== "searchable" &&
+                    !(option.value === "relaunch" && directory?.processing_enabled),
+                  tooltip:
+                    option.value !== "download" &&
+                    option.value !== "searchable" &&
+                    !(option.value === "relaunch" && directory?.processing_enabled)
+                      ? t("rework.resources.documentsUnavailable")
+                      : undefined,
+                },
         )
       : options;
   };
@@ -2645,6 +2664,17 @@ function DocumentWorkspace({
                 await commands.renameFolder(renameTarget.node, newName);
                 setCurrentFolderFull((path) => renamedFolderPath(path, oldFull, newFull));
                 setNavigationHistory((history) => history.map((path) => renamedFolderPath(path, oldFull, newFull)));
+              }
+            } else if (renameTarget.doc.managerDocument) {
+              try {
+                await renameManagerDocument({
+                  id: renameTarget.doc.managerDocument.id,
+                  documentRename: { name: newName },
+                }).unwrap();
+              } catch (e) {
+                if (mounted.current && locationRef.current === location)
+                  showError?.({ summary: t("validation.error"), detail: managerRenameDetail(e, t) });
+                throw e;
               }
             } else {
               await commands.renameDocument(renameTarget.doc, newName, renameTarget.tagId);
