@@ -107,11 +107,13 @@ let renders: ReturnType<typeof useComposerCommands>[] = [];
 let setHostInput: (value: string) => void;
 
 function Host({
+  onChatAction,
   inlineEditor = false,
   teamId = "team-1",
   agentInstanceId = "instance-1",
   personalTeamId,
 }: {
+  onChatAction?: (action: "new" | "clear") => void;
   inlineEditor?: boolean;
   teamId?: string;
   agentInstanceId?: string;
@@ -123,6 +125,7 @@ function Host({
     teamId,
     agentInstanceId,
     personalTeamId,
+    onChatAction,
     onRunSkill,
     onSkillError,
     input,
@@ -247,6 +250,54 @@ function focusedLabel(): string | null {
   const option = options().find((candidate) => candidate.id === active);
   return option?.querySelector("[class*=rowLabel]")?.textContent ?? null;
 }
+
+describe("standalone chat actions", () => {
+  const onChatAction = vi.fn();
+  beforeEach(() => {
+    act(() => root.render(<Host onChatAction={onChatAction} />));
+    act(() => textarea().focus());
+  });
+
+  it("adds a separate section only on slash and completes without executing", () => {
+    type("/");
+    expect(sections().pop()).toEqual(["chatbot.commandMenu.sections.actions", ["/new", "/clear"]]);
+    type("$");
+    expect(labels()).toEqual(["$search", "$summary"]);
+    type("/cl");
+    press("Tab");
+    expect(textarea().value).toBe("/clear ");
+    expect(onChatAction).not.toHaveBeenCalled();
+    press("Enter");
+    expect(onChatAction).toHaveBeenCalledWith("clear");
+    expect(onSend).not.toHaveBeenCalled();
+  });
+
+  it.each(["new", "clear"])("runs /%s even when a longer prompt matches", (name) => {
+    listResult = { data: [{ ...PROMPTS[0], command: name + "-notes" }] };
+    type("/" + name);
+    press("Enter");
+    expect(onChatAction).toHaveBeenCalledWith(name);
+    expect(onSend).not.toHaveBeenCalled();
+    expect(onRunCommand).not.toHaveBeenCalled();
+  });
+
+  it.each(["$new", "$clear", "explain /clear", "/new please", "/clear /new"])(
+    "never runs an action for %s",
+    async (draft) => {
+      type(draft);
+      await act(async () => renders[renders.length - 1]!.submit());
+      expect(onChatAction).not.toHaveBeenCalled();
+    },
+  );
+
+  it("allows a prompt named clear through its dollar shortcut", async () => {
+    listResult = { data: [{ ...PROMPTS[0], command: "clear" }] };
+    type("$clear");
+    await act(async () => renders[renders.length - 1]!.submit());
+    expect(onRunCommand).toHaveBeenCalledOnce();
+    expect(onChatAction).not.toHaveBeenCalled();
+  });
+});
 
 describe("the command menu", () => {
   it("consumes Escape before an open skill preview, then lets the next Escape close that preview", () => {

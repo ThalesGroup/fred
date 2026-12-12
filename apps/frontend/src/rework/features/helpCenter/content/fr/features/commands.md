@@ -37,6 +37,21 @@ Quand vous importez un prompt dont la commande est déjà prise dans l'espace
 d'accueil, un suffixe est ajouté (`/resume-2`) pour que les deux restent
 joignables.
 
+## Gérer la conversation
+
+Tapez la commande seule, puis appuyez sur **Entrée**. Si vous la choisissez
+dans le menu, appuyez sur **Entrée** après l'avoir insérée.
+
+- `/new` ouvre une nouvelle conversation avec le même agent. Vous pouvez
+  retrouver la précédente dans la liste des conversations.
+- `/clear` demande confirmation avant de supprimer la conversation et de
+  repartir avec le même agent. L'accès du support est révoqué. La suppression
+  de l'historique, des points de reprise, des pièces jointes et des fichiers
+  générés suit le délai de conservation de votre espace.
+
+`$new` et `$clear` restent disponibles pour des prompts ou skills de ces noms.
+Ils ne modifient jamais la conversation eux-mêmes.
+
 ## Lancer une commande
 
 Dans le champ de saisie d'une conversation, tapez `/` ou `$` : la liste des commandes
@@ -48,13 +63,14 @@ Continuez à taper pour chercher. La liste garde les commandes dont le nom
 contient ce que vous tapez, en majuscules comme en minuscules, et place en
 premier celles dont le nom commence ainsi.
 
-La liste est rangée en trois parties, chacune sous son titre :
+La liste peut contenir quatre rubriques.
 
 1. **Équipe « nom de l'équipe »** : les commandes de l'équipe de la
    conversation ;
 2. **Espace personnel** : vos propres commandes, proposées quel que soit
    l'agent ;
-3. **Skills plateforme** : les skills que l'agent sait utiliser.
+3. **Skills plateforme** pour les skills disponibles.
+4. **Commandes** pour gérer la conversation, uniquement avec `/` en début de message.
 
 Une partie qui n'a rien à proposer n'apparaît pas. Dans votre espace
 personnel, vos commandes ne sont listées qu'une fois, sous **Espace

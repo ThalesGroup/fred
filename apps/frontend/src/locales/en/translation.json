@@ -966,7 +966,12 @@
         "team": "Team \"{{name}}\"",
         "teamFallback": "Team",
         "personal": "Personal space",
-        "platform": "Platform skills"
+        "platform": "Platform skills",
+        "actions": "Commands"
+      },
+      "actions": {
+        "new": "New conversation with the same agent",
+        "clear": "Delete this conversation and start over"
       },
       "loading": "Loading commands…",
       "error": "The commands could not be loaded. Type / or $ again to retry.",
@@ -4689,6 +4694,9 @@
         "answering": "Answer in progress",
         "awaitingInput": "Awaiting reply",
         "deleteDialog": {
+          "resetTitle": "Reset this conversation?",
+          "resetMessage": "This deletes {{name}}, including its history, checkpoints, attachments and generated files, according to your space's retention policy. You cannot undo this action.",
+          "resetConfirm": "Delete and start over",
           "checkingConsent": "Checking whether this conversation is shared with support...",
           "consentError": "Could not check whether this conversation is shared. Try again.",
           "consentChanged": "The diagnostics shared with support have changed. Review the current options before confirming again.",
@@ -6731,7 +6739,7 @@
         },
         "menu": {
           "title": "The command list",
-          "body": "It gathers the team's prompts, yours and, under \"Platform skills\", the agent's skills. Pick one with ↑/↓ then Enter, or keep typing to filter."
+          "body": "It gathers the team's prompts, yours and, under \"Platform skills\", the agent's skills. With /, the Commands section also offers /new to start a conversation and /clear to delete it after confirmation."
         },
         "skill": {
           "title": "Use a skill",

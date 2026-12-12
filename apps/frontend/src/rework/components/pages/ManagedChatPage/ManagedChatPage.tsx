@@ -25,6 +25,7 @@ import type { InlinePromptTarget } from "@shared/molecules/RichInputField/Inline
 import { SessionTitleEditor } from "@shared/molecules/SessionTitleEditor/SessionTitleEditor";
 import SkillDetailPanel from "@shared/molecules/SkillDetailPanel/SkillDetailPanel";
 import CommandPromptPanel from "@shared/molecules/CommandPromptPanel/CommandPromptPanel";
+import { DeleteChatDialog } from "@shared/organisms/ChatList/DeleteChatDialog";
 import { CommandMenu } from "@shared/molecules/CommandMenu/CommandMenu";
 import { FullReasoningPanel } from "@shared/molecules/FullReasoningPanel/FullReasoningPanel";
 import { DebugRawDrawer } from "@shared/molecules/DebugRawDrawer/DebugRawDrawer";
@@ -718,7 +719,18 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
   // Slash commands and inline skills. Owns the menu and resolves the
   // first token on submit, so `Tab` then `Enter` and `Enter` from the open
   // menu reach the same send.
+  const [clearTarget, setClearTarget] = useState<string | null>(null);
+  useEffect(() => setClearTarget(null), [teamId, agentInstanceId, chat.sessionId]);
+  const startFresh = () => {
+    chat.setInput("");
+    chat.startNewConversation();
+  };
   const commands = useComposerCommands({
+    onChatAction: (action) => {
+      if (composerControlsDisabled || chat.attachmentsUploading) return;
+      if (action === "clear" && chat.sessionId) setClearTarget(chat.sessionId);
+      else startFresh();
+    },
     teamId,
     agentInstanceId,
     personalTeamId: activeTeam?.id,
@@ -948,6 +960,21 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
 
   return (
     <TraceDrawerProvider value={traceDrawerApi}>
+      {clearTarget && clearTarget === chat.sessionId && (
+        <DeleteChatDialog
+          key={clearTarget}
+          resetConversation
+          teamId={teamId}
+          agentInstanceId={agentInstanceId}
+          sessionId={clearTarget}
+          label={chat.sessionTitle ?? clearTarget}
+          onClose={() => setClearTarget(null)}
+          onDeleted={() => {
+            setClearTarget(null);
+            if (new URLSearchParams(window.location.search).get("session") === clearTarget) startFresh();
+          }}
+        />
+      )}
       <div
         className={styles.page}
         data-shell-inset="none"

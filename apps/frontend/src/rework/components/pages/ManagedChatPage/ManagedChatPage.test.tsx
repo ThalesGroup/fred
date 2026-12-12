@@ -187,6 +187,7 @@ vi.mock("../../../../hooks/useFrontendBootstrap", () => ({
   useFrontendBootstrap: () => ({ activeTeam: { id: bootstrap.activeTeamId } }),
 }));
 vi.mock("../../../../slices/controlPlane/controlPlaneApiEnhancements", () => ({
+  useGetTraceConsentQuery: () => ({ currentData: {}, isSuccess: true }),
   useGetTeamQuery: () => ({ data: fetchedTeam.current }),
   // #2387 — the composer's model label. Undefined here: this file covers the
   // chat-input policy wiring, and the label's own behaviour is covered in
@@ -225,6 +226,7 @@ const previewResult = vi.hoisted(() => ({
   refetch: vi.fn(),
 }));
 vi.mock("../../../../slices/controlPlane/controlPlaneOpenApi", () => ({
+  useDeleteTeamSessionControlPlaneV1TeamsTeamIdSessionsSessionIdDeleteMutation: () => [deleteSession, {}],
   useGetAgentInstanceSkillsQuery: () => ({
     currentData: {
       supported: true,
@@ -268,7 +270,7 @@ vi.mock("@shared/molecules/Toast/ToastProvider", () => ({
   useToast: () => ({ showError }),
 }));
 vi.mock("../../../../security/KeycloakService", () => ({
-  KeyCloakService: { GetUserGivenName: () => "Ada" },
+  KeyCloakService: { GetUserId: () => "user-1", GetUserGivenName: () => "Ada" },
 }));
 vi.mock("../../../../slices/knowledgeFlow/knowledgeFlowOpenApi", () => ({
   useTranscribeAudioKnowledgeFlowV1AudioTranscriptionsPostMutation: () => [() => ({ unwrap: async () => ({}) })],
@@ -701,7 +703,44 @@ describe("ManagedChatPage unavailable conversation", () => {
   });
 });
 
+const deleteSession = vi.fn();
+
 describe("ManagedChatPage new conversation action", () => {
+  it.each(["new", "clear"])("starts fresh on /%s and only deletes after confirmation", async (action) => {
+    const startNewConversation = vi.fn();
+    const handleSend = vi.fn();
+    deleteSession.mockClear().mockReturnValue({ unwrap: () => Promise.resolve() });
+    chatValue = { ...baseChatValue([]), input: "/" + action, startNewConversation, handleSend };
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    const previous = window.location.href;
+    try {
+      window.history.replaceState(null, "", "?session=session-1");
+      act(() => root.render(<ManagedChatPage />));
+      act(() => composerKeys.send?.());
+      expect(deleteSession).not.toHaveBeenCalled();
+      if (action === "clear") {
+        expect(startNewConversation).not.toHaveBeenCalled();
+        const confirm = [...document.querySelectorAll<HTMLButtonElement>('[role="alertdialog"] button')].find(
+          (button) => button.textContent === "resetConfirm",
+        );
+        await act(async () => confirm!.click());
+        expect(deleteSession).toHaveBeenCalledWith({
+          teamId: "team-1",
+          sessionId: "session-1",
+          keepSharedDiagnostics: false,
+          expectedTraceGrantId: "unshared",
+        });
+      }
+      expect(startNewConversation).toHaveBeenCalledOnce();
+      expect(handleSend).not.toHaveBeenCalled();
+    } finally {
+      window.history.replaceState(null, "", previous);
+      act(() => root.unmount());
+      container.remove();
+    }
+  });
   it("keeps the header on a bound session whose history came back empty", () => {
     chatValue = { ...baseChatValue([]), threadMessages: [], startNewConversation: vi.fn() };
     const container = document.createElement("div");

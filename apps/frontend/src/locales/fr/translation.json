@@ -966,7 +966,12 @@
         "team": "Équipe « {{name}} »",
         "teamFallback": "Équipe",
         "personal": "Espace personnel",
-        "platform": "Skills plateforme"
+        "platform": "Skills plateforme",
+        "actions": "Commandes"
+      },
+      "actions": {
+        "new": "Nouvelle conversation avec le même agent",
+        "clear": "Supprimer cette conversation et repartir à zéro"
       },
       "loading": "Chargement des commandes…",
       "error": "Les commandes n'ont pas pu être chargées. Tapez / ou $ à nouveau pour réessayer.",
@@ -4689,6 +4694,9 @@
         "answering": "Réponse en cours",
         "awaitingInput": "Réponse attendue",
         "deleteDialog": {
+          "resetTitle": "Réinitialiser cette conversation ?",
+          "resetMessage": "La conversation « {{name}} » sera supprimée avec son historique, ses points de reprise, ses pièces jointes et ses fichiers générés selon les règles de conservation de cet espace. Cette action est irréversible.",
+          "resetConfirm": "Supprimer et recommencer",
           "checkingConsent": "Vérification du partage de la conversation avec le support...",
           "consentError": "Impossible de vérifier le partage de cette conversation. Réessayez.",
           "consentChanged": "Les diagnostics partagés avec le support ont changé. Vérifiez les options actuelles avant de confirmer à nouveau.",
@@ -6731,7 +6739,7 @@
         },
         "menu": {
           "title": "La liste des commandes",
-          "body": "Elle regroupe les prompts de l'équipe, les vôtres et, sous \"Skills plateforme\", les skills de l'agent. Choisissez avec ↑/↓ puis Entrée, ou continuez à taper pour filtrer."
+          "body": "Elle regroupe les prompts de l'équipe, les vôtres et, sous \"Skills plateforme\", les skills de l'agent. Avec /, la rubrique Commandes propose aussi /new pour ouvrir une conversation et /clear pour la supprimer après confirmation."
         },
         "skill": {
           "title": "Utiliser un skill",

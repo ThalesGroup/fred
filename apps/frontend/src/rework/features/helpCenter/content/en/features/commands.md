@@ -35,6 +35,21 @@ usual from the library.
 When you import a prompt whose command is already taken in the receiving
 space, a suffix is added (`/summary-2`) so both stay reachable.
 
+## Manage the conversation
+
+Type the command on its own and press **Enter**. If you select it from the
+menu, press **Enter** after inserting it.
+
+- `/new` opens a new conversation with the same agent. You can return to
+  the previous one from the conversation list.
+- `/clear` asks for confirmation before deleting the conversation and starting
+  over with the same agent. Support access is revoked. History, checkpoints,
+  attachments and generated files are erased according to your space's
+  retention policy.
+
+`$new` and `$clear` can still invoke prompts or skills with those names.
+They never trigger conversation actions.
+
 ## Run a command
 
 In a conversation's input field, type `/` or `$`: the list of commands opens above
@@ -45,11 +60,12 @@ Keep typing to search. The list keeps the commands whose name contains what
 you type, in upper or lower case, and puts first the ones whose name starts
 with it.
 
-The list comes in three parts, each under its own title:
+The list can contain up to four sections.
 
 1. **Team "name of the team"**: the commands of the conversation's team;
 2. **Personal space**: your own commands, offered whatever the agent;
-3. **Platform skills**: the skills the agent can use.
+3. **Platform skills** for the skills available to the agent.
+4. **Commands** for managing the conversation, only when you start a message with `/`.
 
 A part with nothing to offer does not appear. In your personal space, your
 commands are listed once, under **Personal space**. If the commands cannot be
