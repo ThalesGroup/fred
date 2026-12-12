@@ -298,6 +298,20 @@ describe("UserTurn copy affordance (#2359)", () => {
     expect(onEdit).toHaveBeenCalledWith("Before /meeting-minutes after\nAction");
   });
 
+  it("preserves each prefix when copying a selection of prompts and skills", () => {
+    const draft = "$review /review $summary";
+    render(
+      <UserTurn
+        text="assembled prompt"
+        skillNames={["review"]}
+        command={{ command: "summary", draft_text: draft, draft_command_offset: 16 }}
+      />,
+    );
+    const range = document.createRange();
+    range.selectNodeContents(container.querySelector("[data-skill-message]")!);
+    expect(selectedSkillText(range, container)).toBe(draft);
+  });
+
   it.each(["review", "review_long--", "_"])(
     "keeps the prompt %s in mixed history, copy, editing and preview",
     async (command) => {

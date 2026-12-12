@@ -953,8 +953,8 @@
       "citationAria": "Open source “{{name}}” ({{host}}) in a new tab"
     },
     "commandTurn": {
-      "open": "Open the prompt behind the /{{command}} command",
-      "openWithText": "Open the prompt behind the /{{command}} command, followed by “{{appended}}”",
+      "open": "Open the prompt behind the {{prefix}}{{command}} command",
+      "openWithText": "Open the prompt behind the {{prefix}}{{command}} command, followed by “{{appended}}”",
       "panelTitle": "Command prompt",
       "previewLoading": "Loading the prompt…",
       "previewEmpty": "This prompt is empty.",
@@ -969,15 +969,15 @@
         "platform": "Platform skills"
       },
       "loading": "Loading commands…",
-      "error": "The commands could not be loaded. Type / again to retry.",
+      "error": "The commands could not be loaded. Type / or $ again to retry.",
       "none": "No command yet. Add one to any of your personal prompts from the Prompts page. In a team, an editor can also add one to a team prompt.",
       "noMatch": "No command matches.",
       "runErrorSummary": "Could not run the command",
-      "runErrorDetail": "The prompt behind the /{{command}} command could not be read. Please try again in a moment.",
-      "runErrorStale": "The /{{command}} command is no longer available: its prompt was deleted or renamed, or it comes from another agent or team. Remove it from your message and choose it again.",
+      "runErrorDetail": "The prompt behind the {{command}} command could not be read. Please try again in a moment.",
+      "runErrorStale": "The {{command}} command is no longer available: its prompt was deleted or renamed, or it comes from another agent or team. Remove it from your message and choose it again.",
       "runErrorTooMany": "A message can hold at most {{limit}} prompt commands. Remove a few, then send again."
     },
-    "composerPlaceholder": "Ask your question, or type / for a command",
+    "composerPlaceholder": "Ask your question, or type / or $ for a command",
     "diagramTargetUnavailable": "Diagram editing is no longer available for this conversation. Your message is still in the composer.",
     "steering": {
       "pending": "Waiting for the agent",
@@ -6639,7 +6639,7 @@
       "chat": {
         "composer": {
           "title": "Ask your question",
-          "body": "Write your request as you would to a colleague: the more precise it is (context, expected format), the better the answer. You can also dictate it with the microphone. Type / to insert one of your team's prompt commands or one of the agent's skills: a ready-made procedure."
+          "body": "Write your request as you would to a colleague: the more precise it is (context, expected format), the better the answer. You can also dictate it with the microphone. Type / or $ to insert one of your team's prompt commands or one of the agent's skills: a ready-made procedure."
         },
         "actions": {
           "title": "Add context",
@@ -6727,7 +6727,7 @@
         },
         "typeSlash": {
           "title": "Commands and skills",
-          "body": "Type / in the input field to open the command list."
+          "body": "Type / or $ in the input field to open the command list."
         },
         "menu": {
           "title": "The command list",
@@ -6762,7 +6762,7 @@
         },
         "prompts": {
           "title": "Shared prompts",
-          "body": "The team's prompts. Those with a command start when you type / in the team's conversations."
+          "body": "The team's prompts. Those with a command start when you type / or $ in the team's conversations."
         },
         "wiki": {
           "title": "Wiki",
@@ -6904,7 +6904,7 @@
         },
         "intro": {
           "title": "Prompts and skills: what are they?",
-          "body": "A prompt is a ready-made request you save to reuse: \"Proofread this text\", \"Summarize in 5 points\"... With a command, you start it by typing / in a conversation. A skill is a procedure the platform gives some agents. Before starting, make sure you can open a conversation from your personal space. Then create your first prompt."
+          "body": "A prompt is a ready-made request you save to reuse: \"Proofread this text\", \"Summarize in 5 points\"... With a command, you start it by typing / or $ in a conversation. A skill is a procedure the platform gives some agents. Before starting, make sure you can open a conversation from your personal space. Then create your first prompt."
         },
         "goHome": {
           "title": "Head home",
@@ -6928,11 +6928,11 @@
         },
         "typeSlash": {
           "title": "Open the command menu",
-          "body": "Type / in the message field to see your commands."
+          "body": "Type / or $ in the message field to see your commands."
         },
         "selectPrompt": {
           "title": "Select your proofreading prompt",
-          "body": "Choose a prompt from the / menu. Use the highlighted command to try the prompt you just saved. You can also click Next to see the example text."
+          "body": "Choose a prompt from the command menu. Use the highlighted command to try the prompt you just saved. You can also click Next to see the example text."
         },
         "sendExample": {
           "title": "Send a text to proofread",
@@ -6948,7 +6948,7 @@
           "title": "Read the result",
           "body": "Compare the corrected text with the original. Your saved prompt supplied the proofreading instructions. Use the same command in another conversation to proofread a different text."
         },
-        "commandHelp": "Enter a command so you can select this prompt from the / menu in the demo.",
+        "commandHelp": "Enter a command so you can select this prompt from the command menu in the demo.",
         "form": {
           "title": "Your first prompt",
           "body": "Fill in the form, then click Create or use Next to find the button. Use proofread as the command, or choose another short name if it is already taken.",
