@@ -3580,8 +3580,10 @@ browser; step 2 is a full-width `ButtonGroup` tab strip (`variant="radio"`,
   The **Search the web** pack under **Data and knowledge** selects the native web research capability.
   Capabilities required by the platform are identified in both views. The
   Simple view groups them separately, and the Advanced selection switch is
-  disabled while the configuration remains editable. Document access requires
-  at least one source while it is imposed by the platform.
+  disabled while the configuration remains editable. Hovering over or focusing
+  a required capability's card header shows that the platform enables it by
+  default. Document access requires at least one source while it is imposed by
+  the platform.
 
   **Technical diagrams** appears in Advanced when the current space can use it.
   Its switch starts on for new agents and keeps the creator's choice when the

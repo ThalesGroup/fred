@@ -612,6 +612,7 @@ export function AgentFormBody({
                         <CapabilityCard
                           key={capability.id}
                           name={name}
+                          platformDefault={required}
                           description={
                             required
                               ? `${description} ${t("rework.teams.formAgent.capabilities.inheritedHint")}`

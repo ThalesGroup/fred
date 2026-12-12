@@ -5304,6 +5304,7 @@
         "capabilities": {
           "header": "Turn on capabilities for your agent",
           "inheritedHint": "Required by the platform. You can edit its settings.",
+          "platformDefaultHint": "The platform enables this capability by default.",
           "requiredSection": "Required by the platform",
           "learnMore": "Learn more",
           "viewToggle": {

@@ -27,6 +27,7 @@
 
 .header {
   display: flex;
+  flex: 1;
   align-items: center;
   gap: var(--spacing-m);
   transition: box-shadow var(--duration-short-2) var(--easing-standard);

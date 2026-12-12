@@ -5304,6 +5304,7 @@
         "capabilities": {
           "header": "Activer des capacités pour votre agent",
           "inheritedHint": "Imposée par la plateforme. Vous pouvez modifier ses réglages.",
+          "platformDefaultHint": "Activée par défaut par la plateforme.",
           "requiredSection": "Imposées par la plateforme",
           "learnMore": "En savoir plus",
           "viewToggle": {

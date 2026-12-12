@@ -139,6 +139,7 @@ export function SimpleCapabilitiesView({
               <CapabilityCard
                 key={capability.id}
                 name={t(capability.name, { defaultValue: capability.name })}
+                platformDefault={supportsCapabilities}
                 description={
                   supportsCapabilities
                     ? t("rework.teams.formAgent.capabilities.inheritedHint")

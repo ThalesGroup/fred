@@ -14,6 +14,7 @@
 
 import StatusBadge from "@shared/atoms/StatusBadge/StatusBadge.tsx";
 import Switch from "@shared/atoms/Switch/Switch.tsx";
+import { Tooltip } from "@shared/atoms/Tooltip/Tooltip.tsx";
 import { Fragment, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { AdvancedSettingsSection } from "../../../../../features/capabilities/AdvancedSettingsSection.tsx";
@@ -26,6 +27,7 @@ import type { StagedAssetFile } from "../../../../../features/capabilities/types
 type CapabilityCardProps = {
   name: string;
   description?: string;
+  platformDefault?: boolean;
   /** Shown right after the name, e.g. a Beta badge. */
   badge?: ReactNode;
   /** Rendered inside the card's own sub-form shell (background/divider/padding)
@@ -48,6 +50,7 @@ type CapabilityCardProps = {
 export function CapabilityCard({
   name,
   description,
+  platformDefault = false,
   checked,
   disabled,
   onToggle,
@@ -58,30 +61,36 @@ export function CapabilityCard({
   const { t } = useTranslation();
   const active = included || checked;
   const meta = (
-    <div className={styles.meta}>
+    <span className={styles.meta}>
       <span className={styles.nameRow}>
         <span className={`${styles.name} ${active ? styles.nameActive : ""}`}>{name}</span>
         {badge}
       </span>
       {description && <span className={styles.description}>{description}</span>}
-    </div>
+    </span>
   );
+  const tooltipTabIndex = platformDefault ? 0 : undefined;
+  const header = included ? (
+    <span className={`${styles.header} ${styles.headerStatic}`} tabIndex={tooltipTabIndex}>
+      {meta}
+      <StatusBadge label={t("rework.teams.formAgent.capabilities.builtIn.badge")} tone="neutral" />
+    </span>
+  ) : (
+    // The label makes the full header, including its padding, a click target.
+    <label className={styles.header} tabIndex={tooltipTabIndex}>
+      <Switch size="small" checked={checked} onChange={onToggle} disabled={disabled} aria-label={name} />
+      {meta}
+    </label>
+  );
+
   return (
     <li className={styles.card} data-checked={active}>
-      {included ? (
-        <div className={`${styles.header} ${styles.headerStatic}`}>
-          {meta}
-          <StatusBadge label={t("rework.teams.formAgent.capabilities.builtIn.badge")} tone="neutral" />
-        </div>
+      {platformDefault ? (
+        <Tooltip content={t("rework.teams.formAgent.capabilities.platformDefaultHint")} fill>
+          {header}
+        </Tooltip>
       ) : (
-        /* The whole header is the click target, padding included — <label>
-           wrapping the Switch as a descendant (same pattern as SwitchRow), not
-           a plain <div> whose padding sits outside a smaller inner <label>'s
-           box and swallows clicks near the card's edges. */
-        <label className={styles.header}>
-          <Switch size="small" checked={checked} onChange={onToggle} disabled={disabled} aria-label={name} />
-          {meta}
-        </label>
+        header
       )}
 
       {subForm && <div className={styles.subForm}>{subForm}</div>}
