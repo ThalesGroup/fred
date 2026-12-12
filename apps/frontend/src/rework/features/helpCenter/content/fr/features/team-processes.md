@@ -1,0 +1,71 @@
+---
+title: Les processus de l'équipe
+order: 33
+description: Décrire une façon de travailler de l'équipe, puis la publier pour ses projets.
+icon: account_tree
+---
+
+# Les processus de l'équipe
+
+Un **processus** décrit un travail que l'équipe refait souvent, par exemple
+une réponse à appel d'offres : ses **phases**, les **activités** de chaque
+phase, les **rôles** qui valident ou décident, les **livrables** attendus et
+les **agents** conseillés. L'équipe écrit ses processus une fois ; chaque
+projet de l'équipe peut ensuite en associer un et le suivre pas à pas (voir
+[Le processus d'un projet](/help/fr/features/project-process)).
+
+## Trouver les processus
+
+Dans une équipe, l'entrée **Processus** du menu de gauche ouvre la liste
+**Processus de l'équipe**. Chaque ligne indique :
+
+- la **structure** : le nombre de phases et d'agents ;
+- la **version** : la dernière version publiée, un brouillon en cours, ou
+  **Non publié** ; **À corriger** signale un brouillon qui contient une erreur ;
+- **Utilisé par** : le nombre de projets qui suivent ce processus.
+
+Les filtres **Tous**, **Publiés** et **Brouillons** réduisent la liste.
+
+## Créer un processus
+
+**Nouveau processus** crée un brouillon vide et ouvre l'éditeur. Il faut être
+**Éditeur** de l'équipe ; les autres membres consultent les processus sans les
+modifier.
+
+Le plus simple est de décrire votre façon de travailler à
+[l'assistant processus](/help/fr/features/process-assistant), à droite de
+l'éditeur : il écrit le processus avec vous, à partir de vos documents.
+
+## L'éditeur
+
+L'éditeur montre le même processus de deux façons, à choisir en haut :
+
+- **Vue** : les rôles, puis chaque phase avec ses activités, qui valide, les
+  agents conseillés et les livrables attendus. Elle se modifie directement.
+- **YAML** : le texte complet du processus, pour qui préfère écrire.
+
+Les deux restent synchronisées. Si le texte contient une erreur, la vue montre
+la dernière version correcte, en lecture seule, jusqu'à la correction.
+
+Le panneau **Vérifications** liste les erreurs et les avertissements, avec la
+ligne concernée et, pour un nom inconnu, des valeurs proches.
+
+Le brouillon s'enregistre tout seul pendant que vous écrivez : l'état
+**Enregistré** s'affiche à côté du titre. Si quelqu'un d'autre modifie le même
+processus en même temps, sa dernière version est rechargée et un message vous
+prévient.
+
+## Publier une version
+
+Un projet ne peut associer qu'un processus **publié**. Quand le brouillon est
+prêt et sans erreur, **Publier la version** ouvre un récapitulatif :
+
+- les changements depuis la version précédente (ou la mention d'une première
+  version) ;
+- le nombre d'agents qui seront proposés à la création dans chaque projet qui
+  applique le processus ;
+- les projets déjà associés à la version précédente : ils **y restent**.
+  Publier ne change jamais le travail en cours dans un projet.
+
+Une version publiée ne se modifie plus. Pour faire évoluer le processus,
+continuez à modifier le brouillon, puis publiez la version suivante.

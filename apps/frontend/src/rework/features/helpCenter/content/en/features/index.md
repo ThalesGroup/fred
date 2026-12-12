@@ -23,6 +23,10 @@ conversation makes them work together:
 - **[Documents](/help/en/features/resources)** — the team's documents, and how an
   agent reads them.
 - **[Prompts](/help/en/features/prompts)** — recurring requests, saved once.
+- **[Team processes](/help/en/features/team-processes)** — describe a way of
+  working of the team, then publish it for its projects.
+- **[A project's process](/help/en/features/project-process)** — associate a
+  process with a project and follow its phases, validations and deliverables.
 - **[The process assistant](/help/en/features/process-assistant)** — write a
   team process in a conversation, with your documents.
 

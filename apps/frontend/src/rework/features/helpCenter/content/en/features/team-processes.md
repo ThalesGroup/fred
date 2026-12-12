@@ -1,0 +1,70 @@
+---
+title: Team processes
+order: 33
+description: Describe a way of working of the team, then publish it for its projects.
+icon: account_tree
+---
+
+# Team processes
+
+A **process** describes work the team does again and again, for example
+answering a call for tenders: its **phases**, the **activities** of each
+phase, the **roles** that validate or decide, the expected **deliverables**
+and the advised **agents**. The team writes its processes once; each project
+of the team can then associate one and follow it step by step (see
+[A project's process](/help/en/features/project-process)).
+
+## Finding the processes
+
+In a team, the **Processes** entry of the left menu opens the **Team
+processes** list. Each row shows:
+
+- the **structure**: the number of phases and agents;
+- the **version**: the latest published version, a draft in progress, or
+  **Not published**; **To fix** flags a draft that contains an error;
+- **Used by**: the number of projects that follow this process.
+
+The **All**, **Published** and **Drafts** filters narrow the list.
+
+## Creating a process
+
+**New process** creates an empty draft and opens the editor. You need to be an
+**Editor** of the team; other members read the processes without changing
+them.
+
+The simplest way is to describe how you work to
+[the process assistant](/help/en/features/process-assistant), on the right of
+the editor: it writes the process with you, from your documents.
+
+## The editor
+
+The editor shows the same process in two ways, chosen at the top:
+
+- **View**: the roles, then each phase with its activities, who validates,
+  the advised agents and the expected deliverables. You can edit it directly.
+- **YAML**: the full text of the process, for those who prefer writing.
+
+Both stay in sync. If the text contains an error, the view shows the last
+correct version, read-only, until it is fixed.
+
+The **Checks** panel lists errors and warnings, with the line concerned and,
+for an unknown name, close values.
+
+The draft saves itself as you write: **Saved** shows next to the title. If
+someone else edits the same process at the same time, their latest version is
+reloaded and a message tells you so.
+
+## Publishing a version
+
+A project can only associate a **published** process. When the draft is
+ready and free of errors, **Publish version** opens a summary:
+
+- the changes since the previous version (or a note that this is the first
+  version);
+- the number of agents that will be offered for creation in each project that
+  applies the process;
+- the projects already associated with the previous version: they **stay on
+  it**. Publishing never changes the work in progress in a project.
+
+A published version can no longer change. To evolve the process, keep editing
+the draft, then publish the next version.

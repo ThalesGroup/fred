@@ -24,6 +24,11 @@ une conversation les fait travailler ensemble :
   et la façon dont un agent les lit.
 - **[Les prompts](/help/fr/features/prompts)** — les demandes récurrentes,
   enregistrées une fois pour toutes.
+- **[Les processus de l'équipe](/help/fr/features/team-processes)** — décrire
+  une façon de travailler de l'équipe, puis la publier pour ses projets.
+- **[Le processus d'un projet](/help/fr/features/project-process)** — associer
+  un processus à un projet et suivre ses phases, ses validations et ses
+  livrables.
 - **[L'assistant processus](/help/fr/features/process-assistant)** — écrire
   un processus de l'équipe en conversation, avec vos documents.
 
