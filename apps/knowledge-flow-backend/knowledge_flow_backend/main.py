@@ -77,7 +77,7 @@ from knowledge_flow_backend.features.vector_search.vector_search_controller impo
 )
 from knowledge_flow_backend.features.vision.controller import VisionController
 from knowledge_flow_backend.mcp_mount import mount_fastapi_tools
-from knowledge_flow_backend.models.table_ownership import REQUIRED_TABLES
+from knowledge_flow_backend.models.local_sqlite import required_main_tables
 
 # -----------------------
 # LOGGING + ENVIRONMENT
@@ -150,7 +150,7 @@ def create_app() -> FastAPI:
         # with the fix command — not mid-request as an UndefinedTableError.
         await require_tables(
             application_context.get_pg_async_engine(),
-            sorted(REQUIRED_TABLES),
+            sorted(required_main_tables(configuration.storage)),
             component="knowledge-flow",
             migrate_command="make db-upgrade (apps/knowledge-flow-backend)",
             version_table="alembic_version_knowledge_flow",

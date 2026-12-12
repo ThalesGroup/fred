@@ -3,7 +3,7 @@ schema: 1
 title: "Prepare conversation forks on a single-user SQLite workstation"
 impact: minor
 configuration: local
-configuration_reason: "The development configuration.yaml files opt into local-dev forks and select the memory scheduler in Control Plane as in Knowledge Flow. The default SQLite paths are unchanged. The full local fork test uses a shared file selected in private configuration copies. Production values and the Temporal worker are unchanged."
+configuration_reason: "The development configuration.yaml files opt into local-dev forks and select the memory scheduler in Control Plane as in Knowledge Flow. The default SQLite paths are unchanged. Knowledge Flow attaches the existing Control Plane SQLite file for local session and attachment access. PostgreSQL uses its existing shared database. Production values and the Temporal worker are unchanged."
 ---
 
 ## Applicability
@@ -33,41 +33,33 @@ Keep the three service URLs on loopback. Control Plane creates
 
 ## Upgrade
 
-The three development SQLite paths stay unchanged. No database merge,
-schema change or data transfer is part of this feature.
+The three development SQLite paths stay unchanged. Knowledge Flow keeps
+documents in its own database. Its development configuration sets
+`storage.control_plane_sqlite_path` to the existing Control Plane file
+(`~/.fred/control-plane/control_plane.sqlite3`). SQLite attaches that file
+to each Knowledge Flow application connection. This lets the existing
+attachment queries and Office checks use live session rows. The Runtime
+keeps history and checkpoints in its own file. No data moves.
 
-Knowledge Flow needs the Control Plane session tables for attachment references
-and to verify Office copy and erasure requests. Separate SQLite files do not
-share these rows. Running the Knowledge Flow migrations alone on an empty
-file also leaves its existing startup checks for Control Plane tables unsatisfied.
-The Runtime can keep its own database.
+1. With the services stopped, use the usual development `configuration.yaml`
+   files and the same home directory. Clear unrelated `DATABASE_URL`,
+   `CONFIG_FILE` or `ALEMBIC_CONFIG_FILE` overrides. For custom paths, match
+   the Knowledge Flow setting to Control Plane's `storage.postgres.sqlite_path`.
+   Omit the new setting if the two services already use a combined database.
+2. Run the existing migrations before starting the services. From the
+   repository root, run these commands in order.
 
-To test all three services on one database, use a disposable home and private
-copies of their development configurations. From the repository root, in a
-test shell with the usual local dependencies and model settings available:
+   ```sh
+   make -C apps/control-plane-backend db-upgrade
+   make -C apps/knowledge-flow-backend db-upgrade
+   make -C apps/fred-agents db-upgrade
+   ```
 
-```sh
-test_home="$(mktemp -d)" || exit 1
-export HOME="$test_home"
-unset DATABASE_URL ALEMBIC_CONFIG_FILE
-for service in control-plane-backend knowledge-flow-backend fred-agents; do
-    mkdir -p "$HOME/$service"
-    sed 's@sqlite_path: .*@sqlite_path: "~/.fred/fred.sqlite3"@' \
-        "apps/$service/config/configuration.yaml" > "$HOME/$service/configuration.yaml"
-done
-cp apps/control-plane-backend/config/conversation_policy_catalog.yaml "$HOME/control-plane-backend/"
-cp apps/fred-agents/config/models_catalog.yaml apps/fred-agents/config/mcp_catalog_external.yaml \
-    apps/fred-agents/config/platform_prompt.json "$HOME/fred-agents/"
-for service in control-plane-backend knowledge-flow-backend fred-agents; do
-    CONFIG_FILE="$HOME/$service/configuration.yaml" make -C "apps/$service" db-upgrade || break
-done
-```
-
-After all three upgrades succeed, keep that same test home for each backend.
-For each service, set `service` to its directory name and run
-`CONFIG_FILE="$HOME/$service/configuration.yaml" make -C "apps/$service" run HOST=127.0.0.1`.
-Start the frontend as usual. The test database starts empty. Existing local
-documents, conversations and Office files stay in the original home.
+3. Start the development stack with `make run HOST=127.0.0.1`. Knowledge
+   Flow refuses an absent or unmigrated Control Plane file and rejects
+   local tables that would hide the attached ownership records. If it
+   reports a conflict, verify the paths before restarting. Preserve both
+   databases if they contain data. PostgreSQL requires no changes.
 
 ## Validation
 
@@ -80,8 +72,8 @@ the copy matches the source and that erasing the branch keeps the original.
 
 ## Rollback
 
-Stop the test services, leave the test shell and start with your original
-home and development configurations. Preserve any test data you need.
+Stop the services and restore the previous code and configuration together.
+No database rollback is needed for this change.
 Removing the local client ID disables local forks. Rotate the key by removing
 it while all three services are stopped.
 

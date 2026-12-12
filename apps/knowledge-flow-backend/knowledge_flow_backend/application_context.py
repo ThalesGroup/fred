@@ -94,6 +94,7 @@ from knowledge_flow_backend.core.stores.vector.base_vector_store import BaseVect
 from knowledge_flow_backend.core.stores.vector.in_memory_langchain_vector_store import InMemoryLangchainVectorStore
 from knowledge_flow_backend.core.stores.vector.opensearch_vector_store import OpenSearchVectorStoreAdapter
 from knowledge_flow_backend.core.stores.vector.pgvector_store import PgVectorStoreAdapter
+from knowledge_flow_backend.models.local_sqlite import attach_control_plane
 
 # Union of supported processor base classes
 BaseProcessorType = Union[BaseMarkdownProcessor, BaseTabularProcessor]
@@ -523,6 +524,7 @@ class ApplicationContext:
     def _init_pg_async_engine(self):
         pg_cfg = self.configuration.storage.postgres
         pg_async_engine = create_async_engine_from_config(pg_cfg)
+        attach_control_plane(pg_async_engine, self.configuration.storage)
 
         def _dispose_async_engine():
             try:
@@ -893,15 +895,7 @@ class ApplicationContext:
 
     def get_async_sql_engine(self) -> AsyncEngine:
         """Create one async SQL engine for the whole app"""
-        if self._pg_async_engine is None:
-            # For now, only Postgres is supported
-            pg = get_configuration().storage.postgres
-            if not pg:
-                raise ValueError("PostgreSQL configuration is required for async sql engine")
-
-            self._pg_async_engine = create_async_engine_from_config(pg)
-
-        return self._pg_async_engine
+        return self.get_pg_async_engine()
 
     def get_kpi_writer(self) -> BaseKPIWriter:
         if self._kpi_writer is not None:
