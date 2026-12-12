@@ -2854,6 +2854,25 @@ describe("useManagedChat — session write reliability", () => {
     expect(latest.canSendAllHitl).toBe(false);
   });
 
+  it("keeps a turn active for queued forks between approval and streaming", async () => {
+    let finish!: (accepted: boolean) => void;
+    sendHitlResumeMock.mockReturnValueOnce(
+      new Promise<boolean>((resolve) => {
+        finish = resolve;
+      }),
+    );
+    mount();
+    bindSession("session-1");
+    act(() => capturedOnAwaitingHuman?.(toolApprovalEvent));
+    act(() => latest.handleHitlAnswer("proceed"));
+    expect(latest.pendingHitl).toBeNull();
+    expect(latest.waitResponse).toBe(false);
+    expect(latest.isResumingHitl).toBe(true);
+    expect(latest.resumingAgentQuestionSessionId).toBeNull();
+    await act(async () => finish(true));
+    expect(latest.isResumingHitl).toBe(false);
+  });
+
   it("remembers only the gated tool after the approval resume is accepted", async () => {
     localStorage.clear();
     sendHitlResumeMock.mockImplementationOnce(async (...args: unknown[]) => {

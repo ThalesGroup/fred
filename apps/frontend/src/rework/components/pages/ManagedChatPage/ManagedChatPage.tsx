@@ -245,8 +245,9 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
     chat.sessionId,
     chat.executionDisabled,
     chat.threadMessages,
-    chat.waitResponse,
+    chat.waitResponse || Boolean(chat.pendingHitl) || chat.isResumingHitl,
   );
+  const forkBusy = fork.queued || fork.busy;
   const forkStatus = chat.sessionData?.fork_status;
   const forkPending = forkStatus === "preparing" || forkStatus === "failed";
   // File panels query the branch's contents after the worker finishes the copy.
@@ -487,7 +488,7 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
     hitlHoldsComposer(chat.pendingHitl, chat.sessionId) ||
     (chat.sessionId !== null && chat.resumingAgentQuestionSessionId === chat.sessionId);
   // Drop and paste reach the whole page: they follow the composer, held while a question waits.
-  const acceptsDroppedFiles = allowChatAttachments && !awaitingHumanAnswer;
+  const acceptsDroppedFiles = allowChatAttachments && !awaitingHumanAnswer && !forkBusy;
 
   // The rail's attachments launcher. Offered when the agent still exposes
   // attaching OR the conversation already holds files: an older session whose
@@ -696,17 +697,13 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
   const hasToolControls = chat.chatControls.some(
     (control) => control.widget !== "attach_files" && !COMPOSER_CHIP_WIDGETS.has(control.widget),
   );
-  const composerControlsDisabled =
-    chat.executionDisabled ||
-    chat.waitResponse ||
-    chat.isLoadingHistory ||
-    (chat.sessionId !== null && chat.isHydratingAttachments) ||
-    awaitingHumanAnswer;
   const composerInputDisabled =
+    forkBusy ||
     chat.executionDisabled ||
     chat.isLoadingHistory ||
     (chat.sessionId !== null && chat.isHydratingAttachments) ||
     awaitingHumanAnswer;
+  const composerControlsDisabled = composerInputDisabled || chat.waitResponse;
   // A question asked from the home page: copied into the composer, then sent
   // under the same conditions as the send button, once the agent is known.
   useInitialPrompt({
@@ -727,7 +724,12 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
   };
   const commands = useComposerCommands({
     onChatAction: (action) => {
-      if (composerControlsDisabled || chat.attachmentsUploading) return;
+      if (composerInputDisabled || chat.attachmentsUploading) return;
+      if (action === "fork") {
+        fork.forkLatest();
+        return;
+      }
+      if (chat.waitResponse) return;
       if (action === "clear" && chat.sessionId) setClearTarget(chat.sessionId);
       else startFresh();
     },
@@ -825,7 +827,14 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
       onSend={() => {
         if (!tourBlocksSend) commands.submit();
       }}
-      onInterrupt={chat.waitResponse && !chat.waitingForContentExplanation ? chat.handleAbort : undefined}
+      onInterrupt={
+        chat.waitResponse && !chat.waitingForContentExplanation
+          ? () => {
+              fork.cancelQueuedFork();
+              chat.handleAbort();
+            }
+          : undefined
+      }
       placeholder={
         chat.isReadOnly
           ? t("chatbot.readOnlyComposerPlaceholder")
@@ -866,7 +875,14 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
         })),
       }}
       aboveTextSlot={
-        chat.attachments.length > 0 ? (
+        fork.queued ? (
+          <div className={styles.queuedFork}>
+            <span role="status">{t("chatbot.fork.queued")}</span>
+            <Button type="button" color="secondary" variant="text" size="small" onClick={fork.cancelQueuedFork}>
+              {t("common.cancel")}
+            </Button>
+          </div>
+        ) : chat.attachments.length > 0 ? (
           <AttachmentChips attachments={chat.attachments} onRemove={chat.removeAttachment} />
         ) : undefined
       }
@@ -1162,7 +1178,7 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
                         hasAttachmentInventory={chat.hasAttachmentInventory}
                         forkAnchors={fork.anchors}
                         onFork={fork.fork}
-                        forkBusy={fork.busy}
+                        forkBusy={forkBusy}
                         pendingHitl={chat.pendingHitl}
                         pendingHitlTabs={chat.pendingHitlTabs}
                         onSelectHitlTab={chat.selectHitlTab}

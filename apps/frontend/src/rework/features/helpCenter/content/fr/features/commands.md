@@ -44,12 +44,20 @@ dans le menu, appuyez sur **Entrée** après l'avoir insérée.
 
 - `/new` ouvre une nouvelle conversation avec le même agent. Vous pouvez
   retrouver la précédente dans la liste des conversations.
+- `/fork` crée une branche à partir de la dernière réponse de l'assistant.
+  La conversation d'origine reste disponible.
 - `/clear` demande confirmation avant de supprimer la conversation et de
   repartir avec le même agent. L'accès du support est révoqué. La suppression
   de l'historique, des points de reprise, des pièces jointes et des fichiers
   générés suit le délai de conservation de votre espace.
 
-`$new` et `$clear` restent disponibles pour des prompts ou skills de ces noms.
+Si l'agent répond encore, `/fork` attend aussi les réponses aux messages déjà
+en file. La commande reste dans cet onglet. Pour annuler l'attente, cliquez
+sur **Annuler** ou quittez la conversation. Si la dernière réponse ne permet
+pas de créer une branche, un message vous en informe. Aucune réponse
+plus ancienne n'est sélectionnée automatiquement.
+
+`$new`, `$fork` et `$clear` restent disponibles pour des prompts ou skills de ces noms.
 Ils ne modifient jamais la conversation eux-mêmes.
 
 ## Lancer une commande

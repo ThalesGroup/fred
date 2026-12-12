@@ -90,10 +90,13 @@ vi.mock("./useManagedChat", () => ({ useManagedChat: () => chatValue }));
 vi.mock("../../../features/capabilities/useOpenSessionId", () => ({
   useOpenSessionId: () => chatValue?.sessionId ?? "",
 }));
-vi.mock("./useConversationFork", () => ({ useConversationFork: () => ({}) }));
+const forkLatest = vi.hoisted(() => vi.fn());
+const forkState = vi.hoisted(() => ({ queued: false, busy: false, cancelQueuedFork: vi.fn() }));
+vi.mock("./useConversationFork", () => ({ useConversationFork: () => ({ ...forkState, forkLatest }) }));
 vi.mock("@shared/molecules/RichInputField/RichInputField", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@shared/molecules/RichInputField/RichInputField")>()),
   RichInputField: (props: {
+    aboveTextSlot?: React.ReactNode;
     placeholder?: string;
     accessibleDescription?: string;
     sendDisabled?: boolean;
@@ -130,6 +133,7 @@ vi.mock("@shared/molecules/RichInputField/RichInputField", async (importOriginal
         data-character-limit={props.characterLimit}
         data-focus-request={props.focusEndRequestId}
       >
+        {props.aboveTextSlot}
         {props.inlineSkills?.tokens.map((token) => <SkillBadge key={token.name} {...token} />)}
         {props.inlineSkills?.promptTokens?.map((token) => (
           <button
@@ -706,6 +710,50 @@ describe("ManagedChatPage unavailable conversation", () => {
 const deleteSession = vi.fn();
 
 describe("ManagedChatPage new conversation action", () => {
+  it.each([true, false])("handles /fork locally even when streaming is %s", (waitResponse) => {
+    const handleSend = vi.fn();
+    const startNewConversation = vi.fn();
+    forkLatest.mockClear();
+    chatValue = { ...baseChatValue([]), input: "/fork", waitResponse, handleSend, startNewConversation };
+    const root = createRoot(document.createElement("div"));
+    try {
+      act(() => root.render(<ManagedChatPage />));
+      act(() => composerKeys.send?.());
+      expect(forkLatest).toHaveBeenCalledOnce();
+      expect(handleSend).not.toHaveBeenCalled();
+      expect(startNewConversation).not.toHaveBeenCalled();
+    } finally {
+      act(() => root.unmount());
+    }
+  });
+
+  it("allows cancellation while queued and keeps the composer locked during branch creation", () => {
+    chatValue = { ...baseChatValue([]), input: "/fork", waitResponse: true };
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    try {
+      forkState.queued = true;
+      act(() => root.render(<ManagedChatPage />));
+      expect(container.textContent).toContain("chatbot.fork.queued");
+      expect(container.querySelector('[data-testid="composer"]')?.getAttribute("data-composer-disabled")).toBe("true");
+      const cancel = Array.from(container.querySelectorAll("button")).find(
+        (button) => button.textContent === "common.cancel",
+      );
+      act(() => cancel!.click());
+      expect(forkState.cancelQueuedFork).toHaveBeenCalledOnce();
+      forkState.queued = false;
+      forkState.busy = true;
+      chatValue.waitResponse = false;
+      act(() => root.render(<ManagedChatPage />));
+      expect(container.textContent).not.toContain("chatbot.fork.queued");
+      expect(container.querySelector('[data-testid="composer"]')?.getAttribute("data-composer-disabled")).toBe("true");
+    } finally {
+      forkState.queued = false;
+      forkState.busy = false;
+      act(() => root.unmount());
+    }
+  });
+
   it.each(["new", "clear"])("starts fresh on /%s and only deletes after confirmation", async (action) => {
     const startNewConversation = vi.fn();
     const handleSend = vi.fn();

@@ -20,7 +20,9 @@ import styles from "./CommandMenu.module.css";
 import { TOUR_ANCHORS } from "@rework/features/onboarding/tourAnchors";
 import { isTourDemoPrompt } from "@rework/features/onboarding/runTour";
 
-export type ChatAction = "new" | "clear";
+export const CHAT_ACTIONS = ["new", "fork", "clear"] as const;
+export type ChatAction = (typeof CHAT_ACTIONS)[number];
+const actionIcons = { new: "add", fork: "call_split", clear: "delete" } as const;
 export type CommandMenuEntry = {
   /** Where the entry comes from, which is also the section it is listed under. */
   source: CommandMenuSource;
@@ -172,10 +174,7 @@ export const CommandMenu = memo(function CommandMenu({
                 {entry.kind === "skill" ? (
                   <Icon category="outlined" type="customPlatformSkill" />
                 ) : (
-                  <Icon
-                    category="outlined"
-                    type={entry.kind === "action" ? (entry.command === "new" ? "add" : "delete") : "chat"}
-                  />
+                  <Icon category="outlined" type={entry.kind === "action" ? actionIcons[entry.command] : "chat"} />
                 )}
               </span>
               <span className={styles.rowText}>

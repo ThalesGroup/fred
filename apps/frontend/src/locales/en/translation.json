@@ -933,6 +933,8 @@
       "attachment": "Attachment"
     },
     "fork": {
+      "noReply": "Cannot branch from the latest reply. Check that the Branch action is available.",
+      "queued": "Waiting for the final reply before branching.",
       "action": "Branch from this reply",
       "branch": "Conversation branch",
       "preparing": "Preparing branch...",
@@ -971,6 +973,7 @@
       },
       "actions": {
         "new": "New conversation with the same agent",
+        "fork": "Branch from the latest reply",
         "clear": "Delete this conversation and start over"
       },
       "loading": "Loading commands…",
@@ -6723,7 +6726,7 @@
         },
         "fork": {
           "title": "Branch from a reply",
-          "body": "Use Branch to continue from this reply in a new conversation. The branch keeps the context, available attachments sent by then, and eligible Office exports."
+          "body": "Choose Branch on any eligible reply or type /fork to branch from the latest reply. The branch keeps the context, available attachments sent by then, and eligible Office exports."
         },
         "trace": {
           "title": "How the agent worked",
@@ -6739,7 +6742,7 @@
         },
         "menu": {
           "title": "The command list",
-          "body": "It gathers the team's prompts, yours and, under \"Platform skills\", the agent's skills. With /, the Commands section also offers /new to start a conversation and /clear to delete it after confirmation."
+          "body": "It gathers the team's prompts, yours and, under \"Platform skills\", the agent's skills. With /, the Commands section offers /new to start a conversation, /fork to create a branch and /clear to delete the conversation after confirmation."
         },
         "skill": {
           "title": "Use a skill",

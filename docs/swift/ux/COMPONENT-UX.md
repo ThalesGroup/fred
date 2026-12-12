@@ -6073,6 +6073,13 @@ agent's runtime catalog (`Platform skills`), then `Commands` for a standalone
 slash query. `/new` starts a fresh conversation with the same agent. `/clear`
 first asks to delete the current conversation and revokes any shared support
 access on confirmation. The existing retention window and retry policy apply.
+`/fork` uses the latest assistant reply and the same checkpoint as Branch.
+While a turn is active, the command waits locally for that turn and earlier
+queued messages, including any approval steps. It never enters the runtime
+message queue. Cancelling, stopping the turn or leaving the conversation
+drops the pending command. If the last checkpoint remains unavailable,
+show an error without falling back to an older reply.
+
 Selecting an action completes its name. Submitting the exact line runs it
 locally, even when another command starts with the same letters. Inline text
 and `$` can never run these actions. Use `$` for a prompt or skill with a

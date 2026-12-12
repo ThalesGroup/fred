@@ -14,7 +14,12 @@
 
 import type { ThreadMessage } from "@rework/types/thread";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
-import type { ChatAction, CommandMenuEmptyReason, CommandMenuEntry } from "@shared/molecules/CommandMenu/CommandMenu";
+import {
+  CHAT_ACTIONS,
+  type ChatAction,
+  type CommandMenuEmptyReason,
+  type CommandMenuEntry,
+} from "@shared/molecules/CommandMenu/CommandMenu";
 import {
   commandQueryOf,
   type CommandChoice,
@@ -49,7 +54,6 @@ import type { SkillInvocation, TurnCommand } from "../../../../slices/runtime/ru
  * the row and send nothing. Resolution happens on submit, with the menu closed.
  */
 
-const CHAT_ACTIONS: readonly ChatAction[] = ["new", "clear"];
 const actionOf = (line: string) => CHAT_ACTIONS.find((name) => line === `/${name}`);
 const actionQuery = /^\/[a-z]*$/i;
 

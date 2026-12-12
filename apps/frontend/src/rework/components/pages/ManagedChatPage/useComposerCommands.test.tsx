@@ -113,7 +113,7 @@ function Host({
   agentInstanceId = "instance-1",
   personalTeamId,
 }: {
-  onChatAction?: (action: "new" | "clear") => void;
+  onChatAction?: (action: "new" | "fork" | "clear") => void;
   inlineEditor?: boolean;
   teamId?: string;
   agentInstanceId?: string;
@@ -260,7 +260,7 @@ describe("standalone chat actions", () => {
 
   it("adds a separate section only on slash and completes without executing", () => {
     type("/");
-    expect(sections().pop()).toEqual(["chatbot.commandMenu.sections.actions", ["/new", "/clear"]]);
+    expect(sections().pop()).toEqual(["chatbot.commandMenu.sections.actions", ["/new", "/fork", "/clear"]]);
     type("$");
     expect(labels()).toEqual(["$search", "$summary"]);
     type("/cl");
@@ -272,7 +272,7 @@ describe("standalone chat actions", () => {
     expect(onSend).not.toHaveBeenCalled();
   });
 
-  it.each(["new", "clear"])("runs /%s even when a longer prompt matches", (name) => {
+  it.each(["new", "fork", "clear"])("runs /%s even when a longer prompt matches", (name) => {
     listResult = { data: [{ ...PROMPTS[0], command: name + "-notes" }] };
     type("/" + name);
     press("Enter");
@@ -281,7 +281,7 @@ describe("standalone chat actions", () => {
     expect(onRunCommand).not.toHaveBeenCalled();
   });
 
-  it.each(["$new", "$clear", "explain /clear", "/new please", "/clear /new"])(
+  it.each(["$new", "$fork", "explain /fork", "/fork please", "$clear", "explain /clear", "/new please", "/clear /new"])(
     "never runs an action for %s",
     async (draft) => {
       type(draft);

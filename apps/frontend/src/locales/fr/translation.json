@@ -933,6 +933,8 @@
       "attachment": "Pièce jointe"
     },
     "fork": {
+      "noReply": "Impossible de créer une branche à partir de la dernière réponse. Vérifiez que l'action Brancher est disponible.",
+      "queued": "En attente de la dernière réponse pour créer la branche.",
       "action": "Brancher à partir de cette réponse",
       "branch": "Branche de conversation",
       "preparing": "Préparation de la branche...",
@@ -971,6 +973,7 @@
       },
       "actions": {
         "new": "Nouvelle conversation avec le même agent",
+        "fork": "Créer une branche à partir de la dernière réponse",
         "clear": "Supprimer cette conversation et repartir à zéro"
       },
       "loading": "Chargement des commandes…",
@@ -6723,7 +6726,7 @@
         },
         "fork": {
           "title": "Repartir d'une réponse",
-          "body": "Utilisez Brancher pour repartir de cette réponse dans une nouvelle conversation. La branche reprend le contexte, les pièces jointes envoyées jusque-là et encore disponibles, ainsi que les exports Office éligibles."
+          "body": "Utilisez Brancher sur la réponse de votre choix ou tapez /fork pour repartir de la dernière réponse. La branche reprend le contexte, les pièces jointes envoyées jusque-là et encore disponibles, ainsi que les exports Office éligibles."
         },
         "trace": {
           "title": "Comment l'agent a travaillé",
@@ -6739,7 +6742,7 @@
         },
         "menu": {
           "title": "La liste des commandes",
-          "body": "Elle regroupe les prompts de l'équipe, les vôtres et, sous \"Skills plateforme\", les skills de l'agent. Avec /, la rubrique Commandes propose aussi /new pour ouvrir une conversation et /clear pour la supprimer après confirmation."
+          "body": "Elle regroupe les prompts de l'équipe, les vôtres et, sous \"Skills plateforme\", les skills de l'agent. Avec /, la rubrique Commandes propose /new pour ouvrir une conversation, /fork pour créer une branche et /clear pour supprimer la conversation après confirmation."
         },
         "skill": {
           "title": "Utiliser un skill",

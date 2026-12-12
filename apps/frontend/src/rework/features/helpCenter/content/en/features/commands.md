@@ -42,12 +42,19 @@ menu, press **Enter** after inserting it.
 
 - `/new` opens a new conversation with the same agent. You can return to
   the previous one from the conversation list.
+- `/fork` branches from the latest assistant reply. The original conversation
+  remains available.
 - `/clear` asks for confirmation before deleting the conversation and starting
   over with the same agent. Support access is revoked. History, checkpoints,
   attachments and generated files are erased according to your space's
   retention policy.
 
-`$new` and `$clear` can still invoke prompts or skills with those names.
+If the agent is still working, `/fork` waits for the current reply and any
+messages already queued. The command stays in this tab. Choose **Cancel**
+or leave the conversation to stop waiting. If branching is unavailable on
+the latest reply, you see an error. Earlier replies are never selected automatically.
+
+`$new`, `$fork` and `$clear` can still invoke prompts or skills with those names.
 They never trigger conversation actions.
 
 ## Run a command

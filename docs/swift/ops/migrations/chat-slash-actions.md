@@ -29,6 +29,9 @@ erasure pending for retry.
 
 ## Validation
 
+Submit `/fork` while a reply is streaming and verify the branch includes
+the completed reply. Check that the source conversation is still available.
+
 In a disposable conversation, generate a workbook. Confirm `/clear` and check
 that a fresh chat opens with the same agent. After the retention window, verify
 that the purge completes and that the workbook and preview are gone.
