@@ -3721,7 +3721,7 @@ use `upgrade_sqlite_database`.
 
 Note for test authors: a suite that boots a pod against a **persistent** SQLite
 file (`apps/fred-agents/config/configuration.yaml` points at
-`~/.fred/fred-agents/runtime.sqlite3`) must migrate it itself. Such a file left
+`~/.fred/fred.sqlite3`) must migrate it itself. Such a file left
 over from before this change already contains `session_history`, so the guard
 stays quiet locally and fires only on a clean runner — which is exactly how this
 was missed locally and caught by CI.
