@@ -23,10 +23,15 @@ const LISTED: i64 = 20;
 #[serde(deny_unknown_fields)]
 #[into_params(parameter_in = Query)]
 pub struct AgentTurnsQuery {
-    /// Inclusive start; at most 366 days before `until`.
+    /// Inclusive start, rounded down to its UTC day; at most 366 days before `until`.
     pub since: DateTime<Utc>,
-    /// Exclusive end.
+    /// Exclusive end, rounded up to the next UTC midnight.
     pub until: DateTime<Utc>,
+}
+
+/// Midnight UTC of the instant's day.
+fn day_start(at: DateTime<Utc>) -> DateTime<Utc> {
+    at.date_naive().and_time(chrono::NaiveTime::MIN).and_utc()
 }
 
 #[derive(Serialize, sqlx::FromRow, utoipa::ToSchema)]
@@ -40,7 +45,8 @@ pub struct AgentTurns {
 }
 
 /// The project's most active agents over the period, most turns first, at most 20.
-/// Requires Read on the project.
+/// Requires Read on the project. Whole UTC days only, so a member cannot time
+/// other members' conversations; platform agents are not listed.
 #[utoipa::path(get, path = "/spaces/{id}/agent-turns", operation_id = "project_agent_turns",
     params(("id" = Uuid, Path), AgentTurnsQuery), responses(
         (status = 200, body = [AgentTurns]), (status = 401, body = ErrorBody),
@@ -53,7 +59,13 @@ async fn project_agent_turns(
     ApiPath(id): ApiPath<Uuid>,
     ApiQuery(query): ApiQuery<AgentTurnsQuery>,
 ) -> AppResult<Json<Vec<AgentTurns>>> {
-    if query.since >= query.until || query.until - query.since > Duration::days(366) {
+    let since = day_start(query.since);
+    let until = if day_start(query.until) == query.until {
+        query.until
+    } else {
+        day_start(query.until) + Duration::days(1)
+    };
+    if query.since >= query.until || until - since > Duration::days(366) {
         return Err(AppError::Unprocessable(
             "since must precede until by at most 366 days".into(),
         ));
@@ -75,12 +87,13 @@ async fn project_agent_turns(
                from model_usage where space_id = $1 and occurred_at >= $2 and occurred_at < $3
                group by agent_instance_id) u
          left join agent_instance a on a.agent_instance_id = u.agent_instance_id
+         where a.platform_role is null
          order by u.turns desc, u.agent_instance_id
          limit $4",
     )
     .bind(id)
-    .bind(query.since)
-    .bind(query.until)
+    .bind(since)
+    .bind(until)
     .bind(LISTED)
     .fetch_all(&mut *tx)
     .await?;

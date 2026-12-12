@@ -205,3 +205,4 @@ create index project_team_agent_instance on project_team_agent (agent_instance_i
 -- space: a project lists its most recent members first. A grant is never rewritten
 -- (`on conflict do nothing`), so the time survives later role changes.
 alter table space_role_grant add column granted_at timestamptz not null default now();
+create index space_role_joined on space_role_grant(space_id, role, granted_at desc);

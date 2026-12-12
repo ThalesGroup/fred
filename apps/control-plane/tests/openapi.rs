@@ -248,6 +248,7 @@ fn all_registered_routes_have_a_unique_operation_and_auth_contract() {
         "get /spaces/{id}/deletion",
         "get /spaces/{id}/members",
         "get /spaces/{id}/member-candidates",
+        "get /spaces/{id}/recent-members",
         "put /spaces/{id}/roles/{role}/{user}",
         "delete /spaces/{id}/roles/{role}/{user}",
         "post /folders",

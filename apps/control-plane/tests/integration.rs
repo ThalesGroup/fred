@@ -5654,6 +5654,18 @@ async fn owner_team_membership_governance() {
         [Role::Member, Role::Owner]
     );
     assert!(reads(&e, "alice", team.id).await);
+    // The latest to join come first, whatever their name, for any roster reader.
+    let latest = control_plane::space_members::recent(&e.pool, &directory, "bob", team.id, 1)
+        .await
+        .unwrap();
+    assert_eq!(latest.items.len(), 1);
+    assert_eq!(latest.items[0].user.id, "bob");
+    assert!(latest.next_cursor.is_none());
+    assert!(
+        control_plane::space_members::recent(&e.pool, &directory, "bob", team.id, 0)
+            .await
+            .is_err()
+    );
     // The organization's roster belongs to its owners and admins, not to every member.
     for (caller, allowed) in [
         ("governor", true),

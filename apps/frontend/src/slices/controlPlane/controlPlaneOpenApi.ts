@@ -1267,6 +1267,14 @@ const injectedRtkApi = api.injectEndpoints({
     teamProjects: build.query<TeamProjectsApiResponse, TeamProjectsApiArg>({
       query: (queryArg) => ({ url: `/control-plane/v1/spaces/${queryArg.id}/projects` }),
     }),
+    recentSpaceMembers: build.query<RecentSpaceMembersApiResponse, RecentSpaceMembersApiArg>({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/spaces/${queryArg.id}/recent-members`,
+        params: {
+          limit: queryArg.limit,
+        },
+      }),
+    }),
     grant: build.mutation<GrantApiResponse, GrantApiArg>({
       query: (queryArg) => ({
         url: `/control-plane/v1/spaces/${queryArg.id}/roles/${queryArg.role}/${queryArg.user}`,
@@ -3465,9 +3473,9 @@ export type UpdateTeamParametersApiArg = {
 export type ProjectAgentTurnsApiResponse = /** status 200 undefined */ AgentTurns[];
 export type ProjectAgentTurnsApiArg = {
   id: string;
-  /** Inclusive start; at most 366 days before `until`. */
+  /** Inclusive start, rounded down to its UTC day; at most 366 days before `until`. */
   since: string;
-  /** Exclusive end. */
+  /** Exclusive end, rounded up to the next UTC midnight. */
   until: string;
 };
 export type GetTeamAvatarApiResponse = /** status 200 undefined */ string;
@@ -3567,6 +3575,12 @@ export type RemoveSpaceMemberApiArg = {
 export type TeamProjectsApiResponse = /** status 200 undefined */ ProjectCard[];
 export type TeamProjectsApiArg = {
   id: string;
+};
+export type RecentSpaceMembersApiResponse = /** status 200 undefined */ SpaceMembers;
+export type RecentSpaceMembersApiArg = {
+  id: string;
+  /** How many members, 1 to 20; 5 by default. */
+  limit?: number;
 };
 export type GrantApiResponse = unknown;
 export type GrantApiArg = {
@@ -9532,6 +9546,8 @@ export const {
   useRemoveSpaceMemberMutation,
   useTeamProjectsQuery,
   useLazyTeamProjectsQuery,
+  useRecentSpaceMembersQuery,
+  useLazyRecentSpaceMembersQuery,
   useGrantMutation,
   useRevokeMutation,
   useSummaryQuery,

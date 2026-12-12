@@ -2621,4 +2621,19 @@ async fn any_project_member_reads_turns_per_agent_without_tokens() {
         read("outsider", project.id, "2026-01-01T00:00:00Z").await.0,
         403
     );
+    // Bounds round out to whole days: a narrower window cannot time a conversation.
+    let (status, rounded) = read("bob", project.id, "2026-01-01T10:59:00Z").await;
+    assert_eq!(status, 200, "{rounded}");
+    assert_eq!(rounded, turns);
+    // A platform agent, such as the process assistant, is not listed.
+    sqlx::query("update agent_instance set platform_role = 'process_assistant' where agent_instance_id = $1")
+        .bind(quiet)
+        .execute(&f.pool)
+        .await
+        .unwrap();
+    let (_, without) = read("bob", project.id, "2026-01-01T00:00:00Z").await;
+    assert_eq!(
+        without,
+        json!([{"agent_instance_id": busy, "display_name": "Rédacteur", "turns": 2}])
+    );
 }
