@@ -269,6 +269,7 @@ from fred_runtime.capabilities.platform_ports import (
     team_authorizer_binder,
 )
 from fred_runtime.capabilities.preparation_artifacts import BoundPreparationArtifacts
+from fred_runtime.capabilities.preparation_delivery import mount_preparation_delivery
 from fred_runtime.capabilities.vision_client import SaveVisionAvailabilityClient
 from fred_runtime.common.kf_markdown_media_client import KfMarkdownMediaClient
 from fred_runtime.common.outbound_credentials import (
@@ -9882,6 +9883,7 @@ def create_agent_app(
         )
     )
     api_router.include_router(conversation_trace_history_router)
+    mount_preparation_delivery(api_router, config, capability_registry)
 
     # Capability routers (#1979, RFC §9.1): each capability that ships a
     # `manifest.router` is auto-mounted under `/capabilities/{id}` with the
