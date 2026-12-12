@@ -992,6 +992,33 @@ pub(crate) async fn rename_page_in_transaction(
         .map_err(app_error)
 }
 
+/// Rewrites an ordinary page's text from its current text as a new published
+/// revision, same contract as `create_page_in_transaction`.
+pub(crate) async fn edit_page_in_transaction(
+    conn: &mut PgConnection,
+    space: Uuid,
+    person: &str,
+    id: Uuid,
+    edit: impl FnOnce(&str) -> String,
+) -> crate::error::AppResult<()> {
+    let current = page(conn, space, id).await.map_err(app_error)?;
+    let content_md = edit(&current.content_md);
+    write_content(
+        conn,
+        &super::index_pg::PostgresIndex,
+        space,
+        person,
+        id,
+        UpdateWikiContentRequest {
+            content_md,
+            base_revision_id: current.revision_id,
+        },
+    )
+    .await
+    .map(drop)
+    .map_err(app_error)
+}
+
 fn app_error(error: Error) -> AppError {
     match error {
         Error::App(error) => error,

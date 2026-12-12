@@ -68,6 +68,13 @@ in the **Livrables** folders and ask you before linking a document to a
 deliverable. To give another agent this skill, turn on its
 [Project process](/help/en/features/capabilities#project-process) capability.
 
+## Follow-up in the Wiki
+
+Each activity has its page in the project Wiki. When an activity is validated
+or reopened, the platform adds a dated line, with the person's name and the
+linked deliverables, to the **Suivi automatique** section at the bottom of the
+page. Write your notes above that section: the platform leaves them untouched.
+
 ## For administrators
 
 In **Platform prompts**, the **Process assistant** tab sets the assistant's

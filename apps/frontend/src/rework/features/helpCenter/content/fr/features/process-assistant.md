@@ -73,6 +73,14 @@ relier un document à un livrable. Pour donner ce savoir-faire à un autre
 agent, activez sa capacité
 [Processus du projet](/help/fr/features/capabilities#processus-du-projet).
 
+## Le suivi dans le Wiki
+
+Chaque activité a sa page dans le Wiki du projet. Quand une activité est
+validée ou rouverte, la plateforme ajoute une ligne datée, avec le nom de la
+personne et les livrables reliés, dans la section **Suivi automatique** en bas
+de la page. Écrivez vos notes au-dessus de cette section : la plateforme n'y
+touche pas.
+
 ## Pour les administrateurs
 
 Dans **Prompts plateforme**, l'onglet **Assistant processus** règle les

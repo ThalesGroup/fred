@@ -17,13 +17,18 @@
 //! enablement is an application check of the Wiki routes, not a storage rule, and
 //! the pages become visible once the Wiki is enabled.
 //!
+//! Each activity page ends with a « Suivi automatique » section where the platform
+//! appends one dated line per validation or reopening, in the action's transaction.
+//! People write above it; the platform never changes a line it did not just add,
+//! and re-creates the heading at the end of the page when someone removed it.
+//!
 //! The same pass previews an application: it then only reads, counts what it
 //! would create or rename, and gives anything it would create a placeholder id
 //! under which nothing lives yet.
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use fred_business_process::process::ProcessDefinition;
+use fred_business_process::process::{ProcessDefinition, ProcessState};
 use sqlx::{PgConnection, types::Json as SqlJson};
 use uuid::Uuid;
 
@@ -32,6 +37,7 @@ use crate::{knowledge_bases::documents::require_manual_folder, spaces};
 
 const INPUTS: &str = "Entrants";
 const DELIVERABLES: &str = "Livrables";
+const FOLLOW_UP: &str = "## Suivi automatique";
 
 /// Folder names keep the numbering and replace the slashes a folder refuses.
 fn folder_name(name: &str) -> AppResult<String> {
@@ -432,6 +438,98 @@ async fn page(
     Ok(Some(id))
 }
 
+/// What the follow-up line of an activity records.
+pub(super) enum FollowUp {
+    Validated,
+    Reopened,
+}
+
+/// Appends the action's line to the activity's page, which is created when
+/// missing; returns the page map to store. `author` is the person's display name.
+#[allow(clippy::too_many_arguments)]
+pub(super) async fn follow_up(
+    conn: &mut PgConnection,
+    space: Uuid,
+    person: &str,
+    author: &str,
+    def: &ProcessDefinition,
+    state: &ProcessState,
+    mapped: &ProcessWikiPages,
+    activity: &str,
+    event: FollowUp,
+) -> AppResult<ProcessWikiPages> {
+    let pages = pages(conn, space, person, def, mapped, &[activity]).await?;
+    // A Wiki file holding the page title leaves the activity without a page.
+    let Some(&page) = pages.activities.get(activity) else {
+        return Ok(pages);
+    };
+    // Process pages are written in French: French date, French time zone.
+    let date: String = sqlx::query_scalar(
+        "select to_char(clock_timestamp() at time zone 'Europe/Paris', 'DD/MM/YYYY')",
+    )
+    .fetch_one(&mut *conn)
+    .await?;
+    let line = match event {
+        FollowUp::Reopened => format!("- Rouverte le {date} par {author}"),
+        FollowUp::Validated => {
+            let linked: Vec<&str> = def
+                .activity(activity)
+                .map(|(_, a)| {
+                    a.deliverables
+                        .iter()
+                        .filter(|d| {
+                            state
+                                .deliverables
+                                .get(&d.key)
+                                .is_some_and(|link| link.document_id.is_some())
+                        })
+                        .map(|d| d.name.trim())
+                        .collect()
+                })
+                .unwrap_or_default();
+            if linked.is_empty() {
+                format!("- Validée le {date} par {author}")
+            } else {
+                format!(
+                    "- Validée le {date} par {author} — livrables : {}",
+                    linked.join(", ")
+                )
+            }
+        }
+    };
+    crate::wiki::edit_page_in_transaction(conn, space, person, page, |content| {
+        append_follow_up(content, &line)
+    })
+    .await?;
+    Ok(pages)
+}
+
+/// `line` goes after the last line of the follow-up section, which runs to the
+/// next heading or the end of the page; every other line stays as it was.
+fn append_follow_up(content: &str, line: &str) -> String {
+    let lines: Vec<&str> = content.lines().collect();
+    let Some(heading) = lines.iter().rposition(|l| l.trim() == FOLLOW_UP) else {
+        let body = content.trim_end();
+        let gap = if body.is_empty() { "" } else { "\n\n" };
+        return format!("{body}{gap}{FOLLOW_UP}\n\n{line}\n");
+    };
+    let end = lines[heading + 1..]
+        .iter()
+        .position(|l| l.starts_with('#'))
+        .map_or(lines.len(), |i| heading + 1 + i);
+    let last = (heading..end)
+        .rev()
+        .find(|&i| !lines[i].trim().is_empty())
+        .unwrap_or(heading);
+    let mut out = lines[..=last].to_vec();
+    if last == heading {
+        out.push("");
+    }
+    out.push(line);
+    out.extend_from_slice(&lines[last + 1..]);
+    out.join("\n") + "\n"
+}
+
 /// The page `page` ensures: under `parent`, the `mapped` one if still live.
 struct Target<'a> {
     parent: Option<Uuid>,
@@ -578,7 +676,30 @@ fn keep(
 
 #[cfg(test)]
 mod tests {
-    use super::strip_number;
+    use super::{append_follow_up, strip_number};
+
+    #[test]
+    fn follow_up_appends_under_its_heading_and_nowhere_else() {
+        let page = "# 1.1 Analyser\n\nNotes de l'équipe.\n";
+        let once = append_follow_up(page, "- Validée le 01/12/2026 par A");
+        assert_eq!(
+            once,
+            "# 1.1 Analyser\n\nNotes de l'équipe.\n\n## Suivi automatique\n\n- Validée le 01/12/2026 par A\n"
+        );
+        let twice = append_follow_up(&once, "- Rouverte le 02/12/2026 par B");
+        assert!(twice.starts_with(&once.trim_end().to_string()));
+        assert!(twice.ends_with("- Validée le 01/12/2026 par A\n- Rouverte le 02/12/2026 par B\n"));
+        // A section someone wrote after the log keeps its place.
+        let after = format!("{twice}\n## Annexe\n\nTexte\n");
+        assert_eq!(
+            append_follow_up(&after, "- Validée le 03/12/2026 par A"),
+            format!(
+                "{}- Validée le 03/12/2026 par A\n\n## Annexe\n\nTexte\n",
+                twice
+            )
+        );
+        assert_eq!(append_follow_up("", "- x"), "## Suivi automatique\n\n- x\n");
+    }
 
     #[test]
     fn strips_only_a_leading_number() {

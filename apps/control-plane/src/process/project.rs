@@ -871,6 +871,26 @@ pub(super) async fn act_on_project_process(
         .await?;
         corpus::store(&mut tx, space.id, None, &pages).await?;
     }
+    let follow_up = match body.action {
+        ActionKind::ValidateActivity => Some(corpus::FollowUp::Validated),
+        ActionKind::ReopenActivity => Some(corpus::FollowUp::Reopened),
+        _ => None,
+    };
+    if let (Some(event), Some(activity)) = (follow_up, body.target.as_deref()) {
+        let pages = corpus::follow_up(
+            &mut tx,
+            space.id,
+            &user.uid,
+            &display_name(&user),
+            &def,
+            &state,
+            &row.wiki_pages,
+            activity,
+            event,
+        )
+        .await?;
+        corpus::store(&mut tx, space.id, None, &pages).await?;
+    }
     let target = body.target.as_deref().map(|t| truncate(t, 64));
     journal(
         &mut tx,
@@ -891,6 +911,22 @@ pub(super) async fn act_on_project_process(
     .await?;
     tx.commit().await?;
     Ok(Json(view(&s, &user, &space).await?))
+}
+
+/// "First Last" from the person's token, else their username.
+fn display_name(user: &CurrentUser) -> String {
+    let full = [user.first_name.as_deref(), user.last_name.as_deref()]
+        .into_iter()
+        .flatten()
+        .map(str::trim)
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ");
+    if full.is_empty() {
+        user.username.clone()
+    } else {
+        full
+    }
 }
 
 #[utoipa::path(operation_id = "process_open_activity_page", post,

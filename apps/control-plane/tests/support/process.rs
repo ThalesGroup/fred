@@ -274,6 +274,41 @@ async fn process_team_publication_project_instance_and_decisions() {
         }
     };
     let as_uuid = |value: &Value| Uuid::parse_str(value.as_str().unwrap()).unwrap();
+    let page_text = |id: &Value| {
+        let pool = pool.clone();
+        let id = as_uuid(id);
+        async move {
+            sqlx::query_scalar::<_, String>(
+                "select r.content_md from wiki_page p join wiki_revision r on r.revision_id = p.current_revision_id
+                 where p.page_id = $1 and p.space_id = $2",
+            )
+            .bind(id)
+            .bind(project)
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+        }
+    };
+    // A person's edit, as the Wiki writes it: a new published revision.
+    let write_page = |id: &Value, text: String| {
+        let pool = pool.clone();
+        let id = as_uuid(id);
+        async move {
+            let mut tx = pool.begin().await.unwrap();
+            let revision = Uuid::new_v4();
+            sqlx::query("insert into wiki_revision(revision_id,space_id,page_id,entry_kind,content_md,status,author_user_id) values($1,$2,$3,'page',$4,'published','editor')")
+                .bind(revision).bind(project).bind(id).bind(text).execute(&mut *tx).await.unwrap();
+            sqlx::query("update wiki_revision set status='superseded' where revision_id=(select current_revision_id from wiki_page where page_id=$1)")
+                .bind(id).execute(&mut *tx).await.unwrap();
+            sqlx::query("update wiki_page set current_revision_id=$2 where page_id=$1")
+                .bind(id)
+                .bind(revision)
+                .execute(&mut *tx)
+                .await
+                .unwrap();
+            tx.commit().await.unwrap();
+        }
+    };
     let folders = associated.1["folders"].clone();
     let qualification = &folders["phases"]["qualification"];
     assert_eq!(
@@ -446,17 +481,83 @@ async fn process_team_publication_project_instance_and_decisions() {
     )
     .await;
     assert_eq!(validated.0, 200, "{validated:?}");
+    // Validation appends a dated line to the activity page, under the platform's heading.
+    let today: String = sqlx::query_scalar(
+        "select to_char(clock_timestamp() at time zone 'Europe/Paris', 'DD/MM/YYYY')",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let validated_line = format!("- Validée le {today} par editor");
+    let reopened_line = format!("- Rouverte le {today} par editor");
+    assert_eq!(
+        page_text(&analyser_page).await,
+        format!("# 1.1 Analyser le DCE\n\n## Suivi automatique\n\n{validated_line}\n")
+    );
+    // People write above the section; reopening then validating again only appends.
+    let notes = "# 1.1 Analyser le DCE\n\nNotre analyse, écrite à la main.\n";
+    write_page(
+        &analyser_page,
+        format!("{notes}\n## Suivi automatique\n\n{validated_line}\n"),
+    )
+    .await;
+    let mut revision = 4;
+    for action in ["reopen_activity", "validate_activity"] {
+        let done = act(
+            "editor",
+            json!({"request_id": Uuid::new_v4(), "action": action,
+            "target": "analyser_dce", "expected_state_revision": revision}),
+        )
+        .await;
+        assert_eq!(done.0, 200, "{done:?}");
+        revision += 1;
+    }
+    assert_eq!(
+        page_text(&analyser_page).await,
+        format!(
+            "{notes}\n## Suivi automatique\n\n{validated_line}\n{reopened_line}\n{validated_line}\n"
+        )
+    );
+    // A removed heading comes back at the end of the page, people's text untouched.
+    write_page(&analyser_page, notes.to_owned()).await;
+    for action in ["reopen_activity", "validate_activity"] {
+        let done = act(
+            "editor",
+            json!({"request_id": Uuid::new_v4(), "action": action,
+            "target": "analyser_dce", "expected_state_revision": revision}),
+        )
+        .await;
+        assert_eq!(done.0, 200, "{done:?}");
+        revision += 1;
+    }
+    assert_eq!(
+        page_text(&analyser_page).await,
+        format!("{notes}\n## Suivi automatique\n\n{reopened_line}\n{validated_line}\n")
+    );
+    // A refused action writes nothing.
+    let refused = act(
+        "editor",
+        json!({"request_id": Uuid::new_v4(), "action": "validate_activity",
+        "target": "analyser_dce", "expected_state_revision": revision}),
+    )
+    .await;
+    assert_eq!(refused.0, 409, "{refused:?}");
+    assert!(
+        page_text(&analyser_page)
+            .await
+            .ends_with(&format!("{reopened_line}\n{validated_line}\n"))
+    );
     let no_go = act(
         "editor",
         json!({"request_id": Uuid::new_v4(), "action": "decide_no_go",
-        "target": "qualification", "expected_state_revision": 4}),
+        "target": "qualification", "expected_state_revision": revision}),
     )
     .await;
     assert_eq!(no_go.0, 422, "No-Go needs a comment: {no_go:?}");
     let unknown_document = act(
         "editor",
         json!({"request_id": Uuid::new_v4(), "action": "link_deliverable",
-        "target": "synthese_dce", "document_id": Uuid::new_v4(), "expected_state_revision": 4}),
+        "target": "synthese_dce", "document_id": Uuid::new_v4(), "expected_state_revision": revision}),
     )
     .await;
     assert_eq!(unknown_document.0, 422, "{unknown_document:?}");
