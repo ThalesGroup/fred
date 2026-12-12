@@ -14,7 +14,8 @@ pub struct ProcessState {
     pub activities: BTreeMap<String, ActivityState>,
     #[serde(default)]
     pub phases: BTreeMap<String, PhaseState>,
-    /// Deliverable or expected document key -> linked project document.
+    /// Deliverable or expected document key -> linked project document. Control
+    /// Plane drops a link once its document is deleted: only live links count.
     #[serde(default)]
     pub deliverables: BTreeMap<String, DeliverableLink>,
     #[serde(default)]
@@ -376,7 +377,7 @@ pub fn derive_view(def: &ProcessDefinition, state: &ProcessState) -> ProcessView
             comment: Some("-".into()),
             document_id: None,
         };
-        check(def, state, &request).is_ok()
+        check_action(def, state, &request).is_ok()
     };
     let mut phases = Vec::with_capacity(def.phases.len());
     let (mut done, mut total) = (0u32, 0u32);
@@ -491,16 +492,35 @@ fn require_comment(request: &ProcessAction) -> Result<(), ActionRefusal> {
     Ok(())
 }
 
+/// The decided phase that freezes a deliverable's link: the phase whose activity
+/// produces it, or whose gate requires it. Reopening the phase unfreezes it.
+fn frozen_by<'d>(def: &'d ProcessDefinition, state: &ProcessState, key: &str) -> Option<&'d Phase> {
+    def.phases.iter().find(|phase| {
+        decision(state, &phase.key).is_some()
+            && (phase
+                .activities
+                .iter()
+                .any(|a| a.deliverables.iter().any(|d| d.key == key))
+                || phase
+                    .gate
+                    .as_ref()
+                    .is_some_and(|g| g.requires.iter().any(|r| r == key)))
+    })
+}
+
 /// What the state allows, before any role check.
-fn check(
+pub fn check_action(
     def: &ProcessDefinition,
     state: &ProcessState,
     request: &ProcessAction,
 ) -> Result<(), ActionRefusal> {
     use ActionKind as A;
     let status = process_status(def, state);
-    if matches!(status, ProcessStatus::Done | ProcessStatus::NoGo) {
-        return conflict("The process is finished.");
+    // A finished process only takes an explicit reopening of one of its phases.
+    if matches!(status, ProcessStatus::Done | ProcessStatus::NoGo)
+        && request.action != A::ReopenPhase
+    {
+        return conflict("The process is finished: reopen one of its phases first.");
     }
     match request.action {
         A::StartActivity
@@ -640,8 +660,28 @@ fn check(
             if def.producer(key).is_none() && !def.expected.iter().any(|e| e.key == key) {
                 return refuse(RefusalKind::NotFound, "Unknown deliverable.");
             }
+            if let Some(phase) = frozen_by(def, state, key) {
+                return conflict(format!(
+                    "Phase \"{}\" is decided: reopen it before changing its deliverables.",
+                    phase.name
+                ));
+            }
             Ok(())
         }
+    }
+}
+
+/// Skipping or reopening belongs to whoever decides: the role that validates the
+/// activity or phase, else any writer, and always a project Owner.
+fn require_decider(actor: &Actor<'_>, role: Option<&str>, what: &str) -> Result<(), ActionRefusal> {
+    match role {
+        Some(role) if !actor.is_owner && !actor.roles.contains(role) => refuse(
+            RefusalKind::Forbidden,
+            format!(
+                "Only a member of role `{role}`, who validates {what}, or a project Owner can do this."
+            ),
+        ),
+        _ => Ok(()),
     }
 }
 
@@ -663,7 +703,7 @@ pub fn apply_action(
     actor: &Actor<'_>,
 ) -> Result<ProcessState, ActionRefusal> {
     use ActionKind as A;
-    check(def, state, request)?;
+    check_action(def, state, request)?;
     let mut next = state.clone();
     let key = request.target.clone().unwrap_or_default();
     match request.action {
@@ -676,8 +716,12 @@ pub fn apply_action(
             let Some((_, activity)) = def.activity(&key) else {
                 return refuse(RefusalKind::NotFound, "Unknown activity.");
             };
-            if request.action == A::ValidateActivity {
-                require_role(actor, activity.review_by.as_deref())?;
+            match request.action {
+                A::ValidateActivity => require_role(actor, activity.review_by.as_deref())?,
+                A::ReopenActivity | A::SkipActivity => {
+                    require_decider(actor, activity.review_by.as_deref(), "this activity")?;
+                }
+                _ => {}
             }
             let entry = next.activities.entry(key.clone()).or_default();
             match request.action {
@@ -712,6 +756,15 @@ pub fn apply_action(
             });
         }
         A::SkipPhase => {
+            let phase = def.phase(&key).ok_or(ActionRefusal {
+                kind: RefusalKind::NotFound,
+                message: "Unknown phase.".into(),
+            })?;
+            require_decider(
+                actor,
+                phase.gate.as_ref().and_then(|g| g.by.as_deref()),
+                "this phase",
+            )?;
             next.phases.entry(key).or_default().decision = Some(PhaseDecision::Skipped);
         }
         A::ReopenPhase => {

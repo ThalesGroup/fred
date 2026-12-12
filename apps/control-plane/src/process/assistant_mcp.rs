@@ -266,13 +266,21 @@ async fn open(state: &AppState, bound: &Bound) -> AppResult<Linked> {
 }
 
 /// Enabled agents of the team, and of the project in a project, as an activity
-/// names them.
+/// names them. A project lists its team's agents only to a person who reads
+/// the team: placement is not a grant.
 async fn agents(
     conn: &mut PgConnection,
+    person: &str,
     space: &crate::domain::Space,
 ) -> AppResult<Vec<ListedAgent>> {
-    let spaces: Vec<Uuid> = match space.kind {
-        SpaceKind::Project => space.parent_id.into_iter().chain([space.id]).collect(),
+    let spaces: Vec<Uuid> = match (space.kind, space.parent_id) {
+        (SpaceKind::Project, Some(team)) => {
+            authorization::readable_path(&mut *conn, person, &[team], None)
+                .await?
+                .into_iter()
+                .chain([space.id])
+                .collect()
+        }
         _ => vec![space.id],
     };
     let rows: Vec<(SpaceKind, String, String, Option<String>)> = sqlx::query_as(
@@ -320,7 +328,7 @@ impl Server {
                 let mut linked = open(&self.state, bound).await?;
                 let (yaml, revision) = linked.draft(false).await?;
                 let report = bp::parse_process(&yaml, linked.scope());
-                let agents = agents(&mut linked.tx, &linked.space).await?;
+                let agents = agents(&mut linked.tx, &bound.person, &linked.space).await?;
                 let documents: Vec<ListedDocument> = if linked.definition.is_none() {
                     sqlx::query_as(
                         "select id, name from document where space_id = $1 and purpose = 'source'

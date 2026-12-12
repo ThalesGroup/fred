@@ -140,7 +140,22 @@ process is still associated or applied, with a warning, and that role's decision
 wait for an assignee. Agents a process specifies are
 created as ordinary project agents when a person associates or applies it; their
 references become `project/<logical name>`. A process never modifies or deletes
-an agent or a document.
+an agent or a document. Team agents a process names join the project only when
+the applying person reads the team and the agent is enabled, as when added by hand.
+
+A decision belongs to whoever takes it: skipping an activity or reopening it is
+reserved to its `review_by` role, skipping an optional phase or reopening it to
+its gate's role, and the project Owner can always do both; without a deciding
+role, any writer can. Once a phase is decided (skipped included), the links of
+its deliverables and of those its gate requires are frozen, and the draft cannot
+change it, until it is reopened. A link counts only while its document is a live
+project document: after a deletion the deliverable reads as not linked, while
+past decisions and the journal stay. A finished process (done or No-Go) refuses
+every action and application except reopening one of its phases. Each activity's
+Wiki page keeps a « Suivi automatique » log of validations and reopenings; it
+never vetoes a decision: at the page size limit the platform drops its own
+oldest lines, never people's text, and otherwise skips the line, the journal
+remaining the record.
 
 ## How instructions reach the model
 

@@ -1568,3 +1568,324 @@ async fn process_project_tools_follow_the_conversation_and_the_person() {
         "{none:?}"
     );
 }
+
+/// Rules a review asked for: skipping and reopening belong to the deciding role
+/// or the project Owner, links of a decided phase are frozen, a deleted document
+/// no longer counts as linked, a finished process only takes a reopening, the
+/// Wiki log never vetoes a validation, and a process names only team agents its
+/// person can add. Disposable database only.
+#[tokio::test]
+#[ignore = "needs disposable Postgres"]
+async fn process_decisions_belong_to_their_deciders_and_hold() {
+    let pool = super::environment::database::database().await;
+    control_plane::bootstrap::grant_root(&pool, "root")
+        .await
+        .unwrap();
+    let (org, team, project) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+    for (id, kind, parent) in [
+        (org, "organization", None),
+        (team, "team", Some(org)),
+        (project, "project", Some(team)),
+    ] {
+        sqlx::query(
+            "insert into space(id,kind,name,organization_id,parent_id) values($1,$2::text::space_kind,$2,$3,$4)",
+        )
+        .bind(id)
+        .bind(kind)
+        .bind(org)
+        .bind(parent)
+        .execute(&pool)
+        .await
+        .unwrap();
+        // `outsider` writes in the project without reading its team.
+        let people: &[&str] = if id == team {
+            &["boss", "lead", "editor"]
+        } else {
+            &["boss", "lead", "editor", "outsider"]
+        };
+        for person in people {
+            sqlx::query("insert into space_role_grant(space_id,subject,role) values($1,$2,'member'),($1,$2,'editor')")
+                .bind(id).bind(person).execute(&pool).await.unwrap();
+        }
+    }
+    sqlx::query("insert into space_role_grant(space_id,subject,role) values($1,'boss','owner')")
+        .bind(project)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let template = Uuid::new_v4();
+    sqlx::query("insert into agent_template_policy(organization_id,template_id) values($1,$2)")
+        .bind(org)
+        .bind(template)
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("insert into agent_instance(agent_instance_id,space_id,template_id,source_runtime_id,source_agent_id,display_name,tuning,created_by,updated_by,logical_name) values($1,$2,$3,'native','helper','Helper','{}','boss','boss','team-helper')")
+        .bind(Uuid::new_v4()).bind(team).bind(template).execute(&pool).await.unwrap();
+    let identity = IdentityServer::start().await;
+    let mut config: Configuration =
+        serde_yaml_ng::from_str(include_str!("../../config/configuration.yaml")).unwrap();
+    config.security.user.realm_url = identity.realm.clone();
+    config.security.m2m = None;
+    let app = routes(AppState {
+        pool: pool.clone(),
+        auth: Arc::new(
+            Authenticator::start(config.security().unwrap())
+                .await
+                .unwrap(),
+        ),
+        agent_catalog: Default::default(),
+        history: None,
+        directory: None,
+        content: None,
+        processing: None,
+        onboarding: Default::default(),
+        lifecycle: Default::default(),
+    });
+    let call = |actor: &'static str, method: &'static str, path: String, body: Value| {
+        let app = app.clone();
+        let identity = &identity;
+        async move { request(&app, identity, Some(actor), method, &path, body).await }
+    };
+    let instance = format!("/spaces/{project}/process");
+    let yaml = "schema: 2
+key: review
+name: Review
+roles:
+  - { key: lead, name: Lead }
+agents:
+  - { key: helper, name: Helper, mission: Help, team_agent: team-helper }
+phases:
+  - key: one
+    name: One
+    activities:
+      - key: draft
+        name: Draft
+        deliverables: [{ key: note, name: Note }]
+        review_by: lead
+    gate: { by: lead, requires: [note] }
+  - key: two
+    name: Two
+    needs: [one]
+    optional: true
+    activities:
+      - key: use
+        name: Use
+        agent: process/helper
+    gate: { by: lead }
+";
+    // A project writer who does not read the team links none of its agents.
+    let associated = call(
+        "outsider",
+        "POST",
+        instance.clone(),
+        json!({"source": {"yaml": yaml}, "role_assignments": {"lead": ["lead"]}}),
+    )
+    .await;
+    assert_eq!(associated.0, 201, "{associated:?}");
+    let links: i64 =
+        sqlx::query_scalar("select count(*) from project_team_agent where project_space_id = $1")
+            .bind(project)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(links, 0);
+    let applied = associated.1["applied_yaml"].as_str().unwrap();
+    assert!(!applied.contains("team_agent:") && !applied.contains("helper"));
+
+    let revision = std::cell::Cell::new(1);
+    let act = |actor: &'static str, action: &'static str, target: &'static str, extra: Value| {
+        let mut body = json!({"request_id": Uuid::new_v4(), "action": action, "target": target,
+            "expected_state_revision": revision.get()});
+        for (key, value) in extra.as_object().cloned().unwrap_or_default() {
+            body[key] = value;
+        }
+        let call = call(actor, "POST", format!("{instance}/actions"), body);
+        let revision = &revision;
+        async move {
+            let response = call.await;
+            if response.0 == 200 {
+                revision.set(response.1["state_revision"].as_i64().unwrap());
+            }
+            response
+        }
+    };
+    let reason = || json!({"comment": "Raison"});
+
+    // 1. Skipping or reopening an activity belongs to its reviewing role or the Owner.
+    let skipped = act("editor", "skip_activity", "draft", reason()).await;
+    assert_eq!(skipped.0, 403, "{skipped:?}");
+    assert_eq!(skipped.1["code"], "process_role_required", "{skipped:?}");
+    assert_eq!(
+        act("lead", "finish_activity", "draft", json!({})).await.0,
+        200
+    );
+    let validated = act("lead", "validate_activity", "draft", json!({})).await;
+    assert_eq!(validated.0, 200, "{validated:?}");
+    assert_eq!(
+        act("editor", "reopen_activity", "draft", json!({})).await.0,
+        403
+    );
+    assert_eq!(
+        act("boss", "reopen_activity", "draft", json!({})).await.0,
+        200
+    );
+    assert_eq!(
+        act("lead", "validate_activity", "draft", json!({})).await.0,
+        200
+    );
+
+    // 5. A page at its size limit: the oldest platform lines go, people's text stays.
+    let page = validated.1["wiki_pages"]["activities"]["draft"].clone();
+    let page = Uuid::parse_str(page.as_str().unwrap()).unwrap();
+    let page_text = || {
+        let pool = pool.clone();
+        async move {
+            sqlx::query_scalar::<_, String>(
+                "select r.content_md from wiki_page p join wiki_revision r on r.revision_id = p.current_revision_id
+                 where p.page_id = $1",
+            )
+            .bind(page)
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+        }
+    };
+    let write_page = |text: String| {
+        let pool = pool.clone();
+        async move {
+            let mut tx = pool.begin().await.unwrap();
+            let revision = Uuid::new_v4();
+            sqlx::query("insert into wiki_revision(revision_id,space_id,page_id,entry_kind,content_md,status,author_user_id) values($1,$2,$3,'page',$4,'published','editor')")
+                .bind(revision).bind(project).bind(page).bind(text).execute(&mut *tx).await.unwrap();
+            sqlx::query("update wiki_revision set status='superseded' where revision_id=(select current_revision_id from wiki_page where page_id=$1)")
+                .bind(page).execute(&mut *tx).await.unwrap();
+            sqlx::query("update wiki_page set current_revision_id=$2 where page_id=$1")
+                .bind(page)
+                .bind(revision)
+                .execute(&mut *tx)
+                .await
+                .unwrap();
+            tx.commit().await.unwrap();
+        }
+    };
+    let log =
+        "\n## Suivi automatique\n\n- Validée le 01/01/2026 par A\n- Rouverte le 02/01/2026 par B\n";
+    let head = "# 1.1 Draft\n\n";
+    // Ten characters short of the limit: the new line needs the oldest one's room.
+    let filler = 99_990 - head.chars().count() - log.chars().count();
+    let notes = format!("{head}{}\n", "x".repeat(filler - 1));
+    write_page(format!("{notes}{log}")).await;
+    assert_eq!(page_text().await.chars().count(), 99_990);
+    assert_eq!(
+        act("lead", "reopen_activity", "draft", json!({})).await.0,
+        200
+    );
+    let trimmed = page_text().await;
+    assert!(trimmed.chars().count() <= 100_000);
+    assert!(trimmed.starts_with(&notes), "people's text is untouched");
+    assert!(!trimmed.contains("- Validée le 01/01/2026 par A"));
+    assert!(trimmed.contains("- Rouverte le 02/01/2026 par B"));
+    assert!(trimmed.ends_with(" par lead\n"));
+    // People's text alone fills the page: the line is skipped, the decision passes.
+    let full = format!("{head}{}", "y".repeat(100_000 - head.chars().count()));
+    write_page(full.clone()).await;
+    let validated = act("lead", "validate_activity", "draft", json!({})).await;
+    assert_eq!(validated.0, 200, "{validated:?}");
+    assert_eq!(page_text().await, full);
+
+    // 2 and 3. A decided phase freezes its links; a deleted document no longer counts.
+    let livrables = Uuid::parse_str(
+        associated.1["folders"]["activities"]["draft"]["deliverables_folder_id"]
+            .as_str()
+            .unwrap(),
+    )
+    .unwrap();
+    sqlx::query("insert into storage_budget(space_id,scope,limit_bytes,used_bytes,reserved_bytes) values($1,'organization_total',100,0,0),($2,'local',100,0,0) on conflict do nothing")
+        .bind(org).bind(team).execute(&pool).await.unwrap();
+    let (first, second) = (Uuid::new_v4(), Uuid::new_v4());
+    for (document, name) in [(first, "note.pdf"), (second, "note-2.pdf")] {
+        sqlx::query("insert into document(id,space_id,folder_id,name,created_by,quota_owner,purpose) values($1,$2,$3,$4,'lead',$5,'source')")
+            .bind(document).bind(project).bind(livrables).bind(name).bind(team).execute(&pool).await.unwrap();
+    }
+    let link = |document: Option<Uuid>| json!({"document_id": document});
+    assert_eq!(
+        act("lead", "link_deliverable", "note", link(Some(first)))
+            .await
+            .0,
+        200
+    );
+    let decided = act("lead", "validate_phase", "one", json!({})).await;
+    assert_eq!(decided.0, 200, "{decided:?}");
+    for document in [None, Some(second)] {
+        let frozen = act("lead", "link_deliverable", "note", link(document)).await;
+        assert_eq!(frozen.0, 409, "{frozen:?}");
+    }
+    let deletion = Uuid::new_v4();
+    sqlx::query("insert into deletion(id,target_id,target_kind,target_parent_id,organization_id,actor_subject,requested_at,due_at) values ($1,$2,'document',$3,$4,'lead',now(),now())")
+        .bind(deletion).bind(first).bind(project).bind(org).execute(&pool).await.unwrap();
+    sqlx::query(
+        "update document set deletion_id = $2, purge_after = clock_timestamp() where id = $1",
+    )
+    .bind(first)
+    .bind(deletion)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let read = call("editor", "GET", instance.clone(), Value::Null).await;
+    let note = read.1["view"]["deliverables"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|d| d["key"] == "note")
+        .unwrap()
+        .clone();
+    assert_eq!(note["document_id"], Value::Null, "{read:?}");
+    // The past decision stays.
+    assert_eq!(read.1["view"]["phases"][0]["status"], "validated");
+    // 1. Reopening the phase is the lead's or the Owner's; then the gate wants a live link.
+    assert_eq!(act("editor", "reopen_phase", "one", reason()).await.0, 403);
+    assert_eq!(act("boss", "reopen_phase", "one", reason()).await.0, 200);
+    let refused = act("lead", "validate_phase", "one", json!({})).await;
+    assert_eq!(refused.0, 409, "{refused:?}");
+    assert_eq!(
+        act("lead", "link_deliverable", "note", link(Some(second)))
+            .await
+            .0,
+        200
+    );
+    assert_eq!(act("lead", "validate_phase", "one", json!({})).await.0, 200);
+
+    // 1 and 4. Skipping the optional phase is the lead's; the process is then done
+    // and refuses every change but a reopening.
+    assert_eq!(act("editor", "skip_phase", "two", reason()).await.0, 403);
+    let done = act("lead", "skip_phase", "two", reason()).await;
+    assert_eq!(done.0, 200, "{done:?}");
+    assert_eq!(done.1["status"], "done");
+    assert_eq!(act("lead", "start_activity", "use", json!({})).await.0, 409);
+    let draft = done.1["applied_yaml"].as_str().unwrap().replace(
+        "      - key: use\n",
+        "      - key: added\n        name: Added\n      - key: use\n",
+    );
+    let saved = call(
+        "lead",
+        "PUT",
+        format!("{instance}/draft"),
+        json!({"yaml": draft, "base_revision": done.1["draft_revision"]}),
+    )
+    .await;
+    assert_eq!(saved.0, 200, "{saved:?}");
+    let applied = call(
+        "lead",
+        "POST",
+        format!("{instance}/apply"),
+        json!({"base_revision": saved.1["draft_revision"], "create_agents": []}),
+    )
+    .await;
+    assert_eq!(applied.0, 422, "{applied:?}");
+    let still = call("lead", "GET", instance.clone(), Value::Null).await;
+    assert_eq!(still.1["status"], "done");
+    let reopened = act("lead", "reopen_phase", "two", reason()).await;
+    assert_eq!(reopened.0, 200, "{reopened:?}");
+    assert_eq!(reopened.1["status"], "running");
+}

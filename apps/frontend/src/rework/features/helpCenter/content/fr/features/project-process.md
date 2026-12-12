@@ -58,12 +58,25 @@ Cliquez une phase pour voir ses activités. Pour chaque activité :
   du projet.
 
 En fin de phase, selon le processus, la phase se valide (**Valider la phase**)
-ou attend une décision **Go** ou **No-Go**. Un No-Go arrête définitivement le
-processus. Quand toutes les phases sont passées, **Terminer le processus**
-clôt le travail.
+ou attend une décision **Go** ou **No-Go**. Un No-Go arrête le processus
+jusqu'à ce que quelqu'un rouvre cette phase. Quand toutes les phases sont
+passées, **Terminer le processus** clôt le travail.
 
 **Historique** liste toutes les actions, avec leur auteur, leur date et leur
 commentaire.
+
+## Qui passe et rouvre, ce qui est figé
+
+- Passer ou rouvrir une activité revient au rôle qui la valide ; passer ou
+  rouvrir une phase facultative revient au rôle qui la décide. Le
+  **Responsable** du projet peut toujours le faire. Quand aucun rôle ne valide,
+  tout membre qui peut écrire le peut.
+- Une fois une phase validée, décidée ou passée, les documents reliés à ses
+  livrables restent tels quels : rouvrez la phase pour les changer.
+- Un document supprimé ne compte plus comme relié : reliez-en un autre avant
+  de valider la phase. Les décisions déjà prises restent dans le journal.
+- Un processus terminé, achevé ou arrêté par un No-Go, n'accepte plus aucun
+  changement, ajustements compris, tant qu'aucune de ses phases n'est rouverte.
 
 ## Relier les livrables
 
@@ -89,8 +102,8 @@ suivi tant qu'elles ne sont pas appliquées.
   fait ;
 - **À confirmer** : les changements qui touchent le travail en cours, avec
   leur conséquence ;
-- **Refusés** : les changements sur une phase déjà validée, qu'il faut d'abord
-  rouvrir ;
+- **Refusés** : les changements sur une phase déjà validée ou passée, qu'il
+  faut d'abord rouvrir, et tout changement d'un processus terminé ;
 - les **agents à créer** dans le projet.
 
 Seule la copie du projet change : le processus de l'équipe reste tel quel.

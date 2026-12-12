@@ -58,10 +58,23 @@ to see its activities. For each activity:
 
 At the end of a phase, depending on the process, the phase is validated
 (**Validate the phase**) or waits for a **Go** or **No-Go** decision. A No-Go
-stops the process for good. Once every phase is through, **Complete the
-process** closes the work.
+stops the process until someone reopens that phase. Once every phase is
+through, **Complete the process** closes the work.
 
 **History** lists every action, with its author, date and comment.
+
+## Who skips and reopens, and what is frozen
+
+- Skipping or reopening an activity is for the role that validates it; skipping
+  or reopening an optional phase is for the role that decides it. The project's
+  **Owner** can always do both. When no role validates, any member who can
+  write can.
+- Once a phase is validated, decided or skipped, the documents linked to its
+  deliverables stay as they are: reopen the phase to change them.
+- A deleted document no longer counts as linked: link another one before the
+  phase is validated. Decisions already taken stay in the journal.
+- A finished process, done or stopped by a No-Go, takes no more changes,
+  adjustments included, until someone reopens one of its phases.
 
 ## Linking deliverables
 
@@ -86,8 +99,8 @@ applied.
 - **Applied without impact**: changes that touch no work already done;
 - **To confirm**: changes that touch work in progress, with their
   consequence;
-- **Refused**: changes to a phase already validated, which must be reopened
-  first;
+- **Refused**: changes to a phase already validated or skipped, which must be
+  reopened first, and any change to a finished process;
 - the **agents to create** in the project.
 
 Only the project's copy changes: the team's process stays as it is. **Close

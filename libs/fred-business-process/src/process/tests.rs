@@ -858,3 +858,203 @@ fn removing_a_link_is_journaled_as_unlinked() {
         "activity_started"
     );
 }
+
+#[test]
+fn skipping_and_reopening_belong_to_the_deciding_role_or_an_owner() {
+    let def = definition(SPEC_EXAMPLE);
+    let nobody = BTreeSet::new();
+    let direction = BTreeSet::from(["direction".to_owned()]);
+    let member = Actor {
+        user: "member",
+        roles: &nobody,
+        is_owner: false,
+    };
+    let boss = Actor {
+        user: "boss",
+        roles: &direction,
+        is_owner: false,
+    };
+    let owner = Actor {
+        user: "owner",
+        roles: &nobody,
+        is_owner: true,
+    };
+    let state = ProcessState::default();
+    let mut skip = act(ActionKind::SkipActivity, "analyser_dce");
+    skip.comment = Some("Déjà fait".into());
+    assert_eq!(
+        apply_action(&def, &state, &skip, &member).unwrap_err().kind,
+        RefusalKind::Forbidden
+    );
+    apply_action(&def, &state, &skip, &owner).unwrap();
+    let skipped = apply_action(&def, &state, &skip, &boss).unwrap();
+    let reopen = act(ActionKind::ReopenActivity, "analyser_dce");
+    assert_eq!(
+        apply_action(&def, &skipped, &reopen, &member)
+            .unwrap_err()
+            .kind,
+        RefusalKind::Forbidden
+    );
+    apply_action(&def, &skipped, &reopen, &boss).unwrap();
+    // An activity nobody reviews stays open to every writer.
+    let mut skip = act(ActionKind::SkipActivity, "deposer");
+    skip.comment = Some("Dépôt papier".into());
+    let mut decided = state.clone();
+    for phase in ["qualification", "memoire", "chiffrage"] {
+        decided.phases.insert(
+            phase.into(),
+            PhaseState {
+                decision: Some(PhaseDecision::Validated),
+            },
+        );
+    }
+    apply_action(&def, &decided, &skip, &member).unwrap();
+
+    // An optional phase is skipped by its gate's role or an owner.
+    let small = definition(&SMALL.replace(
+        "    gate: { type: go_no_go }\n",
+        "    gate: { type: go_no_go, by: lead }\n",
+    ));
+    let mut one_done = ProcessState::default();
+    one_done.phases.insert(
+        "one".into(),
+        PhaseState {
+            decision: Some(PhaseDecision::Validated),
+        },
+    );
+    let skip_two = act(ActionKind::SkipPhase, "two");
+    assert_eq!(
+        apply_action(&small, &one_done, &skip_two, &member)
+            .unwrap_err()
+            .kind,
+        RefusalKind::Forbidden
+    );
+    apply_action(&small, &one_done, &skip_two, &owner).unwrap();
+}
+
+#[test]
+fn links_of_a_decided_phase_are_frozen_until_it_reopens() {
+    let def = definition(SMALL);
+    let lead = BTreeSet::from(["lead".to_owned()]);
+    let lead = Actor {
+        user: "lead",
+        roles: &lead,
+        is_owner: false,
+    };
+    let mut state = ProcessState::default();
+    let mut link = act(ActionKind::LinkDeliverable, "note");
+    link.document_id = Some("doc".into());
+    state = apply_action(&def, &state, &link, &lead).unwrap();
+    state = apply_action(
+        &def,
+        &state,
+        &ProcessAction {
+            comment: Some("Raison".into()),
+            ..act(ActionKind::SkipActivity, "extra")
+        },
+        &lead,
+    )
+    .unwrap();
+    state = apply_action(
+        &def,
+        &state,
+        &act(ActionKind::FinishActivity, "draft"),
+        &lead,
+    )
+    .unwrap();
+    state = apply_action(
+        &def,
+        &state,
+        &act(ActionKind::ValidateActivity, "draft"),
+        &lead,
+    )
+    .unwrap();
+    state = apply_action(&def, &state, &act(ActionKind::ValidatePhase, "one"), &lead).unwrap();
+    let unlink = act(ActionKind::LinkDeliverable, "note");
+    for request in [&unlink, &link] {
+        assert_eq!(
+            apply_action(&def, &state, request, &lead).unwrap_err().kind,
+            RefusalKind::Conflict
+        );
+    }
+    let mut reopen = act(ActionKind::ReopenPhase, "one");
+    reopen.comment = Some("Note à refaire".into());
+    state = apply_action(&def, &state, &reopen, &lead).unwrap();
+    apply_action(&def, &state, &unlink, &lead).unwrap();
+}
+
+#[test]
+fn a_finished_process_only_takes_a_reopening() {
+    let def = definition(SMALL);
+    let lead = BTreeSet::from(["lead".to_owned()]);
+    let lead = Actor {
+        user: "lead",
+        roles: &lead,
+        is_owner: false,
+    };
+    let mut state = ProcessState::default();
+    for phase in ["one", "two"] {
+        state.phases.insert(
+            phase.into(),
+            PhaseState {
+                decision: Some(PhaseDecision::Validated),
+            },
+        );
+    }
+    assert_eq!(process_status(&def, &state), ProcessStatus::Done);
+    let mut link = act(ActionKind::LinkDeliverable, "note");
+    link.document_id = Some("doc".into());
+    assert_eq!(
+        apply_action(&def, &state, &link, &lead).unwrap_err().kind,
+        RefusalKind::Conflict
+    );
+    // Applying a changed draft is refused, never a silent revival.
+    let draft = definition(&SMALL.replace("    name: Two\n", "    name: Two renamed\n"));
+    let plan = diff_for_apply(&def, &draft, &state);
+    assert!(plan.refused.iter().any(|c| c.rule == "process_finished"));
+    let mut reopen = act(ActionKind::ReopenPhase, "two");
+    reopen.comment = Some("Encore un tour".into());
+    let reopened = apply_action(&def, &state, &reopen, &lead).unwrap();
+    assert_eq!(process_status(&def, &reopened), ProcessStatus::Running);
+}
+
+#[test]
+fn a_skipped_phase_changes_only_once_reopened() {
+    let def = definition(SMALL);
+    let mut state = ProcessState::default();
+    state.phases.insert(
+        "two".into(),
+        PhaseState {
+            decision: Some(PhaseDecision::Skipped),
+        },
+    );
+    let required = definition(&SMALL.replace("    optional: true\n", ""));
+    let plan = diff_for_apply(&def, &required, &state);
+    assert!(
+        plan.refused
+            .iter()
+            .any(|c| c.rule == "validated_phase_modified" && c.target == "two")
+    );
+}
+
+#[test]
+fn facts_of_removed_keys_do_not_come_back() {
+    let def = definition(SMALL);
+    let mut state = ProcessState::default();
+    state.activities.insert(
+        "gone".into(),
+        ActivityState {
+            status: ActivityProgress::Done,
+            validated_by: Some("lead".into()),
+        },
+    );
+    state.phases.insert(
+        "gone_phase".into(),
+        PhaseState {
+            decision: Some(PhaseDecision::Skipped),
+        },
+    );
+    let next = reconcile_state(&def, &state);
+    assert!(next.activities.is_empty());
+    assert!(next.phases.is_empty());
+}

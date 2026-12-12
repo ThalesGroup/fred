@@ -613,10 +613,12 @@ pub(crate) async fn unlink_from_project(
     Ok(())
 }
 
-/// Logical names among `logical_names` of agents of the project's team that the
-/// organization allows.
+/// Logical names among `logical_names` of the enabled agents of the project's
+/// team that the organization allows, as `link_to_project` would add them: none
+/// when `subject` does not read the team, whose agents stay unknown to them.
 pub(crate) async fn team_agent_names(
     conn: &mut sqlx::PgConnection,
+    subject: &str,
     project: &Space,
     logical_names: &[&str],
 ) -> sqlx::Result<Vec<String>> {
@@ -626,10 +628,17 @@ pub(crate) async fn team_agent_names(
     else {
         return Ok(Vec::new());
     };
+    if authorization::readable_path(&mut *conn, subject, &[team], None)
+        .await?
+        .is_empty()
+    {
+        return Ok(Vec::new());
+    }
     sqlx::query_scalar(
         "select a.logical_name from agent_instance a join agent_template_policy policy
             on policy.template_id = a.template_id and policy.organization_id = $3
-         where a.space_id = $1 and a.logical_name = any($2) and a.platform_role is null",
+         where a.space_id = $1 and a.logical_name = any($2) and a.enabled
+            and a.platform_role is null",
     )
     .bind(team)
     .bind(logical_names)
@@ -639,17 +648,19 @@ pub(crate) async fn team_agent_names(
 }
 
 /// Adds the team agents a project's process names, so the process can open them.
-/// The caller holds the project's mutation guard with the right to write there,
-/// the same right as adding them by hand. Returns the names found in the team.
+/// The caller holds the project's mutation guard with the right to write there;
+/// like adding them by hand, `subject` must read the team and the agents must be
+/// enabled. Returns the names added or already there.
 pub(crate) async fn link_named_to_project(
     conn: &mut sqlx::PgConnection,
+    subject: &str,
     project: &Space,
     logical_names: &[&str],
 ) -> AppResult<Vec<String>> {
     if logical_names.is_empty() {
         return Ok(Vec::new());
     }
-    let found = team_agent_names(conn, project, logical_names).await?;
+    let found = team_agent_names(conn, subject, project, logical_names).await?;
     let Some(team) = project.parent_id.filter(|_| !found.is_empty()) else {
         return Ok(found);
     };

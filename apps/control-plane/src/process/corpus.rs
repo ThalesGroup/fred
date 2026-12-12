@@ -19,8 +19,11 @@
 //!
 //! Each activity page ends with a « Suivi automatique » section where the platform
 //! appends one dated line per validation or reopening, in the action's transaction.
-//! People write above it; the platform never changes a line it did not just add,
+//! People write above it; the platform never changes a line it did not write,
 //! and re-creates the heading at the end of the page when someone removed it.
+//! The log never vetoes a decision: when the page would exceed its size limit,
+//! the platform first drops its own oldest lines of the section, and skips the
+//! new line when that is not enough. The process journal keeps every decision.
 //!
 //! The same pass previews an application: it then only reads, counts what it
 //! would create or rename, and gives anything it would create a placeholder id
@@ -38,6 +41,9 @@ use crate::{knowledge_bases::documents::require_manual_folder, spaces};
 const INPUTS: &str = "Entrants";
 const DELIVERABLES: &str = "Livrables";
 const FOLLOW_UP: &str = "## Suivi automatique";
+/// How every line the platform writes in the follow-up section starts.
+const VALIDATED: &str = "- Validée le ";
+const REOPENED: &str = "- Rouverte le ";
 
 /// Folder names keep the numbering and replace the slashes a folder refuses.
 fn folder_name(name: &str) -> AppResult<String> {
@@ -470,7 +476,7 @@ pub(super) async fn follow_up(
     .fetch_one(&mut *conn)
     .await?;
     let line = match event {
-        FollowUp::Reopened => format!("- Rouverte le {date} par {author}"),
+        FollowUp::Reopened => format!("{REOPENED}{date} par {author}"),
         FollowUp::Validated => {
             let linked: Vec<&str> = def
                 .activity(activity)
@@ -488,35 +494,73 @@ pub(super) async fn follow_up(
                 })
                 .unwrap_or_default();
             if linked.is_empty() {
-                format!("- Validée le {date} par {author}")
+                format!("{VALIDATED}{date} par {author}")
             } else {
                 format!(
-                    "- Validée le {date} par {author} — livrables : {}",
+                    "{VALIDATED}{date} par {author} — livrables : {}",
                     linked.join(", ")
                 )
             }
         }
     };
     crate::wiki::edit_page_in_transaction(conn, space, person, page, |content| {
-        append_follow_up(content, &line)
+        follow_up_within(content, &line, crate::wiki::MAX_PAGE_CHARS)
     })
     .await?;
     Ok(pages)
+}
+
+/// The follow-up section: its heading's line index and the index where it ends,
+/// at the next heading or the end of the page.
+fn follow_up_section(lines: &[&str]) -> Option<(usize, usize)> {
+    let heading = lines.iter().rposition(|l| l.trim() == FOLLOW_UP)?;
+    let end = lines[heading + 1..]
+        .iter()
+        .position(|l| l.starts_with('#'))
+        .map_or(lines.len(), |i| heading + 1 + i);
+    Some((heading, end))
+}
+
+/// The page with `line` appended within `max` characters: the platform's own
+/// oldest lines of the section go first, people's text never does. None when
+/// the line still does not fit; the page then stays as it is.
+fn follow_up_within(content: &str, line: &str, max: usize) -> Option<String> {
+    let appended = append_follow_up(content, line);
+    let mut excess = appended.chars().count().saturating_sub(max);
+    if excess == 0 {
+        return Some(appended);
+    }
+    let lines: Vec<&str> = content.lines().collect();
+    let (heading, end) = follow_up_section(&lines)?;
+    let mut dropped = BTreeSet::new();
+    for (index, text) in lines.iter().enumerate().take(end).skip(heading + 1) {
+        if excess == 0 {
+            break;
+        }
+        if text.starts_with(VALIDATED) || text.starts_with(REOPENED) {
+            dropped.insert(index);
+            excess = excess.saturating_sub(text.chars().count() + 1);
+        }
+    }
+    let kept: Vec<&str> = lines
+        .iter()
+        .enumerate()
+        .filter(|(index, _)| !dropped.contains(index))
+        .map(|(_, text)| *text)
+        .collect();
+    let trimmed = append_follow_up(&(kept.join("\n") + "\n"), line);
+    (trimmed.chars().count() <= max).then_some(trimmed)
 }
 
 /// `line` goes after the last line of the follow-up section, which runs to the
 /// next heading or the end of the page; every other line stays as it was.
 fn append_follow_up(content: &str, line: &str) -> String {
     let lines: Vec<&str> = content.lines().collect();
-    let Some(heading) = lines.iter().rposition(|l| l.trim() == FOLLOW_UP) else {
+    let Some((heading, end)) = follow_up_section(&lines) else {
         let body = content.trim_end();
         let gap = if body.is_empty() { "" } else { "\n\n" };
         return format!("{body}{gap}{FOLLOW_UP}\n\n{line}\n");
     };
-    let end = lines[heading + 1..]
-        .iter()
-        .position(|l| l.starts_with('#'))
-        .map_or(lines.len(), |i| heading + 1 + i);
     let last = (heading..end)
         .rev()
         .find(|&i| !lines[i].trim().is_empty())
@@ -676,7 +720,7 @@ fn keep(
 
 #[cfg(test)]
 mod tests {
-    use super::{append_follow_up, strip_number};
+    use super::{append_follow_up, follow_up_within, strip_number};
 
     #[test]
     fn follow_up_appends_under_its_heading_and_nowhere_else() {
@@ -699,6 +743,29 @@ mod tests {
             )
         );
         assert_eq!(append_follow_up("", "- x"), "## Suivi automatique\n\n- x\n");
+    }
+
+    #[test]
+    fn a_full_page_drops_the_oldest_platform_lines_only() {
+        let notes = "# 1.1 Analyser\n\nNotes.\n\n## Suivi automatique\n\nNote manuelle\n";
+        let page =
+            format!("{notes}- Validée le 01/12/2026 par A\n- Rouverte le 02/12/2026 par B\n");
+        let line = "- Validée le 03/12/2026 par A";
+        let max = append_follow_up(&page, line).chars().count();
+        assert_eq!(
+            follow_up_within(&page, line, max),
+            Some(append_follow_up(&page, line))
+        );
+        // One character short: the oldest platform line goes, the manual one stays.
+        assert_eq!(
+            follow_up_within(&page, line, max - 1).as_deref(),
+            Some(
+                format!("{notes}- Rouverte le 02/12/2026 par B\n- Validée le 03/12/2026 par A\n")
+                    .as_str()
+            )
+        );
+        // People's text alone over the limit: nothing is written.
+        assert_eq!(follow_up_within(notes, line, notes.chars().count()), None);
     }
 
     #[test]

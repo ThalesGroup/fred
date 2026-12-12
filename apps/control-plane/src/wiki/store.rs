@@ -999,10 +999,13 @@ pub(crate) async fn edit_page_in_transaction(
     space: Uuid,
     person: &str,
     id: Uuid,
-    edit: impl FnOnce(&str) -> String,
+    edit: impl FnOnce(&str) -> Option<String>,
 ) -> crate::error::AppResult<()> {
     let current = page(conn, space, id).await.map_err(app_error)?;
-    let content_md = edit(&current.content_md);
+    // The edit may decline: the page then stays as it is.
+    let Some(content_md) = edit(&current.content_md) else {
+        return Ok(());
+    };
     write_content(
         conn,
         &super::index_pg::PostgresIndex,

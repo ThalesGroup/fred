@@ -387,8 +387,11 @@ fn invalid(message: &str) -> Error {
     AppError::Unprocessable(message.into()).into()
 }
 
+/// Characters an ordinary Wiki page holds.
+pub(crate) const MAX_PAGE_CHARS: usize = 100_000;
+
 pub(crate) fn content(text: &str, rules: bool) -> Result<()> {
-    let max = if rules { 4_000 } else { 100_000 };
+    let max = if rules { 4_000 } else { MAX_PAGE_CHARS };
     if text.contains('\0') || text.chars().count() > max {
         return Err(invalid("Wiki text is too long or contains NUL characters."));
     }

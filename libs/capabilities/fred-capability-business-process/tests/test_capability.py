@@ -122,15 +122,17 @@ def _gate(messages, args):
     return spec.when(request), spec.metadata(request)
 
 
-def _read(can_write: bool):
+def _read(can_write: bool, status: str = "running", phase_status: str = "ready"):
     import json
 
     from langchain_core.messages import ToolMessage
 
     state = {
         "can_write": can_write,
+        "status": status,
         "phases": [
             {
+                "status": phase_status,
                 "activities": [
                     {
                         "number": "1.1",
@@ -140,7 +142,7 @@ def _read(can_write: bool):
                             "documents": [{"id": "doc-1", "name": "rapport.docx"}]
                         },
                     }
-                ]
+                ],
             }
         ],
         "conversation_files": [
@@ -169,6 +171,9 @@ def test_link_proposal_the_tool_refuses_skips_the_card():
     assert not _gate([_read(True)], {**args, "deliverable": "other"})[0]
     # A file of this conversation is not a project document: it must be filed first.
     assert not _gate([_read(True)], {**args, "document_id": "chat-file"})[0]
+    # A decided phase or a finished process takes no link until it is reopened.
+    assert not _gate([_read(True, phase_status="validated")], args)[0]
+    assert not _gate([_read(True, status="done")], args)[0]
 
 
 @pytest.mark.asyncio

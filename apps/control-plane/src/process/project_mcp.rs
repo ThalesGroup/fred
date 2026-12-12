@@ -18,7 +18,8 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use fred_business_process::process::{
-    self as bp, Activity, ActivityStatus, GateType, PhaseStatus, ProcessDefinition, ProcessStatus,
+    self as bp, ActionKind, Activity, ActivityStatus, GateType, PhaseStatus, ProcessDefinition,
+    ProcessStatus,
 };
 use rmcp::{
     ErrorData, RoleServer, ServerHandler,
@@ -303,7 +304,8 @@ struct Filed {
 
 #[derive(Serialize)]
 struct LinkOutcome {
-    /// `linked`, or `not_linked` when the person did not link it.
+    /// `linked`; `refused` when the process takes no link there now, with the
+    /// reason; else `not_linked`: the person did not confirm it.
     status: &'static str,
     activity: String,
     deliverable: String,
@@ -857,15 +859,37 @@ async fn propose(
         .get(&deliverable.key)
         .and_then(|d| d.document_id.as_deref())
         .and_then(|id| Uuid::parse_str(id).ok());
-    let linked = current == Some(input.document_id);
+    let (status, message) = if current == Some(input.document_id) {
+        ("linked", None)
+    } else {
+        // The state may refuse the link by itself: say why, rather than blame the person.
+        let request = bp::ProcessAction {
+            action: ActionKind::LinkDeliverable,
+            target: Some(deliverable.key.clone()),
+            comment: None,
+            document_id: Some(input.document_id.to_string()),
+        };
+        match bp::check_action(&opened.def, &opened.row.state, &request) {
+            Err(refusal) => (
+                "refused",
+                Some(format!("{} Nothing changed.", refusal.message)),
+            ),
+            Ok(()) => (
+                "not_linked",
+                Some(
+                    "Nothing is linked: the person did not confirm it. Do not propose it again \
+                     unless they ask; if the process may have changed, call read_process_state first."
+                        .into(),
+                ),
+            ),
+        }
+    };
     Ok(LinkOutcome {
-        status: if linked { "linked" } else { "not_linked" },
+        status,
         activity: target.number,
         deliverable: deliverable.key.clone(),
         document,
-        message: (!linked).then(|| {
-            "The person did not link it; nothing changed. Do not propose it again unless they ask.".into()
-        }),
+        message,
     })
 }
 

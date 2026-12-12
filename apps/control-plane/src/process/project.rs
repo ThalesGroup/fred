@@ -56,6 +56,9 @@ macro_rules! select_instance {
     };
 }
 
+/// The project's instance. A link to a document deleted since, or no longer a
+/// document of the project, no longer counts: its deliverable reads as not
+/// linked, while past decisions and the journal stay as they were.
 pub(super) async fn load(
     conn: &mut PgConnection,
     space_id: Uuid,
@@ -66,11 +69,37 @@ pub(super) async fn load(
     } else {
         select_instance!()
     };
-    sqlx::query_as(sql)
+    let mut row: InstanceRow = sqlx::query_as(sql)
         .bind(space_id)
-        .fetch_optional(conn)
+        .fetch_optional(&mut *conn)
         .await?
-        .ok_or(AppError::NotFound)
+        .ok_or(AppError::NotFound)?;
+    let linked: Vec<Uuid> = row
+        .state
+        .deliverables
+        .values()
+        .filter_map(|d| d.document_id.as_deref())
+        .filter_map(|id| Uuid::parse_str(id).ok())
+        .collect();
+    if !linked.is_empty() {
+        let live: BTreeSet<Uuid> = sqlx::query_scalar(
+            "select id from document where id = any($1) and space_id = $2
+                and purpose = 'source' and session_id is null and deletion_id is null",
+        )
+        .bind(&linked)
+        .bind(space_id)
+        .fetch_all(&mut *conn)
+        .await?
+        .into_iter()
+        .collect();
+        row.state.0.deliverables.retain(|_, link| {
+            link.document_id
+                .as_deref()
+                .and_then(|id| Uuid::parse_str(id).ok())
+                .is_some_and(|id| live.contains(&id))
+        });
+    }
+    Ok(row)
 }
 
 /// Whether the project's applied process names this team agent, as a `team_agent`
@@ -419,7 +448,7 @@ pub(super) async fn associate_process(
     let declared: BTreeSet<&str> = def.roles.iter().map(|r| r.key.as_str()).collect();
     let roles = check_roles(&mut tx, space.id, &body.role_assignments, &declared).await?;
     let created = agents::save(&mut tx, &user, &space, &prepared).await?;
-    let team_agents = agents::link_team_agents(&mut tx, &space, def).await?;
+    let team_agents = agents::link_team_agents(&mut tx, &user.uid, &space, def).await?;
     let yaml = agents::rewrite(&yaml, def, &created, &team_agents)?;
     let rewritten = bp::parse_process(&yaml, ProcessScope::Project);
     let final_def = rewritten
@@ -588,7 +617,7 @@ pub(super) async fn preview_project_process_apply(
     )
     .await?;
     let mut plan = plan(&applied(&row)?, draft, &row);
-    for agent in agents::missing_team_agents(&mut conn, &space, draft).await? {
+    for agent in agents::missing_team_agents(&mut conn, &user.uid, &space, draft).await? {
         plan.direct
             .retain(|c| !(c.rule == "team_agent_added" && c.target == agent.key));
         plan.team_agents.retain(|a| a.key != agent.key);
@@ -596,7 +625,7 @@ pub(super) async fn preview_project_process_apply(
             rule: "team_agent_unavailable".into(),
             target: agent.key.clone(),
             message: format!(
-                "Team agent `{}` is not in the team: `{}` is removed from the process.",
+                "Team agent `{}` cannot be added: it is not an enabled agent of a team you read. `{}` is removed from the process.",
                 agent.team_agent.as_deref().unwrap_or_default(),
                 agent.name
             ),
@@ -652,7 +681,7 @@ pub(super) async fn apply_project_process(
         ));
     }
     let created = agents::save(&mut tx, &user, &space, &prepared).await?;
-    let team_agents = agents::link_team_agents(&mut tx, &space, draft).await?;
+    let team_agents = agents::link_team_agents(&mut tx, &user.uid, &space, draft).await?;
     let yaml = agents::rewrite(&row.draft_yaml, draft, &created, &team_agents)?;
     let rewritten = bp::parse_process(&yaml, ProcessScope::Project);
     let final_def = rewritten

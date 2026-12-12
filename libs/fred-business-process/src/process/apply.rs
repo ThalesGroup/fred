@@ -50,10 +50,12 @@ fn has_work(state: &ProcessState, activity: &Activity) -> bool {
     activity_status(state, activity) != ActivityStatus::Todo
 }
 
+/// A skipped phase is decided too: changing it, e.g. making it required, waits
+/// for its reopening like any other decision.
 fn decided(state: &ProcessState, phase: &Phase) -> bool {
     matches!(
         phase_status(state, phase),
-        PhaseStatus::Validated | PhaseStatus::Go | PhaseStatus::NoGo
+        PhaseStatus::Validated | PhaseStatus::Go | PhaseStatus::NoGo | PhaseStatus::Skipped
     )
 }
 
@@ -64,6 +66,18 @@ pub fn diff_for_apply(
     state: &ProcessState,
 ) -> ApplyPlan {
     let mut plan = ApplyPlan::default();
+    // A finished process changes only after an explicit reopening.
+    if matches!(
+        process_status(applied, state),
+        ProcessStatus::Done | ProcessStatus::NoGo
+    ) && differs(applied, draft)
+    {
+        plan.refused.push(change(
+            "process_finished",
+            ".",
+            "The process is finished: reopen one of its phases before changing it.".into(),
+        ));
+    }
     let top = [
         ("name", differs(&applied.name, &draft.name)),
         (
@@ -253,13 +267,16 @@ fn document_keys(def: &ProcessDefinition) -> BTreeSet<&str> {
         .collect()
 }
 
-/// State after an application: links of removed deliverables go. Work of
-/// removed activities and phases stays.
+/// State after an application: facts of removed deliverables, activities and
+/// phases go, so a key added back later starts afresh. Their history stays in
+/// the journal.
 pub fn reconcile_state(def: &ProcessDefinition, state: &ProcessState) -> ProcessState {
     let mut next = state.clone();
     let documents = document_keys(def);
     next.deliverables
         .retain(|key, _| documents.contains(key.as_str()));
+    next.activities.retain(|key, _| def.activity(key).is_some());
+    next.phases.retain(|key, _| def.phase(key).is_some());
     next
 }
 

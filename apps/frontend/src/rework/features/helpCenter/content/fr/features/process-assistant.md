@@ -79,7 +79,8 @@ Chaque activité a sa page dans le Wiki du projet. Quand une activité est
 validée ou rouverte, la plateforme ajoute une ligne datée, avec le nom de la
 personne et les livrables reliés, dans la section **Suivi automatique** en bas
 de la page. Écrivez vos notes au-dessus de cette section : la plateforme n'y
-touche pas.
+touche pas. Quand la page atteint sa taille maximale, la plateforme retire ses
+lignes de suivi les plus anciennes, jamais votre texte.
 
 ## Pour les administrateurs
 

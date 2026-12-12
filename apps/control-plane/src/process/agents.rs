@@ -571,6 +571,7 @@ pub(super) async fn save(
 /// are dropped by `rewrite`, as the preview warned.
 pub(super) async fn link_team_agents(
     tx: &mut Transaction<'static, Postgres>,
+    subject: &str,
     project: &Space,
     def: &ProcessDefinition,
 ) -> AppResult<BTreeMap<String, String>> {
@@ -585,7 +586,7 @@ pub(super) async fn link_team_agents(
             .filter_map(|(_, r)| r.strip_prefix("team/")),
     );
     let names: Vec<&str> = names.into_iter().collect();
-    let linked = agent_instances::link_named_to_project(tx, project, &names).await?;
+    let linked = agent_instances::link_named_to_project(tx, subject, project, &names).await?;
     Ok(def
         .agents
         .iter()
@@ -596,10 +597,11 @@ pub(super) async fn link_team_agents(
         .collect())
 }
 
-/// Team agents named by `team_agent` entries that the project's team lacks:
-/// the application drops them.
+/// Team agents named by `team_agent` entries that the project's team lacks, or
+/// that `subject` cannot add: the application drops them.
 pub(super) async fn missing_team_agents<'d>(
     conn: &mut sqlx::PgConnection,
+    subject: &str,
     project: &Space,
     def: &'d ProcessDefinition,
 ) -> AppResult<Vec<&'d AgentSpec>> {
@@ -611,7 +613,7 @@ pub(super) async fn missing_team_agents<'d>(
     if names.is_empty() {
         return Ok(Vec::new());
     }
-    let found = agent_instances::team_agent_names(conn, project, &names).await?;
+    let found = agent_instances::team_agent_names(conn, subject, project, &names).await?;
     Ok(def
         .agents
         .iter()

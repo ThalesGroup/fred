@@ -73,7 +73,8 @@ deliverable. To give another agent this skill, turn on its
 Each activity has its page in the project Wiki. When an activity is validated
 or reopened, the platform adds a dated line, with the person's name and the
 linked deliverables, to the **Suivi automatique** section at the bottom of the
-page. Write your notes above that section: the platform leaves them untouched.
+page. Write your notes above that section: the platform leaves them untouched. When the page reaches its maximum size, the platform removes its own oldest
+follow-up lines, never your text.
 
 ## For administrators
 
