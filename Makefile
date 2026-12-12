@@ -321,14 +321,14 @@ WT_DIR               := libs/capabilities/fred-capability-word-template
 PB_DIR               := libs/capabilities/fred-capability-ppt-filler
 SS_DIR               := libs/capabilities/fred-capability-spreadsheet
 TD_DIR               := libs/capabilities/fred-capability-technical-diagram
-CP_UV                := $(CP_DIR)/.venv/bin/uv
-KF_UV                := $(KF_DIR)/.venv/bin/uv
-RT_UV                := $(RT_DIR)/.venv/bin/uv
-WD_UV                := $(WD_DIR)/.venv/bin/uv
-WT_UV                := $(WT_DIR)/.venv/bin/uv
-PB_UV                := $(PB_DIR)/.venv/bin/uv
-SS_UV                := $(SS_DIR)/.venv/bin/uv
-TD_UV                := $(TD_DIR)/.venv/bin/uv
+CP_UV                = $(or $(wildcard $(CP_DIR)/target/uv/bin/uv),uv)
+KF_UV                = $(or $(wildcard $(KF_DIR)/target/uv/bin/uv),uv)
+RT_UV                = $(or $(wildcard $(RT_DIR)/target/uv/bin/uv),uv)
+WD_UV                = $(or $(wildcard $(WD_DIR)/target/uv/bin/uv),uv)
+WT_UV                = $(or $(wildcard $(WT_DIR)/target/uv/bin/uv),uv)
+PB_UV                = $(or $(wildcard $(PB_DIR)/target/uv/bin/uv),uv)
+SS_UV                = $(or $(wildcard $(SS_DIR)/target/uv/bin/uv),uv)
+TD_UV                = $(or $(wildcard $(TD_DIR)/target/uv/bin/uv),uv)
 
 .PHONY: db-check-combined-heads
 db-check-combined-heads: ## assert each Alembic tree has exactly one head (no branch conflicts)

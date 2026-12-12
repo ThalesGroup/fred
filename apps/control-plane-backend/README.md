@@ -76,7 +76,7 @@ make cli ARGS="/help"
 make cli ARGS="teams"
 
 # Start already scoped to one team
-.venv/bin/uv run fred-control-plane-cli --team-id fredlab
+target/uv/bin/uv run fred-control-plane-cli --team-id fredlab
 ```
 
 Useful interactive commands:

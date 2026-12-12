@@ -227,7 +227,7 @@ running. Then set these variables in each terminal:
 ```bash
 export FRED_TEST_ROOT="$PWD"
 export FRED_TEST_CONFIG_DIR="/tmp/fred-idp-tests/$FRED_TEST_PROFILE"
-export FRED_TEST_UV="$FRED_TEST_ROOT/apps/control-plane-backend/.venv/bin/uv"
+export FRED_TEST_UV="$FRED_TEST_ROOT/apps/control-plane-backend/target/uv/bin/uv"
 if [ "$FRED_TEST_PROFILE" = zitadel ]; then
   . "$FRED_TEST_CONFIG_DIR/service-credentials.env"
 fi

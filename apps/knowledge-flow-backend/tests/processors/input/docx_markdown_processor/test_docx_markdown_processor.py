@@ -12,6 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import subprocess
 import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -260,25 +261,29 @@ def test_convert_docx_handles_many_image_extensions(processor: DocxMarkdownProce
                     media_file.write_bytes(b"not-an-image")
                 lines.append(f'<img src="{md_path.parent}/media/{media_file.name}">')
 
-            # Add a corrupt raster with supported extension to validate graceful skip.
+            escaped_emf = media_dir / "research&development's.emf"
+            escaped_emf.write_bytes(b"emf")
+            lines.append(f'<img src="{media_dir}/research&amp;development&#39;s.emf">')
+
+            bad_emf = media_dir / "broken.emf"
+            bad_emf.write_bytes(b"corrupt")
+            # A failed conversion keeps the original reference even if another SVG already exists.
+            bad_emf.with_suffix(".svg").write_text("<svg/>", encoding="utf-8")
+            lines.append(f'<img src="{bad_emf}">')
+
             bad_jpg = media_dir / "image_bad.jpg"
             bad_jpg.write_bytes(b"corrupt-jpg")
             lines.append(f'<img src="{md_path.parent}/media/{bad_jpg.name}">')
 
             md_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
-            return None
-
-        # Inkscape export path used by processor (EMF->SVG).
-        export_arg = next((part for part in cmd if isinstance(part, str) and part.startswith("--export-filename=")), None)
-        if export_arg:
-            output_path = Path(export_arg.split("=", 1)[1])
-            if output_path.suffix.lower() == ".svg":
-                output_path.write_text('<svg xmlns="http://www.w3.org/2000/svg"></svg>', encoding="utf-8")
-            elif output_path.suffix.lower() == ".png":
-                Image.new("RGB", (214, 33), (0, 174, 199)).save(output_path)
+        elif cmd[0] == "emf2svg-conv":
+            source = Path(cmd[cmd.index("-i") + 1])
+            target = Path(cmd[cmd.index("-o") + 1])
+            target.write_text('<svg xmlns="http://www.w3.org/2000/svg"></svg>', encoding="utf-8")
+            if source.name == "broken.emf":
+                raise subprocess.CalledProcessError(1, cmd)
         return None
 
-    monkeypatch.setattr(docx_module, "which", lambda _name: "/usr/bin/inkscape")
     monkeypatch.setattr(docx_module.subprocess, "run", fake_subprocess_run)
 
     result = processor.convert_file_to_markdown(input_docx, output_dir, document_uid)
@@ -286,6 +291,14 @@ def test_convert_docx_handles_many_image_extensions(processor: DocxMarkdownProce
 
     assert f"knowledge-flow/v1/markdown/{document_uid}/media/image_svg.svg" in md_content
     assert f"knowledge-flow/v1/markdown/{document_uid}/media/image_emf.svg" in md_content
+    assert f"knowledge-flow/v1/markdown/{document_uid}/media/broken.emf" in md_content
+    assert f"knowledge-flow/v1/markdown/{document_uid}/media/research&amp;development&#39;s.svg" in md_content
+    assert (output_dir / "media" / "research&development's.svg").is_file()
+    assert not (output_dir / "media" / "research&development's.emf").exists()
+    assert (output_dir / "media" / "image_emf.svg").is_file()
+    assert not (output_dir / "media" / "image_emf.emf").exists()
+    assert (output_dir / "media" / "broken.emf").is_file()
+    assert not (output_dir / "media" / "broken.emf.svg").exists()
     assert 'alt="1/5 de maitrise"' not in md_content
 
 

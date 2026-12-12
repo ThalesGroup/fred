@@ -55,10 +55,10 @@ tools-check:
 		echo "Install poppler-utils (provides pdfinfo) or use the provided Docker image."; \
 		echo "================================================================================"; \
 	fi
-	@if ! command -v inkscape >/dev/null 2>&1; then \
+	@if ! command -v emf2svg-conv >/dev/null 2>&1; then \
 		echo "================================================================================"; \
-		echo "WARNING: inkscape not found on PATH. EMF/SVG conversions will be skipped or fail locally."; \
-		echo "Install inkscape or use the provided Docker image."; \
+		echo "WARNING: emf2svg-conv not found on PATH. DOCX EMF images will be kept as EMF."; \
+		echo "Install emf2svg or use the provided Docker image."; \
 		echo "================================================================================"; \
 	fi
 
@@ -210,6 +210,6 @@ tools-check: libreoffice-check
 
 .PHONY: install-system-deps
 install-system-deps: ## Install host system deps for document ingestion (Debian/Ubuntu, needs sudo)
-	@echo "📦 Installing system dependencies (LibreOffice, pandoc, poppler-utils, inkscape)..."
+	@echo "📦 Installing system dependencies (LibreOffice, pandoc, poppler-utils, emf2svg)..."
 	sudo apt-get update
-	sudo apt-get install -y libreoffice pandoc poppler-utils inkscape
+	sudo apt-get install -y libreoffice pandoc poppler-utils emf2svg

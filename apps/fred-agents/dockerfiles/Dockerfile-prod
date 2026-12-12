@@ -37,8 +37,7 @@ RUN --mount=type=secret,id=ca-bundle \
 FROM ubuntu-base AS python-base
 ARG PYTHON_VERSION
 COPY --from=python-install /opt/python /opt/python
-# Venvs record /usr/local/bin as their home; ensurepip bootstraps them, so the
-# interpreter's own pip is not needed.
+# uv creates the application venv without pip and uses this interpreter.
 RUN ln -s /opt/python/cpython-${PYTHON_VERSION}-*/bin/python3.12 /usr/local/bin/python3 && \
     ln -s python3 /usr/local/bin/python && \
     python3 -m pip uninstall --yes --break-system-packages pip
@@ -52,10 +51,6 @@ ARG USER_NAME=fred-user
 ARG USER_ID=1000
 ARG GROUP_ID=1000
 
-RUN apt-get update && \
-    apt-get install -y --no-install-recommends curl make && \
-    rm -rf /var/lib/apt/lists/*
-
 ENV UV_PROJECT_ENVIRONMENT=/app/venv
 ENV PATH="/app/venv/bin:$PATH"
 
@@ -63,9 +58,7 @@ WORKDIR /workspace/apps/fred-agents
 
 # Third-party dependencies only, from the manifests alone, so this layer changes
 # only with the lock. The local packages are installed in the final stage.
-COPY apps/fred-agents/Makefile ./
 COPY apps/fred-agents/pyproject.toml apps/fred-agents/uv.lock* ./
-COPY scripts/makefiles /workspace/scripts/makefiles
 COPY libs/fred-pod/pyproject.toml /workspace/libs/fred-pod/
 COPY libs/fred-core/pyproject.toml /workspace/libs/fred-core/
 COPY libs/fred-runtime/pyproject.toml /workspace/libs/fred-runtime/
@@ -83,9 +76,10 @@ COPY libs/capabilities/fred-capability-web-research/pyproject.toml /workspace/li
 COPY libs/capabilities/fred-capability-spreadsheet/pyproject.toml /workspace/libs/capabilities/fred-capability-spreadsheet/
 COPY libs/capabilities/fred-capability-technical-diagram/pyproject.toml /workspace/libs/capabilities/fred-capability-technical-diagram/
 
-RUN --mount=type=secret,id=ca-bundle \
+RUN --mount=from=uv,source=/uv,target=/usr/local/bin/uv \
+    --mount=type=secret,id=ca-bundle \
     if [ -s /run/secrets/ca-bundle ]; then export SSL_CERT_FILE=/run/secrets/ca-bundle; fi && \
-    make prod VENV=/app/venv TARGET=/app/target UV_SYNC_ARGS="--no-install-project --no-install-local"
+    uv sync --locked --no-default-groups --no-install-project --no-install-local --python /usr/local/bin/python3
 
 # -----------------------------------------------------------------------------
 # FINAL STAGE
@@ -147,15 +141,12 @@ COPY --chown=${USER_ID}:${GROUP_ID} libs/capabilities/fred-capability-mcp /works
 COPY --chown=${USER_ID}:${GROUP_ID} libs/capabilities/fred-capability-web-research /workspace/libs/capabilities/fred-capability-web-research
 COPY --chown=${USER_ID}:${GROUP_ID} libs/capabilities/fred-capability-spreadsheet /workspace/libs/capabilities/fred-capability-spreadsheet
 COPY --chown=${USER_ID}:${GROUP_ID} libs/capabilities/fred-capability-technical-diagram /workspace/libs/capabilities/fred-capability-technical-diagram
-RUN --mount=type=secret,id=ca-bundle \
+RUN --mount=from=uv,source=/uv,target=/usr/local/bin/uv \
+    --mount=type=secret,id=ca-bundle \
     cd /workspace/apps/fred-agents && \
     if [ -s /run/secrets/ca-bundle ]; then export SSL_CERT_FILE=/run/secrets/ca-bundle; fi && \
     UV_PROJECT_ENVIRONMENT=/app/venv SSL_CERT_FILE=${SSL_CERT_FILE:-/etc/ssl/certs/ca-certificates.crt} \
-    /app/venv/bin/uv sync --locked --no-default-groups --no-cache
-
-# pip is only needed for the builder bootstrap; remove it and its vendored
-# dependencies after the last install. Runtime packages stay locked.
-RUN /app/venv/bin/python -m pip uninstall --yes pip
+    uv sync --locked --no-default-groups --no-cache
 
 # Packaged procedures and their source path stay read-only for the runtime UID.
 RUN chown -R root:root /workspace/libs/fred-runtime && \
