@@ -33,7 +33,15 @@ const TREE_INDENT = 8;
 type Page = { documents: DocumentMetadata[]; total: number; loading: boolean; error: boolean };
 type SharedPage = { docs: DocumentMetadata[]; total: number; offset: number; loaded: boolean; loading: boolean };
 type DocumentPatch = { retrievable?: boolean; labels?: string[] };
-export type TreeAction = "copyName" | "rename" | "download" | "searchable" | "relaunch" | "delete" | "labels";
+export type TreeAction =
+  | "copyName"
+  | "rename"
+  | "copyTo"
+  | "download"
+  | "searchable"
+  | "relaunch"
+  | "delete"
+  | "labels";
 type MenuTarget = { kind: "folder"; node: TagNode } | { kind: "document"; doc: DocumentMetadata; tagId: string };
 
 export interface ResourceTreeDrawerProps {

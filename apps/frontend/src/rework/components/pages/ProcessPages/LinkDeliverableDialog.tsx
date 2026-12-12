@@ -1,15 +1,15 @@
 // Copyright Thales 2026
 // SPDX-License-Identifier: Apache-2.0
 
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import Button from "@shared/atoms/Button/Button.tsx";
 import Icon from "@shared/atoms/Icon/Icon.tsx";
-import IconButton from "@shared/atoms/IconButton/IconButton.tsx";
 import { Dialog } from "@shared/molecules/Dialog/Dialog";
 import SearchInput from "@shared/molecules/SearchInput/SearchInput.tsx";
+import { FolderTree } from "@shared/molecules/FolderTree/FolderTree";
+import { ROOT_FOLDER as ROOT, useFolderListings } from "@shared/molecules/FolderTree/useFolderListings";
 import { fileIconSpec } from "../../../utils/fileIconSpec.ts";
-import { useLazyEntriesQuery } from "../../../../slices/controlPlane/controlPlaneApiEnhancements";
 import type { Document, Folder } from "../../../../slices/controlPlane/controlPlaneOpenApi";
 import styles from "./LinkDeliverableDialog.module.css";
 
@@ -25,88 +25,6 @@ export interface LinkDeliverableDialogProps {
   onLink: (documentId: string) => void;
 }
 
-/** The project root: its documents have no folder. */
-const ROOT = "";
-const PAGE_SIZE = 200;
-
-interface Listing {
-  folders: Folder[];
-  documents: Document[];
-  /** Display names of the documents' `created_by`. */
-  uploaders: Record<string, string>;
-  /** The folder's own path, root first, itself last. */
-  ancestors: Folder[];
-}
-
-/** Complete folder listings of one project, read on demand and kept for the dialog's life. */
-function useProjectListings(spaceId: string) {
-  const [browse] = useLazyEntriesQuery();
-  const [listings, setListings] = useState<Record<string, Listing>>({});
-  const [failed, setFailed] = useState<Record<string, boolean>>({});
-  const requests = useRef(new Map<string, Promise<Listing | undefined>>());
-  const mounted = useRef(true);
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
-  }, []);
-
-  const load = useCallback(
-    (parentId: string): Promise<Listing | undefined> => {
-      const known = requests.current.get(parentId);
-      if (known) return known;
-      const request = (async () => {
-        setFailed((prev) => ({ ...prev, [parentId]: false }));
-        try {
-          const listing: Listing = { folders: [], documents: [], uploaders: {}, ancestors: [] };
-          let offset = 0;
-          let total = 0;
-          do {
-            const page = await browse({
-              id: spaceId,
-              parentId: parentId || undefined,
-              offset,
-              limit: PAGE_SIZE,
-              order: "name_asc",
-            }).unwrap();
-            for (const entry of page.items) {
-              if (entry.kind === "folder") listing.folders.push(entry.data);
-              else listing.documents.push(entry.data);
-            }
-            Object.assign(listing.uploaders, page.uploaders);
-            listing.ancestors = page.ancestors;
-            total = page.total;
-            offset += page.items.length;
-            if (!page.items.length) break;
-          } while (offset < total);
-          if (mounted.current) setListings((prev) => ({ ...prev, [parentId]: listing }));
-          return listing;
-        } catch {
-          requests.current.delete(parentId);
-          if (mounted.current) setFailed((prev) => ({ ...prev, [parentId]: true }));
-          return undefined;
-        }
-      })();
-      requests.current.set(parentId, request);
-      return request;
-    },
-    [browse, spaceId],
-  );
-
-  // Search has no recursive endpoint: read every folder once, then filter here.
-  const crawl = useCallback(async () => {
-    const queue = [ROOT];
-    for (let index = 0; index < queue.length; index++) {
-      const listing = await load(queue[index]);
-      if (!mounted.current) return;
-      queue.push(...(listing?.folders.map((folder) => folder.id) ?? []));
-    }
-  }, [load]);
-
-  return { listings, failed, load, crawl };
-}
-
 /** Picks one existing project document for a deliverable: folders on the left, documents on the right. */
 export function LinkDeliverableDialog({
   open,
@@ -118,7 +36,7 @@ export function LinkDeliverableDialog({
   onLink,
 }: LinkDeliverableDialogProps) {
   const { t, i18n } = useTranslation();
-  const { listings, failed, load, crawl } = useProjectListings(spaceId);
+  const { listings, failed, load, crawl } = useFolderListings(spaceId);
   const [currentFolder, setCurrentFolder] = useState(folderId ?? ROOT);
   const [expanded, setExpanded] = useState<string[]>([]);
   const [selected, setSelected] = useState<Document | null>(null);
@@ -145,13 +63,6 @@ export function LinkDeliverableDialog({
   useEffect(() => {
     void load(currentFolder);
   }, [currentFolder, load]);
-
-  // Read one level ahead: a folder shows a chevron only once it is known to hold folders.
-  useEffect(() => {
-    for (const parentId of [ROOT, ...expanded]) {
-      listings[parentId]?.folders.forEach((folder) => void load(folder.id));
-    }
-  }, [expanded, listings, load]);
 
   useEffect(() => {
     if (!search || crawled.current) return;
@@ -192,54 +103,6 @@ export function LinkDeliverableDialog({
       setExpanded((prev) => [...prev, id]);
       void load(id);
     }
-  };
-
-  const renderFolders = (parentId: string, depth: number): ReactNode => {
-    const listing = listings[parentId];
-    if (!listing?.folders.length) return null;
-    return (
-      <ul className={styles.list}>
-        {listing.folders.map((folder) => {
-          const isExpanded = expanded.includes(folder.id);
-          const children = listings[folder.id];
-          const leaf = !children?.folders.length;
-          return (
-            <li key={folder.id}>
-              <div
-                className={`${styles.folderRow} ${currentFolder === folder.id ? styles.selected : ""}`}
-                style={{ paddingLeft: `calc(${depth} * var(--spacing-s))` }}
-              >
-                {leaf ? (
-                  <span className={styles.chevronSpace} aria-hidden />
-                ) : (
-                  <IconButton
-                    type="button"
-                    variant="icon"
-                    size="2xs"
-                    icon={{ category: "outlined", type: isExpanded ? "expand_more" : "chevron_right" }}
-                    aria-label={t(
-                      isExpanded ? "rework.processes.project.linkCollapse" : "rework.processes.project.linkExpand",
-                      { name: folder.name },
-                    )}
-                    aria-expanded={isExpanded}
-                    onClick={() => toggle(folder.id)}
-                  />
-                )}
-                <button
-                  type="button"
-                  className={styles.folderButton}
-                  aria-pressed={currentFolder === folder.id}
-                  onClick={() => setCurrentFolder(folder.id)}
-                >
-                  <span className={styles.name}>{folder.name}</span>
-                </button>
-              </div>
-              {isExpanded && renderFolders(folder.id, depth + 1)}
-            </li>
-          );
-        })}
-      </ul>
-    );
   };
 
   const documentRow = (document: Document, place?: string) => {
@@ -359,21 +222,21 @@ export function LinkDeliverableDialog({
           </div>
         </div>
         <div className={styles.panes}>
-          <nav className={styles.tree} aria-label={t("rework.processes.project.linkFolders")}>
-            <div className={`${styles.folderRow} ${currentFolder === ROOT ? styles.selected : ""}`}>
-              <span className={styles.chevronSpace} aria-hidden />
-              <button
-                type="button"
-                className={styles.folderButton}
-                aria-pressed={currentFolder === ROOT}
-                onClick={() => setCurrentFolder(ROOT)}
-              >
-                <span className={styles.name}>{t("rework.processes.project.linkRoot")}</span>
-              </button>
-            </div>
+          <FolderTree
+            className={styles.tree}
+            listings={listings}
+            load={load}
+            expanded={expanded}
+            onToggle={toggle}
+            current={currentFolder}
+            onSelect={setCurrentFolder}
+            rootLabel={t("rework.processes.project.linkRoot")}
+            ariaLabel={t("rework.processes.project.linkFolders")}
+            expandLabel={(name) => t("rework.processes.project.linkExpand", { name })}
+            collapseLabel={(name) => t("rework.processes.project.linkCollapse", { name })}
+          >
             {failed[ROOT] && loadError(ROOT)}
-            {renderFolders(ROOT, 1)}
-          </nav>
+          </FolderTree>
           <div className={styles.documents}>{renderDocuments()}</div>
         </div>
       </div>

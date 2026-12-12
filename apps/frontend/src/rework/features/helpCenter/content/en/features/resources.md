@@ -170,6 +170,26 @@ agents now cite it under its new name.
 - Two documents in the same folder cannot share a name: pick another one.
 - A document being processed can be renamed once processing is done.
 
+### Copying a document into another folder
+
+Open the document's actions, then **Copy to…**. Choose the folder that receives
+the copy: in the same space, or in another space of your organization (a project,
+your personal space…) where you have the **Editor** role. Being able to read the
+original is enough: a member can copy a team document into their own space.
+
+- The copy is a new document. The original stays where it is, and changing or
+  deleting one does not affect the other.
+- If the folder already holds a document with the same name, the copy gets a
+  number, for example **Report (2).pdf**. The confirmation message gives the name
+  it received.
+- The copy is analysed like a document you uploaded, with the same setting as the
+  original. An agent can use it once the analysis is done.
+- It counts against the storage of the space that receives it.
+
+The **Added by** column shows who added each document. When a document was filed
+from a conversation with an agent, it says so: for example **Alice via Legal
+assistant**.
+
 ## How an agent reads your documents
 
 This behaviour explains the shape of the answers. The choice is not yours: the

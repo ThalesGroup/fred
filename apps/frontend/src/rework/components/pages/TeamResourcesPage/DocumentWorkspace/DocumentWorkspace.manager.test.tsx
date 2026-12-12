@@ -52,6 +52,8 @@ const probe = vi.hoisted(() => ({
   folderDeleteError: undefined as unknown,
   deleteDocument: vi.fn().mockResolvedValue({}),
   renameDocument: vi.fn().mockResolvedValue({}),
+  copyDocument: vi.fn(),
+  agents: {} as Record<string, string>,
   showSuccess: vi.fn(),
   showError: vi.fn(),
   renames: [] as Record<string, unknown>[],
@@ -92,6 +94,7 @@ vi.mock("../../../../../slices/controlPlane/controlPlaneApiEnhancements", () => 
         processing_enabled: probe.processingEnabled,
         processing: probe.processing,
         uploaders: probe.uploaders,
+        agents: probe.agents,
       },
       isSuccess: !probe.error,
       isError: probe.error,
@@ -120,6 +123,14 @@ vi.mock("../../../../../slices/controlPlane/controlPlaneApiEnhancements", () => 
   ],
   useDeleteDocumentMutation: () => [(args: unknown) => ({ unwrap: () => probe.deleteDocument(args) })],
   useRenameDocumentMutation: () => [(args: unknown) => ({ unwrap: () => probe.renameDocument(args) })],
+  useCopyDocumentMutation: () => [(args: unknown) => ({ unwrap: () => probe.copyDocument(args) })],
+  useMySpacesQuery: () => ({
+    currentData: [
+      { id: "space-1", name: "BID", kind: "team", organization_id: "org-1" },
+      { id: "space-2", name: "Offre", kind: "project", organization_id: "org-1" },
+      { id: "elsewhere", name: "Other", kind: "team", organization_id: "org-2" },
+    ],
+  }),
   useDeleteFolderMutation: () => [
     (args: { id: string }) => ({
       unwrap: () => {
@@ -247,6 +258,8 @@ beforeEach(async () => {
   probe.documents = [];
   probe.deleteDocument.mockReset().mockResolvedValue({});
   probe.renameDocument.mockReset().mockResolvedValue({});
+  probe.copyDocument.mockReset().mockResolvedValue({ name: "report-0.pdf" });
+  probe.agents = {};
   probe.showSuccess.mockClear();
   probe.showError.mockClear();
   probe.refetch.mockClear();
@@ -852,6 +865,107 @@ it("offers no document rename to a reader", async () => {
   await click(action("action.more"));
   const labels = [...document.querySelectorAll('[role="presentation"] li')].map((node) => node.textContent);
   expect(labels.some((label) => label?.includes("rework.resources.action.rename"))).toBe(false);
+});
+
+/** Folder listings the copy dialog reads: the root holds Drafts and Archives. */
+function copyListings(archivesWritable = true) {
+  const folder = (id: string, name: string) => ({
+    id,
+    name,
+    parent_id: null,
+    space_id: "space-1",
+    path: `/${id}/`,
+    created_at: "2026-10-18T08:00:00Z",
+  });
+  const drafts = folder("drafts-id", "Drafts");
+  const archives = folder("archives-id", "Archives");
+  probe.findEntries.mockImplementation(async ({ parentId }: { parentId?: string }) => ({
+    items: parentId ? [] : [drafts, archives].map((data) => ({ kind: "folder", data })),
+    ancestors: parentId === "archives-id" ? [archives] : parentId === "drafts-id" ? [drafts] : [],
+    total: parentId ? 0 : 2,
+    can_write: parentId === "archives-id" ? archivesWritable : true,
+    uploaders: {},
+  }));
+}
+const dialogButton = (text: string) =>
+  [...document.querySelectorAll('[role="dialog"] button')].find((b) => b.textContent?.includes(text))!;
+
+it("copies a manager document into a folder the person picks and names the copy", async () => {
+  copyListings();
+  probe.copyDocument.mockResolvedValueOnce({ name: "report-0 (2).pdf" });
+  await openDocuments();
+  await menuAction("copyTo");
+  expect(document.querySelector('[role="dialog"]')?.textContent).toContain("rework.resources.copyDialog.title");
+  // Only the organization's spaces are offered.
+  await click(dialogButton("Archives"));
+  await click(dialogButton("rework.resources.copyDialog.confirm"));
+  expect(probe.copyDocument).toHaveBeenCalledExactlyOnceWith({
+    id: "archives-id",
+    "Idempotency-Key": expect.any(String),
+    documentCopy: { source_document_id: "doc-0" },
+  });
+  expect(probe.showSuccess).toHaveBeenCalledWith({ summary: "rework.resources.copyDialog.copiedAs" });
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+  expect(probe.legacyRequests).toEqual([]);
+});
+
+it("copies with the source's processing profile when processing is on", async () => {
+  copyListings();
+  probe.processingEnabled = true;
+  probe.processing = {
+    "doc-0": {
+      id: "processing",
+      document_id: "doc-0",
+      status: "succeeded",
+      stage: "indexing",
+      profile: "rich",
+      revision: 3,
+      created_at: "2026-10-24T10:00:00Z",
+      chunks: 1,
+      vectors: 1,
+    },
+  };
+  await openDocuments();
+  await menuAction("copyTo");
+  await click(dialogButton("Archives"));
+  await click(dialogButton("rework.resources.copyDialog.confirm"));
+  expect(probe.copyDocument.mock.calls[0][0].documentCopy).toEqual({ source_document_id: "doc-0", profile: "rich" });
+  expect(probe.showSuccess).toHaveBeenCalledWith({ summary: "rework.resources.copyDialog.copied" });
+});
+
+it("offers Copy to to a reader but refuses a folder they cannot write", async () => {
+  copyListings(false);
+  probe.canWrite = false;
+  await openDocuments();
+  await menuAction("copyTo");
+  await click(dialogButton("Archives"));
+  expect(document.querySelector('[role="dialog"]')?.textContent).toContain("rework.resources.copyDialog.readOnly");
+  expect(dialogButton("rework.resources.copyDialog.confirm").hasAttribute("disabled")).toBe(true);
+});
+
+it.each([
+  [{ status: 403, data: { detail: "forbidden" } }, "rework.resources.copyDialog.forbidden"],
+  [{ status: 422, data: { code: "quota_exceeded", detail: "full" } }, "rework.resources.copyDialog.quota"],
+  [{ status: 500, data: { detail: "internal error" } }, "rework.resources.copyDialog.error"],
+])("keeps the copy dialog open and explains a refusal (%o)", async (error, detail) => {
+  copyListings();
+  probe.copyDocument.mockRejectedValueOnce(error);
+  await openDocuments();
+  await menuAction("copyTo");
+  await click(dialogButton("Archives"));
+  await click(dialogButton("rework.resources.copyDialog.confirm"));
+  expect(probe.showError).toHaveBeenCalledWith({ summary: "validation.error", detail });
+  expect(document.querySelector('[role="dialog"]')).not.toBeNull();
+});
+
+it("names the agent next to the person who added a document from a conversation", async () => {
+  probe.uploaders = { writer: "Priya Nair" };
+  probe.agents = { "doc-0": "Assistant juridique" };
+  await openDocuments(2);
+  // One document came from a conversation; the other shows its uploader alone.
+  const text = container.textContent ?? "";
+  expect(text.split("rework.resources.addedVia").length - 1).toBe(1);
+  expect(text).toContain("Priya Nair");
 });
 
 it("roots a KB explorer inside its managed folder and withholds writes", async () => {

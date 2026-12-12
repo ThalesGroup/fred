@@ -1,0 +1,74 @@
+/*
+ * Copyright Thales 2026
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+.tree {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--spacing-xs);
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.folderRow {
+  display: flex;
+  align-items: center;
+  border-radius: var(--radius-s);
+  padding-right: var(--spacing-xs);
+  min-height: 32px;
+  color: var(--on-surface);
+}
+
+.chevronSpace {
+  flex-shrink: 0;
+  width: 24px;
+}
+
+.folderButton {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--spacing-xs);
+  cursor: pointer;
+  border: 0;
+  background: transparent;
+  padding: var(--spacing-2xs) var(--spacing-xs);
+  min-width: 0;
+  height: 32px;
+  color: inherit;
+  font: var(--font-body-medium);
+  text-align: left;
+}
+
+.folderRow:hover:not(.selected) {
+  background: var(--surface-container-high);
+}
+
+.selected {
+  background: var(--secondary-container);
+  color: var(--on-secondary-container);
+}
+
+.folderButton:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: -2px;
+}
+
+.name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

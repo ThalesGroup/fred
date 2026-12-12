@@ -473,6 +473,16 @@ const injectedRtkApi = api.injectEndpoints({
         },
       }),
     }),
+    copyDocument: build.mutation<CopyDocumentApiResponse, CopyDocumentApiArg>({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/folders/${queryArg.id}/documents/copies`,
+        method: "POST",
+        body: queryArg.documentCopy,
+        headers: {
+          "Idempotency-Key": queryArg["Idempotency-Key"],
+        },
+      }),
+    }),
     preflight: build.mutation<PreflightApiResponse, PreflightApiArg>({
       query: (queryArg) => ({
         url: `/control-plane/v1/folders/${queryArg.id}/documents/preflight`,
@@ -2957,6 +2967,16 @@ export type UploadApiArg = {
   /** Processing profile; omit to store only */
   profile?: Profile;
   fileUpload: FileUpload;
+};
+export type CopyDocumentApiResponse = /** status 200 Replay of a stored request key */
+  | UploadReceipt
+  | /** status 201 Copied */ UploadReceipt;
+export type CopyDocumentApiArg = {
+  /** Destination folder */
+  id: string;
+  /** Caller-chosen request UUID; replaying it is safe */
+  "Idempotency-Key": string;
+  documentCopy: DocumentCopy;
 };
 export type PreflightApiResponse = /** status 200 undefined */ PreflightResult;
 export type PreflightApiArg = {
@@ -5625,6 +5645,18 @@ export type FileUpload = {
   /** The file; its multipart filename becomes the document name. */
   file: Blob;
 };
+export type DocumentCopy = {
+  /** The copy's name, with the source's extension; defaults to the source's name.
+    A name taken in the folder gets the first free number: `name (2).ext`. */
+  name?: string | null;
+  profile?: Profile | null;
+  /** One of the caller's conversations, the copy's origin: it and its agent are recorded
+    as the copy's provenance. */
+  session_id?: string | null;
+  /** The document to copy: a drive document the caller can read in the destination's
+    organization or, with `session_id`, an attachment or produced file of that conversation. */
+  source_document_id: string;
+};
 export type TypeUsage = {
   bytes: number;
   documents: number;
@@ -7059,6 +7091,10 @@ export type Entry =
       kind: "document";
     };
 export type Directory = {
+  /** For listed documents added from a conversation: its agent's name at that time. */
+  agents: {
+    [key: string]: string;
+  };
   ancestors: Folder[];
   can_write: boolean;
   items: Entry[];
@@ -9410,6 +9446,7 @@ export const {
   useDeleteFolderMutation,
   useRenameFolderMutation,
   useUploadMutation,
+  useCopyDocumentMutation,
   usePreflightMutation,
   useFrontendConfigQuery,
   useLazyFrontendConfigQuery,

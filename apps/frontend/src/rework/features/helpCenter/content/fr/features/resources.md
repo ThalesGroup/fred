@@ -183,6 +183,27 @@ toujours, et les agents le citent désormais sous son nouveau nom.
   choisissez-en un autre.
 - Un document en cours de traitement se renomme une fois le traitement terminé.
 
+### Copier un document dans un autre dossier
+
+Ouvrez les actions du document, puis **Copier vers…**. Choisissez le dossier qui
+recevra la copie : dans le même espace, ou dans un autre espace de votre
+organisation (un projet, votre espace personnel…) si vous y avez le rôle
+**Éditeur**. Il suffit de pouvoir lire le document d'origine : un membre peut donc
+copier un document de l'équipe dans son propre espace.
+
+- La copie est un nouveau document. L'original ne bouge pas, et modifier ou
+  supprimer l'un ne touche pas l'autre.
+- Si le dossier contient déjà un document du même nom, la copie reçoit un numéro,
+  par exemple **Rapport (2).pdf**. Le message de confirmation indique le nom retenu.
+- La copie est analysée comme un document que vous auriez déposé, avec le même
+  réglage que l'original. Elle devient utilisable par un agent une fois
+  l'analyse terminée.
+- Elle compte dans l'espace de stockage du dossier qui la reçoit.
+
+La colonne **Ajouté par** indique qui a ajouté chaque document. Quand un document
+a été rangé depuis une conversation avec un agent, elle le précise : par exemple
+**Alice via Assistant juridique**.
+
 ## Comment un agent lit vos documents
 
 Ce fonctionnement explique la forme des réponses. Le choix ne vous appartient

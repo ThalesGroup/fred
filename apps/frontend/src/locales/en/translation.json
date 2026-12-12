@@ -4833,7 +4833,8 @@
         "copyName": "Copy name",
         "relaunchIngestion": "Relaunch ingestion",
         "rename": "Rename",
-        "searchable": "Exclude from search"
+        "searchable": "Exclude from search",
+        "copyTo": "Copy to…"
       },
       "confirm": {
         "deleteManagerDocument": "Delete \"{{name}}\"? It disappears from Documents immediately; its content is erased afterwards.",
@@ -5027,6 +5028,24 @@
         "missing": "The destination folder is unavailable. Refresh the documents.",
         "invalid": "The folder name or nesting depth is invalid.",
         "unavailable": "Creation could not be confirmed. Refresh the documents before trying again."
+      },
+      "addedVia": "{{person}} via {{agent}}",
+      "copyDialog": {
+        "title": "Copy \"{{name}}\"",
+        "space": "Space",
+        "personalSpace": "My personal space",
+        "folders": "Folders",
+        "root": "Root",
+        "chooseFolder": "Choose the folder that receives the copy.",
+        "readOnly": "You cannot add documents here.",
+        "confirm": "Copy",
+        "copied": "Copied to {{folder}}",
+        "copiedAs": "Copied to {{folder}} as \"{{name}}\"",
+        "quota": "The destination space has no room left for this copy.",
+        "tooLarge": "This document is larger than the size allowed for a copy.",
+        "forbidden": "You cannot add documents to this folder.",
+        "gone": "The document or the folder no longer exists.",
+        "error": "The copy could not be made. Try again."
       }
     },
     "save": "Save",

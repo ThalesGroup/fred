@@ -4833,7 +4833,8 @@
         "copyName": "Copier le nom",
         "relaunchIngestion": "Relancer l'ingestion",
         "rename": "Renommer",
-        "searchable": "Exclure de la recherche"
+        "searchable": "Exclure de la recherche",
+        "copyTo": "Copier vers…"
       },
       "confirm": {
         "deleteManagerDocument": "Supprimer « {{name}} » ? Il disparaît immédiatement de Documents ; son contenu est effacé ensuite.",
@@ -5027,6 +5028,24 @@
         "missing": "Le dossier de destination est indisponible. Actualisez les documents.",
         "invalid": "Le nom du dossier ou la profondeur est invalide.",
         "unavailable": "La création n'a pas pu être confirmée. Actualisez les documents avant de réessayer."
+      },
+      "addedVia": "{{person}} via {{agent}}",
+      "copyDialog": {
+        "title": "Copier « {{name}} »",
+        "space": "Espace",
+        "personalSpace": "Mon espace personnel",
+        "folders": "Dossiers",
+        "root": "Racine",
+        "chooseFolder": "Choisissez le dossier qui recevra la copie.",
+        "readOnly": "Vous ne pouvez pas ajouter de documents ici.",
+        "confirm": "Copier",
+        "copied": "Copié dans {{folder}}",
+        "copiedAs": "Copié dans {{folder}} sous le nom « {{name}} »",
+        "quota": "L'espace de destination n'a plus assez de place pour cette copie.",
+        "tooLarge": "Ce document dépasse la taille autorisée pour une copie.",
+        "forbidden": "Vous ne pouvez pas ajouter de documents dans ce dossier.",
+        "gone": "Le document ou le dossier n'existe plus.",
+        "error": "La copie n'a pas pu être faite. Réessayez."
       }
     },
     "save": "Sauvegarder",

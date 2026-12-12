@@ -85,6 +85,7 @@ import { formatDateTime } from "../../../../utils/formatDateTime.ts";
 import CreateFolderModal from "../CreateFolderModal/CreateFolderModal.tsx";
 import ManageLabelsModal from "../ManageLabelsModal/ManageLabelsModal.tsx";
 import RenameModal from "../RenameModal/RenameModal.tsx";
+import { CopyToFolderDialog, type CopyDestination } from "../CopyToFolderDialog/CopyToFolderDialog";
 import { StatusChip } from "@shared/molecules/StatusChip/StatusChip.tsx";
 import type { DocStatus } from "@shared/atoms/DocStatusBadge/DocStatusBadge.tsx";
 import BulkActionsBar from "../BulkActionsBar/BulkActionsBar.tsx";
@@ -117,6 +118,7 @@ import {
   useDeleteFolderMutation,
   useDeleteDocumentMutation,
   useRenameDocumentMutation,
+  useCopyDocumentMutation,
 } from "../../../../../slices/controlPlane/controlPlaneApiEnhancements";
 import {
   presentManagerDocument,
@@ -191,6 +193,16 @@ function managerDeletionDetail(error: unknown, t: TFunction): string | undefined
   return detail;
 }
 
+/** The copy refusals a person can act on, in their words; anything else stays generic. */
+function managerCopyDetail(error: unknown, t: TFunction): string {
+  const { code, status } = normalizeApiError(error);
+  if (code === "quota_exceeded") return t("rework.resources.copyDialog.quota");
+  if (code === "file_too_large") return t("rework.resources.copyDialog.tooLarge");
+  if (status === 403) return t("rework.resources.copyDialog.forbidden");
+  if (status === 404) return t("rework.resources.copyDialog.gone");
+  return t("rework.resources.copyDialog.error");
+}
+
 /** The rename refusals a person can act on, in their words; anything else stays generic. */
 function managerRenameDetail(error: unknown, t: TFunction): string {
   const { code, status } = normalizeApiError(error);
@@ -207,7 +219,7 @@ const pathIsWithinFolder = (path: string | null, folder: string) =>
 const renamedFolderPath = (path: string | null, oldFull: string, newFull: string) =>
   pathIsWithinFolder(path, oldFull) ? `${newFull}${path!.slice(oldFull.length)}` : path;
 
-type DocMenuAction = "copyName" | "rename" | "download" | "searchable" | "relaunch" | "delete" | "labels";
+type DocMenuAction = "copyName" | "rename" | "copyTo" | "download" | "searchable" | "relaunch" | "delete" | "labels";
 
 function rowKey(row: Row): string {
   return row.kind === "folder" ? `folder:${row.node.full}` : `doc:${row.doc.identity.document_uid}`;
@@ -317,6 +329,8 @@ function DocumentWorkspace({
   const [renameManagerFolder] = useRenameFolderMutation();
   const [deleteDocument] = useDeleteDocumentMutation();
   const [renameManagerDocument] = useRenameDocumentMutation();
+  const [copyManagerDocument] = useCopyDocumentMutation();
+  const [isCopying, setIsCopying] = useState(false);
   const [deleteManagerFolder] = useDeleteFolderMutation();
   const folderDeletions = useRef(new Map<string, Promise<unknown>>());
   const deleteManagerOnce = useCallback(
@@ -466,6 +480,7 @@ function DocumentWorkspace({
   // needs to be fetched while that dialog is open, which is exactly this
   // component's own mount lifetime (see the conditional render below).
   const [labelsTarget, setLabelsTarget] = useState<DocumentMetadata | null>(null);
+  const [copyTarget, setCopyTarget] = useState<ResourceDocument | null>(null);
   const relaunchRequests = useRef(new Set<string>());
   const [pendingRelaunches, setPendingRelaunches] = useState(new Set<string>());
   const [profilePromptOpen, setProfilePromptOpen] = useState(false);
@@ -1766,6 +1781,15 @@ function DocumentWorkspace({
       label: t("rework.resources.action.download"),
       icon: { category: "outlined", type: "download" },
     });
+    // Copying reads this document: offered to every reader; the dialog picks a folder they can write.
+    if (doc.managerDocument && managerSpaceId) {
+      options.push({
+        value: "copyTo",
+        key: "copyTo",
+        label: t("rework.resources.action.copyTo"),
+        icon: { category: "outlined", type: "file_copy" },
+      });
+    }
     if (canCreateFolder) {
       // Labels are descriptive metadata, not resource management — only
       // checks the document's own UPDATE access server-side, same gate as
@@ -1813,7 +1837,7 @@ function DocumentWorkspace({
     }
     return doc.managerDocument
       ? options.map((option) =>
-          option.value === "delete" || option.value === "copyName"
+          option.value === "delete" || option.value === "copyName" || option.value === "copyTo"
             ? option
             : option.value === "rename"
               ? {
@@ -1839,6 +1863,34 @@ function DocumentWorkspace({
       : options;
   };
 
+  // A copy has its own request key; a replay of that key answers the same copy.
+  const copyDocument = async (doc: ResourceDocument, destination: CopyDestination) => {
+    const source = doc.managerDocument;
+    if (!source) return;
+    const profile = directory?.processing_enabled ? doc.managerProcessing?.profile : undefined;
+    setIsCopying(true);
+    try {
+      const receipt = await copyManagerDocument({
+        id: destination.folderId,
+        "Idempotency-Key": crypto.randomUUID(),
+        documentCopy: { source_document_id: source.id, ...(profile ? { profile } : {}) },
+      }).unwrap();
+      if (!mounted.current || locationRef.current !== location) return;
+      setCopyTarget(null);
+      showSuccess?.({
+        summary:
+          receipt.name === source.name
+            ? t("rework.resources.copyDialog.copied", { folder: destination.folderName })
+            : t("rework.resources.copyDialog.copiedAs", { folder: destination.folderName, name: receipt.name }),
+      });
+    } catch (e) {
+      if (mounted.current && locationRef.current === location)
+        showError?.({ summary: t("validation.error"), detail: managerCopyDetail(e, t) });
+    } finally {
+      if (mounted.current) setIsCopying(false);
+    }
+  };
+
   const handleFolderAction = (node: TagNode, value: DocMenuAction) => {
     if (value === "copyName") void copyName(node.name);
     if (value === "rename") setRenameTarget({ kind: "folder", node });
@@ -1849,6 +1901,7 @@ function DocumentWorkspace({
     const selectedTag = (tags ?? []).find((tag) => tag.id === tagId);
     if (value === "copyName") void copyName(doc.identity.document_name);
     if (value === "rename") setRenameTarget({ kind: "document", doc, tagId });
+    if (value === "copyTo" && doc.managerDocument) setCopyTarget(doc);
     if (value === "download") {
       if (doc.managerDocument)
         void downloadManagerDocument(doc.managerDocument).catch(() =>
@@ -2071,7 +2124,12 @@ function DocumentWorkspace({
         if (!uid) return <span className={styles.nowrapCell}>—</span>;
         // The manager listing resolves names itself, in the same response.
         const managerName = directory?.uploaders[uid];
-        if (managerName) return <span className={styles.nowrapCell}>{managerName}</span>;
+        const agent =
+          row.kind === "document" && row.doc.managerDocument && directory?.agents?.[row.doc.managerDocument.id];
+        if (managerName) {
+          const author = agent ? t("rework.resources.addedVia", { person: managerName, agent }) : managerName;
+          return <span className={styles.nowrapCell}>{author}</span>;
+        }
         const summary = uploaderById.get(uid);
         // A doc just uploaded this session adds a brand-new uid to
         // uploaderUids above, which re-keys the batched query and starts a
@@ -2633,6 +2691,18 @@ function DocumentWorkspace({
           if (!managerSpaceId) void refetchTags();
         }}
       />
+      {copyTarget?.managerDocument && managerSpaceId && (
+        <CopyToFolderDialog
+          key={location}
+          open
+          documentName={documentDisplayName(copyTarget)}
+          spaceId={managerSpaceId}
+          folderId={copyTarget.managerDocument.folder_id}
+          busy={isCopying}
+          onCancel={() => setCopyTarget(null)}
+          onCopy={(destination) => void copyDocument(copyTarget, destination)}
+        />
+      )}
       {renameTarget && (
         <RenameModal
           key={managerSpaceId ? location : undefined}

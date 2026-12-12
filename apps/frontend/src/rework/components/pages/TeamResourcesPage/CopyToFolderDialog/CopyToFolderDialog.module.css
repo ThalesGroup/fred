@@ -1,0 +1,26 @@
+/*
+ * Copyright Thales 2026
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/* Fluid: the Dialog sets the width; the tree scrolls on its own. */
+.body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-xs);
+  width: 100%;
+  min-height: 0;
+}
+
+.tree {
+  border: 1px solid var(--outline-muted);
+  border-radius: var(--radius-s);
+  height: min(320px, 50dvh);
+}
+
+.state {
+  display: block;
+  min-height: 1lh;
+  color: var(--on-surface-retreat);
+  font: var(--font-body-small);
+}
