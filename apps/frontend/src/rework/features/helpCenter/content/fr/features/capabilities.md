@@ -215,6 +215,34 @@ terminer, valider et décider restent sur la page du processus.
 de l'activité 1.1. » L'agent la range, puis vous demande s'il doit la relier
 au livrable « Synthèse du DCE ».
 
+### Dossiers de documents
+
+**Ce qu'elle fait** — l'agent parcourt les dossiers de l'espace de la
+conversation, crée un dossier et y enregistre un document : une pièce jointe,
+un fichier qu'il a produit, un document qu'il est en train de rédiger ou un
+document de l'espace.
+
+**Toujours avec votre accord** — avant chaque création ou enregistrement, une
+carte vous montre l'action, le nom du document, le dossier et l'espace.
+**Enregistrer** ou **Créer** le fait avec vos droits ; **Refuser** ne change
+rien. Une carte correspond à une seule action.
+
+**Où sont les brouillons** — un document que l'agent rédige reste dans la
+conversation, visible dans le panneau **Fichiers**, tant que personne ne
+l'enregistre. Vous pouvez aussi l'enregistrer vous-même depuis ce panneau.
+
+**Comment l'activer** — dans l'onglet **Capacités** de l'agent, activez
+**Dossiers de documents**.
+
+**Ses limites** — l'agent n'agit que dans l'espace de la conversation, et
+seulement si vous pouvez y ajouter des documents. Il enregistre une copie : si
+le nom est déjà pris, la copie reçoit un numéro. Il ne remplace pas un
+document existant par une nouvelle version.
+
+**Un exemple** — « Range le compte rendu que tu viens d'écrire dans le
+dossier Réunions. » L'agent vous montre la carte ; vous acceptez, et le
+document apparaît dans le dossier.
+
 ## Production de documents
 
 ### Générer un document Word

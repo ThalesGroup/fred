@@ -186,5 +186,13 @@ si elle était ouverte. Cliquez sur **Rétablir la vue côte à côte** pour
 retrouver la largeur précédente. Dans une fenêtre étroite, le panneau occupe
 déjà tout l'écran.
 
+Pour garder un fichier avec les documents de l'espace, ouvrez le panneau
+**Fichiers** de la conversation, puis, dans les actions du fichier,
+**Enregistrer dans les ressources**. Choisissez le dossier : une copie y est
+rangée et analysée comme un document que vous auriez déposé. Cela marche pour
+une pièce jointe, un fichier produit ou un document encore en cours de
+rédaction. Tant que vous ne l'enregistrez pas, un brouillon reste dans la
+conversation.
+
 En cas de difficulté, voir
 [Problèmes courants](/help/fr/troubleshooting/common-problems).

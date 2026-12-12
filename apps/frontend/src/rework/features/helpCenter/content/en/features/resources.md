@@ -186,8 +186,8 @@ original is enough: a member can copy a team document into their own space.
   original. An agent can use it once the analysis is done.
 - It counts against the storage of the space that receives it.
 
-The **Added by** column shows who added each document. When a document was filed
-from a conversation with an agent, it says so: for example **Alice via Legal
+The **Added by** column shows who added each document. When an agent filed it
+with a person's approval, it says so: for example **Alice via Legal
 assistant**.
 
 ## How an agent reads your documents

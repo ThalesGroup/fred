@@ -1083,6 +1083,33 @@
         "changed": "The process just changed. Try again.",
         "failed": "The link could not be made. Try again."
       }
+    },
+    "document_organization": {
+      "name": "Document folders",
+      "description": "Lets the assistant browse the space's folders, create a folder and save a document there, always after your approval.",
+      "approval": {
+        "saveTitle": "Save a document",
+        "saveQuestion": "The assistant would like to save a document in the space's resources.",
+        "saveAccept": "Save",
+        "createTitle": "Create a folder",
+        "createQuestion": "The assistant would like to create a folder in the space's resources.",
+        "createAccept": "Create",
+        "decline": "Refuse",
+        "save": "Save “{{name}}” in {{folder}} ({{space}})?",
+        "create": "Create the folder “{{name}}” in {{folder}} ({{space}})?",
+        "exists": "The folder “{{name}}” already exists in {{folder}} ({{space}}). The assistant will use it.",
+        "numbered": "A document with this name is already there: the copy will get a number.",
+        "processed": "It will be prepared for search like an upload.",
+        "unavailable": "This action is no longer possible from this conversation.",
+        "readOnly": "You can view this space but not add documents to it.",
+        "failed": "The folder could not be created. Try again.",
+        "source": {
+          "document": "this document",
+          "written": "the document being written",
+          "word": "the Word document being written",
+          "workspace": "this file"
+        }
+      }
     }
   },
   "chatbot": {
@@ -1474,6 +1501,14 @@
         "atRoot": "At the Wiki root",
         "notReady": "Some selected items are not yet available for Wiki publication.",
         "selection": "Selected: {{count}}"
+      },
+      "save": {
+        "action": "Save to resources",
+        "title_one": "Save this file to the resources",
+        "title_other": "Save {{count}} files to the resources",
+        "confirm": "Save",
+        "done_one": "Saved to {{folder}}",
+        "done_other": "{{count}} files saved to {{folder}}"
       }
     },
     "sessionTitleEditor": {
@@ -4312,6 +4347,11 @@
             "read_process_state": "Reading the project process",
             "file_deliverable": "Filing a deliverable",
             "propose_deliverable_link": "Proposing a deliverable link"
+          },
+          "documentOrganization": {
+            "list_folder": "Browsing folders",
+            "create_folder": "Creating a folder",
+            "save_to_folder": "Saving a document"
           }
         },
         "deep": {
@@ -5045,7 +5085,8 @@
         "tooLarge": "This document is larger than the size allowed for a copy.",
         "forbidden": "You cannot add documents to this folder.",
         "gone": "The document or the folder no longer exists.",
-        "error": "The copy could not be made. Try again."
+        "error": "The copy could not be made. Try again.",
+        "changed": "The file changed since you selected it. Select it again."
       }
     },
     "save": "Save",
@@ -7260,7 +7301,8 @@
         "delivery_unknown": "Processing did not start within the allowed time. You can retry.",
         "deadline_exceeded": "Processing exceeded the allowed time. You can retry.",
         "worker_failed": "Processing failed. The original is preserved and can be processed again."
-      }
+      },
+      "copyInterrupted": "The copy was interrupted. Make it again from the conversation or the document it came from."
     },
     "weaver": {
       "pending": "Pending migration",

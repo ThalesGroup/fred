@@ -200,8 +200,8 @@ copier un document de l'équipe dans son propre espace.
   l'analyse terminée.
 - Elle compte dans l'espace de stockage du dossier qui la reçoit.
 
-La colonne **Ajouté par** indique qui a ajouté chaque document. Quand un document
-a été rangé depuis une conversation avec un agent, elle le précise : par exemple
+La colonne **Ajouté par** indique qui a ajouté chaque document. Quand un agent l'a
+rangé avec l'accord d'une personne, elle le précise : par exemple
 **Alice via Assistant juridique**.
 
 ## Comment un agent lit vos documents

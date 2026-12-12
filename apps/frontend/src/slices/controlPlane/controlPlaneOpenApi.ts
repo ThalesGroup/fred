@@ -5645,17 +5645,38 @@ export type FileUpload = {
   /** The file; its multipart filename becomes the document name. */
   file: Blob;
 };
+export type Draft =
+  | {
+      document_id: string;
+      kind: "writable_document";
+      /** SHA-256 of the saved Markdown the person saw; the export must still match it. */
+      sha256?: string | null;
+    }
+  | {
+      kind: "word_template";
+    }
+  | {
+      kind: "workspace_file";
+      path: string;
+      /** SHA-256 of the bytes the person saw; the file must still match it. */
+      sha256?: string | null;
+    };
 export type DocumentCopy = {
+  draft?: Draft | null;
   /** The copy's name, with the source's extension; defaults to the source's name.
     A name taken in the folder gets the first free number: `name (2).ext`. */
   name?: string | null;
   profile?: Profile | null;
-  /** One of the caller's conversations, the copy's origin: it and its agent are recorded
-    as the copy's provenance. */
+  /** One of the caller's conversations, holding the attachment, produced file or draft. */
   session_id?: string | null;
   /** The document to copy: a drive document the caller can read in the destination's
     organization or, with `session_id`, an attachment or produced file of that conversation. */
-  source_document_id: string;
+  source_document_id?: string | null;
+  /** The agent's tool call the person accepted in `session_id`, from its approval card.
+    The copy then records the conversation and its agent, stays in that conversation's
+    space, and its `Idempotency-Key` must be the call's key (UUID v5, URL namespace, of
+    `fred:agent-action:<session_id>:<tool_call_id>`). */
+  tool_call_id?: string | null;
 };
 export type TypeUsage = {
   bytes: number;

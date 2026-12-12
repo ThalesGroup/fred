@@ -442,7 +442,11 @@ export function ImportPanel({
                   onDismiss={onDismiss}
                   dismissing={isAcknowledging(task.taskId)}
                   onResend={
-                    managerSpaceId && task.state === "failed" && !managerCanRetryWithoutFile(task.taskId)
+                    // A copy has no file on disk to send again.
+                    managerSpaceId &&
+                    task.state === "failed" &&
+                    task.error !== "copy_interrupted" &&
+                    !managerCanRetryWithoutFile(task.taskId)
                       ? onResend
                       : undefined
                   }
@@ -514,9 +518,11 @@ const ImportItem = memo(function ImportItem({
       ? t("rework.documentStorage.nameConflict", { names: task.target?.label })
       : task.error === "quota_exceeded"
         ? t("documentLibrary.storageQuotaExceededMessage")
-        : task.state === "failed"
-          ? t("rework.documentStorage.retryFailed")
-          : t("rework.documentStorage.storedHint")
+        : task.error === "copy_interrupted"
+          ? t("rework.documentStorage.copyInterrupted")
+          : task.state === "failed"
+            ? t("rework.documentStorage.retryFailed")
+            : t("rework.documentStorage.storedHint")
     : task.untracked
       ? t("rework.imports.untracked.detail")
       : (failure?.detail ?? (awaitingDecision ? null : importPhaseHintFor(task, t)));

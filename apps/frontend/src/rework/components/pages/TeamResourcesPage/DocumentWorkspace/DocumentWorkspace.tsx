@@ -85,7 +85,11 @@ import { formatDateTime } from "../../../../utils/formatDateTime.ts";
 import CreateFolderModal from "../CreateFolderModal/CreateFolderModal.tsx";
 import ManageLabelsModal from "../ManageLabelsModal/ManageLabelsModal.tsx";
 import RenameModal from "../RenameModal/RenameModal.tsx";
-import { CopyToFolderDialog, type CopyDestination } from "../CopyToFolderDialog/CopyToFolderDialog";
+import {
+  CopyToFolderDialog,
+  copyRefusal,
+  type CopyDestination,
+} from "@shared/organisms/CopyToFolderDialog/CopyToFolderDialog";
 import { StatusChip } from "@shared/molecules/StatusChip/StatusChip.tsx";
 import type { DocStatus } from "@shared/atoms/DocStatusBadge/DocStatusBadge.tsx";
 import BulkActionsBar from "../BulkActionsBar/BulkActionsBar.tsx";
@@ -191,16 +195,6 @@ function managerDeletionDetail(error: unknown, t: TFunction): string | undefined
     return t("rework.resources.toast.deleteFolderNotEmpty");
   }
   return detail;
-}
-
-/** The copy refusals a person can act on, in their words; anything else stays generic. */
-function managerCopyDetail(error: unknown, t: TFunction): string {
-  const { code, status } = normalizeApiError(error);
-  if (code === "quota_exceeded") return t("rework.resources.copyDialog.quota");
-  if (code === "file_too_large") return t("rework.resources.copyDialog.tooLarge");
-  if (status === 403) return t("rework.resources.copyDialog.forbidden");
-  if (status === 404) return t("rework.resources.copyDialog.gone");
-  return t("rework.resources.copyDialog.error");
 }
 
 /** The rename refusals a person can act on, in their words; anything else stays generic. */
@@ -1885,7 +1879,7 @@ function DocumentWorkspace({
       });
     } catch (e) {
       if (mounted.current && locationRef.current === location)
-        showError?.({ summary: t("validation.error"), detail: managerCopyDetail(e, t) });
+        showError?.({ summary: t("validation.error"), detail: copyRefusal(e, t) });
     } finally {
       if (mounted.current) setIsCopying(false);
     }

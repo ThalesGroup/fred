@@ -171,5 +171,11 @@ The left sidebar stays visible if it was open. Select **Restore split view**
 to return to the panel's previous width. In narrow windows the panel already
 fills the screen.
 
+To keep a file with the space's documents, open the conversation's **Files**
+panel, then, in the file's actions, **Save to resources**. Choose the folder: a
+copy is filed there and analysed like a document you uploaded. This works for
+an attachment, a produced file or a document still being written. Until you
+save it, a draft stays in the conversation.
+
 If something goes wrong, see
 [Common problems](/help/en/troubleshooting/common-problems).

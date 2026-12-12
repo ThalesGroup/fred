@@ -1083,6 +1083,33 @@
         "changed": "Le processus vient de changer. Réessayez.",
         "failed": "Le lien n’a pas pu être fait. Réessayez."
       }
+    },
+    "document_organization": {
+      "name": "Dossiers de documents",
+      "description": "Permet à l'assistant de parcourir les dossiers de l'espace, de créer un dossier et d'y enregistrer un document, toujours après votre accord.",
+      "approval": {
+        "saveTitle": "Enregistrer un document",
+        "saveQuestion": "L'assistant souhaite enregistrer un document dans les ressources de l'espace.",
+        "saveAccept": "Enregistrer",
+        "createTitle": "Créer un dossier",
+        "createQuestion": "L'assistant souhaite créer un dossier dans les ressources de l'espace.",
+        "createAccept": "Créer",
+        "decline": "Refuser",
+        "save": "Enregistrer « {{name}} » dans {{folder}} ({{space}}) ?",
+        "create": "Créer le dossier « {{name}} » dans {{folder}} ({{space}}) ?",
+        "exists": "Le dossier « {{name}} » existe déjà dans {{folder}} ({{space}}). L'assistant l'utilisera.",
+        "numbered": "Un document porte déjà ce nom : la copie recevra un numéro.",
+        "processed": "Il sera préparé pour la recherche, comme un import.",
+        "unavailable": "Cette action n'est plus possible depuis cette conversation.",
+        "readOnly": "Vous pouvez consulter cet espace mais pas y ajouter de documents.",
+        "failed": "Le dossier n'a pas pu être créé. Réessayez.",
+        "source": {
+          "document": "ce document",
+          "written": "le document en cours de rédaction",
+          "word": "le document Word en cours de rédaction",
+          "workspace": "ce fichier"
+        }
+      }
     }
   },
   "chatbot": {
@@ -1474,6 +1501,14 @@
         "atRoot": "À la racine du Wiki",
         "notReady": "Certains éléments sélectionnés ne sont pas encore disponibles pour une publication au Wiki.",
         "selection": "Sélection : {{count}}"
+      },
+      "save": {
+        "action": "Enregistrer dans les ressources",
+        "title_one": "Enregistrer ce fichier dans les ressources",
+        "title_other": "Enregistrer {{count}} fichiers dans les ressources",
+        "confirm": "Enregistrer",
+        "done_one": "Enregistré dans {{folder}}",
+        "done_other": "{{count}} fichiers enregistrés dans {{folder}}"
       }
     },
     "sessionTitleEditor": {
@@ -4312,6 +4347,11 @@
             "read_process_state": "Lecture du processus du projet",
             "file_deliverable": "Rangement d’un livrable",
             "propose_deliverable_link": "Proposition de lien vers un livrable"
+          },
+          "documentOrganization": {
+            "list_folder": "Parcours des dossiers",
+            "create_folder": "Création d'un dossier",
+            "save_to_folder": "Enregistrement d'un document"
           }
         },
         "deep": {
@@ -5045,7 +5085,8 @@
         "tooLarge": "Ce document dépasse la taille autorisée pour une copie.",
         "forbidden": "Vous ne pouvez pas ajouter de documents dans ce dossier.",
         "gone": "Le document ou le dossier n'existe plus.",
-        "error": "La copie n'a pas pu être faite. Réessayez."
+        "error": "La copie n'a pas pu être faite. Réessayez.",
+        "changed": "Le fichier a changé depuis votre sélection. Sélectionnez-le à nouveau."
       }
     },
     "save": "Sauvegarder",
@@ -7260,7 +7301,8 @@
         "delivery_unknown": "Le traitement n'a pas démarré dans le délai prévu. Vous pouvez le relancer.",
         "deadline_exceeded": "Le traitement a dépassé le délai autorisé. Vous pouvez le relancer.",
         "worker_failed": "Le traitement a échoué. L'original est conservé et peut être retraité."
-      }
+      },
+      "copyInterrupted": "La copie a été interrompue. Refaites-la depuis la conversation ou le document d'origine."
     },
     "weaver": {
       "pending": "À porter",

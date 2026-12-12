@@ -197,6 +197,31 @@ approving and deciding stay on the process page.
 activity 1.1." The agent files it, then asks whether to link it to the
 deliverable "DCE summary".
 
+### Document folders
+
+**What it does** — the agent browses the folders of the conversation's space,
+creates a folder and saves a document in it: an attachment, a file it produced,
+a document it is writing or a document of the space.
+
+**Always with your approval** — before each creation or save, a card shows you
+the action, the document's name, the folder and the space. **Save** or
+**Create** does it with your rights; **Refuse** changes nothing. One card covers
+one action.
+
+**Where drafts live** — a document the agent is writing stays in the
+conversation, visible in the **Files** panel, until someone saves it. You can
+also save it yourself from that panel.
+
+**How to turn it on** — in the agent's **Capabilities** tab, turn on
+**Document folders**.
+
+**Its limits** — the agent acts only in the conversation's space, and only if
+you can add documents there. It saves a copy: if the name is taken, the copy
+gets a number. It does not replace an existing document with a new version.
+
+**An example** — "File the minutes you just wrote in the Meetings folder." The
+agent shows you the card; you accept, and the document appears in the folder.
+
 ## Document production
 
 ### Generate a Word document

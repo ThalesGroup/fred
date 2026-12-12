@@ -18,6 +18,8 @@ export interface FolderListing {
   ancestors: Folder[];
   /** Whether the caller can add documents here. */
   canWrite: boolean;
+  /** Whether documents added here can be processed for search. */
+  processingEnabled: boolean;
 }
 
 /** Complete folder listings of one space, read on demand and kept for the caller's life. */
@@ -44,7 +46,14 @@ export function useFolderListings(spaceId: string) {
       const request = (async () => {
         setFailed((prev) => ({ ...prev, [parentId]: false }));
         try {
-          const listing: FolderListing = { folders: [], documents: [], uploaders: {}, ancestors: [], canWrite: false };
+          const listing: FolderListing = {
+            folders: [],
+            documents: [],
+            uploaders: {},
+            ancestors: [],
+            canWrite: false,
+            processingEnabled: false,
+          };
           let offset = 0;
           let total = 0;
           do {
@@ -64,6 +73,7 @@ export function useFolderListings(spaceId: string) {
             Object.assign(listing.uploaders, page.uploaders);
             listing.ancestors = page.ancestors;
             listing.canWrite = page.can_write;
+            listing.processingEnabled = page.processing_enabled;
             total = page.total;
             offset += page.items.length;
             if (!page.items.length) break;

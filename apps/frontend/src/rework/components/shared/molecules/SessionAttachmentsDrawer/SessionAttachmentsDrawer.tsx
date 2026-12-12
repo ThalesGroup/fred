@@ -34,7 +34,14 @@ import type { CapabilityConversationFiles, CapabilityUiPlugin } from "@rework/fe
 import DataTable from "@shared/molecules/DataTable/LocalizedDataTable";
 import { ConversationFilesWikiDialog } from "@rework/features/teamWiki/ConversationFilesWikiDialog";
 import { sha256, type WikiShareFile } from "@rework/features/teamWiki/wikiFileShare";
-import type { ProposeWikiFileRequest } from "../../../../../slices/controlPlane/controlPlaneOpenApi";
+import type { DocumentCopy, ProposeWikiFileRequest } from "../../../../../slices/controlPlane/controlPlaneOpenApi";
+import { useCopyDocumentMutation } from "../../../../../slices/controlPlane/controlPlaneApiEnhancements";
+import {
+  CopyToFolderDialog,
+  copyRefusal,
+  type CopyDestination,
+} from "@shared/organisms/CopyToFolderDialog/CopyToFolderDialog";
+import { useToast } from "../Toast/ToastProvider";
 import { ConfirmationDialog } from "../ConfirmationDialog/ConfirmationDialog";
 import styles from "./SessionAttachmentsDrawer.module.css";
 
@@ -115,6 +122,21 @@ function CapabilityFiles({
   return render(files);
 }
 
+/** A conversation file's copy source, from the same preparation as a wiki share; drafts keep their checked digest. */
+function copySource(request: ProposeWikiFileRequest, name: string): DocumentCopy {
+  if (request.writable_document)
+    return {
+      draft: {
+        kind: "writable_document",
+        document_id: request.writable_document.document_id,
+        sha256: request.writable_document.sha256,
+      },
+      name: request.title ?? name,
+    };
+  if (request.workspace_file) return { draft: { kind: "workspace_file", ...request.workspace_file }, name };
+  return { source_document_id: request.document_id };
+}
+
 // Only a numeric HTTP status is safe to display from an untrusted error payload.
 // Never render response bodies, exception messages, paths or credentials.
 function httpStatus(error: unknown): number | undefined {
@@ -153,6 +175,10 @@ export function SessionAttachmentsDrawer({
   const { t } = useTranslation();
   const [selected, setSelected] = useState<Record<string, DrawerFile>>({});
   const [sharing, setSharing] = useState<{ sessionId: string; files: WikiShareFile[] } | null>(null);
+  const [saving, setSaving] = useState<{ sessionId: string; files: WikiShareFile[] } | null>(null);
+  const [savingBusy, setSavingBusy] = useState(false);
+  const [copyDocument] = useCopyDocumentMutation();
+  const { showSuccess, showError } = useToast();
   const [capabilityCounts, setCapabilityCounts] = useState<Record<string, number>>({});
   const reportCount = useCallback(
     (id: string, count: number) =>
@@ -167,13 +193,45 @@ export function SessionAttachmentsDrawer({
   useEffect(() => {
     onFileCount?.(sessionId, count);
   }, [sessionId, count, onFileCount]);
-  const share = (entries: Record<string, DrawerFile>) =>
-    setSharing({
-      sessionId,
-      files: Object.entries(entries).flatMap(([key, file]) =>
-        file.prepareWikiShare ? [{ key, name: file.name, prepareWikiShare: file.prepareWikiShare }] : [],
-      ),
-    });
+  const share = (entries: Record<string, DrawerFile>) => setSharing({ sessionId, files: shareable(entries) });
+  const saveTo = (entries: Record<string, DrawerFile>) => setSaving({ sessionId, files: shareable(entries) });
+  const shareable = (entries: Record<string, DrawerFile>) =>
+    Object.entries(entries).flatMap(([key, file]) =>
+      file.prepareWikiShare ? [{ key, name: file.name, prepareWikiShare: file.prepareWikiShare }] : [],
+    );
+  // Saving files in the space's resources: one copy each, processed as an upload is
+  // by default. Drafts are exported at this moment and stay in the conversation.
+  const save = async (destination: CopyDestination) => {
+    const target = saving;
+    if (!target || savingBusy) return;
+    setSavingBusy(true);
+    let saved = 0;
+    try {
+      for (const file of target.files) {
+        try {
+          await copyDocument({
+            id: destination.folderId,
+            "Idempotency-Key": crypto.randomUUID(),
+            documentCopy: {
+              ...copySource(await file.prepareWikiShare(), file.name),
+              session_id: target.sessionId,
+              profile: destination.processingEnabled ? "fast" : null,
+            },
+          }).unwrap();
+          saved += 1;
+        } catch (error) {
+          showError?.({ summary: file.name, detail: copyRefusal(error, t) });
+        }
+      }
+    } finally {
+      setSavingBusy(false);
+      setSaving(null);
+    }
+    if (saved)
+      showSuccess?.({
+        summary: t("chatbot.sessionAttachments.save.done", { count: saved, folder: destination.folderName }),
+      });
+  };
   const [deleteTarget, setDeleteTarget] = useState<{ sessionId: string; key: string; file: DrawerFile } | null>(null);
   const [deleting, setDeleting] = useState(false);
   const pendingDelete = useRef(false);
@@ -187,6 +245,7 @@ export function SessionAttachmentsDrawer({
     setSelected({});
     setDeleteTarget(null);
     setSharing(null);
+    setSaving(null);
     setPreview(null);
     setErrors({});
   }, [sessionId]);
@@ -404,6 +463,13 @@ export function SessionAttachmentsDrawer({
                   icon: { category: "outlined", type: "download" },
                   disabled: downloading[key],
                 });
+              if (file.prepareWikiShare && !readOnly)
+                options.push({
+                  key: "save",
+                  value: "save",
+                  label: t("chatbot.sessionAttachments.save.action"),
+                  icon: { category: "outlined", type: "drive_file_move" },
+                });
               if (file.remove && !readOnly)
                 options.push({
                   key: "delete",
@@ -453,6 +519,7 @@ export function SessionAttachmentsDrawer({
                         options={options}
                         onSelect={(action) => {
                           if (action === "publish") share({ [key]: file });
+                          if (action === "save" && !readOnly) saveTo({ [key]: file });
                           if (action === "download" && file.downloadUrl)
                             void download(key, file.downloadUrl, file.name);
                           if (action === "delete" && file.remove && !readOnly)
@@ -514,6 +581,18 @@ export function SessionAttachmentsDrawer({
             >
               {t("chatbot.sessionAttachments.share.action")}
             </Button>
+            {!readOnly && (
+              <Button
+                color="primary"
+                variant="text"
+                size="small"
+                icon={{ category: "outlined", type: "drive_file_move" }}
+                disabled={Object.values(selected).some((file) => !file.prepareWikiShare)}
+                onClick={() => saveTo(selected)}
+              >
+                {t("chatbot.sessionAttachments.save.action")}
+              </Button>
+            )}
             <IconButton
               variant="icon"
               size="small"
@@ -571,6 +650,20 @@ export function SessionAttachmentsDrawer({
           wikiUrl={wikiUrl}
           files={sharing.files}
           onClose={() => setSharing(null)}
+        />
+      )}
+      {saving?.sessionId === sessionId && spaceId && (
+        <CopyToFolderDialog
+          open
+          documentName={saving.files[0]?.name ?? ""}
+          spaceId={spaceId}
+          title={t("chatbot.sessionAttachments.save.title", { count: saving.files.length })}
+          confirmLabel={t("chatbot.sessionAttachments.save.confirm")}
+          busy={savingBusy}
+          onCancel={() => {
+            if (!savingBusy) setSaving(null);
+          }}
+          onCopy={(destination) => void save(destination)}
         />
       )}
       {preview && (

@@ -3,6 +3,8 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
+import type { TFunction } from "i18next";
+import { normalizeApiError } from "@core/errors/normalizeApiError";
 import { Dialog } from "@shared/molecules/Dialog/Dialog";
 import Select from "@shared/molecules/Select/Select.tsx";
 import { FolderTree } from "@shared/molecules/FolderTree/FolderTree";
@@ -14,6 +16,19 @@ export interface CopyDestination {
   spaceId: string;
   folderId: string;
   folderName: string;
+  /** Whether a copy there can be processed for search, as an upload is by default. */
+  processingEnabled: boolean;
+}
+
+/** The copy refusals a person can act on, in their words; anything else stays generic. */
+export function copyRefusal(error: unknown, t: TFunction): string {
+  const { code, status } = normalizeApiError(error);
+  if (code === "quota_exceeded") return t("rework.resources.copyDialog.quota");
+  if (code === "file_too_large") return t("rework.resources.copyDialog.tooLarge");
+  if (code === "content_changed") return t("rework.resources.copyDialog.changed");
+  if (status === 403) return t("rework.resources.copyDialog.forbidden");
+  if (status === 404) return t("rework.resources.copyDialog.gone");
+  return t("rework.resources.copyDialog.error");
 }
 
 export interface CopyToFolderDialogProps {
@@ -23,10 +38,15 @@ export interface CopyToFolderDialogProps {
   spaceId: string;
   /** The document's folder, chosen first. */
   folderId?: string | null;
+  /** Replace the copy wording, e.g. for saving a conversation's files. */
+  title?: string;
+  confirmLabel?: string;
   busy?: boolean;
   onCancel: () => void;
   onCopy: (destination: CopyDestination) => void;
 }
+
+type Chosen = { id: string; name: string; canWrite: boolean; processingEnabled: boolean };
 
 /** One space's folders; remounted per space so each keeps its own listings. */
 function Destination({
@@ -36,7 +56,7 @@ function Destination({
 }: {
   spaceId: string;
   initialFolder: string;
-  onChange: (folder: { id: string; name: string; canWrite: boolean } | null) => void;
+  onChange: (folder: Chosen | null) => void;
 }) {
   const { t } = useTranslation();
   const { listings, failed, load } = useFolderListings(spaceId);
@@ -65,7 +85,11 @@ function Destination({
   const listing = current ? listings[current] : undefined;
   const name = listing?.ancestors[listing.ancestors.length - 1]?.name ?? "";
   useEffect(() => {
-    onChange(current && listing ? { id: current, name, canWrite: listing.canWrite } : null);
+    onChange(
+      current && listing
+        ? { id: current, name, canWrite: listing.canWrite, processingEnabled: listing.processingEnabled }
+        : null,
+    );
   }, [current, listing, name, onChange]);
 
   const toggle = (id: string) => {
@@ -111,6 +135,8 @@ export function CopyToFolderDialog({
   documentName,
   spaceId,
   folderId,
+  title,
+  confirmLabel,
   busy = false,
   onCancel,
   onCopy,
@@ -118,7 +144,7 @@ export function CopyToFolderDialog({
   const { t } = useTranslation();
   const { currentData: mySpaces } = useMySpacesQuery();
   const [space, setSpace] = useState(spaceId);
-  const [folder, setFolder] = useState<{ id: string; name: string; canWrite: boolean } | null>(null);
+  const [folder, setFolder] = useState<Chosen | null>(null);
 
   const options = useMemo(() => {
     const organization = mySpaces?.find((item) => item.id === spaceId)?.organization_id;
@@ -134,14 +160,20 @@ export function CopyToFolderDialog({
   }, [mySpaces, spaceId, t]);
 
   const copy = () => {
-    if (folder?.canWrite && !busy) onCopy({ spaceId: space, folderId: folder.id, folderName: folder.name });
+    if (folder?.canWrite && !busy)
+      onCopy({
+        spaceId: space,
+        folderId: folder.id,
+        folderName: folder.name,
+        processingEnabled: folder.processingEnabled,
+      });
   };
 
   return (
     <Dialog
       open={open}
-      title={t("rework.resources.copyDialog.title", { name: documentName })}
-      confirmLabel={t("rework.resources.copyDialog.confirm")}
+      title={title ?? t("rework.resources.copyDialog.title", { name: documentName })}
+      confirmLabel={confirmLabel ?? t("rework.resources.copyDialog.confirm")}
       confirmDisabled={!folder?.canWrite}
       onConfirm={copy}
       onCancel={onCancel}
