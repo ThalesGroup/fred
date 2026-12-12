@@ -140,6 +140,60 @@ pub(crate) async fn upload_response(
     Ok(response)
 }
 
+/// Copy a document into this folder as a new document; the source stays where it is.
+/// A name already taken gets a number, `name (2).ext`: the receipt holds the final name.
+/// The copy is stored, counted and, with `profile`, processed like an upload.
+#[utoipa::path(post,path="/folders/{id}/documents/copies",params(("id"=Uuid,Path,description="Destination folder"),("Idempotency-Key"=Uuid,Header,description="Caller-chosen request UUID; replaying it is safe")),request_body=DocumentCopy,responses(
+(status=201,description="Copied",body=UploadReceipt),
+(status=200,description="Replay of a stored request key",body=UploadReceipt),
+(status=401,body=crate::error::ErrorBody),
+(status=403,description="No Write on the destination, or no Read on the source",body=crate::error::ErrorBody),
+(status=404,description="Unknown folder or source, or a source of another organization",body=crate::error::ErrorBody),
+(status=408,description="`upload_timeout`",body=crate::error::ErrorBody),
+(status=409,description="`idempotency_conflict`, `upload_failed`, `upload_in_progress`, `upload_expired`, `knowledge_base_managed`, or `name_conflict` when every numbered name is taken",body=crate::error::ErrorBody),
+(status=413,description="`file_too_large`",body=crate::error::ErrorBody),
+(status=422,description="`quota_exceeded`, `extension_changed`, or an invalid name",body=crate::error::ErrorBody),
+(status=429,description="`transfer_capacity`: honour `Retry-After`",body=crate::error::ErrorBody),
+(status=503,description="`storage_unavailable`, or `processing_unavailable` when a profile is requested",body=crate::error::ErrorBody)
+))]
+async fn copy_document(
+    State(s): State<AppState>,
+    AdmittedUser(user): AdmittedUser,
+    ApiPath(id): ApiPath<Uuid>,
+    headers: HeaderMap,
+    ApiJson(request): ApiJson<DocumentCopy>,
+) -> AppResult<Response> {
+    let key = idempotency_key(&headers)?;
+    let (fresh, mut receipt) = Box::pin(storage(&s)?.copy_to_folder(
+        &user.uid,
+        &user,
+        key,
+        id,
+        &request,
+        s.processing.as_deref(),
+    ))
+    .await?;
+    if let Some(document) = receipt.document_id {
+        receipt.processing = crate::processing::store::summaries(&s.pool, &[document])
+            .await?
+            .remove(&document);
+    }
+    let status = if fresh {
+        StatusCode::CREATED
+    } else {
+        StatusCode::OK
+    };
+    let mut response = (status, Json(receipt)).into_response();
+    // Relative to folders/{id}/documents/copies, preserving either mounted API prefix.
+    response.headers_mut().insert(
+        header::LOCATION,
+        format!("../../../document-uploads/{key}")
+            .parse()
+            .map_err(|_| unavailable())?,
+    );
+    Ok(response)
+}
+
 /// Advisory check before uploading: names already taken in the folder and the current quota.
 /// The upload decides; a name free here can still conflict when the file arrives.
 #[utoipa::path(post,path="/folders/{id}/documents/preflight",params(("id"=Uuid,Path,description="Destination folder")),request_body=Preflight,responses((status=400,body=crate::error::ErrorBody),(status=200,body=PreflightResult),(status=401,body=crate::error::ErrorBody),(status=403,body=crate::error::ErrorBody),(status=404,body=crate::error::ErrorBody),(status=413,description="`file_too_large`: a file is above `max_file_bytes`",body=crate::error::ErrorBody),(status=422,description="Not 1..200 files, or an invalid filename",body=crate::error::ErrorBody),(status=409,body=crate::error::ErrorBody),(status=503,body=crate::error::ErrorBody)))]
@@ -286,6 +340,7 @@ pub fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(upload).layer(DefaultBodyLimit::max(
             super::config::MAX_FILE_BYTES as usize + 64 * 1024,
         )))
+        .routes(routes!(copy_document))
         .routes(routes!(preflight))
         .routes(routes!(entries))
         .routes(routes!(summary))

@@ -18,6 +18,13 @@ unchanged. The [coordination overview](01-system-overview.md#13-coordinating-doc
 explains how Control Plane protects these reservations and publications when
 several editors write concurrently.
 
+A document can be copied into a folder the person can write, in its space or in
+another space of the same organization; reading the original is enough. The copy
+is a new document, stored, counted and processed like an upload of the same
+bytes, so the original never changes place. A name already used in the folder
+gets a number. A copy made from a conversation also records that conversation's
+agent, shown next to the person who added it.
+
 ## 5.2. Process the content
 
 ```mermaid
@@ -51,9 +58,10 @@ vectors, does not make a document available to agent search. The
 
 Folders and documents can be renamed. A renamed document stays the same
 document: links from processes, conversations and the Wiki remain valid, and
-search results show its new name. A folder subtree can be deleted only when it contains
-neither documents nor pending uploads; space retirement has the same restriction.
-Document replacement and deletion are unavailable in this path.
+search results show its new name. Editors can delete a document: it leaves the
+drive at once and is purged after the retention period. A folder subtree can be
+deleted only when it contains neither documents nor pending uploads; space
+retirement has the same restriction. Document replacement is unavailable.
 
 Automatic cleanup removes abandoned upload data and obsolete processing outputs,
 while preserving stored originals and published results. Cancelling a queued

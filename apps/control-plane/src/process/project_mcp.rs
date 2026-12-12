@@ -789,8 +789,8 @@ async fn file(state: &AppState, bound: &Bound, input: FileDeliverable) -> AppRes
         }
     };
     // A project document, or an attachment or produced file of this conversation.
-    let source: Option<crate::documents::StoredSource> = sqlx::query_as(
-        "select c.object_key, d.name, c.mime, c.size, c.sha256
+    let source: Option<Uuid> = sqlx::query_scalar(
+        "select d.id
          from document d join document_content c on c.id = d.current_content_id
          where d.space_id = $1 and d.deletion_id is null
            and c.published_at is not null and c.cleaned_at is null
@@ -816,13 +816,23 @@ async fn file(state: &AppState, bound: &Bound, input: FileDeliverable) -> AppRes
         .content
         .as_deref()
         .ok_or_else(crate::documents::unavailable)?;
-    // Boxed like the Drive upload path: inline, the copy overflows a debug stack.
-    let receipt = Box::pin(storage.copy_to_folder(
+    let processing = state
+        .processing
+        .as_deref()
+        .filter(|processing| processing.config.enabled);
+    // The shared folder copy, recording this conversation and its agent.
+    let (_, receipt) = Box::pin(storage.copy_to_folder(
         &bound.person,
         &bound.caller,
+        Uuid::new_v4(),
         folder.id,
-        source,
-        state.processing.as_deref(),
+        &crate::documents::models::DocumentCopy {
+            source_document_id: source,
+            session_id: Some(bound.session),
+            name: None,
+            profile: processing.map(|_| crate::processing::models::Profile::Fast),
+        },
+        processing,
     ))
     .await?;
     let copy = receipt

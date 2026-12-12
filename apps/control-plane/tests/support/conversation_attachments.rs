@@ -4598,7 +4598,15 @@ async fn project_process_files_an_attachment_into_livrables() {
         .await
         .unwrap();
     assert_eq!(kept, Some(writing));
-    // Filing the same name again is a conflict the agent can explain.
+    // The copy records the conversation and its agent.
+    let agent: Option<String> =
+        sqlx::query_scalar("select agent_name from document_upload where id = $1")
+            .bind(copy)
+            .fetch_one(&d.e.pool)
+            .await
+            .unwrap();
+    assert_eq!(agent.as_deref(), Some("Assistant"));
+    // Filing the same name again saves a numbered copy, like any folder copy.
     let twice = tool(
         "writer",
         writing,
@@ -4606,13 +4614,18 @@ async fn project_process_files_an_attachment_into_livrables() {
         json!({"activity": "read_rfp", "document_id": attachment}),
     )
     .await;
-    assert_eq!(twice["isError"], true, "{twice:?}");
-    assert!(twice.to_string().contains("409"), "{twice:?}");
+    assert_eq!(
+        twice["structuredContent"]["document"]["name"], "rapport (2).txt",
+        "{twice:?}"
+    );
     let state = tool("writer", writing, "read_process_state", json!({})).await;
     let activity = &state["structuredContent"]["phases"][0]["activities"][0];
-    assert_eq!(
-        activity["deliverables_folder"]["documents"][0]["name"], "rapport.txt",
-        "{state:?}"
-    );
+    let names: Vec<&str> = activity["deliverables_folder"]["documents"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|document| document["name"].as_str())
+        .collect();
+    assert!(names.contains(&"rapport.txt"), "{state:?}");
     assert_eq!(activity["deliverables"][0]["document"], Value::Null);
 }

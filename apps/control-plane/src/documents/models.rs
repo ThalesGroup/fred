@@ -96,6 +96,23 @@ pub(crate) struct UploadRow {
     pub receipt: UploadReceipt,
 }
 
+/// A copy of a document into the destination folder.
+#[derive(Deserialize, utoipa::ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DocumentCopy {
+    /// The document to copy: a drive document the caller can read in the destination's
+    /// organization or, with `session_id`, an attachment or produced file of that conversation.
+    pub source_document_id: Uuid,
+    /// One of the caller's conversations, the copy's origin: it and its agent are recorded
+    /// as the copy's provenance.
+    pub session_id: Option<Uuid>,
+    /// The copy's name, with the source's extension; defaults to the source's name.
+    /// A name taken in the folder gets the first free number: `name (2).ext`.
+    pub name: Option<String>,
+    /// Omitted means store only; a profile requests processing, like an upload.
+    pub profile: Option<crate::processing::models::Profile>,
+}
+
 #[derive(Deserialize, utoipa::ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Preflight {
@@ -163,6 +180,8 @@ pub struct Directory {
     pub processing: std::collections::HashMap<Uuid, crate::processing::models::Summary>,
     /// Display names of the listed documents' `created_by`; unknown users are absent.
     pub uploaders: std::collections::HashMap<String, String>,
+    /// For listed documents added from a conversation: its agent's name at that time.
+    pub agents: std::collections::HashMap<Uuid, String>,
 }
 
 #[derive(Deserialize, Default, utoipa::ToSchema)]

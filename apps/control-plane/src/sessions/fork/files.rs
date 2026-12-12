@@ -382,6 +382,8 @@ pub(super) async fn copy(
                         retry_of: previous.as_ref().map(|p| p.0),
                         target: None,
                         source: None,
+                        fingerprint: None,
+                        provenance: None,
                     },
                 )
                 .await?,

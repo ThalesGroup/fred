@@ -53,16 +53,9 @@ pub(crate) struct SourceUpload<'a> {
     pub retry_of: Option<Uuid>,
     pub target: Option<Uuid>,
     pub source: Option<(Uuid, &'a str, &'a str)>,
-}
-
-/// The current content of a stored document, as a copy reads it.
-#[derive(sqlx::FromRow)]
-pub(crate) struct StoredSource {
-    pub object_key: String,
-    pub name: String,
-    pub mime: String,
-    pub size: i64,
-    pub sha256: String,
+    /// Identifies a copy request whose stored name may differ from the requested one.
+    pub fingerprint: Option<&'a str>,
+    pub provenance: Option<&'a super::copies::Provenance>,
 }
 
 pub(crate) fn name(value: &str) -> AppResult<String> {
@@ -269,92 +262,6 @@ impl Storage {
         }
     }
 
-    /// Copies a stored document's current bytes into a folder as a new document,
-    /// for `actor` (the person) authenticated by `token`; placement is immutable, so
-    /// the source stays where it is. Processed like a person's upload, when enabled.
-    pub(crate) async fn copy_to_folder(
-        &self,
-        actor: &str,
-        token: &CurrentUser,
-        folder: Uuid,
-        source: StoredSource,
-        processing: Option<&crate::processing::Processing>,
-    ) -> AppResult<UploadReceipt> {
-        if !self.config.uploads_enabled {
-            return Err(unavailable());
-        }
-        let _permit = self.uploads.clone().try_acquire_owned().map_err(|_| {
-            AppError::problem(
-                StatusCode::TOO_MANY_REQUESTS,
-                "transfer_capacity",
-                "All document transfer slots are busy",
-            )
-        })?;
-        let processing = processing.filter(|p| p.config.enabled);
-        if let Some(processing) = processing {
-            Box::pin(processing.derived.validate_bucket())
-                .await
-                .map_err(|_| crate::processing::unavailable())?;
-        }
-        let spool = tokio::time::timeout(
-            self.deadline(),
-            self.spool_object(
-                &source.object_key,
-                name(&source.name)?,
-                source.mime,
-                source.size,
-                &source.sha256,
-            ),
-        )
-        .await
-        .map_err(|_| exceeded())??;
-        let destination = Destination::Folder(folder);
-        let space = db::folder(&self.pool, folder).await?.space_id;
-        let mut tx = self.writer(actor, token, destination, space).await?;
-        let space: Space = sqlx::query_as::<_, crate::domain::SpaceRow>(
-            "select * from space where id=$1 and deletion_id is null",
-        )
-        .bind(space)
-        .fetch_one(&mut *tx)
-        .await?
-        .into();
-        db::folder(&mut *tx, folder).await?;
-        crate::knowledge_bases::documents::require_manual_folder(&mut *tx, folder).await?;
-        if Self::name_taken(&mut tx, space.id, destination, &spool.name).await? {
-            return Err(conflict(
-                "name_conflict",
-                "A document with this name already exists or is being uploaded",
-            ));
-        }
-        let row = self
-            .reserve_source(
-                &mut tx,
-                &space,
-                SourceUpload {
-                    actor,
-                    key: Uuid::new_v4(),
-                    destination,
-                    file: &spool,
-                    profile: processing.map(|_| crate::processing::models::Profile::Fast),
-                    retry_of: None,
-                    target: None,
-                    source: None,
-                },
-            )
-            .await?;
-        tx.commit().await?;
-        let outcome = Box::pin(async {
-            self.transfer_upload(row.id, &row.object_key, spool).await?;
-            self.publish(actor, token, destination, &row, processing)
-                .await
-        })
-        .await;
-        if outcome.is_err() && self.fail(row.id, "copy_interrupted").await.is_err() {
-            tracing::warn!(operation_id=%row.id, outcome="uncertain", "document copy awaits reconciliation");
-        }
-        outcome
-    }
-
     /// Shared journal acknowledgement and read-back verification, always outside SQL transactions.
     pub(crate) async fn transfer_upload(&self, id: Uuid, key: &str, spool: Spool) -> AppResult<()> {
         let (certain, result) = self
@@ -485,7 +392,7 @@ impl Storage {
 
     /// A folder needs write access to its space; a conversation, only its live ownership.
     /// `actor` is the person; `token` the authenticated caller, a workload acting for them.
-    async fn writer(
+    pub(super) async fn writer(
         &self,
         actor: &str,
         token: &CurrentUser,
@@ -620,6 +527,8 @@ impl Storage {
                     retry_of: predecessor.as_ref().map(|p| p.id),
                     target: None,
                     source: None,
+                    fingerprint: None,
+                    provenance: None,
                 },
             )
             .await?;
@@ -649,6 +558,8 @@ impl Storage {
             retry_of,
             target,
             source,
+            fingerprint,
+            provenance,
         } = upload;
         let (folder_id, session_id) = destination.columns();
         if let Some(session) = session_id {
@@ -698,16 +609,18 @@ impl Storage {
                 "The encoded document path exceeds the object-store key limit",
             ));
         }
-        Ok(sqlx::query_as("insert into document_upload (id,request_key,actor,organization_id,space_id,folder_id,session_id,quota_owner,name,mime,size,sha256,object_key,status,expires_at,retry_of,processing_profile,put_pending,reserved_bytes,target_document_id,expected_content_id,kb_run_id,source_key,source_version) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,'pending',clock_timestamp()+make_interval(secs=>$14),$15,$16,true,$17,$18,$19,$20,$21,$22) returning *, null::uuid as document_id")
+        Ok(sqlx::query_as("insert into document_upload (id,request_key,actor,organization_id,space_id,folder_id,session_id,quota_owner,name,mime,size,sha256,object_key,status,expires_at,retry_of,processing_profile,put_pending,reserved_bytes,target_document_id,expected_content_id,kb_run_id,source_key,source_version,request_fingerprint,origin_session_id,agent_instance_id,agent_name) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,'pending',clock_timestamp()+make_interval(secs=>$14),$15,$16,true,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26) returning *, null::uuid as document_id")
             .bind(id).bind(key).bind(actor).bind(space.organization).bind(space.id).bind(folder_id).bind(session_id).bind(owner)
             .bind(&file.name).bind(&file.mime).bind(file.size).bind(&file.sha256).bind(object_key)
             .bind(self.config.limits.lease_seconds() as f64).bind(retry_of).bind(profile)
             .bind((file.size-previous_size).max(0)).bind(target).bind(expected)
             .bind(source.map(|s| s.0)).bind(source.map(|s| s.1)).bind(source.map(|s| s.2))
+            .bind(fingerprint).bind(provenance.map(|p| p.session))
+            .bind(provenance.map(|p| p.agent_instance_id)).bind(provenance.map(|p| &p.agent_name))
             .fetch_one(&mut **tx).await?)
     }
 
-    async fn publish(
+    pub(super) async fn publish(
         &self,
         actor: &str,
         token: &CurrentUser,

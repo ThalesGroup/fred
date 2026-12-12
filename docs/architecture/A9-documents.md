@@ -43,6 +43,22 @@ audit event records the actor. Indexed chunks keep the name they were written wi
 search results take the current name from the `cp_read.document_visibility` facts
 that already verify each hit, so a rename needs no re-indexing.
 
+A copy into a folder
+([`Storage::copy_to_folder`](../../apps/control-plane/src/documents/copies.rs))
+is a new document with its own identity and object; placement stays immutable.
+It needs Read on the source and Write on the destination, both in one organization.
+A conversation's attachment or produced file is a source only through that
+conversation of its owner. The copy reuses the upload journal: it verifies the
+source bytes outside SQL, reserves quota and a name under the shared content
+guard, transfers, then publishes and admits the requested processing like an
+upload. A name taken by a live document or a pending upload gets the first free
+number, `name (2).ext`. The request key and a fingerprint of the request identify
+the receipt, so a replay answers the same copy even though the stored name may
+differ. With a conversation, the journal row keeps the conversation, its agent and
+the agent's name at that time (`origin_session_id`, `agent_instance_id`,
+`agent_name`, without foreign keys); a document's ID is the ID of its first
+upload, so the listing reads that provenance directly.
+
 ## Authority
 
 The owning space is the authorization boundary. Folders and documents have no
@@ -206,7 +222,9 @@ creation date. Reload finds the same identity. Statistics and quota use manager'
 registry and reservations. Storage and processing have separate outcomes; neither
 implies search/chat availability. With processing configured, existing row/bulk
 processing actions and the upload drawer's fast/medium/rich choices use manager.
-Replacement, document deletion and bulk ZIP remain unavailable. The separate
+An editor deletes a document through `DELETE /documents/{id}`, which records a
+durable deletion receipt with a retention deadline before the purge. Replacement
+and bulk ZIP remain unavailable. The separate
 knowledge-base consumer retains its existing service bindings.
 
 Individual download checks current read permission and streams the original with

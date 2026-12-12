@@ -233,6 +233,8 @@ async fn reserve(
                 retry_of: None,
                 target: document,
                 source: Some((run.id, &source.source_key, &source.source_version)),
+                fingerprint: None,
+                provenance: None,
             },
         )
         .await?;

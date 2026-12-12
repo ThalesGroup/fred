@@ -235,6 +235,13 @@ impl Storage {
             })
             .collect::<AppResult<Vec<_>>>()?;
         let processing = crate::processing::store::summaries(&mut *tx, &documents).await?;
+        // A document's ID is the ID of the upload that created it, which holds its provenance.
+        let agents: Vec<(Uuid, String)> = sqlx::query_as(
+            "select id, agent_name from document_upload where id=any($1) and agent_name is not null",
+        )
+        .bind(&documents)
+        .fetch_all(&mut *tx)
+        .await?;
         tx.commit().await?;
         Ok(Directory {
             items,
@@ -246,6 +253,7 @@ impl Storage {
             processing_enabled: false,
             processing,
             uploaders: Default::default(),
+            agents: agents.into_iter().collect(),
         })
     }
 

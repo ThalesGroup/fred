@@ -27,7 +27,7 @@ pub struct Renamed {
 }
 
 /// The lowercase extension, as processing chooses its extractor from it.
-fn extension(name: &str) -> Option<String> {
+pub(super) fn extension(name: &str) -> Option<String> {
     std::path::Path::new(name)
         .extension()
         .map(|e| e.to_string_lossy().to_lowercase())

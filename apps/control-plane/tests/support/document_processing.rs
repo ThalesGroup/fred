@@ -3233,6 +3233,9 @@ async fn editor_deletes_document_without_retiring_its_folder() {
 #[path = "conversation_attachments.rs"]
 mod attachments;
 
+#[path = "document_copy.rs"]
+mod document_copy;
+
 #[tokio::test]
 #[ignore = "needs disposable PostgreSQL and SeaweedFS"]
 async fn processing_content_binding_and_atomic_republication_foundation() {

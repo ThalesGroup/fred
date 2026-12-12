@@ -156,6 +156,7 @@ Operations: [`/admin`](#admin-routes) · [`/agents`](#agents-routes) · [`/analy
 | PATCH | `/folders/{id}` | `rename_folder` | Required |
 | DELETE | `/folders/{id}` | `delete_folder` | Required |
 | POST | `/folders/{id}/documents` | `upload` | Required |
+| POST | `/folders/{id}/documents/copies` | `copy_document` | Required |
 | POST | `/folders/{id}/documents/preflight` | `preflight` | Required |
 
 ## /frontend routes
