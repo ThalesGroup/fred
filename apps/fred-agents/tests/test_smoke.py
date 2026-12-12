@@ -95,7 +95,7 @@ def _build_offline_agents_app(monkeypatch, tmp_path, factory) -> FastAPI:
     # Load the pod's real configuration.yaml but redirect the SQLite fallback
     # path into `tmp_path`. Pointing CONFIG_FILE straight at the checked-in
     # file (as before) made every "offline" smoke test share
-    # `~/.fred/fred-agents/runtime.sqlite3` with whatever `make run` dev pod
+    # `~/.fred/fred.sqlite3` with whatever `make run` dev pod
     # happens to be running on this machine (any checkout, since the path is
     # under `~`, not the repo) — SQLite has no busy-timeout/WAL here, so a
     # concurrent writer intermittently trips "database is locked" and the

@@ -35,6 +35,7 @@ from sqlalchemy.ext.asyncio import (
 from sqlalchemy.sql import ClauseElement
 
 from fred_core.common import PostgresStoreConfig
+from fred_core.sql.local_sqlite import check_local_database
 
 logger = logging.getLogger(__name__)
 
@@ -139,6 +140,7 @@ def create_async_engine_from_config(config: PostgresStoreConfig):
     # requiring a running database container.
     if config.sqlite_path is not None:
         sqlite_path_obj = Path(config.sqlite_path).expanduser()
+        check_local_database(sqlite_path_obj)
         sqlite_path_obj.parent.mkdir(parents=True, exist_ok=True)
         sqlite_path = str(sqlite_path_obj)
         async_dsn = f"sqlite+aiosqlite:///{sqlite_path}"

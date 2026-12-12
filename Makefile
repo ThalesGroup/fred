@@ -144,12 +144,22 @@ run-knowledge-flow: ## Run knowledge-flow backend API only
 run-control-plane: ## Run control-plane backend API only
 	$(MAKE) -C apps/control-plane-backend run
 
+# Upgrade the database before any API starts. The local services share one
+# SQLite writer and Knowledge Flow checks Control Plane tables at startup.
+.PHONY: db-upgrade
+db-upgrade: ## Upgrade the three services and installed capability schemas in order
+	@set -e; for dir in $(ENV_APPS); do $(MAKE) -C $$dir db-upgrade; done
+
+.PHONY: db-merge-local
+db-merge-local: ## Copy legacy development databases into a new ~/.fred/fred.sqlite3 offline
+	python3 libs/fred-core/fred_core/sql/local_sqlite.py
+
 .PHONY: run
-run: ## Start control-plane, fred-agents, knowledge-flow, and frontend together in one terminal (Ctrl+C stops all four)
+run: db-upgrade ## Start control-plane, fred-agents, knowledge-flow, and frontend together in one terminal (Ctrl+C stops all four)
 	@set -e; \
 	for dir in $(RUN_DIRS); do \
 		echo "************ Starting $$dir ************"; \
-		$(MAKE) -C $$dir run & \
+		$(MAKE) -C $$dir -o db-upgrade run & \
 	done; \
 	wait
 

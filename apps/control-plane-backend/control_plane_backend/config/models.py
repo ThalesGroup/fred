@@ -450,9 +450,7 @@ def _default_security() -> SecurityConfiguration:
 
 
 def _default_postgres_store() -> PostgresStoreConfig:
-    return PostgresStoreConfig(
-        sqlite_path="~/.fred/control-plane/control_plane.sqlite3"
-    )
+    return PostgresStoreConfig(sqlite_path="~/.fred/fred.sqlite3")
 
 
 class MinioContentStorageConfig(BaseModel):

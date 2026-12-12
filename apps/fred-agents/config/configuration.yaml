@@ -55,7 +55,7 @@ observability:
 
 storage:
   postgres:
-    sqlite_path: "~/.fred/fred-agents/runtime.sqlite3"
+    sqlite_path: "~/.fred/fred.sqlite3"
 
 scheduler:
   enabled: false
