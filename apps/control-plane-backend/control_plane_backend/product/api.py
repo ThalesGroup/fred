@@ -2141,6 +2141,20 @@ async def get_team_session(
     return item
 
 
+def _fork_dependencies(
+    request: Request, deps: ProductDependencies
+) -> ProductServiceDependencies:
+    # The ASGI server may bind a wider address than the configured app host.
+    if deps.fork_workload.loopback_only and not is_local_trace_request(
+        request.client.host if request.client else None, request.url.hostname
+    ):
+        raise HTTPException(403, "local_fork_requires_loopback")
+    return deps
+
+
+ForkDependencies = Annotated[ProductServiceDependencies, Depends(_fork_dependencies)]
+
+
 @router.get(
     "/teams/{team_id}/sessions/{session_id}/fork-anchors",
     operation_id="list_conversation_fork_anchors",
@@ -2148,7 +2162,7 @@ async def get_team_session(
 async def get_conversation_fork_anchors(
     team_id: Annotated[TeamId, Path()],
     session_id: Annotated[str, Path(min_length=1, max_length=255)],
-    deps: ProductDependencies,
+    deps: ForkDependencies,
     user: KeycloakUser = Depends(require_own_credential),
 ) -> list[str]:
     """List eligible completed exchange IDs without exposing checkpoints."""
@@ -2177,7 +2191,7 @@ async def post_conversation_fork(
     team_id: Annotated[TeamId, Path()],
     session_id: Annotated[str, Path(min_length=1, max_length=255)],
     body: CreateConversationForkRequest,
-    deps: ProductDependencies,
+    deps: ForkDependencies,
     background_tasks: BackgroundTasks,
     user: KeycloakUser = Depends(require_own_credential),
 ) -> SessionListItem:
@@ -2212,7 +2226,7 @@ async def post_conversation_fork(
 async def post_retry_conversation_fork(
     team_id: Annotated[TeamId, Path()],
     session_id: Annotated[str, Path(min_length=1, max_length=255)],
-    deps: ProductDependencies,
+    deps: ForkDependencies,
     background_tasks: BackgroundTasks,
     user: KeycloakUser = Depends(require_own_credential),
 ) -> SessionListItem:

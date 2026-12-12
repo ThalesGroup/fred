@@ -5894,7 +5894,9 @@ FastAPI runs a background task after the create or retry response. It claims
 the pending generation once in SQL, then calls the same Runtime copy and
 completion code. There is no polling worker or automatic redelivery after
 shutdown in this mode. The [single-user SQLite configuration](../ops/migrations/local-conversation-forks.md)
-uses private loopback credentials. Disabling the scheduler hides fork anchors.
+uses private loopback credentials. In this mode, listing anchors, creating
+a fork and retrying preparation also require a loopback peer and host
+(403 otherwise). Disabling the scheduler hides fork anchors.
 
 A reservation expires after five minutes, including when all workers are
 unavailable. The owner can retry a retryable failed target using

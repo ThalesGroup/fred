@@ -82,6 +82,39 @@ RUNTIME = RuntimeCatalogSourceConfig(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("peer", "host"), [("192.0.2.1", "localhost"), ("127.0.0.1", "example.org")]
+)
+async def test_local_fork_routes_require_a_loopback_peer_and_host(peer, host):
+    from fastapi import FastAPI
+
+    from control_plane_backend.product import api
+
+    app = FastAPI()
+    app.include_router(api.router)
+    app.dependency_overrides[api.get_product_service_dependencies] = lambda: (
+        SimpleNamespace(fork_workload=ForkWorkload(loopback_only=True))
+    )
+    app.dependency_overrides[api.require_own_credential] = lambda: KeycloakUser(
+        uid="admin", username="admin", roles=[]
+    )
+    path = "/teams/team/sessions/example/fork"
+    transport = httpx.ASGITransport(app=app, client=(peer, 1234))
+    async with httpx.AsyncClient(
+        transport=transport, base_url=f"http://{host}"
+    ) as client:
+        for response in (
+            await client.get(path + "-anchors"),
+            await client.post(
+                path, json={"exchange_id": "reply", "creation_key": str(uuid4())}
+            ),
+            await client.post(path + "/retry"),
+        ):
+            assert response.status_code == 403
+            assert response.json()["detail"] == "local_fork_requires_loopback"
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("local", [False, True])
 async def test_fork_erasure_confirms_only_a_pending_fork_on_the_bound_runtime(
     local, tmp_path, monkeypatch
