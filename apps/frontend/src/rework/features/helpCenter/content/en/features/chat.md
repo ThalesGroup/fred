@@ -34,6 +34,8 @@ completed reply. The branch keeps the conversation through that reply and
 starts with the source title. Older replies may lack this action.
 
 To branch from the latest reply, send `/fork` on its own.
+If preparation fails, open the branch and choose **Retry preparation** when
+available. This retries the same branch.
 
 While the branch is preparing, its row shows a spinner. You can send messages
 when the branch is ready. It inherits attachments sent by the selected reply
