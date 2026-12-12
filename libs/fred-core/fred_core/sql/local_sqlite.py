@@ -84,8 +84,13 @@ def merge_local_databases(root: Path) -> Path:
                 _copy_schema(db, source)
             if db.execute("PRAGMA integrity_check").fetchone() != ("ok",):
                 raise ValueError("SQLite integrity check failed")
-            if db.execute("PRAGMA foreign_key_check").fetchone():
-                raise ValueError("SQLite foreign key check failed")
+            violation = db.execute("PRAGMA foreign_key_check").fetchone()
+            if violation:
+                child, row_id, parent, _ = violation
+                raise ValueError(
+                    f"SQLite foreign key check failed in {child} (rowid {row_id}), "
+                    f"missing parent in {parent}. Check the legacy files before retrying."
+                )
         # Publish only a complete file. An overlapping launch cannot be overwritten.
         os.link(scratch, destination)
     return destination
