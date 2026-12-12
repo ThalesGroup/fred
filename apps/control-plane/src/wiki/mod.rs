@@ -403,8 +403,7 @@ pub(crate) fn title(value: &str) -> Result<String> {
 }
 /// A file title is its name with extension; renaming or versioning keeps the extension.
 fn same_extension(title: &str, name: &str) -> Result<()> {
-    let extension = |value: &str| value.rsplit_once('.').map(|(_, e)| e.to_lowercase());
-    if extension(title) != extension(name) {
+    if !crate::documents::names::same_extension(title, name) {
         return Err(invalid("A Wiki file keeps its file extension."));
     }
     Ok(())

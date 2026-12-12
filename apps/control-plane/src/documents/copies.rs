@@ -9,8 +9,8 @@
 use super::{
     Storage, conflict, dependency_error, exceeded, invalid,
     models::{Destination, DocumentCopy, FileMetadata, UploadReceipt, UploadRow},
-    unavailable,
-    upload::{SourceUpload, name, replayed},
+    names, unavailable,
+    upload::{SourceUpload, replayed},
 };
 use crate::{
     auth::CurrentUser,
@@ -23,9 +23,6 @@ use axum::http::{HeaderValue, StatusCode};
 use sha2::{Digest, Sha256};
 use sqlx::{Postgres, Transaction};
 use uuid::Uuid;
-
-/// Numbered names tried for a copy before the folder counts as full of that name.
-const NUMBERED_NAMES: u32 = 100;
 
 /// The conversation a copy came from and its agent, named as it was then.
 pub(crate) struct Provenance {
@@ -42,18 +39,6 @@ struct Source {
     object_key: String,
     #[sqlx(flatten)]
     file: FileMetadata,
-}
-
-/// `report.pdf` numbered `report (2).pdf`; the stem shortens to keep 255 characters.
-fn numbered(name: &str, number: u32) -> String {
-    let (stem, extension) = match name.rfind('.') {
-        Some(dot) if dot > 0 => name.split_at(dot),
-        _ => (name, ""),
-    };
-    let suffix = format!(" ({number}){extension}");
-    let room = 255_usize.saturating_sub(suffix.chars().count());
-    let stem: String = stem.chars().take(room).collect();
-    format!("{}{suffix}", stem.trim_end())
 }
 
 /// Versioned request identity: the stored name may carry a number, the request does not.
@@ -240,7 +225,7 @@ impl Storage {
             }
         }
         let processing = services.processing;
-        let wanted = request.name.as_deref().map(name).transpose()?;
+        let wanted = request.name.as_deref().map(names::canonical).transpose()?;
         let fingerprint = fingerprint(folder, request, wanted.as_deref());
         if let Some(receipt) = self.copy_replay(actor, key, &fingerprint).await? {
             return Ok((false, receipt));
@@ -295,14 +280,8 @@ impl Storage {
                 }
                 let wanted = match wanted {
                     Some(wanted) => {
-                        if super::rename::extension(&wanted)
-                            != super::rename::extension(&source.file.name)
-                        {
-                            return Err(AppError::problem(
-                                StatusCode::UNPROCESSABLE_ENTITY,
-                                "extension_changed",
-                                "A copy keeps the file extension",
-                            ));
+                        if !names::same_extension(&source.file.name, &wanted) {
+                            return Err(names::extension_changed("A copy"));
                         }
                         wanted
                     }
@@ -361,7 +340,7 @@ impl Storage {
                 return Err(outside_conversation_space());
             }
             crate::knowledge_bases::documents::require_manual_folder(&mut *tx, folder).await?;
-            spool.name = free_name(&mut tx, space.id, folder, &wanted).await?;
+            spool.name = names::free(&mut tx, space.id, destination, &wanted).await?;
             let row = self
                 .reserve_source(
                     &mut tx,
@@ -508,56 +487,5 @@ impl Storage {
         }
         .map_err(dependency_error)?;
         Ok((source, space.organization))
-    }
-}
-
-/// The wanted name, or the first numbered one free in the folder, documents and pending
-/// uploads alike. The unique index on pending names arbitrates a concurrent writer.
-async fn free_name(
-    tx: &mut Transaction<'_, Postgres>,
-    space: Uuid,
-    folder: Uuid,
-    wanted: &str,
-) -> AppResult<String> {
-    let candidates: Vec<String> = std::iter::once(wanted.to_owned())
-        .chain((2..=NUMBERED_NAMES).map(|number| numbered(wanted, number)))
-        .collect();
-    let taken: Vec<String> = sqlx::query_scalar(
-        "select name from document where purpose='source' and deletion_id is null and space_id=$1
-            and folder_id=$2 and session_id is null and name=any($3)
-         union select name from document_upload where purpose='source' and status='pending'
-            and space_id=$1 and folder_id=$2 and session_id is null and name=any($3)",
-    )
-    .bind(space)
-    .bind(folder)
-    .bind(&candidates)
-    .fetch_all(&mut **tx)
-    .await?;
-    candidates
-        .into_iter()
-        .find(|candidate| !taken.contains(candidate))
-        .ok_or_else(|| {
-            conflict(
-                "name_conflict",
-                "This folder already holds too many documents with this name",
-            )
-        })
-}
-
-#[cfg(test)]
-mod tests {
-    use super::numbered;
-
-    #[test]
-    fn copies_are_numbered_before_the_extension() {
-        assert_eq!(numbered("report.pdf", 2), "report (2).pdf");
-        assert_eq!(numbered("archive.tar.gz", 3), "archive.tar (3).gz");
-        assert_eq!(numbered("README", 2), "README (2)");
-        assert_eq!(numbered(".env", 2), ".env (2)");
-        assert_eq!(numbered("notes .md", 2), "notes (2).md");
-        let long = format!("{}.pdf", "a".repeat(251));
-        let copy = numbered(&long, 12);
-        assert_eq!(copy.chars().count(), 255);
-        assert!(copy.ends_with("a (12).pdf"));
     }
 }

@@ -5,7 +5,7 @@
 //! document (Markdown or Word export), the Word document built from a template, or a
 //! workspace file. Copying one, into the Wiki or a folder, pulls its current saved state
 //! from that pod with the person's own bearer, outside any SQL transaction.
-use super::{Spool, Storage, conflict, invalid, unavailable};
+use super::{Spool, Storage, conflict, invalid, names, unavailable};
 use crate::{
     agents::PlatformConfig,
     error::{AppError, AppResult},
@@ -47,10 +47,9 @@ fn digest_ok(digest: &str) -> bool {
             .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
 }
 
-fn extension(name: &str) -> &str {
-    name.rfind('.')
-        .filter(|dot| *dot > 0)
-        .map_or("", |dot| &name[dot..])
+/// A written document is exported as Word under a `.docx` name, else as Markdown.
+fn is_docx(name: &str) -> bool {
+    names::extension(name).as_deref() == Some("docx")
 }
 
 impl Draft {
@@ -96,17 +95,15 @@ impl Draft {
         };
         let name = wanted.unwrap_or(default);
         let allowed = match self {
-            Self::WritableDocument { .. } => matches!(extension(name), ".md" | ".docx"),
-            _ => extension(name) == extension(default),
+            Self::WritableDocument { .. } => {
+                matches!(names::extension(name).as_deref(), Some("md" | "docx"))
+            }
+            _ => names::same_extension(default, name),
         };
         if allowed {
             Ok(name.to_owned())
         } else {
-            Err(AppError::problem(
-                StatusCode::UNPROCESSABLE_ENTITY,
-                "extension_changed",
-                "A copy keeps the file extension",
-            ))
+            Err(names::extension_changed("A copy"))
         }
     }
 
@@ -156,14 +153,7 @@ impl Draft {
         match self {
             Self::WritableDocument { sha256, .. } => {
                 let mut query = url.query_pairs_mut();
-                query.append_pair(
-                    "format",
-                    if extension(name) == ".docx" {
-                        "docx"
-                    } else {
-                        "md"
-                    },
-                );
+                query.append_pair("format", if is_docx(name) { "docx" } else { "md" });
                 if let Some(sha256) = sha256 {
                     query.append_pair("expected_sha256", sha256);
                 }
@@ -216,7 +206,7 @@ impl Draft {
             }
             bytes.extend_from_slice(&chunk);
         }
-        let docx = extension(name) == ".docx";
+        let docx = is_docx(name);
         let (mime, expected) = match self {
             Self::WritableDocument { sha256, .. } => {
                 (if docx { DOCX } else { "text/markdown" }, sha256)
@@ -244,4 +234,31 @@ pub(crate) fn content_changed() -> AppError {
         "content_changed",
         "The conversation file changed; read it again before copying it",
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn drafts_keep_their_extension_case_aside() {
+        let written = Draft::WritableDocument {
+            document_id: "d1".into(),
+            sha256: None,
+        };
+        assert_eq!(written.file_name(None).unwrap(), "document.md");
+        for name in ["Notes.MD", "Rapport.DOCX", "notes.md"] {
+            assert_eq!(written.file_name(Some(name)).unwrap(), name);
+        }
+        assert!(written.file_name(Some("notes.txt")).is_err());
+        assert!(is_docx("Rapport.DOCX") && !is_docx("notes.md"));
+        let file = Draft::WorkspaceFile {
+            path: "out/Report.PDF".into(),
+            sha256: None,
+        };
+        assert_eq!(file.file_name(None).unwrap(), "Report.PDF");
+        assert_eq!(file.file_name(Some("final.pdf")).unwrap(), "final.pdf");
+        assert!(file.file_name(Some("final.docx")).is_err());
+        assert!(Draft::WordTemplate {}.file_name(Some("Offre.Docx")).is_ok());
+    }
 }

@@ -6,13 +6,12 @@ use chrono::Utc;
 use sha2::{Digest, Sha256};
 use sqlx::{Postgres, Transaction};
 use tokio::io::AsyncWriteExt;
-use unicode_normalization::UnicodeNormalization;
 use uuid::Uuid;
 
 use super::{
     Storage, conflict, dependency_error, invalid,
     models::{Destination, FileMetadata, UploadQuery, UploadReceipt, UploadRow, UploadStatus},
-    unavailable,
+    names, unavailable,
 };
 use crate::{
     auth::CurrentUser,
@@ -56,23 +55,6 @@ pub(crate) struct SourceUpload<'a> {
     /// Identifies a copy request whose stored name may differ from the requested one.
     pub fingerprint: Option<&'a str>,
     pub provenance: Option<&'a super::copies::Provenance>,
-}
-
-pub(crate) fn name(value: &str) -> AppResult<String> {
-    let name: String = value.nfc().collect();
-    if name.trim().is_empty()
-        || name.chars().count() > 255
-        || name == "."
-        || name == ".."
-        || name
-            .chars()
-            .any(|c| c.is_control() || c == '/' || c == '\\')
-    {
-        return Err(invalid(
-            "A filename must contain 1..255 characters without paths or control characters",
-        ));
-    }
-    Ok(name)
 }
 
 fn stalled() -> AppError {
@@ -151,7 +133,7 @@ impl Storage {
         if bytes.len() as u64 > self.config.limits.file_bytes || bytes.len() > 32 * 1024 * 1024 {
             return Err(invalid("Configuration file exceeds the upload limit"));
         }
-        let name = name(filename)?;
+        let name = names::canonical(filename)?;
         let mut file = self.spool_file().await?;
         file.write_all(bytes).await.map_err(|_| unavailable())?;
         file.flush().await.map_err(|_| unavailable())?;
@@ -345,7 +327,7 @@ impl Storage {
         if field.name() != Some("file") {
             return Err(invalid("Exactly one file field is required"));
         }
-        let name = name(
+        let name = names::canonical(
             field
                 .file_name()
                 .ok_or_else(|| invalid("A filename is required"))?,
@@ -406,31 +388,6 @@ impl Storage {
         onboarding::require_accepted(&mut *tx, self.terms.as_deref(), actor).await?;
         token_current(token)?;
         Ok(tx)
-    }
-
-    /// Names are unique per folder or per conversation; each predicate matches the unique indexes.
-    async fn name_taken(
-        tx: &mut Transaction<'_, Postgres>,
-        space: Uuid,
-        destination: Destination,
-        name: &str,
-    ) -> AppResult<bool> {
-        let (scope, target) = match destination {
-            Destination::Folder(id) => (
-                "select exists(select 1 from document where purpose='source' and deletion_id is null and space_id=$1 and folder_id=$2 and session_id is null and name=$3) or exists(select 1 from document_upload where purpose='source' and space_id=$1 and folder_id=$2 and session_id is null and name=$3 and status='pending')",
-                id,
-            ),
-            Destination::Conversation { session_id, .. } => (
-                "select exists(select 1 from document where purpose='source' and deletion_id is null and space_id=$1 and folder_id is null and session_id=$2 and name=$3) or exists(select 1 from document_upload where purpose='source' and space_id=$1 and folder_id is null and session_id=$2 and name=$3 and status='pending')",
-                session_id,
-            ),
-        };
-        Ok(sqlx::query_scalar(scope)
-            .bind(space)
-            .bind(target)
-            .bind(name)
-            .fetch_one(&mut **tx)
-            .await?)
     }
 
     async fn reserve(
@@ -508,7 +465,16 @@ impl Storage {
         } else {
             None
         };
-        if Self::name_taken(&mut tx, space.id, destination, &file.name).await? {
+        if !names::taken(
+            &mut tx,
+            space.id,
+            destination,
+            std::slice::from_ref(&file.name),
+            None,
+        )
+        .await?
+        .is_empty()
+        {
             return Err(conflict(
                 "name_conflict",
                 "A document with this name already exists or is being uploaded",
@@ -707,27 +673,5 @@ impl Storage {
         sqlx::query("update document_upload set status='failed',error_code=$2,completed_at=clock_timestamp() where id=$1 and status='pending'")
             .bind(id).bind(code).execute(&self.pool).await?;
         Ok(())
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn filenames_have_one_safe_canonical_form() {
-        assert_eq!(name("re\u{301}sume\u{301}.txt").unwrap(), "résumé.txt");
-        for value in [
-            "",
-            " ",
-            ".",
-            "..",
-            "../secret",
-            "C:\\file",
-            "x\r\nheader",
-            "x\0",
-        ] {
-            assert!(name(value).is_err());
-        }
-        assert_ne!(name("A.txt").unwrap(), name("a.txt").unwrap());
     }
 }

@@ -1,7 +1,7 @@
 // Copyright Thales 2026
 // SPDX-License-Identifier: Apache-2.0
 
-use super::{Storage, conflict, dependency_error, invalid, models::*, unavailable, upload};
+use super::{Storage, conflict, dependency_error, invalid, models::*, unavailable};
 use crate::{
     authorization, db,
     domain::{Document, Folder, Permission, Space},
@@ -132,7 +132,7 @@ impl Storage {
         }
         let mut names = Vec::with_capacity(input.files.len());
         for file in input.files {
-            names.push(upload::name(&file.name)?);
+            names.push(super::names::canonical(&file.name)?);
             if file.size > self.config.limits.file_bytes {
                 return Err(AppError::problem(
                     StatusCode::PAYLOAD_TOO_LARGE,
@@ -141,8 +141,15 @@ impl Storage {
                 ));
             }
         }
-        let conflicts = sqlx::query_scalar("select name from document_current where space_id=$1 and deletion_id is null and folder_id=$2 and name=any($3) union select name from document_upload where space_id=$1 and folder_id=$2 and name=any($3) and status='pending' order by name")
-            .bind(space.id).bind(id).bind(&names).fetch_all(&self.pool).await?;
+        let mut conflicts = super::names::taken(
+            &mut *self.pool.acquire().await?,
+            space.id,
+            super::models::Destination::Folder(id),
+            &names,
+            None,
+        )
+        .await?;
+        conflicts.sort();
         Ok(PreflightResult {
             conflicts,
             storage: self.usage(&space).await?,

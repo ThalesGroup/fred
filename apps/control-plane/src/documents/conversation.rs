@@ -145,7 +145,7 @@ impl<'a> BoundWriter<'a> {
 fn path(value: &str) -> AppResult<(String, String)> {
     let parts = value
         .split('/')
-        .map(upload::name)
+        .map(super::names::canonical)
         .collect::<AppResult<Vec<_>>>()?;
     let (name, parents) = parts
         .split_last()
