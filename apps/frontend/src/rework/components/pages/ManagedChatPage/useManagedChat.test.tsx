@@ -367,6 +367,18 @@ function TestHost({ onRender }: { onRender: (hook: ReturnType<typeof useManagedC
   return null;
 }
 
+function BeforeTurnHost({
+  beforeTurn,
+  onRender,
+}: {
+  beforeTurn: () => Promise<boolean>;
+  onRender: (hook: ReturnType<typeof useManagedChat>) => void;
+}) {
+  const hook = useManagedChat({ teamId: "team-1", agentInstanceId: "agent-1", spaceId: "space-1", beforeTurn });
+  onRender(hook);
+  return null;
+}
+
 describe("useManagedChat — session write reliability", () => {
   let container: HTMLDivElement;
   let root: Root;
@@ -1090,6 +1102,25 @@ describe("useManagedChat — session write reliability", () => {
     });
     expect(registerSessionCalls).toEqual([]);
     expect(chatAttachmentsValue.addFiles).not.toHaveBeenCalled();
+  });
+
+  it("sends nothing and keeps the message when the page refuses the turn", async () => {
+    const beforeTurn = vi.fn(async () => false);
+    container = document.createElement("div");
+    document.body.appendChild(container);
+    root = createRoot(container);
+    act(() => {
+      root.render(<BeforeTurnHost beforeTurn={beforeTurn} onRender={(h) => (latest = h)} />);
+    });
+    act(() => latest.setInput("Rename the second phase"));
+    await act(async () => {
+      await latest.handleSend();
+    });
+    expect(beforeTurn).toHaveBeenCalledTimes(1);
+    expect(sendMock).not.toHaveBeenCalled();
+    expect(registerSessionCalls).toHaveLength(0);
+    expect(latest.sessionId).toBeNull();
+    expect(latest.input).toBe("Rename the second phase");
   });
 
   it("blocks message send during processing and permits it after readiness", async () => {

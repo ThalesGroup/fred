@@ -129,3 +129,24 @@ it("says when the assistant is unavailable", async () => {
   expect(container.textContent).toContain("rework.processes.assistant.unavailable");
   expect(container.querySelector('[data-testid="chat"]')).toBeNull();
 });
+
+it("leaves on unmount without reporting the turn as finished", async () => {
+  state.assistant = { currentData: { agent, session_id: "s-latest" } };
+  const onBusyChange = vi.fn();
+  const onLeave = vi.fn();
+  await act(async () =>
+    root.render(
+      <MemoryRouter initialEntries={["/process"]}>
+        <ProcessAssistantPanel spaceId="team-1" open onClose={() => {}} onBusyChange={onBusyChange} onLeave={onLeave} />
+      </MemoryRouter>,
+    ),
+  );
+  // A turn is running when the editor closes.
+  const { embedded } = state.chat.mock.lastCall![0] as { embedded: { onBusyChange: (busy: boolean) => void } };
+  act(() => embedded.onBusyChange(true));
+  act(() => root.unmount());
+  expect(onLeave).toHaveBeenCalledTimes(1);
+  // A finished turn would reload the draft into a closed editor.
+  expect(onBusyChange).not.toHaveBeenCalledWith(false);
+  root = createRoot(container);
+});
