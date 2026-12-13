@@ -668,7 +668,7 @@ export function SessionAttachmentsDrawer({
           onCancel={() => {
             if (!savingBusy) setSaving(null);
           }}
-          onCopy={(destination) => void save(destination)}
+          onChoose={(destination) => void save(destination)}
         />
       )}
       {preview && (

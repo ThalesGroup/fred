@@ -18,6 +18,8 @@ export interface FolderTreeProps {
   onSelect: (folderId: string) => void;
   rootLabel: string;
   ariaLabel: string;
+  /** A folder left out with its subfolders, e.g. one being moved. */
+  hidden?: string;
   /** Shown under the root row, e.g. a load error. */
   children?: ReactNode;
   className?: string;
@@ -33,6 +35,7 @@ export function FolderTree({
   onSelect,
   rootLabel,
   ariaLabel,
+  hidden,
   children,
   className,
 }: FolderTreeProps) {
@@ -57,13 +60,13 @@ export function FolderTree({
   );
 
   const renderFolders = (parentId: string, depth: number): ReactNode => {
-    const listing = listings[parentId];
-    if (!listing?.folders.length) return null;
+    const folders = listings[parentId]?.folders.filter((folder) => folder.id !== hidden);
+    if (!folders?.length) return null;
     return (
       <ul className={styles.list}>
-        {listing.folders.map((folder) => {
+        {folders.map((folder) => {
           const isExpanded = expanded.includes(folder.id);
-          const leaf = !listings[folder.id]?.folders.length;
+          const leaf = !listings[folder.id]?.folders.some((child) => child.id !== hidden);
           const chevron = leaf ? null : (
             <IconButton
               type="button"

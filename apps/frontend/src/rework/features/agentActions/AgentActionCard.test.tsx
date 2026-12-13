@@ -127,6 +127,10 @@ it("has words for every failure Control Plane reports, in both languages", () =>
     "retrieval_pending",
     "folder_not_empty",
     "upload_pending",
+    "folder_cycle",
+    "move_too_large",
+    "other_space",
+    "corpus_reindex_running",
     "other",
   ];
   for (const locale of [en, fr]) {
@@ -245,6 +249,32 @@ it("names what a rename changes, and what a deletion removes in the critical sty
   for (const locale of [en, fr]) {
     const words = locale.rework.agentActions;
     for (const kind of [words.document.rename, words.folder.rename, words.document.delete, words.folder.delete]) {
+      expect(Object.keys(kind).sort()).toEqual(["accept", "question", "summary", "title"]);
+    }
+  }
+});
+
+it("names where a move takes a document or a folder from and to, in both languages", async () => {
+  const preview = { ...copy.preview, numbered_name: null, source: null, processed: null };
+  await render({
+    ...copy,
+    kind: "document.move",
+    preview: { ...preview, destination: { id: "f2", path: "Archives" } },
+  });
+  expect(container.textContent).toContain(
+    "rework.agentActions.document.move.summary(cr.txt|Livrables / 2027|Archives|Offre)",
+  );
+  await render({
+    ...copy,
+    kind: "folder.move",
+    preview: { ...preview, name: "2027", destination: { id: null, path: "" } },
+  });
+  expect(container.textContent).toContain(
+    "rework.agentActions.folder.move.summary(2027|Livrables / 2027|rework.agentActions.root|Offre)",
+  );
+  for (const locale of [en, fr]) {
+    const words = locale.rework.agentActions;
+    for (const kind of [words.document.move, words.folder.move]) {
       expect(Object.keys(kind).sort()).toEqual(["accept", "question", "summary", "title"]);
     }
   }

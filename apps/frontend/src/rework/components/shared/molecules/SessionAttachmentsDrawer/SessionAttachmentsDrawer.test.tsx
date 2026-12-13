@@ -69,9 +69,9 @@ vi.mock("../../../../../slices/controlPlane/controlPlaneApiEnhancements", async 
 }));
 vi.mock("@shared/organisms/CopyToFolderDialog/CopyToFolderDialog", () => ({
   copyRefusal: () => "refused",
-  CopyToFolderDialog: ({ onCopy }: { onCopy: (destination: unknown) => void }) => (
+  CopyToFolderDialog: ({ onChoose }: { onChoose: (destination: unknown) => void }) => (
     <button
-      onClick={() => onCopy({ spaceId: "space", folderId: "folder", folderName: "Recettes", processingEnabled: true })}
+      onClick={() => onChoose({ spaceId: "space", folderId: "folder", folderName: "Recettes", processingEnabled: true })}
     >
       choose-folder
     </button>

@@ -37,6 +37,7 @@ export type TreeAction =
   | "copyName"
   | "rename"
   | "copyTo"
+  | "moveTo"
   | "versions"
   | "download"
   | "searchable"

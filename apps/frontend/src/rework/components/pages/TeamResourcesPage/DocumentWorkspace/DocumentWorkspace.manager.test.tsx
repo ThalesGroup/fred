@@ -53,6 +53,8 @@ const probe = vi.hoisted(() => ({
   deleteDocument: vi.fn().mockResolvedValue({}),
   renameDocument: vi.fn().mockResolvedValue({}),
   copyDocument: vi.fn(),
+  moveDocument: vi.fn(),
+  moveFolder: vi.fn(),
   agents: {} as Record<string, string>,
   showSuccess: vi.fn(),
   showError: vi.fn(),
@@ -124,6 +126,8 @@ vi.mock("../../../../../slices/controlPlane/controlPlaneApiEnhancements", () => 
   useDeleteDocumentMutation: () => [(args: unknown) => ({ unwrap: () => probe.deleteDocument(args) })],
   useRenameDocumentMutation: () => [(args: unknown) => ({ unwrap: () => probe.renameDocument(args) })],
   useCopyDocumentMutation: () => [(args: unknown) => ({ unwrap: () => probe.copyDocument(args) })],
+  useMoveDocumentMutation: () => [(args: unknown) => ({ unwrap: () => probe.moveDocument(args) })],
+  useMoveFolderMutation: () => [(args: unknown) => ({ unwrap: () => probe.moveFolder(args) })],
   useMySpacesQuery: () => ({
     currentData: [
       { id: "space-1", name: "BID", kind: "team", organization_id: "org-1" },
@@ -259,6 +263,8 @@ beforeEach(async () => {
   probe.deleteDocument.mockReset().mockResolvedValue({});
   probe.renameDocument.mockReset().mockResolvedValue({});
   probe.copyDocument.mockReset().mockResolvedValue({ name: "report-0.pdf" });
+  probe.moveDocument.mockReset().mockResolvedValue({});
+  probe.moveFolder.mockReset().mockResolvedValue({});
   probe.agents = {};
   probe.showSuccess.mockClear();
   probe.showError.mockClear();
@@ -988,4 +994,86 @@ it("roots a KB explorer inside its managed folder and withholds writes", async (
   expect(breadcrumb?.textContent).toContain("Child");
   expect(breadcrumb?.textContent).not.toContain("Library");
   expect(probe.legacyRequests).toEqual([]);
+});
+
+it("moves a manager document to a folder of its own space, keeping its id", async () => {
+  copyListings();
+  await openDocuments();
+  await menuAction("moveTo");
+  const dialog = () => document.querySelector('[role="dialog"]')?.textContent ?? "";
+  expect(dialog()).toContain("rework.resources.moveDialog.title");
+  // A move stays in the space: no space to choose.
+  expect(dialog()).not.toContain("rework.resources.copyDialog.space");
+  await click(dialogButton("Archives"));
+  await click(dialogButton("rework.resources.moveDialog.confirm"));
+  expect(probe.moveDocument).toHaveBeenCalledExactlyOnceWith({
+    id: "doc-0",
+    documentFolder: { folder_id: "archives-id" },
+  });
+  expect(probe.showSuccess).toHaveBeenCalledWith({ summary: "rework.resources.moveDialog.moved" });
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+});
+
+it.each([
+  [
+    { status: 409, data: { code: "name_conflict", detail: "taken" } },
+    "rework.resources.moveDialog.refused.name_conflict",
+  ],
+  [
+    { status: 409, data: { code: "processing_active", detail: "busy" } },
+    "rework.resources.moveDialog.refused.processing_active",
+  ],
+  [{ status: 500, data: { detail: "internal error" } }, "rework.resources.moveDialog.refused.error"],
+])("keeps the move dialog open and explains a refusal (%o)", async (error, detail) => {
+  copyListings();
+  probe.moveDocument.mockRejectedValueOnce(error);
+  await openDocuments();
+  await menuAction("moveTo");
+  await click(dialogButton("Archives"));
+  await click(dialogButton("rework.resources.moveDialog.confirm"));
+  expect(probe.showError).toHaveBeenCalledWith({ summary: "validation.error", detail });
+  expect(document.querySelector('[role="dialog"]')).not.toBeNull();
+});
+
+it("disables a document move while it enters or leaves search", async () => {
+  await openDocuments();
+  probe.documents[0].retrievable_pending = true;
+  await render();
+  await click(action("action.more"));
+  const item = [...document.querySelectorAll('[role="presentation"] li')].find((node) =>
+    node.textContent?.includes("rework.resources.action.moveTo"),
+  )!;
+  expect(item.getAttribute("aria-disabled")).toBe("true");
+  expect(item.textContent).toContain("rework.resources.action.moveDisabledWhileProcessing");
+});
+
+it("moves a folder elsewhere in its space, never into itself, and not where it already is", async () => {
+  const folder = (id: string, name: string) => ({
+    id,
+    name,
+    parent_id: null,
+    space_id: "space-1",
+    path: `/${id}/`,
+    created_at: "2026-10-18T08:00:00Z",
+  });
+  const library = folder("root-id", "Library");
+  const archives = folder("archives-id", "Archives");
+  probe.findEntries.mockImplementation(async ({ parentId }: { parentId?: string }) => ({
+    items: parentId ? [] : [library, archives].map((data) => ({ kind: "folder", data })),
+    ancestors: parentId === "archives-id" ? [archives] : [],
+    total: parentId ? 0 : 2,
+    can_write: true,
+    uploaders: {},
+  }));
+  await menuAction("moveTo");
+  // It sits at the top level: choosing it again changes nothing, so it cannot be confirmed.
+  expect(document.querySelector('[role="dialog"]')?.textContent).toContain("rework.resources.moveDialog.here");
+  expect(dialogButton("rework.resources.moveDialog.confirm").hasAttribute("disabled")).toBe(true);
+  expect(dialogButton("Library")).toBeUndefined();
+  await click(dialogButton("Archives"));
+  await click(dialogButton("rework.resources.moveDialog.confirm"));
+  expect(probe.moveFolder).toHaveBeenCalledExactlyOnceWith({
+    id: "root-id",
+    folderParent: { parent_id: "archives-id" },
+  });
 });

@@ -1074,7 +1074,7 @@
     },
     "document_organization": {
       "name": "Document folders",
-      "description": "Lets the assistant browse the space's folders, create a folder, and save, rename or delete a document there, always after your approval."
+      "description": "Lets the assistant browse the space's folders, create or move a folder, and save, rename, move or delete a document there, always after your approval."
     }
   },
   "chatbot": {
@@ -4814,6 +4814,7 @@
         "delete": "Delete",
         "deleteDisabledWhileProcessing": "Unavailable while ingestion is pending or running",
         "renameDisabledWhileProcessing": "Unavailable while the document is being processed",
+        "moveDisabledWhileProcessing": "Unavailable while the document is being processed or entering or leaving search",
         "download": "Download",
         "includeInSearch": "Include in search",
         "manageLabels": "Manage labels",
@@ -4840,6 +4841,7 @@
         "rename": "Rename",
         "searchable": "Exclude from search",
         "copyTo": "Copy to…",
+        "moveTo": "Move to…",
         "versions": "Versions"
       },
       "confirm": {
@@ -5054,6 +5056,23 @@
         "gone": "The document or the folder no longer exists.",
         "error": "The copy could not be made. Try again.",
         "changed": "The file changed since you selected it. Select it again."
+      },
+      "moveDialog": {
+        "title": "Move “{{name}}”",
+        "confirm": "Move",
+        "chooseFolder": "Choose the folder that will receive it.",
+        "here": "It is already here.",
+        "moved": "Moved to {{folder}}",
+        "refused": {
+          "name_conflict": "An item with this name is already in that folder. Rename it first.",
+          "processing_active": "A document is being processed, or entering or leaving search. Try again once it is done.",
+          "folder_cycle": "A folder cannot go inside itself or one of its subfolders.",
+          "move_too_large": "This folder holds too many searchable documents to move at once. Move its subfolders one by one.",
+          "knowledge_base_managed": "A knowledge base fills this folder: its content does not move.",
+          "corpus_reindex_running": "Search is being rebuilt for the organization. Try again once it is done.",
+          "forbidden": "You cannot change this space.",
+          "error": "The move could not be made. Try again."
+        }
       },
       "versions": {
         "title": "Versions of “{{name}}”",
@@ -8952,6 +8971,12 @@
           "accept": "Rename",
           "summary": "Rename the folder “{{name}}” to “{{newName}}” in {{folder}} ({{space}})"
         },
+        "move": {
+          "title": "Move a folder",
+          "question": "The agent asks to move a folder, with everything it holds, to another place in this space.",
+          "accept": "Move",
+          "summary": "Move the folder “{{name}}” from {{folder}} to {{destination}} ({{space}})"
+        },
         "delete": {
           "title": "Delete a folder",
           "question": "The agent asks to delete an empty folder of this space, with its subfolders.",
@@ -8977,6 +9002,12 @@
           "question": "The agent asks to rename a document of this space.",
           "accept": "Rename",
           "summary": "Rename “{{name}}” to “{{newName}}” in {{folder}} ({{space}})"
+        },
+        "move": {
+          "title": "Move a document",
+          "question": "The agent asks to move a document to another folder of this space. It keeps its name, content and links.",
+          "accept": "Move",
+          "summary": "Move “{{name}}” from {{folder}} to {{destination}} ({{space}})"
         },
         "delete": {
           "title": "Delete a document",
@@ -9033,7 +9064,11 @@
         "processing_active": "The document is being analysed or is already receiving a new version. Try again once it is done.",
         "retrieval_pending": "The document is being analysed. Try again once it is done.",
         "folder_not_empty": "The folder holds documents: nothing was deleted.",
-        "upload_pending": "An import is running in this folder. Try again once it is done."
+        "upload_pending": "An import is running in this folder. Try again once it is done.",
+        "folder_cycle": "A folder cannot go inside itself or one of its subfolders. Nothing changed.",
+        "move_too_large": "This folder holds too many searchable documents to move at once. Nothing changed.",
+        "other_space": "Documents and folders move only within their space. Nothing changed.",
+        "corpus_reindex_running": "Search is being rebuilt for the organization. Try again once it is done."
       },
       "proposedBy": "Proposed by {{agent}}",
       "personalSpace": "My personal space",

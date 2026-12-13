@@ -415,6 +415,13 @@ const injectedRtkApi = api.injectEndpoints({
     content: build.query<ContentApiResponse, ContentApiArg>({
       query: (queryArg) => ({ url: `/control-plane/v1/documents/${queryArg.id}/content` }),
     }),
+    moveDocument: build.mutation<MoveDocumentApiResponse, MoveDocumentApiArg>({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/documents/${queryArg.id}/folder`,
+        method: "PUT",
+        body: queryArg.documentFolder,
+      }),
+    }),
     preview: build.query<PreviewApiResponse, PreviewApiArg>({
       query: (queryArg) => ({
         url: `/control-plane/v1/documents/${queryArg.id}/preview`,
@@ -525,6 +532,13 @@ const injectedRtkApi = api.injectEndpoints({
         url: `/control-plane/v1/folders/${queryArg.id}/documents/preflight`,
         method: "POST",
         body: queryArg.preflight,
+      }),
+    }),
+    moveFolder: build.mutation<MoveFolderApiResponse, MoveFolderApiArg>({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/folders/${queryArg.id}/parent`,
+        method: "PUT",
+        body: queryArg.folderParent,
       }),
     }),
     frontendConfig: build.query<FrontendConfigApiResponse, FrontendConfigApiArg>({
@@ -2959,6 +2973,11 @@ export type ContentApiResponse = /** status 200 undefined */ string;
 export type ContentApiArg = {
   id: string;
 };
+export type MoveDocumentApiResponse = unknown;
+export type MoveDocumentApiArg = {
+  id: string;
+  documentFolder: DocumentFolder;
+};
 export type PreviewApiResponse = /** status 200 undefined */ MetadataPreview | /** status 206 undefined */ string;
 export type PreviewApiArg = {
   id: string;
@@ -3060,6 +3079,11 @@ export type PreflightApiArg = {
   /** Destination folder */
   id: string;
   preflight: Preflight;
+};
+export type MoveFolderApiResponse = unknown;
+export type MoveFolderApiArg = {
+  id: string;
+  folderParent: FolderParent;
 };
 export type FrontendConfigApiResponse = /** status 200 undefined */ FrontendConfig;
 export type FrontendConfigApiArg = void;
@@ -4975,6 +4999,8 @@ export type AgentActionKind =
   | "document.version"
   | "document.rename"
   | "folder.rename"
+  | "document.move"
+  | "folder.move"
   | "document.delete"
   | "folder.delete"
   | "process.link_deliverable";
@@ -5009,8 +5035,9 @@ export type AgentActionSpace = {
   name: string;
 };
 export type AgentActionPreview = {
-  /** The parent of a new, renamed or deleted folder, a copy's destination, or the folder
-    of the document the action is about. */
+  destination?: AgentActionFolder | null;
+  /** The parent of a new, renamed, moved or deleted folder, a copy's destination, or
+    the folder of the document the action is about. */
   folder: AgentActionFolder;
   link?: AgentActionLink | null;
   /** The new folder's name, the copy's, or the current name of the document or folder
@@ -5031,7 +5058,7 @@ export type AgentActionPreview = {
 export type AgentActionResult = {
   /** The copy, or the versioned document. */
   document_id?: string | null;
-  /** The created folder, or the copy's or versioned document's folder. */
+  /** The created or moved folder, or the copy's, versioned or moved document's folder. */
   folder_id?: string | null;
   /** The created folder's or the document's final name. */
   name?: string | null;
@@ -5574,12 +5601,16 @@ export type RetrievalWork = {
   confirmed: boolean;
   corpus_generation?: string | null;
   document_id: string;
+  folder_path: string;
   manifest: Manifest;
   operation_id: string;
   /** The document's organization, whose corpus holds its vectors. */
   organization_id: string;
   phase: ProjectionPhase;
   retrievable: boolean;
+  /** The document's current space and folder path (`/<id>/…/`, empty for an
+    attachment), which its chunks carry for search to narrow candidates. */
+  space_id: string;
 };
 export type RetrievalStep = "claim" | "applied" | "confirm";
 export type RetrievalConfirmation = {
@@ -5765,6 +5796,10 @@ export type DocumentRename = {
   /** The new filename, with the same extension; a name equal to the current one changes nothing. */
   name: string;
 };
+export type DocumentFolder = {
+  /** A folder of the document's space; its current folder changes nothing. */
+  folder_id: string;
+};
 export type EmailHeaders = {
   cc: string[];
   in_reply_to?: string | null;
@@ -5923,6 +5958,11 @@ export type Candidate = {
 export type Preflight = {
   /** 1..200 files to check. */
   files: Candidate[];
+};
+export type FolderParent = {
+  /** A folder of the same space, or null for its top level; the current parent changes
+    nothing. */
+  parent_id?: string | null;
 };
 export type PublicUiSettings = {
   default_theme?: string | null;
@@ -9653,6 +9693,7 @@ export const {
   useRenameDocumentMutation,
   useContentQuery,
   useLazyContentQuery,
+  useMoveDocumentMutation,
   usePreviewQuery,
   useLazyPreviewQuery,
   useHistoryQuery,
@@ -9671,6 +9712,7 @@ export const {
   useUploadMutation,
   useCopyDocumentMutation,
   usePreflightMutation,
+  useMoveFolderMutation,
   useFrontendConfigQuery,
   useLazyFrontendConfigQuery,
   useAcceptTermsMutation,

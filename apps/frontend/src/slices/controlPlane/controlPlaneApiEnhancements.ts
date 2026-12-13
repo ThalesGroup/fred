@@ -1236,6 +1236,8 @@ export const enhancedControlPlaneApi = controlPlaneApi.enhanceEndpoints({
     deleteDocument: { extraOptions: { retryUnauthorized: false }, invalidatesTags: ["Documents"] },
     renameDocument: { extraOptions: { retryUnauthorized: false }, invalidatesTags: ["Documents"] },
     copyDocument: { extraOptions: { retryUnauthorized: false }, invalidatesTags: ["Documents"] },
+    moveDocument: { extraOptions: { retryUnauthorized: false }, invalidatesTags: ["Documents"] },
+    moveFolder: { extraOptions: { retryUnauthorized: false }, invalidatesTags: ["Folders", "Documents"] },
     versions: { providesTags: ["Documents"], keepUnusedDataFor: 0 },
     addVersion(endpoint) {
       endpoint.extraOptions = { retryUnauthorized: false };
@@ -1464,6 +1466,8 @@ export const {
   useDeleteDocumentMutation,
   useRenameDocumentMutation,
   useCopyDocumentMutation,
+  useMoveDocumentMutation,
+  useMoveFolderMutation,
   useVersionsQuery,
   useAddVersionMutation,
   useCopyVersionMutation,

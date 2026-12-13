@@ -124,7 +124,10 @@ import {
   useDeleteDocumentMutation,
   useRenameDocumentMutation,
   useCopyDocumentMutation,
+  useMoveDocumentMutation,
+  useMoveFolderMutation,
 } from "../../../../../slices/controlPlane/controlPlaneApiEnhancements";
+import type { Document as ManagerDocument, Folder } from "../../../../../slices/controlPlane/controlPlaneOpenApi";
 import {
   presentManagerDocument,
   managerProcessingErrors,
@@ -207,6 +210,23 @@ function managerRenameDetail(error: unknown, t: TFunction): string {
   if (code === "knowledge_base_managed") return t("rework.resources.renameModal.knowledgeBaseManaged");
   if (status === 422) return t("rework.resources.renameModal.invalidName");
   return t("rework.resources.renameModal.error");
+}
+
+/** The move refusals a person can act on, in their words; anything else stays generic. */
+function moveRefusal(error: unknown, t: TFunction): string {
+  const { code, status } = normalizeApiError(error);
+  const known = [
+    "name_conflict",
+    "processing_active",
+    "folder_cycle",
+    "move_too_large",
+    "knowledge_base_managed",
+    "corpus_reindex_running",
+  ];
+  if (code && known.includes(code)) return t(`rework.resources.moveDialog.refused.${code}`);
+  if (status === 403) return t("rework.resources.moveDialog.refused.forbidden");
+  if (status === 404) return t("rework.resources.copyDialog.gone");
+  return t("rework.resources.moveDialog.refused.error");
 }
 
 const pathIsWithinFolder = (path: string | null, folder: string) =>
@@ -326,6 +346,8 @@ function DocumentWorkspace({
   const [deleteDocument] = useDeleteDocumentMutation();
   const [renameManagerDocument] = useRenameDocumentMutation();
   const [copyManagerDocument] = useCopyDocumentMutation();
+  const [moveManagerDocument] = useMoveDocumentMutation();
+  const [moveManagerFolder] = useMoveFolderMutation();
   const [isCopying, setIsCopying] = useState(false);
   const [deleteManagerFolder] = useDeleteFolderMutation();
   const folderDeletions = useRef(new Map<string, Promise<unknown>>());
@@ -477,6 +499,10 @@ function DocumentWorkspace({
   // component's own mount lifetime (see the conditional render below).
   const [labelsTarget, setLabelsTarget] = useState<DocumentMetadata | null>(null);
   const [copyTarget, setCopyTarget] = useState<ResourceDocument | null>(null);
+  const [moveTarget, setMoveTarget] = useState<
+    { kind: "folder"; folder: Folder } | { kind: "document"; document: ManagerDocument; name: string } | null
+  >(null);
+  const [isMoving, setIsMoving] = useState(false);
   const [versionsTarget, setVersionsTarget] = useState<ResourceDocument | null>(null);
   // One request key per destination while the copy dialog is open: copying again after a
   // failure or a lost reply retries the same copy instead of adding another one.
@@ -1738,7 +1764,14 @@ function DocumentWorkspace({
         () => showError?.({ summary: t("rework.resources.toast.copyNameError") }),
       );
 
-  const moreOptionsForFolder = (node: TagNode): OptionModel<"copyName" | "rename" | "delete">[] => {
+  const moveToOption: OptionModel<"moveTo"> = {
+    value: "moveTo",
+    key: "moveTo",
+    label: t("rework.resources.action.moveTo"),
+    icon: { category: "outlined", type: "drive_file_move" },
+  };
+
+  const moreOptionsForFolder = (node: TagNode): OptionModel<"copyName" | "rename" | "moveTo" | "delete">[] => {
     if (!canCreateFolder || (!node.managerFolder && !node.tagsHere[0])) return [copyNameOption];
     return [
       copyNameOption,
@@ -1748,6 +1781,7 @@ function DocumentWorkspace({
         label: t("rework.resources.action.rename"),
         icon: { category: "outlined", type: "drive_file_rename_outline" },
       },
+      ...(node.managerFolder ? [moveToOption] : []),
       {
         value: "delete",
         key: "delete",
@@ -1772,6 +1806,7 @@ function DocumentWorkspace({
         label: t("rework.resources.action.rename"),
         icon: { category: "outlined", type: "drive_file_rename_outline" },
       });
+      if (doc.managerDocument) options.push(moveToOption);
     }
     // Download is read-only — offered regardless of canCreateFolder, unlike
     // the three mutating actions around it.
@@ -1856,19 +1891,29 @@ function DocumentWorkspace({
                   disabled: !!activeTask,
                   tooltip: activeTask ? t("rework.resources.action.renameDisabledWhileProcessing") : undefined,
                 }
-              : {
-                  ...option,
-                  disabled:
-                    option.value !== "download" &&
-                    option.value !== "searchable" &&
-                    !(option.value === "relaunch" && directory?.processing_enabled),
-                  tooltip:
-                    option.value !== "download" &&
-                    option.value !== "searchable" &&
-                    !(option.value === "relaunch" && directory?.processing_enabled)
-                      ? t("rework.resources.documentsUnavailable")
-                      : undefined,
-                },
+              : option.value === "moveTo"
+                ? {
+                    ...option,
+                    // Search follows a move once nothing else is changing it; the server refuses too.
+                    disabled: !!activeTask || doc.managerDocument!.retrievable_pending,
+                    tooltip:
+                      activeTask || doc.managerDocument!.retrievable_pending
+                        ? t("rework.resources.action.moveDisabledWhileProcessing")
+                        : undefined,
+                  }
+                : {
+                    ...option,
+                    disabled:
+                      option.value !== "download" &&
+                      option.value !== "searchable" &&
+                      !(option.value === "relaunch" && directory?.processing_enabled),
+                    tooltip:
+                      option.value !== "download" &&
+                      option.value !== "searchable" &&
+                      !(option.value === "relaunch" && directory?.processing_enabled)
+                        ? t("rework.resources.documentsUnavailable")
+                        : undefined,
+                  },
         )
       : options;
   };
@@ -1903,9 +1948,35 @@ function DocumentWorkspace({
     }
   };
 
+  const moveItem = async (destination: CopyDestination) => {
+    if (!moveTarget) return;
+    setIsMoving(true);
+    try {
+      if (moveTarget.kind === "document")
+        await moveManagerDocument({
+          id: moveTarget.document.id,
+          documentFolder: { folder_id: destination.folderId },
+        }).unwrap();
+      else
+        await moveManagerFolder({
+          id: moveTarget.folder.id,
+          folderParent: { parent_id: destination.folderId || null },
+        }).unwrap();
+      if (!mounted.current || locationRef.current !== location) return;
+      setMoveTarget(null);
+      showSuccess?.({ summary: t("rework.resources.moveDialog.moved", { folder: destination.folderName }) });
+    } catch (e) {
+      if (mounted.current && locationRef.current === location)
+        showError?.({ summary: t("validation.error"), detail: moveRefusal(e, t) });
+    } finally {
+      if (mounted.current) setIsMoving(false);
+    }
+  };
+
   const handleFolderAction = (node: TagNode, value: DocMenuAction) => {
     if (value === "copyName") void copyName(node.name);
     if (value === "rename") setRenameTarget({ kind: "folder", node });
+    if (value === "moveTo" && node.managerFolder) setMoveTarget({ kind: "folder", folder: node.managerFolder });
     if (value === "delete") void confirmDeleteFolder(node);
   };
 
@@ -1914,6 +1985,8 @@ function DocumentWorkspace({
     if (value === "copyName") void copyName(doc.identity.document_name);
     if (value === "rename") setRenameTarget({ kind: "document", doc, tagId });
     if (value === "versions" && doc.managerDocument) setVersionsTarget(doc);
+    if (value === "moveTo" && doc.managerDocument)
+      setMoveTarget({ kind: "document", document: doc.managerDocument, name: documentDisplayName(doc) });
     if (value === "copyTo" && doc.managerDocument) {
       copyKeys.current = new Map();
       setCopyTarget(doc);
@@ -2716,7 +2789,20 @@ function DocumentWorkspace({
           folderId={copyTarget.managerDocument.folder_id}
           busy={isCopying}
           onCancel={() => setCopyTarget(null)}
-          onCopy={(destination) => void copyDocument(copyTarget, destination)}
+          onChoose={(destination) => void copyDocument(copyTarget, destination)}
+        />
+      )}
+      {moveTarget && managerSpaceId && (
+        <CopyToFolderDialog
+          key={location}
+          open
+          documentName={moveTarget.kind === "document" ? moveTarget.name : moveTarget.folder.name}
+          spaceId={managerSpaceId}
+          folderId={moveTarget.kind === "document" ? moveTarget.document.folder_id : moveTarget.folder.parent_id}
+          choice={{ kind: "move", folderId: moveTarget.kind === "folder" ? moveTarget.folder.id : undefined }}
+          busy={isMoving}
+          onCancel={() => setMoveTarget(null)}
+          onChoose={(destination) => void moveItem(destination)}
         />
       )}
       {versionsTarget?.managerDocument && (

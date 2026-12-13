@@ -31,19 +31,24 @@ export function copyRefusal(error: unknown, t: TFunction): string {
   return t("rework.resources.copyDialog.error");
 }
 
+/** What the dialog chooses a folder for: a copy anywhere in the organization, or a move within the item's space. */
+export type FolderChoice = { kind: "copy" } | { kind: "move"; folderId?: string };
+
 export interface CopyToFolderDialogProps {
   open: boolean;
   documentName: string;
-  /** The document's space, offered first; other spaces of its organization follow. */
+  /** The item's space, offered first; for a copy, other spaces of its organization follow. */
   spaceId: string;
-  /** The document's folder, chosen first. */
+  /** The item's current folder, chosen first. */
   folderId?: string | null;
+  /** A copy by default; a moved folder (`folderId`) is not offered, the top level is. */
+  choice?: FolderChoice;
   /** Replace the copy wording, e.g. for saving a conversation's files. */
   title?: string;
   confirmLabel?: string;
   busy?: boolean;
   onCancel: () => void;
-  onCopy: (destination: CopyDestination) => void;
+  onChoose: (destination: CopyDestination) => void;
 }
 
 type Chosen = { id: string; name: string; canWrite: boolean; processingEnabled: boolean };
@@ -52,10 +57,13 @@ type Chosen = { id: string; name: string; canWrite: boolean; processingEnabled: 
 function Destination({
   spaceId,
   initialFolder,
+  move,
   onChange,
 }: {
   spaceId: string;
   initialFolder: string;
+  /** Set when moving: the top level then receives a moved folder, and the current place is not a choice. */
+  move?: { folderId?: string };
   onChange: (folder: Chosen | null) => void;
 }) {
   const { t } = useTranslation();
@@ -82,15 +90,19 @@ function Destination({
     if (current) void load(current);
   }, [current, load]);
 
-  const listing = current ? listings[current] : undefined;
-  const name = listing?.ancestors[listing.ancestors.length - 1]?.name ?? "";
+  const root = t("rework.resources.copyDialog.root");
+  // Documents live in folders; only a moved folder may go to the top level.
+  const choosable = current !== ROOT_FOLDER || !!move?.folderId;
+  const here = !!move && current === initialFolder;
+  const listing = choosable ? listings[current] : undefined;
+  const name = current ? (listing?.ancestors[listing.ancestors.length - 1]?.name ?? "") : root;
   useEffect(() => {
     onChange(
-      current && listing
+      listing && !here
         ? { id: current, name, canWrite: listing.canWrite, processingEnabled: listing.processingEnabled }
         : null,
     );
-  }, [current, listing, name, onChange]);
+  }, [current, here, listing, name, onChange]);
 
   const toggle = (id: string) => {
     setExpanded((prev) => (prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]));
@@ -107,8 +119,9 @@ function Destination({
         onToggle={toggle}
         current={current}
         onSelect={setCurrent}
-        rootLabel={t("rework.resources.copyDialog.root")}
+        rootLabel={root}
         ariaLabel={t("rework.resources.copyDialog.folders")}
+        hidden={move?.folderId}
       >
         {failed[ROOT_FOLDER] && (
           <span role="alert" className={styles.state}>
@@ -117,27 +130,33 @@ function Destination({
         )}
       </FolderTree>
       <span role="status" className={styles.state}>
-        {!current
-          ? t("rework.resources.copyDialog.chooseFolder")
-          : listing && !listing.canWrite
-            ? t("rework.resources.copyDialog.readOnly")
-            : ""}
+        {here
+          ? t("rework.resources.moveDialog.here")
+          : !choosable
+            ? t(move ? "rework.resources.moveDialog.chooseFolder" : "rework.resources.copyDialog.chooseFolder")
+            : listing && !listing.canWrite
+              ? t("rework.resources.copyDialog.readOnly")
+              : ""}
       </span>
     </>
   );
 }
 
-/** Chooses a folder, in this space or another space of the organization, for a document's copy. */
+/**
+ * Chooses a folder for a document's copy, in this space or another of the organization,
+ * or for moving a document or folder within its space.
+ */
 export function CopyToFolderDialog({
   open,
   documentName,
   spaceId,
   folderId,
+  choice = { kind: "copy" },
   title,
   confirmLabel,
   busy = false,
   onCancel,
-  onCopy,
+  onChoose,
 }: CopyToFolderDialogProps) {
   const { t } = useTranslation();
   const { currentData: mySpaces } = useMySpacesQuery();
@@ -154,9 +173,12 @@ export function CopyToFolderDialog({
     }));
   }, [mySpaces, spaceId, t]);
 
-  const copy = () => {
+  const move = choice.kind === "move" ? choice : undefined;
+  const wording = move ? "moveDialog" : "copyDialog";
+
+  const confirm = () => {
     if (folder?.canWrite && !busy)
-      onCopy({
+      onChoose({
         spaceId: space,
         folderId: folder.id,
         folderName: folder.name,
@@ -167,10 +189,10 @@ export function CopyToFolderDialog({
   return (
     <Dialog
       open={open}
-      title={title ?? t("rework.resources.copyDialog.title", { name: documentName })}
-      confirmLabel={confirmLabel ?? t("rework.resources.copyDialog.confirm")}
+      title={title ?? t(`rework.resources.${wording}.title`, { name: documentName })}
+      confirmLabel={confirmLabel ?? t(`rework.resources.${wording}.confirm`)}
       confirmDisabled={!folder?.canWrite}
-      onConfirm={copy}
+      onConfirm={confirm}
       onCancel={onCancel}
       busy={busy}
       maxWidth={520}
@@ -178,7 +200,7 @@ export function CopyToFolderDialog({
       compactTitle
     >
       <div className={styles.body}>
-        {options.length > 1 && (
+        {!move && options.length > 1 && (
           <Select
             size="medium"
             label={t("rework.resources.copyDialog.space")}
@@ -195,6 +217,7 @@ export function CopyToFolderDialog({
           key={space}
           spaceId={space}
           initialFolder={space === spaceId ? (folderId ?? ROOT_FOLDER) : ROOT_FOLDER}
+          move={move}
           onChange={setFolder}
         />
       </div>

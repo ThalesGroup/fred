@@ -1074,7 +1074,7 @@
     },
     "document_organization": {
       "name": "Dossiers de documents",
-      "description": "Permet à l'assistant de parcourir les dossiers de l'espace, de créer un dossier, d'y enregistrer, renommer ou supprimer un document, toujours après votre accord."
+      "description": "Permet à l'assistant de parcourir les dossiers de l'espace, de créer ou déplacer un dossier, d'y enregistrer, renommer, déplacer ou supprimer un document, toujours après votre accord."
     }
   },
   "chatbot": {
@@ -4814,6 +4814,7 @@
         "delete": "Supprimer",
         "deleteDisabledWhileProcessing": "Indisponible tant que l’ingestion est en attente ou en cours",
         "renameDisabledWhileProcessing": "Indisponible tant que le document est en cours de traitement",
+        "moveDisabledWhileProcessing": "Indisponible tant que le document est en cours de traitement ou d'entrée ou de sortie de la recherche",
         "download": "Télécharger",
         "includeInSearch": "Inclure à la recherche",
         "manageLabels": "Gérer les labels",
@@ -4840,6 +4841,7 @@
         "rename": "Renommer",
         "searchable": "Exclure de la recherche",
         "copyTo": "Copier vers…",
+        "moveTo": "Déplacer vers…",
         "versions": "Versions"
       },
       "confirm": {
@@ -5054,6 +5056,23 @@
         "gone": "Le document ou le dossier n'existe plus.",
         "error": "La copie n'a pas pu être faite. Réessayez.",
         "changed": "Le fichier a changé depuis votre sélection. Sélectionnez-le à nouveau."
+      },
+      "moveDialog": {
+        "title": "Déplacer « {{name}} »",
+        "confirm": "Déplacer",
+        "chooseFolder": "Choisissez le dossier qui le recevra.",
+        "here": "Il est déjà ici.",
+        "moved": "Déplacé dans {{folder}}",
+        "refused": {
+          "name_conflict": "Ce dossier contient déjà un élément de ce nom. Renommez-le d'abord.",
+          "processing_active": "Un document est en cours de traitement, ou d'entrée ou de sortie de la recherche. Réessayez une fois terminé.",
+          "folder_cycle": "Un dossier ne peut pas aller dans lui-même ni dans un de ses sous-dossiers.",
+          "move_too_large": "Ce dossier contient trop de documents recherchables pour être déplacé d'un coup. Déplacez ses sous-dossiers un par un.",
+          "knowledge_base_managed": "Une base de connaissances remplit ce dossier : son contenu ne se déplace pas.",
+          "corpus_reindex_running": "La recherche de l'organisation est en cours de reconstruction. Réessayez une fois terminé.",
+          "forbidden": "Vous ne pouvez pas modifier cet espace.",
+          "error": "Le déplacement n'a pas pu être fait. Réessayez."
+        }
       },
       "versions": {
         "title": "Versions de « {{name}} »",
@@ -8952,6 +8971,12 @@
           "accept": "Renommer",
           "summary": "Renommer le dossier « {{name}} » en « {{newName}} » dans {{folder}} ({{space}})"
         },
+        "move": {
+          "title": "Déplacer un dossier",
+          "question": "L'agent demande de déplacer un dossier, avec tout son contenu, ailleurs dans cet espace.",
+          "accept": "Déplacer",
+          "summary": "Déplacer le dossier « {{name}} » de {{folder}} vers {{destination}} ({{space}})"
+        },
         "delete": {
           "title": "Supprimer un dossier",
           "question": "L'agent demande à supprimer un dossier vide de cet espace, avec ses sous-dossiers.",
@@ -8977,6 +9002,12 @@
           "question": "L'agent demande à renommer un document de cet espace.",
           "accept": "Renommer",
           "summary": "Renommer « {{name}} » en « {{newName}} » dans {{folder}} ({{space}})"
+        },
+        "move": {
+          "title": "Déplacer un document",
+          "question": "L'agent demande de déplacer un document dans un autre dossier de cet espace. Il garde son nom, son contenu et ses liens.",
+          "accept": "Déplacer",
+          "summary": "Déplacer « {{name}} » de {{folder}} vers {{destination}} ({{space}})"
         },
         "delete": {
           "title": "Supprimer un document",
@@ -9033,7 +9064,11 @@
         "processing_active": "Le document est en cours d'analyse ou reçoit déjà une nouvelle version. Réessayez une fois terminé.",
         "retrieval_pending": "Le document est en cours d'analyse. Réessayez une fois terminé.",
         "folder_not_empty": "Le dossier contient des documents : rien n'a été supprimé.",
-        "upload_pending": "Un import est en cours dans ce dossier. Réessayez une fois terminé."
+        "upload_pending": "Un import est en cours dans ce dossier. Réessayez une fois terminé.",
+        "folder_cycle": "Un dossier ne peut pas aller dans lui-même ni dans un de ses sous-dossiers. Rien n'a changé.",
+        "move_too_large": "Ce dossier contient trop de documents recherchables pour être déplacé d'un coup. Rien n'a changé.",
+        "other_space": "Documents et dossiers ne se déplacent que dans leur espace. Rien n'a changé.",
+        "corpus_reindex_running": "La recherche de l'organisation est en cours de reconstruction. Réessayez une fois terminé."
       },
       "proposedBy": "Proposé par {{agent}}",
       "personalSpace": "Mon espace personnel",

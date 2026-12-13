@@ -34,6 +34,8 @@ const ICON: Record<AgentActionKind, IconType> = {
   "document.version": "history",
   "document.rename": "edit",
   "folder.rename": "drive_file_rename_outline",
+  "document.move": "drive_file_move",
+  "folder.move": "drive_file_move",
   "document.delete": "delete",
   "folder.delete": "delete",
   "process.link_deliverable": "account_tree",
@@ -150,7 +152,7 @@ export function AgentActionCard({ actionId, onDecide }: AgentActionCardProps) {
   }
   const { preview } = action;
   const space = preview.space.kind === "personal" ? t("rework.agentActions.personalSpace") : preview.space.name;
-  const folder = preview.folder.path ? preview.folder.path.split("/").join(" / ") : t("rework.agentActions.root");
+  const place = (path: string) => (path ? path.split("/").join(" / ") : t("rework.agentActions.root"));
   const status = notice ?? (onDecide && action.status === "proposed" ? null : statusNotice(action, t));
   return (
     <div className={styles.review}>
@@ -162,7 +164,8 @@ export function AgentActionCard({ actionId, onDecide }: AgentActionCardProps) {
           {t(`rework.agentActions.${action.kind}.summary`, {
             name: preview.name,
             newName: preview.new_name,
-            folder,
+            folder: place(preview.folder.path),
+            destination: preview.destination && place(preview.destination.path),
             space,
             activity: preview.link && `${preview.link.activity_number} ${preview.link.activity_name}`,
             deliverable: preview.link?.deliverable_name,
