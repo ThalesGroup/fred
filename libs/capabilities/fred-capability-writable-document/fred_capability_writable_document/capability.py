@@ -184,6 +184,22 @@ async def save_writable_document(
 
     store = get_writable_document_store()
     doc_id = document_id
+    if doc_id is not None and await store.get(session_id, doc_id) is None:
+        # Writing under an id this editor never issued would report a saved
+        # document the caller then mistakes for the one it meant to change,
+        # typically a document stored in the space, which stays untouched.
+        return (
+            f"Nothing was saved: no document of this conversation's editor has "
+            f"id {doc_id}. To revise one, pass the id its last save returned; "
+            "omit document_id for a new document. A document stored in the "
+            "space is not changed here: write its new content here without "
+            "document_id, then save it as a new version of that document if "
+            "your tools allow it.",
+            ToolInvocationResult(
+                tool_ref=tool_ref,
+                failure=ToolFailure(code=ToolFailureCode.invalid_arguments),
+            ),
+        )
     if doc_id is None:
         try:
             existing = await store.list_for_session(session_id)

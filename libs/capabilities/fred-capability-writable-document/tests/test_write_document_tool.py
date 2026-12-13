@@ -106,6 +106,33 @@ async def test_revise_in_place_reuses_document_id(
 
 
 @pytest.mark.asyncio
+async def test_an_id_this_editor_never_issued_saves_nothing(
+    fake_store: FakeWritableDocumentStore,
+):
+    # A space document's id is not an editor document: writing under it must
+    # not report a save the agent would mistake for a change to that document.
+    message = await _tool().ainvoke(
+        {
+            "type": "tool_call",
+            "name": "write_document",
+            "id": "write-under-space-id",
+            "args": {
+                "title": "Report",
+                "content_markdown": "v2",
+                "document_id": "space-doc-1",
+            },
+        }
+    )
+    content, artifact = message.content, message.artifact
+
+    assert content.startswith("Nothing was saved")
+    assert "new version" in content
+    assert artifact.failure == ToolFailure(code=ToolFailureCode.invalid_arguments)
+    assert artifact.ui_parts == ()
+    assert await fake_store.list_for_session("s-1") == []
+
+
+@pytest.mark.asyncio
 async def test_title_dedup_revises_without_document_id(
     fake_store: FakeWritableDocumentStore,
 ):
