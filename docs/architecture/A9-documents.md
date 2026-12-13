@@ -73,13 +73,26 @@ admitted, verified, reserved, transferred and published like a copy, but as a
 replacement upload of the document (`target_document_id`, `expected_content_id`).
 It needs Write on the document's space, keeps the document's ID, name and folder,
 requires its extension, and refuses a document a knowledge base manages. Under the
-document's row lock, the reservation refuses a version while processing or another
-version is under way (`processing_active`), and, with `replaces`, when another
-version became current (`content_changed`). A document without a published index
-takes a stored-only version in the publication transaction; one with an index has
-the version processed with the profile of that index, as a candidate that becomes
-current only when its processing publishes, so search never mixes versions and the
-superseded generation is cleaned like any other. The replaced content gets
+document's row lock, the reservation refuses a version while another version is on its
+way (`version_pending`, SQL `document_version_pending`, one pending writer per document)
+or an inclusion command is unconfirmed (`retrieval_pending`), and, with `replaces`, when
+another version became current (`content_changed`). Processing in flight does not hold
+a version: the reservation supersedes it. It locks the run's row before the document,
+the order publication takes, and in its own transaction ends the run `failed` with
+`superseded`. That outcome is final (`document_processing_identity`) and publication
+requires a succeeded run (`document_current_valid`), so the superseded run never
+publishes, whatever its worker does later; its next claim or write is refused, its
+candidate content and generations are cleaned like any failed run's, and its growth
+reservation is released. A run that was ever dispatched gets `cancel_due_at`: the
+dispatcher asks Temporal to cancel its workflow, again later until Temporal answers,
+so the worker stops early. A run that published before the reservation took the lock
+simply left a newer current version, which the version then replaces as usual. Renames,
+moves and deletions still wait for processing (`document_busy`). A document without a
+published index and no run in flight takes a stored-only version in the publication
+transaction; otherwise the version is processed with the profile of the published index,
+or else of the run it superseded, as a candidate that becomes current only when its
+processing publishes, so search never mixes versions and the superseded generation is
+cleaned like any other. The replaced content gets
 `replaced_at` and stays until `cleanup_after`, set from the upload's
 `keep_replaced`, the space's deletion retention resolved when the version was
 reserved; the `document_version` view lists the current content and those kept.
@@ -121,9 +134,14 @@ link. A rename, a move, a deletion or a new version is validated by running the
 people's domain core in a transaction of the person's under the shared content guard,
 rolled back: acceptance runs the same core again under the organization's exclusive
 lock, so proposing never stalls the organization's writers. The same refusals
-(`name_conflict`, `processing_active`, `knowledge_base_managed`, `folder_cycle`,
-`move_too_large`, `folder_not_empty`, `upload_pending`) reach the agent with their
-status and text, as every native refusal does (`403`, `404`, `409`, `422`), and an
+(`name_conflict`, `processing_active`, `retrieval_pending`, `version_pending`,
+`knowledge_base_managed`, `folder_cycle`, `move_too_large`, `folder_not_empty`,
+`upload_pending`) reach the agent with their
+status and text, as every native refusal does (`403`, `404`, `409`, `422`), except that
+work under way on a document is worded for a conversation (`agent_actions::for_the_model`):
+it outlasts the answer, so the model is told to propose the change again in a later
+message, and that processing alone holds no new version. A version proposed while the
+document is processing gets its card, the run being superseded only on acceptance. An
 unchanged name or place is answered done. It belongs to the live
 conversation of the asserted agent and is identified by the invocation (the
 runtime's graph task and tool call id, from the call's `_meta`) and a digest of the
@@ -424,10 +442,10 @@ These are the persisted `status` values for one attempt:
 stateDiagram-v2
     [*] --> pending: Processing request committed
     pending --> running: First activity claims preparation
-    pending --> failed: Delivery deadline or workflow failure
+    pending --> failed: Delivery deadline, workflow failure or a new version
     running --> running: Next stage or activity retry
     running --> succeeded: Final manifest verified and published
-    running --> failed: Execution deadline or workflow failure
+    running --> failed: Execution deadline, workflow failure or a new version
     succeeded --> [*]
     failed --> [*]
 

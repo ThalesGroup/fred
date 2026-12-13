@@ -40,8 +40,11 @@ Use the normal fresh-install deployment procedure. Schema changes:
   7 days and go with their conversation; each execution is one counted attempt (at
   most 20).
 - `0008`: `document_content.replaced_at`, `document_upload.keep_replaced`, the view
-  `document_version` and the function `document_busy(document)`, the one rule for
-  work in flight on a document.
+  `document_version`, the functions `document_version_pending(document)` and
+  `document_busy(document)`, the one rule for work in flight on a document, and
+  `document_processing.cancel_due_at` (state), set on a run a new version
+  superseded until the dispatcher has asked Temporal to cancel its workflow. A run
+  ends `failed` with the new failure code `superseded`.
 - `0009`: replaces the unused `document_move` table; a document or folder may change
   folder or parent inside its space, never its space. A knowledge-base folder
   neither moves nor holds a folder.
@@ -54,6 +57,11 @@ Behavior changes:
 - `POST /documents/{id}/versions` and `POST /documents/{id}/versions/copies` add a
   new version: the document keeps its ID, name, folder and links. With `replaces`,
   the version is refused when another one became current (`content_changed`).
+  A version is accepted while the document is processing: the run in flight ends
+  `superseded`, can never publish, its workflow is cancelled, and the version is
+  processed instead, so search never indexes the outdated content. Another version
+  being stored refuses it (`409 version_pending`), and so does a search inclusion
+  change under way (`409 retrieval_pending`).
   `GET /documents/{id}/versions` lists and downloads versions with Read.
 - Documents and folders are renamed, moved (`PUT /documents/{id}/folder`,
   `PUT /folders/{id}/parent`) and deleted from the Documents page. Identities,
@@ -62,8 +70,9 @@ Behavior changes:
   while the search corpus is rebuilt (`corpus_reindex_running`), for a folder
   holding more than 200 documents in search (`move_too_large`) and towards another
   space (`other_space`).
-- Every document change waits for the work in flight on the document: processing,
-  a new version, or its entry into or exit from search (`409 processing_active`). A
+- A rename, a move or a deletion waits for the work in flight on the document:
+  processing, a new version, or its entry into or exit from search
+  (`409 processing_active`). A
   taken name answers `409 name_conflict`; a knowledge-base document or folder
   answers `knowledge_base_managed`.
 - A moved document in search leaves it until the worker has written its new
@@ -101,6 +110,8 @@ Behavior changes:
   `name (2).ext`.
 - Add a new version from **Versions**, then restore the previous one: three versions
   are listed and the document keeps its name and place.
+- Upload a document and, while it is still processing, add a new version: it is
+  accepted, and search finds only the new content once processing ends.
 - Move a document into another folder: search finds it there after a few moments.
 - Turn on **Document folders** for an agent and ask it to save a draft, rename,
   move and delete a document: each card shows the change, refusing changes nothing,
