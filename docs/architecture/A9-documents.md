@@ -22,8 +22,9 @@ derived result. `document_current` is the existing joined read view.
 
 A folder has one immutable space and at most one parent in that space. Paths
 contain UUIDs, not display names. Renaming changes one label without rewriting
-descendants or permissions. Sibling folder names are unique. Document placement
-is immutable and its folder belongs to the same space.
+descendants or permissions. Sibling folder names are unique. A document's space is
+immutable and its folder belongs to the same space; a drive document and a folder
+move only inside it ([Moving documents and folders](#moving-documents-and-folders)).
 
 Citation display reuses the bounded publication check in
 [`verify_candidates`](../../libs/fred-core/fred_core/documents/access.py): the
@@ -45,7 +46,7 @@ that already verify each hit, so a rename needs no re-indexing.
 
 A copy into a folder
 ([`Storage::copy_to_folder`](../../apps/control-plane/src/documents/copies.rs))
-is a new document with its own identity and object; placement stays immutable.
+is a new document with its own identity and object; the source stays where it is.
 It needs Read on the source and Write on the destination, both in one organization.
 A conversation's attachment or produced file is a source only through that
 conversation of its owner. The copy reuses the upload journal: it verifies the
@@ -102,8 +103,8 @@ Agents reach these operations through the native
 (`/spaces/{space}/documents/mcp`, capability `document_organization`), bound to the
 admitted conversation like the other native services. `list_folder` reads with the
 person's rights and has no card. `create_folder`, `save_to_folder`,
-`add_version`, `rename_document`, `rename_folder`, `delete_document` and
-`delete_folder`, like the
+`add_version`, `rename_document`, `rename_folder`, `move_document`, `move_folder`,
+`delete_document` and `delete_folder`, like the
 process MCP's `propose_deliverable_link`, never write: they propose an
 [agent action](../../apps/control-plane/src/agent_actions/mod.rs), and the tool then
 reads what became of it.
@@ -111,12 +112,13 @@ reads what became of it.
 An agent action (`agent_action`) is validated by the domain that owns the tool, with
 the person's rights, then stored as a normalized request and a frozen preview: the
 space, the folder and its path, the source and the final name, a numbered name when
-the name is taken, the version a new version replaces, the new name of a rename, the
-subfolders a folder deletion removes, or the activity and deliverable of a link. A
-rename or a deletion is validated by running the people's domain core in the person's
-governance transaction, rolled back: the same refusals (`name_conflict`,
-`processing_active`, `knowledge_base_managed`, `folder_not_empty`, `upload_pending`)
-reach the agent as a `422` it can read, and an unchanged name is answered done. It belongs to the live
+the name is taken, the version a new version replaces, the new name of a rename, the destination of a
+move, the subfolders a folder deletion removes, or the activity and deliverable of a
+link. A rename, a move or a deletion is validated by running the people's domain core
+in the person's governance transaction, rolled back: the same refusals
+(`name_conflict`, `processing_active`, `knowledge_base_managed`, `folder_cycle`,
+`move_too_large`, `folder_not_empty`, `upload_pending`) reach the agent as a `422` it
+can read, and an unchanged name or place is answered done. It belongs to the live
 conversation of the asserted agent and is identified by the invocation (the
 runtime's graph task and tool call id, from the call's `_meta`) and a digest of the
 input, so a replayed call finds it again; the call answered after the run resumed
@@ -127,7 +129,7 @@ attempt starts `executing` and ends `done` or `failed`, and a failed action can 
 retried, at most 20 attempts (then `409 agent_action_attempts`). Accepting a done
 action answers it again. An undecided proposal reads as expired seven days after it was made.
 Acceptance runs under the organization lock then the row lock: a folder is created;
-a rename or a deletion runs the people's core under the organization's exclusive
+a rename, a move or a deletion runs the people's core under the organization's exclusive
 lock, a deletion writing the same `deletion` receipt and retention as a person's
 (a folder only with no document and no pending upload in its subtree, its empty
 subfolders removed with it); or the link is journaled as the person's process decision with the proposal's id as
@@ -176,7 +178,7 @@ Separate requests are live views; concurrent changes can shift offset boundaries
 
 Folder creation/rename stores labels in NFC without surrounding whitespace, then
 accepts 1..255 Unicode scalar values and rejects separators and controls. Sibling
-uniqueness compares that stored form among active siblings. Placement stays fixed.
+uniqueness compares that stored form among active siblings.
 The folder deletion implementation now uses the existing lifecycle receipt:
 [`Lifecycle::accept_folder`](../../apps/control-plane/src/lifecycle/store.rs)
 retires the selected subtree atomically under the exclusive organization guard.
@@ -205,6 +207,39 @@ These are implementation contracts awaiting deployed acceptance. Regression
 sources cover [SQL lifecycle and parent/child ownership](../../apps/control-plane/tests/support/folder_deletion.rs),
 [concurrent HTTP waiters](../../apps/control-plane/tests/integration.rs) and
 [recreation followed by original-file purge](../../apps/control-plane/tests/support/document_storage.rs).
+
+## Moving documents and folders
+
+[`documents::moves`](../../apps/control-plane/src/documents/moves.rs) moves a live drive
+document to another folder of its space (`PUT /documents/{id}/folder`), or a folder
+under another folder of its space or to its top level (`PUT /folders/{id}/parent`).
+Both need Write on the space and run in one short transaction under the exclusive
+organization lock, like a rename; the `document.moved` and `folder.moved` audit
+events record the actor. Identity, name, contents, processing results and versions
+stay, so links from processes, conversations and the Wiki stay valid. A folder move
+rewrites the UUID paths of its subtree, retired subfolders included, in one statement.
+
+Search never trusts the placement the index copies into each chunk (`space_id`,
+`folder_path`): every hit is verified against `cp_read.document_visibility`, by
+document, current space and current folder (`fred_core.documents.access`), so a
+reader or a folder-scoped agent of the old place never gets a moved document. The
+index uses its copy only to narrow candidates. A document in search therefore moves
+with a new inclusion command that keeps its inclusion (`retrievable::reproject`), in
+the move's transaction: it is out of search while the worker writes the new placement
+on its chunks, then is found where it now is. The deferred `document_moved` and
+`folder_moved` triggers refuse a move that leaves a document in search without that
+command. A command not delivered keeps the document out of search until its
+inclusion is requested again, as for any inclusion command.
+
+Refusals change nothing: `name_conflict` (a live document or pending upload of that
+name, or a sibling folder), `processing_active` (processing or an inclusion command
+under way anywhere in the moved subtree, since that work copies the placement),
+`knowledge_base_managed` (a managed document, a managed folder, or into one),
+`folder_cycle` (into itself or below it), more than 15 levels, `move_too_large` (a
+folder holding more than 200 documents in search: one command each),
+`corpus_reindex_running` when something in search moves, and `other_space` (`422`).
+Moves stay in one space: another space has its own quota owner, and processes and the
+Wiki refer to a space's own documents; a document goes there as a copy.
 
 ## Creating an original
 

@@ -32,7 +32,6 @@ erDiagram
 "control_plane.generation" }o--|| "control_plane.document_processing" : "processing_id, document_id"
 "control_plane.artifact" }o--|| "control_plane.generation" : "generation_id"
 "control_plane.storage_budget" }o--|| "control_plane.space" : "space_id"
-"control_plane.document_move" }o--|| "control_plane.document" : "document_id"
 "control_plane.agent_instance" }o--|| "control_plane.space" : "space_id"
 "control_plane.kb_service" }o--|| "control_plane.space" : "organization_id"
 "control_plane.capability_source" |o--o| "control_plane.runtime_catalog" : "runtime_id"
@@ -476,19 +475,6 @@ erDiagram
   bigint limit_bytes
   bigint used_bytes
   bigint reserved_bytes
-}
-"control_plane.document_move" {
-  uuid id
-  uuid document_id FK
-  text actor
-  uuid source_space_id
-  uuid source_folder_id
-  uuid destination_space_id
-  uuid destination_folder_id
-  uuid generation_id
-  text phase
-  timestamp_with_time_zone created_at
-  timestamp_with_time_zone finished_at
 }
 "control_plane.agent_instance" {
   uuid agent_instance_id

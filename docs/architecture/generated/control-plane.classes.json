@@ -705,10 +705,6 @@
     },
     {
       "comment": "state",
-      "table": "document_move"
-    },
-    {
-      "comment": "state",
       "table": "document_processing"
     },
     {

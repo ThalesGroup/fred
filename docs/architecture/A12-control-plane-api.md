@@ -151,6 +151,7 @@ Operations: [`/admin`](#admin-routes) · [`/agent-actions`](#agent-actions-route
 | PATCH | `/documents/{id}` | `rename_document` | Required |
 | DELETE | `/documents/{id}` | `delete_document` | Required |
 | GET | `/documents/{id}/content` | `content` | Required |
+| PUT | `/documents/{id}/folder` | `move_document` | Required |
 | GET | `/documents/{id}/preview` | `preview` | Required |
 | GET | `/documents/{id}/processing` | `history` | Required |
 | POST | `/documents/{id}/processing` | `start` | Required |
@@ -170,6 +171,7 @@ Operations: [`/admin`](#admin-routes) · [`/agent-actions`](#agent-actions-route
 | POST | `/folders/{id}/documents` | `upload` | Required |
 | POST | `/folders/{id}/documents/copies` | `copy_document` | Required |
 | POST | `/folders/{id}/documents/preflight` | `preflight` | Required |
+| PUT | `/folders/{id}/parent` | `move_folder` | Required |
 
 ## /frontend routes
 

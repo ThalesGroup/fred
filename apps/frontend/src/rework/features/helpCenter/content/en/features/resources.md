@@ -10,7 +10,7 @@ icon: folder
 The **Documents** page gathers your team's documents. They are what lets an agent talk about
 _your_ content and show you the passages it relies on.
 
-> Uploading, renaming or deleting a document requires the **Editor** role. Any
+> Uploading, renaming, moving or deleting a document requires the **Editor** role. Any
 > member can browse them and question an agent that uses them.
 
 ## The team corpus
@@ -150,7 +150,7 @@ came from: **Uploaded**, **Generated** by an agent, or **Shared**.
 
 ## Managing documents
 
-From the corpus: **rename**, **preview**, **delete**, or **exclude from search**
+From the corpus: **rename**, **move**, **preview**, **delete**, or **exclude from search**
 — the agent then stops taking it into account without the document disappearing,
 and you can include it again.
 
@@ -169,6 +169,23 @@ agents now cite it under its new name.
 - The file extension (**.pdf**, **.docx**…) does not change.
 - Two documents in the same folder cannot share a name: pick another one.
 - A document being processed can be renamed once processing is done.
+
+### Moving a document or a folder
+
+Open the document's or folder's actions, then **Move to…**, and choose the
+folder that receives it; a folder can also go to the top level. A folder moves
+with everything it holds. The document stays the same document: whatever cited
+it (a process, a conversation, a wiki page) still finds it.
+
+- A move stays in the same space. For another space, use **Copy to…**.
+- The destination must not already hold an item with the same name: rename it
+  first.
+- A folder cannot go inside itself or one of its subfolders.
+- A document being analysed, or entering or leaving search, moves once that is
+  done.
+- A document used by search leaves it for a few moments while search files it
+  in its new place, then the agent finds it again.
+- Folders a knowledge base fills neither move nor receive anything moved.
 
 ### Copying a document into another folder
 

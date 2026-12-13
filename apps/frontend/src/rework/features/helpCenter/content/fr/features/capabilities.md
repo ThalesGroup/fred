@@ -225,10 +225,11 @@ un fichier qu'il a produit, un document qu'il est en train de rédiger ou un
 document de l'espace. Il peut aussi ajouter une nouvelle version d'un document
 de l'espace à partir de l'un de ces fichiers : le document garde son nom, son
 dossier et ses liens, et la version précédente reste disponible. Il peut enfin
-renommer ou supprimer un document ou un dossier.
+renommer, déplacer dans un autre dossier de l'espace ou supprimer un document ou
+un dossier.
 
 **Toujours avec votre accord** — avant chaque création, enregistrement, nouvelle
-version, changement de nom ou suppression, une carte vous montre l'action, le
+version, changement de nom, déplacement ou suppression, une carte vous montre l'action, le
 nom du document ou du dossier, le dossier où il se trouve et l'espace.
 **Enregistrer**, **Créer**, **Ajouter la version**, **Renommer** ou **Supprimer**
 le fait avec vos droits ; **Refuser** ne change

@@ -206,10 +206,11 @@ creates a folder and saves a document in it: an attachment, a file it produced,
 a document it is writing or a document of the space. It can also add a new
 version of a document of the space from one of these files: the document keeps
 its name, folder and links, and the previous version stays available. It can
-also rename or delete a document or a folder.
+also rename, move to another folder of the space, or delete a document or a
+folder.
 
-**Always with your approval** — before each creation, save, new version, rename
-or deletion, a card shows you the action, the name of the document or folder,
+**Always with your approval** — before each creation, save, new version, rename,
+move or deletion, a card shows you the action, the name of the document or folder,
 the folder it is in and the space. **Save**, **Create**, **Add version**,
 **Rename** or **Delete** does it with your rights; **Refuse** changes nothing. One card covers
 one action; if it fails, **Try again** runs it again.

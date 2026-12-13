@@ -424,8 +424,11 @@ primitive reads only Control Plane-owned `cp_read` views. The SQL `visible` fact
 combines publication and lifecycle: no first-publication content is available,
 while a previous published generation remains available during reprocessing unless
 retirement or search-inclusion state makes it unavailable. Python applies the
-authorized corpus, explicit selection and conversation ownership, then verifies
-chunk ordinals against the published generation. It does not reconstruct lifecycle
+authorized corpus, explicit selection and conversation ownership to the document's
+current space and folder, never to the placement copied into the index, then
+verifies chunk ordinals against the published generation. A moved document is
+therefore never returned for its old place; it is out of search while its index
+takes the new placement ([moves](A9-documents.md#moving-documents-and-folders)). It does not reconstruct lifecycle
 policy or read the Control Plane tables. Markdown,
 summary, extraction and tabular access use the same scope boundary. A dependency
 failure returns an unavailable error, never an unrestricted or fabricated empty

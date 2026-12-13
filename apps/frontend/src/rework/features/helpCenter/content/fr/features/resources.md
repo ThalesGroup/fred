@@ -11,7 +11,7 @@ La page **Documents** réunit les documents de votre équipe. Ce sont eux qui pe
 agent de parler de _vos_ contenus et de vous montrer les passages sur lesquels
 il s'appuie.
 
-> Déposer, renommer ou supprimer un document demande le rôle **Éditeur**. Tout
+> Déposer, renommer, déplacer ou supprimer un document demande le rôle **Éditeur**. Tout
 > membre peut en revanche les consulter et interroger un agent qui les utilise.
 
 ## Le corpus d'équipe
@@ -161,7 +161,7 @@ origine : **Déposé**, **Généré** par un agent, ou **Partagé**.
 
 ## Gérer ses documents
 
-Depuis le corpus : **renommer**, **prévisualiser**, **supprimer**, ou **exclure
+Depuis le corpus : **renommer**, **déplacer**, **prévisualiser**, **supprimer**, ou **exclure
 de la recherche** — l'agent cesse alors d'en tenir compte sans que le document
 disparaisse, et vous pouvez l'inclure à nouveau.
 
@@ -182,6 +182,26 @@ toujours, et les agents le citent désormais sous son nouveau nom.
 - Deux documents d'un même dossier ne peuvent pas porter le même nom :
   choisissez-en un autre.
 - Un document en cours de traitement se renomme une fois le traitement terminé.
+
+### Déplacer un document ou un dossier
+
+Ouvrez les actions du document ou du dossier, puis **Déplacer vers…**, et
+choisissez le dossier qui le recevra ; un dossier peut aussi aller à la racine.
+Un dossier part avec tout ce qu'il contient. Le document reste le même : ce qui
+le citait (un processus, une conversation, une page du wiki) le retrouve
+toujours.
+
+- Le déplacement se fait dans le même espace. Pour un autre espace, utilisez
+  **Copier vers…**.
+- Le dossier de destination ne doit pas déjà contenir un élément du même nom :
+  renommez-le d'abord.
+- Un dossier ne peut pas aller dans lui-même ni dans un de ses sous-dossiers.
+- Un document en cours d'analyse, ou en train d'entrer dans la recherche ou d'en
+  sortir, se déplace une fois l'opération terminée.
+- Un document utilisé par la recherche en sort quelques instants, le temps que
+  la recherche le range à sa nouvelle place, puis l'agent le retrouve.
+- Les dossiers remplis par une base de connaissances ne se déplacent pas et
+  n'en reçoivent pas.
 
 ### Copier un document dans un autre dossier
 

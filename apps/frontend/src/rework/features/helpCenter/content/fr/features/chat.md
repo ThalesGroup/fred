@@ -196,12 +196,12 @@ conversation.
 
 ## Accepter ce que l'agent propose
 
-Un agent ne range rien dans l'espace sans vous. Quand il veut créer, renommer
-ou supprimer un dossier, enregistrer, renommer ou supprimer un document, ajouter
+Un agent ne range rien dans l'espace sans vous. Quand il veut créer, renommer,
+déplacer ou supprimer un dossier, enregistrer, renommer, déplacer ou supprimer un document, ajouter
 une nouvelle version d'un document ou relier un document à un livrable du
 processus, une carte s'affiche dans la conversation. Elle nomme l'espace, le
 dossier, le nom que prendra le document ou le dossier, et l'agent qui le
-demande. Son bouton (**Créer**, **Enregistrer**, **Renommer**, **Supprimer**,
+demande. Son bouton (**Créer**, **Enregistrer**, **Renommer**, **Déplacer**, **Supprimer**,
 **Ajouter la version** ou **Relier**) le fait avec vos droits du moment ;
 **Refuser** ne change rien, et l'agent en est informé.
 

@@ -40,7 +40,7 @@ processed.
 
 An agent with the document folders capability can browse the folders of its
 conversation's space, create a folder, save a document there, add a new
-version of one of its documents, or rename or delete a document or a folder.
+version of one of its documents, or rename, move or delete a document or a folder.
 Every write stops
 on an approval card: the person reads the action, the name, the folder and the
 space, and the write runs only if they accept, with their own rights at that
@@ -83,11 +83,20 @@ authorized at the start of their turn. An upload alone, or the presence of index
 vectors, does not make a document available to agent search. The
 [document journey](02.2-document-journey.md) illustrates import and preview with a PDF.
 
-## 5.4. Remove folders and clean up failures
+## 5.4. Rename, move, remove and clean up
 
 Folders and documents can be renamed. A renamed document stays the same
 document: links from processes, conversations and the Wiki remain valid, and
-search results show its new name. Editors can delete a document: it leaves the
+search results show its new name.
+
+An editor can move a document to another folder of its space, or a folder, with
+everything it holds, under another folder or to the top level. The document stays
+the same document, as for a rename. A move stays inside the space: another space
+has its own quota, processes and Wiki, so a document goes there as a copy. A move
+waits for processing, or a search inclusion, under way; it is refused onto a name
+already used there, into the moved folder itself, and for knowledge-base folders.
+A document in search leaves it for the moment its index takes its new place, then
+search finds it there; search never shows it from where it was. Editors can delete a document: it leaves the
 drive at once and is purged after the retention period. A folder subtree can be
 deleted only when it contains neither documents nor pending uploads; space
 retirement has the same restriction.

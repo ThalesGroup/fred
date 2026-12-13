@@ -108,8 +108,7 @@ Assertion triggers in the [baseline schema](../../apps/control-plane/migrations/
 report constraint/table diagnostics with their SQLSTATE. Every trigger needs
 a comment starting with `assertion: immutability - `, `assertion: consistency - `
 or `effect: `. `make -C docs/architecture check-models` rejects a missing or
-malformed comment and a stale table. `document_move` is schema preparation: no
-application path writes it yet.
+malformed comment and a stale table.
 
 <!-- generated: triggers docs/architecture/generated/control-plane.triggers.json -->
 | Family | Table | Trigger / function | When | Why |
@@ -120,11 +119,9 @@ application path writes it yet.
 | 1. Immutability | `business_process_workspace` | `business_process_workspace_immutable` / `protect_business_process_workspace` | BEFORE UPDATE / ROW | workspace identity remains unchanged; every update advances revision |
 | 1. Immutability | `business_process_workspace_decision` | `business_process_workspace_decision_immutable` / `protect_business_process_workspace` | BEFORE UPDATE / ROW | authenticated workspace decisions cannot be rewritten |
 | 1. Immutability | `document` | `document_copy_frozen` / `forbid_document_copy_change` | BEFORE UPDATE / ROW | published Wiki and marketplace copies keep their bytes until retirement |
-| 1. Immutability | `document` | `document_immutable` / `forbid_document_move` | BEFORE UPDATE / ROW | document placement |
 | 1. Immutability | `document_content` | `document_content_immutable` / `protect_document_content` | BEFORE UPDATE / ROW | content bytes, publication and replacement; no current-content cleanup |
 | 1. Immutability | `document_processing` | `document_processing_identity` / `protect_processing_identity` | BEFORE UPDATE / ROW | processing identity and terminal outcome |
 | 1. Immutability | `document_upload` | `document_upload_request_immutable` / `protect_upload_request_fingerprint` | BEFORE UPDATE / ROW | Wiki and marketplace copy request identity survives proposal deletion |
-| 1. Immutability | `folder` | `folder_immutable` / `forbid_folder_move` | BEFORE UPDATE / ROW | folder placement |
 | 1. Immutability | `kb_definition` | `kb_definition_identity` / `protect_kb_identity` | BEFORE UPDATE / ROW | authenticated definition owner |
 | 1. Immutability | `kb_instance` | `kb_instance_identity` / `protect_kb_identity` | BEFORE UPDATE / ROW | managed mirror source and placement |
 | 1. Immutability | `kb_run` | `kb_run_identity` / `protect_kb_identity` | BEFORE UPDATE / ROW | admitted run scope and terminal outcome |
@@ -151,15 +148,17 @@ application path writes it yet.
 | 2. Cross-row consistency | `application` | `application_organization` / `require_model_policy_organization` | BEFORE INSERT OR UPDATE / ROW | application owner is an organization |
 | 2. Cross-row consistency | `avatar` | `avatar_space_kind` / `require_team_avatar` | BEFORE INSERT OR UPDATE / ROW | collective avatars belong only to teams and projects; personal avatars belong to subjects |
 | 2. Cross-row consistency | `document` | `document_current_valid` / `protect_document_current` | BEFORE INSERT OR UPDATE / ROW | live owned content, atomic exact-content source publication or an unprocessed document's stored version |
-| 2. Cross-row consistency | `document` | `kb_source_placement` / `protect_kb_source_placement` | BEFORE UPDATE / ROW | managed source placement and name are immutable |
+| 2. Cross-row consistency | `document` | `document_immutable` / `forbid_document_move` | BEFORE UPDATE / ROW | a document stays in its space; an idle live drive document moves between its folders |
+| 2. Cross-row consistency | `document` | `document_moved` / `check_moved_placement` | AFTER UPDATE / ROW | a moved document in search re-projects |
+| 2. Cross-row consistency | `document` | `kb_source_placement` / `protect_kb_source_placement` | BEFORE UPDATE / ROW | managed source placement and name are immutable; no document moves into a managed folder |
 | 2. Cross-row consistency | `document_content` | `document_preview_valid` / `protect_document_preview` | BEFORE INSERT / ROW | preview belongs to its primary content |
-| 2. Cross-row consistency | `document_move` | `document_move_identity` / `protect_document_move` | BEFORE INSERT OR UPDATE / ROW | live same-organization move endpoints, frozen request and valid transitions |
-| 2. Cross-row consistency | `document_move` | `kb_source_move` / `protect_kb_source_placement` | BEFORE INSERT / ROW | managed source cannot move or receive manual moves |
 | 2. Cross-row consistency | `document_processing` | `kb_processing_scope` / `protect_kb_document_scope` | BEFORE INSERT OR UPDATE / ROW | immutable processing run and source content |
 | 2. Cross-row consistency | `document_processing` | `processing_source` / `require_processing_source` | BEFORE INSERT OR UPDATE / ROW | ingestion only accepts source documents |
 | 2. Cross-row consistency | `document_upload` | `document_upload_source_reservation` / `require_source_reservation` | BEFORE INSERT OR UPDATE / ROW | source uploads reserve initial bytes or replacement growth until it is published |
 | 2. Cross-row consistency | `document_upload` | `kb_upload_scope` / `protect_kb_document_scope` | BEFORE INSERT OR UPDATE / ROW | immutable source transfer bound to its run |
 | 2. Cross-row consistency | `document_upload` | `upload_placement` / `require_upload_placement` | BEFORE INSERT OR UPDATE / ROW | upload target matches its declared destination |
+| 2. Cross-row consistency | `folder` | `folder_immutable` / `forbid_folder_move` | BEFORE UPDATE / ROW | a folder stays in its space; it moves with no work in flight on its documents |
+| 2. Cross-row consistency | `folder` | `folder_moved` / `check_moved_placement` | AFTER UPDATE / ROW | a moved folder path follows its parent; its documents in search re-project |
 | 2. Cross-row consistency | `folder` | `folder_pending_uploads` / `protect_pending_document_uploads` | BEFORE DELETE / ROW | no folder removal with pending uploads |
 | 2. Cross-row consistency | `kb_instance` | `kb_instance_folder` / `require_kb_folder` | BEFORE INSERT / ROW | managed mirror owns an empty dedicated root folder |
 | 2. Cross-row consistency | `kb_instance` | `kb_instance_organization` / `require_kb_instance_organization` | BEFORE INSERT / ROW | collection stays in its collector organization |

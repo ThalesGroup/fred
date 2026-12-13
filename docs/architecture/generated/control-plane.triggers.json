@@ -112,11 +112,18 @@
     "when": "BEFORE INSERT OR UPDATE / ROW"
   },
   {
-    "comment": "assertion: immutability - document placement",
+    "comment": "assertion: consistency - a document stays in its space; an idle live drive document moves between its folders",
     "function": "forbid_document_move",
     "table": "document",
     "trigger": "document_immutable",
     "when": "BEFORE UPDATE / ROW"
+  },
+  {
+    "comment": "assertion: consistency - a moved document in search re-projects",
+    "function": "check_moved_placement",
+    "table": "document",
+    "trigger": "document_moved",
+    "when": "AFTER UPDATE / ROW"
   },
   {
     "comment": "effect: aggregate local and organization used storage byte changes",
@@ -126,7 +133,7 @@
     "when": "AFTER UPDATE / STATEMENT"
   },
   {
-    "comment": "assertion: consistency - managed source placement and name are immutable",
+    "comment": "assertion: consistency - managed source placement and name are immutable; no document moves into a managed folder",
     "function": "protect_kb_source_placement",
     "table": "document",
     "trigger": "kb_source_placement",
@@ -144,20 +151,6 @@
     "function": "protect_document_preview",
     "table": "document_content",
     "trigger": "document_preview_valid",
-    "when": "BEFORE INSERT / ROW"
-  },
-  {
-    "comment": "assertion: consistency - live same-organization move endpoints, frozen request and valid transitions",
-    "function": "protect_document_move",
-    "table": "document_move",
-    "trigger": "document_move_identity",
-    "when": "BEFORE INSERT OR UPDATE / ROW"
-  },
-  {
-    "comment": "assertion: consistency - managed source cannot move or receive manual moves",
-    "function": "protect_kb_source_placement",
-    "table": "document_move",
-    "trigger": "kb_source_move",
     "when": "BEFORE INSERT / ROW"
   },
   {
@@ -224,11 +217,18 @@
     "when": "BEFORE INSERT OR UPDATE / ROW"
   },
   {
-    "comment": "assertion: immutability - folder placement",
+    "comment": "assertion: consistency - a folder stays in its space; it moves with no work in flight on its documents",
     "function": "forbid_folder_move",
     "table": "folder",
     "trigger": "folder_immutable",
     "when": "BEFORE UPDATE / ROW"
+  },
+  {
+    "comment": "assertion: consistency - a moved folder path follows its parent; its documents in search re-project",
+    "function": "check_moved_placement",
+    "table": "folder",
+    "trigger": "folder_moved",
+    "when": "AFTER UPDATE / ROW"
   },
   {
     "comment": "assertion: consistency - no folder removal with pending uploads",
