@@ -235,6 +235,30 @@ async fn grant(e: &Env, space: Uuid, role: Role, user: &str) {
         .unwrap();
 }
 
+/// An agent as a person leaves it after reviewing its Engagement: enabled and stamped, so
+/// later edits keep it enabled. Named after its id; `template` defaults to the id.
+async fn reviewed_agent(
+    pool: &PgPool,
+    space: Uuid,
+    template: Option<Uuid>,
+    runtime: &str,
+    author: &str,
+    tuning: serde_json::Value,
+) -> Uuid {
+    let id = Uuid::new_v4();
+    sqlx::query("insert into agent_instance(agent_instance_id,space_id,template_id,source_runtime_id,source_agent_id,display_name,logical_name,tuning,created_by,usage_validated_by,usage_validated_at) values($1,$2,$3,$4,'assistant',$1::text,$1::text,$5,$6,$6,now())")
+        .bind(id)
+        .bind(space)
+        .bind(template.unwrap_or(id))
+        .bind(runtime)
+        .bind(tuning)
+        .bind(author)
+        .execute(pool)
+        .await
+        .unwrap();
+    id
+}
+
 async fn reads(e: &Env, user: &str, space: Uuid) -> bool {
     control_plane::authorization::authorize(&e.pool, user, space, Permission::Read)
         .await

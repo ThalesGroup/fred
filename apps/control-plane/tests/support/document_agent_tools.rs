@@ -45,9 +45,8 @@ async fn with_pod(d: &mut Documents, processing: Arc<Processing>) {
 
 /// A conversation of `owner` in `space`, with its agent.
 async fn conversation(d: &Documents, owner: &str, space: Uuid) -> Uuid {
-    let (session, agent) = (Uuid::new_v4(), Uuid::new_v4());
-    sqlx::query("insert into agent_instance(agent_instance_id,space_id,template_id,source_runtime_id,source_agent_id,display_name,tuning,created_by,logical_name) values($1,$2,$1,'fixture','assistant',$1::text,'{}',$3,$1::text)")
-        .bind(agent).bind(space).bind(owner).execute(&d.e.pool).await.unwrap();
+    let session = Uuid::new_v4();
+    let agent = crate::reviewed_agent(&d.e.pool, space, None, "fixture", owner, json!({})).await;
     sqlx::query("insert into session_metadata (session_id,user_id,space_id,agent_instance_id,template_id,runtime_id,agent_display_name,agent_configuration_revision) values ($1,$2,$3,$4,$4,'fixture','Archiviste',1)")
         .bind(session).bind(owner).bind(space).bind(agent).execute(&d.e.pool).await.unwrap();
     session

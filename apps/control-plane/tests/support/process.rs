@@ -1374,9 +1374,10 @@ async fn process_project_tools_follow_the_conversation_and_the_person() {
     let conversation = |owner: &'static str, space: Uuid| {
         let pool = pool.clone();
         async move {
-            let (session, agent, template) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
-            sqlx::query("insert into agent_instance(agent_instance_id,space_id,template_id,source_runtime_id,source_agent_id,display_name,tuning,created_by,logical_name) values($1,$2,$3,'native','assistant',$1::text,'{}',$4,$1::text)")
-                .bind(agent).bind(space).bind(template).bind(owner).execute(&pool).await.unwrap();
+            let (session, template) = (Uuid::new_v4(), Uuid::new_v4());
+            let agent =
+                crate::reviewed_agent(&pool, space, Some(template), "native", owner, json!({}))
+                    .await;
             sqlx::query("insert into session_metadata (session_id,user_id,space_id,agent_instance_id,template_id,runtime_id,agent_display_name,agent_configuration_revision) values ($1,$2,$3,$4,$5,'native','Assistant',1)")
                 .bind(session).bind(owner).bind(space).bind(agent).bind(template).execute(&pool).await.unwrap();
             session

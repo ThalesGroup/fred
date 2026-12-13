@@ -1674,14 +1674,21 @@ impl Documents {
         .await
     }
     async fn ppt_agent(&self) -> Uuid {
-        let id = Uuid::new_v4();
         let org: Uuid = sqlx::query_scalar("select organization_id from space where id=$1")
             .bind(self.folder.space_id)
             .fetch_one(&self.e.pool)
             .await
             .unwrap();
-        sqlx::query("insert into agent_instance(agent_instance_id,space_id,template_id,source_runtime_id,source_agent_id,display_name,tuning,created_by,logical_name) values($1,$2,$3,'fixture','assistant',$1::text,'{\"role\":\"Assistant\",\"usage_statement\":\"Test\",\"selected_capability_ids\":[\"ppt_builder\"],\"capability_config\":{\"ppt_builder\":{\"schema_version\":\"1\",\"config\":{\"use_vision\":false}}}}','writer',$1::text)")
-            .bind(id).bind(self.folder.space_id).bind(control_plane::agents::template_id(org,"fixture","assistant")).execute(&self.e.pool).await.unwrap();
+        let id = crate::reviewed_agent(
+            &self.e.pool,
+            self.folder.space_id,
+            Some(control_plane::agents::template_id(org, "fixture", "assistant")),
+            "fixture",
+            "writer",
+            json!({"role":"Assistant","usage_statement":"Test","selected_capability_ids":["ppt_builder"],
+                "capability_config":{"ppt_builder":{"schema_version":"1","config":{"use_vision":false}}}}),
+        )
+        .await;
         sqlx::query("insert into agent_template_policy(organization_id,template_id) values($1,$2) on conflict do nothing")
             .bind(org)
             .bind(control_plane::agents::template_id(org,"fixture","assistant"))
