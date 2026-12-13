@@ -1784,8 +1784,27 @@ phases:
             tx.commit().await.unwrap();
         }
     };
-    // Applied by a person without a saved language nor a browser asking for one:
-    // the process writes in English.
+    // Associated by a person without a saved language nor a browser asking for one:
+    // the process writes in English, its folders included.
+    let activity_folders = &associated.1["folders"]["activities"]["draft"];
+    for (field, name) in [
+        ("inputs_folder_id", "Inputs"),
+        ("deliverables_folder_id", "Deliverables"),
+    ] {
+        let id = Uuid::parse_str(activity_folders[field].as_str().unwrap()).unwrap();
+        let (found, parent): (String, Uuid) =
+            sqlx::query_as("select name, parent_id from folder where id = $1 and space_id = $2")
+                .bind(id)
+                .bind(project)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(found, name);
+        assert_eq!(
+            parent.to_string(),
+            activity_folders["folder_id"].as_str().unwrap()
+        );
+    }
     let log = "\n## Automatic follow-up\n\n- Validated on 2026-01-01 by A\n- Reopened on 2026-01-02 by B\n";
     let head = "# 1.1 Draft\n\n";
     // Ten characters short of the limit: the new line needs the oldest one's room.

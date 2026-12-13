@@ -81,6 +81,10 @@ const ENGLISH: Words = Words {
     date: "YYYY-MM-DD",
 };
 
+/// The day of a follow-up line is the one of the teams the platform serves, whatever
+/// the process's language: one page shows one calendar, not each reader's.
+const FOLLOW_UP_TIME_ZONE: &str = "Europe/Paris";
+
 fn words(language: Language) -> &'static Words {
     match language {
         Language::Fr => &FRENCH,
@@ -524,12 +528,12 @@ pub(super) async fn follow_up(
         return Ok(pages);
     };
     let words = words(language);
-    // The day in the platform's time zone, written the process's language's way.
-    let date: String =
-        sqlx::query_scalar("select to_char(clock_timestamp() at time zone 'Europe/Paris', $1)")
-            .bind(words.date)
-            .fetch_one(&mut *conn)
-            .await?;
+    // The day in the follow-up time zone, written the process's language's way.
+    let date: String = sqlx::query_scalar("select to_char(clock_timestamp() at time zone $1, $2)")
+        .bind(FOLLOW_UP_TIME_ZONE)
+        .bind(words.date)
+        .fetch_one(&mut *conn)
+        .await?;
     let linked: Vec<&str> = match event {
         FollowUp::Reopened => Vec::new(),
         FollowUp::Validated => def

@@ -48,37 +48,28 @@ impl Language {
         }
     }
 
-    /// The first of the interface's languages an `Accept-Language` header lists,
-    /// browsers listing them by preference; a range refused with `q=0` is skipped.
-    fn from_accept_language(headers: &HeaderMap) -> Option<Self> {
-        let value = headers.get(header::ACCEPT_LANGUAGE)?.to_str().ok()?;
-        value.split(',').find_map(|range| {
-            let mut parts = range.split(';').map(str::trim);
-            let tag = parts.next()?;
-            let refused = parts.any(|param| {
-                param
-                    .strip_prefix("q=")
-                    .and_then(|q| q.parse::<f32>().ok())
-                    .is_some_and(|q| q <= 0.0)
-            });
-            if refused {
-                return None;
-            }
-            match tag.split('-').next()? {
-                primary if primary.eq_ignore_ascii_case("fr") => Some(Self::Fr),
-                primary if primary.eq_ignore_ascii_case("en") => Some(Self::En),
-                _ => None,
-            }
-        })
+    /// The interface's rule without a saved preference: French when the browser's
+    /// first language is French, English otherwise (`Accept-Language` lists the
+    /// browser's languages by preference, like `navigator.language` gives the first).
+    fn from_accept_language(headers: &HeaderMap) -> Self {
+        let first = headers
+            .get(header::ACCEPT_LANGUAGE)
+            .and_then(|value| value.to_str().ok())
+            .and_then(|value| value.split([',', ';']).next())
+            .unwrap_or_default();
+        let primary = first.trim().split('-').next().unwrap_or_default();
+        if primary.eq_ignore_ascii_case("fr") {
+            Self::Fr
+        } else {
+            Self::En
+        }
     }
 }
 
-/// The language to write in for a person: their saved preference, else the first
-/// language their browser asks for, else English like the interface's fallback.
+/// The language to write in for a person: their saved preference, else the one
+/// the interface shows them, from their browser's first language.
 fn resolve_language(saved: Option<Language>, headers: &HeaderMap) -> Language {
-    saved
-        .or_else(|| Language::from_accept_language(headers))
-        .unwrap_or(Language::En)
+    saved.unwrap_or_else(|| Language::from_accept_language(headers))
 }
 
 /// The person's language for content the platform writes on their behalf.
@@ -326,15 +317,14 @@ mod tests {
             resolve_language(None, &accepting("en-US,fr;q=0.5")),
             Language::En
         );
-        // The first language the interface offers wins over the ones it does not.
+        // Only the first language counts, as in the interface.
         assert_eq!(
             resolve_language(None, &accepting("de-DE, FR;q=0.8, en;q=0.5")),
-            Language::Fr
-        );
-        // A refused language is not a choice.
-        assert_eq!(
-            resolve_language(None, &accepting("fr;q=0, en;q=0.5")),
             Language::En
+        );
+        assert_eq!(
+            resolve_language(None, &accepting(" FR-ca;q=0.9, en")),
+            Language::Fr
         );
         // `fry` (Frisian) is not French.
         assert_eq!(resolve_language(None, &accepting("fry")), Language::En);

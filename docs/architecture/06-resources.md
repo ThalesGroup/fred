@@ -160,10 +160,13 @@ people's text, and otherwise skips the line, the journal remaining the record.
 What the platform writes in the project's content (each activity's inputs and
 deliverables folders, the follow-up section and its lines) is in the process's
 language, French or English. The association fixes it: the language the person
-saved in their preferences, else the first of the two their browser asks for,
-else English. It is stored on `process_instance` and never changes, so a later
-application by someone else renames no folder and a page never mixes two
-languages; agents created at an application are drafted in it too.
+saved in their preferences, else the one the interface shows them (French when
+their browser's first language is French, English otherwise). It is stored on
+`process_instance` and never changes, so a later application by someone else
+never renames those folders into another language and a page never mixes two
+languages; agents created at an application are drafted in it too. Follow-up
+lines are dated in the Europe/Paris time zone, whoever reads the page, so one
+page shows one calendar.
 
 An agent with the project process capability files a deliverable the same way as
 documents: it saves a copy into the activity's deliverables folder, then proposes to

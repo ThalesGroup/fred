@@ -108,7 +108,8 @@ Behavior changes:
 - The business process tool `file_deliverable` is removed: a process agent files a
   deliverable with `save_to_folder`; `propose_deliverable_link` is an agent action.
 - A process's folders and Wiki follow-up are written in the language of the person
-  who associates it (saved preference, else browser, else English), and keep it:
+  who associates it (saved preference, else French when the browser's first
+  language is French, English otherwise, as the interface does), and keep it:
   `Inputs`, `Deliverables` and `## Automatic follow-up` with ISO dates in English,
   `Entrants`, `Livrables` and `## Suivi automatique` in French. Agents a process
   creates are drafted in that language too.
