@@ -31,6 +31,9 @@ Use the normal fresh-install deployment procedure. Migration `0008`:
   replaces stays retrievable, only for a person's version of a drive document;
 - adds the view `document_version`: a document's current content and the previous
   ones still kept;
+- adds the function `document_busy(document)`, the one rule for work in flight on
+  a document (its processing, or a new version on its way) that renames, moves,
+  deletions, versions and processing starts wait for;
 - lets a document never processed take a person's stored-only version at once
   (`protect_document_current`), keeps the replaced content for `keep_replaced`
   (`retire_document_contents`) and makes `replaced_at` immutable.
@@ -54,12 +57,18 @@ Behavior changes:
   processing leaves the document unchanged.
 - `GET /documents/{id}/versions` and `GET /documents/{id}/versions/{version_id}/content`
   list and download versions with Read. Restoring a version adds it again as the
-  newest one. Previous versions count in no storage quota.
+  newest one; a version is restored from its own document only. Previous versions
+  count in no storage quota: during their retention a space can hold more physical
+  bytes than its quota, which storage monitoring, not the quota, watches.
+- A version's upload receipt names its document whatever its status, so a failed
+  version is retried on it with the same request key.
 - Upload receipts carry `content_id`, and their processing summary is the one of
   their own content.
 - New documents MCP tool `add_version`: like `save_to_folder`, it writes nothing
   and proposes an agent action; the person's card adds the version with their
-  rights. The version replaces the one current when proposed. The note of a copy
+  rights. The version replaces the one current when proposed; if another version
+  became current meanwhile, the card fails with `content_changed` and offers no
+  retry. A busy document gets no card. The note of a copy
   saved under a numbered name tells the agent it can propose a version instead.
 - The Documents page offers **Versions** on stored documents: the list, download,
   restore, and a drop zone to add a version.

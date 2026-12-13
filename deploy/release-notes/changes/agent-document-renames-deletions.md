@@ -35,17 +35,28 @@ Behavior changes:
   they write nothing: each validates the request with the person's rights and
   proposes one agent action; the person's card shows the resolved target and
   runs the same rename or deletion as the Documents page, with their rights.
-- A refused proposal tells the agent why (name taken, processing under way,
-  knowledge-base-managed, folder holding documents); the same name answers done
-  with no card.
+- A refused proposal tells the agent why, in Control Plane's own words for every
+  refusal status (`403`, `404`, `409`, `422`): the person can only read the space,
+  an unknown document or folder, a name taken, processing or a new version under
+  way, knowledge-base-managed, a folder holding documents. The same name answers
+  done with no card.
 - A deletion card uses the critical-action style. An accepted document deletion
   writes the same deletion receipt as a person's and is purged after the space's
   retention. A folder is deleted only when its subtree holds no document and no
   pending upload; its empty subfolders go with it.
-- Accepted renames and deletions run under the organization's exclusive lock,
-  like a person's.
+- Proposals are checked under the shared content guard, so a model proposing
+  many changes does not stall the organization's uploads and copies; accepted
+  renames and deletions run under the organization's exclusive lock, like a
+  person's, and log the same audit events (`document.renamed`,
+  `deletion.accepted`) with the agent whose card was accepted.
+- Starting a document's processing and changing whether search sees it now take
+  the person's own token (`403 delegated_write_refused` for a workload), like
+  every other document write; processing is refused while a new version is on
+  its way (`409 processing_active`).
 - In the upload drawer, **Replace** on a name conflict adds the file as a new
-  version of the existing document instead of being unavailable.
+  version of the existing document instead of being unavailable; a failed
+  replacement is retried as a version of that document under the same request
+  key, also after a reload, since a version's receipt names its document.
 
 ## Validation
 
@@ -55,6 +66,8 @@ Behavior changes:
   acceptance the document is gone from the space and from search.
 - Ask it to delete a folder that holds a document: the agent is told the folder
   is not empty and no card appears.
+- As a member who can only read the space, ask it to create a folder: it says
+  you can only read here, and no card appears.
 - Import a file whose name already exists and choose **Replace**: the document
   gets a new version.
 
@@ -68,5 +81,4 @@ procedure; for a disposable fresh installation, recreate an empty database.
 ## Limitations
 
 There is no restore of a deleted document from the interface. A folder holding
-documents cannot be deleted through an agent or a person in one step. Retrying a
-failed version upload from the drawer sends it again without linking the attempts.
+documents cannot be deleted through an agent or a person in one step.

@@ -244,10 +244,11 @@ l'enregistre. Vous pouvez aussi l'enregistrer vous-même depuis ce panneau.
 **Dossiers de documents**.
 
 **Ses limites** — l'agent n'agit que dans l'espace de la conversation, et
-seulement si vous pouvez y ajouter des documents. Il enregistre une copie : si
-le nom est déjà pris, la copie reçoit un numéro, et l'agent peut alors proposer
-une nouvelle version du document existant. Si le document a changé entre sa
-proposition et votre accord, la nouvelle version n'est pas ajoutée. Il ne
+seulement si vous pouvez y ajouter des documents ; sinon, il vous dit pourquoi
+il n'a rien changé. Il enregistre une copie : si le nom est déjà pris, la copie
+reçoit un numéro, et l'agent peut alors proposer une nouvelle version du
+document existant. Si le document a changé entre sa proposition et votre
+accord, la nouvelle version n'est pas ajoutée : redemandez-la à l'agent. Il ne
 supprime qu'un dossier sans document, ses sous-dossiers vides partant avec lui ;
 pour un dossier qui contient des documents, il vous le dit et ne propose rien.
 Un document supprimé disparaît comme si vous l'aviez supprimé vous-même.
