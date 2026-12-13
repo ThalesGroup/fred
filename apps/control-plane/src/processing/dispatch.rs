@@ -94,6 +94,9 @@ pub(crate) async fn connect_temporal(
 pub async fn expire(pool: &PgPool, config: &ProcessingConfig) -> Result<()> {
     sqlx::query("update document_processing set status='failed',error_code=case when stage='queued' then 'delivery_unknown' else 'deadline_exceeded' end,completed_at=clock_timestamp(),revision=revision+1 where status in ('pending','running') and (deadline_at<=clock_timestamp() or (stage='queued' and created_at+make_interval(secs=>$1)<=clock_timestamp()))")
         .bind(config.limits.queue_seconds as f64).execute(pool).await?;
+    // Temporal ends a workflow at its run's deadline: no cancellation is left to ask.
+    sqlx::query("update document_processing set cancel_due_at=null where cancel_due_at is not null and deadline_at<=clock_timestamp()")
+        .execute(pool).await?;
     super::reindex::expire(pool).await?;
     Ok(())
 }
@@ -157,7 +160,7 @@ struct Cancellation {
 /// batch per drain. Their outcome is already final in SQL and their writes and claims are
 /// refused, so this only frees the worker sooner. A run still being delivered waits for
 /// its delivery lease; a workflow Temporal no longer runs needs nothing more; any other
-/// answer is asked again later.
+/// answer is asked again later, until the run's deadline ends the workflow (`expire`).
 async fn cancel_superseded(
     pool: &PgPool,
     config: &ProcessingConfig,
