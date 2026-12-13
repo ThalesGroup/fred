@@ -76,21 +76,24 @@ async fn setup_agent() -> Agent {
 }
 
 /// A conversation of `owner` in `space`, run by its agent "Archiviste", which carries
-/// `document_organization`, enabled for the organization.
+/// `document_organization` and writes documents (`writable_document`), both enabled for
+/// the organization.
 async fn conversation(d: &Documents, owner: &str, space: Uuid) -> (Uuid, Uuid) {
     let session = Uuid::new_v4();
     for statement in [
         "insert into runtime_catalog (runtime_id, reachable) values ('fixture', true) on conflict do nothing",
         "insert into capability_offer (source_id, capability_id, version, descriptor, advertised)
-         values ('fixture', 'document_organization', '1', '{}', true) on conflict do nothing",
+         values ('fixture', 'document_organization', '1', '{}', true),
+                ('fixture', 'writable_document', '1', '{}', true) on conflict do nothing",
     ] {
         sqlx::query(statement).execute(&d.e.pool).await.unwrap();
     }
     sqlx::query("insert into organization_capability (organization_id, source_id, capability_id, enabled_by)
-         select organization_id, 'fixture', 'document_organization', 'fixture' from space where id = $1
+         select organization_id, 'fixture', capability, 'fixture' from space,
+             unnest(array['document_organization', 'writable_document']) capability where id = $1
          on conflict do nothing")
         .bind(space).execute(&d.e.pool).await.unwrap();
-    let tuning = json!({"selected_capability_ids": ["document_organization"]});
+    let tuning = json!({"selected_capability_ids": ["document_organization", "writable_document"]});
     let agent = crate::reviewed_agent(&d.e.pool, space, None, "fixture", owner, tuning).await;
     sqlx::query("insert into session_metadata (session_id,user_id,space_id,agent_instance_id,template_id,runtime_id,agent_display_name,agent_configuration_revision) values ($1,$2,$3,$4,$4,'fixture','Archiviste',1)")
         .bind(session).bind(owner).bind(space).bind(agent).execute(&d.e.pool).await.unwrap();
@@ -464,6 +467,21 @@ async fn agent_actions_copy_only_what_the_person_accepts() {
         .await
         .unwrap();
     assert_eq!(sha, format!("{:x}", Sha256::digest(b"# Compte rendu\n")));
+
+    // A Word document made from a template, which this agent cannot make: refused
+    // before any card, with what to give instead.
+    let proposals = a.count("select count(*) from agent_action").await;
+    let template =
+        json!({"folder_id": a.d.folder.id, "word_template_document": true, "name": "Mémoire.docx"});
+    let refused = a
+        .tool(&a.call("x5", "c1"), "save_to_folder", template)
+        .await;
+    let message = refused["error"].as_str().unwrap_or_default();
+    assert!(message.contains("writable_document_id"), "{refused}");
+    assert_eq!(
+        a.count("select count(*) from agent_action").await,
+        proposals
+    );
 }
 
 // A folder is created in the transaction that marks its proposal done; one already

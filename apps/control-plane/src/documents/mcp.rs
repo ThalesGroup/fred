@@ -563,6 +563,43 @@ fn one_source() -> AppError {
     )
 }
 
+/// The capabilities that make each kind of draft; a workspace file needs none.
+fn draft_makers(draft: &Draft) -> &'static [&'static str] {
+    match draft {
+        Draft::WritableDocument { .. } => &["writable_document", "open_writable_document"],
+        Draft::WordTemplate {} => &["word_template"],
+        Draft::WorkspaceFile { .. } => &[],
+    }
+}
+
+/// A draft only this agent's capabilities can make: one it cannot hold is refused before
+/// any card, so the person is never asked to accept a copy of nothing.
+async fn drafted_here(state: &AppState, bound: &Conversation, draft: &Draft) -> AppResult<()> {
+    let makers = draft_makers(draft);
+    if makers.is_empty() {
+        return Ok(());
+    }
+    if let Some(agent) = bound.agent.as_deref().and_then(|agent| agent.parse().ok()) {
+        for capability in makers {
+            if crate::agent_instances::carries(&state.pool, agent, bound.space, capability).await? {
+                return Ok(());
+            }
+        }
+    }
+    Err(AppError::Unprocessable(match draft {
+        Draft::WordTemplate {} => {
+            "You make no Word document from a template in this conversation: word_template_document \
+             has nothing to copy. To save a document you wrote, give its writable_document_id; a name \
+             ending in .docx saves it as a Word file."
+        }
+        _ => {
+            "You write no document in this conversation: writable_document_id has nothing to copy. \
+             Give the document id of a file of this conversation or a workspace_path instead."
+        }
+    }
+    .into()))
+}
+
 /// What a copy or a version is made of, as the card names it, and the name it gets:
 /// `wanted`, else the source's, keeping the source's extension.
 async fn source(
@@ -577,6 +614,7 @@ async fn source(
     let Some(document) = document else {
         let draft = draft.ok_or_else(one_source)?;
         let name = draft.file_name(wanted.as_deref(), what)?;
+        drafted_here(state, bound, draft).await?;
         let (kind, source_name) = match draft {
             Draft::WritableDocument { .. } => (AgentActionSourceKind::Written, name.clone()),
             Draft::WordTemplate {} => (AgentActionSourceKind::WordTemplate, name.clone()),
@@ -1072,6 +1110,37 @@ mod tests {
             save(serde_json::json!({"folder_id": folder, "workspace_path": "../a.md"})).is_err()
         );
         assert!(decode::<SaveToFolder>(serde_json::json!({"folder_id": folder, "x": 1})).is_err());
+    }
+
+    #[test]
+    fn a_draft_needs_a_capability_that_makes_it() {
+        let draft = |value: Value| {
+            decode::<SaveToFolder>(value)
+                .unwrap()
+                .copy(Uuid::nil())
+                .unwrap()
+                .draft
+                .unwrap()
+        };
+        let folder = Uuid::nil();
+        assert_eq!(
+            draft_makers(&draft(
+                serde_json::json!({"folder_id": folder, "word_template_document": true})
+            )),
+            ["word_template"]
+        );
+        assert_eq!(
+            draft_makers(&draft(
+                serde_json::json!({"folder_id": folder, "writable_document_id": "w1"})
+            )),
+            ["writable_document", "open_writable_document"]
+        );
+        assert!(
+            draft_makers(&draft(
+                serde_json::json!({"folder_id": folder, "workspace_path": "a.md"})
+            ))
+            .is_empty()
+        );
     }
 
     #[test]
