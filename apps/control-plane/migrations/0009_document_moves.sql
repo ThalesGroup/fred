@@ -35,8 +35,8 @@ comment on trigger kb_source_placement on document is
 -- An inclusion command ends confirmed, or `failed` when the worker cannot apply it: the
 -- document is then out of search until someone includes it again. A move's re-projection
 -- is nobody's request (no actor): the move that caused it was already authorized. A
--- deleted document holds no command: deletion ends one no writer claimed, and waits for
--- a writer that did.
+-- deleted document holds no command: deletion ends one no writer claimed, and is refused
+-- while a writer holds one.
 alter table document
     drop constraint document_retrieval_phase_check,
     add constraint document_retrieval_phase_check

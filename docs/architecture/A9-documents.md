@@ -250,8 +250,8 @@ failed is started again after a delay that doubles each time, up to 30 minutes. 
 command the worker can never apply (an uncertain writer, a projection that does not
 verify, an author who lost Write) is abandoned: it ends `failed`, the document stays
 out of search, and including it again starts a new command. Deleting a document ends
-a command no writer claimed yet, and waits for one a writer did (`processing_active`):
-a deleted document holds no command. Anyone with Write asking for the same inclusion
+a command no writer claimed yet, and is refused while a writer holds one
+(`processing_active`): a deleted document holds no command. Anyone with Write asking for the same inclusion
 is answered from the same command, which then goes on in their name while no writer
 has claimed it.
 

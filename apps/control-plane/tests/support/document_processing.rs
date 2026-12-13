@@ -3041,6 +3041,18 @@ async fn editor_deletes_document_without_retiring_its_folder() {
         .status(),
         404
     );
+    // A writer holding its inclusion command finishes before the document goes.
+    let (status, busy) = json_response(
+        d.request("writer", "DELETE", &path, Body::empty(), "", None)
+            .await,
+    )
+    .await;
+    assert_eq!((status, &busy["code"]), (409, &json!("processing_active")));
+    for step in [RetrievalStep::Applied, RetrievalStep::Confirm] {
+        p.confirm_retrievable(work.document_id, callback(step))
+            .await
+            .unwrap();
+    }
     let (status, accepted) = json_response(
         d.request("writer", "DELETE", &path, Body::empty(), "", None)
             .await,
@@ -3144,33 +3156,6 @@ async fn editor_deletes_document_without_retiring_its_folder() {
     assert!(untouched);
 
     cleanup::batch(&d.e.pool, operation, &Default::default(), Some(&d.storage))
-        .await
-        .unwrap();
-    let waiting: Receipt = sqlx::query_as("select * from deletion where id=$1")
-        .bind(operation)
-        .fetch_one(&d.e.pool)
-        .await
-        .unwrap();
-    assert_eq!(waiting.status, Status::Blocked);
-    assert_eq!(waiting.documents_deleted, 0);
-    assert_eq!(
-        waiting.error_code.as_deref(),
-        Some("document_writes_pending")
-    );
-    assert!(p.cleanup_candidates().await.unwrap().is_empty());
-    assert!(
-        p.retrieval_work(work.document_id, retrieval).await.is_ok(),
-        "admitted worker can fetch its ACK context after retirement"
-    );
-    assert!(
-        p.confirm_retrievable(work.document_id, callback(RetrievalStep::Claim))
-            .await
-            .is_err()
-    );
-    p.confirm_retrievable(work.document_id, callback(RetrievalStep::Applied))
-        .await
-        .unwrap();
-    p.confirm_retrievable(work.document_id, callback(RetrievalStep::Applied))
         .await
         .unwrap();
     let candidates = p.cleanup_candidates().await.unwrap();
