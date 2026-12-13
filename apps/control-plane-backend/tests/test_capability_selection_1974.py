@@ -410,6 +410,69 @@ async def test_a_pod_predating_the_version_split_keeps_its_version(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("prior_manual_selection", [False, True])
+async def test_auto_add_lifecycle_preserves_settings_and_manual_choice(
+    monkeypatch: pytest.MonkeyPatch,
+    prior_manual_selection: bool,
+) -> None:
+    cap_id = _DEMO_ENTRY.id
+    monkeypatch.setitem(
+        globals(),
+        "_DEMO_ENTRY",
+        _DEMO_ENTRY.model_copy(update={"supports_default_activation": True}),
+    )
+    _wire_rebac(monkeypatch, {"personal": {cap_id, RAGS_SAMPLE_ECHO_TEMPLATE_ID}})
+    stored_ids = [cap_id] if prior_manual_selection else []
+    record = _make_record()
+    record.tuning = record.tuning.model_copy(
+        update={
+            "selected_capability_ids": stored_ids,
+            "excluded_inherited_capability_ids": [cap_id],
+        }
+    )
+    app, _ = _setup(monkeypatch, [record])
+    _fake_pod_validate(monkeypatch)
+    defaults = {cap_id}
+
+    async def current_defaults(*_args, **_kwargs):
+        return defaults.copy()
+
+    monkeypatch.setattr(service, "list_agent_defaults", current_defaults)
+    path = "/control-plane/v1/teams/personal/agent-instances/instance-1"
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        before = await client.get(f"{path}/runtime")
+        assert before.status_code == 200
+        assert before.json()["inherited_capability_ids"] == [cap_id]
+        configured = await client.patch(
+            path,
+            json={
+                "capability_ids": [],
+                "capability_config_values": {cap_id: {"uppercase": True}},
+                "excluded_inherited_capability_ids": [cap_id],
+            },
+        )
+        assert configured.status_code == 200, configured.text
+        assert configured.json()["selected_capability_ids"] == stored_ids
+        saved = configured.json()["capability_config"][cap_id]
+        assert saved["config"]["uppercase"] is True
+
+        defaults.clear()
+        after = await client.get(f"{path}/runtime")
+        assert after.status_code == 200
+        assert after.json()["inherited_capability_ids"] == []
+        assert after.json()["tuning"]["selected_capability_ids"] == stored_ids
+        edited = await client.patch(path, json={"capability_ids": stored_ids})
+        assert edited.status_code == 200, edited.text
+        assert edited.json()["capability_config"][cap_id] == saved
+        reenabled = await client.patch(path, json={"capability_ids": [cap_id]})
+        assert reenabled.status_code == 200, reenabled.text
+        assert reenabled.json()["selected_capability_ids"] == [cap_id]
+        assert reenabled.json()["capability_config"][cap_id] == saved
+
+
+@pytest.mark.asyncio
 async def test_enroll_persists_pod_validated_envelopes_verbatim(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

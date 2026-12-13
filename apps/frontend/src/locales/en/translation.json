@@ -2554,8 +2554,8 @@
           "actions": "Actions",
           "settings": "Settings"
         },
-        "agentDefaultLabel": "Automatically include {{name}}",
-        "agentDefaultHint": "Include this tool in eligible spaces. Editors can turn it off in advanced settings.",
+        "agentDefaultLabel": "Require {{name}} on eligible agents",
+        "agentDefaultHint": "Require this tool on agents in spaces where it is available. Turning off auto-add restores manual selection.",
         "agentDefaultEnabled": "Auto-add enabled for {{name}}",
         "agentDefaultDisabled": "Auto-add disabled for {{name}}",
         "agentDefaultError": "Could not update auto-add",
@@ -5303,7 +5303,9 @@
         "advancedSettings": "Advanced settings",
         "capabilities": {
           "header": "Turn on capabilities for your agent",
-          "inheritedHint": "This capability follows the platform default unless you turn it off here.",
+          "inheritedHint": "Required by the platform. You can edit its settings.",
+          "platformDefaultHint": "The platform enables this capability by default.",
+          "requiredSection": "Required by the platform",
           "learnMore": "Learn more",
           "viewToggle": {
             "advanced": "Advanced",
@@ -6852,7 +6854,7 @@
         },
         "capabilities": {
           "title": "Basic capabilities",
-          "body": "Turn on only what the agent needs: Attachments to read the conversation's files, Team documents to search its resources... A greyed-out capability is not enabled for your space. Can't find a capability? \"Advanced\" lists them all. Then click Next or open the Commitments tab."
+          "body": "Turn on only what the agent needs: Attachments to read the conversation's files, Team documents to search its resources... Capabilities required by the platform stay active. You can edit their settings. Can't find a capability? \"Advanced\" lists them all. Then click Next or open the Commitments tab."
         },
         "goHome": {
           "title": "Head home",

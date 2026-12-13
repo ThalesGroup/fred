@@ -2554,8 +2554,8 @@
           "actions": "Actions",
           "settings": "Réglages"
         },
-        "agentDefaultLabel": "Inclure automatiquement {{name}}",
-        "agentDefaultHint": "Inclure cet outil dans les espaces autorisés. Les éditeurs peuvent le désactiver dans les réglages avancés.",
+        "agentDefaultLabel": "Rendre {{name}} obligatoire sur les agents éligibles",
+        "agentDefaultHint": "Rendre cet outil obligatoire sur les agents des espaces où il est disponible. Couper l'ajout auto rétablit la sélection manuelle.",
         "agentDefaultEnabled": "Ajout auto activé pour {{name}}",
         "agentDefaultDisabled": "Ajout auto désactivé pour {{name}}",
         "agentDefaultError": "Impossible de modifier l'ajout auto",
@@ -5303,7 +5303,9 @@
         "advancedSettings": "Paramètres avancés",
         "capabilities": {
           "header": "Activer des capacités pour votre agent",
-          "inheritedHint": "Cette capacité suit le réglage de la plateforme. Vous pouvez la désactiver ici.",
+          "inheritedHint": "Imposée par la plateforme. Vous pouvez modifier ses réglages.",
+          "platformDefaultHint": "Activée par défaut par la plateforme.",
+          "requiredSection": "Imposées par la plateforme",
           "learnMore": "En savoir plus",
           "viewToggle": {
             "advanced": "Avancé",
@@ -6852,7 +6854,7 @@
         },
         "capabilities": {
           "title": "Capacités de base",
-          "body": "Activez seulement ce dont l'agent a besoin : Pièces jointes pour lire les fichiers de la conversation, Documents de l'équipe pour chercher dans ses ressources... Une capacité grisée n'est pas activée pour votre espace. Vous ne trouvez pas une capacité ? Le mode \"Avancé\" les liste toutes. Cliquez ensuite sur Suivant ou ouvrez l'onglet Engagement."
+          "body": "Activez seulement ce dont l'agent a besoin : Pièces jointes pour lire les fichiers de la conversation, Documents de l'équipe pour chercher dans ses ressources... Les capacités imposées par la plateforme restent actives. Vous pouvez modifier leurs réglages. Vous ne trouvez pas une capacité ? Le mode \"Avancé\" les liste toutes. Cliquez ensuite sur Suivant ou ouvrez l'onglet Engagement."
         },
         "goHome": {
           "title": "Direction l'accueil",
