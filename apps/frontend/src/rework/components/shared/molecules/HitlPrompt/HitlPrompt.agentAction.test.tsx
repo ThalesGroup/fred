@@ -92,11 +92,13 @@ it("resumes the run only once the card carried the choice out", async () => {
   expect(onAnswer).toHaveBeenCalledWith("proceed");
 });
 
-it("offers a retry after a failure, and only refusal once expired", async () => {
+it("offers a retry after a failure, and only closing once accepting can no longer act", async () => {
   await render({ kind: "document.copy", status: "failed", can_retry: true });
   expect(buttons()[0]).toContain("rework.agentActions.retry");
-  await render({ kind: "document.copy", status: "expired", can_retry: false });
-  expect(buttons()).toEqual(["1rework.agentActions.refuse"]);
+  for (const status of ["expired", "done", "refused", "abandoned", "failed"] as const) {
+    await render({ kind: "document.copy", status, can_retry: false });
+    expect(buttons()).toEqual(["1common.close"]);
+  }
 });
 
 it("never resumes the run on a choice the card has not taken yet", async () => {
@@ -113,6 +115,10 @@ it("asks for a deletion in the critical style: keeping comes first and stands ou
   expect(buttons()).toEqual(["1rework.agentActions.refuse", "2rework.agentActions.folder.delete.accept"]);
   expect(classes()[0]).toMatch(/keepChoice/);
   expect(classes()[1]).toMatch(/destructiveChoice/);
+  // Each choice is read with the line naming what it deletes.
+  const described = [...container.querySelectorAll("button")].map((b) => b.getAttribute("aria-describedby"));
+  expect(described[0]).toBeTruthy();
+  expect(new Set(described).size).toBe(1);
   // The first number key keeps.
   state.decide.mockResolvedValue(true);
   await act(async () => document.dispatchEvent(new KeyboardEvent("keydown", { key: "1" })));

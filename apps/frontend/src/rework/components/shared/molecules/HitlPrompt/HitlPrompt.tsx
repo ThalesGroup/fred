@@ -111,13 +111,16 @@ export function HitlPrompt({
   const actionKeys = agentAction && `rework.agentActions.${agentAction.kind}`;
   // A deletion de-emphasizes accepting and emphasizes keeping, like a critical dialog.
   const destructive = !!agentAction && !!AGENT_ACTION_KINDS[agentAction.kind].destructive;
+  // A proposal accepting can no longer carry out (done, refused, unanswered, expired, or
+  // failed for good) can only be closed.
+  const closable = !!agentAction && !["proposed", "executing"].includes(agentAction.status) && !agentAction.can_retry;
   const declaredPresentation = actionKeys
     ? {
         titleKey: `${actionKeys}.title`,
         questionKey: `${actionKeys}.question`,
         choiceLabelKeys: {
           proceed: agentAction.can_retry ? "rework.agentActions.retry" : `${actionKeys}.accept`,
-          cancel: "rework.agentActions.refuse",
+          cancel: closable ? "common.close" : "rework.agentActions.refuse",
         },
       }
     : payload.stage === "tool_approval" && pendingCalls.length === 1
@@ -178,6 +181,8 @@ export function HitlPrompt({
   }, [hasQuestionTabs]);
   const freeText = freeTextValue ?? localFreeText;
   const characterInfoId = useId();
+  // The card's summary names what a choice acts on; each choice is described by it.
+  const summaryId = useId();
   const characterCount = countUnicodeCodePoints(freeText);
   const isOverLimit = maxChatInputChars !== undefined && characterCount > maxChatInputChars;
   const answerQuestion = (answer: string | boolean | undefined, text?: string, skipped = false) => {
@@ -214,8 +219,6 @@ export function HitlPrompt({
     } else answerQuestion(id, freeText.trim() ? freeText : undefined);
   };
   const cardRef = useRef<HTMLDivElement>(null);
-  // An expired proposal can only be closed.
-  const closable = agentAction?.status === "expired";
   // Keeping comes first on a deletion, so the first number key never deletes.
   const choices = readonly
     ? []
@@ -387,7 +390,11 @@ export function HitlPrompt({
           capability whose approval needs real context contributes a renderer
           keyed by tool name; everything else shows nothing extra, as before. */}
       {agentActionId && (
-        <AgentActionCard actionId={agentActionId} onDecide={readonly ? undefined : registerAgentAction} />
+        <AgentActionCard
+          actionId={agentActionId}
+          summaryId={summaryId}
+          onDecide={readonly ? undefined : registerAgentAction}
+        />
       )}
       {(readonly && decision === "cancel" ? [] : agentActionId ? [] : pendingCalls).map((call) => {
         const Renderer = hitlRendererForTool(call.tool_name)?.Component;
@@ -441,6 +448,7 @@ export function HitlPrompt({
                 disabled={isOverLimit || busy}
                 aria-pressed={collectingAnswers ? selected : undefined}
                 aria-keyshortcuts={index < 9 ? String(index + 1) : undefined}
+                aria-describedby={agentActionId ? summaryId : undefined}
                 onClick={() => chooseChoice(c.id)}
               >
                 {index < 9 && <ChoiceBadge label={String(index + 1)} />}

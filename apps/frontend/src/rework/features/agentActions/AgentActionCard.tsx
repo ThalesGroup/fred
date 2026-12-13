@@ -79,11 +79,13 @@ function refusalNotice(error: unknown, kind: AgentActionKind | undefined, t: TFu
 
 interface AgentActionCardProps {
   actionId: string;
+  /** The id of the line that names what the proposal changes, for the choices it describes. */
+  summaryId?: string;
   /** Registers what the person's choice does; absent for a past prompt. */
   onDecide?: CapabilityHitlRendererProps["onDecide"];
 }
 
-export function AgentActionCard({ actionId, onDecide }: AgentActionCardProps) {
+export function AgentActionCard({ actionId, summaryId, onDecide }: AgentActionCardProps) {
   const { t } = useTranslation();
   const proposal = useAgentActionQuery({ id: actionId }, { refetchOnMountOrArgChange: true });
   const action = proposal.currentData;
@@ -145,7 +147,7 @@ export function AgentActionCard({ actionId, onDecide }: AgentActionCardProps) {
         <Icon category="outlined" type={kind.icon} />
       </span>
       <div className={styles.content}>
-        <span className={styles.question}>
+        <span id={summaryId} className={styles.question}>
           {t(`rework.agentActions.${action.kind}.summary`, {
             name: preview.name,
             newName: preview.new_name,
