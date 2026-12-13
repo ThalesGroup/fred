@@ -39,7 +39,10 @@ document is a project document the people linked to it: when asked what an
 activity works from or about its inputs, name that document and read it by its
 id before answering. An input whose available is false is not available yet:
 list it with the others, say it is not available yet and, when produced_by is
-given, which activity will produce it.
+given, which activity will produce it; without produced_by, it is a document the
+project brings, which the people link to the process once they have it. A missing
+input never prevents starting an activity: work can start from the available
+inputs, with what is assumed in place of the missing one said plainly.
 To file a document as a deliverable, save a copy with save_to_folder into the
 activity's deliverables_folder.id, then propose_deliverable_link with the
 document id it returns. propose_deliverable_link links a project document to an
