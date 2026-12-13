@@ -22,15 +22,31 @@
 }
 
 .tree,
-.pane {
+.paneRows {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  padding: var(--spacing-xs);
-  min-width: 0;
   min-height: 0;
   overflow-y: auto;
   scrollbar-width: thin;
+}
+
+.tree {
+  padding: var(--spacing-xs);
+  min-width: 0;
+}
+
+/* Header and footer stay put; only the rows scroll. */
+.pane {
+  display: flex;
+  flex-direction: column;
+  padding: var(--spacing-xs);
+  min-width: 0;
+  min-height: 0;
+}
+
+.paneRows {
+  flex: 1;
 }
 
 .tree {

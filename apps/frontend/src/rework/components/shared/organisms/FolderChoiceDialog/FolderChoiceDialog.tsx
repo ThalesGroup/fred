@@ -92,6 +92,17 @@ function Destination({
       treeNote={failed[ROOT_FOLDER] && <FolderPickerNote role="alert">{t("common.loadingError")}</FolderPickerNote>}
       top={top}
       header={path}
+      footer={
+        <FolderPickerNote kind="hint" role="status">
+          {here
+            ? t("rework.resources.moveDialog.here")
+            : !choosable
+              ? t(move ? "rework.resources.moveDialog.chooseFolder" : "rework.resources.copyDialog.chooseFolder")
+              : listing && !listing.canWrite
+                ? t("rework.resources.copyDialog.readOnly")
+                : ""}
+        </FolderPickerNote>
+      }
     >
       {failed[current] && current !== ROOT_FOLDER && (
         <FolderPickerNote role="alert">{t("common.loadingError")}</FolderPickerNote>
@@ -112,15 +123,6 @@ function Destination({
       {opened && !subfolders.length && (
         <FolderPickerNote>{t("rework.resources.copyDialog.noSubfolders")}</FolderPickerNote>
       )}
-      <FolderPickerNote kind="hint" role="status">
-        {here
-          ? t("rework.resources.moveDialog.here")
-          : !choosable
-            ? t(move ? "rework.resources.moveDialog.chooseFolder" : "rework.resources.copyDialog.chooseFolder")
-            : listing && !listing.canWrite
-              ? t("rework.resources.copyDialog.readOnly")
-              : ""}
-      </FolderPickerNote>
     </FolderPicker>
   );
 }

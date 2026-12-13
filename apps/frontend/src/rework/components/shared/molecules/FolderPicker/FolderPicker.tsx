@@ -20,8 +20,10 @@ export interface FolderPickerProps {
   top?: ReactNode;
   /** The right pane's header, e.g. the current folder's path. */
   header: ReactNode;
-  /** The right pane's rows and notes. */
+  /** The right pane's rows and notes, which scroll. */
   children: ReactNode;
+  /** Under the right pane's rows, always visible, e.g. why the current folder cannot be chosen. */
+  footer?: ReactNode;
 }
 
 /** A dialog body that picks within one space: its folders on the left, the current folder's content on the right. */
@@ -34,6 +36,7 @@ export function FolderPicker({
   top,
   header,
   children,
+  footer,
 }: FolderPickerProps) {
   return (
     <div className={styles.body}>
@@ -55,7 +58,8 @@ export function FolderPicker({
         </FolderTree>
         <div className={styles.pane}>
           <span className={styles.paneHeader}>{header}</span>
-          {children}
+          <div className={styles.paneRows}>{children}</div>
+          {footer}
         </div>
       </div>
     </div>
