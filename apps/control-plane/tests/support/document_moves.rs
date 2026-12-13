@@ -90,7 +90,7 @@ async fn put(app: &axum::Router, token: &str, uri: String, body: Value) -> (u16,
 }
 
 async fn folder(e: &Env, space: Uuid, parent: Option<Uuid>, name: &str) -> Folder {
-    spaces::create_folder(&e.pool, "alice", space, parent, name.into())
+    spaces::create_folder(&e.pool, "alice", space, parent, name.into(), ())
         .await
         .unwrap()
 }
@@ -174,7 +174,7 @@ async fn document_move_keeps_identity_and_refuses_what_it_cannot_carry() {
     );
     // Its own folder again changes nothing.
     assert!(
-        !move_document(&e.pool, "alice", report.id, archives.id)
+        !move_document(&e.pool, "alice", report.id, archives.id, ())
             .await
             .unwrap()
     );
@@ -275,7 +275,7 @@ async fn a_document_in_search_moves_with_its_index_projection() {
     );
 
     assert!(
-        move_document(&e.pool, "alice", indexed.id, archives.id)
+        move_document(&e.pool, "alice", indexed.id, archives.id, ())
             .await
             .unwrap()
     );
@@ -288,7 +288,7 @@ async fn a_document_in_search_moves_with_its_index_projection() {
     assert!(current.retrievable && current.retrievable_pending);
     // Its inclusion command is under way: it moves again once that is done.
     assert!(matches!(
-        move_document(&e.pool, "alice", indexed.id, drafts.id).await,
+        move_document(&e.pool, "alice", indexed.id, drafts.id, ()).await,
         Err(AppError::Problem {
             code: "processing_active",
             ..
@@ -301,7 +301,7 @@ async fn a_document_in_search_moves_with_its_index_projection() {
     sqlx::query("insert into organization_vector_reindex(id,organization_id,requested_by,status,admission,total) select gen_random_uuid(),organization_id,'alice','running','{}',0 from space where id=$1")
         .bind(team.id).execute(&e.pool).await.unwrap();
     assert!(matches!(
-        move_document(&e.pool, "alice", other.id, archives.id).await,
+        move_document(&e.pool, "alice", other.id, archives.id, ()).await,
         Err(AppError::Problem {
             code: "corpus_reindex_running",
             ..
@@ -329,7 +329,7 @@ async fn a_lost_reprojection_is_delivered_again() {
     let indexed = stored(&e, team.id, drafts.id, "indexed.pdf").await;
     searchable(&e, indexed.id).await;
     assert!(
-        move_document(&e.pool, "alice", indexed.id, archives.id)
+        move_document(&e.pool, "alice", indexed.id, archives.id, ())
             .await
             .unwrap()
     );
@@ -461,7 +461,11 @@ async fn folder_move_carries_its_subtree_and_refuses_cycles_and_clashes() {
         (Some(lots.id), false, Some(true))
     );
     // Already there: nothing changes.
-    assert!(!move_folder(&e.pool, "alice", year.id, None).await.unwrap());
+    assert!(
+        !move_folder(&e.pool, "alice", year.id, None, ())
+            .await
+            .unwrap()
+    );
 
     // A knowledge base's folder neither moves nor receives one.
     let mirrored = folder(&e, team.id, None, "Miroir").await;

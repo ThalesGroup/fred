@@ -62,7 +62,7 @@ async fn document_rename_keeps_identity_and_follows_space_write() {
     grant(&e, team.id, Role::Member, "bob").await;
     let identity = support::IdentityServer::start().await;
     let app = content_app(&e, &identity).await;
-    let folder = spaces::create_folder(&e.pool, "alice", team.id, None, "Contrats".into())
+    let folder = spaces::create_folder(&e.pool, "alice", team.id, None, "Contrats".into(), ())
         .await
         .unwrap();
     let scan = stored(&e, team.id, folder.id, "scan001.pdf").await;
@@ -128,7 +128,7 @@ async fn document_rename_keeps_identity_and_follows_space_write() {
 
     // The same name again is a harmless replay.
     assert_eq!(
-        rename(&e.pool, "alice", scan.id, "Contrat Dupont.pdf")
+        rename(&e.pool, "alice", scan.id, "Contrat Dupont.pdf", ())
             .await
             .unwrap(),
         Renamed {
@@ -138,7 +138,7 @@ async fn document_rename_keeps_identity_and_follows_space_write() {
     );
     // Names are stored in NFC, like uploaded filenames; the extension compares without case.
     assert_eq!(
-        rename(&e.pool, "alice", scan.id, "Re\u{301}sume\u{301}.PDF")
+        rename(&e.pool, "alice", scan.id, "Re\u{301}sume\u{301}.PDF", ())
             .await
             .unwrap()
             .name,
@@ -164,10 +164,10 @@ async fn document_rename_refuses_clashes_extension_changes_and_active_processing
     grant(&e, team.id, Role::Editor, "alice").await;
     let identity = support::IdentityServer::start().await;
     let app = content_app(&e, &identity).await;
-    let folder = spaces::create_folder(&e.pool, "alice", team.id, None, "Réunions".into())
+    let folder = spaces::create_folder(&e.pool, "alice", team.id, None, "Réunions".into(), ())
         .await
         .unwrap();
-    let other = spaces::create_folder(&e.pool, "alice", team.id, None, "Archives".into())
+    let other = spaces::create_folder(&e.pool, "alice", team.id, None, "Archives".into(), ())
         .await
         .unwrap();
     let report = stored(&e, team.id, folder.id, "report.pdf").await;
@@ -219,7 +219,7 @@ async fn document_rename_refuses_clashes_extension_changes_and_active_processing
     let _thread =
         tracing::subscriber::set_default(tracing_subscriber::registry().with(capture.clone()));
     assert!(
-        rename(&e.pool, "alice", report.id, "elsewhere.pdf")
+        rename(&e.pool, "alice", report.id, "elsewhere.pdf", ())
             .await
             .unwrap()
             .changed

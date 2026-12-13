@@ -1048,20 +1048,28 @@ pub(crate) fn folder_name(name: &str) -> AppResult<String> {
 /// accepted agent action records its attempt there, once the write is made and before
 /// commit, so the card and the person's own request run the same entry point under the
 /// same lock. The person's own request joins nothing: `()`.
-pub(crate) trait Join<T> {
-    /// The agent whose proposal the write carries out, which its audit names.
-    fn agent(&self) -> Option<Uuid>;
+#[expect(
+    async_fn_in_trait,
+    reason = "only this crate implements it, for entry points whose callers see the concrete futures"
+)]
+pub trait Join<T> {
+    /// What the work reports once the write is committed.
+    type Joined: Joined;
     /// Runs once the transaction holds its lock and authorization, before the write; an
     /// error writes nothing.
     async fn begin(&mut self, tx: &mut PgConnection) -> AppResult<()>;
     /// Runs after the write; an error rolls the write back.
-    async fn written(self, tx: &mut PgConnection, written: &T) -> AppResult<()>;
+    async fn written(self, tx: &mut PgConnection, written: &T) -> AppResult<Self::Joined>;
+}
+
+/// Joined work once its write is committed, and only then: it logs its own audit, and
+/// names the agent whose proposal the write carried out, which the write's audit names.
+pub trait Joined {
+    fn committed(self) -> Option<Uuid>;
 }
 
 impl<T> Join<T> for () {
-    fn agent(&self) -> Option<Uuid> {
-        None
-    }
+    type Joined = ();
     async fn begin(&mut self, _: &mut PgConnection) -> AppResult<()> {
         Ok(())
     }
@@ -1070,31 +1078,28 @@ impl<T> Join<T> for () {
     }
 }
 
-/// Folder placement lookup and insertion reuse the authorized transaction's connection.
+impl Joined for () {
+    fn committed(self) -> Option<Uuid> {
+        None
+    }
+}
+
+/// Creates folder `name` under `parent_id` of `space_id`, or at its top level, for
+/// `caller`, who needs Write on the space, with `join`.
 pub async fn create_folder(
     pool: &PgPool,
     caller: &str,
     space_id: Uuid,
     parent_id: Option<Uuid>,
     name: String,
-) -> AppResult<Folder> {
-    create_folder_with(pool, caller, space_id, parent_id, &name, ()).await
-}
-
-pub(crate) async fn create_folder_with(
-    pool: &PgPool,
-    caller: &str,
-    space_id: Uuid,
-    parent_id: Option<Uuid>,
-    name: &str,
     mut join: impl Join<Folder>,
 ) -> AppResult<Folder> {
     let (mut tx, _) = authorized_mutation(pool, caller, space_id, Permission::Write).await?;
     join.begin(&mut tx).await?;
-    let folder =
-        create_folder_in_transaction(&mut tx, space_id, parent_id, name.to_owned()).await?;
-    join.written(&mut tx, &folder).await?;
+    let folder = create_folder_in_transaction(&mut tx, space_id, parent_id, name).await?;
+    let joined = join.written(&mut tx, &folder).await?;
     tx.commit().await?;
+    joined.committed();
     Ok(folder)
 }
 
@@ -1153,13 +1158,9 @@ pub(crate) async fn create_folder_in_transaction(
     Ok(folder)
 }
 
-/// Renames a live folder for `caller`, who needs Write on its space; a folder that already
-/// has the name is left as it is.
-pub async fn rename_folder(pool: &PgPool, caller: &str, id: Uuid, name: &str) -> AppResult<()> {
-    rename_folder_with(pool, caller, id, name, ()).await
-}
-
-pub(crate) async fn rename_folder_with(
+/// Renames a live folder for `caller`, who needs Write on its space, with `join`; a folder
+/// that already has the name is left as it is.
+pub async fn rename_folder(
     pool: &PgPool,
     caller: &str,
     id: Uuid,
@@ -1170,8 +1171,9 @@ pub(crate) async fn rename_folder_with(
     let (mut tx, _) = governance_mutation(pool, caller, space_id, Permission::Write).await?;
     join.begin(&mut tx).await?;
     rename_folder_in(&mut tx, space_id, id, name).await?;
-    join.written(&mut tx, &()).await?;
+    let joined = join.written(&mut tx, &()).await?;
     tx.commit().await?;
+    joined.committed();
     Ok(())
 }
 

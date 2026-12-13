@@ -363,7 +363,7 @@ async fn folder_rename_preserves_creation_name_rules() {
     grant(&e, org.id, Role::Editor, "alice").await;
     let identity = support::IdentityServer::start().await;
     let app = content_app(&e, &identity).await;
-    let folder = spaces::create_folder(&e.pool, "alice", org.id, None, "Original".into())
+    let folder = spaces::create_folder(&e.pool, "alice", org.id, None, "Original".into(), ())
         .await
         .unwrap();
     let path = format!("/folders/{}", folder.id);
@@ -466,16 +466,29 @@ async fn folder_directory_pages_and_atomic_subtree_lifecycle() {
     grant(&e, team.id, Role::Member, "reader").await;
     let app = content_app(&e, &identity).await;
     let token = identity.token("writer");
-    let root = spaces::create_folder(&e.pool, "writer", team.id, None, "root".into())
+    let root = spaces::create_folder(&e.pool, "writer", team.id, None, "root".into(), ())
         .await
         .unwrap();
-    let child = spaces::create_folder(&e.pool, "writer", team.id, Some(root.id), "child".into())
-        .await
-        .unwrap();
-    let grandchild =
-        spaces::create_folder(&e.pool, "writer", team.id, Some(child.id), "leaf".into())
-            .await
-            .unwrap();
+    let child = spaces::create_folder(
+        &e.pool,
+        "writer",
+        team.id,
+        Some(root.id),
+        "child".into(),
+        (),
+    )
+    .await
+    .unwrap();
+    let grandchild = spaces::create_folder(
+        &e.pool,
+        "writer",
+        team.id,
+        Some(child.id),
+        "leaf".into(),
+        (),
+    )
+    .await
+    .unwrap();
     sqlx::query(
         "insert into folder (id, space_id, parent_id, name, path, created_at)
         select id, $1, $2, 'entry-' || lpad(n::text, 4, '0'), $3 || id || '/',

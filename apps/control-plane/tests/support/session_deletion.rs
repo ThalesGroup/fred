@@ -731,6 +731,7 @@ async fn attachment_deletion_retains_its_private_scope_outside_team_activity() {
             document_id,
             Some((team.id, session_id)),
             false,
+            (),
         )
         .await
         .unwrap();

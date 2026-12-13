@@ -243,7 +243,8 @@ fn upload_key(id: &Value, attempt: i16) -> Uuid {
     )
 }
 
-/// What `call` answers, with the security audit events `event` it logged.
+/// What `call` answers, with the security audit events it logged whose name starts
+/// with `event`.
 async fn audited(
     event: &str,
     call: impl std::future::Future<Output = (u16, Value)>,
@@ -256,7 +257,12 @@ async fn audited(
     let events = capture.0.lock().unwrap();
     let audits = events
         .iter()
-        .filter(|e| e["target"] == "fred.security.audit" && e["audit_event"] == event)
+        .filter(|e| {
+            e["target"] == "fred.security.audit"
+                && e["audit_event"]
+                    .as_str()
+                    .is_some_and(|e| e.starts_with(event))
+        })
         .cloned()
         .collect();
     (status, body, audits)
@@ -523,11 +529,16 @@ async fn agent_actions_create_folders_on_acceptance() {
         a.team,
         None,
         "Archives".into(),
+        (),
     )
     .await
     .unwrap()
     .id;
-    let (_, failed) = a.card(&a.person("writer"), &id, Some("acceptance")).await;
+    let (_, failed, audits) = audited(
+        "agent_action.",
+        a.card(&a.person("writer"), &id, Some("acceptance")),
+    )
+    .await;
     assert_eq!(
         (
             failed["status"].as_str(),
@@ -535,6 +546,18 @@ async fn agent_actions_create_folders_on_acceptance() {
         ),
         (Some("failed"), Some("name_conflict")),
         "{failed}"
+    );
+    // The refused write's rolled-back attempt logs nothing: one attempt, once.
+    let audits: Vec<_> = audits
+        .iter()
+        .map(|e| (e["audit_event"].as_str(), e["attempt"].as_str()))
+        .collect();
+    assert_eq!(
+        audits,
+        [
+            (Some("agent_action.accepted"), Some("1")),
+            (Some("agent_action.failed"), Some("1"))
+        ]
     );
     assert_eq!(
         a.count("select count(*) from folder where name = 'Archives' and deletion_id is null")
@@ -569,6 +592,7 @@ async fn agent_actions_refuse_invalid_calls_without_a_card() {
         project,
         None,
         "Livrables".into(),
+        (),
     )
     .await
     .unwrap()
@@ -587,11 +611,17 @@ async fn agent_actions_refuse_invalid_calls_without_a_card() {
     .await;
     assert_eq!(status, 201, "{other}");
     // A folder a knowledge base manages.
-    let mirrored =
-        control_plane::spaces::create_folder(&a.d.e.pool, "writer", a.team, None, "Miroir".into())
-            .await
-            .unwrap()
-            .id;
+    let mirrored = control_plane::spaces::create_folder(
+        &a.d.e.pool,
+        "writer",
+        a.team,
+        None,
+        "Miroir".into(),
+        (),
+    )
+    .await
+    .unwrap()
+    .id;
     sqlx::query("insert into kb_service(runtime_id,organization_id,issuer,client_id,audience) select 'kb-fixture',organization_id,$2,'kb-worker','app' from space where id=$1").bind(a.team).bind(&a.d.identity.realm).execute(&a.d.e.pool).await.unwrap();
     sqlx::query("insert into capability_source(source_id,origin,kb_service_id) values('kb-fixture','knowledge_base','kb-fixture')").execute(&a.d.e.pool).await.unwrap();
     sqlx::query("insert into capability_offer(source_id,capability_id,version,descriptor,advertised) values('kb-fixture','knowledge-base:test','1','{\"name\":\"Fixture\",\"description\":\"A mirror\"}',true)").execute(&a.d.e.pool).await.unwrap();
@@ -1194,6 +1224,7 @@ async fn agent_actions_are_read_by_id_and_executed_once() {
                 a.team,
                 parent,
                 format!("N{level}"),
+                (),
             )
             .await
             .unwrap()
@@ -1414,7 +1445,7 @@ async fn put(d: &Documents, user: &str, folder: Uuid, name: &str) -> Uuid {
 
 /// A folder `writer` creates in the team.
 async fn folder(a: &Agent, parent: Option<Uuid>, name: &str) -> Uuid {
-    control_plane::spaces::create_folder(&a.d.e.pool, "writer", a.team, parent, name.into())
+    control_plane::spaces::create_folder(&a.d.e.pool, "writer", a.team, parent, name.into(), ())
         .await
         .unwrap()
         .id
@@ -1522,7 +1553,7 @@ async fn agent_actions_rename_only_what_the_person_accepts() {
     .id;
     crate::grant(&a.d.e, project, Role::Editor, "writer").await;
     let elsewhere =
-        control_plane::spaces::create_folder(&a.d.e.pool, "writer", project, None, "L".into())
+        control_plane::spaces::create_folder(&a.d.e.pool, "writer", project, None, "L".into(), ())
             .await
             .unwrap()
             .id;
@@ -1873,7 +1904,7 @@ async fn agent_actions_move_only_what_the_person_accepts() {
     .id;
     crate::grant(&a.d.e, project, Role::Editor, "writer").await;
     let elsewhere =
-        control_plane::spaces::create_folder(&a.d.e.pool, "writer", project, None, "L".into())
+        control_plane::spaces::create_folder(&a.d.e.pool, "writer", project, None, "L".into(), ())
             .await
             .unwrap()
             .id;

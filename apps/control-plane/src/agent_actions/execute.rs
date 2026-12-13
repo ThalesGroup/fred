@@ -28,7 +28,7 @@ use crate::{
         models::{UploadReceipt, UploadStatus},
     },
     error::{AppError, AppResult},
-    spaces::Join,
+    spaces::{Join, Joined},
 };
 
 /// At most this many executions of one proposal; the schema holds the same bound.
@@ -116,7 +116,7 @@ impl Failure {
 
 /// Starts a new attempt of an undecided or failed proposal, locked by `tx`.
 async fn start(tx: &mut PgConnection, row: &Row) -> AppResult<Row> {
-    let started = sqlx::query_as::<_, Row>(
+    sqlx::query_as::<_, Row>(
         "update agent_action set status = 'executing', attempt = attempt + 1,
             decided_at = clock_timestamp(), error_code = null, error_message = null, denial = null
          where id = $1 and attempt < $2 returning *, false as expired",
@@ -130,18 +130,16 @@ async fn start(tx: &mut PgConnection, row: &Row) -> AppResult<Row> {
             "agent_action_attempts",
             "This request was tried too many times: nothing more can be done with it",
         )
-    })?;
-    super::audit(&started, "agent_action.accepted");
-    Ok(started)
+    })
 }
 
-/// Ends an attempt with what it wrote or why it failed; an attempt already ended, or
-/// superseded, stays as it is.
+/// Ends an attempt with what it wrote or why it failed, and returns it; an attempt
+/// already ended, or superseded, stays as it is.
 async fn finish<'e>(
     ex: impl sqlx::PgExecutor<'e>,
     row: &Row,
     outcome: Result<AgentActionResult, Failure>,
-) -> AppResult<()> {
+) -> AppResult<Option<Row>> {
     let (result, failure, denial) = match outcome {
         Ok(result) => (Some(Json(result)), None, None),
         Err(Failure {
@@ -150,7 +148,7 @@ async fn finish<'e>(
             denial,
         }) => (None, Some((code, message)), denial.map(Json)),
     };
-    let finished = sqlx::query_as::<_, Row>(
+    Ok(sqlx::query_as::<_, Row>(
         "update agent_action set status = case when $3::jsonb is null then 'failed' else 'done' end,
             result = $3, error_code = $4, error_message = left($5, 500), denial = $6
          where id = $1 and attempt = $2 and status = 'executing' returning *, false as expired",
@@ -162,15 +160,21 @@ async fn finish<'e>(
     .bind(failure.as_ref().map(|f| f.1.as_str()))
     .bind(denial)
     .fetch_optional(ex)
-    .await?;
-    if let Some(row) = finished {
+    .await?)
+}
+
+/// Logs an attempt's start and end once committed, never for a rolled-back transaction.
+fn audit(started: Option<&Row>, ended: Option<&Row>) {
+    if let Some(row) = started {
+        super::audit(row, "agent_action.accepted");
+    }
+    if let Some(row) = ended {
         let event = match row.status {
             Status::Done => "agent_action.done",
             _ => "agent_action.failed",
         };
-        super::audit(&row, event);
+        super::audit(row, event);
     }
-    Ok(())
 }
 
 /// What an attempt wrote: a folder, named by its path, or a document in it.
@@ -226,8 +230,9 @@ async fn interrupt(state: &AppState, storage: &Storage, row: &Row, lapsed: bool)
     .await?;
     if uploadless == Some(true) {
         let interrupted = Failure::new("interrupted", "The transfer was interrupted.");
-        finish(&mut *tx, row, Err(interrupted)).await?;
+        let ended = finish(&mut *tx, row, Err(interrupted)).await?;
         tx.commit().await?;
+        audit(None, ended.as_ref());
     }
     Ok(())
 }
@@ -248,23 +253,23 @@ pub(super) async fn reconcile(state: &AppState, row: Row) -> AppResult<Row> {
         .copy_receipt(&row.actor, key)
         .await?
         .map(|(_, upload)| upload.receipt);
-    match receipt {
+    let ended = match receipt {
         Some(receipt) if receipt.status == UploadStatus::Stored => {
             let result = stored(state, &row, receipt).await?;
-            finish(&state.pool, &row, Ok(result)).await?;
+            finish(&state.pool, &row, Ok(result)).await?
         }
         Some(receipt) if receipt.status == UploadStatus::Failed => {
             let code = receipt.error_code.unwrap_or_else(|| "interrupted".into());
-            finish(
-                &state.pool,
-                &row,
-                Err(Failure::new(code, "The transfer failed.")),
-            )
-            .await?;
+            let failure = Failure::new(code, "The transfer failed.");
+            finish(&state.pool, &row, Err(failure)).await?
         }
         Some(_) => return Ok(row),
-        None => interrupt(state, storage, &row, true).await?,
-    }
+        None => {
+            interrupt(state, storage, &row, true).await?;
+            None
+        }
+    };
+    audit(None, ended.as_ref());
     load(&state.pool, &row.actor, row.id, false).await
 }
 
@@ -322,10 +327,12 @@ async fn begin(tx: &mut PgConnection, person: &HumanActor, id: Uuid) -> AppResul
 /// An execution that wrote nothing: its attempt starts and fails in one transaction.
 async fn fail(state: &AppState, person: &HumanActor, id: Uuid, failure: Failure) -> AppResult<()> {
     let mut tx = state.pool.begin().await?;
-    if let Some(row) = begin(&mut tx, person, id).await? {
-        finish(&mut *tx, &row, Err(failure)).await?;
-    }
+    let Some(started) = begin(&mut tx, person, id).await? else {
+        return Ok(());
+    };
+    let ended = finish(&mut *tx, &started, Err(failure)).await?;
     tx.commit().await?;
+    audit(Some(&started), ended.as_ref());
     Ok(())
 }
 
@@ -386,9 +393,7 @@ impl<T, F> Join<T> for Attempt<'_, F>
 where
     F: AsyncFnOnce(&mut PgConnection, &T) -> AppResult<AgentActionResult>,
 {
-    fn agent(&self) -> Option<Uuid> {
-        Some(self.row.agent_instance_id)
-    }
+    type Joined = Ended;
 
     async fn begin(&mut self, tx: &mut PgConnection) -> AppResult<()> {
         // Accepted twice at once: the first one wrote it, this one writes nothing.
@@ -400,12 +405,26 @@ where
         Ok(())
     }
 
-    async fn written(self, tx: &mut PgConnection, written: &T) -> AppResult<()> {
-        let row = self.started.as_ref().ok_or_else(|| {
+    async fn written(self, tx: &mut PgConnection, written: &T) -> AppResult<Ended> {
+        let started = self.started.ok_or_else(|| {
             AppError::Internal(anyhow::anyhow!("an attempt ends after it begins"))
         })?;
         let result = (self.result)(tx, written).await?;
-        finish(tx, row, Ok(result)).await
+        let ended = finish(tx, &started, Ok(result)).await?;
+        Ok(Ended { started, ended })
+    }
+}
+
+/// An attempt that started and ended with its write.
+struct Ended {
+    started: Row,
+    ended: Option<Row>,
+}
+
+impl Joined for Ended {
+    fn committed(self) -> Option<Uuid> {
+        audit(Some(&self.started), self.ended.as_ref());
+        Some(self.started.agent_instance_id)
     }
 }
 
@@ -462,7 +481,8 @@ async fn execute(
                     wrote(tx, space, Some(folder.id), None, folder.name.clone()).await
                 },
             );
-            crate::spaces::create_folder_with(pool, uid, space, *parent_id, name, attempt).await?;
+            crate::spaces::create_folder(pool, uid, space, *parent_id, name.clone(), attempt)
+                .await?;
         }
         ActionRequest::DocumentRename { document_id, name } => {
             let attempt = Attempt::new(
@@ -476,13 +496,13 @@ async fn execute(
                     })
                 },
             );
-            crate::documents::rename::rename_with(pool, uid, *document_id, name, attempt).await?;
+            crate::documents::rename::rename(pool, uid, *document_id, name, attempt).await?;
         }
         ActionRequest::FolderRename { folder_id, name } => {
             let attempt = Attempt::new(person, row, async |tx: &mut PgConnection, _: &()| {
                 wrote(tx, space, Some(*folder_id), None, name.clone()).await
             });
-            crate::spaces::rename_folder_with(pool, uid, *folder_id, name, attempt).await?;
+            crate::spaces::rename_folder(pool, uid, *folder_id, name, attempt).await?;
         }
         ActionRequest::DocumentMove {
             document_id,
@@ -493,8 +513,7 @@ async fn execute(
                 wrote(tx, space, Some(*folder_id), Some(*document_id), name).await
             });
             let (document, folder) = (*document_id, *folder_id);
-            crate::documents::moves::move_document_with(pool, uid, document, folder, attempt)
-                .await?;
+            crate::documents::moves::move_document(pool, uid, document, folder, attempt).await?;
         }
         ActionRequest::FolderMove {
             folder_id,
@@ -504,7 +523,7 @@ async fn execute(
                 let name = crate::db::folder(&mut *tx, *folder_id).await?.name;
                 wrote(tx, space, Some(*folder_id), None, name).await
             });
-            crate::documents::moves::move_folder_with(pool, uid, *folder_id, *parent_id, attempt)
+            crate::documents::moves::move_folder(pool, uid, *folder_id, *parent_id, attempt)
                 .await?;
         }
         ActionRequest::DocumentDelete { document_id } => {
@@ -512,7 +531,7 @@ async fn execute(
                 Ok(AgentActionResult::default())
             });
             (state.lifecycle)
-                .accept_document_with(pool, uid, *document_id, None, false, attempt)
+                .accept_document(pool, uid, *document_id, None, false, attempt)
                 .await?;
         }
         ActionRequest::FolderDelete { folder_id } => {
@@ -520,7 +539,7 @@ async fn execute(
                 Ok(AgentActionResult::default())
             });
             (state.lifecycle)
-                .accept_folder_with(pool, uid, *folder_id, false, attempt)
+                .accept_folder(pool, uid, *folder_id, false, attempt)
                 .await?;
         }
         ActionRequest::LinkDeliverable {
@@ -537,7 +556,7 @@ async fn execute(
                 comment: None,
                 document_id: Some(document_id.to_string()),
             };
-            crate::process::act_with(state, person, space, row.id, &request, None, attempt)
+            crate::process::act(state, person, space, row.id, &request, None, attempt)
                 .await
                 .map_err(link_refusal)?;
         }
@@ -637,10 +656,13 @@ async fn transfer(
         let Some(failure) = Failure::of(&error) else {
             return Err(error);
         };
-        finish(&mut *tx, &row, Err(failure)).await?;
-        return Ok(tx.commit().await?);
+        let ended = finish(&mut *tx, &row, Err(failure)).await?;
+        tx.commit().await?;
+        audit(Some(&row), ended.as_ref());
+        return Ok(());
     }
     tx.commit().await?;
+    audit(Some(&row), None);
     let provenance = Provenance {
         action: row.id,
         attempt: row.attempt,
@@ -655,20 +677,22 @@ async fn transfer(
         lifecycle: &state.lifecycle,
     };
     let key = upload_key(row.id, row.attempt);
-    match run(storage, key, services, &provenance).await {
+    let ended = match run(storage, key, services, &provenance).await {
         Ok((_, receipt)) => {
             let result = stored(state, &row, receipt).await?;
-            finish(&state.pool, &row, Ok(result)).await
+            finish(&state.pool, &row, Ok(result)).await?
         }
         Err(error) => match Failure::of(&error) {
-            Some(failure) => finish(&state.pool, &row, Err(failure)).await,
+            Some(failure) => finish(&state.pool, &row, Err(failure)).await?,
             // An outage, a busy transfer slot included, reaches the person as such.
             None => {
                 interrupt(state, storage, &row, false).await?;
-                Err(error)
+                return Err(error);
             }
         },
-    }
+    };
+    audit(None, ended.as_ref());
+    Ok(())
 }
 
 /// The person refuses: nothing is written. Refusing a closed proposal changes nothing.

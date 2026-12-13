@@ -157,7 +157,7 @@ async fn team_activity_keeps_acknowledged_uploads_and_every_processing_attempt()
     let e = env().await;
     let (_, team) = org_and_team(&e).await;
     grant(&e, team.id, Role::Editor, "alice").await;
-    let folder = spaces::create_folder(&e.pool, "alice", team.id, None, "Reports".into())
+    let folder = spaces::create_folder(&e.pool, "alice", team.id, None, "Reports".into(), ())
         .await
         .unwrap();
     let doc = document(team.id, Some(folder.id), "report.txt");

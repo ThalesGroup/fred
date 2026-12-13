@@ -174,6 +174,7 @@ async fn delete_attachment(
             document_id,
             Some((space_id, session_id)),
             false,
+            (),
         )
         .await?;
     Ok((

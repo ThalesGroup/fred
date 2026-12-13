@@ -15,7 +15,7 @@ use crate::{
     db,
     domain::Permission,
     error::AppResult,
-    spaces::{self, Join},
+    spaces::{self, Join, Joined},
 };
 
 /// The stored name after a rename; `changed` is false when it already had that name.
@@ -25,13 +25,9 @@ pub struct Renamed {
     pub changed: bool,
 }
 
-/// Renames a live drive document for `actor`, who needs Write on its space, in one short
-/// transaction under the organization lock, like a folder rename.
-pub async fn rename(pool: &PgPool, actor: &str, id: Uuid, raw: &str) -> AppResult<Renamed> {
-    rename_with(pool, actor, id, raw, ()).await
-}
-
-pub(crate) async fn rename_with(
+/// Renames a live drive document for `actor`, who needs Write on its space, with `join`,
+/// in one short transaction under the organization lock, like a folder rename.
+pub async fn rename(
     pool: &PgPool,
     actor: &str,
     id: Uuid,
@@ -43,9 +39,9 @@ pub(crate) async fn rename_with(
     let (mut tx, _) = spaces::governance_mutation(pool, actor, space_id, Permission::Write).await?;
     join.begin(&mut tx).await?;
     let renamed = rename_in(&mut tx, space_id, id, wanted).await?;
-    let agent = join.agent();
-    join.written(&mut tx, &renamed).await?;
+    let joined = join.written(&mut tx, &renamed).await?;
     tx.commit().await?;
+    let agent = joined.committed();
     if renamed.changed {
         super::Change::DocumentRenamed { document: id }.audit(space_id, actor, agent);
     }

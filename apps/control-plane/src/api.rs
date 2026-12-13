@@ -593,8 +593,15 @@ async fn create_folder(
     person: authorization::HumanActor,
     ApiJson(req): ApiJson<CreateFolder>,
 ) -> AppResult<(StatusCode, Json<Folder>)> {
-    let folder =
-        spaces::create_folder(&s.pool, person.uid(), req.space_id, req.parent_id, req.name).await?;
+    let folder = spaces::create_folder(
+        &s.pool,
+        person.uid(),
+        req.space_id,
+        req.parent_id,
+        req.name,
+        (),
+    )
+    .await?;
     Ok((StatusCode::CREATED, Json(folder)))
 }
 
@@ -624,7 +631,7 @@ async fn rename_folder(
     ApiPath(id): ApiPath<Uuid>,
     ApiJson(req): ApiJson<Rename>,
 ) -> AppResult<StatusCode> {
-    spaces::rename_folder(&s.pool, person.uid(), id, &req.name).await?;
+    spaces::rename_folder(&s.pool, person.uid(), id, &req.name, ()).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -658,7 +665,7 @@ async fn move_folder(
     ApiPath(id): ApiPath<Uuid>,
     ApiJson(req): ApiJson<FolderParent>,
 ) -> AppResult<StatusCode> {
-    crate::documents::moves::move_folder(&s.pool, person.uid(), id, req.parent_id).await?;
+    crate::documents::moves::move_folder(&s.pool, person.uid(), id, req.parent_id, ()).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -693,7 +700,7 @@ async fn delete_folder(
 ) -> AppResult<(StatusCode, Json<crate::lifecycle::Receipt>)> {
     let receipt = s
         .lifecycle
-        .accept_folder(&s.pool, person.uid(), id, query.empty_only)
+        .accept_folder(&s.pool, person.uid(), id, query.empty_only, ())
         .await?;
     Ok(crate::lifecycle::deletion_response(&s.lifecycle.config, receipt, false).await)
 }

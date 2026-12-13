@@ -7,7 +7,7 @@ use crate::{
     domain::{Permission, Role, Space, SpaceKind},
     error::{AppError, AppResult},
     roles::PlatformPermission,
-    spaces::{self, Join},
+    spaces::{self, Join, Joined},
 };
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -132,20 +132,9 @@ pub(crate) async fn reserved<'e>(
     .await?)
 }
 impl Lifecycle {
-    /// Retire an empty live subtree without taking ownership of document or
+    /// Retire an empty live subtree, with `join`, without taking ownership of document or
     /// child-folder deletions already in progress. Names are released at commit.
     pub async fn accept_folder(
-        &self,
-        pool: &PgPool,
-        actor: &str,
-        id: Uuid,
-        empty_only: bool,
-    ) -> AppResult<Receipt> {
-        self.accept_folder_with(pool, actor, id, empty_only, ())
-            .await
-    }
-
-    pub(crate) async fn accept_folder_with(
         &self,
         pool: &PgPool,
         actor: &str,
@@ -175,16 +164,17 @@ impl Lifecycle {
         .fetch_optional(&mut *tx)
         .await?
         {
-            join.written(&mut tx, &receipt).await?;
+            let joined = join.written(&mut tx, &receipt).await?;
             tx.commit().await?;
+            joined.committed();
             return Ok(receipt);
         }
         let receipt = self
             .accept_folder_in(&mut tx, actor, &space, id, empty_only)
             .await?;
-        let agent = join.agent();
-        join.written(&mut tx, &receipt).await?;
+        let joined = join.written(&mut tx, &receipt).await?;
         tx.commit().await?;
+        let agent = joined.committed();
         let change = crate::documents::Change::FolderDeleted {
             folder: id,
             operation: receipt.id,
@@ -293,18 +283,6 @@ impl Lifecycle {
         document_id: Uuid,
         conversation: Option<(Uuid, Uuid)>,
         immediate: bool,
-    ) -> AppResult<Receipt> {
-        self.accept_document_with(pool, actor, document_id, conversation, immediate, ())
-            .await
-    }
-
-    pub(crate) async fn accept_document_with(
-        &self,
-        pool: &PgPool,
-        actor: &str,
-        document_id: Uuid,
-        conversation: Option<(Uuid, Uuid)>,
-        immediate: bool,
         mut join: impl Join<Receipt>,
     ) -> AppResult<Receipt> {
         if immediate && conversation.is_some() {
@@ -356,8 +334,9 @@ impl Lifecycle {
             if let Some(session) = session {
                 crate::sessions::owned(&mut *tx, space_id, actor, session).await?;
             }
-            join.written(&mut tx, &receipt).await?;
+            let joined = join.written(&mut tx, &receipt).await?;
             tx.commit().await?;
+            joined.committed();
             return Ok(receipt);
         }
         if !self.config.enabled {
@@ -405,16 +384,17 @@ impl Lifecycle {
             if immediate && receipt.actor_subject != actor {
                 return Err(AppError::NotFound);
             }
-            join.written(&mut tx, &receipt).await?;
+            let joined = join.written(&mut tx, &receipt).await?;
             tx.commit().await?;
+            joined.committed();
             return Ok(receipt);
         }
         let receipt = self
             .accept_document_in(&mut tx, actor, &space, document_id, session, immediate)
             .await?;
-        let agent = join.agent();
-        join.written(&mut tx, &receipt).await?;
+        let joined = join.written(&mut tx, &receipt).await?;
         tx.commit().await?;
+        let agent = joined.committed();
         let change = crate::documents::Change::DocumentDeleted {
             document: document_id,
             operation: receipt.id,

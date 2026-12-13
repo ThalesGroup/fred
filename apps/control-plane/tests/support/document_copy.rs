@@ -22,7 +22,7 @@ async fn copy(d: &Documents, user: &str, folder: Uuid, key: Uuid, request: Value
 }
 
 async fn folder(d: &Documents, editor: &str, space: Uuid, name: &str) -> Uuid {
-    control_plane::spaces::create_folder(&d.e.pool, editor, space, None, name.into())
+    control_plane::spaces::create_folder(&d.e.pool, editor, space, None, name.into(), ())
         .await
         .unwrap()
         .id

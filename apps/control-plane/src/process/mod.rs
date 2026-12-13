@@ -31,7 +31,7 @@ pub use assistant::{ASSISTANT_CAPABILITY, ASSISTANT_PROMPT, assistant_prompt_rev
 pub(crate) use assistant::{configure_turn, is_platform_agent};
 pub use assistant_mcp::routes as assistant_mcp_routes;
 pub(crate) use project::process_uses_team_agent;
-pub(crate) use project::{Refused, act_with};
+pub(crate) use project::{Refused, act};
 pub use project_mcp::routes as project_mcp_routes;
 
 use crate::{

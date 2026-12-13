@@ -520,6 +520,7 @@ async fn document_contract_guards_and_shared_project_quota() {
         project.id,
         None,
         "Project folder".into(),
+        (),
     )
     .await
     .unwrap();
@@ -3400,11 +3401,11 @@ async fn folder_recreation_keeps_new_original_when_old_document_and_folder_are_p
             .await
             .unwrap();
     let document = lifecycle
-        .accept_document(&d.e.pool, "writer", old_doc, None, false)
+        .accept_document(&d.e.pool, "writer", old_doc, None, false, ())
         .await
         .unwrap();
     let folder = lifecycle
-        .accept_folder(&d.e.pool, "writer", d.folder.id, false)
+        .accept_folder(&d.e.pool, "writer", d.folder.id, false, ())
         .await
         .unwrap();
     assert_eq!(
@@ -3419,6 +3420,7 @@ async fn folder_recreation_keeps_new_original_when_old_document_and_folder_are_p
         d.folder.space_id,
         None,
         d.folder.name.clone(),
+        (),
     )
     .await
     .unwrap();
@@ -3442,7 +3444,7 @@ async fn folder_recreation_keeps_new_original_when_old_document_and_folder_are_p
     }
     assert_eq!(
         lifecycle
-            .accept_folder(&d.e.pool, "writer", folder.target_id, false)
+            .accept_folder(&d.e.pool, "writer", folder.target_id, false, ())
             .await
             .unwrap()
             .status,

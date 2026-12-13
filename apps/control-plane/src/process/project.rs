@@ -890,7 +890,7 @@ pub(super) async fn act_on_project_process(
         document_id: body.document_id.map(|id| id.to_string()),
     };
     let expected = Some(body.expected_state_revision);
-    let space = act_with(
+    let space = act(
         &s,
         &person,
         space_id,
@@ -906,7 +906,7 @@ pub(super) async fn act_on_project_process(
 
 /// One decision of `person` on project `space_id`'s process, in its own transaction with
 /// Write on the space, `join` included.
-pub(crate) async fn act_with(
+pub(crate) async fn act(
     s: &AppState,
     person: &crate::authorization::HumanActor,
     space_id: Uuid,
@@ -926,8 +926,9 @@ pub(crate) async fn act_with(
         expected_revision,
     )
     .await?;
-    join.written(&mut tx, &()).await?;
+    let joined = join.written(&mut tx, &()).await?;
     tx.commit().await?;
+    crate::spaces::Joined::committed(joined);
     Ok(space)
 }
 

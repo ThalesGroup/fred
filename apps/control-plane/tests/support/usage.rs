@@ -2167,7 +2167,7 @@ async fn analytics_inventory_calendar_counts_retained_imports_and_keeps_stock_in
             .bind(id).bind(space).bind(id.to_string())
             .bind(date.parse::<chrono::NaiveDate>().unwrap()).execute(&f.pool).await.unwrap();
     }
-    let folder = spaces::create_folder(&f.pool, "alice", project.id, None, "Imports".into())
+    let folder = spaces::create_folder(&f.pool, "alice", project.id, None, "Imports".into(), ())
         .await
         .unwrap();
     // Four successful drive receipts, plus a failed upload and a conversation attachment.

@@ -163,7 +163,7 @@ async fn content_writes_in_two_teams_do_not_wait_for_each_other() {
         .unwrap();
     let other = tokio::time::timeout(
         Duration::from_secs(1),
-        spaces::create_folder(&e.pool, "alice", second.id, None, "Second".into()),
+        spaces::create_folder(&e.pool, "alice", second.id, None, "Second".into(), ()),
     )
     .await
     .expect("another team must not wait for the first content transaction")
@@ -212,7 +212,7 @@ async fn queued_governance_fences_new_content_but_preserves_admitted_writes() {
     newcomer.rollback().await.unwrap();
     let pool = e.pool.clone();
     let waiting_content = tokio::spawn(async move {
-        spaces::create_folder(&pool, "bob", team.id, None, "Too late".into()).await
+        spaces::create_folder(&pool, "bob", team.id, None, "Too late".into(), ()).await
     });
     let folder = Uuid::new_v4();
     sqlx::query("insert into folder(id,space_id,name,path) values($1,$2,'Admitted',$3)")
@@ -2612,7 +2612,7 @@ async fn folder_creation_keeps_one_connection_through_placement_and_write() {
     let e = env().await;
     let (org, team) = org_and_team(&e).await;
     grant(&e, team.id, Role::Editor, "alice").await;
-    let parent = spaces::create_folder(&e.pool, "alice", team.id, None, "parent".into())
+    let parent = spaces::create_folder(&e.pool, "alice", team.id, None, "parent".into(), ())
         .await
         .unwrap();
     let pool = sqlx::postgres::PgPoolOptions::new()
@@ -2622,7 +2622,7 @@ async fn folder_creation_keeps_one_connection_through_placement_and_write() {
         .unwrap();
     let child = tokio::time::timeout(
         Duration::from_secs(3),
-        spaces::create_folder(&pool, "alice", team.id, Some(parent.id), "child".into()),
+        spaces::create_folder(&pool, "alice", team.id, Some(parent.id), "child".into(), ()),
     )
     .await
     .expect("folder mutation never waits for a second connection")
@@ -2666,13 +2666,21 @@ async fn waiting_content_writers_release_the_shared_pool() {
     for index in 0..10 {
         let pool = pool.clone();
         writers.spawn(async move {
-            spaces::create_folder(&pool, "alice", team.id, None, format!("waiting-{index}")).await
+            spaces::create_folder(
+                &pool,
+                "alice",
+                team.id,
+                None,
+                format!("waiting-{index}"),
+                (),
+            )
+            .await
         });
     }
     wait_for_write_retry(&e.pool, since).await;
     let peer_folder = tokio::time::timeout(
         Duration::from_secs(2),
-        spaces::create_folder(&pool, "carol", peer.id, None, "unrelated".into()),
+        spaces::create_folder(&pool, "carol", peer.id, None, "unrelated".into(), ()),
     )
     .await
     .expect("contended organization must not retain the shared connection")
@@ -2695,7 +2703,7 @@ async fn content_lock_deadline_and_cancellation_leave_no_mutation() {
     let before = std::time::Instant::now();
     let result = tokio::time::timeout(
         Duration::from_secs(7),
-        spaces::create_folder(&e.pool, "alice", team.id, None, "deadline".into()),
+        spaces::create_folder(&e.pool, "alice", team.id, None, "deadline".into(), ()),
     )
     .await
     .expect("lock acquisition has a five-second deadline");
@@ -2707,7 +2715,7 @@ async fn content_lock_deadline_and_cancellation_leave_no_mutation() {
         .unwrap();
     let pool = e.pool.clone();
     let pending = tokio::spawn(async move {
-        spaces::create_folder(&pool, "alice", team.id, None, "cancelled".into()).await
+        spaces::create_folder(&pool, "alice", team.id, None, "cancelled".into(), ()).await
     });
     wait_for_write_retry(&e.pool, since).await;
     pending.abort();
@@ -2719,7 +2727,7 @@ async fn content_lock_deadline_and_cancellation_leave_no_mutation() {
             .await
             .unwrap();
     assert_eq!(count, 0);
-    spaces::create_folder(&e.pool, "alice", team.id, None, "after-cancel".into())
+    spaces::create_folder(&e.pool, "alice", team.id, None, "after-cancel".into(), ())
         .await
         .unwrap();
 }
@@ -3893,12 +3901,13 @@ async fn space_and_folder_names_are_unique_in_canonical_form() {
         team.id,
         None,
         " E\u{301}te\u{301}\t".into(),
+        (),
     )
     .await
     .unwrap();
     assert_eq!(folder.name, "\u{c9}t\u{e9}");
     assert!(matches!(
-        spaces::create_folder(&e.pool, "writer", team.id, None, "\u{c9}t\u{e9}".into()).await,
+        spaces::create_folder(&e.pool, "writer", team.id, None, "\u{c9}t\u{e9}".into(), ()).await,
         Err(AppError::Conflict(_))
     ));
 }
@@ -4093,7 +4102,7 @@ async fn business_routes_share_one_authorization_answer() {
     crate::support::member_organization(&e.pool, "Other", "carol")
         .await
         .unwrap();
-    let folder = spaces::create_folder(&e.pool, "writer", team.id, None, "kept".into())
+    let folder = spaces::create_folder(&e.pool, "writer", team.id, None, "kept".into(), ())
         .await
         .unwrap();
     let retired = spaces::create_space(
@@ -4107,9 +4116,10 @@ async fn business_routes_share_one_authorization_answer() {
     .await
     .unwrap();
     grant(&e, retired.id, Role::Editor, "writer").await;
-    let retired_folder = spaces::create_folder(&e.pool, "writer", retired.id, None, "old".into())
-        .await
-        .unwrap();
+    let retired_folder =
+        spaces::create_folder(&e.pool, "writer", retired.id, None, "old".into(), ())
+            .await
+            .unwrap();
     let mut lifecycle = control_plane::lifecycle::Lifecycle::default();
     lifecycle.config.enabled = true;
     let retired_org =
@@ -4381,12 +4391,19 @@ async fn folder_and_space_deletion_reject_pending_upload_before_triggers() {
     grant(&e, team.id, Role::Editor, "alice").await;
     let identity = support::IdentityServer::start().await;
     let app = content_app(&e, &identity).await;
-    let folder = spaces::create_folder(&e.pool, "alice", team.id, None, "Parent".into())
+    let folder = spaces::create_folder(&e.pool, "alice", team.id, None, "Parent".into(), ())
         .await
         .unwrap();
-    let child = spaces::create_folder(&e.pool, "alice", team.id, Some(folder.id), "Child".into())
-        .await
-        .unwrap();
+    let child = spaces::create_folder(
+        &e.pool,
+        "alice",
+        team.id,
+        Some(folder.id),
+        "Child".into(),
+        (),
+    )
+    .await
+    .unwrap();
     sqlx::query("insert into storage_budget(space_id,scope,limit_bytes,used_bytes,reserved_bytes) values($1,'organization_total',100,0,0),($2,'local',100,0,0) on conflict do nothing")
         .bind(org.id).bind(team.id).execute(&e.pool).await.unwrap();
     let upload = Uuid::new_v4();
@@ -4444,7 +4461,7 @@ async fn content_http_waiters_recheck_existence_after_deletion() {
     let identity = support::IdentityServer::start().await;
     let app = content_app(&e, &identity).await;
     for method in ["PATCH", "DELETE", "POST"] {
-        let folder = spaces::create_folder(&e.pool, "alice", org.id, None, "folder".into())
+        let folder = spaces::create_folder(&e.pool, "alice", org.id, None, "folder".into(), ())
             .await
             .unwrap();
         let mut deleting = hold_organization_lock(&e, org.id).await;

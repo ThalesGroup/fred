@@ -2093,11 +2093,17 @@ async fn retired_folders_and_documents_are_absent_from_reads_and_producers() {
         .await
         .unwrap();
     let a = d.folder.clone();
-    let b =
-        control_plane::spaces::create_folder(&d.e.pool, "writer", space, Some(a.id), "B".into())
-            .await
-            .unwrap();
-    let c = control_plane::spaces::create_folder(&d.e.pool, "writer", space, None, "C".into())
+    let b = control_plane::spaces::create_folder(
+        &d.e.pool,
+        "writer",
+        space,
+        Some(a.id),
+        "B".into(),
+        (),
+    )
+    .await
+    .unwrap();
+    let c = control_plane::spaces::create_folder(&d.e.pool, "writer", space, None, "C".into(), ())
         .await
         .unwrap();
     let ids = [
@@ -2594,7 +2600,7 @@ async fn lifecycle_purges_retired_documents_after_derived_cleanup() {
     .await
     .unwrap();
     crate::grant(&d.e, other.id, Role::Editor, "writer").await;
-    d.folder = spaces::create_folder(&d.e.pool, "writer", other.id, None, "Witness".into())
+    d.folder = spaces::create_folder(&d.e.pool, "writer", other.id, None, "Witness".into(), ())
         .await
         .unwrap();
     let (status, witness) = d
@@ -3861,12 +3867,19 @@ async fn reprojecting(d: &Documents, name: &str) -> (Uuid, Uuid) {
         space,
         None,
         format!("Archives {name}"),
+        (),
     )
     .await
     .unwrap();
-    control_plane::documents::moves::move_document(&d.e.pool, "writer", document.id, archives.id)
-        .await
-        .unwrap();
+    control_plane::documents::moves::move_document(
+        &d.e.pool,
+        "writer",
+        document.id,
+        archives.id,
+        (),
+    )
+    .await
+    .unwrap();
     let operation = sqlx::query_scalar("select retrieval_id from document where id=$1")
         .bind(document.id)
         .fetch_one(&d.e.pool)
@@ -3920,12 +3933,12 @@ async fn deleting_a_document_ends_its_unclaimed_inclusion_command() {
         .await
         .unwrap();
     let refused = lifecycle
-        .accept_document(&d.e.pool, "writer", claimed, None, false)
+        .accept_document(&d.e.pool, "writer", claimed, None, false, ())
         .await
         .unwrap_err();
     assert_eq!(problem(refused), "processing_active");
     lifecycle
-        .accept_document(&d.e.pool, "writer", waiting, None, false)
+        .accept_document(&d.e.pool, "writer", waiting, None, false, ())
         .await
         .unwrap();
     assert_eq!(command_state(&d, waiting).await, (None, false, true));

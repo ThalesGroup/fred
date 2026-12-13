@@ -25,7 +25,7 @@ use crate::{
     domain::{Folder, Permission, Space},
     error::{AppError, AppResult},
     processing::retrievable::reproject,
-    spaces::{self, Join},
+    spaces::{self, Join, Joined},
 };
 
 /// Documents in search re-projected by one folder move, at most: each is one inclusion
@@ -33,13 +33,9 @@ use crate::{
 const REPROJECTED: i64 = 200;
 
 /// Moves live drive document `id` into `folder` of its space, for `actor`, who needs Write
-/// on the space, in one short transaction under the organization lock, like a rename.
-/// False when it already was there.
-pub async fn move_document(pool: &PgPool, actor: &str, id: Uuid, folder: Uuid) -> AppResult<bool> {
-    move_document_with(pool, actor, id, folder, ()).await
-}
-
-pub(crate) async fn move_document_with(
+/// on the space, with `join`, in one short transaction under the organization lock, like
+/// a rename. False when it already was there.
+pub async fn move_document(
     pool: &PgPool,
     actor: &str,
     id: Uuid,
@@ -51,9 +47,9 @@ pub(crate) async fn move_document_with(
         spaces::governance_mutation(pool, actor, space_id, Permission::Write).await?;
     join.begin(&mut tx).await?;
     let changed = move_document_in(&mut tx, &space, id, folder).await?;
-    let agent = join.agent();
-    join.written(&mut tx, &changed).await?;
+    let joined = join.written(&mut tx, &changed).await?;
     tx.commit().await?;
+    let agent = joined.committed();
     if changed {
         let change = super::Change::DocumentMoved {
             document: id,
@@ -71,15 +67,6 @@ pub async fn move_folder(
     actor: &str,
     id: Uuid,
     parent: Option<Uuid>,
-) -> AppResult<bool> {
-    move_folder_with(pool, actor, id, parent, ()).await
-}
-
-pub(crate) async fn move_folder_with(
-    pool: &PgPool,
-    actor: &str,
-    id: Uuid,
-    parent: Option<Uuid>,
     mut join: impl Join<bool>,
 ) -> AppResult<bool> {
     let space_id = db::folder(pool, id).await?.space_id;
@@ -87,9 +74,9 @@ pub(crate) async fn move_folder_with(
         spaces::governance_mutation(pool, actor, space_id, Permission::Write).await?;
     join.begin(&mut tx).await?;
     let changed = move_folder_in(&mut tx, &space, id, parent).await?;
-    let agent = join.agent();
-    join.written(&mut tx, &changed).await?;
+    let joined = join.written(&mut tx, &changed).await?;
     tx.commit().await?;
+    let agent = joined.committed();
     if changed {
         super::Change::FolderMoved { folder: id, parent }.audit(space_id, actor, agent);
     }

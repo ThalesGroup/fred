@@ -307,7 +307,7 @@ async fn delete_document(
 ) -> AppResult<(StatusCode, Json<crate::lifecycle::Receipt>)> {
     let receipt = s
         .lifecycle
-        .accept_document(&s.pool, person.uid(), id, None, query.immediate)
+        .accept_document(&s.pool, person.uid(), id, None, query.immediate, ())
         .await?;
     Ok(crate::lifecycle::deletion_response(&s.lifecycle.config, receipt, query.immediate).await)
 }
@@ -335,7 +335,7 @@ async fn rename_document(
     ApiPath(id): ApiPath<Uuid>,
     ApiJson(req): ApiJson<DocumentRename>,
 ) -> AppResult<StatusCode> {
-    super::rename::rename(&s.pool, person.uid(), id, &req.name).await?;
+    super::rename::rename(&s.pool, person.uid(), id, &req.name, ()).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -363,7 +363,7 @@ async fn move_document(
     ApiPath(id): ApiPath<Uuid>,
     ApiJson(req): ApiJson<DocumentFolder>,
 ) -> AppResult<StatusCode> {
-    super::moves::move_document(&s.pool, person.uid(), id, req.folder_id).await?;
+    super::moves::move_document(&s.pool, person.uid(), id, req.folder_id, ()).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
