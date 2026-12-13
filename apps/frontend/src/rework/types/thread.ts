@@ -36,6 +36,7 @@ export interface ThreadMessage {
   forkExchangeId?: string;
   inheritedLocalDocuments?: ReadonlySet<string>;
   steeringState?: "pending";
+  steeringSubmitting?: boolean;
   pendingMessageId?: string;
   traceMessages: ChatMessage[];
   sources: VectorSearchHit[];

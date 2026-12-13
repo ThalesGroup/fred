@@ -933,6 +933,7 @@
       "attachment": "Attachment"
     },
     "fork": {
+      "noReply": "Cannot branch from the latest reply. Check that the Branch action is available.",
       "action": "Branch from this reply",
       "branch": "Conversation branch",
       "preparing": "Preparing branch...",
@@ -966,7 +967,13 @@
         "team": "Team \"{{name}}\"",
         "teamFallback": "Team",
         "personal": "Personal space",
-        "platform": "Platform skills"
+        "platform": "Platform skills",
+        "actions": "Commands"
+      },
+      "actions": {
+        "new": "New conversation with the same agent",
+        "fork": "Branch from the latest reply",
+        "clear": "Delete this conversation and start over"
       },
       "loading": "Loading commands…",
       "error": "The commands could not be loaded. Type / or $ again to retry.",
@@ -4689,6 +4696,9 @@
         "answering": "Answer in progress",
         "awaitingInput": "Awaiting reply",
         "deleteDialog": {
+          "resetTitle": "Reset this conversation?",
+          "resetMessage": "This deletes {{name}}, including its history, checkpoints and attachments, according to your space's retention policy. You cannot undo this action.",
+          "resetConfirm": "Delete and start over",
           "checkingConsent": "Checking whether this conversation is shared with support...",
           "consentError": "Could not check whether this conversation is shared. Try again.",
           "consentChanged": "The diagnostics shared with support have changed. Review the current options before confirming again.",
@@ -6717,7 +6727,7 @@
         },
         "fork": {
           "title": "Branch from a reply",
-          "body": "Use Branch to continue from this reply in a new conversation. The branch keeps the context, available attachments sent by then, and eligible Office exports."
+          "body": "Choose Branch on any eligible reply or type /fork to branch from the latest reply. The branch keeps the context, available attachments sent by then, and eligible Office exports."
         },
         "trace": {
           "title": "How the agent worked",
@@ -6733,7 +6743,7 @@
         },
         "menu": {
           "title": "The command list",
-          "body": "It gathers the team's prompts, yours and, under \"Platform skills\", the agent's skills. Pick one with ↑/↓ then Enter, or keep typing to filter."
+          "body": "Prompts and skills are added to your message. With /, selecting /new, /fork or /clear under Commands runs it immediately. Deletion requires confirmation."
         },
         "skill": {
           "title": "Use a skill",
@@ -6741,7 +6751,7 @@
         },
         "send": {
           "title": "Send",
-          "body": "The chosen skill or command shows as a tag in your message; click it to review its content. Add your request and send: the agent follows the procedure."
+          "body": "Click the prompt or skill label to review its content. Add your request and send the message."
         }
       },
       "pending": {

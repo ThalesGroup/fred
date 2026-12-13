@@ -6073,10 +6073,25 @@ announced nor durable past the first keystroke.
 
 ### `CommandMenu`
 
-The menu lists its entries in up to three sections, always in this order, each
+The menu lists its entries in up to four sections, always in this order, each
 under its own heading: the conversation's team (`Team "<name>"`), the caller's
 personal space (`Personal space`), then the platform skills of the selected
-agent's runtime catalog (`Platform skills`). Personal prompt commands are
+agent's runtime catalog (`Platform skills`), then `Commands` for a standalone
+slash query. `/new` starts a fresh conversation with the same agent. `/clear`
+first asks to delete the current conversation and revokes any shared support
+access on confirmation. The existing retention window and retry policy apply.
+`/fork` uses the latest assistant reply and the same checkpoint as Branch.
+Submitting the command clears the input. During a turn it waits silently in
+the current tab for that turn and earlier queued messages, including any
+approval steps. It never enters the runtime message queue. Stopping the turn
+or leaving the conversation drops the command. If the last checkpoint remains unavailable,
+show an error without falling back to an older reply.
+
+Clicking a conversation action or selecting it with `Enter` or `Tab` runs it
+immediately through the same handler as a typed command. Typing the complete
+name closes the menu and waits for submission, even when a longer prompt matches. Inline text
+and `$` can never run these actions. Use `$` for a prompt or skill with a
+conflicting name. Personal prompt commands are
 offered whatever the agent's kind. A section with no entry, or no match for the
 typed text, is hidden with its heading; a personal chat shows one commands
 section, the personal one. Headings are sentence case, on one line, truncated
@@ -6091,9 +6106,8 @@ section the names that start with the typed text come first, the others
 follow, each group in the order the server returned. Sections keep their
 order, so the flat list stays grouped by source. The focus always starts on
 the first row shown, even when a later section holds a name starting with the
-text: one rule, no jump between sections while typing. `Enter`, `Tab` and a
-click all do the same thing: they insert the focused command in the composer
-and send nothing.
+text: one rule, no jump between sections while typing. For prompts and skills,
+`Enter`, `Tab` and a click insert the selection without sending a message.
 
 Entries preserve their owning team and id; choosing either
 homonymous prompt runs that exact prompt after completion. A typed prompt
@@ -6234,7 +6248,7 @@ Complete loads and older history retain the existing skill-loaded label.
 
 ### Running a command, and the turn it leaves
 
-The menu never sends. `Enter` on a row inserts the command like `Tab` and a
+The menu never sends a message. `Enter` on a prompt row inserts it like `Tab` and a
 click; a second `Enter`, with the menu closed, sends the message. Resolution
 happens on that ordinary submit only, so every way of picking a row reaches the
 same send, with the same pinned prompt and the same turn descriptor. A token no

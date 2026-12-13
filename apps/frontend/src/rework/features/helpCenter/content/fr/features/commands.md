@@ -37,6 +37,31 @@ Quand vous importez un prompt dont la commande est déjà prise dans l'espace
 d'accueil, un suffixe est ajouté (`/resume-2`) pour que les deux restent
 joignables.
 
+## Gérer la conversation
+
+Tapez `/` puis choisissez une ligne de la rubrique **Commandes** avec un clic,
+**Entrée** ou **Tab**. La commande se lance dès la sélection.
+Si vous tapez la commande en entier, seule dans le champ, appuyez sur **Entrée**
+pour la lancer.
+
+- `/new` ouvre une nouvelle conversation avec le même agent. Vous pouvez
+  retrouver la précédente dans la liste des conversations.
+- `/fork` crée une branche à partir de la dernière réponse de l'assistant.
+  La conversation d'origine reste disponible.
+- `/clear` demande confirmation avant de supprimer la conversation et de
+  repartir avec le même agent. L'accès du support est révoqué. La suppression
+  de l'historique, des points de reprise et des pièces jointes suit le
+  délai de conservation de votre espace.
+
+Si l'agent répond encore, `/fork` attend discrètement la fin de la réponse
+et le traitement des messages déjà en file. La branche s'ouvre automatiquement.
+Arrêter la réponse ou quitter la conversation annule la commande. Si la dernière
+réponse ne permet pas de créer une branche, un message vous en informe.
+Aucune réponse plus ancienne n'est sélectionnée automatiquement.
+
+`$new`, `$fork` et `$clear` restent disponibles pour des prompts ou skills de ces noms.
+Ils ne modifient jamais la conversation eux-mêmes.
+
 ## Lancer une commande
 
 Dans le champ de saisie d'une conversation, tapez `/` ou `$` : la liste des commandes
@@ -48,13 +73,14 @@ Continuez à taper pour chercher. La liste garde les commandes dont le nom
 contient ce que vous tapez, en majuscules comme en minuscules, et place en
 premier celles dont le nom commence ainsi.
 
-La liste est rangée en trois parties, chacune sous son titre :
+La liste peut contenir quatre rubriques.
 
 1. **Équipe « nom de l'équipe »** : les commandes de l'équipe de la
    conversation ;
 2. **Espace personnel** : vos propres commandes, proposées quel que soit
    l'agent ;
-3. **Skills plateforme** : les skills que l'agent sait utiliser.
+3. **Skills plateforme** pour les skills disponibles.
+4. **Commandes** pour gérer la conversation, uniquement avec `/` en début de message.
 
 Une partie qui n'a rien à proposer n'apparaît pas. Dans votre espace
 personnel, vos commandes ne sont listées qu'une fois, sous **Espace
@@ -66,15 +92,11 @@ parties : choisissez la ligne voulue, c'est ce prompt précis qui sera lancé. S
 vous tapez le nom sans choisir de ligne, la commande de l'équipe passe en
 premier, puis la vôtre si l'équipe n'en a pas.
 
-- **↓** et **↑** parcourent la liste ;
-- **Entrée**, **Tab** ou un clic ajoutent la commande à votre message, sans
-  rien envoyer ;
-- une fois la commande ajoutée, **Entrée** envoie le message ;
+- **↓** et **↑** parcourent la liste.
+- Un clic, **Entrée** ou **Tab** lance immédiatement une action de la rubrique **Commandes**.
+- Pour un prompt ou un skill, le même geste l'insère dans votre message.
+  Vous pouvez compléter le texte avant d'appuyer sur **Entrée** pour l'envoyer.
 - **Échap** referme la liste et garde ce que vous avez tapé.
-
-Il faut donc appuyer deux fois sur Entrée pour lancer une commande choisie dans
-la liste : la première fois l'ajoute, la seconde envoie. Entre les deux, vous
-pouvez compléter votre message.
 
 La commande ajoutée s'affiche comme une petite étiquette dans votre message.
 Cliquez dessus pour relire le texte du prompt avant d'envoyer. L'étiquette
@@ -121,7 +143,7 @@ souhaitez. Par exemple :
 
 `/meeting-minutes Résume ces notes : nous avons choisi l'option A ; Alex préparera la proposition.`
 
-Comme pour une commande, choisir un skill l'ajoute à votre message sans rien
+Comme pour un prompt, choisir un skill l'ajoute à votre message sans rien
 envoyer : appuyez à nouveau sur Entrée ou sur le bouton d'envoi. Vous pouvez
 envoyer `/meeting-minutes` seul : l'agent utilise ce que contient déjà la
 conversation ou vous demande les notes manquantes. Certains skills affichent

@@ -13,6 +13,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import type { CommandTriggerBinding } from "@shared/molecules/RichInputField/RichInputField";
 import { SkillBadge } from "@shared/molecules/SkillBadge/SkillBadge";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -45,6 +46,7 @@ const bootstrap = vi.hoisted(() => ({ activeTeamId: "team-1" }));
 const tour = vi.hoisted(() => ({ active: false }));
 // The composer's recall handler, captured so a test can press an arrow on it.
 const composerKeys = vi.hoisted(() => ({
+  trigger: undefined as CommandTriggerBinding | undefined,
   recall: undefined as undefined | ((event: unknown) => boolean),
   send: undefined as undefined | (() => void),
 }));
@@ -90,10 +92,14 @@ vi.mock("./useManagedChat", () => ({ useManagedChat: () => chatValue }));
 vi.mock("../../../features/capabilities/useOpenSessionId", () => ({
   useOpenSessionId: () => chatValue?.sessionId ?? "",
 }));
-vi.mock("./useConversationFork", () => ({ useConversationFork: () => ({}) }));
+const forkLatest = vi.hoisted(() => vi.fn());
+const forkState = vi.hoisted(() => ({ queued: false, busy: false, cancelQueuedFork: vi.fn() }));
+vi.mock("./useConversationFork", () => ({ useConversationFork: () => ({ ...forkState, forkLatest }) }));
 vi.mock("@shared/molecules/RichInputField/RichInputField", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@shared/molecules/RichInputField/RichInputField")>()),
   RichInputField: (props: {
+    commandTrigger?: CommandTriggerBinding;
+    aboveTextSlot?: React.ReactNode;
     placeholder?: string;
     accessibleDescription?: string;
     sendDisabled?: boolean;
@@ -117,6 +123,7 @@ vi.mock("@shared/molecules/RichInputField/RichInputField", async (importOriginal
     onSend?: () => void;
     onRecallKeyDown?: (event: unknown) => boolean;
   }) => {
+    composerKeys.trigger = props.commandTrigger;
     composerKeys.recall = props.onRecallKeyDown;
     composerKeys.send = props.onSend;
     return (
@@ -130,6 +137,7 @@ vi.mock("@shared/molecules/RichInputField/RichInputField", async (importOriginal
         data-character-limit={props.characterLimit}
         data-focus-request={props.focusEndRequestId}
       >
+        {props.aboveTextSlot}
         {props.inlineSkills?.tokens.map((token) => <SkillBadge key={token.name} {...token} />)}
         {props.inlineSkills?.promptTokens?.map((token) => (
           <button
@@ -187,6 +195,7 @@ vi.mock("../../../../hooks/useFrontendBootstrap", () => ({
   useFrontendBootstrap: () => ({ activeTeam: { id: bootstrap.activeTeamId } }),
 }));
 vi.mock("../../../../slices/controlPlane/controlPlaneApiEnhancements", () => ({
+  useGetTraceConsentQuery: () => ({ currentData: {}, isSuccess: true }),
   useGetTeamQuery: () => ({ data: fetchedTeam.current }),
   // #2387 — the composer's model label. Undefined here: this file covers the
   // chat-input policy wiring, and the label's own behaviour is covered in
@@ -225,6 +234,7 @@ const previewResult = vi.hoisted(() => ({
   refetch: vi.fn(),
 }));
 vi.mock("../../../../slices/controlPlane/controlPlaneOpenApi", () => ({
+  useDeleteTeamSessionControlPlaneV1TeamsTeamIdSessionsSessionIdDeleteMutation: () => [deleteSession, {}],
   useGetAgentInstanceSkillsQuery: () => ({
     currentData: {
       supported: true,
@@ -268,7 +278,7 @@ vi.mock("@shared/molecules/Toast/ToastProvider", () => ({
   useToast: () => ({ showError }),
 }));
 vi.mock("../../../../security/KeycloakService", () => ({
-  KeyCloakService: { GetUserGivenName: () => "Ada" },
+  KeyCloakService: { GetUserId: () => "user-1", GetUserGivenName: () => "Ada" },
 }));
 vi.mock("../../../../slices/knowledgeFlow/knowledgeFlowOpenApi", () => ({
   useTranscribeAudioKnowledgeFlowV1AudioTranscriptionsPostMutation: () => [() => ({ unwrap: async () => ({}) })],
@@ -701,7 +711,125 @@ describe("ManagedChatPage unavailable conversation", () => {
   });
 });
 
+const deleteSession = vi.fn();
+
 describe("ManagedChatPage new conversation action", () => {
+  it("applies the send restrictions to menu actions and queues a selected fork during streaming", () => {
+    forkLatest.mockClear();
+    const setInput = vi.fn();
+    const handleSend = vi.fn();
+    chatValue = { ...baseChatValue([]), input: "/fo", waitResponse: true, setInput, handleSend };
+    const root = createRoot(document.createElement("div"));
+    const select = () =>
+      act(() => {
+        composerKeys.trigger!.onKeyDown({
+          key: "Enter",
+          shiftKey: false,
+          nativeEvent: { isComposing: false },
+          preventDefault: vi.fn(),
+        });
+      });
+    try {
+      tour.active = true;
+      act(() => root.render(<ManagedChatPage />));
+      act(() => {
+        composerKeys.trigger!.onFocusChange(true);
+        composerKeys.trigger!.onQueryChange("fo", { start: 0, end: 3 });
+      });
+      select();
+      expect(forkLatest).not.toHaveBeenCalled();
+      expect(setInput).not.toHaveBeenCalled();
+      tour.active = false;
+      act(() => root.render(<ManagedChatPage />));
+      select();
+      expect(forkLatest).toHaveBeenCalledOnce();
+      expect(setInput).toHaveBeenCalledWith("");
+      expect(handleSend).not.toHaveBeenCalled();
+    } finally {
+      tour.active = false;
+      act(() => root.unmount());
+    }
+  });
+
+  it.each([true, false])("handles /fork locally even when streaming is %s", (waitResponse) => {
+    const handleSend = vi.fn();
+    const startNewConversation = vi.fn();
+    const setInput = vi.fn();
+    forkLatest.mockClear();
+    chatValue = { ...baseChatValue([]), input: "/fork", waitResponse, handleSend, startNewConversation, setInput };
+    const root = createRoot(document.createElement("div"));
+    try {
+      act(() => root.render(<ManagedChatPage />));
+      act(() => composerKeys.send?.());
+      expect(forkLatest).toHaveBeenCalledOnce();
+      expect(setInput).toHaveBeenCalledWith("");
+      expect(handleSend).not.toHaveBeenCalled();
+      expect(startNewConversation).not.toHaveBeenCalled();
+    } finally {
+      act(() => root.unmount());
+    }
+  });
+
+  it("waits for the branch silently and prevents additional sends until creation", () => {
+    chatValue = { ...baseChatValue([]), waitResponse: true };
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    try {
+      act(() => root.render(<ManagedChatPage />));
+      const composer = () => container.querySelector('[data-testid="composer"]')!;
+      const before = composer().textContent;
+      forkState.queued = true;
+      act(() => root.render(<ManagedChatPage />));
+      expect(composer().textContent).toBe(before);
+      expect(composer().querySelector('[role="status"]')).toBeNull();
+      expect(composer().getAttribute("data-composer-disabled")).toBe("true");
+      forkState.queued = false;
+      forkState.busy = true;
+      chatValue.waitResponse = false;
+      act(() => root.render(<ManagedChatPage />));
+      expect(composer().getAttribute("data-composer-disabled")).toBe("true");
+    } finally {
+      forkState.queued = false;
+      forkState.busy = false;
+      act(() => root.unmount());
+    }
+  });
+
+  it.each(["new", "clear"])("starts fresh on /%s and only deletes after confirmation", async (action) => {
+    const startNewConversation = vi.fn();
+    const handleSend = vi.fn();
+    deleteSession.mockClear().mockReturnValue({ unwrap: () => Promise.resolve() });
+    chatValue = { ...baseChatValue([]), input: "/" + action, startNewConversation, handleSend };
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    const previous = window.location.href;
+    try {
+      window.history.replaceState(null, "", "?session=session-1");
+      act(() => root.render(<ManagedChatPage />));
+      act(() => composerKeys.send?.());
+      expect(deleteSession).not.toHaveBeenCalled();
+      if (action === "clear") {
+        expect(startNewConversation).not.toHaveBeenCalled();
+        const confirm = [...document.querySelectorAll<HTMLButtonElement>('[role="alertdialog"] button')].find(
+          (button) => button.textContent === "resetConfirm",
+        );
+        await act(async () => confirm!.click());
+        expect(deleteSession).toHaveBeenCalledWith({
+          teamId: "team-1",
+          sessionId: "session-1",
+          keepSharedDiagnostics: false,
+          expectedTraceGrantId: "unshared",
+        });
+      }
+      expect(startNewConversation).toHaveBeenCalledOnce();
+      expect(handleSend).not.toHaveBeenCalled();
+    } finally {
+      window.history.replaceState(null, "", previous);
+      act(() => root.unmount());
+      container.remove();
+    }
+  });
   it("keeps the header on a bound session whose history came back empty", () => {
     chatValue = { ...baseChatValue([]), threadMessages: [], startNewConversation: vi.fn() };
     const container = document.createElement("div");
