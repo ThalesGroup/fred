@@ -6052,7 +6052,7 @@ export type AgentTemplateSummary = {
   available_capabilities?: CapabilityCatalogEntry[];
   /** Whether this template genuinely participates in capability selection, unfiltered by the team's can_use grants — unlike available_capabilities, which an empty team grant also empties. False means the agent offers no free selection: every entry of available_capabilities is included with it, always active and configurable, and a submitted selection is ignored. */
   supports_capabilities?: boolean;
-  /** Capabilities the platform automatically includes in eligible instances of this template. */
+  /** Capabilities required by platform auto-add for eligible instances of this template. */
   inherited_capability_ids?: string[];
   /** Capability ids this template activates by default (RFC AGENT-CAPABILITY §2), verbatim from the pod's `definition.default_mcp_servers` — MCP-derived and native ids alike. Unlike `available_capabilities` this list is NOT filtered by the team's `can_use`: intersect the two client-side to get the defaults a team may actually activate. The agent-creation form uses it to pre-tick a new instance's capabilities so a template's declared defaults are not silently dropped by an explicit empty selection.
     
@@ -6115,7 +6115,7 @@ export type ManagedAgentInstanceSummary = {
         };
   };
   excluded_inherited_capability_ids?: string[];
-  /** Effective inherited capabilities in the team agent list. */
+  /** Capabilities required by platform auto-add in the team agent list. */
   inherited_capability_ids?: string[] | null;
   /** Explicit selection for this instance. Null follows the template's selection. The team agent list reports inherited tools separately. */
   selected_capability_ids?: string[] | null;
@@ -6153,10 +6153,11 @@ export type CreateAgentInstanceRequest = {
           [key: string]: string | number | number | boolean;
         };
   } | null;
-  /** Optional explicit capability selection. None follows the template selection and [] clears the explicit selection. Platform inheritance can add eligible tools separately. IDs not advertised by the template's source pod are rejected with HTTP 422. */
+  /** Optional explicit capability selection. None follows the template selection. The platform activates required tools separately. IDs not advertised by the template's source pod are rejected with HTTP 422. */
   capability_ids?: string[] | null;
+  /** Legacy compatibility field. It does not affect capability activation. */
   excluded_inherited_capability_ids?: string[];
-  /** Optional per-capability configuration values keyed by capability id (the capability's config_fields values). Each selected capability's slice is round-tripped to the source pod for validation; the pod-returned stored envelope is persisted verbatim. Values for unselected capabilities are ignored. */
+  /** Optional per-capability configuration values keyed by capability id. You can configure manually selected tools and tools required by the platform. The source pod validates the values and returns the stored envelope. Values for inactive tools are ignored. */
   capability_config_values?: {
     [key: string]: {
       [key: string]: any;
@@ -6216,11 +6217,11 @@ export type UpdateAgentInstanceRequest = {
           [key: string]: string | number | number | boolean;
         };
   } | null;
-  /** Replaces the explicit capability selection. Omit to keep the selection, pass null to follow the template, or pass [] to clear it. Platform inheritance can add eligible tools separately. IDs not advertised by the source pod are rejected with HTTP 422. */
+  /** Replaces the explicit capability selection. Omit to keep the selection or pass null to follow the template. The selection status of tools required by the platform is preserved while auto-add is active. IDs not advertised by the source pod are rejected with HTTP 422. */
   capability_ids?: string[] | null;
-  /** Replace the agent's exclusions from platform capability inheritance. */
+  /** Legacy compatibility field. It does not affect capability activation. */
   excluded_inherited_capability_ids?: string[] | null;
-  /** Replaces the per-capability configuration values (keyed by capability id). Omit to keep the stored configs; pass null to reset every selected capability to its defaults. Each selected capability's effective config is re-validated by the source pod and the returned stored envelope is persisted verbatim. */
+  /** Replaces the per-capability configuration values (keyed by capability id). Omit to keep the stored configs; pass null to reset active tools to defaults. Settings for inactive tools eligible for auto-add are retained. The source pod validates submitted settings for manually selected and required tools. */
   capability_config_values?: {
     [key: string]: {
       [key: string]: any;
@@ -6819,7 +6820,7 @@ export type CapabilityEnablementItem = {
   team_scope: TeamScopePolicy;
   /** Whether the platform-wide default_on marker is set. */
   default_on: boolean;
-  /** Automatic inclusion in eligible agents. Null means the tool cannot be inherited. */
+  /** Mandatory inclusion on eligible agents. Null means auto-add is unavailable for this tool. */
   agent_default?: boolean | null;
   /** Teams carrying an explicit `enabled` grant. */
   enabled_team_ids?: string[];

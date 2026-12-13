@@ -1717,7 +1717,7 @@ describe("useChatSse — send() ordering barrier and prepare-execution failure h
     prepareExecutionImpl = async () => ({
       execute_stream_url: "/runtime/agents-v2/agents/execute/stream",
       chat_controls: [],
-      capability_base_urls: {},
+      capability_base_urls: { document_access: "/runtime/document-access" },
       context_prompt_text: "session prompt",
       chat_default_profile_id: "default.chat.team",
       reasoning_enabled_model_ids: ["model__x__y"],
@@ -1737,7 +1737,7 @@ describe("useChatSse — send() ordering barrier and prepare-execution failure h
         "proceed",
         undefined,
         { selected_document_libraries_ids: ["lib-1"] },
-        { document_access: { library_tag_ids: ["lib-1"], document_uids: [] } },
+        { document_access: { library_tag_ids: ["lib-1"], document_uids: [] }, removed_tool: {} },
       );
     });
 
