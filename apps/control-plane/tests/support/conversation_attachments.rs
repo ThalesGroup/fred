@@ -336,13 +336,9 @@ async fn tabular_attachments_publish_without_vectors_and_purge_all_artifacts() {
         assert_eq!(row["ready"], true);
         assert_eq!(row["processing"]["vectors"], 0);
         // A succeeded attempt alone does not confer binding eligibility.
-        for (retrievable, pending, publication) in [
-            (false, false, Some(generation.id)),
-            (true, true, Some(generation.id)),
-            (true, false, None),
-        ] {
-            sqlx::query("update document set retrievable=$2, retrieval_id=$5, retrieval_actor='reader', retrieval_target=true, retrieval_phase='ready', retrieval_confirmed=not $3, published_generation=$4 where id=$1")
-                .bind(work.document_id).bind(retrievable).bind(pending).bind(publication).bind(Uuid::new_v4())
+        for (retrievable, pending) in [(false, false), (true, true)] {
+            sqlx::query("update document set retrievable=$2, retrieval_id=$4, retrieval_actor='reader', retrieval_target=true, retrieval_phase='ready', retrieval_confirmed=not $3 where id=$1")
+                .bind(work.document_id).bind(retrievable).bind(pending).bind(Uuid::new_v4())
                 .execute(&d.e.pool).await.unwrap();
             let (_, listed) = d
                 .json("reader", "GET", &attachments(space, session), Value::Null)
@@ -356,6 +352,16 @@ async fn tabular_attachments_publish_without_vectors_and_purge_all_artifacts() {
             assert_eq!(row["processing"]["status"], "succeeded");
             assert_eq!(row["ready"], false);
         }
+        // Only a retirement withdraws a source publication.
+        let withdrawn = sqlx::query("update document set published_generation=null where id=$1")
+            .bind(work.document_id)
+            .execute(&d.e.pool)
+            .await
+            .unwrap_err();
+        assert_eq!(
+            withdrawn.as_database_error().unwrap().constraint(),
+            Some("document_current_valid")
+        );
         sqlx::query("update document set retrievable=true, retrieval_id=null, retrieval_actor=null, retrieval_target=null, retrieval_phase=null, retrieval_confirmed=null, published_generation=$2 where id=$1")
             .bind(work.document_id).bind(generation.id).execute(&d.e.pool).await.unwrap();
         let (code, retired) = json_response(
