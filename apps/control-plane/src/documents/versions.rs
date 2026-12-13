@@ -6,11 +6,12 @@
 //! The document keeps its ID, folder, name and links from processes, conversations and
 //! the Wiki. The bytes come like a copy's (`copies`), from an uploaded file, another
 //! document, a kept version, or a conversation's draft, and are stored, counted and
-//! processed like an upload. A document never processed takes its version at once. A
-//! processed one keeps its current version, and its search index, until the version's
-//! processing publishes a new index; a failed processing leaves it as it was. A version
-//! does not wait for processing in flight: it supersedes that run, whose content never
-//! reaches search, and is processed with its profile. The version replaced stays
+//! processed like an upload. A document never processed takes its version at once. Any
+//! other keeps its current version, and its search index if it has one, until the
+//! version's processing publishes a new index; a failed processing leaves it as it was.
+//! The version is processed with its index's profile, or else with that of its latest
+//! processing: one that failed, or one in flight, which the version supersedes and whose
+//! content never reaches search (`Replaced::profile`). The version replaced stays
 //! retrievable for the space's deletion retention period, then its bytes are purged; it
 //! counts in no quota meanwhile.
 
@@ -39,7 +40,8 @@ pub(super) struct Replaced {
     pub name: String,
     pub current_content_id: Uuid,
     /// The profile a version is processed with: that of the processing that published
-    /// its search index, or else of the processing it supersedes; none when it has neither.
+    /// its search index, or else of its latest processing, whatever became of it; none
+    /// for a document never processed, whose version is stored only.
     pub profile: Option<Profile>,
     /// Another version on its way (`document_version_pending`).
     version_pending: bool,
@@ -50,11 +52,12 @@ pub(super) struct Replaced {
 /// The live drive document a version replaces, read as `Replaced`.
 macro_rules! replaced {
     () => {
-        "select d.folder_id, d.name, d.current_content_id, coalesce(p.profile, a.profile) as profile,
+        "select d.folder_id, d.name, d.current_content_id, coalesce(p.profile, l.profile) as profile,
             document_version_pending(d.id) as version_pending, d.retrievable_pending
          from document d left join generation g on g.id = d.published_generation
          left join document_processing p on p.id = g.processing_id
-         left join document_processing a on a.document_id = d.id and a.status in ('pending', 'running')
+         left join lateral (select profile from document_processing where document_id = d.id
+            order by created_at desc, id desc limit 1) l on true
          where d.id = $1 and d.deletion_id is null and d.session_id is null
             and d.purpose = 'source' and d.current_content_id is not null"
     };

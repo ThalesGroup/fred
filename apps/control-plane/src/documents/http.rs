@@ -369,10 +369,10 @@ async fn move_document(
 
 /// Add an uploaded file as a new version of a drive document. The document keeps its
 /// identity, name and links; the file needs its extension. A document never processed
-/// takes the version at once; a processed one when the version's processing publishes it,
-/// with the profile of its current index. Processing still in flight is superseded: the
-/// version is processed instead, with that run's profile. The version replaced stays
-/// retrievable for the space's retention period.
+/// takes the version at once. Any other takes it when the version's processing publishes
+/// it, with the profile of its current index, or else of its latest processing, failed or
+/// still in flight; a run in flight is superseded. The version replaced stays retrievable
+/// for the space's retention period.
 #[utoipa::path(post,path="/documents/{id}/versions",params(("id"=Uuid,Path),("Idempotency-Key"=Uuid,Header,description="Caller-chosen request UUID; replaying it is safe")),request_body(content=FileUpload,content_type="multipart/form-data"),responses(
 (status=201,description="Stored",body=UploadReceipt),
 (status=200,description="Replay of a stored request key",body=UploadReceipt),

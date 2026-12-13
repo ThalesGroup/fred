@@ -147,6 +147,17 @@ async fn document_versions_keep_identity_and_previous_versions() {
         (&before.0, &before.1, &before.2)
     );
     assert_eq!(after.3, sha(b"plan v2!"));
+    let processed: bool = sqlx::query_scalar(
+        "select exists(select 1 from document_processing where document_id = $1)",
+    )
+    .bind(document)
+    .fetch_one(&d.e.pool)
+    .await
+    .unwrap();
+    assert!(
+        !processed,
+        "a document never processed takes stored-only versions"
+    );
     // A replay answers the stored receipt; one version.
     let (status, replay) =
         add_keyed(&d, "writer", document, "plan-final.txt", b"plan v2!", key).await;
@@ -739,4 +750,45 @@ async fn document_versions_publication_locks_the_document_before_the_budgets() {
     free.expect("the waiting publication holds no storage budget");
     published.unwrap();
     assert_eq!(identity(&d, document).await.3, sha(&[b'v'; 256]));
+}
+
+// A document whose processing failed takes a version processed with that run's profile:
+// the version publishes and search finds it, as for a processed document.
+#[tokio::test]
+#[ignore = "needs disposable PostgreSQL and SeaweedFS"]
+async fn document_versions_of_a_failed_document_are_processed() {
+    let (d, p) = Box::pin(setup()).await;
+    let first = admit(&d, &p, "rapport.txt").await;
+    sqlx::query(
+        "update document_processing set status = 'failed', error_code = 'worker_failed',
+            completed_at = clock_timestamp(), revision = revision + 1 where id = $1",
+    )
+    .bind(first)
+    .execute(&p.pool)
+    .await
+    .unwrap();
+    let document = store::row(&p.pool, first)
+        .await
+        .unwrap()
+        .summary
+        .document_id;
+    let before = identity(&d, document).await;
+
+    let (status, receipt) = add(&d, "writer", document, "rapport.txt", b"rapport v2").await;
+    assert_eq!(status, 201, "{receipt}");
+    assert_eq!(receipt["processing"]["status"], "pending", "{receipt}");
+    let (candidate, _, profile) = in_flight(&p.pool, document).await;
+    assert_eq!(
+        profile, "fast",
+        "the version is processed like the run that failed"
+    );
+    assert_eq!(identity(&d, document).await.3, before.3);
+
+    finish_source(&p, candidate).await;
+    assert_eq!(identity(&d, document).await.3, sha(b"rapport v2"));
+    assert_eq!(
+        published(&p.pool, document).await.0.processing_id,
+        candidate
+    );
+    assert_eq!(versions(&d, "writer", document).await.len(), 2);
 }
