@@ -10,7 +10,7 @@
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
-use super::{conflict, models::Destination, names};
+use super::{busy, conflict, models::Destination, names};
 use crate::{db, domain::Permission, error::AppResult, spaces};
 
 /// The stored name after a rename; `changed` is false when it already had that name.
@@ -64,14 +64,7 @@ pub(crate) async fn rename_in(
     if !names::same_extension(&current, &wanted) {
         return Err(names::extension_changed("A rename"));
     }
-    let active: bool = sqlx::query_scalar(
-        "select exists(select 1 from document_processing where document_id=$1 and status in ('pending','running'))
-         or exists(select 1 from document_upload where target_document_id=$1 and status='pending')",
-    )
-    .bind(id)
-    .fetch_one(&mut *tx)
-    .await?;
-    if active {
+    if busy(&mut *tx, id).await? {
         return Err(crate::processing::conflict("processing_active"));
     }
     let taken = !names::taken(

@@ -18,6 +18,16 @@ alter table document_upload
         keep_replaced is null or (keep_replaced >= interval '0' and expected_content_id is not null
             and purpose = 'source' and kb_run_id is null));
 
+-- Whether work in flight carries a document's current content: its processing, or a
+-- new version on its way. Renames, moves, deletions, new versions and processing
+-- starts wait for it: the one busy rule.
+create function document_busy(uuid) returns boolean language sql stable as $$
+    select exists(select 1 from document_processing where document_id=$1
+            and status in ('pending','running'))
+        or exists(select 1 from document_upload where target_document_id=$1
+            and status='pending')
+$$;
+
 -- A document's versions: its current content, and the previous ones still kept. Old
 -- versions count in no quota: like deleted documents, they are bytes awaiting purge.
 create view document_version as

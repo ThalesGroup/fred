@@ -48,10 +48,7 @@ pub(super) struct Replaced {
 macro_rules! replaced {
     () => {
         "select d.folder_id, d.name, d.current_content_id, d.retrievable_pending, p.profile,
-            exists(select 1 from document_processing a where a.document_id = d.id
-                and a.status in ('pending', 'running'))
-            or exists(select 1 from document_upload u where u.target_document_id = d.id
-                and u.status = 'pending') as busy
+            document_busy(d.id) as busy
          from document d left join generation g on g.id = d.published_generation
          left join document_processing p on p.id = g.processing_id
          where d.id = $1 and d.deletion_id is null and d.session_id is null

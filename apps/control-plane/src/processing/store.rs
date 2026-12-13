@@ -389,6 +389,10 @@ impl Processing {
         if sqlx::query_scalar::<_, bool>("select exists(select 1 from document_processing where document_id=$1 and (status in ('pending','running') or ($2 and status='succeeded')))").bind(document_id).bind(candidate.is_none()).fetch_one(&mut **tx).await? {
             return Err(conflict("processing_exists"));
         }
+        // Nor while a new version is on its way: it would process the content it replaces.
+        if crate::documents::busy(&mut **tx, document_id).await? {
+            return Err(conflict("processing_active"));
+        }
         // A failed processing of these bytes is retried explicitly; a new version's are new.
         if candidate.is_none()
             && start.retry_of.is_none()

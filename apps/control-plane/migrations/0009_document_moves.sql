@@ -32,11 +32,10 @@ end $$;
 comment on trigger kb_source_placement on document is
     'assertion: consistency - managed source placement and name are immutable; no document moves into a managed folder';
 
--- Whether a document's work in flight copies its placement.
+-- Whether a document's work in flight copies its placement: the busy rule, or an
+-- inclusion command not yet confirmed.
 create function document_placement_busy(uuid) returns boolean language sql stable as $$
-    select exists(select 1 from document where id=$1 and retrievable_pending)
-        or exists(select 1 from document_processing where document_id=$1
-            and status in ('pending','running'))
+    select document_busy($1) or exists(select 1 from document where id=$1 and retrievable_pending)
 $$;
 
 create or replace function forbid_document_move() returns trigger language plpgsql as $$

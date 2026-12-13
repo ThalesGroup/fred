@@ -433,13 +433,7 @@ impl Lifecycle {
                 "document deletion is disabled by configuration".into(),
             ));
         }
-        let active: bool = sqlx::query_scalar(
-            "select exists(select 1 from document_processing where document_id = $1 and status in ('pending', 'running')) or exists(select 1 from document_upload where target_document_id=$1 and status='pending')",
-        )
-        .bind(document_id)
-        .fetch_one(&mut **tx)
-        .await?;
-        if active {
+        if crate::documents::busy(&mut **tx, document_id).await? {
             return Err(crate::processing::conflict("processing_active"));
         }
         let space_id = space.id;

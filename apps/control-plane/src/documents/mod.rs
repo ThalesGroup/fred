@@ -229,6 +229,13 @@ pub(crate) fn conflict(
 ) -> AppError {
     AppError::problem(StatusCode::CONFLICT, code, detail)
 }
+/// Whether work in flight carries document `id`'s current content (`document_busy`).
+pub(crate) async fn busy<'e>(ex: impl sqlx::PgExecutor<'e>, id: Uuid) -> AppResult<bool> {
+    Ok(sqlx::query_scalar("select document_busy($1)")
+        .bind(id)
+        .fetch_one(ex)
+        .await?)
+}
 pub(crate) fn invalid(detail: &'static str) -> AppError {
     AppError::problem(StatusCode::UNPROCESSABLE_ENTITY, "invalid_fields", detail)
 }

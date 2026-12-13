@@ -288,6 +288,50 @@ async fn document_versions_race_one_at_a_time() {
     assert_eq!(versions(&d, "writer", document).await.len(), 1 + stored);
 }
 
+// A version on its way keeps the document busy: processing its old content is refused,
+// like a rename or a deletion, by the one busy rule.
+#[tokio::test]
+#[ignore = "needs disposable PostgreSQL and SeaweedFS"]
+async fn document_versions_in_transfer_refuse_processing() {
+    let (d, _processing) = Box::pin(setup()).await;
+    let (_, uploaded) = d
+        .upload("writer", "note.txt", b"note", Uuid::new_v4(), None)
+        .await;
+    let document: Uuid = uploaded["document_id"].as_str().unwrap().parse().unwrap();
+    // A stored-only version reserved, its bytes still on their way.
+    sqlx::query(
+        "insert into document_upload(id,request_key,actor,organization_id,space_id,folder_id,
+            quota_owner,name,mime,size,sha256,object_key,status,expires_at,target_document_id,
+            expected_content_id,purpose,reserved_bytes)
+         select gen_random_uuid(),gen_random_uuid(),u.actor,u.organization_id,u.space_id,
+            u.folder_id,u.quota_owner,u.name,u.mime,u.size,u.sha256,u.object_key || '.next',
+            'pending',now()+interval '1 hour',d.id,d.current_content_id,'source',0
+         from document d join document_upload u on u.content_id = d.current_content_id
+         where d.id = $1",
+    )
+    .bind(document)
+    .execute(&d.e.pool)
+    .await
+    .unwrap();
+    let (status, refused) = json_response(
+        d.request(
+            "writer",
+            "POST",
+            &format!("/documents/{document}/processing"),
+            Body::from(json!({"profile": "fast"}).to_string()),
+            "application/json",
+            Some(Uuid::new_v4()),
+        )
+        .await,
+    )
+    .await;
+    assert_eq!(
+        (status, refused["code"].as_str()),
+        (409, Some("processing_active")),
+        "{refused}"
+    );
+}
+
 // A processed document keeps its version and index until the new version's processing
 // publishes; the old index generation is then scheduled for cleanup.
 #[tokio::test]
