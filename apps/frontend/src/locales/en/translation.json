@@ -5037,6 +5037,8 @@
         "space": "Space",
         "personalSpace": "My personal space",
         "folders": "Folders",
+        "subfolders": "Subfolders",
+        "noSubfolders": "No subfolders.",
         "root": "Root",
         "chooseFolder": "Choose the folder that receives the copy.",
         "readOnly": "You cannot add documents here.",

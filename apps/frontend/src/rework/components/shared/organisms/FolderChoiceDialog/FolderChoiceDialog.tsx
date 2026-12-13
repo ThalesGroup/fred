@@ -1,14 +1,20 @@
 // Copyright Thales 2026
 // SPDX-License-Identifier: Apache-2.0
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Dialog } from "@shared/molecules/Dialog/Dialog";
 import Select from "@shared/molecules/Select/Select.tsx";
-import { FolderTree } from "@shared/molecules/FolderTree/FolderTree";
-import { ROOT_FOLDER, useFolderListings } from "@shared/molecules/FolderTree/useFolderListings";
+import {
+  FolderPicker,
+  FolderPickerList,
+  FolderPickerNote,
+  FolderPickerRow,
+} from "@shared/molecules/FolderPicker/FolderPicker";
+import { useFolderPicker } from "@shared/molecules/FolderPicker/useFolderPicker";
+import { ROOT_FOLDER } from "@shared/molecules/FolderTree/useFolderListings";
+import { FOLDER_ICON } from "../../../../utils/fileIconSpec.ts";
 import { useMySpacesQuery } from "../../../../../slices/controlPlane/controlPlaneApiEnhancements";
-import styles from "./FolderChoiceDialog.module.css";
 
 export interface FolderDestination {
   spaceId: string;
@@ -40,48 +46,31 @@ export interface FolderChoiceDialogProps {
 
 type Chosen = { id: string; name: string; canWrite: boolean; processingEnabled: boolean };
 
-/** One space's folders; remounted per space so each keeps its own listings. */
+/** One space's folders, the current one's subfolders beside them. */
 function Destination({
   spaceId,
   initialFolder,
   move,
+  top,
   onChange,
 }: {
   spaceId: string;
   initialFolder: string;
   /** Set when moving: the top level then receives a moved folder, and the current place is not a choice. */
   move?: { folderId?: string };
+  top?: ReactNode;
   onChange: (folder: Chosen | null) => void;
 }) {
   const { t } = useTranslation();
-  const { listings, failed, load } = useFolderListings(spaceId, { foldersOnly: true });
-  const [current, setCurrent] = useState(initialFolder);
-  const [expanded, setExpanded] = useState<string[]>([]);
-
-  // Open on the initial folder, its ancestors expanded.
-  useEffect(() => {
-    void load(ROOT_FOLDER);
-    if (!initialFolder) return;
-    void load(initialFolder).then((listing) => {
-      if (!listing) {
-        setCurrent(ROOT_FOLDER);
-        return;
-      }
-      const path = listing.ancestors.map((folder) => folder.id).filter((id) => id !== initialFolder);
-      path.forEach((id) => void load(id));
-      setExpanded((prev) => [...new Set([...prev, ...path])]);
-    });
-  }, [initialFolder, load]);
-
-  useEffect(() => {
-    if (current) void load(current);
-  }, [current, load]);
+  const picker = useFolderPicker(spaceId, initialFolder, { foldersOnly: true });
+  const { listings, failed, current } = picker;
 
   const root = t("rework.resources.copyDialog.root");
+  const opened = listings[current];
   // Documents live in folders; only a moved folder may go to the top level.
   const choosable = current !== ROOT_FOLDER || !!move?.folderId;
   const here = !!move && current === initialFolder;
-  const listing = choosable ? listings[current] : undefined;
+  const listing = choosable ? opened : undefined;
   const name = current ? (listing?.ancestors[listing.ancestors.length - 1]?.name ?? "") : root;
   useEffect(() => {
     onChange(
@@ -91,32 +80,39 @@ function Destination({
     );
   }, [current, here, listing, name, onChange]);
 
-  const toggle = (id: string) => {
-    setExpanded((prev) => (prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]));
-    void load(id);
-  };
+  const path = current ? (opened?.ancestors.map((folder) => folder.name).join(" / ") ?? "") : root;
+  const subfolders = opened?.folders.filter((folder) => folder.id !== move?.folderId) ?? [];
 
   return (
-    <>
-      <FolderTree
-        className={styles.tree}
-        listings={listings}
-        load={load}
-        expanded={expanded}
-        onToggle={toggle}
-        current={current}
-        onSelect={setCurrent}
-        rootLabel={root}
-        ariaLabel={t("rework.resources.copyDialog.folders")}
-        hidden={move?.folderId}
-      >
-        {failed[ROOT_FOLDER] && (
-          <span role="alert" className={styles.state}>
-            {t("common.loadingError")}
-          </span>
-        )}
-      </FolderTree>
-      <span role="status" className={styles.state}>
+    <FolderPicker
+      picker={picker}
+      rootLabel={root}
+      treeLabel={t("rework.resources.copyDialog.folders")}
+      hidden={move?.folderId}
+      treeNote={failed[ROOT_FOLDER] && <FolderPickerNote role="alert">{t("common.loadingError")}</FolderPickerNote>}
+      top={top}
+      header={path}
+    >
+      {failed[current] && current !== ROOT_FOLDER && (
+        <FolderPickerNote role="alert">{t("common.loadingError")}</FolderPickerNote>
+      )}
+      {!opened && !failed[current] && <FolderPickerNote>{t("rework.loading")}</FolderPickerNote>}
+      {subfolders.length > 0 && (
+        <FolderPickerList label={t("rework.resources.copyDialog.subfolders")}>
+          {subfolders.map((folder) => (
+            <FolderPickerRow
+              key={folder.id}
+              icon={FOLDER_ICON}
+              name={folder.name}
+              onClick={() => void picker.open(folder.id)}
+            />
+          ))}
+        </FolderPickerList>
+      )}
+      {opened && !subfolders.length && (
+        <FolderPickerNote>{t("rework.resources.copyDialog.noSubfolders")}</FolderPickerNote>
+      )}
+      <FolderPickerNote kind="hint" role="status">
         {here
           ? t("rework.resources.moveDialog.here")
           : !choosable
@@ -124,8 +120,8 @@ function Destination({
             : listing && !listing.canWrite
               ? t("rework.resources.copyDialog.readOnly")
               : ""}
-      </span>
-    </>
+      </FolderPickerNote>
+    </FolderPicker>
   );
 }
 
@@ -182,32 +178,32 @@ export function FolderChoiceDialog({
       onConfirm={confirm}
       onCancel={onCancel}
       busy={busy}
-      maxWidth={520}
+      maxWidth={680}
       scrollMode="children"
       compactTitle
     >
-      <div className={styles.body}>
-        {!move && options.length > 1 && (
-          <Select
-            size="medium"
-            label={t("rework.resources.copyDialog.space")}
-            options={options}
-            value={space}
-            compact
-            onChange={(value) => {
-              setFolder(null);
-              setSpace(value);
-            }}
-          />
-        )}
-        <Destination
-          key={space}
-          spaceId={space}
-          initialFolder={space === spaceId ? (folderId ?? ROOT_FOLDER) : ROOT_FOLDER}
-          move={move}
-          onChange={setFolder}
-        />
-      </div>
+      <Destination
+        spaceId={space}
+        initialFolder={space === spaceId ? (folderId ?? ROOT_FOLDER) : ROOT_FOLDER}
+        move={move}
+        onChange={setFolder}
+        top={
+          !move &&
+          options.length > 1 && (
+            <Select
+              size="medium"
+              label={t("rework.resources.copyDialog.space")}
+              options={options}
+              value={space}
+              compact
+              onChange={(value) => {
+                setFolder(null);
+                setSpace(value);
+              }}
+            />
+          )
+        }
+      />
     </Dialog>
   );
 }

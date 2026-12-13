@@ -1,14 +1,19 @@
 // Copyright Thales 2026
 // SPDX-License-Identifier: Apache-2.0
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import Button from "@shared/atoms/Button/Button.tsx";
-import Icon from "@shared/atoms/Icon/Icon.tsx";
 import { Dialog } from "@shared/molecules/Dialog/Dialog";
 import SearchInput from "@shared/molecules/SearchInput/SearchInput.tsx";
-import { FolderTree } from "@shared/molecules/FolderTree/FolderTree";
-import { ROOT_FOLDER as ROOT, useFolderListings } from "@shared/molecules/FolderTree/useFolderListings";
+import {
+  FolderPicker,
+  FolderPickerList,
+  FolderPickerNote,
+  FolderPickerRow,
+} from "@shared/molecules/FolderPicker/FolderPicker";
+import { useFolderPicker } from "@shared/molecules/FolderPicker/useFolderPicker";
+import { ROOT_FOLDER as ROOT } from "@shared/molecules/FolderTree/useFolderListings";
 import { fileIconSpec } from "../../../utils/fileIconSpec.ts";
 import type { Document, Folder } from "../../../../slices/controlPlane/controlPlaneOpenApi";
 import styles from "./LinkDeliverableDialog.module.css";
@@ -36,33 +41,13 @@ export function LinkDeliverableDialog({
   onLink,
 }: LinkDeliverableDialogProps) {
   const { t, i18n } = useTranslation();
-  const { listings, failed, load, crawl } = useFolderListings(spaceId);
-  const [currentFolder, setCurrentFolder] = useState(folderId ?? ROOT);
-  const [expanded, setExpanded] = useState<string[]>([]);
+  const picker = useFolderPicker(spaceId, folderId ?? ROOT);
+  const { listings, failed, load, crawl, current: currentFolder } = picker;
   const [selected, setSelected] = useState<Document | null>(null);
   const [query, setQuery] = useState("");
   const [crawling, setCrawling] = useState(false);
   const crawled = useRef(false);
   const search = query.trim().toLocaleLowerCase();
-
-  // Open on the activity's Livrables folder, its ancestors expanded.
-  useEffect(() => {
-    void load(ROOT);
-    if (!folderId) return;
-    void load(folderId).then((listing) => {
-      if (!listing) {
-        setCurrentFolder(ROOT);
-        return;
-      }
-      const path = listing.ancestors.map((folder) => folder.id).filter((id) => id !== folderId);
-      path.forEach((id) => void load(id));
-      setExpanded((prev) => [...new Set([...prev, ...path])]);
-    });
-  }, [folderId, load]);
-
-  useEffect(() => {
-    void load(currentFolder);
-  }, [currentFolder, load]);
 
   useEffect(() => {
     if (!search || crawled.current) return;
@@ -97,100 +82,80 @@ export function LinkDeliverableDialog({
     if (!busy) onLink(document.id);
   };
 
-  const toggle = (id: string) => {
-    if (expanded.includes(id)) setExpanded((prev) => prev.filter((item) => item !== id));
-    else {
-      setExpanded((prev) => [...prev, id]);
-      void load(id);
-    }
-  };
-
-  const documentRow = (document: Document, place?: string) => {
-    const spec = fileIconSpec(document.name);
-    const author = uploaders[document.created_by];
-    const isSelected = selected?.id === document.id;
-    return (
-      <li key={document.id}>
-        <button
-          type="button"
-          className={`${styles.documentRow} ${isSelected ? styles.selected : ""}`}
-          aria-pressed={isSelected}
-          disabled={busy}
-          onClick={() => setSelected(document)}
-          onDoubleClick={() => link(document)}
-        >
-          <span className={styles.icon} style={{ color: spec.color }} aria-hidden>
-            <Icon category="outlined" type={spec.type} filled={spec.filled} />
-          </span>
-          <span className={styles.documentText}>
-            <span className={styles.name}>{document.name}</span>
-            {place !== undefined && <span className={styles.meta}>{place}</span>}
-          </span>
-          <span className={styles.meta}>
-            {[date.format(new Date(document.created_at)), author].filter(Boolean).join(" · ")}
-          </span>
-        </button>
-      </li>
-    );
-  };
+  const documentRow = (document: Document, place?: string) => (
+    <FolderPickerRow
+      key={document.id}
+      icon={fileIconSpec(document.name)}
+      name={document.name}
+      detail={place}
+      meta={[date.format(new Date(document.created_at)), uploaders[document.created_by]].filter(Boolean).join(" · ")}
+      selected={selected?.id === document.id}
+      disabled={busy}
+      onClick={() => setSelected(document)}
+      onDoubleClick={() => link(document)}
+    />
+  );
 
   const loadError = (parentId: string) => (
-    <span role="alert" className={styles.state}>
+    <FolderPickerNote role="alert">
       {t("common.loadingError")}{" "}
       <Button type="button" color="primary" variant="text" size="small" onClick={() => void load(parentId)}>
         {t("common.retry")}
       </Button>
-    </span>
+    </FolderPickerNote>
   );
 
-  const renderDocuments = () => {
+  const documentsLabel = t("rework.processes.project.linkDocuments");
+  const renderPane = (): { header: string; content: ReactNode } => {
     if (search) {
       const matches = Object.values(listings)
         .flatMap((listing) => listing.documents)
         .filter((document) => document.name.toLocaleLowerCase().includes(search))
         .sort((a, b) => a.name.localeCompare(b.name));
-      return (
-        <>
-          <span className={styles.paneHeader}>
-            {crawling
-              ? t("rework.processes.project.linkSearching")
-              : t("rework.processes.project.linkResults", { count: matches.length })}
-          </span>
-          {matches.length > 0 && (
-            <ul className={styles.list} aria-label={t("rework.processes.project.linkDocuments")}>
-              {matches.map((document) => documentRow(document, folderPath(document.folder_id)))}
-            </ul>
-          )}
-          {!crawling && !matches.length && (
-            <span className={styles.state}>{t("rework.processes.project.linkNoMatch", { query: query.trim() })}</span>
-          )}
-        </>
-      );
+      return {
+        header: crawling
+          ? t("rework.processes.project.linkSearching")
+          : t("rework.processes.project.linkResults", { count: matches.length }),
+        content: (
+          <>
+            {matches.length > 0 && (
+              <FolderPickerList label={documentsLabel}>
+                {matches.map((document) => documentRow(document, folderPath(document.folder_id)))}
+              </FolderPickerList>
+            )}
+            {!crawling && !matches.length && (
+              <FolderPickerNote>{t("rework.processes.project.linkNoMatch", { query: query.trim() })}</FolderPickerNote>
+            )}
+          </>
+        ),
+      };
     }
     const listing = listings[currentFolder];
-    return (
-      <>
-        <span className={styles.paneHeader}>
-          {listing
-            ? `${folderPath(currentFolder || null)} · ${t("rework.processes.project.linkCount", { count: listing.documents.length })}`
-            : folderPath(currentFolder || null)}
-        </span>
-        {failed[currentFolder] && loadError(currentFolder)}
-        {!listing && !failed[currentFolder] && <span className={styles.state}>{t("rework.loading")}</span>}
-        {listing && listing.documents.length > 0 && (
-          <ul className={styles.list} aria-label={t("rework.processes.project.linkDocuments")}>
-            {listing.documents.map((document) => documentRow(document))}
-          </ul>
-        )}
-        {listing && listing.documents.length > 0 && (
-          <span className={styles.hint}>{t("rework.processes.project.linkHint")}</span>
-        )}
-        {listing && !listing.documents.length && (
-          <span className={styles.state}>{t("rework.processes.project.linkEmptyFolder")}</span>
-        )}
-      </>
-    );
+    const path = folderPath(currentFolder || null);
+    return {
+      header: listing
+        ? `${path} · ${t("rework.processes.project.linkCount", { count: listing.documents.length })}`
+        : path,
+      content: (
+        <>
+          {failed[currentFolder] && loadError(currentFolder)}
+          {!listing && !failed[currentFolder] && <FolderPickerNote>{t("rework.loading")}</FolderPickerNote>}
+          {listing && listing.documents.length > 0 && (
+            <>
+              <FolderPickerList label={documentsLabel}>
+                {listing.documents.map((document) => documentRow(document))}
+              </FolderPickerList>
+              <FolderPickerNote kind="hint">{t("rework.processes.project.linkHint")}</FolderPickerNote>
+            </>
+          )}
+          {listing && !listing.documents.length && (
+            <FolderPickerNote>{t("rework.processes.project.linkEmptyFolder")}</FolderPickerNote>
+          )}
+        </>
+      ),
+    };
   };
+  const pane = renderPane();
 
   return (
     <Dialog
@@ -205,39 +170,32 @@ export function LinkDeliverableDialog({
       scrollMode="children"
       compactTitle
     >
-      <div className={styles.body}>
-        <div className={styles.header}>
-          <span className={styles.subtitle}>
-            {t("rework.processes.project.linkExpected", { name: deliverableName })}
-          </span>
-          <div className={styles.search}>
-            <SearchInput
-              value={query}
-              onChange={setQuery}
-              size="xs"
-              placeholder={t("rework.processes.project.linkSearch")}
-              ariaLabel={t("rework.processes.project.linkSearch")}
-              clearAriaLabel={t("rework.processes.project.linkClearSearch")}
-            />
+      <FolderPicker
+        picker={picker}
+        rootLabel={t("rework.processes.project.linkRoot")}
+        treeLabel={t("rework.processes.project.linkFolders")}
+        treeNote={failed[ROOT] && loadError(ROOT)}
+        top={
+          <div className={styles.header}>
+            <span className={styles.subtitle}>
+              {t("rework.processes.project.linkExpected", { name: deliverableName })}
+            </span>
+            <div className={styles.search}>
+              <SearchInput
+                value={query}
+                onChange={setQuery}
+                size="xs"
+                placeholder={t("rework.processes.project.linkSearch")}
+                ariaLabel={t("rework.processes.project.linkSearch")}
+                clearAriaLabel={t("rework.processes.project.linkClearSearch")}
+              />
+            </div>
           </div>
-        </div>
-        <div className={styles.panes}>
-          <FolderTree
-            className={styles.tree}
-            listings={listings}
-            load={load}
-            expanded={expanded}
-            onToggle={toggle}
-            current={currentFolder}
-            onSelect={setCurrentFolder}
-            rootLabel={t("rework.processes.project.linkRoot")}
-            ariaLabel={t("rework.processes.project.linkFolders")}
-          >
-            {failed[ROOT] && loadError(ROOT)}
-          </FolderTree>
-          <div className={styles.documents}>{renderDocuments()}</div>
-        </div>
-      </div>
+        }
+        header={pane.header}
+      >
+        {pane.content}
+      </FolderPicker>
     </Dialog>
   );
 }
