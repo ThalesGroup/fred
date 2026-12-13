@@ -31,6 +31,19 @@ package each kind installs:
 
 ## What's in the box
 
+### Capability preparation
+
+`PreparationService` validates work and inputs, invokes the installed
+capability hooks, and publishes artifacts through the Control Plane.
+It owns the per-capability concurrency limits. It does not import Temporal
+or start a scheduler. The Temporal worker wraps these operations in activities
+and supplies heartbeats, attempt numbers and retryable errors. The workflow
+owns durable orchestration and the worker runs periodic cleanup.
+
+Run the worker integration tests against a disposable Temporal server by
+setting `FRED_TEST_TEMPORAL_ADDRESS` and running
+`pytest tests/test_preparation_temporal.py` from this package.
+
 ### `fred_runtime.app` — Agent pod factory
 
 The main entry point for building a Fred agent pod.

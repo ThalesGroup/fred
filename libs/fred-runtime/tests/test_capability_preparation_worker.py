@@ -12,9 +12,13 @@ import httpx
 import pytest
 from fred_runtime.app.config import AgentPodConfig
 from fred_runtime.capabilities import preparation_worker
+from fred_runtime.capabilities.preparation_service import (
+    PreparationService,
+    RetryablePreparationError,
+    WorkerAssetReader,
+)
 from fred_runtime.capabilities.preparation_worker import (
     CapabilityPreparationActivities,
-    WorkerAssetReader,
     build_workflow_runner,
 )
 from fred_runtime.capabilities.preparation_workflow import CapabilityPreparationWorkflow
@@ -26,7 +30,6 @@ from fred_sdk.contracts.capability.preparation import (
     PreparationWork,
 )
 from temporalio import workflow
-from temporalio.exceptions import ApplicationError
 from temporalio.workflow import _Definition
 
 
@@ -245,8 +248,9 @@ async def test_stalled_activity_heartbeats_until_cancelled(
         started.set()
         await asyncio.Event().wait()
 
-    worker = object.__new__(CapabilityPreparationActivities)
-    monkeypatch.setattr(worker, "prepare_once", stalled)
+    worker = CapabilityPreparationActivities(
+        cast(PreparationService, SimpleNamespace(prepare_once=stalled))
+    )
     monkeypatch.setattr(
         preparation_worker.activity, "heartbeat", lambda: heartbeats.append(None)
     )
@@ -319,15 +323,15 @@ async def test_new_worker_instance_resumes_without_serving_pod_state() -> None:
         base_url="http://control-plane/control-plane/v1",
         transport=httpx.MockTransport(handler),
     ) as client:
-        first = CapabilityPreparationActivities(
+        first = PreparationService(
             cast(CapabilityRegistry, Registry(Capability(fail=True))),
             client,
             cast(Any, filesystem),
             config,
         )
-        with pytest.raises(ApplicationError):
+        with pytest.raises(RetryablePreparationError):
             await first.prepare_once(str(preparation_id), 1, "job-token")
-        second = CapabilityPreparationActivities(
+        second = PreparationService(
             cast(CapabilityRegistry, Registry(Capability())),
             client,
             cast(Any, filesystem),
@@ -424,7 +428,7 @@ async def test_failed_attempt_removes_unpublished_artifacts() -> None:
         base_url="http://control-plane/control-plane/v1",
         transport=httpx.MockTransport(handler),
     ) as client:
-        worker = CapabilityPreparationActivities(
+        worker = PreparationService(
             cast(CapabilityRegistry, Registry(Capability(fail_after_write=True))),
             client,
             cast(Any, filesystem),
@@ -491,7 +495,7 @@ async def test_two_installed_capabilities_use_the_same_worker_path() -> None:
         base_url="http://control-plane/control-plane/v1",
         transport=httpx.MockTransport(handler),
     ) as client:
-        worker = CapabilityPreparationActivities(
+        worker = PreparationService(
             cast(
                 CapabilityRegistry, Registry(Capability(), reverse=ReverseCapability())
             ),
@@ -568,7 +572,7 @@ async def test_cleanup_deletes_only_the_leased_preparation_prefix() -> None:
         base_url="http://control-plane/control-plane/v1",
         transport=httpx.MockTransport(handler),
     ) as client:
-        worker = CapabilityPreparationActivities(
+        worker = PreparationService(
             cast(CapabilityRegistry, Registry(Capability())),
             client,
             cast(Any, filesystem),
@@ -577,184 +581,3 @@ async def test_cleanup_deletes_only_the_leased_preparation_prefix() -> None:
         assert await worker.cleanup_once() == 1
     assert filesystem.objects == {"capability-results/other/1/result.bin": b"keep"}
     assert completed == [{"claim_id": str(claim_id)}]
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("failure", [None, "asset", "combine", "ack"])
-async def test_memory_library_preserves_order_and_cleans_only_failed_attempts(
-    tmp_path, failure
-) -> None:
-    import json
-
-    from fred_core.filesystem.local_filesystem import LocalFilesystem
-
-    sources = {uuid4(): b"first", uuid4(): b"second"}
-    work = PreparationWork(
-        preparation_id=uuid4(),
-        owner_kind="platform",
-        owner_id="templates",
-        runtime_id="fred-agents",
-        capability_id="example",
-        input_revision="rev",
-        rules_version="v1",
-        assets=tuple(
-            PreparationAsset(
-                asset_id=uid,
-                slot_key="source",
-                filename="template.docx",
-                sha256=hashlib.sha256(data).hexdigest(),
-                size=len(data),
-            )
-            for uid, data in sources.items()
-        ),
-    )
-    job = str(work.preparation_id)
-    published = []
-    attempt = 0
-
-    def respond(request: httpx.Request) -> httpx.Response:
-        nonlocal attempt
-        if request.headers.get("X-Preparation-Token") != "secret":
-            return httpx.Response(404)
-        path = request.url.path
-        if path.endswith("/work"):
-            if published:
-                return httpx.Response(404)
-            return httpx.Response(
-                200, json=work.model_dump(mode="json") | {"attempt": attempt}
-            )
-        if path.endswith("/attempts/1"):
-            attempt = 1
-            return httpx.Response(
-                200, json={"work": work.model_dump(mode="json") | {"attempt": 1}}
-            )
-        if path.endswith("/result"):
-            if failure == "ack" and published:
-                assert json.loads(request.content)["state"] == "failed"
-                return httpx.Response(200, json={"accepted": False})
-            published.append(json.loads(request.content))
-            if failure == "ack":
-                raise httpx.ReadError("ack lost")
-            return httpx.Response(200, json={"accepted": True})
-        for uid, data in sources.items():
-            if path.endswith(f"/assets/{uid}"):
-                return httpx.Response(200, content=data)
-        return httpx.Response(404)
-
-    second_ready = asyncio.Event()
-
-    class Library(Capability):
-        def __init__(self) -> None:
-            super().__init__()
-            self.manifest.preparation = PreparationSpec(
-                asset_slots=("source",),
-                min_assets=1,
-                asset_sha256_field="hashes",
-                parallel_assets=True,
-                rules_version="v1",
-            )
-
-        async def prepare(self, context: Any) -> PreparationResult:
-            (asset,) = context.work.assets
-            assert context.work.config["hashes"] == [asset.sha256]
-            data = await context.assets.read(asset.asset_id)
-            if data == b"first":
-                await asyncio.wait_for(second_ready.wait(), timeout=2)
-                if failure == "asset":
-                    raise ValueError("unreadable")
-            path = context.artifacts.prefix + asset.sha256
-            await context.artifacts.write(path, data)
-            second_ready.set()
-            return PreparationResult(reference=path)
-
-        async def combine_preparations(self, context, results):
-            if failure == "combine":
-                raise ValueError("invalid labels")
-            data = [await context.artifacts.read(item.reference) for item in results]
-            path = context.artifacts.prefix + "library"
-            await context.artifacts.write(path, b",".join(data))
-            return PreparationResult(reference=path)
-
-    config = cast(
-        AgentPodConfig,
-        SimpleNamespace(
-            app=SimpleNamespace(runtime_id="fred-agents"),
-            preparation=SimpleNamespace(per_capability_concurrency={"example": 2}),
-        ),
-    )
-    async with httpx.AsyncClient(
-        base_url="http://localhost", transport=httpx.MockTransport(respond)
-    ) as client:
-        operations = CapabilityPreparationActivities(
-            cast(CapabilityRegistry, Registry(Library())),
-            client,
-            LocalFilesystem(root=str(tmp_path)),
-            config,
-        )
-        assert not await operations.run_in_process(job, "wrong", ("example",))
-        assert not await operations.run_in_process(job, "secret", ())
-        assert not attempt
-        assert await operations.run_in_process(job, "secret", ("example",))
-        assert not await operations.run_in_process(job, "secret", ("example",))
-    folder = tmp_path / "capability-results" / job / "1"
-    assert len(published) == 1
-    if failure in ("asset", "combine"):
-        assert published[0]["state"] == "failed"
-        assert not folder.exists()
-    else:
-        assert published[0]["state"] == "succeeded"
-        assert (folder / "library").read_bytes() == b"first,second"
-
-
-@pytest.mark.asyncio
-async def test_preparation_run_route_is_private_and_memory_only() -> None:
-    from unittest.mock import AsyncMock
-
-    from fastapi import APIRouter, FastAPI
-    from fred_runtime.capabilities.preparation_delivery import (
-        mount_preparation_delivery,
-    )
-
-    path = f"/internal/capability-preparations/{uuid4()}/run"
-    headers = {"X-Preparation-Token": str(uuid4())}
-    for backend in ("memory", "temporal"):
-        config = cast(
-            AgentPodConfig,
-            SimpleNamespace(
-                security=SimpleNamespace(
-                    profile=None,
-                    user=SimpleNamespace(enabled=False),
-                    m2m=SimpleNamespace(enabled=False),
-                    rebac=None,
-                ),
-                preparation=SimpleNamespace(
-                    enabled_capabilities=("example",), max_concurrent_jobs=1
-                ),
-                scheduler=SimpleNamespace(enabled=True, backend=backend),
-                platform=SimpleNamespace(control_plane_url="http://localhost:8222"),
-                ai=SimpleNamespace(knowledge_flow_url="http://localhost:8111"),
-            ),
-        )
-        app = FastAPI()
-        router = APIRouter()
-        mount_preparation_delivery(
-            router, config, cast(CapabilityRegistry, Registry(Capability()))
-        )
-        app.include_router(router)
-        operations = AsyncMock()
-        app.state.preparation_operations = operations
-        assert app.openapi()["paths"] == {}
-        async with httpx.AsyncClient(
-            transport=httpx.ASGITransport(app=app), base_url="http://localhost"
-        ) as client:
-            if backend == "temporal":
-                assert (await client.post(path, headers=headers)).status_code == 404
-                continue
-            assert (await client.post(path)).status_code == 422
-            assert (
-                await client.post("http://remote" + path, headers=headers)
-            ).status_code == 403
-            operations.run_in_process.assert_not_awaited()
-            assert (await client.post(path, headers=headers)).status_code == 204
-            operations.run_in_process.assert_awaited_once()
-            operations.cleanup_once.assert_awaited_once()

@@ -19,11 +19,61 @@ from fred_core.security.fork_workload import loopback_service
 
 from fred_runtime.app.config import AgentPodConfig
 from fred_runtime.app.dependencies import get_pod_container_from_app
+from fred_runtime.capabilities.preparation_service import PreparationService
 from fred_runtime.capabilities.registry import CapabilityRegistry
 from fred_runtime.capabilities.text_client import KnowledgeFlowTextClient
 from fred_runtime.capabilities.vision_client import KnowledgeFlowVisionClient
 
 logger = logging.getLogger(__name__)
+
+
+async def run_in_process(
+    service: PreparationService,
+    preparation_id: str,
+    worker_token: str,
+    enabled: tuple[str, ...],
+) -> bool:
+    """Execute one local attempt. A manual retry gets a new preparation ID."""
+    work = await service.get_work(preparation_id, worker_token)
+    if work is None or work.attempt or work.capability_id not in enabled:
+        return False
+    _, spec = service.resolve_capability(work)
+    attempt = 1
+    async with asyncio.timeout(spec.timeout_seconds):
+        if not spec.parallel_assets:
+            await service.prepare_once(
+                preparation_id, attempt, worker_token, retry_on_failure=False
+            )
+            return True
+        if not await service.begin_parallel_preparation(
+            preparation_id, attempt, worker_token
+        ):
+            return False
+
+        # The input contract bounds the number of assets. Wait for sibling
+        # cancellation before cleanup and preserve input order on success.
+        try:
+            async with asyncio.TaskGroup() as group:
+                tasks = [
+                    group.create_task(
+                        service.prepare_capability_asset(
+                            preparation_id, attempt, index, worker_token
+                        )
+                    )
+                    for index in range(len(work.assets))
+                ]
+            await service.complete_parallel_preparation(
+                preparation_id, attempt, [task.result() for task in tasks], worker_token
+            )
+        except Exception:
+            # Publication may have committed even if the response was lost.
+            # Only an accepted failure proves the files are safe to remove.
+            failure = await service.fail_parallel_preparation(
+                preparation_id, attempt, worker_token
+            )
+            if failure is not None and failure.json()["accepted"] is True:
+                await service.cleanup_parallel_preparation(preparation_id, attempt)
+    return True
 
 
 def mount_preparation_delivery(
@@ -52,10 +102,6 @@ def mount_preparation_delivery(
             "In-process template preparation requires the single-user loopback stack"
         )
 
-    from fred_runtime.capabilities.preparation_worker import (
-        CapabilityPreparationActivities,
-    )
-
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         # Share the pod filesystem and one pool per service across jobs. Keep
@@ -70,7 +116,7 @@ def mount_preparation_delivery(
                 timeout=httpx.Timeout(70, connect=5),
             ) as models,
         ):
-            app.state.preparation_operations = CapabilityPreparationActivities(
+            app.state.preparation_service = PreparationService(
                 registry,
                 client,
                 get_pod_container_from_app(app).get_filesystem(),
@@ -93,18 +139,16 @@ def mount_preparation_delivery(
             request.client.host, request.url.hostname
         ):
             raise HTTPException(403, "local_preparation_requires_loopback")
-        operations: CapabilityPreparationActivities = (
-            request.app.state.preparation_operations
-        )
+        service: PreparationService = request.app.state.preparation_service
         # The Control Plane background task awaits this private request. Its
         # per-job token is validated by /work before any file or model access.
         async with slots:
-            if not await operations.run_in_process(
-                str(preparation_id), str(token), enabled
+            if not await run_in_process(
+                service, str(preparation_id), str(token), enabled
             ):
                 raise HTTPException(404, "preparation_unavailable")
             try:
-                await operations.cleanup_once()
+                await service.cleanup_once()
             except Exception:
                 logger.warning("Preparation cleanup deferred", exc_info=True)
         return Response(status_code=204)

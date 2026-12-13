@@ -8014,8 +8014,10 @@ asset references and sending the public response. It holds no SQL connection
 during that call. The Runtime validates the per-preparation token through the
 Control Plane before reading files or calling Knowledge Flow.
 
-The API uses the worker's installed preparation hooks, concurrency limits,
-artifact store and result callbacks. Word analyses run concurrently and combine
+The API and Temporal activities call the same `PreparationService` for input
+validation, installed hooks, per-capability concurrency limits, artifact storage
+and publication. Only the worker sends Temporal heartbeats. The pod factory
+mounts the local route for any configured capability. Parallel assets combine
 in upload order. A failed combination can delete the attempt's files only after
 the Control Plane accepts the failure. A superseded or expired attempt cannot
 publish. Local retry creates a new preparation ID with the original inputs.
