@@ -642,8 +642,9 @@ async fn reader_attaches_privately_to_own_conversation() {
     assert_eq!(code, 201, "{sibling}");
     used += sibling["size"].as_i64().unwrap();
 
-    // Other readers of the space find no such conversation; a team admin reads no content at all.
-    for (user, refused) in [("alice", 404), ("writer", 404), ("owner", 403)] {
+    // Other members of the space, its owner included (#3661), find no such conversation.
+    for user in ["alice", "writer", "owner"] {
+        let refused = 404;
         assert_eq!(
             status(&d, user, "GET", &download_path).await,
             refused,

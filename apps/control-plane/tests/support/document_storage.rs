@@ -694,7 +694,8 @@ async fn document_creation_reads_conflicts_receipts_and_safe_download() {
         to_bytes(content.into_body(), 1024 * 1024).await.unwrap(),
         bytes
     );
-    for user in ["owner", "stranger", "outsider"] {
+    // Owner implies membership (#3661): it reads originals but cannot upload them.
+    for (user, expected) in [("owner", 200), ("stranger", 403), ("outsider", 404)] {
         assert_eq!(
             d.json(
                 user,
@@ -704,7 +705,8 @@ async fn document_creation_reads_conflicts_receipts_and_safe_download() {
             )
             .await
             .0,
-            if user == "outsider" { 404 } else { 403 }
+            expected,
+            "{user}"
         );
     }
     assert_eq!(
@@ -3115,36 +3117,37 @@ async fn marketplace_agent_originals_are_copied_and_prepared_independently() {
         200
     );
     // Publication admits catalogue participants without granting access to pending proposals.
-    let response = d
-        .request(
-            "reader",
-            "GET",
-            &content_path,
-            Body::empty(),
-            "application/json",
-            None,
-        )
-        .await;
-    assert_eq!(response.status(), 200);
-    assert_eq!(
-        to_bytes(response.into_body(), 1000).await.unwrap().as_ref(),
-        b"frozen configuration original"
-    );
-    for actor in ["technical", "outsider"] {
-        assert_eq!(
-            d.request(
+    // The organization admin is a member of its organization (#3661), hence a participant.
+    for actor in ["reader", "technical"] {
+        let response = d
+            .request(
                 actor,
                 "GET",
                 &content_path,
                 Body::empty(),
                 "application/json",
-                None
+                None,
             )
-            .await
-            .status(),
-            404
+            .await;
+        assert_eq!(response.status(), 200, "{actor}");
+        assert_eq!(
+            to_bytes(response.into_body(), 1000).await.unwrap().as_ref(),
+            b"frozen configuration original"
         );
     }
+    assert_eq!(
+        d.request(
+            "outsider",
+            "GET",
+            &content_path,
+            Body::empty(),
+            "application/json",
+            None
+        )
+        .await
+        .status(),
+        404
+    );
     assert_eq!(
         d.json(
             "writer",
