@@ -68,6 +68,7 @@ from fred_runtime.runtime_support.ask_user import (
     AskUserArgs,
     ask_user,
 )
+from fred_runtime.runtime_support.tool_approval import proposes_action
 from fred_runtime.runtime_support.tool_execution import result_failure
 
 from .react_tool_rendering import (
@@ -143,6 +144,8 @@ class FredRuntimeToolSpec:
     mcp_server_id: str | None = None
     mcp_trusted_service: str | None = None
     display_name: str | None = None
+    # A native tool that asks the person from inside its call (agent action).
+    proposes_action: bool = False
 
 
 class ReActRuntimeToolResolver:
@@ -642,6 +645,7 @@ class ReActRuntimeToolResolver:
             mcp_trusted_service=metadata.get("mcp_trusted_service")
             if isinstance(metadata, dict)
             else None,
+            proposes_action=proposes_action(runtime_tool),
         )
 
     def _claim_runtime_name(

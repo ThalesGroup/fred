@@ -106,7 +106,10 @@ from fred_runtime.react.react_tool_binding import (
 )
 from fred_runtime.react.react_tool_resolution import ReActRuntimeToolResolver
 from fred_runtime.runtime_support.run_scope import in_nested_run
-from fred_runtime.runtime_support.tool_approval import CapabilityHitlBinding
+from fred_runtime.runtime_support.tool_approval import (
+    CapabilityHitlBinding,
+    exempt_agent_actions,
+)
 from fred_runtime.runtime_support.turn_steering import TurnSteeringMiddleware
 from fred_runtime.skills.catalog import PlatformSkills
 from fred_runtime.skills.native import (
@@ -335,10 +338,12 @@ class DeepAgentRuntime(ReActRuntime):
                 child_permissions, self.services.skills
             )
         child_filesystem = DeepConversationFilesystemPort(backend, child_permissions)
+        tools = [bound_tool.tool for bound_tool in bound_tools]
+        subagent_tools = [tool.tool for tool in child_bound_tools]
         compiled_agent = _create_compiled_deep_agent(
             model=self._model,
-            tools=[bound_tool.tool for bound_tool in bound_tools],
-            subagent_tools=[tool.tool for tool in child_bound_tools],
+            tools=tools,
+            subagent_tools=subagent_tools,
             system_prompt=system_prompt,
             subagent_system_prompt=child_system_prompt,
             checkpointer=cast(Checkpointer, self.services.checkpointer),
@@ -346,7 +351,7 @@ class DeepAgentRuntime(ReActRuntime):
                 tracer=self.services.tracer,
                 kpi=self.services.kpi_writer,
                 binding=binding,
-                approval_policy=policy.tool_approval,
+                approval_policy=exempt_agent_actions(policy.tool_approval, tools),
                 available_tool_names=available_tool_names,
                 capability_block=capability_block,
                 filesystem=filesystem,
@@ -357,7 +362,9 @@ class DeepAgentRuntime(ReActRuntime):
                 tracer=self.services.tracer,
                 kpi=self.services.kpi_writer,
                 binding=binding,
-                approval_policy=policy.tool_approval,
+                approval_policy=exempt_agent_actions(
+                    policy.tool_approval, subagent_tools
+                ),
                 available_tool_names=child_available_tool_names,
                 capability_block=child_capability_block,
                 filesystem=child_filesystem,

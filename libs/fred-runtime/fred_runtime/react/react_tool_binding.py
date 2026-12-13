@@ -44,6 +44,7 @@ from fred_sdk.contracts.prompt_utils import escape_reserved_prompt_tags
 from fred_sdk.contracts.runtime import TracerPort
 from langchain_core.tools import BaseTool, StructuredTool
 
+from fred_runtime.runtime_support.tool_approval import PROPOSES_ACTION_METADATA_KEY
 from fred_runtime.runtime_support.tool_capture import (
     active_tool_capture,
     link_tool_span,
@@ -367,6 +368,7 @@ class ReActToolBinder:
                         else None
                     ),
                     BUILTIN_TOOL_METADATA_KEY: spec.is_builtin,
+                    PROPOSES_ACTION_METADATA_KEY: spec.proposes_action,
                 },
             ),
             mcp_server_id=spec.mcp_server_id,

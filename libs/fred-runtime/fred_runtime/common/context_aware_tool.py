@@ -34,6 +34,7 @@ from fred_sdk.contracts.runtime import unwrap_run_stop_error
 from fred_sdk.contracts.services import FredService
 from fred_sdk.support.mcp_utils import normalize_mcp_content
 from langchain_core.tools import BaseTool, ToolException
+from langgraph.errors import GraphBubbleUp
 from pydantic import Field
 
 from fred_runtime.common.kf_base_client import reported_failure
@@ -705,6 +706,10 @@ class ContextAwareTool(BaseTool):
             # Never swallow cancellation — re-raise so asyncio's cancellation
             # semantics stay intact. `ToolObservabilityMiddleware` records the
             # "cancelled" outcome around the whole call, including this one.
+            raise
+        except GraphBubbleUp:
+            # A pause for the person (a tool asking them to decide) is graph
+            # control flow, never a tool failure.
             raise
         except Exception as e:
             run_stop = unwrap_run_stop_error(e)

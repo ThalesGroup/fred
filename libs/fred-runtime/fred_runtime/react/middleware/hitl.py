@@ -38,11 +38,13 @@ from langgraph.types import interrupt
 
 from fred_runtime.runtime_support.run_scope import in_nested_run
 from fred_runtime.runtime_support.tool_approval import (
+    DELEGATED_APPROVAL_REFUSAL,
     CapabilityHitlBinding,
     GatedToolCall,
     ToolApproval,
     build_tool_approval_request,
     is_tool_approval_granted,
+    proposes_action,
     tool_approval_refusal_message,
 )
 from fred_runtime.support.filesystem_context import rewrite_filesystem_tool_arguments
@@ -188,17 +190,11 @@ class FredHitlMiddleware(AgentMiddleware):
         return None
 
 
-# What a run that cannot reach a person reads when it calls a gated tool anyway
-# (the tool is hidden from it, but a prompt or a result may still name it).
+# What a native child reads when it calls a gated tool anyway (the tool is hidden
+# from it, but a prompt or a result may still name it).
 _NATIVE_CHILD_REFUSAL = (
     "This tool requires human approval, which is unavailable in a delegated "
     "task. Ask the parent agent to run it directly."
-)
-_DELEGATED_REFUSAL = (
-    "This tool needs a person's approval, which an agent called by another "
-    "agent cannot get: it was not run, and nothing it would do was done. "
-    "In your answer, say what you prepared and that this step still needs "
-    "the user."
 )
 
 
@@ -228,7 +224,9 @@ class DeepChildHitlMiddleware(FredHitlMiddleware):
         )
         # Built inside the callee task, so this reads the run it gates.
         self._delegated = in_nested_run()
-        self._refusal = _DELEGATED_REFUSAL if self._delegated else _NATIVE_CHILD_REFUSAL
+        self._refusal = (
+            DELEGATED_APPROVAL_REFUSAL if self._delegated else _NATIVE_CHILD_REFUSAL
+        )
 
     async def awrap_model_call(
         self,
@@ -251,6 +249,7 @@ class DeepChildHitlMiddleware(FredHitlMiddleware):
             return not (
                 self._approval.requires_human_approval(name)
                 or (bound is not None and bound.spec.require)
+                or proposes_action(tool)
             )
 
         kept = [tool for tool in request.tools if visible(tool)]

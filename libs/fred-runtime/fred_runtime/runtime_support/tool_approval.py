@@ -26,10 +26,12 @@ from fred_sdk.contracts.capability import CapabilityContext, HitlGateRequest, Hi
 from fred_sdk.contracts.context import BoundRuntimeContext, JsonScalar
 from fred_sdk.contracts.models import ToolApprovalPolicy
 from fred_sdk.contracts.runtime import (
+    AGENT_ACTION_STAGE,
     HumanChoiceOption,
     HumanInputRequest,
     PendingToolCall,
 )
+from langchain_core.tools import BaseTool
 
 from fred_runtime.execution_errors import localize
 
@@ -88,6 +90,89 @@ _APPROVAL = {
         "cancel_many": "Ne pas exécuter ces outils et terminer le tour.",
     },
 }
+
+
+# Bound-tool metadata of a native tool that proposes an agent action: it asks the
+# person from inside its call, on a card Control Plane owns, so the pre-call gate
+# never asks again and a run nobody can approve never sees it.
+PROPOSES_ACTION_METADATA_KEY = "fred.proposes_action"
+
+# What a run that cannot reach a person reads when it calls a tool needing their
+# approval anyway (the tool is hidden from it, but a prompt or a result may still name it).
+DELEGATED_APPROVAL_REFUSAL = (
+    "This tool needs a person's approval, which an agent called by another "
+    "agent cannot get: it was not run, and nothing it would do was done. "
+    "In your answer, say what you prepared and that this step still needs "
+    "the user."
+)
+
+_AGENT_ACTION = {
+    "en": {
+        "title": "Confirm the agent's action",
+        "question": "The agent asks to make this change in your space.",
+    },
+    "fr": {
+        "title": "Confirmer l'action de l'agent",
+        "question": "L'agent demande à faire cette modification dans votre espace.",
+    },
+}
+
+
+def proposes_action(tool: object) -> bool:
+    metadata = getattr(tool, "metadata", None)
+    return isinstance(metadata, Mapping) and bool(
+        metadata.get(PROPOSES_ACTION_METADATA_KEY)
+    )
+
+
+def build_agent_action_request(
+    *,
+    language: str | None,
+    action_id: str,
+    tool_call_id: str | None,
+    tool_name: str,
+    tool_args: Mapping[str, object],
+) -> HumanInputRequest:
+    """The pause for one proposed agent action: one card per proposal, whose
+    occurrence is the proposal's id, so it stays distinct even when a provider
+    reuses tool call ids."""
+
+    texts = localize(_AGENT_ACTION, language)
+    approval = localize(_APPROVAL, language)
+    return HumanInputRequest(
+        stage=AGENT_ACTION_STAGE,
+        title=texts["title"],
+        question=texts["question"],
+        choices=(
+            HumanChoiceOption(id="proceed", label=approval["proceed"], default=True),
+            HumanChoiceOption(id="cancel", label=approval["cancel"]),
+        ),
+        occurrence_id=action_id,
+        pending_calls=(
+            PendingToolCall(
+                tool_call_id=tool_call_id or "",
+                tool_name=tool_name,
+                args_preview=_truncate_for_human_review(dict(tool_args)),
+            ),
+        ),
+    )
+
+
+def exempt_agent_actions(
+    policy: ToolApprovalPolicy, tools: Sequence[BaseTool]
+) -> ToolApprovalPolicy:
+    """The operator policy without the tools that already ask the person."""
+
+    proposing = {tool.name for tool in tools if proposes_action(tool)}
+    if not proposing or not proposing.intersection(policy.always_require_tools):
+        return policy
+    return policy.model_copy(
+        update={
+            "always_require_tools": tuple(
+                name for name in policy.always_require_tools if name not in proposing
+            )
+        }
+    )
 
 
 def tool_approval_refusal_message(language: str | None) -> str:
