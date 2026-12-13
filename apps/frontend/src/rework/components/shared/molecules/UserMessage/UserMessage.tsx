@@ -130,12 +130,14 @@ export function UserMessage({
               {token.kind === "prompt" ? (
                 <CommandTurn
                   command={token.shown}
+                  prefix={displayedText[token.from]}
                   inline
                   onOpen={onOpenCommand && (() => onOpenCommand(token.index))}
                 />
               ) : (
                 <SkillBadge
                   name={token.name}
+                  prefix={displayedText[token.from]}
                   builtin={builtinSkillNames?.includes(token.name)}
                   description={skillSummaries?.get(token.name)?.description ?? skillDescription ?? undefined}
                   onOpen={onOpenSkill}

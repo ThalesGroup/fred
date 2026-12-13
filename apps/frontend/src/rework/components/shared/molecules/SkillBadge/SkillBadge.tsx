@@ -10,19 +10,20 @@ import styles from "./SkillBadge.module.css";
 
 interface SkillBadgeProps {
   name: string;
+  prefix?: string;
   description?: string | null;
   builtin?: boolean;
   onOpen?: (name: string) => void;
 }
 
-export function SkillBadge({ name, description, builtin, onOpen }: SkillBadgeProps) {
+export function SkillBadge({ name, prefix, description, builtin, onOpen }: SkillBadgeProps) {
   const { t } = useTranslation();
   const display = skillPresentation(t, { name, description, builtin });
   const hint = skillTooltip(display.title, display.description);
   const content = (
     <>
       <Icon category="outlined" type="customPlatformSkill" />
-      <span className={styles.name} data-skill-name={name}>
+      <span className={styles.name} data-skill-name={name} data-skill-prefix={prefix}>
         {display.title}
       </span>
     </>

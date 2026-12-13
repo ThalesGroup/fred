@@ -144,7 +144,7 @@ export const ADVANCED_CHAT_TOUR: TourDefinition = {
       key: "typeSlash",
       anchor: TOUR_ANCHORS.chatComposer,
       side: "top",
-      typeToContinue: "/",
+      continueWhenShown: TOUR_ANCHORS.chatCommandMenu,
       keepFocus: true,
       helpPage: "features/commands",
     },

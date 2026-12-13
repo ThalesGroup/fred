@@ -749,9 +749,11 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
   // One identity for every token and across keystrokes, so no token is
   // rebuilt as the user types: the activated token says which prompt it is.
   const openPromptPreview = useCallback(
-    ({ promptId, promptTeamId, command, name }: InlinePromptTarget) => {
+    ({ promptId, promptTeamId, command, prefix = "/", name }: InlinePromptTarget) => {
       const open = previewPromptIdRef.current === promptId;
-      setActivePushDrawer(open ? null : { kind: "prompt-preview", promptId, promptTeamId, command, promptName: name });
+      setActivePushDrawer(
+        open ? null : { kind: "prompt-preview", promptId, promptTeamId, command: prefix + command, promptName: name },
+      );
       if (!open) void fetchPromptPreview({ teamId: promptTeamId, promptId });
     },
     [fetchPromptPreview],
@@ -912,10 +914,12 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
     // a usable list shows the whole text under its single command.
     const entry =
       turn.promptIndex === undefined ? undefined : usablePromptList(turn.command, turn.text)?.[turn.promptIndex];
+    const offset = entry?.draft_offset ?? turn.command.draft_command_offset ?? 0;
+    const prefix = turn.command.draft_text?.[offset] === "$" ? "$" : "/";
     setActivePushDrawer({
       kind: "command-prompt",
       text: entry ? turn.text.slice(entry.text_offset, entry.text_offset + entry.text_length) : turn.text,
-      command: (entry ?? turn.command).command,
+      command: prefix + (entry ?? turn.command).command,
       promptName: (entry ?? turn.command).prompt_name ?? null,
     });
   }, []);

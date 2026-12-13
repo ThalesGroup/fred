@@ -50,7 +50,7 @@ export default function CommandPromptPanel({
     >
       <div className={styles.header}>
         {promptName && <span className={styles.name}>{promptName}</span>}
-        {command && <span className={styles.slug}>/{command}</span>}
+        {command && <span className={styles.slug}>{command}</span>}
       </div>
       {status ? (
         <p className={styles.text} role="status">
