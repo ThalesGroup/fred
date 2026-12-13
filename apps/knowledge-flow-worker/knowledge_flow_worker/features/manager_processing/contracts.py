@@ -25,6 +25,7 @@ FailureCode = Literal[
     "worker_failed",
     "deadline_exceeded",
     "delivery_unknown",
+    "superseded",
 ]
 
 

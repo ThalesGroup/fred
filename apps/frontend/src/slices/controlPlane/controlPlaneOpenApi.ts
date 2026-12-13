@@ -4999,7 +4999,8 @@ export type AgentActionFailure = {
   /** `forbidden`, `not_found`, `invalid`, `quota_exceeded`, `name_conflict`, `conflict`,
     `knowledge_base_managed`, `content_changed`, `extension_changed`,
     `file_too_large`, `upload_timeout`, `interrupted`, `process_refused`,
-    `processing_active`, `retrieval_pending`, `folder_not_empty`, `upload_pending`, or
+    `processing_active`, `retrieval_pending`, `version_pending`, `folder_not_empty`,
+    `upload_pending`, or
     another error code of the operation. */
   code: string;
   denial?: AgentActionDenial | null;
@@ -5721,7 +5722,8 @@ export type FailureCode =
   | "capacity_exceeded"
   | "worker_failed"
   | "deadline_exceeded"
-  | "delivery_unknown";
+  | "delivery_unknown"
+  | "superseded";
 export type Failure = {
   code: FailureCode;
   generation?: string | null;

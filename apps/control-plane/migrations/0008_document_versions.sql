@@ -18,15 +18,34 @@ alter table document_upload
         keep_replaced is null or (keep_replaced >= interval '0' and expected_content_id is not null
             and purpose = 'source' and kb_run_id is null));
 
+-- Whether a new version of a document is on its way: reserved, its bytes not yet
+-- stored. One at a time (document_upload_writer): another version waits for it.
+create function document_version_pending(uuid) returns boolean language sql stable as $$
+    select exists(select 1 from document_upload where target_document_id=$1
+        and status='pending')
+$$;
+
 -- Whether work in flight carries a document's current content: its processing, or a
--- new version on its way. Renames, moves, deletions, new versions and processing
--- starts wait for it: the one busy rule.
+-- new version on its way. Renames, moves, deletions and processing starts wait for it:
+-- the one busy rule. A new version does not wait for processing: it supersedes it, and
+-- the run it ends can never publish (its outcome is final, and publication requires a
+-- succeeded run).
 create function document_busy(uuid) returns boolean language sql stable as $$
     select exists(select 1 from document_processing where document_id=$1
             and status in ('pending','running'))
-        or exists(select 1 from document_upload where target_document_id=$1
-            and status='pending')
+        or document_version_pending($1)
 $$;
+
+-- A run a new version superseded ends `failed` with `superseded`. When it was ever
+-- dispatched, the dispatcher asks Temporal to cancel its workflow at `cancel_due_at`,
+-- so it stops consuming the worker; meanwhile its next write or claim is refused. The
+-- column is cleared once Temporal answered.
+alter table document_processing
+    add column cancel_due_at timestamptz,
+    add constraint processing_cancel_superseded
+        check (cancel_due_at is null or (status = 'failed' and error_code = 'superseded'));
+create index document_processing_cancellation on document_processing (cancel_due_at, id)
+    where cancel_due_at is not null;
 
 -- A document's versions: its current content, and the previous ones still kept. Old
 -- versions count in no quota: like deleted documents, they are bytes awaiting purge.

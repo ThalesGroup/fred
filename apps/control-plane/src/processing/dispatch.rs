@@ -18,7 +18,8 @@ use temporalio_common::protos::temporal::api::{
     common::v1::{Payload, Payloads, WorkflowExecution, WorkflowType},
     taskqueue::v1::TaskQueue,
     workflowservice::v1::{
-        DescribeNamespaceRequest, DescribeWorkflowExecutionRequest, StartWorkflowExecutionRequest,
+        DescribeNamespaceRequest, DescribeWorkflowExecutionRequest,
+        RequestCancelWorkflowExecutionRequest, StartWorkflowExecutionRequest,
     },
 };
 use uuid::Uuid;
@@ -140,8 +141,79 @@ async fn settle(
 /// Repeat bounded ticks while each one leases a full batch.
 async fn drain(pool: &PgPool, config: &ProcessingConfig, client: &Client) -> Result<()> {
     dispatch_reindexes(pool, config, client).await?;
+    cancel_superseded(pool, config, client).await?;
     while tick(pool, config, client).await? == config.limits.batch as usize {}
     Ok(())
+}
+
+/// A run a new version superseded, whose workflow is still to be cancelled.
+#[derive(sqlx::FromRow)]
+struct Cancellation {
+    id: Uuid,
+    workflow_id: String,
+}
+
+/// Asks Temporal to cancel the workflows of runs new versions superseded, one bounded
+/// batch per drain. Their outcome is already final in SQL and their writes and claims are
+/// refused, so this only frees the worker sooner. A run still being delivered waits for
+/// its delivery lease; a workflow Temporal no longer runs needs nothing more; any other
+/// answer is asked again later.
+async fn cancel_superseded(
+    pool: &PgPool,
+    config: &ProcessingConfig,
+    client: &Client,
+) -> Result<()> {
+    let rows: Vec<Cancellation> = sqlx::query_as(
+        "with due as (
+           select id from document_processing
+           where cancel_due_at<=now() and (dispatch_until is null or dispatch_until<now())
+           order by cancel_due_at,id limit $1 for update skip locked
+         )
+         update document_processing p set cancel_due_at=clock_timestamp()+make_interval(secs=>$2)
+         from due where p.id=due.id returning p.id,p.workflow_id",
+    )
+    .bind(i64::from(config.limits.batch))
+    .bind(RETRY_DELAY.as_secs_f64())
+    .fetch_all(pool)
+    .await?;
+    stream::iter(rows.into_iter().map(Ok::<_, anyhow::Error>))
+        .try_for_each_concurrent(DISPATCH_CONCURRENCY, |row| async move {
+            let request = RequestCancelWorkflowExecutionRequest {
+                namespace: config.temporal.namespace.clone(),
+                workflow_execution: Some(WorkflowExecution {
+                    workflow_id: row.workflow_id,
+                    run_id: String::new(),
+                }),
+                identity: "control-plane".into(),
+                request_id: row.id.to_string(),
+                reason: "superseded by a new version of the document".into(),
+                ..Default::default()
+            };
+            let answered = tokio::time::timeout(
+                Duration::from_secs(config.temporal.rpc_timeout_seconds),
+                client
+                    .clone()
+                    .request_cancel_workflow_execution(Request::new(request)),
+            )
+            .await;
+            match answered {
+                Ok(Ok(_)) => {}
+                Ok(Err(e)) if e.code() == Code::NotFound => {}
+                _ => {
+                    tracing::warn!(operation_id=%row.id, error_code="temporal_cancel_uncertain",
+                        "Superseded processing cancellation will be asked again");
+                    return Ok(());
+                }
+            }
+            sqlx::query("update document_processing set cancel_due_at=null where id=$1")
+                .bind(row.id)
+                .execute(pool)
+                .await?;
+            tracing::info!(operation_id=%row.id, outcome="cancelled",
+                "Superseded processing workflow cancellation requested");
+            Ok(())
+        })
+        .await
 }
 
 #[derive(sqlx::FromRow)]

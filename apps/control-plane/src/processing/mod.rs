@@ -51,6 +51,9 @@ pub fn conflict(code: &'static str) -> AppError {
             "processing_active" => {
                 "Work is under way on this document: processing, a new version, or its entry into or exit from search. Try again once that is done."
             }
+            "version_pending" => {
+                "Another new version of this document is being stored. Try again once that is done."
+            }
             "retrieval_pending" => {
                 "This document is entering or leaving search; try again once that is done."
             }

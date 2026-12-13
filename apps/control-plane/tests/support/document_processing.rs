@@ -126,6 +126,17 @@ async fn commit_rows(
     chunks: i64,
     rows: Option<i64>,
 ) -> Summary {
+    try_commit(p, d, files, chunks, rows).await.unwrap()
+}
+
+/// Stages `files` for the claimed stage `d` and asks to commit them, as a worker does.
+async fn try_commit(
+    p: &Processing,
+    d: &Descriptor,
+    files: &[(&str, &[u8])],
+    chunks: i64,
+    rows: Option<i64>,
+) -> control_plane::error::AppResult<Summary> {
     let mut artifacts = vec![];
     for (name, bytes) in files {
         let metadata = json!({"identity":{"document_uid":d.work.document_id},"source":{"retrievable":chunks>0},"processing":{"stages":{"vector":if chunks>0 {"done"} else {"not_started"}}}}).to_string();
@@ -164,7 +175,6 @@ async fn commit_rows(
         },
     }))
     .await
-    .unwrap()
 }
 
 /// Whether Knowledge Flow may search the organization's corpus with its locked model.

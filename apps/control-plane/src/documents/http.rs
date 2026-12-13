@@ -370,8 +370,9 @@ async fn move_document(
 /// Add an uploaded file as a new version of a drive document. The document keeps its
 /// identity, name and links; the file needs its extension. A document never processed
 /// takes the version at once; a processed one when the version's processing publishes it,
-/// with the profile of its current index. The version replaced stays retrievable for the
-/// space's retention period.
+/// with the profile of its current index. Processing still in flight is superseded: the
+/// version is processed instead, with that run's profile. The version replaced stays
+/// retrievable for the space's retention period.
 #[utoipa::path(post,path="/documents/{id}/versions",params(("id"=Uuid,Path),("Idempotency-Key"=Uuid,Header,description="Caller-chosen request UUID; replaying it is safe")),request_body(content=FileUpload,content_type="multipart/form-data"),responses(
 (status=201,description="Stored",body=UploadReceipt),
 (status=200,description="Replay of a stored request key",body=UploadReceipt),
@@ -380,7 +381,7 @@ async fn move_document(
 (status=403,body=crate::error::ErrorBody),
 (status=404,body=crate::error::ErrorBody),
 (status=408,description="`upload_timeout`",body=crate::error::ErrorBody),
-(status=409,description="`processing_active`: processing, another version or a search inclusion change is under way; `knowledge_base_managed`, `content_changed`, `idempotency_conflict`, `upload_in_progress` or `upload_expired`",body=crate::error::ErrorBody),
+(status=409,description="`version_pending`: another version is being stored; `retrieval_pending`: a search inclusion change is under way; `knowledge_base_managed`, `content_changed`, `idempotency_conflict`, `upload_in_progress` or `upload_expired`. Processing in flight is superseded, not refused",body=crate::error::ErrorBody),
 (status=413,description="`file_too_large`",body=crate::error::ErrorBody),
 (status=422,description="`quota_exceeded`, `extension_changed`, or an invalid filename",body=crate::error::ErrorBody),
 (status=429,description="`transfer_capacity`: honour `Retry-After`",body=crate::error::ErrorBody),
@@ -422,7 +423,7 @@ async fn add_version(
 (status=403,description="No Write on the document, or no Read on the source",body=crate::error::ErrorBody),
 (status=404,description="Unknown document, source or version",body=crate::error::ErrorBody),
 (status=408,description="`upload_timeout`",body=crate::error::ErrorBody),
-(status=409,description="`processing_active`, `knowledge_base_managed`, `content_changed`, `idempotency_conflict`, `upload_in_progress` or `upload_expired`",body=crate::error::ErrorBody),
+(status=409,description="`version_pending`, `retrieval_pending`, `knowledge_base_managed`, `content_changed`, `idempotency_conflict`, `upload_in_progress` or `upload_expired`. Processing in flight is superseded, not refused",body=crate::error::ErrorBody),
 (status=413,description="`file_too_large`",body=crate::error::ErrorBody),
 (status=422,description="`quota_exceeded`, `extension_changed`, or an invalid source",body=crate::error::ErrorBody),
 (status=429,description="`transfer_capacity`: honour `Retry-After`",body=crate::error::ErrorBody),

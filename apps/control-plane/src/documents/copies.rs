@@ -588,7 +588,17 @@ impl Storage {
         if let Some(provenance) = copy.provenance {
             provenance.require_executing(&mut tx).await?;
         }
+        // The version reserved, the run in flight on the content it replaces ends.
+        let superseded = match target {
+            Some(document) => super::versions::supersede(&mut tx, document).await?,
+            None => None,
+        };
         tx.commit().await?;
+        if let (Some(operation), Some(document)) = (superseded, target) {
+            tracing::info!(operation_id = %operation, document_id = %document,
+                upload_id = %row.id, outcome = "superseded",
+                "Document processing superseded by a new version");
+        }
         Ok(row)
     }
 

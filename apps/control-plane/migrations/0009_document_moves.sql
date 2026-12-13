@@ -54,7 +54,8 @@ alter table document
 create index document_retrieval_pending on document (id) where retrievable_pending;
 
 -- Whether a document's work in flight copies its placement: the busy rule, or an
--- inclusion command not yet confirmed.
+-- inclusion command not yet confirmed. A new version waits for that command too, its
+-- publication requiring none (documents::versions::replaceable).
 create function document_placement_busy(uuid) returns boolean language sql stable as $$
     select document_busy($1) or exists(select 1 from document where id=$1 and retrievable_pending)
 $$;

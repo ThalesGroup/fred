@@ -300,7 +300,7 @@ async fn document_versions_race_one_at_a_time() {
             409 => assert!(
                 matches!(
                     receipt["code"].as_str(),
-                    Some("processing_active" | "upload_in_progress")
+                    Some("version_pending" | "upload_in_progress")
                 ),
                 "{receipt}"
             ),
@@ -312,7 +312,7 @@ async fn document_versions_race_one_at_a_time() {
 }
 
 // A version on its way keeps the document busy: processing its old content is refused,
-// like a rename or a deletion, by the one busy rule.
+// like a rename or a deletion, by the one busy rule, and so is another version.
 #[tokio::test]
 #[ignore = "needs disposable PostgreSQL and SeaweedFS"]
 async fn document_versions_in_transfer_refuse_processing() {
@@ -355,6 +355,12 @@ async fn document_versions_in_transfer_refuse_processing() {
         (409, Some("processing_active")),
         "{refused}"
     );
+    let (status, refused) = add(&d, "writer", document, "note.txt", b"other").await;
+    assert_eq!(
+        (status, refused["code"].as_str()),
+        (409, Some("version_pending")),
+        "{refused}"
+    );
     // A failed version's receipt names its document, so a retry goes to it.
     sqlx::query("update document_upload set status='failed',completed_at=now(),error_code='upload_timeout' where request_key=$1")
         .bind(key).execute(&d.e.pool).await.unwrap();
@@ -395,11 +401,6 @@ async fn document_versions_of_a_processed_document_swap_with_the_index() {
     // Until then, the document, its listing and search keep the previous version.
     assert_eq!(identity(&d, document).await.3, before.3);
     assert_eq!(versions(&d, "writer", document).await.len(), 1);
-    let (status, busy) = add(&d, "writer", document, "rapport.txt", b"rapport v3").await;
-    assert_eq!(
-        (status, busy["code"].as_str()),
-        (409, Some("processing_active"))
-    );
 
     let candidate: Uuid = sqlx::query_scalar(
         "select id from document_processing where document_id = $1 and status = 'pending'",
@@ -428,4 +429,260 @@ async fn document_versions_of_a_processed_document_swap_with_the_index() {
     .await
     .unwrap();
     assert_eq!(reserved, 0);
+}
+
+/// The outcome of processing `id`: its status, failure code, and whether its workflow
+/// still has to be cancelled.
+async fn outcome(pool: &sqlx::PgPool, id: Uuid) -> (String, Option<String>, bool) {
+    sqlx::query_as(
+        "select status, error_code, cancel_due_at is not null from document_processing where id = $1",
+    )
+    .bind(id)
+    .fetch_one(pool)
+    .await
+    .unwrap()
+}
+
+/// The processing in flight on `document`, and the content it processes.
+async fn in_flight(pool: &sqlx::PgPool, document: Uuid) -> (Uuid, Uuid, String) {
+    sqlx::query_as(
+        "select id, content_id, profile from document_processing
+         where document_id = $1 and status in ('pending', 'running')",
+    )
+    .bind(document)
+    .fetch_one(pool)
+    .await
+    .unwrap()
+}
+
+/// Claims and commits the stages of `task` before indexing, then claims indexing: the
+/// run is about to publish.
+async fn about_to_publish(p: &Processing, task: Uuid) -> (Work, Descriptor) {
+    sqlx::query("update document_processing set first_dispatch_at = now() where id = $1")
+        .bind(task)
+        .execute(&p.pool)
+        .await
+        .unwrap();
+    let work = store::row(&p.pool, task)
+        .await
+        .unwrap()
+        .work(p.installation);
+    for stage in [Stage::Preparation, Stage::Extraction] {
+        let descriptor = p
+            .claim(claim(&work, stage, Uuid::new_v4(), 1))
+            .await
+            .unwrap();
+        commit(p, &descriptor, &[("policy.json", b"{}")], 0).await;
+    }
+    let indexing = p
+        .claim(claim(&work, Stage::Indexing, Uuid::new_v4(), 1))
+        .await
+        .unwrap();
+    (work, indexing)
+}
+
+const INDEX: &[(&str, &[u8])] = &[("output.md", b"old content"), ("metadata.json", b"{}")];
+
+// A document whose first processing is under way takes a version at once: the run is
+// superseded, never publishes, and the version is processed instead, with its profile.
+// Renames, moves and deletions still wait for the processing.
+#[tokio::test]
+#[ignore = "needs disposable PostgreSQL and SeaweedFS"]
+async fn document_versions_supersede_a_first_processing() {
+    let mut lifecycle = control_plane::lifecycle::Lifecycle::default();
+    lifecycle.config.enabled = true;
+    let (d, p) = Box::pin(setup_with_lifecycle(lifecycle)).await;
+    let first = admit(&d, &p, "rapport.txt").await;
+    let document = store::row(&p.pool, first)
+        .await
+        .unwrap()
+        .summary
+        .document_id;
+    let (work, late) = about_to_publish(&p, first).await;
+
+    let archives = control_plane::spaces::create_folder(
+        &d.e.pool,
+        "writer",
+        d.folder.space_id,
+        None,
+        "Archives".into(),
+        (),
+    )
+    .await
+    .unwrap();
+    for (method, path, body) in [
+        (
+            "PATCH",
+            format!("/documents/{document}"),
+            json!({"name": "renamed.txt"}),
+        ),
+        (
+            "PUT",
+            format!("/documents/{document}/folder"),
+            json!({"folder_id": archives.id}),
+        ),
+        ("DELETE", format!("/documents/{document}"), Value::Null),
+    ] {
+        let (status, refused) = d.json("writer", method, &path, body).await;
+        assert_eq!(
+            (status, refused["code"].as_str()),
+            (409, Some("processing_active")),
+            "{method} {path}: {refused}"
+        );
+    }
+
+    let (status, receipt) = add(&d, "writer", document, "rapport.txt", b"rapport v2").await;
+    assert_eq!(status, 201, "{receipt}");
+    assert_eq!(receipt["processing"]["status"], "pending", "{receipt}");
+    assert_eq!(
+        outcome(&p.pool, first).await,
+        ("failed".into(), Some("superseded".into()), true),
+        "a dispatched run is superseded and its workflow cancelled"
+    );
+    let (candidate, content, profile) = in_flight(&p.pool, document).await;
+    assert_ne!(candidate, first);
+    assert_eq!(
+        profile, "fast",
+        "the version is processed like the run it superseded"
+    );
+    // The superseded run publishes nothing, whatever its worker does next.
+    assert_eq!(
+        problem(try_commit(&p, &late, INDEX, 0, None).await.unwrap_err()),
+        "stale_generation"
+    );
+    assert_eq!(
+        problem(
+            p.claim(claim(&work, Stage::Indexing, Uuid::new_v4(), 2))
+                .await
+                .unwrap_err()
+        ),
+        "processing_terminal"
+    );
+    let unpublished: Option<Uuid> =
+        sqlx::query_scalar("select published_generation from document where id = $1")
+            .bind(document)
+            .fetch_one(&p.pool)
+            .await
+            .unwrap();
+    assert_eq!(unpublished, None);
+
+    finish_source(&p, candidate).await;
+    assert_eq!(identity(&d, document).await.3, sha(b"rapport v2"));
+    let (generation, _) = published(&p.pool, document).await;
+    assert_eq!(generation.processing_id, candidate);
+    let current: Uuid = sqlx::query_scalar("select current_content_id from document where id = $1")
+        .bind(document)
+        .fetch_one(&p.pool)
+        .await
+        .unwrap();
+    assert_eq!(current, content);
+}
+
+// A version replacing a candidate still processing supersedes that run: its content
+// never becomes current, is cleaned with its growth reservation released, and the index
+// of the current version stays until the new version's processing publishes.
+#[tokio::test]
+#[ignore = "needs disposable PostgreSQL and SeaweedFS"]
+async fn document_versions_supersede_a_candidate_in_flight() {
+    let (d, p) = Box::pin(setup()).await;
+    let first = admit(&d, &p, "rapport.txt").await;
+    finish_source(&p, first).await;
+    let document = store::row(&p.pool, first)
+        .await
+        .unwrap()
+        .summary
+        .document_id;
+    let (indexed, _) = published(&p.pool, document).await;
+    let (status, receipt) = add(&d, "writer", document, "rapport.txt", b"rapport v2, longer").await;
+    assert_eq!(status, 201, "{receipt}");
+    let (second, outdated, _) = in_flight(&p.pool, document).await;
+    let (_, late) = about_to_publish(&p, second).await;
+
+    let (status, receipt) = add(&d, "writer", document, "rapport.txt", b"rapport v3").await;
+    assert_eq!(status, 201, "{receipt}");
+    assert_eq!(
+        outcome(&p.pool, second).await,
+        ("failed".into(), Some("superseded".into()), true)
+    );
+    assert_eq!(
+        problem(try_commit(&p, &late, INDEX, 0, None).await.unwrap_err()),
+        "stale_generation"
+    );
+    // Search keeps the current version's index meanwhile.
+    assert_eq!(published(&p.pool, document).await.0.id, indexed.id);
+    let (cleanup, reserved): (Option<chrono::DateTime<chrono::Utc>>, i64) = sqlx::query_as(
+        "select c.cleanup_after, u.reserved_bytes from document_content c
+         join document_upload u on u.content_id = c.id where c.id = $1",
+    )
+    .bind(outdated)
+    .fetch_one(&p.pool)
+    .await
+    .unwrap();
+    assert!(cleanup.is_some(), "the superseded candidate is cleaned");
+    assert_eq!(reserved, 0, "its growth reservation is released");
+
+    let (third, _, _) = in_flight(&p.pool, document).await;
+    finish_source(&p, third).await;
+    assert_eq!(identity(&d, document).await.3, sha(b"rapport v3"));
+    // The superseded candidate was never a version of the document.
+    assert_eq!(versions(&d, "writer", document).await.len(), 2);
+}
+
+// A run publishing while a version is reserved: whichever commits first, the document
+// ends on the version, and never on the run's content after it.
+#[tokio::test]
+#[ignore = "needs disposable PostgreSQL and SeaweedFS"]
+async fn document_versions_race_a_publishing_run() {
+    let (d, p) = Box::pin(setup()).await;
+    let first = admit(&d, &p, "rapport.txt").await;
+    let document = store::row(&p.pool, first)
+        .await
+        .unwrap()
+        .summary
+        .document_id;
+    let (_, late) = about_to_publish(&p, first).await;
+
+    let (published_first, (status, receipt)) = tokio::join!(
+        try_commit(&p, &late, INDEX, 0, None),
+        add(&d, "writer", document, "rapport.txt", b"rapport v2"),
+    );
+    assert_eq!(status, 201, "{receipt}");
+    let (candidate, _, _) = in_flight(&p.pool, document).await;
+    let expected: Option<Uuid> =
+        sqlx::query_scalar("select expected_generation_id from document_processing where id = $1")
+            .bind(candidate)
+            .fetch_one(&p.pool)
+            .await
+            .unwrap();
+    match published_first {
+        // The run published before the reservation: the version is a usual candidate.
+        Ok(_) => {
+            assert_eq!(outcome(&p.pool, first).await.0, "succeeded");
+            assert_eq!(expected, Some(published(&p.pool, document).await.0.id));
+        }
+        Err(error) => {
+            assert_eq!(problem(error), "stale_generation");
+            assert_eq!(
+                outcome(&p.pool, first).await.1.as_deref(),
+                Some("superseded")
+            );
+            assert_eq!(expected, None);
+        }
+    }
+    finish_source(&p, candidate).await;
+    assert_eq!(identity(&d, document).await.3, sha(b"rapport v2"));
+}
+
+// What a version still waits for: an inclusion command not yet confirmed.
+#[tokio::test]
+#[ignore = "needs disposable PostgreSQL and SeaweedFS"]
+async fn document_versions_wait_for_search_inclusion() {
+    let (d, _p) = Box::pin(setup()).await;
+    let (document, _) = reprojecting(&d, "inclus.txt").await;
+    let (status, refused) = add(&d, "writer", document, "inclus.txt", b"v2").await;
+    assert_eq!(
+        (status, refused["code"].as_str()),
+        (409, Some("retrieval_pending")),
+        "{refused}"
+    );
 }

@@ -8,9 +8,11 @@
 //! document, a kept version, or a conversation's draft, and are stored, counted and
 //! processed like an upload. A document never processed takes its version at once. A
 //! processed one keeps its current version, and its search index, until the version's
-//! processing publishes a new index; a failed processing leaves it as it was. The
-//! version replaced stays retrievable for the space's deletion retention period, then
-//! its bytes are purged; it counts in no quota meanwhile.
+//! processing publishes a new index; a failed processing leaves it as it was. A version
+//! does not wait for processing in flight: it supersedes that run, whose content never
+//! reaches search, and is processed with its profile. The version replaced stays
+//! retrievable for the space's deletion retention period, then its bytes are purged; it
+//! counts in no quota meanwhile.
 
 use axum::{extract::Multipart, response::Response};
 use sqlx::PgConnection;
@@ -36,20 +38,23 @@ pub(super) struct Replaced {
     /// The name the version is stored under.
     pub name: String,
     pub current_content_id: Uuid,
-    /// The profile of the processing that published its search index, which a version
-    /// is processed with; none when it has no index.
+    /// The profile a version is processed with: that of the processing that published
+    /// its search index, or else of the processing it supersedes; none when it has neither.
     pub profile: Option<Profile>,
-    /// Work in flight carries it: processing, another version or its search inclusion.
-    busy: bool,
+    /// Another version on its way (`document_version_pending`).
+    version_pending: bool,
+    /// An inclusion command not yet confirmed, which a version's publication cannot follow.
+    retrievable_pending: bool,
 }
 
 /// The live drive document a version replaces, read as `Replaced`.
 macro_rules! replaced {
     () => {
-        "select d.folder_id, d.name, d.current_content_id, p.profile,
-            document_placement_busy(d.id) as busy
+        "select d.folder_id, d.name, d.current_content_id, coalesce(p.profile, a.profile) as profile,
+            document_version_pending(d.id) as version_pending, d.retrievable_pending
          from document d left join generation g on g.id = d.published_generation
          left join document_processing p on p.id = g.processing_id
+         left join document_processing a on a.document_id = d.id and a.status in ('pending', 'running')
          where d.id = $1 and d.deletion_id is null and d.session_id is null
             and d.purpose = 'source' and d.current_content_id is not null"
     };
@@ -70,13 +75,23 @@ pub(super) async fn replaced(db: &mut PgConnection, id: Uuid, lock: bool) -> App
 }
 
 /// The document a version can replace now, locked in the version's reservation: not
-/// managed by a knowledge base, with `base` still current when given, and nothing under
-/// way that carries its current version.
+/// managed by a knowledge base, with `base` still current when given, no other version
+/// on its way and no inclusion command unconfirmed. Processing in flight does not
+/// hold it: the reservation supersedes that run (`supersede`).
 pub(super) async fn replaceable(
     db: &mut PgConnection,
     id: Uuid,
     base: Option<Uuid>,
 ) -> AppResult<Replaced> {
+    // Publication locks its processing row, then the document: so does a version, which
+    // ends the run in flight, so the two never wait for each other in a cycle.
+    sqlx::query(
+        "select id from document_processing where document_id = $1
+            and status in ('pending', 'running') for update",
+    )
+    .bind(id)
+    .execute(&mut *db)
+    .await?;
     let document = replaced(db, id, true).await?;
     crate::knowledge_bases::documents::require_manual_document(&mut *db, id).await?;
     if base.is_some_and(|base| base != document.current_content_id) {
@@ -85,10 +100,37 @@ pub(super) async fn replaceable(
             "The document has another current version now",
         ));
     }
-    if document.busy {
-        return Err(crate::processing::conflict("processing_active"));
+    if document.version_pending {
+        return Err(crate::processing::conflict("version_pending"));
+    }
+    if document.retrievable_pending {
+        return Err(crate::processing::conflict("retrieval_pending"));
     }
     Ok(document)
+}
+
+/// Ends the processing in flight on document `id`, in the reservation of the version
+/// that supersedes it, and returns it. Its outcome is final, so it never publishes: its
+/// candidate content and outputs are cleaned like a failed run's, and a delivered run's
+/// workflow is cancelled by the dispatcher.
+pub(super) async fn supersede(tx: &mut PgConnection, id: Uuid) -> AppResult<Option<Uuid>> {
+    let superseded = sqlx::query_scalar(
+        "update document_processing set status = 'failed', error_code = 'superseded',
+            completed_at = clock_timestamp(), revision = revision + 1,
+            cancel_due_at = case when first_dispatch_at is not null then clock_timestamp() end
+         where document_id = $1 and status in ('pending', 'running') returning id",
+    )
+    .bind(id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    if superseded.is_some() {
+        // Sent on commit: the dispatcher cancels the workflow without waiting for its poll.
+        sqlx::query("select pg_notify($1, '')")
+            .bind(crate::processing::dispatch::WAKE_CHANNEL)
+            .execute(&mut *tx)
+            .await?;
+    }
+    Ok(superseded)
 }
 
 impl Storage {
