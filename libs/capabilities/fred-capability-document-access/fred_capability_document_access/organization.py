@@ -42,7 +42,7 @@ only read this space, tell them what you would file instead.
 """
 
 
-class _ToolContract(AgentMiddleware):
+class _DocumentFoldersContract(AgentMiddleware):
     async def awrap_model_call(
         self,
         request: ModelRequest,
@@ -73,4 +73,4 @@ class DocumentOrganizationCapability(
     def middleware(
         self, ctx: CapabilityContext[EmptyModel, EmptyModel]
     ) -> Sequence[AgentMiddleware]:
-        return [_ToolContract()]
+        return [_DocumentFoldersContract()]

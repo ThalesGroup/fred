@@ -38,7 +38,7 @@ only for an agent that no existing one can play.
 """
 
 
-class _ToolContract(AgentMiddleware):
+class _ProcessAuthoringContract(AgentMiddleware):
     async def awrap_model_call(
         self,
         request: ModelRequest,
@@ -67,4 +67,4 @@ class ProcessAuthoringCapability(AgentCapability[EmptyModel, EmptyModel, EmptyMo
     def middleware(
         self, ctx: CapabilityContext[EmptyModel, EmptyModel]
     ) -> Sequence[AgentMiddleware]:
-        return [_ToolContract()]
+        return [_ProcessAuthoringContract()]

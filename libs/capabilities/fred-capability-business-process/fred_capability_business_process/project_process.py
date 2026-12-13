@@ -55,7 +55,7 @@ person can only read the project, say what you would file or link instead.
 """
 
 
-class _ToolContract(AgentMiddleware):
+class _ProjectProcessContract(AgentMiddleware):
     async def awrap_model_call(
         self,
         request: ModelRequest,
@@ -84,4 +84,4 @@ class ProjectProcessCapability(AgentCapability[EmptyModel, EmptyModel, EmptyMode
     def middleware(
         self, ctx: CapabilityContext[EmptyModel, EmptyModel]
     ) -> Sequence[AgentMiddleware]:
-        return [_ToolContract()]
+        return [_ProjectProcessContract()]

@@ -130,6 +130,7 @@ _SHIPPED_CAPABILITY_IDS = frozenset(
         "memory",
         "agent_delegation",
         "document_access",
+        "document_organization",
         "document_summarize",
         "document_verbatim",
         "document_extract",
@@ -227,3 +228,34 @@ def test_technical_diagram_native_registration() -> None:
     assert manifest.config_fields == []
     assert len(manifest.tables) == 2
     assert Path(TechnicalDiagramCapability.migrations_location(), "env.py").is_file()
+
+
+def test_capabilities_meant_to_work_together_compose() -> None:
+    """A process agent files with the document folders tools: the agent builder
+    refuses two middleware with one name, so these capabilities must not collide."""
+
+    from fred_capability_business_process.project_process import (
+        ProjectProcessCapability,
+    )
+    from fred_capability_document_access.organization import (
+        DocumentOrganizationCapability,
+    )
+    from fred_sdk.contracts.capability import (
+        CapabilityContext,
+        CapabilityIdentity,
+        EmptyModel,
+    )
+    from fred_sdk.contracts.runtime import RuntimeServices
+
+    context = CapabilityContext(
+        identity=CapabilityIdentity(user_id="person", session_id="conversation"),
+        config=EmptyModel(),
+        turn_options=EmptyModel(),
+        services=RuntimeServices(),
+    )
+    names = [
+        middleware.name
+        for capability in (DocumentOrganizationCapability(), ProjectProcessCapability())
+        for middleware in capability.middleware(context)
+    ]
+    assert len(set(names)) == len(names), names
