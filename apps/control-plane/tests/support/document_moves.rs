@@ -174,7 +174,7 @@ async fn document_move_keeps_identity_and_refuses_what_it_cannot_carry() {
     );
     // Its own folder again changes nothing.
     assert!(
-        !move_document(&e.pool, None, "alice", report.id, archives.id)
+        !move_document(&e.pool, "alice", report.id, archives.id)
             .await
             .unwrap()
     );
@@ -275,7 +275,7 @@ async fn a_document_in_search_moves_with_its_index_projection() {
     );
 
     assert!(
-        move_document(&e.pool, None, "alice", indexed.id, archives.id)
+        move_document(&e.pool, "alice", indexed.id, archives.id)
             .await
             .unwrap()
     );
@@ -288,7 +288,7 @@ async fn a_document_in_search_moves_with_its_index_projection() {
     assert!(current.retrievable && current.retrievable_pending);
     // Its inclusion command is under way: it moves again once that is done.
     assert!(matches!(
-        move_document(&e.pool, None, "alice", indexed.id, drafts.id).await,
+        move_document(&e.pool, "alice", indexed.id, drafts.id).await,
         Err(AppError::Problem {
             code: "processing_active",
             ..
@@ -301,7 +301,7 @@ async fn a_document_in_search_moves_with_its_index_projection() {
     sqlx::query("insert into organization_vector_reindex(id,organization_id,requested_by,status,admission,total) select gen_random_uuid(),organization_id,'alice','running','{}',0 from space where id=$1")
         .bind(team.id).execute(&e.pool).await.unwrap();
     assert!(matches!(
-        move_document(&e.pool, None, "alice", other.id, archives.id).await,
+        move_document(&e.pool, "alice", other.id, archives.id).await,
         Err(AppError::Problem {
             code: "corpus_reindex_running",
             ..
@@ -310,9 +310,9 @@ async fn a_document_in_search_moves_with_its_index_projection() {
     assert_eq!(placement(&e, other.id).await, (Some(drafts.id), true, None));
 }
 
-// A projection whose delivery after the move was lost (here, no processing configured)
-// is not stranded: the dispatcher delivers every unconfirmed command again, by the same
-// workflow however often, and anyone asking for the same inclusion is answered the same.
+// A move's projection is delivered by the processing dispatcher from SQL, so one whose
+// delivery was lost (here, the move ran with no dispatcher at all) is not stranded: it
+// is delivered again, by the same workflow however often, until the worker confirms it.
 #[tokio::test]
 #[ignore = "needs Postgres and Docker: make test-integration"]
 async fn a_lost_reprojection_is_delivered_again() {
@@ -329,7 +329,7 @@ async fn a_lost_reprojection_is_delivered_again() {
     let indexed = stored(&e, team.id, drafts.id, "indexed.pdf").await;
     searchable(&e, indexed.id).await;
     assert!(
-        move_document(&e.pool, None, "alice", indexed.id, archives.id)
+        move_document(&e.pool, "alice", indexed.id, archives.id)
             .await
             .unwrap()
     );
@@ -352,10 +352,10 @@ async fn a_lost_reprojection_is_delivered_again() {
             "derived":{"endpoint":"http://s3.invalid","bucket":"originals","allow_insecure":true}
         }))
         .unwrap();
+    // Two dispatchers, as after a restart: each delivers the same command once.
     for _ in 0..2 {
-        control_plane::processing::dispatch::redeliver_retrievals(&e.pool, &config, &client)
-            .await
-            .unwrap();
+        let mut retrievals = control_plane::processing::dispatch::Retrievals::default();
+        retrievals.deliver(&e.pool, &config, &client).await.unwrap();
     }
     let workflow = client
         .describe_workflow_execution(Request::new(DescribeWorkflowExecutionRequest {
@@ -461,11 +461,7 @@ async fn folder_move_carries_its_subtree_and_refuses_cycles_and_clashes() {
         (Some(lots.id), false, Some(true))
     );
     // Already there: nothing changes.
-    assert!(
-        !move_folder(&e.pool, None, "alice", year.id, None)
-            .await
-            .unwrap()
-    );
+    assert!(!move_folder(&e.pool, "alice", year.id, None).await.unwrap());
 
     // A knowledge base's folder neither moves nor receives one.
     let mirrored = folder(&e, team.id, None, "Miroir").await;
@@ -480,6 +476,19 @@ async fn folder_move_carries_its_subtree_and_refuses_cycles_and_clashes() {
             (409, Some("knowledge_base_managed"))
         );
     }
+    // The schema holds it for a folder created there too.
+    let child = Uuid::new_v4();
+    let refused = sqlx::query(
+        "insert into folder(id,space_id,parent_id,name,path) values($1,$2,$3,'Sous',$4)",
+    )
+    .bind(child)
+    .bind(team.id)
+    .bind(mirrored.id)
+    .bind(format!("/{}/{child}/", mirrored.id))
+    .execute(&e.pool)
+    .await
+    .unwrap_err();
+    assert!(refused.to_string().contains("neither moves nor receives"));
 
     // At most 15 levels: two levels cannot go under the 14th.
     let mut deep = None;

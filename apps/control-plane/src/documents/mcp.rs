@@ -34,18 +34,18 @@ use super::{
 use crate::{
     agent_actions::{
         self, ActionRequest, AgentActionFolder, AgentActionPreview, AgentActionSource,
-        AgentActionSourceKind, AgentActionSpace, Call, Outcome, OutcomeDocument, OutcomeFolder,
-        Proposal,
+        AgentActionSourceKind, Call, Outcome, OutcomeDocument, OutcomeFolder, Proposal,
     },
     api::AppState,
-    authorization, db,
+    db,
     domain::{Document, Folder, Permission, Space},
     error::{AppError, AppResult},
     mcp::{Conversation, bind_conversation, bound, decode, json, reply, service, tool},
     processing::models::{ProcessingStatus, Profile},
-    roles::SpacePermission,
 };
 
+/// The capability these tools belong to, which the conversation's agent must carry.
+const CAPABILITY: &str = "document_organization";
 /// Entries listed per call, and conversation files listed.
 const LISTED: i64 = 50;
 const LISTED_FILES: i64 = 50;
@@ -275,15 +275,6 @@ async fn conversation_space(state: &AppState, bound: &Conversation) -> AppResult
     .ok_or(AppError::NotFound)
 }
 
-/// The conversation's space and whether the person can write there, from one decision;
-/// the proposal already checked that the conversation is theirs there.
-async fn open(state: &AppState, bound: &Conversation) -> AppResult<(Space, bool)> {
-    let facts = authorization::load_facts(&state.pool, &bound.person, bound.space).await?;
-    authorization::decide(&facts, SpacePermission::Read)?;
-    let can_write = authorization::decide(&facts, SpacePermission::Write).is_ok();
-    Ok((facts.space.into(), can_write))
-}
-
 /// A folder path from the top level, e.g. `Réunions/2027`.
 fn path(ancestors: &[crate::domain::Folder]) -> String {
     ancestors
@@ -386,14 +377,6 @@ async fn list(state: &AppState, bound: &Conversation, input: ListFolder) -> AppR
     })
 }
 
-/// The space as the card names it, after checking the person may write there.
-fn writable(space: &Space, can_write: bool) -> AppResult<AgentActionSpace> {
-    if !can_write {
-        return Err(AppError::Denied(READ_ONLY.into()));
-    }
-    Ok(space.into())
-}
-
 /// A folder of this space as the card names it.
 async fn located(state: &AppState, space: Uuid, id: Option<Uuid>) -> AppResult<AgentActionFolder> {
     let path = folder(state, space, id).await?.map(|f| f.path);
@@ -401,19 +384,6 @@ async fn located(state: &AppState, space: Uuid, id: Option<Uuid>) -> AppResult<A
         id,
         path: path.unwrap_or_default(),
     })
-}
-
-/// A folder of this space the person may add to: not one a knowledge base manages.
-async fn destination(
-    state: &AppState,
-    space: Uuid,
-    id: Option<Uuid>,
-) -> AppResult<AgentActionFolder> {
-    let folder = located(state, space, id).await?;
-    if let Some(id) = id {
-        crate::knowledge_bases::documents::require_manual_folder(&state.pool, id).await?;
-    }
-    Ok(folder)
 }
 
 /// The person's own request on the conversation's space, in which a proposal runs the
@@ -432,12 +402,22 @@ async fn trial(
         })
 }
 
-/// A live document of the conversation's space; another space's is not found.
-async fn document(conn: &mut PgConnection, space: Uuid, id: Uuid) -> AppResult<Document> {
-    let document = db::document(conn, id).await?;
-    (document.space_id == space)
-        .then_some(document)
-        .ok_or(AppError::NotFound)
+/// A live document of the conversation's space, with its current version; another
+/// space's is not found.
+async fn document(
+    conn: &mut PgConnection,
+    space: Uuid,
+    id: Uuid,
+) -> AppResult<(Document, Option<Uuid>)> {
+    let document = db::document(&mut *conn, id).await?;
+    if document.space_id != space {
+        return Err(AppError::NotFound);
+    }
+    let version = sqlx::query_scalar("select current_content_id from document where id = $1")
+        .bind(id)
+        .fetch_one(conn)
+        .await?;
+    Ok((document, version))
 }
 
 /// A live folder of the conversation's space; another space's is not found.
@@ -462,41 +442,50 @@ fn not_found(error: AppError) -> AppError {
     }
 }
 
+/// A new folder, run on trial: one already there is done, unless a knowledge base
+/// fills it.
 async fn create(
     state: &AppState,
     bound: &Conversation,
     input: CreateFolder,
 ) -> AppResult<Proposal> {
-    let (space, can_write) = open(state, bound).await?;
     let wanted = crate::spaces::folder_name(&input.name)?;
-    let parent = destination(state, space.id, input.parent_id).await?;
-    let space = writable(&space, can_write)?;
-    if let Some(id) = db::folder_named(&state.pool, space.id, input.parent_id, &wanted).await? {
+    let (mut tx, space) = trial(state, bound).await?;
+    if let Some(parent) = input.parent_id {
+        live_folder(&mut tx, space.id, parent).await?;
+    }
+    let existing = db::folder_named(&mut *tx, space.id, input.parent_id, &wanted).await?;
+    match existing {
+        Some(id) => crate::knowledge_bases::documents::require_manual_folder(&mut *tx, id).await?,
+        None => {
+            crate::spaces::create_folder_in_transaction(
+                &mut tx,
+                space.id,
+                input.parent_id,
+                wanted.clone(),
+            )
+            .await?;
+        }
+    }
+    tx.rollback().await?;
+    if let Some(id) = existing {
         return Ok(Proposal::AlreadyDone(Outcome {
             status: "done",
             folder: Some(OutcomeFolder {
                 id,
-                path: match parent.path.as_str() {
-                    "" => name(&wanted),
-                    parent => format!("{parent}/{}", name(&wanted)),
-                },
+                path: db::folder_path(&state.pool, space.id, Some(id)).await?,
             }),
             note: Some("This folder was already there: nothing was created.".into()),
             ..Outcome::default()
         }));
     }
-    let levels = parent
-        .path
-        .split('/')
-        .filter(|level| !level.is_empty())
-        .count();
-    crate::spaces::require_subfolder_room(levels)?;
+    let parent = located(state, space.id, input.parent_id).await?;
     Ok(Proposal::Action(Box::new((
         ActionRequest::FolderCreate {
             parent_id: input.parent_id,
             name: wanted.clone(),
         },
-        AgentActionPreview::new(space, parent, wanted),
+        AgentActionPreview::new((&space).into(), parent, wanted),
     ))))
 }
 
@@ -638,11 +627,14 @@ async fn source(
     ))
 }
 
+/// A copy into a folder of this space, its destination run on trial: the name it gets is
+/// an estimate, the first free one when proposed.
 async fn save(state: &AppState, bound: &Conversation, input: SaveToFolder) -> AppResult<Proposal> {
-    let (space, can_write) = open(state, bound).await?;
-    let folder = destination(state, space.id, Some(input.folder_id)).await?;
     let mut copy = input.copy(bound.session)?;
     let wanted = copy.name.take();
+    let (mut tx, space) = trial(state, bound).await?;
+    live_folder(&mut tx, space.id, input.folder_id).await?;
+    crate::knowledge_bases::documents::require_manual_folder(&mut *tx, input.folder_id).await?;
     let (name, preview) = source(
         state,
         bound,
@@ -653,15 +645,15 @@ async fn save(state: &AppState, bound: &Conversation, input: SaveToFolder) -> Ap
         "A copy",
     )
     .await?;
-    let space = writable(&space, can_write)?;
-    // An estimate: the copy takes the first free name when it is made.
     let free = names::free(
-        &mut *state.pool.acquire().await?,
+        &mut tx,
         space.id,
         Destination::Folder(input.folder_id),
         &name,
     )
     .await?;
+    tx.rollback().await?;
+    let folder = located(state, space.id, Some(input.folder_id)).await?;
     // A copy is processed for search like the Documents page's uploads, when available.
     let profile = state
         .processing
@@ -679,7 +671,7 @@ async fn save(state: &AppState, bound: &Conversation, input: SaveToFolder) -> Ap
             numbered_name: (free != name).then_some(free),
             source: Some(preview),
             processed: Some(profile.is_some()),
-            ..AgentActionPreview::new(space, folder, name)
+            ..AgentActionPreview::new((&space).into(), folder, name)
         },
     ))))
 }
@@ -716,6 +708,7 @@ async fn version(state: &AppState, bound: &Conversation, input: AddVersion) -> A
         AgentActionPreview {
             source: Some(preview),
             processed: Some(replaced.profile.is_some()),
+            version: Some(replaced.current_content_id),
             ..AgentActionPreview::new((&space).into(), folder, name)
         },
     ))))
@@ -729,7 +722,7 @@ async fn rename_document(
 ) -> AppResult<Proposal> {
     let wanted = names::canonical(&input.name)?;
     let (mut tx, space) = trial(state, bound).await?;
-    let current = document(&mut tx, space.id, input.document_id).await?;
+    let (current, version) = document(&mut tx, space.id, input.document_id).await?;
     let renamed = super::rename::rename_in(&mut tx, space.id, current.id, wanted).await?;
     tx.rollback().await?;
     if !renamed.changed {
@@ -751,6 +744,7 @@ async fn rename_document(
         },
         AgentActionPreview {
             new_name: Some(renamed.name),
+            version,
             ..AgentActionPreview::new((&space).into(), folder, current.name)
         },
     ))))
@@ -799,14 +793,14 @@ async fn move_document(
     input: MoveDocument,
 ) -> AppResult<Proposal> {
     let (mut tx, space) = trial(state, bound).await?;
-    let current = document(&mut tx, space.id, input.document_id).await?;
+    let (current, version) = document(&mut tx, space.id, input.document_id).await?;
     live_folder(&mut tx, space.id, input.folder_id).await?;
     let moved =
         super::moves::move_document_in(&mut tx, &space, &bound.person, current.id, input.folder_id)
             .await?;
     tx.rollback().await?;
     let destination = located(state, space.id, Some(input.folder_id)).await?;
-    if !moved.changed {
+    if !moved {
         return Ok(Proposal::AlreadyDone(Outcome {
             status: "done",
             folder: Some(OutcomeFolder {
@@ -829,6 +823,7 @@ async fn move_document(
         },
         AgentActionPreview {
             destination: Some(destination),
+            version,
             ..AgentActionPreview::new((&space).into(), folder, current.name)
         },
     ))))
@@ -850,7 +845,7 @@ async fn move_folder(
         super::moves::move_folder_in(&mut tx, &space, &bound.person, current.id, input.parent_id)
             .await?;
     tx.rollback().await?;
-    if !moved.changed {
+    if !moved {
         return Ok(Proposal::AlreadyDone(Outcome {
             status: "done",
             folder: Some(OutcomeFolder {
@@ -881,7 +876,7 @@ async fn delete_document(
     input: DeleteDocument,
 ) -> AppResult<Proposal> {
     let (mut tx, space) = trial(state, bound).await?;
-    let current = document(&mut tx, space.id, input.document_id).await?;
+    let (current, version) = document(&mut tx, space.id, input.document_id).await?;
     let person = &bound.person;
     (state.lifecycle)
         .accept_document_in(&mut tx, person, &space, current.id, None, false)
@@ -892,7 +887,10 @@ async fn delete_document(
         ActionRequest::DocumentDelete {
             document_id: current.id,
         },
-        AgentActionPreview::new((&space).into(), folder, current.name),
+        AgentActionPreview {
+            version,
+            ..AgentActionPreview::new((&space).into(), folder, current.name)
+        },
     ))))
 }
 
@@ -935,6 +933,16 @@ impl Server {
         meta: &serde_json::Map<String, Value>,
     ) -> AppResult<Value> {
         let state = &self.state;
+        let agent = bound.agent.as_deref().and_then(|agent| agent.parse().ok());
+        let carries = match agent {
+            Some(agent) => crate::agent_instances::carries(&state.pool, agent, CAPABILITY).await?,
+            None => false,
+        };
+        if !carries {
+            return Err(AppError::Denied(
+                "This agent does not organize documents here: nothing changed.".into(),
+            ));
+        }
         if name == "list_folder" {
             return json(list(state, bound, decode(args)?).await?);
         }

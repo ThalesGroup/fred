@@ -112,6 +112,27 @@ pub(crate) async fn taken(
         .await?)
 }
 
+/// Refuses `name` when a live document other than `except`, or a pending upload, has it
+/// at `destination`.
+pub(crate) async fn require_free(
+    db: &mut PgConnection,
+    space: Uuid,
+    destination: Destination,
+    name: &str,
+    except: Option<Uuid>,
+) -> AppResult<()> {
+    if taken(db, space, destination, &[name.to_owned()], except)
+        .await?
+        .is_empty()
+    {
+        return Ok(());
+    }
+    Err(conflict(
+        "name_conflict",
+        "A document with this name is already there, or is being uploaded there",
+    ))
+}
+
 /// `wanted`, or its first numbered form free at `destination`.
 pub(crate) async fn free(
     db: &mut PgConnection,

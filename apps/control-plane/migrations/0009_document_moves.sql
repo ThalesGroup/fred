@@ -78,8 +78,13 @@ begin
     end if;
     return new;
 end $$;
+-- A managed folder is a flat top-level folder (kb_instance_folder): none is created
+-- under it either, so whatever it holds is directly in it.
+drop trigger folder_immutable on folder;
+create trigger folder_immutable before insert or update on folder
+    for each row execute function forbid_folder_move();
 comment on trigger folder_immutable on folder is
-    'assertion: consistency - a folder stays in its space; it moves with no work in flight on its documents';
+    'assertion: consistency - a folder stays in its space; it moves with no work in flight on its documents; a managed folder neither moves nor holds a folder';
 
 -- Checked at commit, once a moved subtree has all its new paths and its documents in
 -- search their inclusion commands.

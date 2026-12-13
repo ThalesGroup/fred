@@ -498,21 +498,7 @@ impl Storage {
         } else {
             None
         };
-        if !names::taken(
-            &mut tx,
-            space.id,
-            destination,
-            std::slice::from_ref(&file.name),
-            None,
-        )
-        .await?
-        .is_empty()
-        {
-            return Err(conflict(
-                "name_conflict",
-                "A document with this name already exists or is being uploaded",
-            ));
-        }
+        names::require_free(&mut tx, space.id, destination, &file.name, None).await?;
         let row = self
             .reserve_source(
                 &mut tx,

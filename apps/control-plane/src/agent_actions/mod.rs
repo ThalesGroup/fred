@@ -157,31 +157,43 @@ pub(crate) enum ActionRequest {
     FolderDelete { folder_id: Uuid },
 }
 
-impl ActionRequest {
-    /// Whether it runs under the organization's exclusive lock, as the people's renames,
-    /// moves and deletions do.
-    fn governs(&self) -> bool {
-        matches!(
-            self,
-            Self::DocumentRename { .. }
-                | Self::FolderRename { .. }
-                | Self::DocumentMove { .. }
-                | Self::FolderMove { .. }
-                | Self::DocumentDelete { .. }
-                | Self::FolderDelete { .. }
-        )
-    }
+/// What a request changes, which its card names.
+pub(crate) enum Subject {
+    Document(Uuid),
+    Folder(Uuid),
+}
 
-    /// Whether executing it transfers bytes, outside any transaction.
-    fn transfers(&self) -> bool {
-        matches!(
-            self,
-            Self::DocumentCopy { .. } | Self::DocumentVersion { .. }
-        )
+impl ActionRequest {
+    /// The document or folder of the space the request changes; none for a request
+    /// that only adds to the space.
+    fn subject(&self) -> Option<Subject> {
+        match self {
+            Self::DocumentVersion { document_id, .. }
+            | Self::DocumentRename { document_id, .. }
+            | Self::DocumentMove { document_id, .. }
+            | Self::DocumentDelete { document_id } => Some(Subject::Document(*document_id)),
+            Self::FolderRename { folder_id, .. }
+            | Self::FolderMove { folder_id, .. }
+            | Self::FolderDelete { folder_id } => Some(Subject::Folder(*folder_id)),
+            Self::FolderCreate { .. }
+            | Self::DocumentCopy { .. }
+            | Self::LinkDeliverable { .. } => None,
+        }
     }
 }
 
-/// What the card shows, resolved and frozen when proposed.
+/// The document or folder a request changes is no longer as its card showed it.
+fn content_changed() -> AppError {
+    AppError::problem(
+        axum::http::StatusCode::CONFLICT,
+        "content_changed",
+        "What this request is about changed since it was proposed: nothing changed.",
+    )
+}
+
+/// What the card shows, resolved and frozen when proposed. For a request that changes
+/// a document or a folder, its `folder`, `name` and `version` are the state the person
+/// decides on: acceptance refuses once they no longer hold.
 #[derive(Clone, Debug, Serialize, Deserialize, ToSchema)]
 pub struct AgentActionPreview {
     /// The conversation's space, where the action writes.
@@ -195,6 +207,9 @@ pub struct AgentActionPreview {
     /// The new folder's name, the copy's, or the current name of the document or folder
     /// the action is about.
     pub name: String,
+    /// The current version of the document the action is about.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<Uuid>,
     /// The name a rename gives.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub new_name: Option<String>,
@@ -223,6 +238,7 @@ impl AgentActionPreview {
             folder,
             destination: None,
             name,
+            version: None,
             new_name: None,
             subfolders: None,
             numbered_name: None,
@@ -831,10 +847,9 @@ mod tests {
         assert_eq!(serde_json::to_value(&back).unwrap(), value);
         let unknown = json!({"kind": "folder.create", "name": "A", "parent_id": null, "x": 1});
         assert!(serde_json::from_value::<ActionRequest>(unknown).is_err());
-        // A move to the top level keeps its null parent; it runs under the governance lock.
+        // A move to the top level keeps its null parent.
         let to_top = json!({"kind": "folder.move", "folder_id": Uuid::nil(), "parent_id": null});
         let back: ActionRequest = serde_json::from_value(to_top.clone()).unwrap();
-        assert!(back.governs() && !back.transfers());
         assert_eq!(serde_json::to_value(&back).unwrap(), to_top);
     }
 }

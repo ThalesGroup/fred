@@ -390,7 +390,7 @@ pub async fn run(pool: PgPool, config: ProcessingConfig) {
     interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let mut client = None;
     let mut listener = None;
-    let mut redelivery = tokio::time::Instant::now();
+    let mut retrievals = Retrievals::default();
     loop {
         // Listening precedes the first immediate tick, so no commit falls between them.
         if listener.is_none() {
@@ -402,17 +402,14 @@ pub async fn run(pool: PgPool, config: ProcessingConfig) {
             client = connect(&config).await.ok();
         }
         if let Some(c) = client.as_ref() {
-            let due = tokio::time::Instant::now() >= redelivery;
             if drain(&pool, &config, c).await.is_err()
-                || (due && redeliver_retrievals(&pool, &config, c).await.is_err())
+                || retrievals.deliver(&pool, &config, c).await.is_err()
             {
                 client = None;
                 tracing::warn!(
                     error_code = "processing_dispatch_retry",
                     "Processing dispatcher will reconnect"
                 );
-            } else if due {
-                redelivery = tokio::time::Instant::now() + RECONCILE_INTERVAL;
             }
         } else {
             // Expire queued work even during an extended Temporal outage.
@@ -426,9 +423,8 @@ pub async fn run(pool: PgPool, config: ProcessingConfig) {
 }
 
 /// A document retains its inclusion command until KF confirms it, so the command is its
-/// own outbox: delivered right after its commit, then again from `redeliver_retrievals`
-/// until confirmed. The workflow id is the operation, and SQL fences the writer, so a
-/// redelivery never launches a second writer.
+/// own outbox, which `Retrievals` delivers until confirmed. The workflow id is the
+/// operation, and SQL fences the writer, so a redelivery never launches a second writer.
 pub async fn deliver_retrieval(
     config: &ProcessingConfig,
     installation: Uuid,
@@ -473,7 +469,7 @@ async fn retrieval(
             }],
         }),
         identity: "control-plane-processing".into(),
-        request_id: operation.to_string(),
+        request_id: Uuid::new_v4().to_string(), // A new run replaces one that failed.
         workflow_id_reuse_policy: 2, // ALLOW_DUPLICATE_FAILED_ONLY; SQL fences the writer.
         workflow_id_conflict_policy: 1,
         ..Default::default()
@@ -510,31 +506,54 @@ async fn retrieval(
     }
 }
 
-/// Delivers every unconfirmed inclusion command again: one whose delivery after its
-/// commit was lost (an outage during a move or a toggle) is not stranded out of search.
-pub async fn redeliver_retrievals(
-    pool: &PgPool,
-    config: &ProcessingConfig,
-    client: &Client,
-) -> Result<()> {
-    let commands: Vec<(Uuid, Uuid, Uuid)> = sqlx::query_as(
-        "select s.namespace, d.id, d.retrieval_id from document d
-         cross join document_storage s where s.singleton and d.retrievable_pending",
-    )
-    .fetch_all(pool)
-    .await?;
-    stream::iter(commands)
-        .for_each_concurrent(DISPATCH_CONCURRENCY, |(installation, document, operation)| {
-            let mut client = client.clone();
-            async move {
-                if let Err(error) =
-                    retrieval(&mut client, config, installation, document, operation).await
-                {
-                    tracing::warn!(document_id=%document, operation_id=%operation, error=%error,
-                        error_code="retrieval_delivery_uncertain", "Search inclusion will be redelivered");
+/// The unconfirmed inclusion commands this dispatcher delivered, each with when it is
+/// delivered again: SQL holds the commands, so a restart only delivers each once more.
+#[derive(Default)]
+pub struct Retrievals(std::collections::HashMap<Uuid, tokio::time::Instant>);
+
+impl Retrievals {
+    /// Delivers each unconfirmed inclusion command when first seen, then again at the
+    /// reconcile cadence until the worker confirms it: one whose delivery was lost (an
+    /// outage during a move or a toggle) is not stranded out of search.
+    pub async fn deliver(
+        &mut self,
+        pool: &PgPool,
+        config: &ProcessingConfig,
+        client: &Client,
+    ) -> Result<()> {
+        let commands: Vec<(Uuid, Uuid, Uuid)> = sqlx::query_as(
+            "select s.namespace, d.id, d.retrieval_id from document d
+             cross join document_storage s where s.singleton and d.retrievable_pending",
+        )
+        .fetch_all(pool)
+        .await?;
+        let now = tokio::time::Instant::now();
+        let pending: std::collections::HashSet<Uuid> = commands.iter().map(|c| c.2).collect();
+        self.0.retain(|operation, _| pending.contains(operation));
+        let due: Vec<_> = commands
+            .into_iter()
+            .filter(|c| self.0.get(&c.2).is_none_or(|at| *at <= now))
+            .collect();
+        let delivered: Vec<(Uuid, bool)> = stream::iter(due)
+            .map(|(installation, document, operation)| {
+                let mut client = client.clone();
+                async move {
+                    let result =
+                        retrieval(&mut client, config, installation, document, operation).await;
+                    if let Err(error) = &result {
+                        tracing::warn!(document_id=%document, operation_id=%operation, error=%error,
+                            error_code="retrieval_delivery_uncertain", "Search inclusion will be delivered again");
+                    }
+                    (operation, result.is_ok())
                 }
-            }
-        })
-        .await;
-    Ok(())
+            })
+            .buffer_unordered(DISPATCH_CONCURRENCY)
+            .collect()
+            .await;
+        for (operation, ok) in delivered {
+            let delay = if ok { RECONCILE_INTERVAL } else { RETRY_DELAY };
+            self.0.insert(operation, now + delay);
+        }
+        Ok(())
+    }
 }

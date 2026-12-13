@@ -19,74 +19,81 @@
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
-use super::{conflict, models::Destination, names};
+use super::{conflict, drive_document, models::Destination, names};
 use crate::{
     db,
     domain::{Folder, Permission, Space},
     error::{AppError, AppResult},
-    processing::{
-        Processing,
-        retrievable::{Reprojection, reproject},
-    },
-    spaces,
+    processing::retrievable::reproject,
+    spaces::{self, Join},
 };
 
-/// Documents in search re-projected by one folder move, at most: each is one command
-/// delivered to the worker before the move answers.
+/// Documents in search re-projected by one folder move, at most: each is one inclusion
+/// command for the worker.
 const REPROJECTED: i64 = 200;
-
-/// What a move changed, and the search projection to deliver once it committed.
-#[derive(Debug, Default)]
-pub struct Moved {
-    /// False when it already was there.
-    pub changed: bool,
-    pub reprojection: Reprojection,
-}
 
 /// Moves live drive document `id` into `folder` of its space, for `actor`, who needs Write
 /// on the space, in one short transaction under the organization lock, like a rename.
-pub async fn move_document(
+/// False when it already was there.
+pub async fn move_document(pool: &PgPool, actor: &str, id: Uuid, folder: Uuid) -> AppResult<bool> {
+    move_document_with(pool, actor, id, folder, ()).await
+}
+
+pub(crate) async fn move_document_with(
     pool: &PgPool,
-    processing: Option<&Processing>,
     actor: &str,
     id: Uuid,
     folder: Uuid,
+    mut join: impl Join<bool>,
 ) -> AppResult<bool> {
     let space_id = db::document(pool, id).await?.space_id;
     let (mut tx, space) =
         spaces::governance_mutation(pool, actor, space_id, Permission::Write).await?;
-    let moved = move_document_in(&mut tx, &space, actor, id, folder).await?;
+    join.begin(&mut tx).await?;
+    let changed = move_document_in(&mut tx, &space, actor, id, folder).await?;
+    let agent = join.agent();
+    join.written(&mut tx, &changed).await?;
     tx.commit().await?;
-    if moved.changed {
+    if changed {
         let change = super::Change::DocumentMoved {
             document: id,
             folder,
         };
-        change.audit(space_id, actor, None);
+        change.audit(space_id, actor, agent);
     }
-    moved.reprojection.deliver(processing).await;
-    Ok(moved.changed)
+    Ok(changed)
 }
 
 /// Moves live folder `id` under `parent` of its space, or to its top level, with its
 /// subfolders and documents; like `move_document`.
 pub async fn move_folder(
     pool: &PgPool,
-    processing: Option<&Processing>,
     actor: &str,
     id: Uuid,
     parent: Option<Uuid>,
 ) -> AppResult<bool> {
+    move_folder_with(pool, actor, id, parent, ()).await
+}
+
+pub(crate) async fn move_folder_with(
+    pool: &PgPool,
+    actor: &str,
+    id: Uuid,
+    parent: Option<Uuid>,
+    mut join: impl Join<bool>,
+) -> AppResult<bool> {
     let space_id = db::folder(pool, id).await?.space_id;
     let (mut tx, space) =
         spaces::governance_mutation(pool, actor, space_id, Permission::Write).await?;
-    let moved = move_folder_in(&mut tx, &space, actor, id, parent).await?;
+    join.begin(&mut tx).await?;
+    let changed = move_folder_in(&mut tx, &space, actor, id, parent).await?;
+    let agent = join.agent();
+    join.written(&mut tx, &changed).await?;
     tx.commit().await?;
-    if moved.changed {
-        super::Change::FolderMoved { folder: id, parent }.audit(space_id, actor, None);
+    if changed {
+        super::Change::FolderMoved { folder: id, parent }.audit(space_id, actor, agent);
     }
-    moved.reprojection.deliver(processing).await;
-    Ok(moved.changed)
+    Ok(changed)
 }
 
 /// A live folder of `space` that a person may fill: not one a knowledge base manages.
@@ -103,57 +110,26 @@ async fn destination(conn: &mut PgConnection, space: Uuid, id: Uuid) -> AppResul
     Ok(folder)
 }
 
-fn busy() -> AppError {
-    conflict(
-        "processing_active",
-        "A document being processed, or entering or leaving search, moves once that is done",
-    )
-}
-
 /// Moves live drive document `id` of `space` into `folder`, in the caller's authorized
-/// transaction under the exclusive organization lock. Refuses a document a knowledge
-/// base manages, a folder of another space or of a knowledge base, a document whose
-/// processing or inclusion is under way, and a name taken in the folder by a document or
-/// a pending upload.
+/// transaction. Refuses a document a knowledge base manages, a folder of another space
+/// or of a knowledge base, a document with work in flight, and a name taken in the folder
+/// by a document or a pending upload. False when it already was there.
 pub(crate) async fn move_document_in(
     tx: &mut PgConnection,
     space: &Space,
     actor: &str,
     id: Uuid,
     folder: Uuid,
-) -> AppResult<Moved> {
-    let (current, name, busy_now): (Uuid, String, bool) = sqlx::query_as(
-        "select folder_id, name, document_placement_busy(id) from document where id=$1
-         and space_id=$2 and deletion_id is null and session_id is null and purpose='source'
-         and current_content_id is not null for update",
-    )
-    .bind(id)
-    .bind(space.id)
-    .fetch_one(&mut *tx)
-    .await?;
-    crate::knowledge_bases::documents::require_manual_document(&mut *tx, id).await?;
+) -> AppResult<bool> {
+    let (current, name, busy) = drive_document(tx, space.id, id).await?;
     if current == folder {
-        return Ok(Moved::default());
+        return Ok(false);
     }
     destination(tx, space.id, folder).await?;
-    if busy_now {
-        return Err(busy());
+    if busy {
+        return Err(crate::processing::conflict("processing_active"));
     }
-    let taken = !names::taken(
-        tx,
-        space.id,
-        Destination::Folder(folder),
-        std::slice::from_ref(&name),
-        Some(id),
-    )
-    .await?
-    .is_empty();
-    if taken {
-        return Err(conflict(
-            "name_conflict",
-            "A document with this name already exists in that folder or is being uploaded there",
-        ));
-    }
+    names::require_free(tx, space.id, Destination::Folder(folder), &name, Some(id)).await?;
     sqlx::query("update document set folder_id=$2, updated_at=now() where id=$1")
         .bind(id)
         .bind(folder)
@@ -172,14 +148,14 @@ pub(crate) async fn move_folder_in(
     actor: &str,
     id: Uuid,
     parent: Option<Uuid>,
-) -> AppResult<Moved> {
+) -> AppResult<bool> {
     let folder = db::folder(&mut *tx, id).await?;
     if folder.space_id != space.id {
         return Err(AppError::NotFound);
     }
     crate::knowledge_bases::documents::require_manual_folder(&mut *tx, id).await?;
     if folder.parent_id == parent {
-        return Ok(Moved::default());
+        return Ok(false);
     }
     let base = match parent {
         Some(parent) => {
@@ -224,7 +200,7 @@ pub(crate) async fn move_folder_in(
         ));
     }
     if busy_now {
-        return Err(busy());
+        return Err(crate::processing::conflict("processing_active"));
     }
     if indexed > REPROJECTED {
         return Err(conflict(
@@ -264,13 +240,9 @@ async fn moved(
     space: &Space,
     actor: &str,
     documents: &[Uuid],
-) -> AppResult<Moved> {
-    let reprojection = reproject(tx, documents, actor).await?;
-    if !reprojection.is_empty() {
+) -> AppResult<bool> {
+    if reproject(tx, documents, actor).await? {
         crate::processing::reindex::require_writable(tx, space.organization).await?;
     }
-    Ok(Moved {
-        changed: true,
-        reprojection,
-    })
+    Ok(true)
 }

@@ -253,7 +253,8 @@ async fn summary(
 }
 
 /// The caller's upload receipts in the space, newest first, each with its latest processing attempt.
-/// Superseded receipts are omitted; acknowledged ones too, unless their document is still processing.
+/// Superseded receipts are omitted, and an agent action's failed attempts, which its card retries;
+/// acknowledged ones too, unless their document is still processing.
 #[utoipa::path(get,path="/spaces/{id}/document-uploads",params(("id"=Uuid,Path),("before"=Option<chrono::DateTime<chrono::Utc>>,Query,description="Cursor: `created_at` of the last receipt read; requires `before_key`"),("before_key"=Option<Uuid>,Query,description="Cursor: `request_key` of the last receipt read"),("limit"=Option<i64>,Query,description="1..200, default 50")),responses((status=200,body=Vec<UploadReceipt>),(status=401,body=crate::error::ErrorBody),(status=403,body=crate::error::ErrorBody),(status=404,body=crate::error::ErrorBody),(status=422,body=crate::error::ErrorBody),(status=409,body=crate::error::ErrorBody),(status=503,body=crate::error::ErrorBody)))]
 async fn receipts(
     State(s): State<AppState>,
@@ -362,8 +363,7 @@ async fn move_document(
     ApiPath(id): ApiPath<Uuid>,
     ApiJson(req): ApiJson<DocumentFolder>,
 ) -> AppResult<StatusCode> {
-    let processing = s.processing.as_deref();
-    super::moves::move_document(&s.pool, processing, person.uid(), id, req.folder_id).await?;
+    super::moves::move_document(&s.pool, person.uid(), id, req.folder_id).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -380,7 +380,7 @@ async fn move_document(
 (status=403,body=crate::error::ErrorBody),
 (status=404,body=crate::error::ErrorBody),
 (status=408,description="`upload_timeout`",body=crate::error::ErrorBody),
-(status=409,description="`processing_active`: processing or another version is under way; `retrieval_pending`, `knowledge_base_managed`, `content_changed`, `idempotency_conflict`, `upload_in_progress` or `upload_expired`",body=crate::error::ErrorBody),
+(status=409,description="`processing_active`: processing, another version or a search inclusion change is under way; `knowledge_base_managed`, `content_changed`, `idempotency_conflict`, `upload_in_progress` or `upload_expired`",body=crate::error::ErrorBody),
 (status=413,description="`file_too_large`",body=crate::error::ErrorBody),
 (status=422,description="`quota_exceeded`, `extension_changed`, or an invalid filename",body=crate::error::ErrorBody),
 (status=429,description="`transfer_capacity`: honour `Retry-After`",body=crate::error::ErrorBody),
@@ -422,7 +422,7 @@ async fn add_version(
 (status=403,description="No Write on the document, or no Read on the source",body=crate::error::ErrorBody),
 (status=404,description="Unknown document, source or version",body=crate::error::ErrorBody),
 (status=408,description="`upload_timeout`",body=crate::error::ErrorBody),
-(status=409,description="`processing_active`, `retrieval_pending`, `knowledge_base_managed`, `content_changed`, `idempotency_conflict`, `upload_in_progress` or `upload_expired`",body=crate::error::ErrorBody),
+(status=409,description="`processing_active`, `knowledge_base_managed`, `content_changed`, `idempotency_conflict`, `upload_in_progress` or `upload_expired`",body=crate::error::ErrorBody),
 (status=413,description="`file_too_large`",body=crate::error::ErrorBody),
 (status=422,description="`quota_exceeded`, `extension_changed`, or an invalid source",body=crate::error::ErrorBody),
 (status=429,description="`transfer_capacity`: honour `Retry-After`",body=crate::error::ErrorBody),

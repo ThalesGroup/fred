@@ -350,6 +350,31 @@ pub async fn create<'e>(
     .await
 }
 
+/// Whether agent `id` has `capability` selected and still usable in its own space: a
+/// native tool service checks it, so the runtime's tool list is not the only gate.
+pub(crate) async fn carries(pool: &sqlx::PgPool, id: Uuid, capability: &str) -> AppResult<bool> {
+    let instance: Option<(Uuid, String, Json<Value>)> = sqlx::query_as(
+        "select space_id, source_runtime_id, tuning from agent_instance
+         where agent_instance_id = $1 and enabled",
+    )
+    .bind(id)
+    .fetch_optional(pool)
+    .await?;
+    let Some((space, runtime, tuning)) = instance else {
+        return Ok(false);
+    };
+    if !tuning::saved_selection(&tuning)?
+        .iter()
+        .any(|id| id == capability)
+    {
+        return Ok(false);
+    }
+    let space = crate::spaces::load(pool, space).await?;
+    Ok(usable_capability_ids(pool, &space, &runtime)
+        .await?
+        .contains(capability))
+}
+
 pub async fn get_for_space<'e>(
     ex: impl sqlx::PgExecutor<'e>,
     space_id: Uuid,

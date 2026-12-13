@@ -5054,6 +5054,8 @@ export type AgentActionPreview = {
   space: AgentActionSpace;
   /** The subfolders a folder's deletion removes with it. */
   subfolders?: number | null;
+  /** The current version of the document the action is about. */
+  version?: string | null;
 };
 export type AgentActionResult = {
   /** The copy, or the versioned document. */
@@ -5758,6 +5760,7 @@ export type WriteReceipt = {
   workspace?: boolean;
   write_id: string;
 };
+export type UploadKind = "upload" | "copy" | "version";
 export type UploadStatus = "pending" | "stored" | "failed";
 export type UploadReceipt = {
   /** When the receipt was dismissed or superseded. */
@@ -5774,6 +5777,7 @@ export type UploadReceipt = {
   error_code?: string | null;
   /** Destination folder; null for a conversation attachment. */
   folder_id: string | null;
+  kind: UploadKind;
   /** MIME type reported by the client; metadata, not verified. */
   mime: string;
   /** NFC-normalized filename. */

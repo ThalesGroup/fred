@@ -3,30 +3,32 @@
 
 //! The person's decision on a proposal, and its execution with their current rights.
 //!
-//! Each execution is one attempt: it starts `executing` and ends `done` or `failed`. A
-//! folder or a link runs in the transaction that starts and ends its attempt, under the
-//! organization lock then the proposal's row lock. A copy or a version transfers bytes,
-//! so it never holds a transaction across the transfer: its attempt starts, the transfer
-//! runs under that attempt's upload key, and the attempt ends with what it did. A
-//! transfer interrupted meanwhile is reconciled from its upload journal.
+//! Each execution is one attempt: it starts `executing` and ends `done` or `failed`.
+//! Acceptance calls the entry point of the person's own request, which opens its
+//! transaction under the lock that operation needs; the attempt is joined to that
+//! transaction (`Attempt`), so it starts and ends with the write. A copy or a version
+//! transfers bytes, so it never holds a transaction across the transfer: its attempt
+//! starts, the transfer runs under that attempt's upload key, and the attempt ends with
+//! what it did. A transfer interrupted meanwhile is reconciled from its upload journal.
 
 use axum::http::{HeaderValue, StatusCode};
 use fred_business_process::process::{ActionKind, ProcessAction};
 use sqlx::{PgConnection, types::Json};
 use uuid::Uuid;
 
-use super::{ActionRequest, AgentActionDenial, AgentActionResult, AgentActionView, Row, Status};
+use super::{
+    ActionRequest, AgentActionDenial, AgentActionResult, AgentActionView, Row, Status, Subject,
+};
 use crate::{
     api::AppState,
     authorization::HumanActor,
     documents::{
-        Change,
+        Storage,
         copies::{CopyServices, Provenance},
         models::{UploadReceipt, UploadStatus},
     },
-    domain::Permission,
     error::{AppError, AppResult},
-    processing::retrievable::Reprojection,
+    spaces::Join,
 };
 
 /// At most this many executions of one proposal; the schema holds the same bound.
@@ -91,11 +93,6 @@ impl Failure {
             "not_found",
             "The folder or the document is no longer there.",
         )
-    }
-
-    /// What a write made in the acceptance's transaction tells of its error.
-    fn written(error: AppError) -> Self {
-        Self::of(&error).unwrap_or_else(|| Self::new("invalid", error.client_message()))
     }
 
     /// An operation's refusal; none for an outage, which reaches the person as the HTTP
@@ -176,27 +173,70 @@ async fn finish<'e>(
     Ok(())
 }
 
+/// What an attempt wrote: a folder, named by its path, or a document in it.
+async fn wrote(
+    conn: &mut PgConnection,
+    space: Uuid,
+    folder: Option<Uuid>,
+    document: Option<Uuid>,
+    name: String,
+) -> AppResult<AgentActionResult> {
+    Ok(AgentActionResult {
+        folder_id: folder,
+        path: match folder {
+            Some(_) => Some(crate::db::folder_path(conn, space, folder).await?),
+            None => None,
+        },
+        document_id: document,
+        name: Some(name),
+    })
+}
+
 /// What a transfer wrote: the copy or the versioned document, in its folder.
 async fn stored(
     state: &AppState,
     row: &Row,
     receipt: UploadReceipt,
 ) -> AppResult<AgentActionResult> {
-    Ok(AgentActionResult {
-        folder_id: receipt.folder_id,
-        path: Some(crate::db::folder_path(&state.pool, row.space_id, receipt.folder_id).await?),
-        document_id: receipt.document_id,
-        name: Some(receipt.name),
-    })
+    let mut conn = state.pool.acquire().await?;
+    let (folder, document) = (receipt.folder_id, receipt.document_id);
+    wrote(&mut conn, row.space_id, folder, document, receipt.name).await
+}
+
+/// Fails a transfer's attempt as interrupted when it left no upload, under the
+/// proposal's row lock, which a reservation holds shared until it commits: a late
+/// reservation then refuses, so the failed attempt never stores anything. With
+/// `lapsed`, only once the upload lease is over. An attempt with an upload is settled
+/// from its journal instead.
+async fn interrupt(state: &AppState, storage: &Storage, row: &Row, lapsed: bool) -> AppResult<()> {
+    let mut tx = state.pool.begin().await?;
+    let uploadless: Option<bool> = sqlx::query_scalar(
+        "select (not $6 or decided_at < clock_timestamp() - make_interval(secs => $3))
+            and not exists(select 1 from document_upload where actor = $4 and request_key = $5)
+         from agent_action where id = $1 and attempt = $2 and status = 'executing'
+         for update",
+    )
+    .bind(row.id)
+    .bind(row.attempt)
+    .bind(storage.config.limits.lease_seconds() as f64)
+    .bind(&row.actor)
+    .bind(upload_key(row.id, row.attempt))
+    .bind(lapsed)
+    .fetch_optional(&mut *tx)
+    .await?;
+    if uploadless == Some(true) {
+        let interrupted = Failure::new("interrupted", "The transfer was interrupted.");
+        finish(&mut *tx, row, Err(interrupted)).await?;
+        tx.commit().await?;
+    }
+    Ok(())
 }
 
 /// A transfer left `executing` by an interrupted request ends as its upload journal
-/// says: stored or failed, still in progress, or interrupted. One with no upload after
-/// the upload lease is failed under the proposal's row lock, which its reservation
-/// holds shared until it commits: a late reservation then refuses, so the failed
-/// attempt never stores anything.
+/// says: stored or failed, still in progress, or, with no upload after the upload lease,
+/// interrupted. Only a transfer stays `executing` across requests.
 pub(super) async fn reconcile(state: &AppState, row: Row) -> AppResult<Row> {
-    if row.status != Status::Executing || !row.request.0.transfers() {
+    if row.status != Status::Executing {
         return Ok(row);
     }
     let storage = state
@@ -208,41 +248,23 @@ pub(super) async fn reconcile(state: &AppState, row: Row) -> AppResult<Row> {
         .copy_receipt(&row.actor, key)
         .await?
         .map(|(_, upload)| upload.receipt);
-    let outcome = match receipt {
+    match receipt {
         Some(receipt) if receipt.status == UploadStatus::Stored => {
-            Ok(stored(state, &row, receipt).await?)
+            let result = stored(state, &row, receipt).await?;
+            finish(&state.pool, &row, Ok(result)).await?;
         }
-        Some(receipt) if receipt.status == UploadStatus::Failed => Err(Failure::new(
-            receipt.error_code.unwrap_or_else(|| "interrupted".into()),
-            "The transfer failed.",
-        )),
-        Some(_) => return Ok(row),
-        None => {
-            let mut tx = state.pool.begin().await?;
-            let lapsed: Option<bool> = sqlx::query_scalar(
-                "select decided_at < clock_timestamp() - make_interval(secs => $3)
-                    and not exists(select 1 from document_upload
-                        where actor = $4 and request_key = $5)
-                 from agent_action where id = $1 and attempt = $2 and status = 'executing'
-                 for update",
+        Some(receipt) if receipt.status == UploadStatus::Failed => {
+            let code = receipt.error_code.unwrap_or_else(|| "interrupted".into());
+            finish(
+                &state.pool,
+                &row,
+                Err(Failure::new(code, "The transfer failed.")),
             )
-            .bind(row.id)
-            .bind(row.attempt)
-            .bind(storage.config.limits.lease_seconds() as f64)
-            .bind(&row.actor)
-            .bind(key)
-            .fetch_optional(&mut *tx)
             .await?;
-            if lapsed != Some(true) {
-                return Ok(row);
-            }
-            let interrupted = Failure::new("interrupted", "The transfer was interrupted.");
-            finish(&mut *tx, &row, Err(interrupted)).await?;
-            tx.commit().await?;
-            return load(&state.pool, &row.actor, row.id, false).await;
         }
-    };
-    finish(&state.pool, &row, outcome).await?;
+        Some(_) => return Ok(row),
+        None => interrupt(state, storage, &row, true).await?,
+    }
     load(&state.pool, &row.actor, row.id, false).await
 }
 
@@ -298,13 +320,109 @@ async fn begin(tx: &mut PgConnection, person: &HumanActor, id: Uuid) -> AppResul
 }
 
 /// An execution that wrote nothing: its attempt starts and fails in one transaction.
-async fn fail(state: &AppState, person: &HumanActor, id: Uuid, failure: Failure) -> AppResult<Row> {
+async fn fail(state: &AppState, person: &HumanActor, id: Uuid, failure: Failure) -> AppResult<()> {
     let mut tx = state.pool.begin().await?;
     if let Some(row) = begin(&mut tx, person, id).await? {
         finish(&mut *tx, &row, Err(failure)).await?;
     }
     tx.commit().await?;
-    load(&state.pool, person.uid(), id, false).await
+    Ok(())
+}
+
+/// What the card named is still as it was proposed: the person decided on that state.
+/// One gone since is not found; one changed refuses with `content_changed`.
+async fn unchanged(conn: &mut PgConnection, row: &Row) -> AppResult<()> {
+    let preview = &row.preview.0;
+    let state: Option<(bool, bool)> = match row.request.0.subject() {
+        None => return Ok(()),
+        Some(Subject::Document(id)) => sqlx::query_as(
+            "select deletion_id is null, folder_id is not distinct from $2 and name = $3
+                and current_content_id = coalesce($4, current_content_id)
+             from document where id = $1",
+        )
+        .bind(id)
+        .bind(preview.folder.id)
+        .bind(&preview.name)
+        .bind(preview.version),
+        Some(Subject::Folder(id)) => sqlx::query_as(
+            "select deletion_id is null, parent_id is not distinct from $2 and name = $3
+             from folder where id = $1",
+        )
+        .bind(id)
+        .bind(preview.folder.id)
+        .bind(&preview.name),
+    }
+    .fetch_optional(conn)
+    .await?;
+    match state {
+        Some((true, true)) => Ok(()),
+        Some((true, false)) => Err(super::content_changed()),
+        _ => Err(AppError::NotFound),
+    }
+}
+
+/// An accepted proposal's attempt, joined to the person's write: it starts, once what
+/// the card named is found unchanged, before the write, and ends with what `result`
+/// reads of the write, in the write's transaction.
+struct Attempt<'a, F> {
+    person: &'a HumanActor,
+    row: &'a Row,
+    started: Option<Row>,
+    result: F,
+}
+
+impl<'a, F> Attempt<'a, F> {
+    fn new(person: &'a HumanActor, row: &'a Row, result: F) -> Self {
+        Self {
+            person,
+            row,
+            started: None,
+            result,
+        }
+    }
+}
+
+impl<T, F> Join<T> for Attempt<'_, F>
+where
+    F: AsyncFnOnce(&mut PgConnection, &T) -> AppResult<AgentActionResult>,
+{
+    fn agent(&self) -> Option<Uuid> {
+        Some(self.row.agent_instance_id)
+    }
+
+    async fn begin(&mut self, tx: &mut PgConnection) -> AppResult<()> {
+        // Accepted twice at once: the first one wrote it, this one writes nothing.
+        let row = begin(tx, self.person, self.row.id)
+            .await?
+            .ok_or_else(|| conflict("agent_action_done", "This request was already carried out"))?;
+        unchanged(tx, &row).await?;
+        self.started = Some(row);
+        Ok(())
+    }
+
+    async fn written(self, tx: &mut PgConnection, written: &T) -> AppResult<()> {
+        let row = self.started.as_ref().ok_or_else(|| {
+            AppError::Internal(anyhow::anyhow!("an attempt ends after it begins"))
+        })?;
+        let result = (self.result)(tx, written).await?;
+        finish(tx, row, Ok(result)).await
+    }
+}
+
+/// Why an acceptance wrote nothing: a refusal its attempt records, or an outage that
+/// reaches the person as the HTTP error it is, the proposal left as it was.
+enum Unwritten {
+    Refused(Failure),
+    Outage(AppError),
+}
+
+impl From<AppError> for Unwritten {
+    fn from(error: AppError) -> Self {
+        match Failure::of(&error) {
+            Some(failure) => Self::Refused(failure),
+            None => Self::Outage(error),
+        }
+    }
 }
 
 /// The person accepts: Control Plane executes the stored request with their rights.
@@ -319,244 +437,162 @@ pub(crate) async fn accept(
         return Ok(row.view());
     }
     require_conversation(&state.pool, &row).await?;
-    // The person must still be able to write where the action writes.
-    let row = if crate::authorization::authorize(
-        &state.pool,
-        person.uid(),
-        row.space_id,
-        Permission::Write,
-    )
-    .await
-    .is_err()
-    {
-        fail(state, person, id, Failure::forbidden()).await?
-    } else if row.request.0.transfers() {
-        transfer(state, person, row, bearer).await?
-    } else {
-        synchronous(state, person, row).await?
-    };
-    Ok(row.view())
+    match execute(state, person, &row, bearer).await {
+        Ok(()) => {}
+        Err(Unwritten::Refused(failure)) => fail(state, person, id, failure).await?,
+        Err(Unwritten::Outage(error)) => return Err(error),
+    }
+    Ok(load(&state.pool, person.uid(), id, false).await?.view())
 }
 
-/// A folder, a link, a rename or a deletion is written in the transaction that starts
-/// and ends its attempt, under the organization lock the person's own request takes.
-async fn synchronous(state: &AppState, person: &HumanActor, row: Row) -> AppResult<Row> {
+/// Runs the stored request through the entry point of the person's own request.
+async fn execute(
+    state: &AppState,
+    person: &HumanActor,
+    row: &Row,
+    bearer: Option<&HeaderValue>,
+) -> Result<(), Unwritten> {
     let (pool, uid, space) = (&state.pool, person.uid(), row.space_id);
-    let mutation = if row.request.0.governs() {
-        crate::spaces::governance_mutation(pool, uid, space, Permission::Write).await
-    } else {
-        crate::spaces::authorized_mutation(pool, uid, space, Permission::Write).await
-    };
-    let (mut tx, space) = match mutation {
-        Ok(tx) => tx,
-        Err(AppError::Forbidden | AppError::Denied(_) | AppError::NotFound) => {
-            return fail(state, person, row.id, Failure::forbidden()).await;
-        }
-        Err(error) => return Err(error),
-    };
-    let Some(row) = begin(&mut tx, person, row.id).await? else {
-        return load(&state.pool, person.uid(), row.id, false).await;
-    };
-    // A move's search projection, delivered once the move committed, and the domain's
-    // audit of what changed, logged then, as for the person's own change.
-    let mut reprojection = Reprojection::default();
-    let mut change = None;
-    let written = match &row.request.0 {
+    match &row.request.0 {
         ActionRequest::FolderCreate { parent_id, name } => {
-            create_folder(&mut tx, row.space_id, *parent_id, name).await
+            let attempt = Attempt::new(
+                person,
+                row,
+                async |tx: &mut PgConnection, folder: &crate::domain::Folder| {
+                    wrote(tx, space, Some(folder.id), None, folder.name.clone()).await
+                },
+            );
+            crate::spaces::create_folder_with(pool, uid, space, *parent_id, name, attempt).await?;
         }
-        ActionRequest::LinkDeliverable {
-            deliverable_key,
-            document_id,
-        } => link(&mut tx, &space, person, &row, deliverable_key, *document_id).await,
         ActionRequest::DocumentRename { document_id, name } => {
-            crate::documents::rename::rename_in(&mut tx, space.id, *document_id, name.clone())
-                .await
-                .map(|renamed| {
-                    change = renamed.changed.then_some(Change::DocumentRenamed {
-                        document: *document_id,
-                    });
-                    AgentActionResult {
+            let attempt = Attempt::new(
+                person,
+                row,
+                async |_: &mut PgConnection, renamed: &crate::documents::rename::Renamed| {
+                    Ok(AgentActionResult {
                         document_id: Some(*document_id),
-                        name: Some(renamed.name),
+                        name: Some(renamed.name.clone()),
                         ..AgentActionResult::default()
-                    }
-                })
-                .map_err(Failure::written)
+                    })
+                },
+            );
+            crate::documents::rename::rename_with(pool, uid, *document_id, name, attempt).await?;
         }
         ActionRequest::FolderRename { folder_id, name } => {
-            rename_folder(&mut tx, space.id, *folder_id, name).await
+            let attempt = Attempt::new(person, row, async |tx: &mut PgConnection, _: &()| {
+                wrote(tx, space, Some(*folder_id), None, name.clone()).await
+            });
+            crate::spaces::rename_folder_with(pool, uid, *folder_id, name, attempt).await?;
         }
         ActionRequest::DocumentMove {
             document_id,
             folder_id,
         } => {
-            let moved = async {
-                let moved = crate::documents::moves::move_document_in(
-                    &mut tx,
-                    &space,
-                    uid,
-                    *document_id,
-                    *folder_id,
-                )
-                .await?;
-                reprojection = moved.reprojection;
-                change = moved.changed.then_some(Change::DocumentMoved {
-                    document: *document_id,
-                    folder: *folder_id,
-                });
+            let attempt = Attempt::new(person, row, async |tx: &mut PgConnection, _: &bool| {
                 let name = crate::db::document(&mut *tx, *document_id).await?.name;
-                placed(&mut tx, space.id, *folder_id, Some(*document_id), name).await
-            };
-            moved.await.map_err(Failure::written)
+                wrote(tx, space, Some(*folder_id), Some(*document_id), name).await
+            });
+            let (document, folder) = (*document_id, *folder_id);
+            crate::documents::moves::move_document_with(pool, uid, document, folder, attempt)
+                .await?;
         }
         ActionRequest::FolderMove {
             folder_id,
             parent_id,
         } => {
-            let moved = async {
-                let moved = crate::documents::moves::move_folder_in(
-                    &mut tx, &space, uid, *folder_id, *parent_id,
-                )
-                .await?;
-                reprojection = moved.reprojection;
-                change = moved.changed.then_some(Change::FolderMoved {
-                    folder: *folder_id,
-                    parent: *parent_id,
-                });
+            let attempt = Attempt::new(person, row, async |tx: &mut PgConnection, _: &bool| {
                 let name = crate::db::folder(&mut *tx, *folder_id).await?.name;
-                placed(&mut tx, space.id, *folder_id, None, name).await
+                wrote(tx, space, Some(*folder_id), None, name).await
+            });
+            crate::documents::moves::move_folder_with(pool, uid, *folder_id, *parent_id, attempt)
+                .await?;
+        }
+        ActionRequest::DocumentDelete { document_id } => {
+            let attempt = Attempt::new(person, row, async |_: &mut PgConnection, _: &_| {
+                Ok(AgentActionResult::default())
+            });
+            (state.lifecycle)
+                .accept_document_with(pool, uid, *document_id, None, false, attempt)
+                .await?;
+        }
+        ActionRequest::FolderDelete { folder_id } => {
+            let attempt = Attempt::new(person, row, async |_: &mut PgConnection, _: &_| {
+                Ok(AgentActionResult::default())
+            });
+            (state.lifecycle)
+                .accept_folder_with(pool, uid, *folder_id, false, attempt)
+                .await?;
+        }
+        ActionRequest::LinkDeliverable {
+            deliverable_key,
+            document_id,
+        } => {
+            // The outcome names the link from the request and the preview.
+            let attempt = Attempt::new(person, row, async |_: &mut PgConnection, _: &()| {
+                Ok(AgentActionResult::default())
+            });
+            let request = ProcessAction {
+                action: ActionKind::LinkDeliverable,
+                target: Some(deliverable_key.clone()),
+                comment: None,
+                document_id: Some(document_id.to_string()),
             };
-            moved.await.map_err(Failure::written)
+            crate::process::act_with(state, person, space, row.id, &request, None, attempt)
+                .await
+                .map_err(link_refusal)?;
         }
-        ActionRequest::DocumentDelete { document_id } => state
-            .lifecycle
-            .accept_document_in(&mut tx, uid, &space, *document_id, None, false)
+        ActionRequest::DocumentCopy { folder_id, copy } => {
+            transfer(
+                state,
+                person,
+                row,
+                bearer,
+                async |storage, key, services, provenance| {
+                    Box::pin(storage.copy_to_folder(
+                        person,
+                        key,
+                        *folder_id,
+                        copy,
+                        services,
+                        Some(provenance),
+                    ))
+                    .await
+                },
+            )
             .await
-            .map(|receipt| {
-                change = Some(Change::DocumentDeleted {
-                    document: *document_id,
-                    operation: receipt.id,
-                });
-                AgentActionResult::default()
-            })
-            .map_err(Failure::written),
-        ActionRequest::FolderDelete { folder_id } => state
-            .lifecycle
-            .accept_folder_in(&mut tx, uid, &space, *folder_id, false)
+            .map_err(Unwritten::Outage)?;
+        }
+        ActionRequest::DocumentVersion {
+            document_id,
+            source,
+        } => {
+            transfer(
+                state,
+                person,
+                row,
+                bearer,
+                async |storage, key, services, provenance| {
+                    Box::pin(storage.add_version(
+                        person,
+                        key,
+                        *document_id,
+                        source,
+                        services,
+                        Some(provenance),
+                    ))
+                    .await
+                },
+            )
             .await
-            .map(|receipt| {
-                change = Some(Change::FolderDeleted {
-                    folder: *folder_id,
-                    operation: receipt.id,
-                });
-                AgentActionResult::default()
-            })
-            .map_err(Failure::written),
-        ActionRequest::DocumentCopy { .. } | ActionRequest::DocumentVersion { .. } => {
-            Err(Failure::new("invalid", "Not synchronous."))
-        }
-    };
-    match written {
-        Ok(result) => {
-            finish(&mut *tx, &row, Ok(result)).await?;
-            tx.commit().await?;
-            if let Some(change) = change {
-                change.audit(space.id, uid, Some(row.agent_instance_id));
-            }
-            reprojection.deliver(state.processing.as_deref()).await;
-            load(&state.pool, person.uid(), row.id, false).await
-        }
-        Err(failure) => {
-            drop(tx);
-            fail(state, person, row.id, failure).await
+            .map_err(Unwritten::Outage)?;
         }
     }
+    Ok(())
 }
 
-/// A folder named so already there is the one created.
-async fn create_folder(
-    tx: &mut PgConnection,
-    space: Uuid,
-    parent: Option<Uuid>,
-    name: &str,
-) -> Result<AgentActionResult, Failure> {
-    let create = async {
-        let folder = match crate::db::folder_named(&mut *tx, space, parent, name).await? {
-            Some(id) => id,
-            None => {
-                crate::spaces::create_folder_in_transaction(tx, space, parent, name.to_owned())
-                    .await?
-                    .id
-            }
-        };
-        Ok::<_, AppError>(AgentActionResult {
-            folder_id: Some(folder),
-            path: Some(crate::db::folder_path(&mut *tx, space, Some(folder)).await?),
-            document_id: None,
-            name: Some(name.to_owned()),
-        })
-    };
-    create.await.map_err(Failure::written)
-}
-
-/// A moved document or folder, named by its folder's path.
-async fn placed(
-    tx: &mut PgConnection,
-    space: Uuid,
-    folder: Uuid,
-    document: Option<Uuid>,
-    name: String,
-) -> AppResult<AgentActionResult> {
-    Ok(AgentActionResult {
-        folder_id: Some(folder),
-        path: Some(crate::db::folder_path(&mut *tx, space, Some(folder)).await?),
-        document_id: document,
-        name: Some(name),
-    })
-}
-
-/// The renamed folder, named by its new path.
-async fn rename_folder(
-    tx: &mut PgConnection,
-    space: Uuid,
-    folder: Uuid,
-    name: &str,
-) -> Result<AgentActionResult, Failure> {
-    let rename = async {
-        crate::spaces::rename_folder_in(tx, space, folder, name).await?;
-        Ok::<_, AppError>(AgentActionResult {
-            folder_id: Some(folder),
-            path: Some(crate::db::folder_path(&mut *tx, space, Some(folder)).await?),
-            document_id: None,
-            name: Some(name.to_owned()),
-        })
-    };
-    rename.await.map_err(Failure::written)
-}
-
-/// The link is the person's process decision, journaled under the proposal's id and
+/// A link is the person's process decision, journaled under the proposal's id and
 /// checked against the process as it is now; a refusal of the process says why.
-async fn link(
-    tx: &mut PgConnection,
-    space: &crate::domain::Space,
-    person: &HumanActor,
-    row: &Row,
-    deliverable: &str,
-    document: Uuid,
-) -> Result<AgentActionResult, Failure> {
-    let request = ProcessAction {
-        action: ActionKind::LinkDeliverable,
-        target: Some(deliverable.to_owned()),
-        comment: None,
-        document_id: Some(document.to_string()),
-    };
-    let refusal =
-        match crate::process::act_in_transaction(tx, space, person, row.id, &request, None).await {
-            // The outcome names the link from the request and the preview.
-            Ok(()) => return Ok(AgentActionResult::default()),
-            Err(refusal) => refusal,
-        };
+fn link_refusal(refusal: crate::process::Refused) -> Unwritten {
     let message = match &refusal.error {
         AppError::Conflict(detail) | AppError::Unprocessable(detail) => detail.clone(),
         AppError::Problem {
@@ -565,37 +601,46 @@ async fn link(
             ..
         } => detail.to_string(),
         AppError::NotFound => "This project has no process anymore.".to_owned(),
-        other => {
-            return Err(Failure::of(other)
-                .unwrap_or_else(|| Failure::new("invalid", other.client_message())));
-        }
+        _ => return refusal.error.into(),
     };
-    Err(Failure {
+    Unwritten::Refused(Failure {
         code: "process_refused".into(),
         message,
         denial: refusal.denial,
     })
 }
 
-/// A copy or a version runs outside any transaction, under its attempt's upload key.
+/// A copy or a version runs outside any transaction, under its attempt's upload key: the
+/// attempt starts, `run` transfers, and the attempt ends with what it did. An outage
+/// leaves an attempt with an upload to its journal's reconciliation.
 async fn transfer(
     state: &AppState,
     person: &HumanActor,
-    row: Row,
+    row: &Row,
     bearer: Option<&HeaderValue>,
-) -> AppResult<Row> {
+    run: impl AsyncFnOnce(
+        &Storage,
+        Uuid,
+        CopyServices<'_>,
+        &Provenance,
+    ) -> AppResult<(bool, UploadReceipt)>,
+) -> AppResult<()> {
     let storage = state
         .content
         .as_deref()
         .ok_or_else(crate::documents::unavailable)?;
-    // Spaces are fixed: what the action names stays in its conversation's space, or is
-    // gone, which the transfer finds as not found.
     let mut tx = state.pool.begin().await?;
-    let started = begin(&mut tx, person, row.id).await?;
-    tx.commit().await?;
-    let Some(row) = started else {
-        return load(&state.pool, person.uid(), row.id, false).await;
+    let Some(row) = begin(&mut tx, person, row.id).await? else {
+        return Ok(());
     };
+    if let Err(error) = unchanged(&mut tx, &row).await {
+        let Some(failure) = Failure::of(&error) else {
+            return Err(error);
+        };
+        finish(&mut *tx, &row, Err(failure)).await?;
+        return Ok(tx.commit().await?);
+    }
+    tx.commit().await?;
     let provenance = Provenance {
         action: row.id,
         attempt: row.attempt,
@@ -610,51 +655,20 @@ async fn transfer(
         lifecycle: &state.lifecycle,
     };
     let key = upload_key(row.id, row.attempt);
-    let transferred = match &row.request.0 {
-        ActionRequest::DocumentCopy { folder_id, copy } => {
-            Box::pin(storage.copy_to_folder(
-                person,
-                key,
-                *folder_id,
-                copy,
-                services,
-                Some(&provenance),
-            ))
-            .await
-        }
-        ActionRequest::DocumentVersion {
-            document_id,
-            source,
-        } => {
-            Box::pin(storage.add_version(
-                person,
-                key,
-                *document_id,
-                source,
-                services,
-                Some(&provenance),
-            ))
-            .await
-        }
-        _ => return Err(AppError::Internal(anyhow::anyhow!("not a transfer"))),
-    };
-    match transferred {
+    match run(storage, key, services, &provenance).await {
         Ok((_, receipt)) => {
             let result = stored(state, &row, receipt).await?;
-            finish(&state.pool, &row, Ok(result)).await?;
+            finish(&state.pool, &row, Ok(result)).await
         }
         Err(error) => match Failure::of(&error) {
-            Some(failure) => finish(&state.pool, &row, Err(failure)).await?,
-            // An outage, a busy transfer slot included, reaches the person as such; the
-            // card offers the retry.
+            Some(failure) => finish(&state.pool, &row, Err(failure)).await,
+            // An outage, a busy transfer slot included, reaches the person as such.
             None => {
-                let failure = Failure::new("interrupted", error.client_message());
-                finish(&state.pool, &row, Err(failure)).await?;
-                return Err(error);
+                interrupt(state, storage, &row, false).await?;
+                Err(error)
             }
         },
     }
-    load(&state.pool, person.uid(), row.id, false).await
 }
 
 /// The person refuses: nothing is written. Refusing a closed proposal changes nothing.

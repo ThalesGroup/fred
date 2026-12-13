@@ -39,16 +39,15 @@ pub(super) struct Replaced {
     /// The profile of the processing that published its search index, which a version
     /// is processed with; none when it has no index.
     pub profile: Option<Profile>,
-    /// Processing, or another version, is under way.
+    /// Work in flight carries it: processing, another version or its search inclusion.
     busy: bool,
-    retrievable_pending: bool,
 }
 
 /// The live drive document a version replaces, read as `Replaced`.
 macro_rules! replaced {
     () => {
-        "select d.folder_id, d.name, d.current_content_id, d.retrievable_pending, p.profile,
-            document_busy(d.id) as busy
+        "select d.folder_id, d.name, d.current_content_id, p.profile,
+            document_placement_busy(d.id) as busy
          from document d left join generation g on g.id = d.published_generation
          left join document_processing p on p.id = g.processing_id
          where d.id = $1 and d.deletion_id is null and d.session_id is null
@@ -88,9 +87,6 @@ pub(super) async fn replaceable(
     }
     if document.busy {
         return Err(crate::processing::conflict("processing_active"));
-    }
-    if document.retrievable_pending {
-        return Err(crate::processing::conflict("retrieval_pending"));
     }
     Ok(document)
 }

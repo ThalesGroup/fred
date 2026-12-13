@@ -157,7 +157,7 @@ malformed comment and a stale table.
 | 2. Cross-row consistency | `document_upload` | `document_upload_source_reservation` / `require_source_reservation` | BEFORE INSERT OR UPDATE / ROW | source uploads reserve initial bytes or replacement growth until it is published |
 | 2. Cross-row consistency | `document_upload` | `kb_upload_scope` / `protect_kb_document_scope` | BEFORE INSERT OR UPDATE / ROW | immutable source transfer bound to its run |
 | 2. Cross-row consistency | `document_upload` | `upload_placement` / `require_upload_placement` | BEFORE INSERT OR UPDATE / ROW | upload target matches its declared destination |
-| 2. Cross-row consistency | `folder` | `folder_immutable` / `forbid_folder_move` | BEFORE UPDATE / ROW | a folder stays in its space; it moves with no work in flight on its documents |
+| 2. Cross-row consistency | `folder` | `folder_immutable` / `forbid_folder_move` | BEFORE INSERT OR UPDATE / ROW | a folder stays in its space; it moves with no work in flight on its documents; a managed folder neither moves nor holds a folder |
 | 2. Cross-row consistency | `folder` | `folder_moved` / `check_moved_placement` | AFTER UPDATE / ROW | a moved folder path follows its parent; its documents in search re-project |
 | 2. Cross-row consistency | `folder` | `folder_pending_uploads` / `protect_pending_document_uploads` | BEFORE DELETE / ROW | no folder removal with pending uploads |
 | 2. Cross-row consistency | `kb_instance` | `kb_instance_folder` / `require_kb_folder` | BEFORE INSERT / ROW | managed mirror owns an empty dedicated root folder |

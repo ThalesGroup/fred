@@ -75,10 +75,23 @@ async fn setup_agent() -> Agent {
     }
 }
 
-/// A conversation of `owner` in `space`, run by its agent "Archiviste".
+/// A conversation of `owner` in `space`, run by its agent "Archiviste", which carries
+/// `document_organization`, enabled for the organization.
 async fn conversation(d: &Documents, owner: &str, space: Uuid) -> (Uuid, Uuid) {
     let session = Uuid::new_v4();
-    let agent = crate::reviewed_agent(&d.e.pool, space, None, "fixture", owner, json!({})).await;
+    for statement in [
+        "insert into runtime_catalog (runtime_id, reachable) values ('fixture', true) on conflict do nothing",
+        "insert into capability_offer (source_id, capability_id, version, descriptor, advertised)
+         values ('fixture', 'document_organization', '1', '{}', true) on conflict do nothing",
+    ] {
+        sqlx::query(statement).execute(&d.e.pool).await.unwrap();
+    }
+    sqlx::query("insert into organization_capability (organization_id, source_id, capability_id, enabled_by)
+         select organization_id, 'fixture', 'document_organization', 'fixture' from space where id = $1
+         on conflict do nothing")
+        .bind(space).execute(&d.e.pool).await.unwrap();
+    let tuning = json!({"selected_capability_ids": ["document_organization"]});
+    let agent = crate::reviewed_agent(&d.e.pool, space, None, "fixture", owner, tuning).await;
     sqlx::query("insert into session_metadata (session_id,user_id,space_id,agent_instance_id,template_id,runtime_id,agent_display_name,agent_configuration_revision) values ($1,$2,$3,$4,$4,'fixture','Archiviste',1)")
         .bind(session).bind(owner).bind(space).bind(agent).execute(&d.e.pool).await.unwrap();
     (session, agent)
@@ -494,7 +507,8 @@ async fn agent_actions_create_folders_on_acceptance() {
         proposals
     );
 
-    // Created meanwhile by the person: the acceptance finds it.
+    // Created meanwhile by the person: the acceptance runs the person's own creation,
+    // which refuses the name, and creates nothing more.
     let id = awaiting(
         &a.tool(
             &a.call("x1", "c3"),
@@ -513,8 +527,21 @@ async fn agent_actions_create_folders_on_acceptance() {
     .await
     .unwrap()
     .id;
-    let (_, done) = a.card(&a.person("writer"), &id, Some("acceptance")).await;
-    assert_eq!(done["result"]["folder_id"], meanwhile.to_string(), "{done}");
+    let (_, failed) = a.card(&a.person("writer"), &id, Some("acceptance")).await;
+    assert_eq!(
+        (
+            failed["status"].as_str(),
+            failed["failure"]["code"].as_str()
+        ),
+        (Some("failed"), Some("name_conflict")),
+        "{failed}"
+    );
+    assert_eq!(
+        a.count("select count(*) from folder where name = 'Archives' and deletion_id is null")
+            .await,
+        1
+    );
+    assert!(!meanwhile.is_nil());
 }
 
 // Control Plane validates a call fully before proposing it: an invalid one reaches the
@@ -1291,7 +1318,7 @@ async fn agent_actions_add_a_version_only_when_the_person_accepts() {
     let busy = a
         .tool(&a.call("v9", "c1"), "add_version", version.clone())
         .await;
-    assert!(refusal(&busy).contains("being processed"), "{busy}");
+    assert!(refusal(&busy).contains("Work is under way"), "{busy}");
     assert_eq!(a.count("select count(*) from agent_action").await, 1);
     sqlx::query("update document_processing set status='failed',completed_at=now(),error_code='worker_failed' where id=$1")
         .bind(processing).execute(&a.d.e.pool).await.unwrap();
@@ -1506,7 +1533,7 @@ async fn agent_actions_rename_only_what_the_person_accepts() {
     for (n, (arguments, expected)) in [
         (
             json!({"document_id": document, "name": "autre.txt"}),
-            "already exists",
+            "already there",
         ),
         (
             json!({"document_id": document, "name": "cr.pdf"}),
@@ -1518,7 +1545,7 @@ async fn agent_actions_rename_only_what_the_person_accepts() {
         ),
         (
             json!({"document_id": other, "name": "y.txt"}),
-            "being processed",
+            "Work is under way",
         ),
     ]
     .into_iter()
@@ -1855,7 +1882,7 @@ async fn agent_actions_move_only_what_the_person_accepts() {
         (
             "move_document",
             json!({"document_id": document, "folder_id": originals}),
-            "already exists",
+            "already there",
         ),
         (
             "move_document",
@@ -1865,7 +1892,7 @@ async fn agent_actions_move_only_what_the_person_accepts() {
         (
             "move_document",
             json!({"document_id": busy, "folder_id": archives}),
-            "processed",
+            "Work is under way",
         ),
         (
             "move_folder",

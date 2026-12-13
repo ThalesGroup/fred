@@ -883,25 +883,52 @@ pub(super) async fn act_on_project_process(
             "A comment holds at most 4000 characters.".into(),
         ));
     }
-    let (mut tx, space) = mutation(&s, user, space_id).await?;
     let request = bp::ProcessAction {
         action: body.action,
         target: body.target,
         comment: comment.map(str::to_owned),
         document_id: body.document_id.map(|id| id.to_string()),
     };
-    act_in_transaction(
-        &mut tx,
-        &space,
+    let expected = Some(body.expected_state_revision);
+    let space = act_with(
+        &s,
         &person,
+        space_id,
         body.request_id,
         &request,
-        Some(body.expected_state_revision),
+        expected,
+        (),
     )
     .await
     .map_err(|refused| refused.error)?;
-    tx.commit().await?;
     Ok(Json(view(&s, user, &space).await?))
+}
+
+/// One decision of `person` on project `space_id`'s process, in its own transaction with
+/// Write on the space, `join` included.
+pub(crate) async fn act_with(
+    s: &AppState,
+    person: &crate::authorization::HumanActor,
+    space_id: Uuid,
+    request_id: Uuid,
+    request: &bp::ProcessAction,
+    expected_revision: Option<i32>,
+    mut join: impl crate::spaces::Join<()>,
+) -> Result<Space, Refused> {
+    let (mut tx, space) = mutation(s, person.token(), space_id).await?;
+    join.begin(&mut tx).await?;
+    act_in_transaction(
+        &mut tx,
+        &space,
+        person,
+        request_id,
+        request,
+        expected_revision,
+    )
+    .await?;
+    join.written(&mut tx, &()).await?;
+    tx.commit().await?;
+    Ok(space)
 }
 
 /// One decision of `person` on the project's process, in the transaction that holds the
@@ -910,7 +937,7 @@ pub(super) async fn act_on_project_process(
 /// route checks the state revision the person saw; an agent action, decided on the card
 /// of its preview, is checked against the current state instead. A refusal of the
 /// process keeps the reason the person is shown.
-pub(crate) async fn act_in_transaction(
+async fn act_in_transaction(
     tx: &mut PgConnection,
     space: &Space,
     person: &crate::authorization::HumanActor,

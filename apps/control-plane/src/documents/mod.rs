@@ -288,6 +288,27 @@ impl Change {
     }
 }
 
+/// Live drive document `id` of `space`, row-locked for a change of its name or place:
+/// its folder, its name, and whether work in flight carries them
+/// (`document_placement_busy`). One a knowledge base manages is refused.
+pub(crate) async fn drive_document(
+    tx: &mut sqlx::PgConnection,
+    space: Uuid,
+    id: Uuid,
+) -> AppResult<(Uuid, String, bool)> {
+    let document = sqlx::query_as(
+        "select folder_id, name, document_placement_busy(id) from document where id=$1
+         and space_id=$2 and deletion_id is null and session_id is null and purpose='source'
+         and current_content_id is not null for update",
+    )
+    .bind(id)
+    .bind(space)
+    .fetch_one(&mut *tx)
+    .await?;
+    crate::knowledge_bases::documents::require_manual_document(&mut *tx, id).await?;
+    Ok(document)
+}
+
 /// Whether work in flight carries document `id`'s current content (`document_busy`).
 pub(crate) async fn busy<'e>(ex: impl sqlx::PgExecutor<'e>, id: Uuid) -> AppResult<bool> {
     Ok(sqlx::query_scalar("select document_busy($1)")

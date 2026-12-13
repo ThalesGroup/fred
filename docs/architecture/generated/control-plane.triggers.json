@@ -217,11 +217,11 @@
     "when": "BEFORE INSERT OR UPDATE / ROW"
   },
   {
-    "comment": "assertion: consistency - a folder stays in its space; it moves with no work in flight on its documents",
+    "comment": "assertion: consistency - a folder stays in its space; it moves with no work in flight on its documents; a managed folder neither moves nor holds a folder",
     "function": "forbid_folder_move",
     "table": "folder",
     "trigger": "folder_immutable",
-    "when": "BEFORE UPDATE / ROW"
+    "when": "BEFORE INSERT OR UPDATE / ROW"
   },
   {
     "comment": "assertion: consistency - a moved folder path follows its parent; its documents in search re-project",

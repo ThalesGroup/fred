@@ -216,9 +216,8 @@ impl Processing {
             _ if document.retrievable == input.retrievable => return Ok(document),
             _ => start(&mut tx, &[id], actor, Some(input.retrievable))
                 .await?
-                .0
                 .first()
-                .map(|(_, operation)| *operation)
+                .copied()
                 .ok_or(AppError::NotFound)?,
         };
         tx.commit().await?;
@@ -336,74 +335,49 @@ impl Processing {
         Ok(())
     }
 }
-/// Inclusion commands to deliver once their transaction committed: `(document, operation)`.
-#[derive(Debug, Default)]
-#[must_use = "deliver the commands once their transaction committed"]
-pub struct Reprojection(Vec<(Uuid, Uuid)>);
-
 /// Starts a new inclusion command, by `actor`, on each of `documents` that has published
-/// vectors and no unconfirmed command, in the caller's transaction. `target` is the
-/// inclusion to apply; none keeps each document's own, and only those in search get one.
+/// vectors and no unconfirmed command, in the caller's transaction, and wakes the
+/// processing dispatcher, which delivers it once committed. `target` is the inclusion to
+/// apply; none keeps each document's own, and only those in search get one. Returns the
+/// commands' operations.
 async fn start(
     conn: &mut sqlx::PgConnection,
     documents: &[Uuid],
     actor: &str,
     target: Option<bool>,
-) -> AppResult<Reprojection> {
+) -> AppResult<Vec<Uuid>> {
     // The database runs local and organization used-byte accounting.
-    let started = sqlx::query_as(
+    let started: Vec<Uuid> = sqlx::query_scalar(
         "update document d set retrieval_id=gen_random_uuid(), retrieval_actor=$2,
             retrieval_target=coalesce($3, d.retrievable), retrieval_phase='ready', retrieval_confirmed=false
          from generation g
          where d.id=any($1) and g.id=d.published_generation and cardinality(g.vector_ordinals)>0
             and not d.retrievable_pending and ($3 is not null or d.retrievable)
-         returning d.id, d.retrieval_id",
+         returning d.retrieval_id",
     )
     .bind(documents)
     .bind(actor)
     .bind(target)
-    .fetch_all(conn)
+    .fetch_all(&mut *conn)
     .await?;
-    Ok(Reprojection(started))
+    if !started.is_empty() {
+        sqlx::query("select pg_notify($1, '')")
+            .bind(super::dispatch::WAKE_CHANNEL)
+            .execute(conn)
+            .await?;
+    }
+    Ok(started)
 }
 
 /// After a move of `documents` by `actor`, in the move's transaction: each one in search
-/// leaves it until its chunks carry the new placement, then comes back.
+/// leaves it until its chunks carry the new placement, then comes back. Returns whether
+/// any was in search.
 pub(crate) async fn reproject(
     conn: &mut sqlx::PgConnection,
     documents: &[Uuid],
     actor: &str,
-) -> AppResult<Reprojection> {
-    start(conn, documents, actor, None).await
-}
-
-impl Reprojection {
-    pub fn is_empty(&self) -> bool {
-        self.0.is_empty()
-    }
-
-    /// Hands each command to the worker right away; the processing dispatcher redelivers
-    /// one this misses (`dispatch::redeliver_retrievals`).
-    pub async fn deliver(self, processing: Option<&Processing>) {
-        for (document, operation) in self.0 {
-            let delivered = match processing {
-                Some(p) => {
-                    super::dispatch::deliver_retrieval(
-                        &p.config,
-                        p.installation,
-                        document,
-                        operation,
-                    )
-                    .await
-                }
-                None => Err(anyhow::anyhow!("document processing is not configured")),
-            };
-            if let Err(error) = delivered {
-                tracing::warn!(document_id=%document, operation_id=%operation, error=%error,
-                    "Search projection after a move will be redelivered");
-            }
-        }
-    }
+) -> AppResult<bool> {
+    Ok(!start(conn, documents, actor, None).await?.is_empty())
 }
 
 /// Tabular inclusion requires descriptors pointing only to verified manifest objects.

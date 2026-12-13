@@ -7,7 +7,7 @@ use crate::{
     domain::{Permission, Role, Space, SpaceKind},
     error::{AppError, AppResult},
     roles::PlatformPermission,
-    spaces,
+    spaces::{self, Join},
 };
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -141,6 +141,18 @@ impl Lifecycle {
         id: Uuid,
         empty_only: bool,
     ) -> AppResult<Receipt> {
+        self.accept_folder_with(pool, actor, id, empty_only, ())
+            .await
+    }
+
+    pub(crate) async fn accept_folder_with(
+        &self,
+        pool: &PgPool,
+        actor: &str,
+        id: Uuid,
+        empty_only: bool,
+        mut join: impl Join<Receipt>,
+    ) -> AppResult<Receipt> {
         // Resolve by identity, including receipts after physical purge. The
         // parent in a folder receipt is its owning space, as for documents.
         let space_id: Uuid = sqlx::query_scalar(
@@ -152,6 +164,7 @@ impl Lifecycle {
         .await?;
         let (mut tx, space) =
             spaces::governance_mutation(pool, actor, space_id, Permission::Write).await?;
+        join.begin(&mut tx).await?;
         // Recheck after the exclusive organization lock: another request may
         // have retired this folder (or its ancestor) while we were waiting.
         if let Some(receipt) = sqlx::query_as::<_, Receipt>(
@@ -162,17 +175,21 @@ impl Lifecycle {
         .fetch_optional(&mut *tx)
         .await?
         {
+            join.written(&mut tx, &receipt).await?;
+            tx.commit().await?;
             return Ok(receipt);
         }
         let receipt = self
             .accept_folder_in(&mut tx, actor, &space, id, empty_only)
             .await?;
+        let agent = join.agent();
+        join.written(&mut tx, &receipt).await?;
         tx.commit().await?;
         let change = crate::documents::Change::FolderDeleted {
             folder: id,
             operation: receipt.id,
         };
-        change.audit(space_id, actor, None);
+        change.audit(space_id, actor, agent);
         Ok(receipt)
     }
 
@@ -277,6 +294,19 @@ impl Lifecycle {
         conversation: Option<(Uuid, Uuid)>,
         immediate: bool,
     ) -> AppResult<Receipt> {
+        self.accept_document_with(pool, actor, document_id, conversation, immediate, ())
+            .await
+    }
+
+    pub(crate) async fn accept_document_with(
+        &self,
+        pool: &PgPool,
+        actor: &str,
+        document_id: Uuid,
+        conversation: Option<(Uuid, Uuid)>,
+        immediate: bool,
+        mut join: impl Join<Receipt>,
+    ) -> AppResult<Receipt> {
         if immediate && conversation.is_some() {
             return Err(AppError::Forbidden);
         }
@@ -318,6 +348,7 @@ impl Lifecycle {
                 },
             )
             .await?;
+            join.begin(&mut tx).await?;
             if immediate {
                 authorization::require_platform(&mut *tx, actor, PlatformPermission::DeleteSpace)
                     .await?;
@@ -325,6 +356,7 @@ impl Lifecycle {
             if let Some(session) = session {
                 crate::sessions::owned(&mut *tx, space_id, actor, session).await?;
             }
+            join.written(&mut tx, &receipt).await?;
             tx.commit().await?;
             return Ok(receipt);
         }
@@ -354,6 +386,7 @@ impl Lifecycle {
             },
         )
         .await?;
+        join.begin(&mut tx).await?;
         if immediate {
             authorization::require_platform(&mut *tx, actor, PlatformPermission::DeleteSpace)
                 .await?;
@@ -372,18 +405,21 @@ impl Lifecycle {
             if immediate && receipt.actor_subject != actor {
                 return Err(AppError::NotFound);
             }
+            join.written(&mut tx, &receipt).await?;
             tx.commit().await?;
             return Ok(receipt);
         }
         let receipt = self
             .accept_document_in(&mut tx, actor, &space, document_id, session, immediate)
             .await?;
+        let agent = join.agent();
+        join.written(&mut tx, &receipt).await?;
         tx.commit().await?;
         let change = crate::documents::Change::DocumentDeleted {
             document: document_id,
             operation: receipt.id,
         };
-        change.audit(space_id, actor, None);
+        change.audit(space_id, actor, agent);
         Ok(receipt)
     }
 

@@ -658,9 +658,7 @@ async fn move_folder(
     ApiPath(id): ApiPath<Uuid>,
     ApiJson(req): ApiJson<FolderParent>,
 ) -> AppResult<StatusCode> {
-    let processing = s.processing.as_deref();
-    crate::documents::moves::move_folder(&s.pool, processing, person.uid(), id, req.parent_id)
-        .await?;
+    crate::documents::moves::move_folder(&s.pool, person.uid(), id, req.parent_id).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

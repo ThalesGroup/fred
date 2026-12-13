@@ -1044,6 +1044,32 @@ pub(crate) fn folder_name(name: &str) -> AppResult<String> {
         })
 }
 
+/// Work joined to a person's write in the write's own transaction (arc42 §3.7): an
+/// accepted agent action records its attempt there, once the write is made and before
+/// commit, so the card and the person's own request run the same entry point under the
+/// same lock. The person's own request joins nothing: `()`.
+pub(crate) trait Join<T> {
+    /// The agent whose proposal the write carries out, which its audit names.
+    fn agent(&self) -> Option<Uuid>;
+    /// Runs once the transaction holds its lock and authorization, before the write; an
+    /// error writes nothing.
+    async fn begin(&mut self, tx: &mut PgConnection) -> AppResult<()>;
+    /// Runs after the write; an error rolls the write back.
+    async fn written(self, tx: &mut PgConnection, written: &T) -> AppResult<()>;
+}
+
+impl<T> Join<T> for () {
+    fn agent(&self) -> Option<Uuid> {
+        None
+    }
+    async fn begin(&mut self, _: &mut PgConnection) -> AppResult<()> {
+        Ok(())
+    }
+    async fn written(self, _: &mut PgConnection, _: &T) -> AppResult<()> {
+        Ok(())
+    }
+}
+
 /// Folder placement lookup and insertion reuse the authorized transaction's connection.
 pub async fn create_folder(
     pool: &PgPool,
@@ -1052,8 +1078,22 @@ pub async fn create_folder(
     parent_id: Option<Uuid>,
     name: String,
 ) -> AppResult<Folder> {
+    create_folder_with(pool, caller, space_id, parent_id, &name, ()).await
+}
+
+pub(crate) async fn create_folder_with(
+    pool: &PgPool,
+    caller: &str,
+    space_id: Uuid,
+    parent_id: Option<Uuid>,
+    name: &str,
+    mut join: impl Join<Folder>,
+) -> AppResult<Folder> {
     let (mut tx, _) = authorized_mutation(pool, caller, space_id, Permission::Write).await?;
-    let folder = create_folder_in_transaction(&mut tx, space_id, parent_id, name).await?;
+    join.begin(&mut tx).await?;
+    let folder =
+        create_folder_in_transaction(&mut tx, space_id, parent_id, name.to_owned()).await?;
+    join.written(&mut tx, &folder).await?;
     tx.commit().await?;
     Ok(folder)
 }
@@ -1091,6 +1131,15 @@ pub(crate) async fn create_folder_in_transaction(
     if let Some(parent) = &parent {
         require_subfolder_room(parent.path.split('/').filter(|s| !s.is_empty()).count())?;
     }
+    if db::folder_named(&mut *conn, space_id, parent_id, &name)
+        .await?
+        .is_some()
+    {
+        return Err(crate::documents::conflict(
+            "name_conflict",
+            "A folder with this name already exists here",
+        ));
+    }
     let id = Uuid::new_v4();
     let folder = Folder {
         id,
@@ -1107,9 +1156,21 @@ pub(crate) async fn create_folder_in_transaction(
 /// Renames a live folder for `caller`, who needs Write on its space; a folder that already
 /// has the name is left as it is.
 pub async fn rename_folder(pool: &PgPool, caller: &str, id: Uuid, name: &str) -> AppResult<()> {
+    rename_folder_with(pool, caller, id, name, ()).await
+}
+
+pub(crate) async fn rename_folder_with(
+    pool: &PgPool,
+    caller: &str,
+    id: Uuid,
+    name: &str,
+    mut join: impl Join<()>,
+) -> AppResult<()> {
     let space_id = db::folder(pool, id).await?.space_id;
     let (mut tx, _) = governance_mutation(pool, caller, space_id, Permission::Write).await?;
+    join.begin(&mut tx).await?;
     rename_folder_in(&mut tx, space_id, id, name).await?;
+    join.written(&mut tx, &()).await?;
     tx.commit().await?;
     Ok(())
 }

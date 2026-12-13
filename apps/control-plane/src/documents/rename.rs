@@ -10,8 +10,13 @@
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
-use super::{busy, conflict, models::Destination, names};
-use crate::{db, domain::Permission, error::AppResult, spaces};
+use super::{drive_document, models::Destination, names};
+use crate::{
+    db,
+    domain::Permission,
+    error::AppResult,
+    spaces::{self, Join},
+};
 
 /// The stored name after a rename; `changed` is false when it already had that name.
 #[derive(Debug, PartialEq, Eq)]
@@ -23,38 +28,43 @@ pub struct Renamed {
 /// Renames a live drive document for `actor`, who needs Write on its space, in one short
 /// transaction under the organization lock, like a folder rename.
 pub async fn rename(pool: &PgPool, actor: &str, id: Uuid, raw: &str) -> AppResult<Renamed> {
+    rename_with(pool, actor, id, raw, ()).await
+}
+
+pub(crate) async fn rename_with(
+    pool: &PgPool,
+    actor: &str,
+    id: Uuid,
+    raw: &str,
+    mut join: impl Join<Renamed>,
+) -> AppResult<Renamed> {
     let wanted = names::canonical(raw)?;
     let space_id = db::document(pool, id).await?.space_id;
     let (mut tx, _) = spaces::governance_mutation(pool, actor, space_id, Permission::Write).await?;
+    join.begin(&mut tx).await?;
     let renamed = rename_in(&mut tx, space_id, id, wanted).await?;
+    let agent = join.agent();
+    join.written(&mut tx, &renamed).await?;
     tx.commit().await?;
     if renamed.changed {
-        super::Change::DocumentRenamed { document: id }.audit(space_id, actor, None);
+        super::Change::DocumentRenamed { document: id }.audit(space_id, actor, agent);
     }
     Ok(renamed)
 }
 
 /// Renames live drive document `id` of `space_id` to the canonical name `wanted`, in the
-/// caller's authorized transaction under the exclusive organization lock.
+/// caller's authorized transaction.
 ///
-/// Refuses a different extension (it selects the processing), a document being processed
-/// or replaced (the work in flight carries the old name), and a name taken in the same
-/// folder by a document or a pending upload.
+/// Refuses a different extension (it selects the processing), a document with work in
+/// flight (it carries the old name), and a name taken in the same folder by a document or
+/// a pending upload.
 pub(crate) async fn rename_in(
     tx: &mut PgConnection,
     space_id: Uuid,
     id: Uuid,
     wanted: String,
 ) -> AppResult<Renamed> {
-    let (folder, current): (Uuid, String) = sqlx::query_as(
-        "select folder_id, name from document where id=$1 and space_id=$2 and deletion_id is null
-         and session_id is null and purpose='source' and current_content_id is not null for update",
-    )
-    .bind(id)
-    .bind(space_id)
-    .fetch_one(&mut *tx)
-    .await?;
-    crate::knowledge_bases::documents::require_manual_document(&mut *tx, id).await?;
+    let (folder, current, busy) = drive_document(tx, space_id, id).await?;
     if current == wanted {
         return Ok(Renamed {
             name: wanted,
@@ -64,24 +74,10 @@ pub(crate) async fn rename_in(
     if !names::same_extension(&current, &wanted) {
         return Err(names::extension_changed("A rename"));
     }
-    if busy(&mut *tx, id).await? {
+    if busy {
         return Err(crate::processing::conflict("processing_active"));
     }
-    let taken = !names::taken(
-        tx,
-        space_id,
-        Destination::Folder(folder),
-        std::slice::from_ref(&wanted),
-        Some(id),
-    )
-    .await?
-    .is_empty();
-    if taken {
-        return Err(conflict(
-            "name_conflict",
-            "A document with this name already exists in this folder or is being uploaded",
-        ));
-    }
+    names::require_free(tx, space_id, Destination::Folder(folder), &wanted, Some(id)).await?;
     sqlx::query("update document set name=$2, updated_at=now() where id=$1")
         .bind(id)
         .bind(&wanted)
