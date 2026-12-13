@@ -583,13 +583,13 @@ async fn agent_actions_refuse_invalid_calls_without_a_card() {
         (
             "save_to_folder",
             json!({"folder_id": mirrored, "document_id": attachment}),
-            "conflicts",
+            "knowledge base",
         ),
         ("create_folder", json!({"name": "a/b"}), "slashes"),
         (
             "create_folder",
             json!({"name": "Sous", "parent_id": mirrored}),
-            "conflicts",
+            "knowledge base",
         ),
     ]
     .into_iter()
@@ -1604,7 +1604,10 @@ async fn agent_actions_delete_only_what_the_person_accepts() {
         let outcome = a
             .tool(&a.call("d5", &format!("c{n}")), tool, arguments)
             .await;
-        assert!(refusal(&outcome).contains("source"), "{n}: {outcome}");
+        assert!(
+            refusal(&outcome).contains("knowledge base"),
+            "{n}: {outcome}"
+        );
     }
     // A reader's agent proposes nothing.
     let (reading, agent) = conversation(&a.d, "reader", a.team).await;

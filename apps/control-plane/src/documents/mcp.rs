@@ -10,7 +10,7 @@
 //! person's rights and proposes it as an agent action, which the person accepts or
 //! refuses on a card; the same call then reads what became of it.
 
-use axum::Router;
+use axum::{Router, http::StatusCode};
 use rmcp::{
     ErrorData, RoleServer, ServerHandler,
     model::{
@@ -263,6 +263,31 @@ async fn open(state: &AppState, bound: &Conversation) -> AppResult<(Space, bool)
     authorization::decide(&facts, SpacePermission::Read)?;
     let can_write = authorization::decide(&facts, SpacePermission::Write).is_ok();
     Ok((facts.space.into(), can_write))
+}
+
+/// A rule a call breaks, in words for the model: the runtime passes on only invalid
+/// input's words, so a refusal of the operation's state is told as one.
+fn refused(error: AppError) -> AppError {
+    let detail = match error {
+        AppError::Problem {
+            code: "knowledge_base_managed",
+            ..
+        } => "A knowledge base fills this from its source; it changes only there.".into(),
+        AppError::Problem {
+            code: "processing_active",
+            ..
+        } => "This document is being processed or receiving a new version; try again once \
+              list_folder shows its processing done."
+            .into(),
+        AppError::Problem {
+            status: StatusCode::CONFLICT,
+            detail,
+            ..
+        } => detail.into_owned(),
+        AppError::Conflict(detail) => detail,
+        other => return other,
+    };
+    AppError::Unprocessable(format!("{detail} Nothing changed."))
 }
 
 fn no_folder(id: Uuid) -> AppError {
@@ -895,7 +920,7 @@ impl Server {
         }
         let call = Call::new(bound, meta, name, &args)?;
         agent_actions::propose(state, &call, async {
-            match name {
+            let validated = match name {
                 "create_folder" => create(state, bound, decode(args)?).await,
                 "save_to_folder" => save(state, bound, decode(args)?).await,
                 "add_version" => version(state, bound, decode(args)?).await,
@@ -904,7 +929,8 @@ impl Server {
                 "delete_document" => delete_document(state, bound, decode(args)?).await,
                 "delete_folder" => delete_folder(state, bound, decode(args)?).await,
                 _ => Err(AppError::NotFound),
-            }
+            };
+            validated.map_err(refused)
         })
         .await
     }
