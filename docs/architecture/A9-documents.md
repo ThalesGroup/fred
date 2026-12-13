@@ -150,7 +150,9 @@ under the proposal's row lock, which the attempt's reservation holds shared unti
 commits: a late reservation then refuses, so whatever the timing, a failed attempt
 stores nothing and a retry never makes a second copy. A
 refusal of the domain is a `failed` status with its code (`forbidden`, `not_found`,
-`quota_exceeded`, `process_refused` with the process's structured denial…); a decision the proposal no longer takes is a
+`quota_exceeded`, `process_refused` with the process's structured denial…), and
+`content_changed` when what the card named changed since: its folder or parent and its
+name, and, for a deletion or a version, the version it removes or replaces. A decision the proposal no longer takes is a
 `409` (`agent_action_expired`, `agent_action_closed`, `agent_action_done`,
 `agent_action_in_progress`, `agent_action_attempts`, `conversation_deleted`). Deleting the conversation
 removes its proposals; the provenance written on a copy stays.
