@@ -4963,12 +4963,21 @@ export type AgentActionFailure = {
   /** `forbidden`, `not_found`, `invalid`, `quota_exceeded`, `name_conflict`,
     `knowledge_base_managed`, `content_changed`, `extension_changed`,
     `file_too_large`, `upload_timeout`, `interrupted`, `process_refused`,
-    `processing_active`, `retrieval_pending`, or another error code of the operation. */
+    `processing_active`, `retrieval_pending`, `folder_not_empty`, `upload_pending`, or
+    another error code of the operation. */
   code: string;
   denial?: AgentActionDenial | null;
   message: string;
 };
-export type AgentActionKind = "folder.create" | "document.copy" | "document.version" | "process.link_deliverable";
+export type AgentActionKind =
+  | "folder.create"
+  | "document.copy"
+  | "document.version"
+  | "document.rename"
+  | "folder.rename"
+  | "document.delete"
+  | "folder.delete"
+  | "process.link_deliverable";
 export type AgentActionFolder = {
   /** None for the top level. */
   id?: string | null;
@@ -5000,12 +5009,15 @@ export type AgentActionSpace = {
   name: string;
 };
 export type AgentActionPreview = {
-  /** The parent of a new folder, a copy's destination, or a versioned or linked
-    document's folder. */
+  /** The parent of a new, renamed or deleted folder, a copy's destination, or the folder
+    of the document the action is about. */
   folder: AgentActionFolder;
   link?: AgentActionLink | null;
-  /** The new folder's name, the copy's, or the versioned or linked document's. */
+  /** The new folder's name, the copy's, or the current name of the document or folder
+    the action is about. */
   name: string;
+  /** The name a rename gives. */
+  new_name?: string | null;
   /** The name a copy gets because `name` was taken when proposed. */
   numbered_name?: string | null;
   /** Whether a copy or a version is processed for search. */
@@ -5013,6 +5025,8 @@ export type AgentActionPreview = {
   source?: AgentActionSource | null;
   /** The conversation's space, where the action writes. */
   space: AgentActionSpace;
+  /** The subfolders a folder's deletion removes with it. */
+  subfolders?: number | null;
 };
 export type AgentActionResult = {
   /** The copy, or the versioned document. */

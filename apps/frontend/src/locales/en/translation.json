@@ -8943,6 +8943,18 @@
           "question": "The agent asks to create a folder in this space.",
           "accept": "Create",
           "summary": "Create the folder “{{name}}” in {{folder}} ({{space}})"
+        },
+        "rename": {
+          "title": "Rename a folder",
+          "question": "The agent asks to rename a folder of this space.",
+          "accept": "Rename",
+          "summary": "Rename the folder “{{name}}” to “{{newName}}” in {{folder}} ({{space}})"
+        },
+        "delete": {
+          "title": "Delete a folder",
+          "question": "The agent asks to delete an empty folder of this space, with its subfolders.",
+          "accept": "Delete",
+          "summary": "Delete the folder “{{name}}” from {{folder}} ({{space}})"
         }
       },
       "document": {
@@ -8957,6 +8969,18 @@
           "question": "The agent asks to add a new version of a document of this space.",
           "accept": "Add version",
           "summary": "New version of “{{name}}” in {{folder}} ({{space}})"
+        },
+        "rename": {
+          "title": "Rename a document",
+          "question": "The agent asks to rename a document of this space.",
+          "accept": "Rename",
+          "summary": "Rename “{{name}}” to “{{newName}}” in {{folder}} ({{space}})"
+        },
+        "delete": {
+          "title": "Delete a document",
+          "question": "The agent asks to delete a document of this space. It disappears at once; its content is erased later.",
+          "accept": "Delete",
+          "summary": "Delete “{{name}}” from {{folder}} ({{space}})"
         }
       },
       "process": {
@@ -8976,6 +9000,7 @@
         "workspace_file": "A copy of the file “{{name}}” of this conversation."
       },
       "numbered": "This name is taken: it will be saved as “{{name}}”.",
+      "subfolders": "With its {{count}} subfolder(s), empty as well.",
       "processed": "It will be prepared for search like an upload.",
       "refuse": "Refuse",
       "retry": "Try again",
@@ -8994,8 +9019,8 @@
         "quota_exceeded": "The space's storage is full. Free some space, then try again.",
         "file_too_large": "This file is too large to be saved.",
         "content_changed": "The document changed meanwhile. Nothing changed; ask the agent again.",
-        "knowledge_base_managed": "This folder is filled by a knowledge base: nothing can be added to it.",
-        "name_conflict": "This folder already holds too many documents with this name.",
+        "knowledge_base_managed": "This folder is filled by a knowledge base: nothing changed.",
+        "name_conflict": "This name is already taken in this folder. Nothing changed.",
         "transfer_capacity": "Too many transfers are running. Try again in a moment.",
         "interrupted": "It was interrupted. Try again.",
         "process_refused": "The process does not take this link now. Nothing changed.",
@@ -9004,7 +9029,9 @@
         "extension_changed": "The new name changes the file type: nothing changed.",
         "upload_timeout": "Saving took too long: nothing changed. Try again.",
         "processing_active": "The document is being analysed or is already receiving a new version. Try again once it is done.",
-        "retrieval_pending": "The document is being analysed. Try again once it is done."
+        "retrieval_pending": "The document is being analysed. Try again once it is done.",
+        "folder_not_empty": "The folder holds documents: nothing was deleted.",
+        "upload_pending": "An import is running in this folder. Try again once it is done."
       },
       "proposedBy": "Proposed by {{agent}}",
       "personalSpace": "My personal space",

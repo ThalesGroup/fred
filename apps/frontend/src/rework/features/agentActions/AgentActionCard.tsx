@@ -25,12 +25,17 @@ import type {
   AgentActionView,
 } from "../../../slices/controlPlane/controlPlaneOpenApi";
 import type { CapabilityHitlRendererProps } from "../capabilities/types";
+import { isDestructive } from "./agentActionStage";
 import styles from "./AgentActionCard.module.css";
 
 const ICON: Record<AgentActionKind, IconType> = {
   "folder.create": "create_new_folder",
   "document.copy": "drive_file_move",
   "document.version": "history",
+  "document.rename": "edit",
+  "folder.rename": "drive_file_rename_outline",
+  "document.delete": "delete",
+  "folder.delete": "delete",
   "process.link_deliverable": "account_tree",
 };
 
@@ -149,13 +154,14 @@ export function AgentActionCard({ actionId, onDecide }: AgentActionCardProps) {
   const status = notice ?? (onDecide && action.status === "proposed" ? null : statusNotice(action, t));
   return (
     <div className={styles.review}>
-      <span className={styles.icon} aria-hidden>
+      <span className={`${styles.icon} ${isDestructive(action.kind) ? styles.destructive : ""}`} aria-hidden>
         <Icon category="outlined" type={ICON[action.kind]} />
       </span>
       <div className={styles.content}>
         <span className={styles.question}>
           {t(`rework.agentActions.${action.kind}.summary`, {
             name: preview.name,
+            newName: preview.new_name,
             folder,
             space,
             activity: preview.link && `${preview.link.activity_number} ${preview.link.activity_name}`,
@@ -167,6 +173,9 @@ export function AgentActionCard({ actionId, onDecide }: AgentActionCardProps) {
           <span className={styles.summary}>
             {t(`rework.agentActions.source.${preview.source.kind}`, { name: preview.source.name })}
           </span>
+        )}
+        {!!preview.subfolders && (
+          <span className={styles.summary}>{t("rework.agentActions.subfolders", { count: preview.subfolders })}</span>
         )}
         {preview.numbered_name && (
           <span className={styles.summary}>{t("rework.agentActions.numbered", { name: preview.numbered_name })}</span>

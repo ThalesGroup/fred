@@ -125,6 +125,8 @@ it("has words for every failure Control Plane reports, in both languages", () =>
     "transfer_capacity",
     "processing_active",
     "retrieval_pending",
+    "folder_not_empty",
+    "upload_pending",
     "other",
   ];
   for (const locale of [en, fr]) {
@@ -225,5 +227,25 @@ it("names the document a version updates, and words its card in both languages",
       "summary",
       "title",
     ]);
+  }
+});
+
+it("names what a rename changes, and what a deletion removes in the critical style", async () => {
+  const preview = { ...copy.preview, numbered_name: null, source: null, processed: null };
+  await render({ ...copy, kind: "document.rename", preview: { ...preview, new_name: "Compte rendu.txt" } });
+  expect(container.textContent).toContain(
+    "rework.agentActions.document.rename.summary(cr.txt|Compte rendu.txt|Livrables / 2027|Offre)",
+  );
+  const icon = () => container.querySelector("span[aria-hidden]")?.className ?? "";
+  expect(icon()).not.toMatch(/destructive/);
+  await render({ ...copy, kind: "folder.delete", preview: { ...preview, name: "Ancien", subfolders: 2 } });
+  expect(container.textContent).toContain("rework.agentActions.folder.delete.summary(Ancien|Livrables / 2027|Offre)");
+  expect(container.textContent).toContain("rework.agentActions.subfolders");
+  expect(icon()).toMatch(/destructive/);
+  for (const locale of [en, fr]) {
+    const words = locale.rework.agentActions;
+    for (const kind of [words.document.rename, words.folder.rename, words.document.delete, words.folder.delete]) {
+      expect(Object.keys(kind).sort()).toEqual(["accept", "question", "summary", "title"]);
+    }
   }
 });

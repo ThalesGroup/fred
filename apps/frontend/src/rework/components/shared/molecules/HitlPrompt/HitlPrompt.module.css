@@ -150,12 +150,19 @@
   --btn-text-color: var(--success);
 }
 
-.card .choices .refuseChoice:not(:disabled) {
+.card .choices .refuseChoice:not(:disabled),
+.card .choices .destructiveChoice:not(:disabled) {
   --btn-text-color: var(--error);
 }
 
+.card .choices .keepChoice:not(:disabled) {
+  --btn-text-color: var(--primary);
+}
+
 .card .choices .acceptChoice > div,
-.card .choices .refuseChoice > div {
+.card .choices .refuseChoice > div,
+.card .choices .destructiveChoice > div,
+.card .choices .keepChoice > div {
   font: var(--font-title-small-emphasized);
 }
 

@@ -8943,6 +8943,18 @@
           "question": "L'agent demande à créer un dossier dans cet espace.",
           "accept": "Créer",
           "summary": "Créer le dossier « {{name}} » dans {{folder}} ({{space}})"
+        },
+        "rename": {
+          "title": "Renommer un dossier",
+          "question": "L'agent demande à renommer un dossier de cet espace.",
+          "accept": "Renommer",
+          "summary": "Renommer le dossier « {{name}} » en « {{newName}} » dans {{folder}} ({{space}})"
+        },
+        "delete": {
+          "title": "Supprimer un dossier",
+          "question": "L'agent demande à supprimer un dossier vide de cet espace, avec ses sous-dossiers.",
+          "accept": "Supprimer",
+          "summary": "Supprimer le dossier « {{name}} » de {{folder}} ({{space}})"
         }
       },
       "document": {
@@ -8957,6 +8969,18 @@
           "question": "L'agent demande à ajouter une nouvelle version d'un document de cet espace.",
           "accept": "Ajouter la version",
           "summary": "Nouvelle version de « {{name}} » dans {{folder}} ({{space}})"
+        },
+        "rename": {
+          "title": "Renommer un document",
+          "question": "L'agent demande à renommer un document de cet espace.",
+          "accept": "Renommer",
+          "summary": "Renommer « {{name}} » en « {{newName}} » dans {{folder}} ({{space}})"
+        },
+        "delete": {
+          "title": "Supprimer un document",
+          "question": "L'agent demande à supprimer un document de cet espace. Il disparaît immédiatement ; son contenu est effacé ensuite.",
+          "accept": "Supprimer",
+          "summary": "Supprimer « {{name}} » de {{folder}} ({{space}})"
         }
       },
       "process": {
@@ -8976,6 +9000,7 @@
         "workspace_file": "Une copie du fichier « {{name}} » de cette conversation."
       },
       "numbered": "Ce nom est déjà pris : il sera enregistré sous « {{name}} ».",
+      "subfolders": "Avec ses {{count}} sous-dossier(s), vide(s) eux aussi.",
       "processed": "Il sera préparé pour la recherche, comme un import.",
       "refuse": "Refuser",
       "retry": "Réessayer",
@@ -8994,8 +9019,8 @@
         "quota_exceeded": "Le stockage de l'espace est plein. Libérez de la place, puis réessayez.",
         "file_too_large": "Ce fichier est trop volumineux pour être enregistré.",
         "content_changed": "Le document a changé entre-temps. Rien n'a changé ; redemandez à l'agent.",
-        "knowledge_base_managed": "Ce dossier est alimenté par une base de connaissances : rien ne peut y être ajouté.",
-        "name_conflict": "Ce dossier contient déjà trop de documents portant ce nom.",
+        "knowledge_base_managed": "Ce dossier est alimenté par une base de connaissances : rien n'a changé.",
+        "name_conflict": "Ce nom est déjà pris dans ce dossier. Rien n'a changé.",
         "transfer_capacity": "Trop de transferts sont en cours. Réessayez dans un instant.",
         "interrupted": "L'opération a été interrompue. Réessayez.",
         "process_refused": "Le processus n'accepte pas ce lien pour le moment. Rien n'a changé.",
@@ -9004,7 +9029,9 @@
         "extension_changed": "Le nouveau nom change le type du fichier : rien n'a changé.",
         "upload_timeout": "L'enregistrement a pris trop de temps : rien n'a changé. Réessayez.",
         "processing_active": "Le document est en cours d'analyse ou reçoit déjà une nouvelle version. Réessayez une fois terminé.",
-        "retrieval_pending": "Le document est en cours d'analyse. Réessayez une fois terminé."
+        "retrieval_pending": "Le document est en cours d'analyse. Réessayez une fois terminé.",
+        "folder_not_empty": "Le dossier contient des documents : rien n'a été supprimé.",
+        "upload_pending": "Un import est en cours dans ce dossier. Réessayez une fois terminé."
       },
       "proposedBy": "Proposé par {{agent}}",
       "personalSpace": "Mon espace personnel",

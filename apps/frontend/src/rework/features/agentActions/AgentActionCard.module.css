@@ -18,6 +18,10 @@
   color: var(--on-surface-retreat);
 }
 
+.icon.destructive {
+  color: var(--error);
+}
+
 .content {
   display: flex;
   flex: 1;

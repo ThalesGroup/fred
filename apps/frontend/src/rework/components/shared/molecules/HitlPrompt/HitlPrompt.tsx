@@ -26,7 +26,7 @@ import type { HitlRequestPart, HitlResponsePart } from "../../../../../slices/ru
 import type { RuntimeAwaitingHumanEvent } from "@hooks/useChatSse";
 import { hitlRendererForTool } from "@rework/features/capabilities/hitlRendererRegistry";
 import { AgentActionCard } from "@rework/features/agentActions/AgentActionCard";
-import { AGENT_ACTION_STAGE } from "@rework/features/agentActions/agentActionStage";
+import { AGENT_ACTION_STAGE, isDestructive } from "@rework/features/agentActions/agentActionStage";
 import { useAgentActionQuery } from "../../../../../slices/controlPlane/controlPlaneApiEnhancements";
 import styles from "./HitlPrompt.module.css";
 
@@ -109,6 +109,8 @@ export function HitlPrompt({
   const agentActionId = payload.stage === AGENT_ACTION_STAGE ? payload.occurrence_id : undefined;
   const agentAction = useAgentActionQuery({ id: agentActionId ?? "" }, { skip: !agentActionId }).currentData;
   const actionKeys = agentAction && `rework.agentActions.${agentAction.kind}`;
+  // A deletion de-emphasizes accepting and emphasizes keeping, like a critical dialog.
+  const destructive = !!agentAction && isDestructive(agentAction.kind);
   const declaredPresentation = actionKeys
     ? {
         titleKey: `${actionKeys}.title`,
@@ -425,8 +427,8 @@ export function HitlPrompt({
                 key={c.id}
                 className={[
                   styles.choice,
-                  approval && c.id === "proceed" && styles.acceptChoice,
-                  approval && c.id === "cancel" && styles.refuseChoice,
+                  approval && c.id === "proceed" && (destructive ? styles.destructiveChoice : styles.acceptChoice),
+                  approval && c.id === "cancel" && (destructive ? styles.keepChoice : styles.refuseChoice),
                   selected && styles.selectedChoice,
                 ]
                   .filter(Boolean)

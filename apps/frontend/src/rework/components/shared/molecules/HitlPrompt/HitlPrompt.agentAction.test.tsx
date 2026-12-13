@@ -106,3 +106,14 @@ it("never resumes the run on a choice the card has not taken yet", async () => {
   await act(async () => container.querySelectorAll("button")[1].click());
   expect(onAnswer).not.toHaveBeenCalled();
 });
+
+it("asks for a deletion in the critical style: keeping stands out, deleting does not", async () => {
+  const classes = () => [...container.querySelectorAll("button")].map((button) => button.className);
+  await render({ kind: "folder.delete", status: "proposed", can_retry: false });
+  expect(buttons()).toEqual(["1rework.agentActions.folder.delete.accept", "2rework.agentActions.refuse"]);
+  expect(classes()[0]).toMatch(/destructiveChoice/);
+  expect(classes()[1]).toMatch(/keepChoice/);
+  await render({ kind: "document.rename", status: "proposed", can_retry: false });
+  expect(classes()[0]).toMatch(/acceptChoice/);
+  expect(classes()[1]).toMatch(/refuseChoice/);
+});
