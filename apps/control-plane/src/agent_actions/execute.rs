@@ -408,11 +408,8 @@ async fn link(
             ),
             other => other,
         })?;
-    Ok(AgentActionResult {
-        document_id: Some(document),
-        name: Some(row.preview.0.name.clone()),
-        ..AgentActionResult::default()
-    })
+    // The outcome names the link from the request and the preview.
+    Ok(AgentActionResult::default())
 }
 
 /// A copy runs outside any transaction, under its attempt's upload key.
