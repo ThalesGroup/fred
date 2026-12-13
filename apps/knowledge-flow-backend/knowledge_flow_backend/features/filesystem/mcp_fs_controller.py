@@ -21,7 +21,7 @@ from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, File, HTTPException, Path, Query, Request, Response, UploadFile
 from fred_core import AuthorizationError, KeycloakUser, get_current_user
-from fred_core.filesystem.office_files import OFFICE_DOWNLOAD_ROUTE, office_workspace_path
+from fred_core.filesystem.office_files import OFFICE_DOWNLOAD_ROUTE, OFFICE_SESSION_PATTERN, office_workspace_path
 from fred_core.security.oidc import is_conversation_fork_workload, require_own_credential_or_service
 from pydantic import BaseModel, Field
 from sqlalchemy import text
@@ -122,13 +122,13 @@ class McpFilesystemController:
                 return await self._copy_office_files(body, base + OFFICE_DOWNLOAD_ROUTE)
 
         @router.delete("/internal/conversation-fork/office/{target}", status_code=204, include_in_schema=False, dependencies=[Depends(_office_workload)])
-        async def erase_office_files(target: Annotated[str, Path(pattern=_FORK_ID)]) -> Response:
+        async def erase_office_files(target: Annotated[str, Path(pattern=OFFICE_SESSION_PATTERN)]) -> Response:
             async with _office_copy_lock(target) as session:
                 scope = (
                     await session.execute(
                         text("""
                     SELECT user_id, team_id, agent_instance_id FROM session_metadata
-                    WHERE session_id=:target AND trace_erasing=true AND conversation_fork IS NOT NULL
+                    WHERE session_id=:target AND trace_erasing=true
                 """),
                         {"target": target},
                     )
@@ -137,7 +137,7 @@ class McpFilesystemController:
                     raise HTTPException(409, "office_target_unavailable")
                 owner, team, agent = scope
                 with suppress(FileNotFoundError):
-                    await self.service.scoped_areas.erase_fork_office_exports(KeycloakUser(uid=owner, username=owner, roles=[]), team, agent, target)
+                    await self.service.scoped_areas.erase_conversation_exports(KeycloakUser(uid=owner, username=owner, roles=[]), team, agent, target)
             return Response(status_code=204)
 
         self._register_public_routes(router)

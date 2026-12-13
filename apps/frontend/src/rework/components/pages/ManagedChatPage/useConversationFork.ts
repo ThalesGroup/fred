@@ -45,15 +45,29 @@ export function useConversationFork(
   useRefetchOnWindowFocus(refetch, skip);
   const anchors = useMemo(() => (skip ? undefined : new Set(currentData)), [currentData, skip]);
 
+  // Keep the command in this visit only. The runtime queue contains user
+  // messages and can deliver them to the model while it is still working.
+  const [request, setRequest] = useState<{
+    sessionId: string;
+    visit: string;
+    previousReplyId?: string;
+    target?: string;
+  }>();
+  const queued = Boolean(request && request.sessionId === sessionId && request.visit === location.key);
+  const cancelQueuedFork = useCallback(() => setRequest(undefined), []);
+  const tail = messages[messages.length - 1];
+  const latest = tail?.role === "assistant" && !tail.isStreaming ? tail.forkExchangeId : undefined;
+  const waiting = running || tail?.steeringState === "pending";
+
   const lastRunningSession = useRef<string | null>(null);
   useEffect(() => {
     const finished = lastRunningSession.current === sessionId;
     lastRunningSession.current = running ? sessionId : null;
-    if (skip || !sessionId || !finished || running) return;
+    if (skip || !sessionId || (!finished && !queued) || running) return;
     // The final SSE event can arrive before its durable checkpoint link.
     const timers = [600, 2400].map((delay) => window.setTimeout(() => void refetch(), delay));
     return () => timers.forEach((timer) => window.clearTimeout(timer));
-  }, [refetch, running, sessionId, skip]);
+  }, [refetch, running, sessionId, skip, queued]);
 
   const [create] = useCreateConversationForkMutation();
   const [retry, { isLoading: retrying }] = useRetryConversationForkMutation();
@@ -94,6 +108,52 @@ export function useConversationFork(
     [anchors, create, navigate, sessionId, showError, t, teamId],
   );
 
+  const forkLatest = () => {
+    if (pending.current || queued) return;
+    if (!sessionId || disabled || (!waiting && !latest)) {
+      showError({ summary: t("chatbot.fork.noReply") });
+      return;
+    }
+    if (!waiting && latest && anchors?.has(latest)) {
+      void fork(latest);
+      return;
+    }
+    const previousReplyId = waiting
+      ? [...messages].reverse().find((row) => row.role === "assistant" && !row.isStreaming)?.id
+      : undefined;
+    setRequest({ sessionId, visit: location.key, previousReplyId, target: waiting ? undefined : latest });
+  };
+
+  useEffect(() => {
+    if (!request) return;
+    if (!queued || disabled || busy) {
+      cancelQueuedFork();
+      return;
+    }
+    if (waiting) return;
+    // Never fall back to an older checkpoint if the expected turn failed.
+    if (!latest || tail?.id === request.previousReplyId || (request.target && request.target !== latest)) {
+      cancelQueuedFork();
+      showError({ summary: t("chatbot.fork.noReply") });
+    } else if (anchors?.has(latest)) {
+      cancelQueuedFork();
+      void fork(latest);
+    } else if (!request.target) {
+      setRequest({ ...request, target: latest });
+    }
+  }, [request, queued, disabled, busy, waiting, tail?.id, latest, anchors, cancelQueuedFork, fork, showError, t]);
+
+  useEffect(() => {
+    if (!queued || running) return;
+    // Bound the wait for a pending message that failed to start, or a reply
+    // whose checkpoint never became available after the refreshes above.
+    const timer = window.setTimeout(() => {
+      cancelQueuedFork();
+      showError({ summary: t("chatbot.fork.noReply") });
+    }, 5000);
+    return () => window.clearTimeout(timer);
+  }, [queued, running, cancelQueuedFork, showError, t]);
+
   const retryFork = useCallback(async () => {
     if (!sessionId || retrying) return;
     try {
@@ -102,5 +162,5 @@ export function useConversationFork(
       showError({ summary: t("chatbot.fork.startFailed") });
     }
   }, [retry, retrying, sessionId, showError, t, teamId]);
-  return { anchors, fork, busy, retryFork, retrying };
+  return { anchors, fork, busy, retryFork, retrying, forkLatest, queued, cancelQueuedFork };
 }
