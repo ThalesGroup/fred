@@ -5059,7 +5059,6 @@
         "adding": "Adding the version…",
         "current": "Current version",
         "keptUntil": "Kept until {{date}}",
-        "byAgent": "{{person}} via {{agent}}",
         "download": "Download this version",
         "restore": "Restore this version",
         "added": "New version added",
@@ -9016,9 +9015,7 @@
         "conversationDeleted": "This conversation was deleted: nothing changed.",
         "tooManyAttempts": "This request was tried too many times: nothing changed."
       },
-      "proposedBy": "Proposed by {{agent}}",
-      "personalSpace": "My personal space",
-      "root": "Root"
+      "proposedBy": "Proposed by {{agent}}"
     },
     "writeFailure": {
       "access_changed": "Your access to this space changed meanwhile: nothing was saved.",

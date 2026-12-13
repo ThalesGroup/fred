@@ -268,7 +268,7 @@ it("names where a move takes a document or a folder from and to, in both languag
     preview: { ...preview, name: "2027", destination: { id: null, path: "" } },
   });
   expect(container.textContent).toContain(
-    "rework.agentActions.folder.move.summary(2027|Livrables / 2027|rework.agentActions.root|Offre)",
+    "rework.agentActions.folder.move.summary(2027|Livrables / 2027|rework.resources.copyDialog.root|Offre)",
   );
   for (const locale of [en, fr]) {
     const words = locale.rework.agentActions;

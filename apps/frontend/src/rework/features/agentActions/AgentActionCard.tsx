@@ -137,8 +137,8 @@ export function AgentActionCard({ actionId, summaryId, onDecide }: AgentActionCa
     );
   }
   const { preview } = action;
-  const space = preview.space.kind === "personal" ? t("rework.agentActions.personalSpace") : preview.space.name;
-  const place = (path: string) => (path ? path.split("/").join(" / ") : t("rework.agentActions.root"));
+  const space = preview.space.kind === "personal" ? t("rework.resources.copyDialog.personalSpace") : preview.space.name;
+  const place = (path: string) => (path ? path.split("/").join(" / ") : t("rework.resources.copyDialog.root"));
   const status = notice ?? (onDecide && action.status === "proposed" ? null : statusNotice(action, t));
   const kind = AGENT_ACTION_KINDS[action.kind];
   return (

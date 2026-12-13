@@ -5059,7 +5059,6 @@
         "adding": "Ajout de la version…",
         "current": "Version actuelle",
         "keptUntil": "Conservée jusqu'au {{date}}",
-        "byAgent": "{{person}} via {{agent}}",
         "download": "Télécharger cette version",
         "restore": "Rétablir cette version",
         "added": "Nouvelle version ajoutée",
@@ -9016,9 +9015,7 @@
         "conversationDeleted": "Cette conversation a été supprimée : rien n'a changé.",
         "tooManyAttempts": "Cette demande a été tentée trop de fois : rien n'a changé."
       },
-      "proposedBy": "Proposé par {{agent}}",
-      "personalSpace": "Mon espace personnel",
-      "root": "Racine"
+      "proposedBy": "Proposé par {{agent}}"
     },
     "writeFailure": {
       "access_changed": "Vos droits sur cet espace ont changé entre-temps : rien n'a été enregistré.",

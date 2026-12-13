@@ -95,7 +95,7 @@ export function DocumentVersionsDialog({ document, canWrite, onClose }: Document
 
   const author = (version: DocumentVersion) => {
     const person = version.added_by_name ?? version.added_by;
-    return version.agent_name ? t(`${KEYS}.byAgent`, { person, agent: version.agent_name }) : person;
+    return version.agent_name ? t("rework.resources.addedVia", { person, agent: version.agent_name }) : person;
   };
 
   return (
