@@ -1206,6 +1206,34 @@ async fn agent_actions_are_read_by_id_and_executed_once() {
         (&json!("failed"), &json!("upload_timeout"), &json!(true)),
         "{failed}"
     );
+
+    // A reservation delayed past the upload lease: the read meanwhile fails the attempt,
+    // and the late reservation, serialized with it on the proposal's row, stores nothing.
+    let late = json!({"folder_id": a.d.folder.id, "writable_document_id": "late"});
+    let id = awaiting(&a.tool(&a.call("t6", "c1"), "save_to_folder", late).await);
+    let accepting = a.card(&writer, &id, Some("acceptance"));
+    let reading = async {
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        age(&a.d, &id, 1).await;
+        a.card(&writer, &id, None).await
+    };
+    let ((_, accepted), (_, read)) = tokio::join!(accepting, reading);
+    for view in [&read, &accepted] {
+        assert_eq!(
+            (&view["status"], &view["failure"]["code"]),
+            (&json!("failed"), &json!("interrupted")),
+            "{view}"
+        );
+    }
+    assert_eq!(
+        a.count(&format!(
+            "select count(*) from document_upload where request_key = '{}'",
+            upload_key(&id, 1)
+        ))
+        .await,
+        0,
+        "the late reservation stores nothing"
+    );
 }
 
 // A version: proposing writes nothing and freezes the version it replaces; the person's

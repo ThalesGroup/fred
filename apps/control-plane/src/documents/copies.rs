@@ -27,11 +27,37 @@ use sha2::{Digest, Sha256};
 use sqlx::{Postgres, Transaction};
 use uuid::Uuid;
 
-/// The conversation a copy came from and its agent, named as it was then.
+/// The accepted agent action a copy executes: its attempt, its conversation and its
+/// agent, named as it was then.
 pub(crate) struct Provenance {
+    pub action: Uuid,
+    pub attempt: i16,
     pub session: Uuid,
     pub agent_instance_id: Uuid,
     pub agent_name: String,
+}
+
+impl Provenance {
+    /// Refuses a reservation once its attempt no longer executes: holding the proposal's
+    /// row until the reservation commits, it serializes with the reconciliation that
+    /// fails an attempt with no upload, whatever their timing.
+    async fn require_executing(&self, tx: &mut sqlx::PgConnection) -> AppResult<()> {
+        let executing = sqlx::query_scalar::<_, bool>(
+            "select exists(select 1 from agent_action where id = $1 and attempt = $2
+                and status = 'executing' for share)",
+        )
+        .bind(self.action)
+        .bind(self.attempt)
+        .fetch_one(tx)
+        .await?;
+        if !executing {
+            return Err(conflict(
+                "agent_action_interrupted",
+                "This attempt was interrupted; accept the request again to retry",
+            ));
+        }
+        Ok(())
+    }
 }
 
 /// A copy source: a live document's current, published content.
@@ -307,8 +333,8 @@ impl Storage {
         let _permit = self
             .admit_transfer(copy.profile, services.processing)
             .await?;
-        // Bounded by the transfer deadline, which the upload lease exceeds: a copy with
-        // no upload after the lease is no longer running (agent action reconciliation).
+        // A resource bound only: an agent action's attempt and its reservation serialize
+        // on the proposal's row (`Provenance::require_executing`).
         let source = tokio::time::timeout(
             self.deadline(),
             self.resolve_source(copy, request, version, services),
@@ -521,6 +547,9 @@ impl Storage {
             .await?;
         if let Some(failed) = retry_of {
             super::upload::supersede(&mut tx, failed, attempt).await?;
+        }
+        if let Some(provenance) = copy.provenance {
+            provenance.require_executing(&mut tx).await?;
         }
         tx.commit().await?;
         Ok(row)

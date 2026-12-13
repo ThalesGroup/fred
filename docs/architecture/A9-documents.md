@@ -138,9 +138,11 @@ lock, a deletion writing the same `deletion` receipt and retention as a person's
 subfolders removed with it); or the link is journaled as the person's process decision with the proposal's id as
 request id, in the transaction that marks it done. A copy or a version never holds a
 transaction across its transfer: it is marked `executing`, stored under the upload key
-of that attempt, then finished; its source export is bounded by the transfer deadline, so a copy
-still running is never taken for interrupted, and an interrupted copy is reconciled
-from its upload journal. A
+of that attempt, then finished, and an interrupted copy is reconciled from its upload
+journal. An attempt with no upload after the upload lease is failed as `interrupted`
+under the proposal's row lock, which the attempt's reservation holds shared until it
+commits: a late reservation then refuses, so whatever the timing, a failed attempt
+stores nothing and a retry never makes a second copy. A
 refusal of the domain is a `failed` status with its code (`forbidden`, `not_found`,
 `quota_exceeded`, `process_refused` with the process's structured denial…); a decision the proposal no longer takes is a
 `409` (`agent_action_expired`, `agent_action_closed`, `agent_action_done`,

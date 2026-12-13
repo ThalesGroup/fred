@@ -190,9 +190,10 @@ async fn stored(
 }
 
 /// A transfer left `executing` by an interrupted request ends as its upload journal
-/// says: stored or failed, still in progress, or interrupted. A transfer reserves its
-/// upload within the transfer deadline, which the upload lease exceeds, so one with no
-/// upload after the lease is no longer running.
+/// says: stored or failed, still in progress, or interrupted. One with no upload after
+/// the upload lease is failed under the proposal's row lock, which its reservation
+/// holds shared until it commits: a late reservation then refuses, so the failed
+/// attempt never stores anything.
 pub(super) async fn reconcile(state: &AppState, row: Row) -> AppResult<Row> {
     if row.status != Status::Executing || !row.request.0.transfers() {
         return Ok(row);
@@ -201,8 +202,9 @@ pub(super) async fn reconcile(state: &AppState, row: Row) -> AppResult<Row> {
         .content
         .as_deref()
         .ok_or_else(crate::documents::unavailable)?;
+    let key = upload_key(row.id, row.attempt);
     let receipt = storage
-        .copy_receipt(&row.actor, upload_key(row.id, row.attempt))
+        .copy_receipt(&row.actor, key)
         .await?
         .map(|(_, upload)| upload.receipt);
     let outcome = match receipt {
@@ -215,18 +217,28 @@ pub(super) async fn reconcile(state: &AppState, row: Row) -> AppResult<Row> {
         )),
         Some(_) => return Ok(row),
         None => {
-            let lapsed: bool = sqlx::query_scalar(
-                "select decided_at < clock_timestamp() - make_interval(secs => $2)
-                 from agent_action where id = $1",
+            let mut tx = state.pool.begin().await?;
+            let lapsed: Option<bool> = sqlx::query_scalar(
+                "select decided_at < clock_timestamp() - make_interval(secs => $3)
+                    and not exists(select 1 from document_upload
+                        where actor = $4 and request_key = $5)
+                 from agent_action where id = $1 and attempt = $2 and status = 'executing'
+                 for update",
             )
             .bind(row.id)
+            .bind(row.attempt)
             .bind(storage.config.limits.lease_seconds() as f64)
-            .fetch_one(&state.pool)
+            .bind(&row.actor)
+            .bind(key)
+            .fetch_optional(&mut *tx)
             .await?;
-            if !lapsed {
+            if lapsed != Some(true) {
                 return Ok(row);
             }
-            Err(Failure::new("interrupted", "The transfer was interrupted."))
+            let interrupted = Failure::new("interrupted", "The transfer was interrupted.");
+            finish(&mut *tx, &row, Err(interrupted)).await?;
+            tx.commit().await?;
+            return load(&state.pool, &row.actor, row.id, false).await;
         }
     };
     finish(&state.pool, &row, outcome).await?;
@@ -580,6 +592,8 @@ async fn transfer(
         return load(&state.pool, person.uid(), row.id, false).await;
     };
     let provenance = Provenance {
+        action: row.id,
+        attempt: row.attempt,
         session: row.session_id,
         agent_instance_id: row.agent_instance_id,
         agent_name: row.agent_name.clone(),
