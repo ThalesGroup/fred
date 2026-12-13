@@ -388,7 +388,8 @@ pub struct AgentActionFailure {
     /// `forbidden`, `not_found`, `invalid`, `quota_exceeded`, `name_conflict`, `conflict`,
     /// `knowledge_base_managed`, `content_changed`, `extension_changed`,
     /// `file_too_large`, `upload_timeout`, `interrupted`, `process_refused`,
-    /// `processing_active`, `retrieval_pending`, `folder_not_empty`, `upload_pending`, or
+    /// `processing_active`, `retrieval_pending`, `version_pending`, `folder_not_empty`,
+    /// `upload_pending`, or
     /// another error code of the operation.
     pub code: String,
     pub message: String,
@@ -666,25 +667,38 @@ const NOTHING_CHANGED: &str = "Nothing changed. Do not propose it again unless t
 
 /// What the model reads when work under way on a document refuses a change. That work
 /// outlasts an answer, so the change is refused again however soon it is asked, as is
-/// one on a copy just saved: the one place a conversation reads it.
+/// one on a copy just saved: the one place a conversation reads it. Processing alone
+/// holds no new version, which supersedes it: the model is told so, since replacing a
+/// just-saved document is the common case.
 const BUSY: &str = "Work is under way on this document: processing for search, a new \
-    version, or its entry into or exit from search. It usually takes a minute or two, longer \
-    for a large document, and does not end while you answer: until then every change to it \
-    is refused the same way, and so is a change to a copy just saved, which is processed \
-    too. Nothing changed. Tell the person, and propose the change again in a later message; \
-    list_folder shows each document's processing.";
+    version being stored, or its entry into or exit from search. It usually takes a minute \
+    or two, longer for a large document, and does not end while you answer: until then \
+    renaming, moving or deleting it is refused the same way, and so is that change to a \
+    copy just saved, which is processed too. Processing does not hold a new version: \
+    add_version replaces the content being processed. Nothing changed. Tell the person, \
+    and propose the change again in a later message; list_folder shows each document's \
+    processing.";
 
-/// Whether a refusal's code says that work under way on a document holds it.
-fn busy(code: &str) -> bool {
-    matches!(code, "processing_active" | "retrieval_pending")
+/// What the model reads when another version, being stored, refuses a new version.
+const VERSION_PENDING: &str = "Another new version of this document is being stored \
+    right now. Nothing changed. Tell the person, and propose this version again in a later \
+    message if it is still wanted.";
+
+/// What the model reads for a refusal by work under way on a document, if it is one.
+fn busy(code: &str) -> Option<&'static str> {
+    match code {
+        "processing_active" | "retrieval_pending" => Some(BUSY),
+        "version_pending" => Some(VERSION_PENDING),
+        _ => None,
+    }
 }
 
 /// A refusal of a proposal as the model reads it: work under way on a document is worded
 /// for a conversation; any other refusal is unchanged.
 pub(crate) fn for_the_model(error: AppError) -> AppError {
     match error {
-        AppError::Problem { status, code, .. } if busy(code) => {
-            AppError::problem(status, code, BUSY)
+        AppError::Problem { status, code, .. } if let Some(note) = busy(code) => {
+            AppError::problem(status, code, note)
         }
         other => other,
     }
@@ -707,7 +721,7 @@ impl Row {
             AgentActionStatus::Failed => (
                 "failed",
                 Some(match self.error_code.as_deref().unwrap_or("unknown") {
-                    code if busy(code) => BUSY.to_owned(),
+                    code if let Some(note) = busy(code) => note.to_owned(),
                     code => format!(
                         "It failed ({code}): {} Nothing changed.",
                         self.error_message.as_deref().unwrap_or_default()

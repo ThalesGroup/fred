@@ -680,7 +680,8 @@ async fn save(state: &AppState, bound: &Conversation, input: SaveToFolder) -> Ap
 /// the person accepts.
 async fn version(state: &AppState, bound: &Conversation, input: AddVersion) -> AppResult<Proposal> {
     let new = input.source(bound.session)?;
-    // The reservation's own checks: managed, busy, being included in search.
+    // The reservation's own checks: managed, another version on its way, being included
+    // in search. Processing in flight is no refusal: the version will supersede it.
     let (mut tx, space) = trial(state, bound).await?;
     document(&mut tx, space.id, input.document_id).await?;
     let replaced = super::versions::replaceable(&mut tx, input.document_id, None).await?;
@@ -1019,7 +1020,7 @@ impl ServerHandler for Server {
                 )?),
                 agent_actions::proposing(tool::<AddVersion>(
                     "add_version",
-                    "Add a new version of a document of this space (document_id), keeping its name, folder and links; the previous version stays retrievable for a while. The new content, with the same extension, is one of: a document of this space, an attachment or produced file of this conversation (source_document_id); a document written in this conversation (writable_document_id); this conversation's Word document made from a template (word_template_document); a workspace file (workspace_path). The person accepts or refuses it on a card first. Returns the updated document, or what the person decided.",
+                    "Add a new version of a document of this space (document_id), keeping its name, folder and links; the previous version stays retrievable for a while. The new content, with the same extension, is one of: a document of this space, an attachment or produced file of this conversation (source_document_id); a document written in this conversation (writable_document_id); this conversation's Word document made from a template (word_template_document); a workspace file (workspace_path). The person accepts or refuses it on a card first. A document still being processed, a copy just saved included, takes a version: it replaces the content being processed. Returns the updated document, or what the person decided.",
                 )?),
             ],
             ..Default::default()

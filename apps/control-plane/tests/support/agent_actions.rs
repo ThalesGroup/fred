@@ -1436,24 +1436,40 @@ async fn agent_actions_add_a_version_only_when_the_person_accepts() {
     assert_eq!(view["preview"]["source"]["kind"], "attachment");
     assert_eq!(view["preview"]["processed"], false);
 
-    // A busy document gets no card: the proposal runs the reservation's checks.
-    let processing = Uuid::new_v4();
-    sqlx::query("insert into document_processing(id,document_id,actor,request_key,profile,workflow_id,submission,deadline_at,profile_settings,preparation_seconds,extraction_seconds,indexing_seconds,content_id,expected_content_id,expected_generation_id) select $1,$2,'writer',$1,'fast','fixture-agent-version','{}',now()+interval '1 hour','{}',60,60,60,current_content_id,current_content_id,published_generation from document where id=$2")
-        .bind(processing).bind(document).execute(&a.d.e.pool).await.unwrap();
+    // Another version being stored holds this one: no card, the proposal runs the
+    // reservation's checks, and the model reads to propose it again later.
+    let pending = Uuid::new_v4();
+    sqlx::query(
+        "insert into document_upload(id,request_key,actor,organization_id,space_id,folder_id,
+            quota_owner,name,mime,size,sha256,object_key,status,expires_at,target_document_id,
+            expected_content_id,purpose,reserved_bytes,kind)
+         select gen_random_uuid(),$2,u.actor,u.organization_id,u.space_id,
+            u.folder_id,u.quota_owner,u.name,u.mime,u.size,u.sha256,u.object_key || '.next',
+            'pending',now()+interval '1 hour',d.id,d.current_content_id,'source',0,'upload'
+         from document d join document_upload u on u.content_id = d.current_content_id
+         where d.id = $1",
+    )
+    .bind(document)
+    .bind(pending)
+    .execute(&a.d.e.pool)
+    .await
+    .unwrap();
     let busy = a
         .tool(&a.call("v9", "c1"), "add_version", version.clone())
         .await;
     assert_eq!(refusal(&busy), 409);
-    // The model reads that the work outlasts its answer, so asking again now is refused too.
     assert!(
         busy["error"]
             .as_str()
-            .is_some_and(|e| e.contains("propose the change again in a later message")),
+            .is_some_and(|e| e.contains("propose this version again in a later message")),
         "{busy}"
     );
     assert_eq!(a.count("select count(*) from agent_action").await, 1);
-    sqlx::query("update document_processing set status='failed',completed_at=now(),error_code='worker_failed' where id=$1")
-        .bind(processing).execute(&a.d.e.pool).await.unwrap();
+    sqlx::query("delete from document_upload where request_key=$1")
+        .bind(pending)
+        .execute(&a.d.e.pool)
+        .await
+        .unwrap();
 
     // Refused: nothing is written.
     let refused = awaiting(
@@ -1521,6 +1537,95 @@ async fn agent_actions_add_a_version_only_when_the_person_accepts() {
         "it would fail the same way: ask the agent again"
     );
     assert_eq!(a.count(&versions).await, before);
+}
+
+// A document still processing, a copy just saved included, takes a version: the card
+// says the version will be processed, proposing leaves the run alone, and accepting
+// supersedes it, the version being processed instead. A rename stays refused.
+#[tokio::test]
+#[ignore = "needs disposable PostgreSQL and SeaweedFS"]
+async fn agent_actions_add_a_version_while_the_document_processes() {
+    let a = Box::pin(setup_agent()).await;
+    let attachment = attach(&a.d, "writer", a.team, a.session, "cr.txt").await;
+    let (status, uploaded) =
+        a.d.upload("writer", "cr.txt", b"premier jet", Uuid::new_v4(), None)
+            .await;
+    assert_eq!(status, 201, "{uploaded}");
+    let document: Uuid = uploaded["document_id"].as_str().unwrap().parse().unwrap();
+    let (status, started) = json_response(
+        a.d.request(
+            "writer",
+            "POST",
+            &format!("/documents/{document}/processing"),
+            Body::from(json!({"profile": "fast"}).to_string()),
+            "application/json",
+            Some(Uuid::new_v4()),
+        )
+        .await,
+    )
+    .await;
+    assert_eq!(status, 200, "{started}");
+    let run: Uuid = started["id"].as_str().unwrap().parse().unwrap();
+    let status_of = format!(
+        "select count(*) from document_processing where id = '{run}' and status = 'pending'"
+    );
+
+    let renamed = a
+        .tool(
+            &a.call("r1", "c1"),
+            "rename_document",
+            json!({"document_id": document, "name": "compte-rendu.txt"}),
+        )
+        .await;
+    assert_eq!(refusal(&renamed), 409);
+    assert!(
+        renamed["error"]
+            .as_str()
+            .is_some_and(|e| e.contains("add_version replaces the content being processed")),
+        "{renamed}"
+    );
+
+    let version = json!({"document_id": document, "source_document_id": attachment});
+    let call = a.call("v1", "c1");
+    let id = awaiting(&a.tool(&call, "add_version", version.clone()).await);
+    let (status, view) = a.card(&a.person("writer"), &id, None).await;
+    assert_eq!(status, 200, "{view}");
+    assert_eq!(view["preview"]["processed"], true, "{view}");
+    assert_eq!(
+        a.count(&status_of).await,
+        1,
+        "proposing leaves the run alone"
+    );
+
+    let (status, done) = a.card(&a.person("writer"), &id, Some("acceptance")).await;
+    assert_eq!((status, &done["status"]), (200, &json!("done")), "{done}");
+    let (outcome, code): (String, Option<String>) =
+        sqlx::query_as("select status, error_code from document_processing where id = $1")
+            .bind(run)
+            .fetch_one(&a.d.e.pool)
+            .await
+            .unwrap();
+    assert_eq!(
+        (outcome.as_str(), code.as_deref()),
+        ("failed", Some("superseded"))
+    );
+    let (processed, current): (String, String) = sqlx::query_as(
+        "select c.sha256, current.sha256 from document_processing p
+         join document_content c on c.id = p.content_id
+         join document d on d.id = p.document_id
+         join document_content current on current.id = d.current_content_id
+         where p.document_id = $1 and p.status = 'pending'",
+    )
+    .bind(document)
+    .fetch_one(&a.d.e.pool)
+    .await
+    .unwrap();
+    assert_eq!(processed, format!("{:x}", Sha256::digest(b"compte rendu")));
+    assert_eq!(
+        current,
+        format!("{:x}", Sha256::digest(b"premier jet")),
+        "the version becomes current when its processing publishes"
+    );
 }
 
 /// A document `user` adds to `folder`.
