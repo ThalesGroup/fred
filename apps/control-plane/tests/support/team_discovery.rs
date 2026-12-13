@@ -36,6 +36,9 @@ async fn unchanged_agent_discovery_setting_keeps_the_explicit_failed_preparation
     // needs no object store, worker, or external capability validation call.
     sqlx::query("insert into document_storage(namespace,endpoint,bucket,prefix) values($1,'http://unused','fixture','fixture') on conflict(singleton) do nothing")
         .bind(Uuid::new_v4()).execute(&e.pool).await.unwrap();
+    // Producers provision both storage accounts before their first reservation.
+    sqlx::query("insert into storage_budget(space_id,scope,limit_bytes,used_bytes,reserved_bytes) values($1,'organization_total',100,0,0),($2,'local',100,0,0)")
+        .bind(org.id).bind(team.id).execute(&e.pool).await.unwrap();
     sqlx::query("insert into powerpoint_file(id,request_key,actor,organization_id,space_id,agent_instance_id,live_space_id,live_agent_id,quota_owner,name,mime,size,sha256,object_key,status,expires_at,cleanup_due_at,runtime_id)
         values($1,$1,'alice',$2,$3,$4,$3,$4,$3,'template.pptx','application/octet-stream',3,repeat('a',64),$1::text,'pending',clock_timestamp()+interval '5 minutes',clock_timestamp(),'native')")
         .bind(file).bind(org.id).bind(team.id).bind(agent).execute(&e.pool).await.unwrap();
