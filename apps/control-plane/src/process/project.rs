@@ -146,6 +146,104 @@ pub(super) fn roles_of(row: &InstanceRow, uid: &str) -> BTreeSet<String> {
         .collect()
 }
 
+/// One numbered activity: `phase.activity`, both counted from 1 in YAML order.
+pub(super) struct Numbered<'a> {
+    pub(super) number: String,
+    pub(super) phase_number: usize,
+    pub(super) activity: &'a bp::Activity,
+}
+
+pub(super) fn numbered(def: &ProcessDefinition) -> Vec<Numbered<'_>> {
+    def.phases
+        .iter()
+        .enumerate()
+        .flat_map(|(p, phase)| {
+            phase
+                .activities
+                .iter()
+                .enumerate()
+                .map(move |(a, activity)| Numbered {
+                    number: format!("{}.{}", p + 1, a + 1),
+                    phase_number: p + 1,
+                    activity,
+                })
+        })
+        .collect()
+}
+
+/// A deliverable of the project's process, or a document it expects the project to
+/// bring, that a document is linked to.
+#[derive(Clone, Debug, Serialize, Deserialize, ToSchema)]
+pub struct FilledDeliverable {
+    /// The number of the activity that produces it, e.g. `1.2`: the second activity of
+    /// phase 1. None for a document the project brings.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub activity_number: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub activity_name: Option<String>,
+    pub deliverable_key: String,
+    pub deliverable_name: String,
+}
+
+/// The deliverables of the project's process that each of `documents` is linked to, by
+/// document; none outside a project with a process. Deleting such a document leaves them
+/// not linked.
+pub(crate) async fn filled_by(
+    conn: &mut PgConnection,
+    space: Uuid,
+    documents: &[Uuid],
+) -> AppResult<std::collections::HashMap<Uuid, Vec<FilledDeliverable>>> {
+    let mut filled = std::collections::HashMap::<Uuid, Vec<FilledDeliverable>>::new();
+    let instance: Option<(String, SqlJson<ProcessState>)> =
+        sqlx::query_as("select applied_yaml, state from process_instance where space_id = $1")
+            .bind(space)
+            .fetch_optional(&mut *conn)
+            .await?;
+    let Some((yaml, state)) = instance else {
+        return Ok(filled);
+    };
+    let links: Vec<(&str, Uuid)> = state
+        .deliverables
+        .iter()
+        .filter_map(|(key, link)| {
+            let id = Uuid::parse_str(link.document_id.as_deref()?).ok()?;
+            documents.contains(&id).then_some((key.as_str(), id))
+        })
+        .collect();
+    if links.is_empty() {
+        return Ok(filled);
+    }
+    let def = bp::parse_process(&yaml, ProcessScope::Project)
+        .valid_definition()
+        .cloned()
+        .ok_or_else(|| AppError::Internal(anyhow::anyhow!("stored applied process is invalid")))?;
+    let numbers = numbered(&def);
+    for (key, document) in links {
+        let producer = numbers.iter().find_map(|n| {
+            n.activity
+                .deliverables
+                .iter()
+                .find(|d| d.key == key)
+                .map(|d| (n, d.name.as_str()))
+        });
+        filled.entry(document).or_default().push(match producer {
+            Some((n, name)) => FilledDeliverable {
+                activity_number: Some(n.number.clone()),
+                activity_name: Some(n.activity.name.clone()),
+                deliverable_key: key.to_owned(),
+                deliverable_name: name.to_owned(),
+            },
+            None => FilledDeliverable {
+                activity_number: None,
+                activity_name: None,
+                deliverable_key: key.to_owned(),
+                deliverable_name: def.document_name(key).to_owned(),
+            },
+        });
+    }
+    Ok(filled)
+}
+
 pub(super) fn applied(row: &InstanceRow) -> AppResult<ProcessDefinition> {
     bp::parse_process(&row.applied_yaml, ProcessScope::Project)
         .valid_definition()

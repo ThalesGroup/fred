@@ -258,6 +258,9 @@ pub struct Directory {
     pub uploaders: std::collections::HashMap<String, String>,
     /// For listed documents added from a conversation: its agent's name at that time.
     pub agents: std::collections::HashMap<Uuid, String>,
+    /// For listed documents linked to the project's process: the deliverables they fill,
+    /// which deleting them leaves not linked.
+    pub deliverables: std::collections::HashMap<Uuid, Vec<crate::process::FilledDeliverable>>,
 }
 
 #[derive(Deserialize, Default, utoipa::ToSchema)]

@@ -37,6 +37,7 @@ use crate::{
     domain::{Space, SpaceKind},
     error::{AppError, AppResult},
     mcp::Conversation,
+    process::FilledDeliverable,
 };
 
 /// The `_meta` keys of a proposing tool call: the runtime's graph task and tool call,
@@ -228,6 +229,10 @@ pub struct AgentActionPreview {
     /// The deliverable a link fills.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub link: Option<AgentActionLink>,
+    /// The project process deliverables a deleted document fills: once it is deleted,
+    /// they are no longer linked.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub deliverables: Vec<FilledDeliverable>,
 }
 
 impl AgentActionPreview {
@@ -245,6 +250,7 @@ impl AgentActionPreview {
             source: None,
             processed: None,
             link: None,
+            deliverables: Vec::new(),
         }
     }
 }
@@ -804,6 +810,17 @@ impl Row {
                     "\"{}\" is deleted: it no longer appears in this space or in search.",
                     self.preview.0.name
                 ));
+                for filled in &self.preview.0.deliverables {
+                    notes.push(format!(
+                        "The deliverable \"{}\"{} it filled is no longer linked.",
+                        filled.deliverable_name,
+                        filled
+                            .activity_number
+                            .as_ref()
+                            .map(|number| format!(" of activity {number}"))
+                            .unwrap_or_default()
+                    ));
+                }
             }
             _ => {}
         }

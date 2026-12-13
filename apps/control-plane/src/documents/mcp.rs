@@ -41,6 +41,7 @@ use crate::{
     domain::{Document, Folder, Permission, Space},
     error::{AppError, AppResult},
     mcp::{Conversation, bind_conversation, bound, decode, json, reply, service, tool},
+    process::FilledDeliverable,
     processing::models::{ProcessingStatus, Profile},
 };
 
@@ -227,6 +228,10 @@ struct ListedDocument {
     /// The latest processing for search, if any.
     #[serde(skip_serializing_if = "Option::is_none")]
     processing: Option<ProcessingStatus>,
+    /// The project process deliverables it is linked to: deleting it leaves them not
+    /// linked, a new version keeps them.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    deliverables: Vec<FilledDeliverable>,
 }
 
 /// An attachment or a file produced in the conversation, that `save_to_folder` can save.
@@ -349,6 +354,7 @@ async fn list(state: &AppState, bound: &Conversation, input: ListFolder) -> AppR
         path: path(&directory.ancestors),
     });
     let (mut folders, mut documents) = (Vec::new(), Vec::new());
+    let mut deliverables = directory.deliverables;
     for entry in directory.items {
         match entry {
             Entry::Folder(f) => folders.push(ListedFolder {
@@ -358,6 +364,7 @@ async fn list(state: &AppState, bound: &Conversation, input: ListFolder) -> AppR
             Entry::Document(d) => documents.push(ListedDocument {
                 id: d.id,
                 processing: directory.processing.get(&d.id).map(|p| p.status),
+                deliverables: deliverables.remove(&d.id).unwrap_or_default(),
                 name: name(&d.name),
                 size: d.size,
                 added_at: d.created_at,
@@ -873,6 +880,10 @@ async fn delete_document(
     (state.lifecycle)
         .accept_document_in(&mut tx, person, &space, current.id, None, false)
         .await?;
+    let deliverables = crate::process::filled_by(&mut tx, space.id, &[current.id])
+        .await?
+        .remove(&current.id)
+        .unwrap_or_default();
     tx.rollback().await?;
     let folder = located(state, space.id, current.folder_id).await?;
     Ok(Proposal::Action(Box::new((
@@ -881,6 +892,7 @@ async fn delete_document(
         },
         AgentActionPreview {
             version,
+            deliverables,
             ..AgentActionPreview::new((&space).into(), folder, current.name)
         },
     ))))

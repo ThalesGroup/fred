@@ -13,8 +13,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use axum::Router;
 use fred_business_process::process::{
-    self as bp, ActionKind, Activity, ActivityStatus, GateType, PhaseStatus, ProcessDefinition,
-    ProcessStatus,
+    self as bp, ActionKind, ActivityStatus, GateType, PhaseStatus, ProcessDefinition, ProcessStatus,
 };
 use rmcp::{
     ErrorData, RoleServer, ServerHandler,
@@ -31,7 +30,7 @@ use uuid::Uuid;
 
 use super::{
     RoleAssignments, corpus,
-    project::{self, InstanceRow},
+    project::{self, InstanceRow, Numbered, numbered},
     truncate,
 };
 use crate::{
@@ -226,31 +225,6 @@ struct Opened {
     can_write: bool,
     roles: BTreeSet<String>,
     is_owner: bool,
-}
-
-/// One numbered activity: `phase.activity`, both counted from 1 in YAML order.
-struct Numbered<'a> {
-    number: String,
-    phase_number: usize,
-    activity: &'a Activity,
-}
-
-fn numbered(def: &ProcessDefinition) -> Vec<Numbered<'_>> {
-    def.phases
-        .iter()
-        .enumerate()
-        .flat_map(|(p, phase)| {
-            phase
-                .activities
-                .iter()
-                .enumerate()
-                .map(move |(a, activity)| Numbered {
-                    number: format!("{}.{}", p + 1, a + 1),
-                    phase_number: p + 1,
-                    activity,
-                })
-        })
-        .collect()
 }
 
 /// An activity designated by number ("1.2") or key; refused with the valid numbers.

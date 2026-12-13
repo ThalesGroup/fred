@@ -251,6 +251,7 @@ impl Storage {
         .bind(&documents)
         .fetch_all(&mut *tx)
         .await?;
+        let deliverables = crate::process::filled_by(&mut tx, space, &documents).await?;
         tx.commit().await?;
         Ok(Directory {
             items,
@@ -263,6 +264,7 @@ impl Storage {
             processing,
             uploaders: Default::default(),
             agents: agents.into_iter().collect(),
+            deliverables,
         })
     }
 

@@ -988,11 +988,11 @@ async fn agent_actions_link_deliverables_as_the_persons_decision() {
             .unwrap()
             .parse()
             .unwrap();
-    let (first, second) = (Uuid::new_v4(), Uuid::new_v4());
-    for (document, name) in [(first, "synthese.pdf"), (second, "synthese-2.pdf")] {
-        sqlx::query("insert into document(id,space_id,folder_id,name,created_by,quota_owner,purpose) values($1,$2,$3,$4,'writer',$5,'source')")
-            .bind(document).bind(project).bind(livrables).bind(name).bind(a.team).execute(pool).await.unwrap();
-    }
+    // The first is uploaded, so that it can be deleted as the person would.
+    let first = put(&a.d, "writer", livrables, "synthese.txt").await;
+    let second = Uuid::new_v4();
+    sqlx::query("insert into document(id,space_id,folder_id,name,created_by,quota_owner,purpose) values($1,$2,$3,'synthese-2.pdf','writer',$4,'source')")
+        .bind(second).bind(project).bind(livrables).bind(a.team).execute(pool).await.unwrap();
     let (session, agent) = conversation(&a.d, "writer", project).await;
     let call = |id: &'static str| ToolCall {
         service: "project-process",
@@ -1012,7 +1012,7 @@ async fn agent_actions_link_deliverables_as_the_persons_decision() {
     assert_eq!(a.count(events).await, 0, "proposing links nothing");
     let (_, card) = a.card(&a.person("writer"), &id, None).await;
     assert_eq!(card["kind"], "process.link_deliverable", "{card}");
-    assert_eq!(card["preview"]["name"], "synthese.pdf");
+    assert_eq!(card["preview"]["name"], "synthese.txt");
     assert_eq!(card["preview"]["link"]["activity_number"], "1.1");
     assert_eq!(card["preview"]["link"]["deliverable_key"], "synthese_dce");
     assert_eq!(card["preview"]["folder"]["id"], livrables.to_string());
@@ -1034,7 +1034,7 @@ async fn agent_actions_link_deliverables_as_the_persons_decision() {
         .answered(&call("c1"), &id, "propose_deliverable_link", link(first))
         .await;
     assert_eq!(outcome["status"], "done", "{outcome}");
-    assert_eq!(outcome["link"]["document"]["name"], "synthese.pdf");
+    assert_eq!(outcome["link"]["document"]["name"], "synthese.txt");
     // The model reads that nothing is left to accept, so it cannot report the link as pending.
     assert!(
         outcome["note"]
@@ -1050,6 +1050,77 @@ async fn agent_actions_link_deliverables_as_the_persons_decision() {
         .await;
     assert_eq!(again["status"], "done", "{again}");
     assert_eq!(a.count(actions).await, before);
+
+    // What a linked document fills is said wherever it can be deleted: in the person's
+    // listing, in the agent's, on the deletion card and in what the model reads after.
+    let filled = |deliverables: &Value| {
+        (
+            deliverables[0]["activity_number"].clone(),
+            deliverables[0]["deliverable_key"].clone(),
+        )
+    };
+    let fills = (json!("1.1"), json!("synthese_dce"));
+    let unlinked = put(&a.d, "writer", livrables, "notes.txt").await;
+    let (status, listing) = json_response(
+        a.d.request(
+            "reader",
+            "GET",
+            &format!("/spaces/{project}/entries?parent_id={livrables}"),
+            Body::empty(),
+            "",
+            None,
+        )
+        .await,
+    )
+    .await;
+    assert_eq!(status, 200, "{listing}");
+    assert_eq!(filled(&listing["deliverables"][first.to_string()]), fills);
+    let documents = |id: &'static str| ToolCall {
+        service: "documents",
+        ..call(id)
+    };
+    let listed = a
+        .tool(
+            &documents("c7"),
+            "list_folder",
+            json!({"folder_id": livrables}),
+        )
+        .await;
+    let entry = |id: Uuid| {
+        listed["documents"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|d| d["id"] == id.to_string())
+            .cloned()
+            .unwrap_or_else(|| panic!("{id} is not listed: {listed}"))
+    };
+    assert_eq!(filled(&entry(first)["deliverables"]), fills, "{listed}");
+    assert_eq!(entry(unlinked)["deliverables"], Value::Null, "{listed}");
+    let delete = json!({"document_id": first});
+    let deletion = awaiting(
+        &a.tool(&documents("c8"), "delete_document", delete.clone())
+            .await,
+    );
+    let (_, card) = a.card(&a.person("writer"), &deletion, None).await;
+    assert_eq!(filled(&card["preview"]["deliverables"]), fills, "{card}");
+    assert_eq!(
+        card["preview"]["deliverables"][0]["deliverable_name"],
+        "Synthèse du DCE"
+    );
+    let (_, done) = a
+        .card(&a.person("writer"), &deletion, Some("acceptance"))
+        .await;
+    assert_eq!(done["status"], "done", "{done}");
+    let outcome = a
+        .answered(&documents("c8"), &deletion, "delete_document", delete)
+        .await;
+    assert!(
+        outcome["note"]
+            .as_str()
+            .is_some_and(|note| note.contains("of activity 1.1 it filled is no longer linked")),
+        "{outcome}"
+    );
 
     // A deliverable the activity does not expect is named with those it does.
     let unknown = a
