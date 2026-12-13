@@ -159,7 +159,8 @@ remaining the record.
 
 An agent with the project process capability files a deliverable the same way as
 documents: it saves a copy into the activity's Livrables folder, then proposes to
-link it. The person accepts or refuses each step on its card; the link is their own
+link it. A process agent is therefore created with the document folders tools as
+well, when the organization offers them, so the two capabilities ship together. The person accepts or refuses each step on its card; the link is their own
 decision, journaled like a link made from the process page.
 
 ## How instructions reach the model

@@ -268,8 +268,10 @@ fn prefers_french(headers: &axum::http::HeaderMap) -> bool {
         .is_some_and(|value| value.trim_start().to_ascii_lowercase().starts_with("fr"))
 }
 
-/// The capability whose tools let an agent work on its project's process.
-const PROCESS_TOOLS: &str = "project_process";
+/// The capabilities a process agent works with when the organization offers them here:
+/// its project's process, and the document folders it files deliverables in, by
+/// saving a copy into the activity's deliverables folder (arc42 §3.7).
+const PROCESS_TOOLS: [&str; 2] = ["project_process", "document_organization"];
 
 /// At most this many agents are drafted at once: each draft is one model call.
 const CONCURRENT_DRAFTS: usize = 3;
@@ -400,18 +402,21 @@ fn creation_request(
     }
 }
 
-/// The drafted selection, else the template's defaults, plus the project process
-/// tools when they can be offered (`process_tools` holds the template's defaults).
+/// The drafted selection, else the template's defaults, plus the process tools usable
+/// here; none when the project process itself is not usable.
 fn with_process_tools(
     drafted: Option<Vec<String>>,
-    process_tools: Option<&[String]>,
+    defaults: &[String],
+    usable: &BTreeSet<String>,
 ) -> Option<Vec<String>> {
-    let Some(defaults) = process_tools else {
+    if !usable.contains(PROCESS_TOOLS[0]) {
         return drafted;
-    };
+    }
     let mut ids = drafted.unwrap_or_else(|| defaults.to_vec());
-    if !ids.iter().any(|id| id == PROCESS_TOOLS) {
-        ids.push(PROCESS_TOOLS.into());
+    for tool in PROCESS_TOOLS {
+        if usable.contains(tool) && !ids.iter().any(|id| id == tool) {
+            ids.push(tool.into());
+        }
     }
     Some(ids)
 }
@@ -454,17 +459,17 @@ pub(super) async fn prepare(
     let (template, prompt_key) =
         crate::agents::process_agent_template(&s.pool, &s.agent_catalog, project).await?;
     let template_id = template.template_id;
-    // Every agent the process creates works on it, when the organization offers
-    // the capability here.
-    let process_tools = (template.supports_capabilities
-        && crate::agents::enablement::usable_capability_ids(
+    // Every agent the process creates works on it, with what the organization offers here.
+    let usable = if template.supports_capabilities {
+        crate::agents::enablement::usable_capability_ids(
             &s.pool,
             project,
             &template.source_runtime_id,
         )
         .await?
-        .contains(PROCESS_TOOLS))
-    .then_some(template.default_capability_ids.as_slice());
+    } else {
+        BTreeSet::new()
+    };
     let language = if french { "fr" } else { "en" };
     let inputs: Vec<(String, AgentDraftRequest)> = specs
         .iter()
@@ -510,7 +515,11 @@ pub(super) async fn prepare(
                 display_name.clone(),
                 logical_name.clone(),
             );
-            body.capability_ids = with_process_tools(body.capability_ids.take(), process_tools);
+            body.capability_ids = with_process_tools(
+                body.capability_ids.take(),
+                &template.default_capability_ids,
+                &usable,
+            );
             body
         };
         let mut body = request(draft.as_ref());
@@ -776,25 +785,33 @@ mod tests {
     }
 
     #[test]
-    fn process_agents_get_the_project_process_tools_when_offered() {
+    fn process_agents_get_the_process_tools_offered_here() {
         let defaults = vec!["document_access".to_owned()];
+        let usable = |ids: &[&str]| ids.iter().map(|id| (*id).to_owned()).collect();
+        let all = usable(&["project_process", "document_organization", "team_wiki"]);
+        let ids = |list: &[&str]| Some(list.iter().map(|id| (*id).to_owned()).collect::<Vec<_>>());
         assert_eq!(
-            with_process_tools(Some(vec!["team_wiki".into()]), Some(&defaults)),
-            Some(vec!["team_wiki".to_owned(), "project_process".to_owned()])
+            with_process_tools(ids(&["team_wiki"]), &defaults, &all),
+            ids(&["team_wiki", "project_process", "document_organization"])
         );
         assert_eq!(
-            with_process_tools(None, Some(&defaults)),
-            Some(vec![
-                "document_access".to_owned(),
-                "project_process".to_owned()
+            with_process_tools(None, &defaults, &all),
+            ids(&[
+                "document_access",
+                "project_process",
+                "document_organization"
             ])
         );
+        // Document folders disabled by the organization: the process tools only.
         assert_eq!(
-            with_process_tools(Some(vec!["project_process".into()]), Some(&defaults)),
-            Some(vec!["project_process".to_owned()])
+            with_process_tools(None, &defaults, &usable(&["project_process"])),
+            ids(&["document_access", "project_process"])
         );
-        // Not offered here: the selection is left as drafted.
-        assert_eq!(with_process_tools(None, None), None);
+        // The process not offered here: the selection is left as drafted.
+        assert_eq!(
+            with_process_tools(None, &defaults, &usable(&["document_organization"])),
+            None
+        );
     }
 
     #[test]
