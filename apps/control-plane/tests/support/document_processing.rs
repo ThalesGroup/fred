@@ -2073,6 +2073,14 @@ async fn retired_folders_and_documents_are_absent_from_reads_and_producers() {
         Uuid::new_v4(),
         Uuid::new_v4(),
     ];
+    // Open the team account with its configured quota before the metadata fixtures,
+    // whose own accounts are unbounded; the quota checks below depend on it.
+    sqlx::query("insert into storage_budget(space_id,scope,limit_bytes,used_bytes,reserved_bytes) values($1,'local',$2,0,0)")
+        .bind(space)
+        .bind(d.storage.config.limits.team_bytes)
+        .execute(&d.e.pool)
+        .await
+        .unwrap();
     let bytes = b"%PDF";
     let file = tempfile::NamedTempFile::new().unwrap();
     std::fs::write(file.path(), bytes).unwrap();
@@ -2235,16 +2243,27 @@ async fn retired_folders_and_documents_are_absent_from_reads_and_producers() {
             (200, json!({"allowed":false}))
         );
     }
-    for (method, body) in [
-        ("PATCH", json!({"name":"renamed"})),
-        ("DELETE", Value::Null),
-    ] {
-        let (status, error) = d
-            .json("writer", method, &format!("/folders/{}", a.id), body)
-            .await;
-        assert_eq!(status, 404, "{error}");
-        assert_eq!(error["code"], "not_found");
-    }
+    let (status, error) = d
+        .json(
+            "writer",
+            "PATCH",
+            &format!("/folders/{}", a.id),
+            json!({"name":"renamed"}),
+        )
+        .await;
+    assert_eq!(status, 404, "{error}");
+    assert_eq!(error["code"], "not_found");
+    // Deleting again is idempotent: it answers with the retirement already under way.
+    let (status, again) = d
+        .json(
+            "writer",
+            "DELETE",
+            &format!("/folders/{}", a.id),
+            Value::Null,
+        )
+        .await;
+    assert_eq!(status, 202, "{again}");
+    assert_eq!(again["id"], receipt.to_string());
     d.folder = b;
     assert_eq!(
         d.upload("writer", "new.pdf", bytes, Uuid::new_v4(), None)
