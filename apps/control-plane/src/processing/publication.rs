@@ -88,6 +88,9 @@ impl Processing {
             self.pool.begin().await?
         };
         let current = store::locked(&mut tx, r.summary.id).await?;
+        if retrievable.is_some() {
+            crate::documents::lock_content(&mut tx, r.summary.document_id).await?;
+        }
         // Order publication with the cleanup claimant before checking the lease.
         let g: Generation = sqlx::query_as("select * from generation where processing_id=$1 order by created_at desc,id desc limit 1 for update")
             .bind(r.summary.id).fetch_optional(&mut *tx).await?

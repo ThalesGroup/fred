@@ -532,18 +532,21 @@ impl Storage {
         {
             return Err(AppError::NotFound);
         }
-        let (destination, target, profile, keep_replaced) = match copy.target {
+        let (destination, target, profile, keep_replaced, superseded) = match copy.target {
             Target::Folder(folder) => {
                 crate::knowledge_bases::documents::require_manual_folder(&mut *tx, folder).await?;
                 source.spool.name =
                     names::free(&mut tx, space.id, destination, &source.name).await?;
-                (destination, None, copy.profile, None)
+                (destination, None, copy.profile, None, None)
             }
             Target::Version { document, base, .. } => {
                 let replaced = super::versions::replaceable(&mut tx, document, base).await?;
                 if !names::same_extension(&replaced.name, &source.name) {
                     return Err(names::extension_changed(copy.target.noun()));
                 }
+                // The run in flight ends first, so the growth it reserved is released
+                // before the version reserves its own.
+                let superseded = super::versions::supersede(&mut tx, document).await?;
                 source.spool.name = replaced.name;
                 let (deletion, _) = services.lifecycle.catalog.resolve(space.id, space.kind);
                 // Where the document is now, under its lock: it may have moved since the
@@ -554,6 +557,7 @@ impl Storage {
                     Some(document),
                     replaced.profile,
                     Some(deletion.retention.duration()),
+                    superseded,
                 )
             }
         };
@@ -588,11 +592,6 @@ impl Storage {
         if let Some(provenance) = copy.provenance {
             provenance.require_executing(&mut tx).await?;
         }
-        // The version reserved, the run in flight on the content it replaces ends.
-        let superseded = match target {
-            Some(document) => super::versions::supersede(&mut tx, document).await?,
-            None => None,
-        };
         tx.commit().await?;
         if let (Some(operation), Some(document)) = (superseded, target) {
             tracing::info!(operation_id = %operation, document_id = %document,

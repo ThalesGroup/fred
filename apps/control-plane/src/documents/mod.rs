@@ -317,6 +317,17 @@ pub(crate) async fn busy<'e>(ex: impl sqlx::PgExecutor<'e>, id: Uuid) -> AppResu
         .fetch_one(ex)
         .await?)
 }
+/// Locks document `id` before a change of its content moves bytes between its storage
+/// budgets. Content changes lock in one order: the document's processing in flight, the
+/// document, then the budgets, which the accounting triggers update. A version's
+/// reservation, its storage and a publication so never wait for each other in a cycle.
+pub(crate) async fn lock_content(db: &mut sqlx::PgConnection, id: Uuid) -> AppResult<()> {
+    sqlx::query("select 1 from document where id = $1 for update")
+        .bind(id)
+        .execute(db)
+        .await?;
+    Ok(())
+}
 pub(crate) fn invalid(detail: &'static str) -> AppError {
     AppError::problem(StatusCode::UNPROCESSABLE_ENTITY, "invalid_fields", detail)
 }

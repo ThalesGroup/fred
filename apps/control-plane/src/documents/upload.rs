@@ -664,6 +664,9 @@ impl Storage {
             ));
         }
         let document = row.target_document_id.unwrap_or(row.id);
+        if let Some(replaced) = row.target_document_id {
+            super::lock_content(tx, replaced).await?;
+        }
         let stored_version =
             row.expected_content_id.is_some() && row.receipt.processing_profile.is_none();
         // A stored version's growth is used, not reserved, once it is current below.

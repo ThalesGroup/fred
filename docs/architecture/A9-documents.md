@@ -77,17 +77,21 @@ document's row lock, the reservation refuses a version while another version is 
 way (`version_pending`, SQL `document_version_pending`, one pending writer per document)
 or an inclusion command is unconfirmed (`retrieval_pending`), and, with `replaces`, when
 another version became current (`content_changed`). Processing in flight does not hold
-a version: the reservation supersedes it. It locks the run's row before the document,
-the order publication takes, and in its own transaction ends the run `failed` with
-`superseded`. That outcome is final (`document_processing_identity`) and publication
-requires a succeeded run (`document_current_valid`), so the superseded run never
-publishes, whatever its worker does later; its next claim or write is refused, its
-candidate content and generations are cleaned like any failed run's, and its growth
-reservation is released. A run that was ever dispatched gets `cancel_due_at`: the
-dispatcher asks Temporal to cancel its workflow, again later until Temporal answers,
-so the worker stops early. The worker's child workflow ids are scoped to their
-submission, so the version's run never waits for the cancelled one to close. A run that published before the reservation took the lock
-simply left a newer current version, which the version then replaces as usual. Renames,
+a version: the reservation supersedes it. In its own transaction, before reserving the
+version's bytes, it ends the run `failed` with `superseded`, so the growth that run
+reserved is released before the version's own counts. That outcome is final
+(`document_processing_identity`) and publication requires a succeeded run
+(`document_current_valid`), so the superseded run never publishes, whatever its worker
+does later; its next claim or write is refused, and its candidate content and
+generations are cleaned like any failed run's. A run that was ever dispatched gets
+`cancel_due_at`: the dispatcher asks Temporal to cancel its workflow, again later until
+Temporal answers or the run's deadline ends it, so the worker stops early. The worker's
+child workflow ids are scoped to their submission, so the version's run never waits for
+the cancelled one to close. Content changes lock in one order
+(`documents::lock_content`): the document's run in flight, the document, then the
+storage budgets the accounting triggers update; a reservation, a version's storage and
+a publication therefore never wait for each other in a cycle. A run that published
+before the reservation took the lock simply left a newer current version, which the version then replaces as usual. Renames,
 moves and deletions still wait for processing (`document_busy`). A document without a
 published index and no run in flight takes a stored-only version in the publication
 transaction; otherwise the version is processed with the profile of the published index,

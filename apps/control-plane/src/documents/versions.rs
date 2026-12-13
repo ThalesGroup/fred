@@ -83,8 +83,7 @@ pub(super) async fn replaceable(
     id: Uuid,
     base: Option<Uuid>,
 ) -> AppResult<Replaced> {
-    // Publication locks its processing row, then the document: so does a version, which
-    // ends the run in flight, so the two never wait for each other in a cycle.
+    // The content lock order (`super::lock_content`): the run in flight, then the document.
     sqlx::query(
         "select id from document_processing where document_id = $1
             and status in ('pending', 'running') for update",

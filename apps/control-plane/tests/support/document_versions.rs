@@ -686,3 +686,57 @@ async fn document_versions_wait_for_search_inclusion() {
         "{refused}"
     );
 }
+
+// A publication locks its document before it moves storage bytes (content lock order):
+// while a version's reservation holds the document, the publication waits with the
+// storage budgets still free, so neither waits for the other in a cycle.
+#[tokio::test]
+#[ignore = "needs disposable PostgreSQL and SeaweedFS"]
+async fn document_versions_publication_locks_the_document_before_the_budgets() {
+    let (d, p) = Box::pin(setup()).await;
+    let first = admit(&d, &p, "rapport.txt").await;
+    finish_source(&p, first).await;
+    let document = store::row(&p.pool, first)
+        .await
+        .unwrap()
+        .summary
+        .document_id;
+    let (status, receipt) = add(&d, "writer", document, "rapport.txt", &[b'v'; 256]).await;
+    assert_eq!(status, 201, "{receipt}");
+    let (candidate, _, _) = in_flight(&p.pool, document).await;
+    let (_, indexing) = about_to_publish(&p, candidate).await;
+
+    let mut reservation = p.pool.begin().await.unwrap();
+    sqlx::query("select 1 from document where id = $1 for update")
+        .bind(document)
+        .execute(&mut *reservation)
+        .await
+        .unwrap();
+    let observed = async {
+        while !sqlx::query_scalar::<_, bool>(
+            "select exists(select 1 from pg_stat_activity
+             where datname = current_database() and wait_event_type = 'Lock')",
+        )
+        .fetch_one(&p.pool)
+        .await
+        .unwrap()
+        {
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        let mut budgets = p.pool.begin().await.unwrap();
+        let free = sqlx::query(
+            "select 1 from storage_budget where space_id = $1 or scope = 'organization_total'
+             for update nowait",
+        )
+        .bind(d.folder.space_id)
+        .execute(&mut *budgets)
+        .await;
+        budgets.rollback().await.unwrap();
+        reservation.rollback().await.unwrap();
+        free.map(|_| ())
+    };
+    let (published, free) = tokio::join!(try_commit(&p, &indexing, INDEX, 0, None), observed);
+    free.expect("the waiting publication holds no storage budget");
+    published.unwrap();
+    assert_eq!(identity(&d, document).await.3, sha(&[b'v'; 256]));
+}
