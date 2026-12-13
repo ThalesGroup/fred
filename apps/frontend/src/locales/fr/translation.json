@@ -4842,7 +4842,7 @@
         "searchable": "Exclure de la recherche",
         "copyTo": "Copier vers…",
         "moveTo": "Déplacer vers…",
-        "versions": "Versions"
+        "versions": "Gérer les versions"
       },
       "confirm": {
         "deleteManagerDocument": "Supprimer « {{name}} » ? Il disparaît immédiatement de Documents ; son contenu est effacé ensuite.",

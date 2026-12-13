@@ -205,7 +205,7 @@ original is enough: a member can copy a team document into their own space.
 
 ### Adding a new version of a document
 
-Open the document's actions, then **Versions**. Drop the new file: it replaces
+Open the document's actions, then **Manage versions**. Drop the new file: it replaces
 the document's content, and the document stays the same document. Its name, its
 folder and what cited it (a process, a conversation, a wiki page) do not change.
 

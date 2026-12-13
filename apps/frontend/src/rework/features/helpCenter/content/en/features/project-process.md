@@ -80,7 +80,7 @@ through, **Complete the process** closes the work.
   phase is validated. Decisions already taken stay in the journal. Before a
   linked document is deleted, the confirmation, in Documents as on an agent's
   card, names the deliverable and the activity it leaves with no document. To
-  replace its content and keep the link, add a new version from **Versions**
+  replace its content and keep the link, add a new version from **Manage versions**
   instead.
 - A finished process, done or stopped by a No-Go, takes no more actions,
   links or applied adjustments until someone reopens one of its phases. Its

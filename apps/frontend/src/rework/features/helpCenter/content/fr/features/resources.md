@@ -222,7 +222,7 @@ copier un document de l'équipe dans son propre espace.
 
 ### Ajouter une nouvelle version d'un document
 
-Ouvrez les actions du document, puis **Versions**. Déposez le nouveau fichier :
+Ouvrez les actions du document, puis **Gérer les versions**. Déposez le nouveau fichier :
 il remplace le contenu du document, qui reste le même document. Son nom, son
 dossier et ce qui le citait (un processus, une conversation, une page du wiki)
 ne changent pas.

@@ -4842,7 +4842,7 @@
         "searchable": "Exclude from search",
         "copyTo": "Copy to…",
         "moveTo": "Move to…",
-        "versions": "Versions"
+        "versions": "Manage versions"
       },
       "confirm": {
         "deleteManagerDocument": "Delete \"{{name}}\"? It disappears from Documents immediately; its content is erased afterwards.",
