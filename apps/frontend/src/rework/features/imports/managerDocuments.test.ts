@@ -39,6 +39,7 @@ const failures: Record<FailureCode, true> = {
   worker_failed: true,
   deadline_exceeded: true,
   delivery_unknown: true,
+  superseded: true,
 };
 it.each(Object.keys(failures))("preserves the stable failure %s for directory and import cards", (code) => {
   expect(managerProcessingFailure(code, (key) => key)).toBe(`rework.documentStorage.processingErrors.${code}`);

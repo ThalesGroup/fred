@@ -7279,6 +7279,7 @@
         "capacity_exceeded": "Processing capacity was reached. Try again later.",
         "delivery_unknown": "Processing did not start within the allowed time. You can retry.",
         "deadline_exceeded": "Processing exceeded the allowed time. You can retry.",
+        "superseded": "A new version replaced this content before its processing finished.",
         "worker_failed": "Processing failed. The original is preserved and can be processed again."
       }
     },
@@ -9053,7 +9054,8 @@
       "upload_in_progress": "This file is still being sent. Try again in a moment.",
       "upload_interrupted": "It was interrupted before being saved: nothing changed. Try again.",
       "upload_pending": "An import is running in this folder. Try again once it is done.",
-      "upload_timeout": "Saving took too long: nothing changed. Try again."
+      "upload_timeout": "Saving took too long: nothing changed. Try again.",
+      "version_pending": "Another new version of this document is being saved. Try again once it is done."
     }
   },
   "runtime": {

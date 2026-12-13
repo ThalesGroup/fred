@@ -97,7 +97,7 @@ const stored = (processing: unknown = null) => ({ unwrap: async () => ({ process
 const key = (mock: typeof h.add, call: number) => mock.mock.calls[call][0]["Idempotency-Key"];
 
 it("adds a chosen file as a new version, replays a refused one, and keys the next choice anew", async () => {
-  h.add.mockReturnValueOnce(refused("processing_active")).mockReturnValue(stored({ status: "pending" }));
+  h.add.mockReturnValueOnce(refused("version_pending")).mockReturnValue(stored({ status: "pending" }));
   render(true);
   const input = document.querySelector<HTMLInputElement>('input[type="file"]')!;
   expect(input.accept).toBe(".pdf");
@@ -109,7 +109,7 @@ it("adds a chosen file as a new version, replays a refused one, and keys the nex
     });
   await choose();
   expect(h.add).toHaveBeenCalledWith(expect.objectContaining({ id: "doc-1", fileUpload: { file } }));
-  expect(document.querySelector('[role="alert"]')?.textContent).toBe("rework.writeFailure.processing_active");
+  expect(document.querySelector('[role="alert"]')?.textContent).toBe("rework.writeFailure.version_pending");
   await choose();
   expect(key(h.add, 1)).toBe(key(h.add, 0));
   expect(h.success).toHaveBeenCalledWith({

@@ -32,7 +32,8 @@ const LISTED = 50;
 export interface DocumentVersionsDialogProps {
   document: { id: string; name: string };
   /** Whether a version can be added or restored now: Write on the document's folder, and no
-   * work in flight on the document. */
+   * search inclusion change under way. Processing in flight does not hold it: a version
+   * supersedes it. */
   canWrite: boolean;
   onClose: () => void;
 }

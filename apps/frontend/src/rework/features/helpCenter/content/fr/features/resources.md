@@ -236,9 +236,12 @@ ne changent pas.
   les **télécharger** ou les **rétablir**. Rétablir une version l'ajoute comme
   nouvelle version : rien n'est effacé.
 - Seule la version actuelle compte dans l'espace de stockage.
-- On ajoute une version à la fois, et pas pendant l'analyse du document. Un
-  document alimenté par une base de connaissances se met à jour depuis sa
-  source.
+- Vous pouvez ajouter une version pendant que le document est encore analysé,
+  par exemple pour corriger un fichier tout juste déposé : l'analyse en cours
+  s'arrête et c'est la nouvelle version qui est analysée. La recherche ne montre
+  jamais l'ancien contenu.
+- On ajoute une version à la fois. Un document alimenté par une base de
+  connaissances se met à jour depuis sa source.
 
 La colonne **Ajouté par** indique qui a ajouté chaque document. Quand un agent l'a
 rangé avec l'accord d'une personne, elle le précise : par exemple

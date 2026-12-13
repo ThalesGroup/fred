@@ -189,11 +189,15 @@ type Row = { kind: "folder"; node: TagNode } | { kind: "document"; doc: Resource
 
 type DocumentPatch = { retrievable?: boolean; labels?: string[] };
 
-/** Work in flight carries a drive document's content or placement: it cannot move or take a version yet. */
+/** Work in flight carries a drive document's content or placement: it cannot move yet. */
 const managerBusy = (doc: ResourceDocument) =>
   doc.managerProcessing?.status === "pending" ||
   doc.managerProcessing?.status === "running" ||
   !!doc.managerDocument?.retrievable_pending;
+
+/** What holds a new version of a drive document: a search inclusion change under way.
+ * Processing does not: the version supersedes it. */
+const versionHeld = (doc: ResourceDocument) => !!doc.managerDocument?.retrievable_pending;
 
 const pathIsWithinFolder = (path: string | null, folder: string) =>
   path !== null && (path === folder || path.startsWith(`${folder}/`));
@@ -2784,7 +2788,7 @@ function DocumentWorkspace({
         <DocumentVersionsDialog
           key={location}
           document={versionsTarget.managerDocument}
-          canWrite={canCreateFolder && !managerBusy(versionsTarget)}
+          canWrite={canCreateFolder && !versionHeld(versionsTarget)}
           onClose={() => setVersionsTarget(null)}
         />
       )}

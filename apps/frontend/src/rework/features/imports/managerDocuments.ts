@@ -45,6 +45,7 @@ const processingFailureKeys = {
   worker_failed: "worker_failed",
   deadline_exceeded: "deadline_exceeded",
   delivery_unknown: "delivery_unknown",
+  superseded: "superseded",
 } satisfies Record<FailureCode, string>;
 /** Only stable server codes are presented; diagnostic payloads never become HTML. */
 export function managerProcessingFailure(code: string | null | undefined, t: (key: string) => string) {

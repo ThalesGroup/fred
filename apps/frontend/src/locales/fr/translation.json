@@ -7279,6 +7279,7 @@
         "capacity_exceeded": "La capacité de traitement est atteinte. Réessayez plus tard.",
         "delivery_unknown": "Le traitement n'a pas démarré dans le délai prévu. Vous pouvez le relancer.",
         "deadline_exceeded": "Le traitement a dépassé le délai autorisé. Vous pouvez le relancer.",
+        "superseded": "Une nouvelle version a remplacé ce contenu avant la fin de son traitement.",
         "worker_failed": "Le traitement a échoué. L'original est conservé et peut être retraité."
       }
     },
@@ -9053,7 +9054,8 @@
       "upload_in_progress": "Ce fichier est encore en cours d'envoi. Réessayez dans un instant.",
       "upload_interrupted": "L'opération a été interrompue avant l'enregistrement : rien n'a changé. Réessayez.",
       "upload_pending": "Un import est en cours dans ce dossier. Réessayez une fois terminé.",
-      "upload_timeout": "L'enregistrement a pris trop de temps : rien n'a changé. Réessayez."
+      "upload_timeout": "L'enregistrement a pris trop de temps : rien n'a changé. Réessayez.",
+      "version_pending": "Une autre nouvelle version de ce document est en cours d'enregistrement. Réessayez une fois terminé."
     }
   },
   "runtime": {

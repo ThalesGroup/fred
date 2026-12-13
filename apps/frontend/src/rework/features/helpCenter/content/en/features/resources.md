@@ -216,8 +216,11 @@ folder and what cited it (a process, a conversation, a wiki page) do not change.
   unless set otherwise): you can **download** or **restore** them. Restoring a
   version adds it as the newest version: nothing is erased.
 - Only the current version counts against the space's storage.
-- Versions are added one at a time, and not while the document is being
-  analysed. A document filled by a knowledge base is updated from its source.
+- You can add a version while the document is still being analysed, for
+  example to correct a file you just uploaded: the analysis under way stops and
+  the new version is analysed instead. Search never shows the old content.
+- Versions are added one at a time. A document filled by a knowledge base is
+  updated from its source.
 
 The **Added by** column shows who added each document. When an agent filed it
 with a person's approval, it says so: for example **Alice via Legal

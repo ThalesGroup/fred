@@ -59,7 +59,7 @@ const upload = (taskId: string, step: string, error: string): TaskViewModel => (
 
 it("names each storage failure by its code, and an unverified result as such", () => {
   const codes = [
-    "processing_active",
+    "version_pending",
     "retrieval_pending",
     "extension_changed",
     "knowledge_base_managed",

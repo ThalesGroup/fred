@@ -1083,7 +1083,20 @@ it("disables a document move while it enters or leaves search", async () => {
   expect(item.textContent).toContain("rework.resources.action.moveDisabledWhileProcessing");
 });
 
-it("lists a busy document's versions without offering to add one", async () => {
+it("offers a new version while processing, which it supersedes, but not while search inclusion changes", async () => {
+  probe.processing = {
+    "doc-0": {
+      id: "processing",
+      document_id: "doc-0",
+      status: "running",
+      stage: "extraction",
+      profile: "fast",
+      revision: 1,
+      created_at: "2026-10-24T10:00:00Z",
+      chunks: 0,
+      vectors: 0,
+    },
+  };
   await openDocuments();
   await menuAction("versions");
   expect(probe.versionsCanWrite).toBe(true);

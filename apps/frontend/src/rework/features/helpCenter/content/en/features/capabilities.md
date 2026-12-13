@@ -225,9 +225,9 @@ also save it yourself from that panel.
 **Its limits** — the agent acts only in the conversation's space, and only if
 you can add documents there; otherwise it tells you why it changed nothing. It
 saves a copy: if the name is taken, the copy gets a number, and the agent can
-then propose a new version of the existing document instead. If the document
-changed between its proposal and your approval, the new version is not added:
-ask the agent again. It deletes only a folder with no
+then propose a new version of the existing document instead, even while it is
+still being analysed. If the document changed between its proposal and your
+approval, the new version is not added: ask the agent again. It deletes only a folder with no
 document in it, its empty subfolders going with it; for a folder holding
 documents, it tells you and proposes nothing. A deleted document disappears as
 if you had deleted it yourself.

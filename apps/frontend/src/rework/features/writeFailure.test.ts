@@ -10,6 +10,7 @@ import { writeFailure, writeRefusal } from "./writeFailure";
 const CODES = [
   "processing_active",
   "retrieval_pending",
+  "version_pending",
   "extension_changed",
   "knowledge_base_managed",
   "upload_timeout",
