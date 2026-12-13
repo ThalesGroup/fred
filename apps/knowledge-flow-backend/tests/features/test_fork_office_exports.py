@@ -142,10 +142,10 @@ async def test_erasure_removes_generated_files_and_previews_only_from_the_target
 @pytest.mark.asyncio
 async def test_office_erasure_requires_a_fenced_session_and_uses_its_owner(monkeypatch, tmp_path):
     from fastapi import FastAPI
+    from fred_core.security.fork_workload import ForkWorkload
     from httpx import ASGITransport, AsyncClient
     from sqlalchemy import text
     from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
-    from fred_core.security.fork_workload import ForkWorkload
 
     monkeypatch.setenv("HOME", str(tmp_path))
     settings = SimpleNamespace(conversation_fork_client_id="local-dev", user=SimpleNamespace(enabled=False), m2m=SimpleNamespace(enabled=False), rebac=None, profile=None)

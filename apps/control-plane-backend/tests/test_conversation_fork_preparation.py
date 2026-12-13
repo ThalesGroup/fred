@@ -59,11 +59,11 @@ from control_plane_backend.sessions.store import (
     SessionMetadataStore,
 )
 from fastapi import BackgroundTasks, HTTPException, Request
-from fred_core.security.fork_workload import ForkWorkload
 from fred_core import KeycloakUser
 from fred_core.common import TeamId
 from fred_core.history.managed_session_erasure import SESSION_ERASURE_HEADER
 from fred_core.scheduler import SchedulerBackend
+from fred_core.security.fork_workload import ForkWorkload
 from fred_core.sql import make_session_factory
 from sqlalchemy import Table, delete, update
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
@@ -86,9 +86,8 @@ RUNTIME = RuntimeCatalogSourceConfig(
     ("peer", "host"), [("192.0.2.1", "localhost"), ("127.0.0.1", "example.org")]
 )
 async def test_local_fork_routes_require_a_loopback_peer_and_host(peer, host):
-    from fastapi import FastAPI
-
     from control_plane_backend.product import api
+    from fastapi import FastAPI
 
     app = FastAPI()
     app.include_router(api.router)
