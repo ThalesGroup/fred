@@ -22,8 +22,8 @@ create table agent_action (
     invocation text not null check (char_length(invocation) between 3 and 600),
     input_digest text not null check (input_digest ~ '^[0-9a-f]{64}$'),
     kind text not null check (kind in ('folder.create', 'folder.rename', 'folder.delete',
-        'document.copy', 'document.version', 'document.rename', 'document.delete',
-        'process.link_deliverable')),
+        'folder.move', 'document.copy', 'document.version', 'document.rename',
+        'document.move', 'document.delete', 'process.link_deliverable')),
     request jsonb not null check (request->>'kind' = kind),
     preview jsonb not null check (jsonb_typeof(preview) = 'object'),
     status text not null default 'proposed'

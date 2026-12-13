@@ -174,6 +174,25 @@ struct RenameFolder {
 
 #[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
+struct MoveDocument {
+    /// A document of this space.
+    document_id: Uuid,
+    /// The folder of this space to move it into.
+    folder_id: Uuid,
+}
+
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+struct MoveFolder {
+    /// A folder of this space.
+    folder_id: Uuid,
+    /// The folder of this space to move it under; omit it for the top level.
+    #[serde(default)]
+    parent_id: Option<Uuid>,
+}
+
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
 struct DeleteDocument {
     /// A document of this space.
     document_id: Uuid,
@@ -833,6 +852,89 @@ async fn rename_folder(
     ))))
 }
 
+/// A move of a document of this space into another of its folders, run on trial: already
+/// there, it is done.
+async fn move_document(
+    state: &AppState,
+    bound: &Conversation,
+    input: MoveDocument,
+) -> AppResult<Proposal> {
+    let (mut tx, space) = trial(state, bound).await?;
+    let current = document(&mut tx, space.id, input.document_id).await?;
+    live_folder(&mut tx, space.id, input.folder_id).await?;
+    let moved =
+        super::moves::move_document_in(&mut tx, &space, &bound.person, current.id, input.folder_id)
+            .await?;
+    tx.rollback().await?;
+    let destination = located(state, space.id, Some(input.folder_id)).await?;
+    if !moved.changed {
+        return Ok(Proposal::AlreadyDone(Outcome {
+            status: "done",
+            folder: Some(OutcomeFolder {
+                id: input.folder_id,
+                path: destination.path,
+            }),
+            document: Some(OutcomeDocument {
+                id: current.id,
+                name: name(&current.name),
+            }),
+            note: Some("It is already in this folder: nothing changed.".into()),
+            ..Outcome::default()
+        }));
+    }
+    let folder = located(state, space.id, current.folder_id).await?;
+    Ok(Proposal::Action(Box::new((
+        ActionRequest::DocumentMove {
+            document_id: current.id,
+            folder_id: input.folder_id,
+        },
+        AgentActionPreview {
+            destination: Some(destination),
+            ..AgentActionPreview::new((&space).into(), folder, current.name)
+        },
+    ))))
+}
+
+/// A move of a folder of this space, with its content, under another of its folders or to
+/// the top level, run on trial: already there, it is done.
+async fn move_folder(
+    state: &AppState,
+    bound: &Conversation,
+    input: MoveFolder,
+) -> AppResult<Proposal> {
+    let (mut tx, space) = trial(state, bound).await?;
+    let current = live_folder(&mut tx, space.id, input.folder_id).await?;
+    if let Some(parent) = input.parent_id {
+        live_folder(&mut tx, space.id, parent).await?;
+    }
+    let moved =
+        super::moves::move_folder_in(&mut tx, &space, &bound.person, current.id, input.parent_id)
+            .await?;
+    tx.rollback().await?;
+    if !moved.changed {
+        return Ok(Proposal::AlreadyDone(Outcome {
+            status: "done",
+            folder: Some(OutcomeFolder {
+                id: current.id,
+                path: db::folder_path(&state.pool, space.id, Some(current.id)).await?,
+            }),
+            note: Some("It is already there: nothing changed.".into()),
+            ..Outcome::default()
+        }));
+    }
+    let parent = located(state, space.id, current.parent_id).await?;
+    Ok(Proposal::Action(Box::new((
+        ActionRequest::FolderMove {
+            folder_id: current.id,
+            parent_id: input.parent_id,
+        },
+        AgentActionPreview {
+            destination: Some(located(state, space.id, input.parent_id).await?),
+            ..AgentActionPreview::new((&space).into(), parent, current.name)
+        },
+    ))))
+}
+
 /// A deletion of a document of this space, run on trial.
 async fn delete_document(
     state: &AppState,
@@ -926,6 +1028,8 @@ impl Server {
                 "add_version" => version(state, bound, decode(args)?).await,
                 "rename_document" => rename_document(state, bound, decode(args)?).await,
                 "rename_folder" => rename_folder(state, bound, decode(args)?).await,
+                "move_document" => move_document(state, bound, decode(args)?).await,
+                "move_folder" => move_folder(state, bound, decode(args)?).await,
                 "delete_document" => delete_document(state, bound, decode(args)?).await,
                 "delete_folder" => delete_folder(state, bound, decode(args)?).await,
                 _ => Err(AppError::NotFound),
@@ -967,6 +1071,14 @@ impl ServerHandler for Server {
                 agent_actions::proposing(tool::<RenameFolder>(
                     "rename_folder",
                     "Rename a folder of this space, keeping its content. The person accepts or refuses it on a card first; the result says what they decided. A name another folder beside it has is refused.",
+                )?),
+                agent_actions::proposing(tool::<MoveDocument>(
+                    "move_document",
+                    "Move a document of this space into another of its folders, keeping its name, content and links. The person accepts or refuses it on a card first; the result says what they decided. A name another document of that folder has is refused: propose rename_document first. Documents move only within this space.",
+                )?),
+                agent_actions::proposing(tool::<MoveFolder>(
+                    "move_folder",
+                    "Move a folder of this space, with its subfolders and documents, under another of its folders (parent_id) or to the top level. The person accepts or refuses it on a card first; the result says what they decided. A name another folder there has, or a move into the folder itself, is refused.",
                 )?),
                 agent_actions::proposing(tool::<DeleteDocument>(
                     "delete_document",

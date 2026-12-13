@@ -25,6 +25,7 @@ use crate::{
     },
     domain::Permission,
     error::{AppError, AppResult},
+    processing::retrievable::Reprojection,
 };
 
 /// At most this many executions of one proposal; the schema holds the same bound.
@@ -343,6 +344,8 @@ async fn synchronous(state: &AppState, person: &HumanActor, row: Row) -> AppResu
     let Some(row) = begin(&mut tx, person, row.id).await? else {
         return load(&state.pool, person.uid(), row.id, false).await;
     };
+    // A move's search projection, delivered once the move committed.
+    let mut reprojection = Reprojection::default();
     let written = match &row.request.0 {
         ActionRequest::FolderCreate { parent_id, name } => {
             create_folder(&mut tx, row.space_id, *parent_id, name).await
@@ -364,6 +367,40 @@ async fn synchronous(state: &AppState, person: &HumanActor, row: Row) -> AppResu
         ActionRequest::FolderRename { folder_id, name } => {
             rename_folder(&mut tx, space.id, *folder_id, name).await
         }
+        ActionRequest::DocumentMove {
+            document_id,
+            folder_id,
+        } => {
+            let moved = async {
+                let moved = crate::documents::moves::move_document_in(
+                    &mut tx,
+                    &space,
+                    uid,
+                    *document_id,
+                    *folder_id,
+                )
+                .await?;
+                reprojection = moved.reprojection;
+                let name = crate::db::document(&mut *tx, *document_id).await?.name;
+                placed(&mut tx, space.id, *folder_id, Some(*document_id), name).await
+            };
+            moved.await.map_err(Failure::written)
+        }
+        ActionRequest::FolderMove {
+            folder_id,
+            parent_id,
+        } => {
+            let moved = async {
+                let moved = crate::documents::moves::move_folder_in(
+                    &mut tx, &space, uid, *folder_id, *parent_id,
+                )
+                .await?;
+                reprojection = moved.reprojection;
+                let name = crate::db::folder(&mut *tx, *folder_id).await?.name;
+                placed(&mut tx, space.id, *folder_id, None, name).await
+            };
+            moved.await.map_err(Failure::written)
+        }
         ActionRequest::DocumentDelete { document_id } => state
             .lifecycle
             .accept_document_in(&mut tx, uid, &space, *document_id, None, false)
@@ -384,6 +421,7 @@ async fn synchronous(state: &AppState, person: &HumanActor, row: Row) -> AppResu
         Ok(result) => {
             finish(&mut *tx, &row, Ok(result)).await?;
             tx.commit().await?;
+            reprojection.deliver(state.processing.as_deref()).await;
             load(&state.pool, person.uid(), row.id, false).await
         }
         Err(failure) => {
@@ -417,6 +455,22 @@ async fn create_folder(
         })
     };
     create.await.map_err(Failure::written)
+}
+
+/// A moved document or folder, named by its folder's path.
+async fn placed(
+    tx: &mut PgConnection,
+    space: Uuid,
+    folder: Uuid,
+    document: Option<Uuid>,
+    name: String,
+) -> AppResult<AgentActionResult> {
+    Ok(AgentActionResult {
+        folder_id: Some(folder),
+        path: Some(crate::db::folder_path(&mut *tx, space, Some(folder)).await?),
+        document_id: document,
+        name: Some(name),
+    })
 }
 
 /// The renamed folder, named by its new path.

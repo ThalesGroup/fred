@@ -1644,3 +1644,142 @@ async fn agent_actions_delete_only_what_the_person_accepts() {
     assert_eq!(failed["failure"]["code"], "folder_not_empty", "{failed}");
     assert!(db::folder(&a.d.e.pool, emptied).await.is_ok());
 }
+
+// A move: proposing and refusing write nothing; the person's acceptance moves with their
+// rights, through the same rules as the Documents page, keeping the document's identity.
+#[tokio::test]
+#[ignore = "needs disposable PostgreSQL and SeaweedFS"]
+async fn agent_actions_move_only_what_the_person_accepts() {
+    let a = Box::pin(setup_agent()).await;
+    let writer = a.person("writer");
+    let originals = a.d.folder.id;
+    let document = put(&a.d, "writer", originals, "cr.txt").await;
+    let archives = folder(&a, None, "Archives").await;
+    let placed = || async { db::document(&a.d.e.pool, document).await.unwrap().folder_id };
+    let request = json!({"document_id": document, "folder_id": archives});
+
+    let call = a.call("m1", "c1");
+    let id = awaiting(&a.tool(&call, "move_document", request.clone()).await);
+    assert_eq!(placed().await, Some(originals), "proposing moves nothing");
+    let (_, view) = a.card(&writer, &id, None).await;
+    assert_eq!(
+        (
+            &view["kind"],
+            &view["preview"]["name"],
+            &view["preview"]["folder"]["path"],
+            &view["preview"]["destination"]["path"]
+        ),
+        (
+            &json!("document.move"),
+            &json!("cr.txt"),
+            &json!("Originals"),
+            &json!("Archives")
+        )
+    );
+    let refused = awaiting(
+        &a.tool(&a.call("m2", "c1"), "move_document", request.clone())
+            .await,
+    );
+    let (_, view) = a.card(&writer, &refused, Some("refusal")).await;
+    assert_eq!(view["status"], "refused");
+    assert_eq!(placed().await, Some(originals), "a refusal moves nothing");
+
+    let (_, done) = a.card(&writer, &id, Some("acceptance")).await;
+    assert_eq!(done["status"], "done", "{done}");
+    assert_eq!(placed().await, Some(archives));
+    let outcome = a
+        .answered(&call, &id, "move_document", request.clone())
+        .await;
+    assert_eq!(
+        (&outcome["folder"]["path"], &outcome["document"]["id"]),
+        (&json!("Archives"), &json!(document)),
+        "{outcome}"
+    );
+    // Already there: done, with no card.
+    let proposals = a.count("select count(*) from agent_action").await;
+    let there = a.tool(&a.call("m3", "c1"), "move_document", request).await;
+    assert_eq!(there["status"], "done", "{there}");
+
+    // Invalid when proposed: a name taken there, a folder of another space, processing.
+    put(&a.d, "writer", originals, "cr.txt").await;
+    let busy = put(&a.d, "writer", originals, "busy.txt").await;
+    sqlx::query("insert into document_processing(id,document_id,actor,request_key,profile,workflow_id,submission,deadline_at,profile_settings,preparation_seconds,extraction_seconds,indexing_seconds,content_id,expected_content_id,expected_generation_id) select $1,$2,'writer',$1,'fast','fixture-agent-move','{}',now()+interval '1 hour','{}',60,60,60,current_content_id,current_content_id,published_generation from document where id=$2")
+        .bind(Uuid::new_v4()).bind(busy).execute(&a.d.e.pool).await.unwrap();
+    let project = control_plane::spaces::create_space(
+        &a.d.e.pool,
+        "alice",
+        SpaceKind::Project,
+        a.team,
+        "Offre".into(),
+        "alice",
+    )
+    .await
+    .unwrap()
+    .id;
+    crate::grant(&a.d.e, project, Role::Editor, "writer").await;
+    let elsewhere =
+        control_plane::spaces::create_folder(&a.d.e.pool, "writer", project, None, "L".into())
+            .await
+            .unwrap()
+            .id;
+    let nested = folder(&a, Some(archives), "2026").await;
+    for (n, (tool, arguments, expected)) in [
+        (
+            "move_document",
+            json!({"document_id": document, "folder_id": originals}),
+            "already exists",
+        ),
+        (
+            "move_document",
+            json!({"document_id": document, "folder_id": elsewhere}),
+            "No folder",
+        ),
+        (
+            "move_document",
+            json!({"document_id": busy, "folder_id": archives}),
+            "processed",
+        ),
+        (
+            "move_folder",
+            json!({"folder_id": archives, "parent_id": nested}),
+            "itself",
+        ),
+        (
+            "move_folder",
+            json!({"folder_id": archives, "parent_id": elsewhere}),
+            "No folder",
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let outcome = a
+            .tool(&a.call("m4", &format!("c{n}")), tool, arguments)
+            .await;
+        assert!(refusal(&outcome).contains(expected), "{n}: {outcome}");
+    }
+    assert_eq!(
+        a.count("select count(*) from agent_action").await,
+        proposals
+    );
+
+    // A folder: under another, with its content, once accepted.
+    let call = a.call("m5", "c1");
+    let request = json!({"folder_id": nested, "parent_id": null});
+    let id = awaiting(&a.tool(&call, "move_folder", request.clone()).await);
+    let (_, view) = a.card(&writer, &id, None).await;
+    assert_eq!(
+        (
+            &view["kind"],
+            &view["preview"]["folder"]["path"],
+            &view["preview"]["destination"]["path"]
+        ),
+        (&json!("folder.move"), &json!("Archives"), &json!(""))
+    );
+    let (_, done) = a.card(&writer, &id, Some("acceptance")).await;
+    assert_eq!(done["result"]["path"], "2026", "{done}");
+    assert_eq!(
+        db::folder(&a.d.e.pool, nested).await.unwrap().parent_id,
+        None
+    );
+}

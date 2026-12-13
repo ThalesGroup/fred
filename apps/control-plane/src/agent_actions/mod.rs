@@ -67,6 +67,12 @@ pub enum AgentActionKind {
     #[serde(rename = "folder.rename")]
     #[sqlx(rename = "folder.rename")]
     FolderRename,
+    #[serde(rename = "document.move")]
+    #[sqlx(rename = "document.move")]
+    DocumentMove,
+    #[serde(rename = "folder.move")]
+    #[sqlx(rename = "folder.move")]
+    FolderMove,
     #[serde(rename = "document.delete")]
     #[sqlx(rename = "document.delete")]
     DocumentDelete,
@@ -134,6 +140,15 @@ pub(crate) enum ActionRequest {
     DocumentRename { document_id: Uuid, name: String },
     #[serde(rename = "folder.rename")]
     FolderRename { folder_id: Uuid, name: String },
+    /// The move the Documents page would make, within the conversation's space.
+    #[serde(rename = "document.move")]
+    DocumentMove { document_id: Uuid, folder_id: Uuid },
+    /// A folder's move under `parent_id`, or to the top level, with its content.
+    #[serde(rename = "folder.move")]
+    FolderMove {
+        folder_id: Uuid,
+        parent_id: Option<Uuid>,
+    },
     /// The deletion the Documents page would make, with the space's retention.
     #[serde(rename = "document.delete")]
     DocumentDelete { document_id: Uuid },
@@ -151,18 +166,22 @@ impl ActionRequest {
             Self::LinkDeliverable { .. } => AgentActionKind::LinkDeliverable,
             Self::DocumentRename { .. } => AgentActionKind::DocumentRename,
             Self::FolderRename { .. } => AgentActionKind::FolderRename,
+            Self::DocumentMove { .. } => AgentActionKind::DocumentMove,
+            Self::FolderMove { .. } => AgentActionKind::FolderMove,
             Self::DocumentDelete { .. } => AgentActionKind::DocumentDelete,
             Self::FolderDelete { .. } => AgentActionKind::FolderDelete,
         }
     }
 
-    /// Whether it runs under the organization's exclusive lock, as the people's renames
-    /// and deletions do.
+    /// Whether it runs under the organization's exclusive lock, as the people's renames,
+    /// moves and deletions do.
     fn governs(&self) -> bool {
         matches!(
             self,
             Self::DocumentRename { .. }
                 | Self::FolderRename { .. }
+                | Self::DocumentMove { .. }
+                | Self::FolderMove { .. }
                 | Self::DocumentDelete { .. }
                 | Self::FolderDelete { .. }
         )
@@ -182,9 +201,12 @@ impl ActionRequest {
 pub struct AgentActionPreview {
     /// The conversation's space, where the action writes.
     pub space: AgentActionSpace,
-    /// The parent of a new, renamed or deleted folder, a copy's destination, or the folder
-    /// of the document the action is about.
+    /// The parent of a new, renamed, moved or deleted folder, a copy's destination, or
+    /// the folder of the document the action is about.
     pub folder: AgentActionFolder,
+    /// Where a move puts the document or folder.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub destination: Option<AgentActionFolder>,
     /// The new folder's name, the copy's, or the current name of the document or folder
     /// the action is about.
     pub name: String,
@@ -214,6 +236,7 @@ impl AgentActionPreview {
         Self {
             space,
             folder,
+            destination: None,
             name,
             new_name: None,
             subfolders: None,
@@ -288,7 +311,7 @@ pub enum AgentActionSourceKind {
 /// What an executed action wrote.
 #[derive(Clone, Debug, Default, Serialize, Deserialize, ToSchema)]
 pub struct AgentActionResult {
-    /// The created folder, or the copy's or versioned document's folder.
+    /// The created or moved folder, or the copy's, versioned or moved document's folder.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub folder_id: Option<Uuid>,
     /// That folder's path from the top level.
@@ -732,6 +755,13 @@ impl Row {
                  the document and search keep the previous version."
                     .to_owned(),
             ),
+            ActionRequest::DocumentMove { .. } | ActionRequest::FolderMove { .. } => {
+                notes.push(format!(
+                    "\"{}\" is moved, with its id and links. If it is in search, search finds \
+                     it again in its new place in a moment.",
+                    self.preview.0.name
+                ));
+            }
             ActionRequest::DocumentDelete { .. } | ActionRequest::FolderDelete { .. } => {
                 notes.push(format!(
                     "\"{}\" is deleted: it no longer appears in this space or in search.",
@@ -811,5 +841,11 @@ mod tests {
         assert_eq!(back.kind(), AgentActionKind::DocumentCopy);
         let unknown = json!({"kind": "folder.create", "name": "A", "parent_id": null, "x": 1});
         assert!(serde_json::from_value::<ActionRequest>(unknown).is_err());
+        // A move to the top level keeps its null parent; it runs under the governance lock.
+        let to_top = json!({"kind": "folder.move", "folder_id": Uuid::nil(), "parent_id": null});
+        let back: ActionRequest = serde_json::from_value(to_top.clone()).unwrap();
+        assert_eq!(back.kind(), AgentActionKind::FolderMove);
+        assert!(back.governs() && !back.transfers());
+        assert_eq!(serde_json::to_value(&back).unwrap(), to_top);
     }
 }
