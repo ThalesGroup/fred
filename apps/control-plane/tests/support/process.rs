@@ -216,6 +216,21 @@ async fn process_team_publication_project_instance_and_decisions() {
     let source = json!({"definition_id": id, "version": 1});
     // A deciding role may stay without a member: a warning, not a refusal.
     let assignments = json!({"direction": ["editor"], "chef_offre": ["editor"]});
+    // The person who first applies the process saved French: it is laid out in French.
+    let set_language = |language: &'static str| {
+        let pool = pool.clone();
+        async move {
+            sqlx::query(
+                "insert into users_preferences(user_id, language) values('editor', $1)
+                 on conflict (user_id) do update set language = excluded.language",
+            )
+            .bind(language)
+            .execute(&pool)
+            .await
+            .unwrap();
+        }
+    };
+    set_language("fr").await;
     let associated = call(
         "editor",
         "POST",
@@ -357,6 +372,17 @@ async fn process_team_publication_project_instance_and_decisions() {
         laid_out.1["corpus"],
         json!({"folders_created": 0, "folders_renamed": 0, "pages_created": 0, "pages_renamed": 0})
     );
+    // The language was fixed by the first application: the same person now in
+    // English renames nothing, and follow-up lines stay in French below.
+    set_language("en").await;
+    let unchanged = call(
+        "editor",
+        "POST",
+        format!("{instance}/apply/preview"),
+        Value::Null,
+    )
+    .await;
+    assert_eq!(unchanged.1["corpus"], laid_out.1["corpus"], "{unchanged:?}");
     assert!(
         associated.1["agents"]
             .as_array()
@@ -667,6 +693,10 @@ async fn process_team_publication_project_instance_and_decisions() {
         "1.1 Analyser le dossier"
     );
     assert_eq!(wiki(&analyser_page).await.0, "1.1 Analyser le dossier");
+    assert_eq!(
+        folder(&analyser["deliverables_folder_id"]).await.0,
+        "Livrables"
+    );
     let kept: bool = sqlx::query_scalar(
         "select exists(select 1 from document where id = $1 and folder_id = $2 and deletion_id is null)",
     )
@@ -1754,8 +1784,9 @@ phases:
             tx.commit().await.unwrap();
         }
     };
-    let log =
-        "\n## Suivi automatique\n\n- Validée le 01/01/2026 par A\n- Rouverte le 02/01/2026 par B\n";
+    // Applied by a person without a saved language nor a browser asking for one:
+    // the process writes in English.
+    let log = "\n## Automatic follow-up\n\n- Validated on 2026-01-01 by A\n- Reopened on 2026-01-02 by B\n";
     let head = "# 1.1 Draft\n\n";
     // Ten characters short of the limit: the new line needs the oldest one's room.
     let filler = 99_990 - head.chars().count() - log.chars().count();
@@ -1769,9 +1800,9 @@ phases:
     let trimmed = page_text().await;
     assert!(trimmed.chars().count() <= 100_000);
     assert!(trimmed.starts_with(&notes), "people's text is untouched");
-    assert!(!trimmed.contains("- Validée le 01/01/2026 par A"));
-    assert!(trimmed.contains("- Rouverte le 02/01/2026 par B"));
-    assert!(trimmed.ends_with(" par lead\n"));
+    assert!(!trimmed.contains("- Validated on 2026-01-01 by A"));
+    assert!(trimmed.contains("- Reopened on 2026-01-02 by B"));
+    assert!(trimmed.ends_with(" by lead\n"));
     // People's text alone fills the page: the line is skipped, the decision passes.
     let full = format!("{head}{}", "y".repeat(100_000 - head.chars().count()));
     write_page(full.clone()).await;

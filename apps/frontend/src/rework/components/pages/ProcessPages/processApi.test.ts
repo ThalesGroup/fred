@@ -91,7 +91,7 @@ it("maps the server view: phase and activity actions, validator name, decision c
   expect(state.deliverables.d.link_denied).toEqual({ reason: "phase_decided", phase: "p1", role: null });
 });
 
-it("finds the Livrables folder of the activity producing a deliverable", () => {
+it("finds the deliverables folder of the activity producing a deliverable", () => {
   const folders = {
     phases: {},
     activities: {

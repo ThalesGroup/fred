@@ -68,9 +68,9 @@ automatiquement à partir de cette description. Les agents créés restent
 
 Les agents créés en appliquant le processus suivent le projet avec lui : ils
 savent où en sont les activités, désignées par leur numéro (« 1.2 »), rangent
-leurs documents dans les dossiers **Livrables** et vous demandent avant de
-relier un document à un livrable. Pour donner ce savoir-faire à un autre
-agent, activez sa capacité
+leurs documents dans le dossier des livrables de chaque activité et vous
+demandent avant de relier un document à un livrable. Pour donner ce
+savoir-faire à un autre agent, activez sa capacité
 [Processus du projet](/help/fr/features/capabilities#processus-du-projet).
 
 ## Le suivi dans le Wiki
@@ -78,9 +78,10 @@ agent, activez sa capacité
 Chaque activité a sa page dans le Wiki du projet. Quand une activité est
 validée ou rouverte, la plateforme ajoute une ligne datée, avec le nom de la
 personne et les livrables reliés, dans la section **Suivi automatique** en bas
-de la page. Écrivez vos notes au-dessus de cette section : la plateforme n'y
-touche pas. Quand la page atteint sa taille maximale, la plateforme retire ses
-lignes de suivi les plus anciennes, jamais votre texte.
+de la page (**Automatic follow-up** si le processus a été associé en anglais).
+Écrivez vos notes au-dessus de cette section : la plateforme n'y touche pas.
+Quand la page atteint sa taille maximale, la plateforme retire ses lignes de
+suivi les plus anciennes, jamais votre texte.
 
 ## Pour les administrateurs
 

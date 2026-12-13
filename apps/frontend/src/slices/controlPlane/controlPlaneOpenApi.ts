@@ -8784,10 +8784,10 @@ export type ProcessDiagnostic = {
   suggestions: string[];
 };
 export type ActivityFolders = {
-  /** `Livrables`. */
+  /** The deliverables folder: `Livrables` or `Deliverables`. */
   deliverables_folder_id: string;
   folder_id: string;
-  /** `Entrants`. */
+  /** The inputs folder: `Entrants` or `Inputs`. */
   inputs_folder_id: string;
 };
 export type ProcessFolders = {

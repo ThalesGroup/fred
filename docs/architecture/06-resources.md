@@ -127,9 +127,10 @@ draft is saved but cannot be published or applied.
   first publication fixes the process key, which stays reserved after archiving.
 - `process_instance` is a project's single copy: the applied revision the project
   works on, a draft it adjusts, role assignments, stored facts (activity progress,
-  phase decisions, deliverable links) and a state revision. Statuses shown in the
-  UI (locked, ready, awaiting validation...) are derived, never stored. Nothing
-  changed in a team reaches a project without an explicit association.
+  phase decisions, deliverable links), a state revision and its language. Statuses
+  shown in the UI (locked, ready, awaiting validation...) are derived, never
+  stored. Nothing changed in a team reaches a project without an explicit
+  association.
 - `process_event` is the immutable journal. Each decision carries a request id,
   unique per project, so a retried request returns the current state.
 
@@ -152,13 +153,20 @@ change it, until it is reopened. A link counts only while its document is a live
 project document: after a deletion the deliverable reads as not linked, while
 past decisions and the journal stay. A finished process (done or No-Go) refuses
 every action and application except reopening one of its phases. Each activity's
-Wiki page keeps a « Suivi automatique » log of validations and reopenings; it
-never vetoes a decision: at the page size limit the platform drops its own
-oldest lines, never people's text, and otherwise skips the line, the journal
-remaining the record.
+Wiki page keeps a follow-up log of validations and reopenings; it never vetoes a
+decision: at the page size limit the platform drops its own oldest lines, never
+people's text, and otherwise skips the line, the journal remaining the record.
+
+What the platform writes in the project's content (each activity's inputs and
+deliverables folders, the follow-up section and its lines) is in the process's
+language, French or English. The association fixes it: the language the person
+saved in their preferences, else the first of the two their browser asks for,
+else English. It is stored on `process_instance` and never changes, so a later
+application by someone else renames no folder and a page never mixes two
+languages; agents created at an application are drafted in it too.
 
 An agent with the project process capability files a deliverable the same way as
-documents: it saves a copy into the activity's Livrables folder, then proposes to
+documents: it saves a copy into the activity's deliverables folder, then proposes to
 link it. A process agent is therefore created with the document folders tools as
 well, when the organization offers them, so the two capabilities ship together. The person accepts or refuses each step on its card; the link is their own
 decision, journaled like a link made from the process page.

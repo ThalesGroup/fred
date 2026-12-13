@@ -29,7 +29,11 @@ stay without a member: the validations it owns wait until someone is
 assigned. Roles can be changed later with **Edit roles**.
 
 Associating also creates a folder per phase and per activity in the project's
-documents, and a Wiki page per phase. The agents the process plans are
+documents, each activity with an **Inputs** and a **Deliverables** folder, and
+a Wiki page per phase. These folders and the Wiki follow-up are written in the
+language of the person who associates the process: in French, the folders are
+named **Entrants** and **Livrables**. They keep that language afterwards,
+whoever changes the process. The agents the process plans are
 offered to you: remove those you do not want. Created agents stay disabled
 until their
 [Commitments](/help/en/features/agents#the-commitments-tab-review-before-enabling)

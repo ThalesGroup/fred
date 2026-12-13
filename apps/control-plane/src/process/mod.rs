@@ -280,7 +280,9 @@ pub struct ProjectProcess {
     pub wiki_pages: ProcessWikiPages,
 }
 
-/// Resources folders laid out for the process: `1 Phase/1.1 Activity/{Entrants,Livrables}`.
+/// Resources folders laid out for the process: `1 Phase/1.1 Activity/{inputs,deliverables}`,
+/// the last two named in the process's language (`Entrants`, `Livrables` or `Inputs`,
+/// `Deliverables`).
 #[derive(Clone, Default, Serialize, Deserialize, ToSchema)]
 pub struct ProcessFolders {
     /// Phase key -> its folder.
@@ -294,9 +296,9 @@ pub struct ProcessFolders {
 #[derive(Clone, Serialize, Deserialize, ToSchema)]
 pub struct ActivityFolders {
     pub folder_id: Uuid,
-    /// `Entrants`.
+    /// The inputs folder: `Entrants` or `Inputs`.
     pub inputs_folder_id: Uuid,
-    /// `Livrables`.
+    /// The deliverables folder: `Livrables` or `Deliverables`.
     pub deliverables_folder_id: Uuid,
 }
 

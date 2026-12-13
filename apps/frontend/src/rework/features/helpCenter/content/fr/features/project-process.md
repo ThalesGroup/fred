@@ -30,7 +30,12 @@ attendront qu'on l'attribue. Les rôles se modifient ensuite avec **Éditer les
 rôles**.
 
 L'association crée aussi un dossier par phase et par activité dans les
-documents du projet, et une page Wiki par phase. Les agents prévus par le
+documents du projet, chaque activité avec un dossier **Entrants** et un dossier
+**Livrables**, et une page Wiki par phase. Ces dossiers et le suivi dans le
+Wiki sont écrits dans la langue de la personne qui associe le processus : en
+anglais, les dossiers s'appellent **Inputs** et **Deliverables**. Ils gardent
+cette langue ensuite, quelle que soit la personne qui modifie le processus.
+Les agents prévus par le
 processus vous sont proposés : retirez ceux dont vous ne voulez pas. Les
 agents créés restent désactivés jusqu'à la validation de leur
 [engagement](/help/fr/features/agents#l-onglet-engagement-relire-avant-d-activer).

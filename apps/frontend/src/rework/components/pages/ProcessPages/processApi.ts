@@ -166,7 +166,7 @@ export function toViewState(
 }
 
 /**
- * The `Livrables` folder of the activity that produces a deliverable, in the
+ * The deliverables folder of the activity that produces a deliverable, in the
  * project's Resources. Absent for a process associated before the folders existed.
  */
 export function deliverableFolderId(

@@ -217,7 +217,7 @@ describe("LinkDeliverableDialog", () => {
       (item) => item.firstElementChild as HTMLElement,
     );
 
-  it("opens on the activity's Livrables folder with its path expanded", async () => {
+  it("opens on the activity's deliverables folder with its path expanded", async () => {
     await renderDialog();
     const text = document.body.textContent ?? "";
     expect(text).toContain("rework.processes.project.linkExpected:Synthèse du DCE");

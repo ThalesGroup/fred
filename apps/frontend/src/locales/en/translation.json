@@ -1070,7 +1070,7 @@
     },
     "project_process": {
       "name": "Project process",
-      "description": "Follow a project's process: see where its phases and activities stand, put documents in the Livrables folders and link them to the expected deliverables, with your agreement."
+      "description": "Follow a project's process: see where its phases and activities stand, put documents in the deliverables folders and link them to the expected deliverables, with your agreement."
     },
     "document_organization": {
       "name": "Document folders",

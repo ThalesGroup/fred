@@ -1070,7 +1070,7 @@
     },
     "project_process": {
       "name": "Processus du projet",
-      "description": "Suivre le processus d’un projet : lire où en sont les phases et les activités, ranger des documents dans les dossiers Livrables et les relier aux livrables attendus, après votre accord."
+      "description": "Suivre le processus d’un projet : lire où en sont les phases et les activités, ranger des documents dans les dossiers des livrables et les relier aux livrables attendus, après votre accord."
     },
     "document_organization": {
       "name": "Dossiers de documents",

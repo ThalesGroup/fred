@@ -179,7 +179,8 @@ celles de vos collègues.
 **Ce qu'elle fait** — dans un projet qui suit un processus, l'agent sait où en
 est le travail : les phases et les activités, ce qui est fait ou à valider, qui
 valide, les documents attendus et les livrables déjà reliés. Il range un
-document dans le dossier **Livrables** d'une activité : une pièce jointe, un
+document dans le dossier des livrables d'une activité (**Livrables**, ou
+**Deliverables** dans un processus associé en anglais) : une pièce jointe, un
 fichier qu'il vient de produire ou un document du projet. Il peut aussi
 proposer de relier ce document à un livrable attendu.
 

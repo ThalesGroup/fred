@@ -23,7 +23,7 @@ export interface LinkDeliverableDialogProps {
   /** The project: only its own documents can be linked. */
   spaceId: string;
   deliverableName: string;
-  /** The producing activity's `Livrables` folder, opened first when known. */
+  /** The producing activity's deliverables folder, opened first when known. */
   folderId?: string;
   busy?: boolean;
   onCancel: () => void;

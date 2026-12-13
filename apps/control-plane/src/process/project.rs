@@ -29,6 +29,7 @@ use crate::{
     onboarding::AdmittedUser,
     roles::SpacePermission,
     spaces,
+    user_preferences::{self, Language},
 };
 
 const JOURNAL_SIZE: i64 = 50;
@@ -46,12 +47,15 @@ pub(super) struct InstanceRow {
     state_revision: i32,
     pub(super) folders: SqlJson<ProcessFolders>,
     pub(super) wiki_pages: SqlJson<ProcessWikiPages>,
+    /// What the platform writes in the project's content is in this language.
+    pub(super) language: Language,
 }
 
 macro_rules! select_instance {
     () => {
         "select source_definition_id, source_version, applied_yaml, applied_revision,
-    draft_yaml, draft_revision, role_assignments, state, state_revision, folders, wiki_pages
+    draft_yaml, draft_revision, role_assignments, state, state_revision, folders, wiki_pages,
+    language
     from process_instance where space_id = $1"
     };
 }
@@ -569,7 +573,9 @@ pub(super) async fn associate_process(
             "This project already has a process.".into(),
         ));
     }
-    let prepared = agents::prepare(&s, user, &space, &headers, def, &specs).await?;
+    // The first application fixes the process's language: the one of this person.
+    let language = user_preferences::person_language(&s.pool, &user.uid, &headers).await?;
+    let prepared = agents::prepare(&s, user, &space, &headers, language, def, &specs).await?;
     let (mut tx, space) = mutation(&s, user, space_id).await?;
     let declared: BTreeSet<&str> = def.roles.iter().map(|r| r.key.as_str()).collect();
     let roles = check_roles(&mut tx, space.id, &body.role_assignments, &declared).await?;
@@ -584,8 +590,8 @@ pub(super) async fn associate_process(
     let status = bp::process_status(final_def, &state);
     let inserted = sqlx::query(
         "insert into process_instance(space_id, source_definition_id, source_version, applied_yaml,
-            draft_yaml, role_assignments, state, status, created_by)
-         values ($1, $2, $3, $4, $4, $5, $6, $7, $8) on conflict (space_id) do nothing",
+            draft_yaml, role_assignments, state, status, created_by, language)
+         values ($1, $2, $3, $4, $4, $5, $6, $7, $8, $9) on conflict (space_id) do nothing",
     )
     .bind(space.id)
     .bind(source.map(|(id, _)| id))
@@ -595,6 +601,7 @@ pub(super) async fn associate_process(
     .bind(SqlJson(&state))
     .bind(status.as_str())
     .bind(&user.uid)
+    .bind(language)
     .execute(&mut *tx)
     .await?;
     if inserted.rows_affected() == 0 {
@@ -602,7 +609,8 @@ pub(super) async fn associate_process(
             "This project already has a process.".into(),
         ));
     }
-    let folders = corpus::folders(&mut tx, space.id, final_def, &Default::default()).await?;
+    let folders =
+        corpus::folders(&mut tx, space.id, language, final_def, &Default::default()).await?;
     let pages = corpus::pages(
         &mut tx,
         space.id,
@@ -737,6 +745,7 @@ pub(super) async fn preview_project_process_apply(
         &mut conn,
         space.id,
         &user.uid,
+        row.language,
         draft,
         &row.folders,
         &row.wiki_pages,
@@ -794,8 +803,9 @@ pub(super) async fn apply_project_process(
         return Err(AppError::Unprocessable(reasons.join(" ")));
     }
     let specs = agents::requested(draft, &body.create_agents)?;
-    // Agent preparation calls the pod: no transaction is open meanwhile.
-    let prepared = agents::prepare(&s, user, &space, &headers, draft, &specs).await?;
+    // Agent preparation calls the pod: no transaction is open meanwhile. Agents are
+    // written in the process's language, fixed at its first application.
+    let prepared = agents::prepare(&s, user, &space, &headers, row.language, draft, &specs).await?;
     let (mut tx, space) = mutation(&s, user, space_id).await?;
     let current = load(&mut tx, space.id, true).await?;
     if current.draft_revision != row.draft_revision
@@ -828,7 +838,14 @@ pub(super) async fn apply_project_process(
     .bind(status.as_str())
     .execute(&mut *tx)
     .await?;
-    let folders = corpus::folders(&mut tx, space.id, final_def, &current.folders).await?;
+    let folders = corpus::folders(
+        &mut tx,
+        space.id,
+        current.language,
+        final_def,
+        &current.folders,
+    )
+    .await?;
     let pages = corpus::pages(
         &mut tx,
         space.id,
@@ -1135,6 +1152,7 @@ async fn act_in_transaction(
             space.id,
             &user.uid,
             &display_name(user),
+            row.language,
             &def,
             &state,
             &row.wiki_pages,

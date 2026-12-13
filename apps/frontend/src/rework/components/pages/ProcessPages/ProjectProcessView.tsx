@@ -65,7 +65,7 @@ export interface ProjectProcessViewProps {
   /** Opens the chat of the activity's agent, as the Agents page does. */
   onLaunchAgent?: (activityKey: string, agent: ResolvedProcessAgent) => void;
   /** Links a document to a deliverable or an expected document; `inputsOf` names the
-   *  activity whose `Entrants` folder the picker opens on, for an expected document. */
+   *  activity whose inputs folder the picker opens on, for an expected document. */
   onLinkDeliverable?: (deliverableKey: string, inputsOf?: string) => void;
   onUnlinkDeliverable?: (deliverableKey: string) => void;
   /** Opens a project document for reading, from an activity's inputs. */

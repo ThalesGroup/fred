@@ -165,7 +165,8 @@ your colleagues.
 **What it does** — in a project that follows a process, the agent knows where
 the work stands: the phases and activities, what is done or awaiting
 approval, who approves, the expected documents and the deliverables already
-linked. It puts a document in an activity's **Livrables** folder: an
+linked. It puts a document in an activity's deliverables folder
+(**Deliverables**, or **Livrables** in a process associated in French): an
 attachment, a file it has just produced or a project document. It can also
 offer to link that document to an expected deliverable.
 

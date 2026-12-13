@@ -99,7 +99,7 @@ it("shows the current phase's activities and emits an activity action", () => {
   expect(onAction).toHaveBeenCalledWith({ action: "validate_activity", target: "rediger" });
 });
 
-it("links an input from its tile, in the activity's Entrants folder for an expected document", () => {
+it("links an input from its tile, in the activity's inputs folder for an expected document", () => {
   const onLinkDeliverable = vi.fn();
   const onUnlinkDeliverable = vi.fn();
   act(() =>

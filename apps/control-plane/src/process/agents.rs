@@ -23,6 +23,7 @@ use crate::{
     authorization,
     domain::{Space, SpaceKind},
     error::{AppError, AppResult},
+    user_preferences::Language,
 };
 
 #[derive(sqlx::FromRow)]
@@ -201,16 +202,15 @@ pub(super) fn requested<'d>(
 /// organization's information security team reads to assess the agent: its
 /// uses, typical users, data and risks. Only facts the process gives are stated;
 /// what it cannot tell (data sensitivity, recipients, impact) is left for the
-/// creator to confirm, never guessed or understated. French when the person's
-/// browser asks for it, English otherwise.
-fn usage_statement(spec: &AgentSpec, process: &str, project: &str, french: bool) -> String {
+/// creator to confirm, never guessed or understated. In the process's language.
+fn usage_statement(spec: &AgentSpec, process: &str, project: &str, language: Language) -> String {
     let mission = spec.mission.trim();
     let purpose = if mission.is_empty() {
         spec.name.trim()
     } else {
         mission
     };
-    let lines = if french {
+    let lines = if language == Language::Fr {
         [
             format!("Finalité : {purpose}"),
             format!(
@@ -258,14 +258,6 @@ fn usage_statement(spec: &AgentSpec, process: &str, project: &str, french: bool)
         ]
     };
     lines.join("\n")
-}
-
-/// True when the person's browser prefers French.
-fn prefers_french(headers: &axum::http::HeaderMap) -> bool {
-    headers
-        .get(axum::http::header::ACCEPT_LANGUAGE)
-        .and_then(|value| value.to_str().ok())
-        .is_some_and(|value| value.trim_start().to_ascii_lowercase().starts_with("fr"))
 }
 
 /// The capabilities a process agent works with when the organization offers them here:
@@ -442,17 +434,18 @@ async fn draft(
 /// Drafting, template discovery and pod validation, outside any SQL transaction.
 /// Each agent is written by the organization's creation assistant from its brief;
 /// a failed or unavailable assistant never blocks the creation: the agent then gets
-/// its mission as instructions and the generated Engagement text.
+/// its mission as instructions and the generated Engagement text. Agents are
+/// written in the process's `language`, like its folders and Wiki follow-up.
 pub(super) async fn prepare(
     s: &AppState,
     user: &CurrentUser,
     project: &Space,
     headers: &axum::http::HeaderMap,
+    language: Language,
     def: &ProcessDefinition,
     specs: &[&AgentSpec],
 ) -> AppResult<Vec<PreparedAgent>> {
     let authorization_header = headers.get(axum::http::header::AUTHORIZATION);
-    let french = prefers_french(headers);
     if specs.is_empty() {
         return Ok(Vec::new());
     }
@@ -470,7 +463,6 @@ pub(super) async fn prepare(
     } else {
         BTreeSet::new()
     };
-    let language = if french { "fr" } else { "en" };
     let inputs: Vec<(String, AgentDraftRequest)> = specs
         .iter()
         .map(|spec| {
@@ -478,7 +470,7 @@ pub(super) async fn prepare(
                 spec.key.clone(),
                 AgentDraftRequest::from_description(
                     draft_input(spec, def, project.name.trim()),
-                    language,
+                    language.code(),
                     Some(truncate(spec.name.trim(), 200)),
                 ),
             )
@@ -504,7 +496,7 @@ pub(super) async fn prepare(
         let display_name = unique(spec.name.trim(), &display, 255, " ");
         logical.insert(logical_name.to_lowercase());
         display.insert(display_name.to_lowercase());
-        let generated = usage_statement(spec, def.name.trim(), project.name.trim(), french);
+        let generated = usage_statement(spec, def.name.trim(), project.name.trim(), language);
         let request = |draft| {
             let mut body = creation_request(
                 spec,
@@ -678,32 +670,21 @@ mod tests {
 
     #[test]
     fn usage_statement_states_facts_and_leaves_the_rest_to_confirm() {
-        let text = usage_statement(&spec(" Vérifier le CCAP. "), "Offre", "Projet A", true);
+        let text = usage_statement(
+            &spec(" Vérifier le CCAP. "),
+            "Offre",
+            "Projet A",
+            Language::Fr,
+        );
         assert!(text.starts_with("Finalité : Vérifier le CCAP.\n"));
         assert!(text.contains("« Offre » dans le projet « Projet A »"));
         assert!(text.contains("Utilisateurs : les membres du projet"));
         assert!(text.contains("Risques et impact :"));
         assert!(text.contains("À confirmer par le créateur :"));
-        let english = usage_statement(&spec("  "), "Bid", "Project A", false);
+        let english = usage_statement(&spec("  "), "Bid", "Project A", Language::En);
         // A blank mission still yields a valid, non-empty purpose.
         assert!(english.starts_with("Purpose: Analyste\n"));
         assert!(english.contains("To be confirmed by the creator:"));
-    }
-
-    #[test]
-    fn french_follows_the_browser_preference() {
-        let mut headers = axum::http::HeaderMap::new();
-        assert!(!prefers_french(&headers));
-        headers.insert(
-            axum::http::header::ACCEPT_LANGUAGE,
-            "fr-FR,fr;q=0.9,en;q=0.8".parse().unwrap(),
-        );
-        assert!(prefers_french(&headers));
-        headers.insert(
-            axum::http::header::ACCEPT_LANGUAGE,
-            "en-US,fr;q=0.5".parse().unwrap(),
-        );
-        assert!(!prefers_french(&headers));
     }
 
     fn drafted() -> AgentDraftResult {

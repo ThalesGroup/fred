@@ -14,7 +14,7 @@ Fred v5 Weaver fresh installations. Upgrades from Swift or earlier Weaver instal
 Deploy matching frontend, Control Plane, Knowledge Flow worker and agent pod
 versions together: the worker writes the placement of a document's chunks with
 its search inclusion. The initialization command or deployment hook applies SQL
-migrations `0006_document_copy_provenance` to `0009_document_moves` after
+migrations `0006_document_copy_provenance` to `0010_process_language` after
 `0005_business_process`; API startup verifies the schema.
 
 ## Configuration
@@ -50,6 +50,8 @@ Use the normal fresh-install deployment procedure. Schema changes:
 - `0009`: replaces the unused `document_move` table; a document or folder may change
   folder or parent inside its space, never its space. A knowledge-base folder
   neither moves nor holds a folder.
+- `0010`: `process_instance.language` (`en` or `fr`), the language the process
+  writes its folders and Wiki follow-up in; rows already there get `fr`.
 
 Behavior changes:
 
@@ -105,6 +107,11 @@ Behavior changes:
   space content: an agent acting for a person never writes it itself.
 - The business process tool `file_deliverable` is removed: a process agent files a
   deliverable with `save_to_folder`; `propose_deliverable_link` is an agent action.
+- A process's folders and Wiki follow-up are written in the language of the person
+  who associates it (saved preference, else browser, else English), and keep it:
+  `Inputs`, `Deliverables` and `## Automatic follow-up` with ISO dates in English,
+  `Entrants`, `Livrables` and `## Suivi automatique` in French. Agents a process
+  creates are drafted in that language too.
 - In the upload drawer, **Replace** on a name conflict adds the file as a new
   version of the existing document.
 

@@ -48,7 +48,7 @@ use crate::{
 
 /// Names are cut to this many characters in what the model reads.
 const NAME_CHARS: usize = 120;
-/// Documents listed per `Livrables` folder.
+/// Documents listed per deliverables folder.
 const LISTED_PER_FOLDER: usize = 10;
 /// Activities named in an unknown-activity error.
 const LISTED_ACTIVITIES: usize = 60;
@@ -329,7 +329,7 @@ async fn document_names(
     Ok(rows.into_iter().collect())
 }
 
-/// The live `Livrables` folders of the process, by activity key, with their path
+/// The live deliverables folders of the process, by activity key, with their path
 /// and first documents.
 async fn deliverables_folders(
     state: &AppState,
@@ -755,7 +755,7 @@ impl ServerHandler for Server {
             tools: vec![
                 tool::<ReadProcessState>(
                     "read_process_state",
-                    "Read the business process of this conversation's project: phases and activities with their numbers (activity 1.2 is the second activity of phase 1), statuses and gates, roles that validate and those the person you act for holds, what that person can do now on each activity, phase and the process (your_actions), expected deliverables with their linked document or none, each activity's inputs (the documents it works from, whether each is available, the activity meant to produce it, and the project document linked to it, to read by its id), each activity's Livrables folder, and the files of this conversation. Designate activities by number.",
+                    "Read the business process of this conversation's project: phases and activities with their numbers (activity 1.2 is the second activity of phase 1), statuses and gates, roles that validate and those the person you act for holds, what that person can do now on each activity, phase and the process (your_actions), expected deliverables with their linked document or none, each activity's inputs (the documents it works from, whether each is available, the activity meant to produce it, and the project document linked to it, to read by its id), each activity's deliverables folder, and the files of this conversation. Designate activities by number.",
                 )?,
                 agent_actions::proposing(tool::<ProposeDeliverableLink>(
                     "propose_deliverable_link",

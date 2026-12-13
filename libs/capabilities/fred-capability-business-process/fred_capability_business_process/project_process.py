@@ -33,8 +33,8 @@ at the start of every turn that concerns the process, even when an earlier resul
 is in the history, and answer from that fresh read. It returns the phases and
 activities with their numbers, statuses, gates, the roles that validate, what
 the person you act for can do now (your_actions), each expected deliverable
-with its linked document or none, the expected inputs, each activity's Livrables
-folder and the files of this conversation.
+with its linked document or none, the expected inputs, each activity's
+deliverables folder and the files of this conversation.
 Each activity lists its inputs, the documents it works from. An input with a
 document is a project document the people linked to it: when asked what an
 activity works from or about its inputs, name that document and read it by its

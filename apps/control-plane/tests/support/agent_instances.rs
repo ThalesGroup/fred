@@ -4058,7 +4058,7 @@ async fn projects_use_only_the_team_agents_they_added() {
         "schema: 2\nkey: tender\nname: Tender\nroles:\n  - {{ key: lead, name: Lead }}\nphases:\n  - key: study\n    name: Study\n    activities:\n      - key: read\n        name: Read\n        agent: team/{}\n",
         shared["logical_name"].as_str().unwrap()
     );
-    sqlx::query("insert into process_instance(space_id, applied_yaml, draft_yaml, status, created_by) values($1,$2,$2,'running','alice')")
+    sqlx::query("insert into process_instance(space_id, applied_yaml, draft_yaml, status, created_by, language) values($1,$2,$2,'running','alice','en')")
         .bind(project.id)
         .bind(&process)
         .execute(&e.pool)

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! The process laid out in the project's own content: a Resources folder per
-//! phase and activity (with `Entrants` and `Livrables`), and Wiki pages under a
+//! phase and activity (with an inputs and a deliverables folder), and Wiki pages under a
 //! page named after the process. Activities are numbered `phase.activity` in YAML
 //! order. Keys are stable across renames, so the maps stored on the instance find
 //! the same folder or page again to rename it. Nothing is ever deleted: a removed
@@ -18,13 +18,17 @@
 //! enablement is an application check of the Wiki routes, not a storage rule, and
 //! the pages become visible once the Wiki is enabled.
 //!
-//! Each activity page ends with a « Suivi automatique » section where the platform
-//! appends one dated line per validation or reopening, in the action's transaction.
+//! Each activity page ends with a follow-up section where the platform appends
+//! one dated line per validation or reopening, in the action's transaction.
 //! People write above it; the platform never changes a line it did not write,
 //! and re-creates the heading at the end of the page when someone removed it.
 //! The log never vetoes a decision: when the page would exceed its size limit,
 //! the platform first drops its own oldest lines of the section, and skips the
 //! new line when that is not enough. The process journal keeps every decision.
+//!
+//! What the platform writes itself (folder names, the follow-up section) is in the
+//! process's language, fixed by its first application: a later application never
+//! renames those folders into another language, and a page never mixes two.
 //!
 //! The same pass previews an application: it then only reads, counts what it
 //! would create or rename, and gives anything it would create a placeholder id
@@ -37,14 +41,58 @@ use sqlx::{PgConnection, types::Json as SqlJson};
 use uuid::Uuid;
 
 use super::*;
-use crate::{knowledge_bases::documents::require_manual_folder, spaces};
+use crate::{
+    knowledge_bases::documents::require_manual_folder, spaces, user_preferences::Language,
+};
 
-const INPUTS: &str = "Entrants";
-const DELIVERABLES: &str = "Livrables";
-const FOLLOW_UP: &str = "## Suivi automatique";
-/// How every line the platform writes in the follow-up section starts.
-const VALIDATED: &str = "- Validée le ";
-const REOPENED: &str = "- Rouverte le ";
+/// The words the platform writes in a process's content, in one language.
+struct Words {
+    inputs: &'static str,
+    deliverables: &'static str,
+    follow_up: &'static str,
+    /// How every line the platform writes in the follow-up section starts.
+    validated: &'static str,
+    reopened: &'static str,
+    by: &'static str,
+    linked: &'static str,
+    /// A PostgreSQL `to_char` pattern.
+    date: &'static str,
+}
+
+const FRENCH: Words = Words {
+    inputs: "Entrants",
+    deliverables: "Livrables",
+    follow_up: "## Suivi automatique",
+    validated: "- Validée le ",
+    reopened: "- Rouverte le ",
+    by: " par ",
+    linked: " — livrables : ",
+    date: "DD/MM/YYYY",
+};
+
+const ENGLISH: Words = Words {
+    inputs: "Inputs",
+    deliverables: "Deliverables",
+    follow_up: "## Automatic follow-up",
+    validated: "- Validated on ",
+    reopened: "- Reopened on ",
+    by: " by ",
+    linked: " — deliverables: ",
+    date: "YYYY-MM-DD",
+};
+
+fn words(language: Language) -> &'static Words {
+    match language {
+        Language::Fr => &FRENCH,
+        Language::En => &ENGLISH,
+    }
+}
+
+impl Words {
+    fn is_platform_line(&self, line: &str) -> bool {
+        line.starts_with(self.validated) || line.starts_with(self.reopened)
+    }
+}
 
 /// Folder names keep the numbering and replace the slashes a folder refuses.
 fn folder_name(name: &str) -> AppResult<String> {
@@ -90,6 +138,7 @@ pub(super) async fn preview(
     conn: &mut PgConnection,
     space: Uuid,
     person: &str,
+    language: Language,
     def: &ProcessDefinition,
     folders: &ProcessFolders,
     pages: &ProcessWikiPages,
@@ -98,7 +147,7 @@ pub(super) async fn preview(
         write: false,
         plan: ProcessCorpusPlan::default(),
     };
-    folder_tree(conn, space, def, folders, &mut pass).await?;
+    folder_tree(conn, space, language, def, folders, &mut pass).await?;
     page_tree(conn, space, person, def, pages, &[], &mut pass).await?;
     Ok(pass.plan)
 }
@@ -107,19 +156,22 @@ pub(super) async fn preview(
 pub(super) async fn folders(
     conn: &mut PgConnection,
     space: Uuid,
+    language: Language,
     def: &ProcessDefinition,
     mapped: &ProcessFolders,
 ) -> AppResult<ProcessFolders> {
-    folder_tree(conn, space, def, mapped, &mut Pass::write()).await
+    folder_tree(conn, space, language, def, mapped, &mut Pass::write()).await
 }
 
 async fn folder_tree(
     conn: &mut PgConnection,
     space: Uuid,
+    language: Language,
     def: &ProcessDefinition,
     mapped: &ProcessFolders,
     pass: &mut Pass,
 ) -> AppResult<ProcessFolders> {
+    let words = words(language);
     let mut next = mapped.clone();
     for (p, phase) in def.phases.iter().enumerate() {
         let phase_id = folder(
@@ -148,7 +200,7 @@ async fn folder_tree(
                 space,
                 Some(folder_id),
                 old.map(|f| f.inputs_folder_id),
-                INPUTS,
+                words.inputs,
                 pass,
             )
             .await?;
@@ -157,7 +209,7 @@ async fn folder_tree(
                 space,
                 Some(folder_id),
                 old.map(|f| f.deliverables_folder_id),
-                DELIVERABLES,
+                words.deliverables,
                 pass,
             )
             .await?;
@@ -459,6 +511,7 @@ pub(super) async fn follow_up(
     space: Uuid,
     person: &str,
     author: &str,
+    language: Language,
     def: &ProcessDefinition,
     state: &ProcessState,
     mapped: &ProcessWikiPages,
@@ -470,42 +523,34 @@ pub(super) async fn follow_up(
     let Some(&page) = pages.activities.get(activity) else {
         return Ok(pages);
     };
-    // Process pages are written in French: French date, French time zone.
-    let date: String = sqlx::query_scalar(
-        "select to_char(clock_timestamp() at time zone 'Europe/Paris', 'DD/MM/YYYY')",
-    )
-    .fetch_one(&mut *conn)
-    .await?;
-    let line = match event {
-        FollowUp::Reopened => format!("{REOPENED}{date} par {author}"),
-        FollowUp::Validated => {
-            let linked: Vec<&str> = def
-                .activity(activity)
-                .map(|(_, a)| {
-                    a.deliverables
-                        .iter()
-                        .filter(|d| {
-                            state
-                                .deliverables
-                                .get(&d.key)
-                                .is_some_and(|link| link.document_id.is_some())
-                        })
-                        .map(|d| d.name.trim())
-                        .collect()
-                })
-                .unwrap_or_default();
-            if linked.is_empty() {
-                format!("{VALIDATED}{date} par {author}")
-            } else {
-                format!(
-                    "{VALIDATED}{date} par {author} — livrables : {}",
-                    linked.join(", ")
-                )
-            }
-        }
+    let words = words(language);
+    // The day in the platform's time zone, written the process's language's way.
+    let date: String =
+        sqlx::query_scalar("select to_char(clock_timestamp() at time zone 'Europe/Paris', $1)")
+            .bind(words.date)
+            .fetch_one(&mut *conn)
+            .await?;
+    let linked: Vec<&str> = match event {
+        FollowUp::Reopened => Vec::new(),
+        FollowUp::Validated => def
+            .activity(activity)
+            .map(|(_, a)| {
+                a.deliverables
+                    .iter()
+                    .filter(|d| {
+                        state
+                            .deliverables
+                            .get(&d.key)
+                            .is_some_and(|link| link.document_id.is_some())
+                    })
+                    .map(|d| d.name.trim())
+                    .collect()
+            })
+            .unwrap_or_default(),
     };
+    let line = follow_up_line(words, &event, &date, author, &linked);
     let edited = crate::wiki::edit_page_in_transaction(conn, space, person, page, |content| {
-        follow_up_within(content, &line, crate::wiki::MAX_PAGE_CHARS)
+        follow_up_within(words, content, &line, crate::wiki::MAX_PAGE_CHARS)
     })
     .await;
     match edited {
@@ -519,10 +564,30 @@ pub(super) async fn follow_up(
     Ok(pages)
 }
 
+/// The line recording `event` on `date`, with the deliverables linked when validated.
+fn follow_up_line(
+    words: &Words,
+    event: &FollowUp,
+    date: &str,
+    author: &str,
+    linked: &[&str],
+) -> String {
+    let start = match event {
+        FollowUp::Validated => words.validated,
+        FollowUp::Reopened => words.reopened,
+    };
+    let mut line = format!("{start}{date}{}{author}", words.by);
+    if !linked.is_empty() {
+        line.push_str(words.linked);
+        line.push_str(&linked.join(", "));
+    }
+    line
+}
+
 /// The follow-up section: its heading's line index and the index where it ends,
 /// at the next heading or the end of the page.
-fn follow_up_section(lines: &[&str]) -> Option<(usize, usize)> {
-    let heading = lines.iter().rposition(|l| l.trim() == FOLLOW_UP)?;
+fn follow_up_section(words: &Words, lines: &[&str]) -> Option<(usize, usize)> {
+    let heading = lines.iter().rposition(|l| l.trim() == words.follow_up)?;
     let end = lines[heading + 1..]
         .iter()
         .position(|l| l.starts_with('#'))
@@ -533,20 +598,20 @@ fn follow_up_section(lines: &[&str]) -> Option<(usize, usize)> {
 /// The page with `line` appended within `max` characters: the platform's own
 /// oldest lines of the section go first, people's text never does. None when
 /// the line still does not fit; the page then stays as it is.
-fn follow_up_within(content: &str, line: &str, max: usize) -> Option<String> {
-    let appended = append_follow_up(content, line);
+fn follow_up_within(words: &Words, content: &str, line: &str, max: usize) -> Option<String> {
+    let appended = append_follow_up(words, content, line);
     let mut excess = appended.chars().count().saturating_sub(max);
     if excess == 0 {
         return Some(appended);
     }
     let lines: Vec<&str> = content.lines().collect();
-    let (heading, end) = follow_up_section(&lines)?;
+    let (heading, end) = follow_up_section(words, &lines)?;
     let mut dropped = BTreeSet::new();
     for (index, text) in lines.iter().enumerate().take(end).skip(heading + 1) {
         if excess == 0 {
             break;
         }
-        if text.starts_with(VALIDATED) || text.starts_with(REOPENED) {
+        if words.is_platform_line(text) {
             dropped.insert(index);
             excess = excess.saturating_sub(text.chars().count() + 1);
         }
@@ -557,18 +622,18 @@ fn follow_up_within(content: &str, line: &str, max: usize) -> Option<String> {
         .filter(|(index, _)| !dropped.contains(index))
         .map(|(_, text)| *text)
         .collect();
-    let trimmed = append_follow_up(&(kept.join("\n") + "\n"), line);
+    let trimmed = append_follow_up(words, &(kept.join("\n") + "\n"), line);
     (trimmed.chars().count() <= max).then_some(trimmed)
 }
 
 /// `line` goes after the last line of the follow-up section, which runs to the
 /// next heading or the end of the page; every other line stays as it was.
-fn append_follow_up(content: &str, line: &str) -> String {
+fn append_follow_up(words: &Words, content: &str, line: &str) -> String {
     let lines: Vec<&str> = content.lines().collect();
-    let Some((heading, end)) = follow_up_section(&lines) else {
+    let Some((heading, end)) = follow_up_section(words, &lines) else {
         let body = content.trim_end();
         let gap = if body.is_empty() { "" } else { "\n\n" };
-        return format!("{body}{gap}{FOLLOW_UP}\n\n{line}\n");
+        return format!("{body}{gap}{}\n\n{line}\n", words.follow_up);
     };
     let last = (heading..end)
         .rev()
@@ -729,52 +794,115 @@ fn keep(
 
 #[cfg(test)]
 mod tests {
-    use super::{append_follow_up, follow_up_within, strip_number};
+    use super::{
+        ENGLISH, FRENCH, FollowUp, append_follow_up, follow_up_line, follow_up_within, strip_number,
+    };
+
+    #[test]
+    fn follow_up_lines_are_written_in_the_process_language() {
+        let linked = ["Synthèse", "Risques"];
+        assert_eq!(
+            follow_up_line(&FRENCH, &FollowUp::Validated, "01/12/2026", "A", &linked),
+            "- Validée le 01/12/2026 par A — livrables : Synthèse, Risques"
+        );
+        assert_eq!(
+            follow_up_line(&FRENCH, &FollowUp::Reopened, "02/12/2026", "B", &[]),
+            "- Rouverte le 02/12/2026 par B"
+        );
+        assert_eq!(
+            follow_up_line(&ENGLISH, &FollowUp::Validated, "2026-12-01", "A", &linked),
+            "- Validated on 2026-12-01 by A — deliverables: Synthèse, Risques"
+        );
+        assert_eq!(
+            follow_up_line(&ENGLISH, &FollowUp::Validated, "2026-12-01", "A", &[]),
+            "- Validated on 2026-12-01 by A"
+        );
+        assert_eq!(
+            follow_up_line(&ENGLISH, &FollowUp::Reopened, "2026-12-02", "B", &[]),
+            "- Reopened on 2026-12-02 by B"
+        );
+        for words in [&FRENCH, &ENGLISH] {
+            for event in [FollowUp::Validated, FollowUp::Reopened] {
+                assert!(words.is_platform_line(&follow_up_line(words, &event, "d", "A", &linked)));
+            }
+        }
+    }
 
     #[test]
     fn follow_up_appends_under_its_heading_and_nowhere_else() {
         let page = "# 1.1 Analyser\n\nNotes de l'équipe.\n";
-        let once = append_follow_up(page, "- Validée le 01/12/2026 par A");
+        let once = append_follow_up(&FRENCH, page, "- Validée le 01/12/2026 par A");
         assert_eq!(
             once,
             "# 1.1 Analyser\n\nNotes de l'équipe.\n\n## Suivi automatique\n\n- Validée le 01/12/2026 par A\n"
         );
-        let twice = append_follow_up(&once, "- Rouverte le 02/12/2026 par B");
+        let twice = append_follow_up(&FRENCH, &once, "- Rouverte le 02/12/2026 par B");
         assert!(twice.starts_with(&once.trim_end().to_string()));
         assert!(twice.ends_with("- Validée le 01/12/2026 par A\n- Rouverte le 02/12/2026 par B\n"));
         // A section someone wrote after the log keeps its place.
         let after = format!("{twice}\n## Annexe\n\nTexte\n");
         assert_eq!(
-            append_follow_up(&after, "- Validée le 03/12/2026 par A"),
+            append_follow_up(&FRENCH, &after, "- Validée le 03/12/2026 par A"),
             format!(
                 "{}- Validée le 03/12/2026 par A\n\n## Annexe\n\nTexte\n",
                 twice
             )
         );
-        assert_eq!(append_follow_up("", "- x"), "## Suivi automatique\n\n- x\n");
+        assert_eq!(
+            append_follow_up(&FRENCH, "", "- x"),
+            "## Suivi automatique\n\n- x\n"
+        );
+    }
+
+    #[test]
+    fn an_english_process_keeps_its_own_section() {
+        let page = "# 1.1 Analyse\n\nTeam notes.\n\n## Automatic follow-up\n\n- Validated on 2026-12-01 by A\n\n## Appendix\n";
+        assert_eq!(
+            append_follow_up(&ENGLISH, page, "- Reopened on 2026-12-02 by B"),
+            "# 1.1 Analyse\n\nTeam notes.\n\n## Automatic follow-up\n\n- Validated on 2026-12-01 by A\n- Reopened on 2026-12-02 by B\n\n## Appendix\n"
+        );
+        assert_eq!(
+            append_follow_up(&ENGLISH, "", "- x"),
+            "## Automatic follow-up\n\n- x\n"
+        );
     }
 
     #[test]
     fn a_full_page_drops_the_oldest_platform_lines_only() {
-        let notes = "# 1.1 Analyser\n\nNotes.\n\n## Suivi automatique\n\nNote manuelle\n";
-        let page =
-            format!("{notes}- Validée le 01/12/2026 par A\n- Rouverte le 02/12/2026 par B\n");
-        let line = "- Validée le 03/12/2026 par A";
-        let max = append_follow_up(&page, line).chars().count();
-        assert_eq!(
-            follow_up_within(&page, line, max),
-            Some(append_follow_up(&page, line))
-        );
-        // One character short: the oldest platform line goes, the manual one stays.
-        assert_eq!(
-            follow_up_within(&page, line, max - 1).as_deref(),
-            Some(
-                format!("{notes}- Rouverte le 02/12/2026 par B\n- Validée le 03/12/2026 par A\n")
-                    .as_str()
-            )
-        );
-        // People's text alone over the limit: nothing is written.
-        assert_eq!(follow_up_within(notes, line, notes.chars().count()), None);
+        for (words, heading, old, older, line) in [
+            (
+                &FRENCH,
+                "## Suivi automatique",
+                "- Validée le 01/12/2026 par A",
+                "- Rouverte le 02/12/2026 par B",
+                "- Validée le 03/12/2026 par A",
+            ),
+            (
+                &ENGLISH,
+                "## Automatic follow-up",
+                "- Validated on 2026-12-01 by A",
+                "- Reopened on 2026-12-02 by B",
+                "- Validated on 2026-12-03 by A",
+            ),
+        ] {
+            let notes = format!("# 1.1 Analyser\n\nNotes.\n\n{heading}\n\nNote manuelle\n");
+            let page = format!("{notes}{old}\n{older}\n");
+            let max = append_follow_up(words, &page, line).chars().count();
+            assert_eq!(
+                follow_up_within(words, &page, line, max),
+                Some(append_follow_up(words, &page, line))
+            );
+            // One character short: the oldest platform line goes, the manual one stays.
+            assert_eq!(
+                follow_up_within(words, &page, line, max - 1),
+                Some(format!("{notes}{older}\n{line}\n"))
+            );
+            // People's text alone over the limit: nothing is written.
+            assert_eq!(
+                follow_up_within(words, &notes, line, notes.chars().count()),
+                None
+            );
+        }
     }
 
     #[test]
