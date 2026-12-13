@@ -3908,7 +3908,10 @@ async fn space_and_folder_names_are_unique_in_canonical_form() {
     assert_eq!(folder.name, "\u{c9}t\u{e9}");
     assert!(matches!(
         spaces::create_folder(&e.pool, "writer", team.id, None, "\u{c9}t\u{e9}".into(), ()).await,
-        Err(AppError::Conflict(_))
+        Err(AppError::Problem {
+            code: "name_conflict",
+            ..
+        })
     ));
 }
 
@@ -5255,7 +5258,7 @@ async fn api_starts_without_temporal_and_keeps_storage_optional() {
         (
             reqwest::Method::PATCH,
             format!("/documents/{}", doc.id),
-            405,
+            404,
         ),
         (
             reqwest::Method::POST,
