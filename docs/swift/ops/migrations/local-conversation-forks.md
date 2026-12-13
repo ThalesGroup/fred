@@ -33,10 +33,9 @@ Keep the three service URLs on loopback. Control Plane creates
 
 ## Upgrade
 
-1. Follow the [shared SQLite upgrade](shared-development-sqlite.md) first.
-   Use the same home directory and the development `configuration.yaml`
-   files. All three applications point to `~/.fred/fred.sqlite3`.
-   Knowledge Flow checks session ownership in this database directly.
+1. Use the same home directory and development `configuration.yaml` files.
+   Knowledge Flow checks session ownership in the [shared SQLite database](shared-development-sqlite.md).
+   The first launch creates it if missing. Old per-service data stays separate.
 2. Run `CONFIG_FILE=./config/configuration.yaml make run HOST=127.0.0.1`. The root
    command upgrades all schemas before starting the services. For custom
    paths, use one database for all three services.

@@ -46,7 +46,6 @@ from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from fred_core.common.structures import PostgresStoreConfig
-from fred_core.sql.local_sqlite import check_local_database
 
 
 def _build_url(get_postgres_config: Callable[[], PostgresStoreConfig]) -> str:
@@ -63,7 +62,6 @@ def _build_url(get_postgres_config: Callable[[], PostgresStoreConfig]) -> str:
     pg = get_postgres_config()
     if pg.sqlite_path:
         path = Path(pg.sqlite_path).expanduser()
-        check_local_database(path)
         path.parent.mkdir(parents=True, exist_ok=True)
         return f"sqlite+aiosqlite:///{path}"
 
