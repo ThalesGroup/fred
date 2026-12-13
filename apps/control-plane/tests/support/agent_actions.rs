@@ -251,6 +251,8 @@ async fn audited(
 ) -> (u16, Value, Vec<Value>) {
     use tracing_subscriber::prelude::*;
     let capture = crate::AuditCapture::default();
+    // A second live dispatcher keeps a parallel test from disabling the audit callsite.
+    let _other = tracing::Dispatch::new(tracing::subscriber::NoSubscriber::default());
     let _thread =
         tracing::subscriber::set_default(tracing_subscriber::registry().with(capture.clone()));
     let (status, body) = call.await;
@@ -597,6 +599,20 @@ async fn agent_actions_refuse_invalid_calls_without_a_card() {
     .await
     .unwrap()
     .id;
+    // The capability is checked in the conversation's space, as the runtime admits a turn
+    // there: a project that restricts it refuses the team's agent its tools.
+    let restricted = Uuid::new_v4();
+    sqlx::query("insert into session_metadata (session_id,user_id,space_id,agent_instance_id,template_id,runtime_id,agent_display_name,agent_configuration_revision) values ($1,'writer',$2,$3,$3,'fixture','Archiviste',1)")
+        .bind(restricted).bind(project).bind(a.agent).execute(&a.d.e.pool).await.unwrap();
+    sqlx::query("insert into space_capability_policy(space_id,source_id,revision,restricted,updated_by) values($1,'fixture',1,true,'alice')")
+        .bind(project).execute(&a.d.e.pool).await.unwrap();
+    let call = ToolCall {
+        session: restricted,
+        space: project,
+        ..a.call("x0", "c1")
+    };
+    let refused = a.tool(&call, "list_folder", json!({})).await;
+    assert_eq!(refusal(&refused), 422);
     let (status, other) = json_response(
         a.d.request(
             "writer",
@@ -1349,7 +1365,7 @@ async fn agent_actions_add_a_version_only_when_the_person_accepts() {
     let busy = a
         .tool(&a.call("v9", "c1"), "add_version", version.clone())
         .await;
-    assert!(refusal(&busy).contains("Work is under way"), "{busy}");
+    assert_eq!(refusal(&busy), 409);
     assert_eq!(a.count("select count(*) from agent_action").await, 1);
     sqlx::query("update document_processing set status='failed',completed_at=now(),error_code='worker_failed' where id=$1")
         .bind(processing).execute(&a.d.e.pool).await.unwrap();
@@ -1452,11 +1468,13 @@ async fn folder(a: &Agent, parent: Option<Uuid>, name: &str) -> Uuid {
 }
 
 /// The tool's error text, or the outcome when it is not one.
-fn refusal(outcome: &Value) -> String {
+/// The HTTP status of a tool's refusal: what the model's tool envelope classifies it by.
+fn refusal(outcome: &Value) -> u64 {
     outcome["error"]
         .as_str()
-        .unwrap_or(&outcome.to_string())
-        .to_owned()
+        .and_then(|text| serde_json::from_str::<Value>(text).ok())
+        .and_then(|error| error["status"].as_u64())
+        .unwrap_or_else(|| panic!("not a refusal: {outcome}"))
 }
 
 // A rename: proposing and refusing write nothing; the person's acceptance renames with
@@ -1562,22 +1580,10 @@ async fn agent_actions_rename_only_what_the_person_accepts() {
     sqlx::query("insert into document_processing(id,document_id,actor,request_key,profile,workflow_id,submission,deadline_at,profile_settings,preparation_seconds,extraction_seconds,indexing_seconds,content_id,expected_content_id,expected_generation_id) select $1,$2,'writer',$1,'fast','fixture-agent-rename','{}',now()+interval '1 hour','{}',60,60,60,current_content_id,current_content_id,published_generation from document where id=$2")
         .bind(processing).bind(other).execute(&a.d.e.pool).await.unwrap();
     for (n, (arguments, expected)) in [
-        (
-            json!({"document_id": document, "name": "autre.txt"}),
-            "already there",
-        ),
-        (
-            json!({"document_id": document, "name": "cr.pdf"}),
-            "extension",
-        ),
-        (
-            json!({"document_id": foreign, "name": "x.txt"}),
-            "No such document or folder",
-        ),
-        (
-            json!({"document_id": other, "name": "y.txt"}),
-            "Work is under way",
-        ),
+        (json!({"document_id": document, "name": "autre.txt"}), 409),
+        (json!({"document_id": document, "name": "cr.pdf"}), 422),
+        (json!({"document_id": foreign, "name": "x.txt"}), 404),
+        (json!({"document_id": other, "name": "y.txt"}), 409),
     ]
     .into_iter()
     .enumerate()
@@ -1589,7 +1595,7 @@ async fn agent_actions_rename_only_what_the_person_accepts() {
                 arguments,
             )
             .await;
-        assert!(refusal(&outcome).contains(expected), "{n}: {outcome}");
+        assert_eq!(refusal(&outcome), expected, "{n}: {outcome}");
     }
     assert_eq!(
         a.count("select count(*) from agent_action").await,
@@ -1635,7 +1641,7 @@ async fn agent_actions_rename_only_what_the_person_accepts() {
             json!({"folder_id": drafts, "name": "Originals"}),
         )
         .await;
-    assert!(refusal(&taken).contains("already exists"), "{taken}");
+    assert_eq!(refusal(&taken), 409);
     let foreign = a
         .tool(
             &a.call("r6", "c2"),
@@ -1643,10 +1649,7 @@ async fn agent_actions_rename_only_what_the_person_accepts() {
             json!({"folder_id": elsewhere, "name": "Autre"}),
         )
         .await;
-    assert!(
-        refusal(&foreign).contains("No such document or folder"),
-        "{foreign}"
-    );
+    assert_eq!(refusal(&foreign), 404);
 }
 
 // A deletion: always one card per target; proposing and refusing delete nothing; the
@@ -1765,10 +1768,7 @@ async fn agent_actions_delete_only_what_the_person_accepts() {
             json!({"folder_id": full}),
         )
         .await;
-    assert!(
-        refusal(&holding).contains("still holds documents"),
-        "{holding}"
-    );
+    assert_eq!(refusal(&holding), 409);
     // A folder a knowledge base manages.
     let mirrored = folder(&a, None, "Miroir").await;
     sqlx::query("insert into kb_service(runtime_id,organization_id,issuer,client_id,audience) select 'kb-fixture',organization_id,$2,'kb-worker','app' from space where id=$1").bind(a.team).bind(&a.d.identity.realm).execute(&a.d.e.pool).await.unwrap();
@@ -1790,10 +1790,7 @@ async fn agent_actions_delete_only_what_the_person_accepts() {
         let outcome = a
             .tool(&a.call("d5", &format!("c{n}")), tool, arguments)
             .await;
-        assert!(
-            refusal(&outcome).contains("knowledge base"),
-            "{n}: {outcome}"
-        );
+        assert_eq!(refusal(&outcome), 409, "{n}: {outcome}");
     }
     // A reader's agent proposes nothing.
     let (reading, agent) = conversation(&a.d, "reader", a.team).await;
@@ -1809,7 +1806,7 @@ async fn agent_actions_delete_only_what_the_person_accepts() {
             json!({"folder_id": full}),
         )
         .await;
-    assert!(refusal(&denied).contains("only read"), "{denied}");
+    assert_eq!(refusal(&denied), 403);
     assert_eq!(
         a.count("select count(*) from agent_action").await,
         proposals
@@ -1913,27 +1910,27 @@ async fn agent_actions_move_only_what_the_person_accepts() {
         (
             "move_document",
             json!({"document_id": document, "folder_id": originals}),
-            "already there",
+            409,
         ),
         (
             "move_document",
             json!({"document_id": document, "folder_id": elsewhere}),
-            "No such document or folder",
+            404,
         ),
         (
             "move_document",
             json!({"document_id": busy, "folder_id": archives}),
-            "Work is under way",
+            409,
         ),
         (
             "move_folder",
             json!({"folder_id": archives, "parent_id": nested}),
-            "itself",
+            422,
         ),
         (
             "move_folder",
             json!({"folder_id": archives, "parent_id": elsewhere}),
-            "No such document or folder",
+            404,
         ),
     ]
     .into_iter()
@@ -1942,7 +1939,7 @@ async fn agent_actions_move_only_what_the_person_accepts() {
         let outcome = a
             .tool(&a.call("m4", &format!("c{n}")), tool, arguments)
             .await;
-        assert!(refusal(&outcome).contains(expected), "{n}: {outcome}");
+        assert_eq!(refusal(&outcome), expected, "{n}: {outcome}");
     }
     assert_eq!(
         a.count("select count(*) from agent_action").await,

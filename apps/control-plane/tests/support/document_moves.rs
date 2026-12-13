@@ -492,7 +492,10 @@ async fn folder_move_carries_its_subtree_and_refuses_cycles_and_clashes() {
     .execute(&e.pool)
     .await
     .unwrap_err();
-    assert!(refused.to_string().contains("neither moves nor receives"));
+    assert_eq!(
+        refused.as_database_error().and_then(|e| e.constraint()),
+        Some("folder_immutable")
+    );
 
     // At most 15 levels: two levels cannot go under the 14th.
     let mut deep = None;

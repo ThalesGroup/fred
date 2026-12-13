@@ -932,13 +932,13 @@ impl Server {
         let state = &self.state;
         let agent = bound.agent.as_deref().and_then(|agent| agent.parse().ok());
         let carries = match agent {
-            Some(agent) => crate::agent_instances::carries(&state.pool, agent, CAPABILITY).await?,
+            Some(agent) => {
+                crate::agent_instances::carries(&state.pool, agent, bound.space, CAPABILITY).await?
+            }
             None => false,
         };
         if !carries {
-            return Err(AppError::Denied(
-                "This agent does not organize documents here: nothing changed.".into(),
-            ));
+            return Err(crate::agents::enablement::not_enabled(CAPABILITY));
         }
         if name == "list_folder" {
             return json(list(state, bound, decode(args)?).await?);
