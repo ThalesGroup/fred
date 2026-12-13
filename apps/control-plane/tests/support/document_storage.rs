@@ -3090,7 +3090,10 @@ async fn marketplace_agent_originals_are_copied_and_prepared_independently() {
     gate.release.notify_one();
     let (status, error) = interrupted.await;
     assert_eq!(status, 403, "{error}");
-    let reservation = Uuid::new_v5(&interrupted_key, b"marketplace:configuration");
+    let reservation = Uuid::new_v5(
+        &interrupted_key,
+        b"marketplace:configuration:ppt_builder:template.pptx",
+    );
     assert_eq!(
         sqlx::query_scalar::<_, String>("select status from document_upload where request_key=$1")
             .bind(reservation)
