@@ -10,11 +10,6 @@ from uuid import uuid4
 
 import httpx
 import pytest
-from fastapi import BackgroundTasks
-from fred_core.sql import make_session_factory
-from sqlalchemy import Table, update
-from sqlalchemy.ext.asyncio import create_async_engine
-
 from control_plane_backend.capability_preparations.delivery import (
     expire_interrupted,
     schedule_preparations,
@@ -31,8 +26,14 @@ from control_plane_backend.models.base import utcnow
 from control_plane_backend.models.capability_preparation_models import (
     CapabilityAssetRow,
     CapabilityPreparationAssetRow,
+)
+from control_plane_backend.models.capability_preparation_models import (
     CapabilityPreparationRow as Preparation,
 )
+from fastapi import BackgroundTasks
+from fred_core.sql import make_session_factory
+from sqlalchemy import Table, update
+from sqlalchemy.ext.asyncio import create_async_engine
 
 
 def test_temporal_and_disabled_schedulers_never_call_the_runtime() -> None:

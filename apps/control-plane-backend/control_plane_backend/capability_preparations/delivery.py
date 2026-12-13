@@ -16,11 +16,14 @@ from sqlalchemy import select, update
 from control_plane_backend.models.base import as_utc, utcnow
 from control_plane_backend.models.capability_preparation_models import (
     CapabilityPlatformSelectionRow,
+)
+from control_plane_backend.models.capability_preparation_models import (
     CapabilityPreparationRow as Preparation,
 )
 
 if TYPE_CHECKING:
     from sqlalchemy.sql import ColumnElement
+
     from control_plane_backend.product.dependencies import ProductServiceDependencies
 
 logger = logging.getLogger(__name__)
