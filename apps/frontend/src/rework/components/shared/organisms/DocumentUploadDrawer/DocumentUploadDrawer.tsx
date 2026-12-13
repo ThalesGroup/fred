@@ -312,20 +312,26 @@ export function DocumentUploadDrawer({
     onClose();
   };
 
-  /** The document of `folderId` holding `name`; a name only a pending import holds
-   * has no document to take a version yet. */
+  /** The document of `folderId` named exactly `name`, read page by page from the listing
+   * the search narrows; a name only a pending import holds has no document to take a version yet. */
   const documentNamed = async (folderId: string, name: string) => {
-    const listing = await readOnce((options) =>
-      dispatch(
-        managerApi.endpoints.entries.initiate(
-          { id: managerDestination!.spaceId, parentId: folderId, search: name, limit: 100 },
-          options,
+    for (let offset = 0; ; ) {
+      const listing = await readOnce((options) =>
+        dispatch(
+          managerApi.endpoints.entries.initiate(
+            { id: managerDestination!.spaceId, parentId: folderId, search: name, offset, limit: 100 },
+            options,
+          ),
         ),
-      ),
-    );
-    const held = listing.items.find((entry) => entry.kind === "document" && entry.data.name.normalize("NFC") === name);
-    if (!held) throw new Error(t("rework.documentStorage.nameArriving", { name }));
-    return held.data.id;
+      );
+      const held = listing.items.find(
+        (entry) => entry.kind === "document" && entry.data.name.normalize("NFC") === name,
+      );
+      if (held) return held.data.id;
+      offset += listing.items.length;
+      if (!listing.items.length || offset >= listing.total)
+        throw new Error(t("rework.documentStorage.nameArriving", { name }));
+    }
   };
 
   const saveOriginals = async () => {

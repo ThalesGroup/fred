@@ -391,20 +391,22 @@ it("manager sends clean originals at once, then a replaced name as a version of 
   expect(probe.managerRun.mock.calls[0][2].map((entry: { file: File }) => entry.file.name)).toEqual(["new.txt"]);
   expect(container.querySelector('[role="group"]')?.textContent).toContain("rework.documentStorage.replaceAddsVersion");
   expect(container.querySelector('[role="group"]')?.textContent).toContain("existing.txt");
-  probe.managerEntries.mockReturnValue({
-    items: [
-      { kind: "document", data: { id: "doc-other", name: "existing.txt.bak" } },
-      { kind: "document", data: { id: "doc-existing", name: "existing.txt" } },
-    ],
-  });
+  // The search matches substrings: the exact name may only come on a later page.
+  probe.managerEntries
+    .mockReturnValueOnce({
+      items: [{ kind: "document", data: { id: "doc-other", name: "existing.txt.bak" } }],
+      total: 2,
+    })
+    .mockReturnValueOnce({
+      items: [{ kind: "document", data: { id: "doc-existing", name: "existing.txt" } }],
+      total: 2,
+    });
   await click(button("documentLibrary.conflictReplaceAll"));
   await click(button("documentLibrary.importCount"));
-  expect(probe.managerEntries).toHaveBeenCalledWith({
-    id: "space",
-    parentId: "folder",
-    search: "existing.txt",
-    limit: 100,
-  });
+  expect(probe.managerEntries.mock.calls.map(([query]) => query)).toEqual([
+    { id: "space", parentId: "folder", search: "existing.txt", offset: 0, limit: 100 },
+    { id: "space", parentId: "folder", search: "existing.txt", offset: 1, limit: 100 },
+  ]);
   expect(probe.managerRun).toHaveBeenCalledTimes(2);
   expect(
     probe.managerRun.mock.calls[1][2].map((entry: { file: File; documentId?: string }) => [

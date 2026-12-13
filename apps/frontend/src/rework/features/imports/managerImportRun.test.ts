@@ -105,11 +105,41 @@ it("resolves a lost upload acknowledgement through its receipt without a second 
 });
 
 it("sends a file that replaces a document as a new version of it, tracked like an upload", async () => {
-  fetcher.mockImplementation(async (request) => reply(receipt(request.headers.get("idempotency-key")!), 201));
+  fetcher.mockImplementation(async (request) =>
+    reply({ ...receipt(request.headers.get("idempotency-key")!), document_id: "doc-1" }, 201),
+  );
   await runManagerImport(store.dispatch, "space", [{ ...selection()[0], documentId: "doc-1" }]);
   const [[sent]] = fetcher.mock.calls;
   expect([sent.method, new URL(sent.url).pathname]).toEqual(["POST", "/control-plane/v1/documents/doc-1/versions"]);
   expect(managerImportsSnapshot()).toEqual([expect.objectContaining({ documentId: "doc-1", phase: "stored" })]);
+});
+
+it("retries a failed version under its own key, as a version, even after browser storage loss", async () => {
+  let key = "";
+  let attempts = 0;
+  const failed = () => ({ ...receipt(key, "failed"), document_id: "doc-1" });
+  fetcher.mockImplementation(async (request) => {
+    const path = new URL(request.url).pathname;
+    if (request.method === "POST") {
+      key = request.headers.get("idempotency-key")!;
+      expect(path).toBe("/control-plane/v1/documents/doc-1/versions");
+      expect(new URL(request.url).searchParams.has("retry_of")).toBe(false);
+      return ++attempts === 1 ? reply({ code: "upload_timeout" }, 408) : reply({ ...failed(), status: "stored" }, 201);
+    }
+    return reply(path.endsWith("/document-uploads") ? [failed()] : failed());
+  });
+  const [chosen] = selection();
+  await runManagerImport(store.dispatch, "space", [{ ...chosen, documentId: "doc-1" }]);
+  const first = key;
+  // A reload that lost browser storage rebuilds the row from the server receipt alone.
+  localStorage.clear();
+  identity.uid = crypto.randomUUID();
+  await refreshManagerImports(store.dispatch, "space");
+  expect(managerImportsSnapshot()).toEqual([expect.objectContaining({ key: first, documentId: "doc-1" })]);
+  await retryManagerImport(store.dispatch, first, chosen.file);
+  expect(attempts).toBe(2);
+  expect(key).toBe(first);
+  expect(managerImportsSnapshot()).toEqual([expect.objectContaining({ key: first, phase: "stored" })]);
 });
 
 it("retries a terminal failure with one successor and durably acknowledges dismissal", async () => {

@@ -123,6 +123,9 @@ function record(actor: string, receipt: UploadReceipt) {
     receipt,
     error: receipt.processing?.error_code ?? receipt.error_code ?? undefined,
     profile: receipt.processing_profile ?? undefined,
+    // Named whatever the status for a version; for a new document only once stored,
+    // when the file is never sent again.
+    documentId: receipt.document_id ?? undefined,
   };
   const old = entries.find((e) => e.key === key);
   if (old?.receipt?.status === "stored" && receipt.status !== "stored") return;
@@ -316,7 +319,7 @@ export function cancelManagerImport(key: string) {
   return true;
 }
 
-/** Resolve ambiguity before resending. A failed receipt gets exactly one successor. */
+/** Resolve ambiguity before resending. A failed new document gets exactly one successor. */
 export async function retryManagerImport(dispatch: ManagerDispatch, key: string, picked?: File) {
   current();
   const actor = owner;
@@ -340,10 +343,14 @@ export async function retryManagerImport(dispatch: ManagerDispatch, key: string,
     if (!file) throw new Error("reselect_file");
     if (file.name.normalize("NFC") !== entry.name || file.size !== entry.size) throw new Error("wrong_file");
     if (managerActor() !== actor) return;
+    // A failed version is sent again under its own key, which Control Plane replays as a
+    // new attempt; a failed new document gets a successor key that names it.
+    const successor = !!receipt && !receipt.document_id;
     const retry = {
       ...entry,
-      key: receipt ? crypto.randomUUID() : key,
-      retryOf: receipt ? key : entry.retryOf,
+      documentId: entry.documentId ?? receipt?.document_id ?? undefined,
+      key: successor ? crypto.randomUUID() : key,
+      retryOf: successor ? key : entry.retryOf,
       phase: "queued" as const,
       receipt: undefined,
       error: undefined,
