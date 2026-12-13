@@ -160,7 +160,8 @@ export function FolderChoiceDialog({
       busy={busy}
       maxWidth={680}
       scrollMode="children"
-      compactTitle
+      dividers
+      dense
     >
       <Destination
         spaceId={space}

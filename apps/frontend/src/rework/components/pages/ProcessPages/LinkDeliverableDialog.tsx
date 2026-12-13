@@ -165,7 +165,8 @@ export function LinkDeliverableDialog({
       busy={busy}
       maxWidth={760}
       scrollMode="children"
-      compactTitle
+      dividers
+      dense
     >
       <FolderPicker
         picker={picker}

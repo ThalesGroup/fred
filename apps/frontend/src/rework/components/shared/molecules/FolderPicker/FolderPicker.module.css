@@ -16,8 +16,14 @@
 .panes {
   display: flex;
   margin: 0 calc(-1 * var(--spacing-m)) calc(-1 * var(--spacing-m));
-  border-top: 1px solid var(--outline-muted);
+  border-top: 1px solid var(--outline-variant);
   height: min(360px, 55dvh);
+}
+
+/* Right under the title, whose divider already separates them: flush, no second line. */
+.panes:first-child {
+  margin-top: calc(-1 * var(--spacing-xs));
+  border-top: 0;
 }
 
 .paneRows {
@@ -48,7 +54,7 @@
   display: flex;
   flex: none;
   flex-direction: column;
-  border-right: 1px solid var(--outline-muted);
+  border-right: 1px solid var(--outline-variant);
   max-width: 50%;
   min-height: 0;
 }
@@ -234,7 +240,7 @@
   .treePane {
     flex: 2 1 0;
     border-right: 0;
-    border-bottom: 1px solid var(--outline-muted);
+    border-bottom: 1px solid var(--outline-variant);
     min-width: 100%;
     max-width: none;
   }
