@@ -2213,6 +2213,24 @@ describe("useManagedChat — session write reliability", () => {
       await latest.runSkill({ text: "new skill", skills: [{ name: "test" }] });
     });
     expect(sendMock).not.toHaveBeenCalled();
+
+    let finish!: (value: string) => void;
+    steerActiveTurnMock.mockReturnValueOnce(
+      new Promise<string>((resolve) => {
+        finish = resolve;
+      }),
+    );
+    let retry!: Promise<void>;
+    act(() => {
+      retry = latest.retryPendingMessage("m1");
+    });
+    expect(latest.isRetryingSubmission).toBe(true);
+    await act(async () => {
+      finish("rejected");
+      await retry;
+    });
+    expect(latest.isRetryingSubmission).toBe(false);
+    expect(sendMock).not.toHaveBeenCalled();
   });
 
   const toolApprovalEvent = {
