@@ -476,30 +476,20 @@ All backends rely on `.env` files for secrets and `configuration.yaml` / `models
 
 ### Start Fred components
 
-```bash
-# standalone mode (single-process backend: control-plane + agentic + knowledge-flow)
-make run-app
-```
+The three development APIs share `~/.fred/fred.sqlite3`. **Upgrading an existing
+checkout?** Stop the services, back up `~/.fred` and run `make db-merge-local`
+once before starting. Set `OPENSEARCH_PASSWORD` in the Knowledge Flow
+`.env` file for its configured OpenSearch block. See the [SQLite upgrade guide](docs/swift/ops/migrations/shared-development-sqlite.md).
 
 ```bash
-# split APIs mode (agentic:8000, knowledge-flow:8111, control-plane:8222)
-make run-multi
+# Select SQLite even when .env was prepared for Docker Compose.
+export CONFIG_FILE=./config/configuration.yaml
+# Upgrade all schemas in order, then start the APIs and frontend.
+make run HOST=127.0.0.1
 ```
 
-```bash
-# default command (alias of `run-app`)
-make run
-```
-
-```bash
-# backward-compatible alias
-make run-app-multi
-```
-
-```bash
-# split APIs mode + all Temporal workers (requires Temporal running)
-make run-multi-workers
-```
+Before starting services individually, run `make db-upgrade` at the root.
+Keep the same `CONFIG_FILE` export in each terminal for SQLite.
 
 Run a single backend API from repository root:
 
