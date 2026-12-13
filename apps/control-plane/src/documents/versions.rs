@@ -97,7 +97,7 @@ pub(super) async fn replaceable(
 
 impl Storage {
     /// The document `id` that `person` may add a version to, its space, and where the
-    /// version goes; checked before any byte is read.
+    /// version goes, before any byte is read; the reservation checks what may replace it.
     async fn version_target(
         &self,
         person: &HumanActor,
@@ -110,7 +110,6 @@ impl Storage {
         let space = authorization::authorize(&self.pool, person.uid(), space, Permission::Write)
             .await
             .map_err(dependency_error)?;
-        crate::knowledge_bases::documents::require_manual_document(&self.pool, id).await?;
         let target = Target::Version {
             document: id,
             folder,
@@ -136,8 +135,10 @@ impl Storage {
     ) -> AppResult<(bool, UploadReceipt)> {
         let request = source.copy();
         request.check()?;
-        if source.version_id.is_some() && source.source_document_id.is_none() {
-            return Err(super::invalid("A version is restored from its document."));
+        if source.version_id.is_some() && source.source_document_id != Some(id) {
+            return Err(super::invalid(
+                "A version is restored from its own document.",
+            ));
         }
         let (document, _, target) = self.version_target(person, id, source.replaces).await?;
         let copy = Copy {

@@ -172,6 +172,19 @@ async fn document_versions_keep_identity_and_previous_versions() {
     // Old versions count in no quota: only the current bytes do.
     assert_eq!(used_bytes(&d).await, b"plan v2!".len() as i64);
 
+    // A version is restored from its own document only.
+    let (_, elsewhere) = d
+        .upload("writer", "elsewhere.txt", b"other", Uuid::new_v4(), None)
+        .await;
+    let (status, refused) = copy_version(
+        &d,
+        "writer",
+        elsewhere["document_id"].as_str().unwrap().parse().unwrap(),
+        json!({"source_document_id": document, "version_id": previous}),
+    )
+    .await;
+    assert_eq!(status, 422, "{refused}");
+
     // Restoring adds the old bytes as a new version.
     let (status, restored) = copy_version(
         &d,

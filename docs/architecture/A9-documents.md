@@ -84,7 +84,10 @@ superseded generation is cleaned like any other. The replaced content gets
 `keep_replaced`, the space's deletion retention resolved when the version was
 reserved; the `document_version` view lists the current content and those kept.
 Only the current content counts in the space's quota; kept versions are bytes
-awaiting purge, like deleted documents. `GET /documents/{id}/versions` and
+awaiting purge, like deleted documents. So during the retention a space can hold
+more physical bytes than its quota (quick versions of a large file each keep the
+previous one); the cleanup backlog counts them only once due, and storage
+monitoring, not the logical quota, watches them, as the agreed quota design asks. `GET /documents/{id}/versions` and
 `/versions/{version_id}/content` need Read. The `document.version_added` audit
 event names the actor and, for an accepted agent action, its agent.
 
@@ -255,8 +258,9 @@ An editor selects files in the existing drawer, including drop and nested-folder
 destinations. Each upload targets a named manager folder. The advisory preflight
 reports current conflicts and quota; the server makes the final decision under
 the organization lock. The drawer starts nonconflicting files and retains conflicts
-for explicit skipping. A conflict never replaces a document: a new version is
-added from the document itself (below). Each file has an
+for explicit skipping, or for an explicit replacement: the person then adds the
+file as a new version of the document already there (below), never by overwriting
+it. Each file has an
 independent outcome, so one failure does not undo another successful upload.
 
 The server accepts one multipart file per request, up to the configured ceiling

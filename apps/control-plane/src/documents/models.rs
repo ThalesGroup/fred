@@ -124,7 +124,7 @@ pub struct DocumentCopy {
 pub struct NewVersion {
     /// A drive document the caller can read in the document's organization or, with
     /// `session_id`, an attachment or produced file of that conversation. The document
-    /// itself, with `version_id`, restores one of its previous versions.
+    /// itself, and only it, with `version_id`, restores one of its previous versions.
     pub source_document_id: Option<Uuid>,
     /// One of the source document's kept versions; defaults to its current one.
     pub version_id: Option<Uuid>,

@@ -378,7 +378,7 @@ pub struct AgentActionView {
 /// Why the last execution failed.
 #[derive(Serialize, ToSchema)]
 pub struct AgentActionFailure {
-    /// `forbidden`, `not_found`, `invalid`, `quota_exceeded`, `name_conflict`,
+    /// `forbidden`, `not_found`, `invalid`, `quota_exceeded`, `name_conflict`, `conflict`,
     /// `knowledge_base_managed`, `content_changed`, `extension_changed`,
     /// `file_too_large`, `upload_timeout`, `interrupted`, `process_refused`,
     /// `processing_active`, `retrieval_pending`, `folder_not_empty`, `upload_pending`, or
@@ -419,7 +419,10 @@ impl Row {
                 message: self.error_message.clone().unwrap_or_default(),
                 denial: self.denial.as_ref().map(|d| d.0.clone()),
             }),
-            can_retry: status == AgentActionStatus::Failed && !self.expired,
+            // A version proposed on content replaced since fails the same way every time.
+            can_retry: status == AgentActionStatus::Failed
+                && !self.expired
+                && self.error_code.as_deref() != Some("content_changed"),
         }
     }
 }

@@ -500,12 +500,12 @@ impl Storage {
         {
             return Err(AppError::NotFound);
         }
-        let (target, profile, keep_replaced) = match copy.target {
+        let (destination, target, profile, keep_replaced) = match copy.target {
             Target::Folder(folder) => {
                 crate::knowledge_bases::documents::require_manual_folder(&mut *tx, folder).await?;
                 source.spool.name =
                     names::free(&mut tx, space.id, destination, &source.name).await?;
-                (None, copy.profile, None)
+                (destination, None, copy.profile, None)
             }
             Target::Version { document, base, .. } => {
                 let replaced = super::versions::replaceable(&mut tx, document, base).await?;
@@ -514,7 +514,11 @@ impl Storage {
                 }
                 source.spool.name = replaced.name;
                 let (deletion, _) = services.lifecycle.catalog.resolve(space.id, space.kind);
+                // Where the document is now, under its lock: it may have moved since the
+                // request, and moves no more until its version is published.
+                let folder = replaced.folder_id.ok_or(AppError::NotFound)?;
                 (
+                    Destination::Folder(folder),
                     Some(document),
                     replaced.profile,
                     Some(deletion.retention.duration()),
@@ -565,7 +569,8 @@ impl Storage {
         source: ResolvedSource,
         processing: Option<&crate::processing::Processing>,
     ) -> AppResult<UploadReceipt> {
-        let destination = Destination::Folder(copy.target.folder());
+        // The folder the reservation found, a version's document included.
+        let destination = Destination::Folder(row.receipt.folder_id.ok_or_else(unavailable)?);
         // Boxed: inline, this future overflows a 2 MiB test-thread stack in debug builds.
         let outcome = Box::pin(async {
             self.transfer_upload(row.id, &row.object_key, source.spool)

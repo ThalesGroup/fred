@@ -4984,7 +4984,7 @@ export type AgentActionDenial = {
   role: string | null;
 };
 export type AgentActionFailure = {
-  /** `forbidden`, `not_found`, `invalid`, `quota_exceeded`, `name_conflict`,
+  /** `forbidden`, `not_found`, `invalid`, `quota_exceeded`, `name_conflict`, `conflict`,
     `knowledge_base_managed`, `content_changed`, `extension_changed`,
     `file_too_large`, `upload_timeout`, `interrupted`, `process_refused`,
     `processing_active`, `retrieval_pending`, `folder_not_empty`, `upload_pending`, or
@@ -5887,7 +5887,7 @@ export type NewVersion = {
   session_id?: string | null;
   /** A drive document the caller can read in the document's organization or, with
     `session_id`, an attachment or produced file of that conversation. The document
-    itself, with `version_id`, restores one of its previous versions. */
+    itself, and only it, with `version_id`, restores one of its previous versions. */
   source_document_id?: string | null;
   /** One of the source document's kept versions; defaults to its current one. */
   version_id?: string | null;

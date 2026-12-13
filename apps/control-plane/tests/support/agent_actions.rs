@@ -1357,6 +1357,10 @@ async fn agent_actions_add_a_version_only_when_the_person_accepts() {
         (200, &json!("failed"), &json!("content_changed")),
         "{failed}"
     );
+    assert_eq!(
+        failed["can_retry"], false,
+        "it would fail the same way: ask the agent again"
+    );
     assert_eq!(a.count(&versions).await, before);
 }
 

@@ -104,7 +104,7 @@ impl Failure {
         let code = match error {
             AppError::Forbidden | AppError::Denied(_) => return Some(Self::forbidden()),
             AppError::NotFound => return Some(Self::gone()),
-            AppError::Conflict(_) => "name_conflict",
+            AppError::Conflict(_) => "conflict",
             AppError::BadRequest(_) | AppError::Unprocessable(_) => "invalid",
             AppError::Problem { status, code, .. }
                 if status.is_client_error() && *status != StatusCode::TOO_MANY_REQUESTS =>
@@ -588,34 +588,8 @@ async fn transfer(
         .content
         .as_deref()
         .ok_or_else(crate::documents::unavailable)?;
-    // The action stays in its conversation's space, whatever moved meanwhile.
-    let (folder, documents) = match &row.request.0 {
-        ActionRequest::DocumentCopy { folder_id, copy } => {
-            (Some(*folder_id), vec![copy.source_document_id])
-        }
-        ActionRequest::DocumentVersion {
-            document_id,
-            source,
-            ..
-        } => (None, vec![Some(*document_id), source.source_document_id]),
-        _ => return Err(AppError::Internal(anyhow::anyhow!("not a transfer"))),
-    };
-    let documents: Vec<Uuid> = documents.into_iter().flatten().collect();
-    let in_space: bool = sqlx::query_scalar(
-        "select ($1::uuid is null or exists(select 1 from folder where id = $1
-                and space_id = $3 and deletion_id is null))
-            and not exists(select 1 from unnest($2::uuid[]) as named(id) where not exists(
-                select 1 from document d where d.id = named.id and d.space_id = $3
-                and d.deletion_id is null))",
-    )
-    .bind(folder)
-    .bind(&documents)
-    .bind(row.space_id)
-    .fetch_one(&state.pool)
-    .await?;
-    if !in_space {
-        return fail(state, person, row.id, Failure::gone()).await;
-    }
+    // Spaces are fixed: what the action names stays in its conversation's space, or is
+    // gone, which the transfer finds as not found.
     let mut tx = state.pool.begin().await?;
     let started = begin(&mut tx, person, row.id).await?;
     tx.commit().await?;
