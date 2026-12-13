@@ -23,6 +23,7 @@ import {
   type OrganizationDetail,
   type Allowed,
   type SpaceCheck,
+  type AgentActionKind,
 } from "./controlPlaneOpenApi";
 
 import { KeyCloakService } from "../../security/KeycloakService";
@@ -215,6 +216,22 @@ const mcpInvalidates = (_result: unknown, _error: unknown, { spaceId }: { spaceI
     "AgentTemplates",
     "SpaceCapabilityPolicies",
   ] as const;
+
+// What each write to a space's documents and folders changes, whether the person makes it
+// or accepts an agent's proposal of it: accepting a card refreshes what the matching
+// mutation does.
+const WRITES = {
+  "folder.create": ["Folders"],
+  "folder.rename": ["Folders"],
+  "folder.move": ["Folders", "Documents"],
+  "folder.delete": ["Folders", "KnowledgeBases"],
+  "document.copy": ["Documents", "DocumentUploads"],
+  "document.version": ["Documents", "DocumentUploads"],
+  "document.rename": ["Documents"],
+  "document.move": ["Documents"],
+  "document.delete": ["Documents"],
+  "process.link_deliverable": ["ProjectProcess"],
+} as const satisfies Record<AgentActionKind, readonly string[]>;
 
 // The generator types binary fields as Blob, but sends the enclosing object as
 // JSON. Adapt only the transport; URL, method, arguments and result stay generated.
@@ -1231,17 +1248,17 @@ export const enhancedControlPlaneApi = controlPlaneApi.enhanceEndpoints({
         }
       },
     },
-    createFolder: { extraOptions: { retryUnauthorized: false }, invalidatesTags: ["Folders"] },
-    renameFolder: { extraOptions: { retryUnauthorized: false }, invalidatesTags: ["Folders"] },
-    deleteDocument: { extraOptions: { retryUnauthorized: false }, invalidatesTags: ["Documents"] },
-    renameDocument: { extraOptions: { retryUnauthorized: false }, invalidatesTags: ["Documents"] },
-    copyDocument: { extraOptions: { retryUnauthorized: false }, invalidatesTags: ["Documents"] },
-    moveDocument: { extraOptions: { retryUnauthorized: false }, invalidatesTags: ["Documents"] },
-    moveFolder: { extraOptions: { retryUnauthorized: false }, invalidatesTags: ["Folders", "Documents"] },
+    createFolder: { extraOptions: { retryUnauthorized: false }, invalidatesTags: WRITES["folder.create"] },
+    renameFolder: { extraOptions: { retryUnauthorized: false }, invalidatesTags: WRITES["folder.rename"] },
+    deleteDocument: { extraOptions: { retryUnauthorized: false }, invalidatesTags: WRITES["document.delete"] },
+    renameDocument: { extraOptions: { retryUnauthorized: false }, invalidatesTags: WRITES["document.rename"] },
+    copyDocument: { extraOptions: { retryUnauthorized: false }, invalidatesTags: WRITES["document.copy"] },
+    moveDocument: { extraOptions: { retryUnauthorized: false }, invalidatesTags: WRITES["document.move"] },
+    moveFolder: { extraOptions: { retryUnauthorized: false }, invalidatesTags: WRITES["folder.move"] },
     versions: { providesTags: ["Documents"], keepUnusedDataFor: 0 },
     addVersion(endpoint) {
       endpoint.extraOptions = { retryUnauthorized: false };
-      endpoint.invalidatesTags = ["Documents", "DocumentUploads"];
+      endpoint.invalidatesTags = WRITES["document.version"];
       const query = endpoint.query!;
       endpoint.query = (args) => {
         const request = query(args);
@@ -1250,19 +1267,18 @@ export const enhancedControlPlaneApi = controlPlaneApi.enhanceEndpoints({
         return { ...(typeof request === "string" ? { url: request } : request), body, timeout: 2_000_000 };
       };
     },
-    copyVersion: { extraOptions: { retryUnauthorized: false }, invalidatesTags: ["Documents", "DocumentUploads"] },
-    // The card and its prompt read one proposal; a decision changes it, and maybe the space.
+    copyVersion: { extraOptions: { retryUnauthorized: false }, invalidatesTags: WRITES["document.version"] },
+    // The card and its prompt read one proposal; a decision changes it, and an accepted one
+    // what the person's own write of the same kind changes.
     agentAction: { providesTags: (_result, _error, { id }) => [{ type: "AgentActions", id }] },
     acceptAgentAction: {
-      invalidatesTags: (_result, _error, { id }) => [
+      invalidatesTags: (result, _error, { id }) => [
         { type: "AgentActions", id },
-        "Documents",
-        "Folders",
-        "ProjectProcess",
+        ...(result ? WRITES[result.kind] : []),
       ],
     },
     refuseAgentAction: { invalidatesTags: (_result, _error, { id }) => [{ type: "AgentActions", id }] },
-    deleteFolder: { extraOptions: { retryUnauthorized: false }, invalidatesTags: ["Folders", "KnowledgeBases"] },
+    deleteFolder: { extraOptions: { retryUnauthorized: false }, invalidatesTags: WRITES["folder.delete"] },
     createPersonalSpace: {
       extraOptions: { retryUnauthorized: false },
     },

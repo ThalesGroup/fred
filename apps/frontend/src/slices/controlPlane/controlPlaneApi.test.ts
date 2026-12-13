@@ -246,7 +246,7 @@ describe("generated control-plane client", () => {
   });
 
   it("exposes no document metadata routes or provisional document mutations", () => {
-    for (const operation of ["createDocument", "renameDocument", "ingestDocument", "getDocument", "listDocuments"]) {
+    for (const operation of ["createDocument", "ingestDocument", "getDocument", "listDocuments"]) {
       expect(api.endpoints).not.toHaveProperty(operation);
     }
     expect(managerApi).not.toHaveProperty("useIngestDocumentMutation");
@@ -1019,5 +1019,24 @@ it("routes personal MCP OAuth through Control Plane and refreshes the account st
   const disconnect = new URL(fetch.mock.calls.find(([request]) => request.method === "DELETE")![0].url);
   expect(disconnect.pathname).toBe("/control-plane/v1/spaces/org-a/mcp-oauth/connections/connection-a");
   expect(disconnect.search).toBe("");
+  store.dispatch(api.util.resetApiState());
+});
+
+it.each([
+  ["document.copy", "/control-plane/v1/spaces/team/document-uploads"],
+  ["folder.delete", "/control-plane/v1/spaces/team/knowledge-bases"],
+])("refreshes what the person's own %s refreshes once its card is accepted", async (kind, refetched) => {
+  const { store, fetch } = setup([]);
+  await store.dispatch(api.endpoints.receipts.initiate({ id: "team" })).unwrap();
+  await store.dispatch(api.endpoints.spaceKnowledgeBases.initiate({ spaceId: "team" })).unwrap();
+  fetch.mockClear();
+  fetch.mockImplementation(
+    async (request) =>
+      new Response(JSON.stringify(request.method === "POST" ? { id: "a", kind } : []), { status: 200 }),
+  );
+  await store.dispatch(api.endpoints.acceptAgentAction.initiate({ id: "a" })).unwrap();
+  await Promise.all(store.dispatch(api.util.getRunningQueriesThunk()));
+  const refetches = fetch.mock.calls.filter(([request]) => request.method === "GET");
+  expect(refetches.map(([request]) => new URL(request.url).pathname)).toEqual([refetched]);
   store.dispatch(api.util.resetApiState());
 });
