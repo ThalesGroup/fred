@@ -219,6 +219,8 @@ folder and what cited it (a process, a conversation, a wiki page) do not change.
 - You can add a version while the document is still being analysed, for
   example to correct a file you just uploaded: the analysis under way stops and
   the new version is analysed instead. Search never shows the old content.
+- If the document's analysis failed, add a corrected version: it is analysed the
+  same way, with nothing else to start.
 - Versions are added one at a time. A document filled by a knowledge base is
   updated from its source.
 

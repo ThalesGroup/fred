@@ -92,10 +92,13 @@ the cancelled one to close. Content changes lock in one order
 storage budgets the accounting triggers update; a reservation, a version's storage and
 a publication therefore never wait for each other in a cycle. A run that published
 before the reservation took the lock simply left a newer current version, which the version then replaces as usual. Renames,
-moves and deletions still wait for processing (`document_busy`). A document without a
-published index and no run in flight takes a stored-only version in the publication
-transaction; otherwise the version is processed with the profile of the published index,
-or else of the run it superseded, as a candidate that becomes current only when its
+moves and deletions still wait for processing (`document_busy`). One rule, read with the
+document (`documents::versions::Replaced::profile`), gives the profile a version is
+processed with, whether a person uploads it, restores a kept version or accepts an
+agent's card: the published index's profile, or else that of the document's latest run,
+whatever became of it (failed, superseded or in flight). Only a document never processed
+takes a stored-only version, in the publication transaction. Any other has the version
+processed as a candidate that becomes current only when its
 processing publishes, so search never mixes versions and the superseded generation is
 cleaned like any other. The replaced content gets
 `replaced_at` and stays until `cleanup_after`, set from the upload's

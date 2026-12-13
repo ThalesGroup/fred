@@ -63,7 +63,9 @@ Behavior changes:
   `superseded`, can never publish, its workflow is cancelled, and the version is
   processed instead, so search never indexes the outdated content. Another version
   being stored refuses it (`409 version_pending`), and so does a search inclusion
-  change under way (`409 retrieval_pending`).
+  change under way (`409 retrieval_pending`). A version is processed with the
+  profile of the document's search index, or else of its latest processing, failed
+  ones included; only a document never processed takes a stored-only version.
   `GET /documents/{id}/versions` lists and downloads versions with Read.
 - Documents and folders are renamed, moved (`PUT /documents/{id}/folder`,
   `PUT /folders/{id}/parent`) and deleted from the Documents page. Identities,

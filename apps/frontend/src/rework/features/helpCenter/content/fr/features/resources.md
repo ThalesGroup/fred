@@ -240,6 +240,8 @@ ne changent pas.
   par exemple pour corriger un fichier tout juste déposé : l'analyse en cours
   s'arrête et c'est la nouvelle version qui est analysée. La recherche ne montre
   jamais l'ancien contenu.
+- Si l'analyse du document a échoué, ajoutez une version corrigée : elle est
+  analysée de la même façon, sans rien d'autre à lancer.
 - On ajoute une version à la fois. Un document alimenté par une base de
   connaissances se met à jour depuis sa source.
 
