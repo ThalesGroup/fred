@@ -27,6 +27,10 @@ vi.mock("react-i18next", () => ({
     i18n: { language: "en" },
   }),
 }));
+// Only an agent action's prompt reads Control Plane.
+vi.mock("../../../../../slices/controlPlane/controlPlaneApiEnhancements", () => ({
+  useAgentActionQuery: () => ({ currentData: undefined }),
+}));
 
 function buttonTag(html: string, label: string): string {
   const tag =

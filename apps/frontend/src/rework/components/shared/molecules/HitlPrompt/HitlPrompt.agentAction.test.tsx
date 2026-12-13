@@ -11,27 +11,22 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
 const state = vi.hoisted(() => ({
   view: undefined as Partial<AgentActionView> | undefined,
+  registers: true,
   decide: vi.fn(),
 }));
 
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({ t: (key: string) => key, i18n: { language: "en" } }),
 }));
-// The card reads the proposal; the prompt only takes its labels and choices from it.
+// The prompt takes its labels and choices from the proposal; the card carries the choice out.
+vi.mock("../../../../../slices/controlPlane/controlPlaneApiEnhancements", () => ({
+  useAgentActionQuery: () => ({ currentData: state.view }),
+}));
 vi.mock("@rework/features/agentActions/AgentActionCard", () => ({
-  AgentActionCard: ({
-    actionId,
-    onView,
-    onDecide,
-  }: {
-    actionId: string;
-    onView?: (view: unknown) => void;
-    onDecide?: (decide: unknown) => void;
-  }) => {
+  AgentActionCard: ({ actionId, onDecide }: { actionId: string; onDecide?: (decide: unknown) => void }) => {
     useEffect(() => {
-      onView?.(state.view);
-      onDecide?.(state.decide);
-    }, [onView, onDecide]);
+      if (state.registers) onDecide?.(state.decide);
+    }, [onDecide]);
     return <span>card:{actionId}</span>;
   },
 }));
@@ -71,6 +66,7 @@ beforeEach(() => {
   root = createRoot(container);
   onAnswer.mockReset();
   state.decide.mockReset();
+  state.registers = true;
 });
 afterEach(() => {
   act(() => root.unmount());
@@ -101,4 +97,12 @@ it("offers a retry after a failure, and only refusal once expired", async () => 
   expect(buttons()[0]).toContain("rework.agentActions.retry");
   await render({ kind: "document.copy", status: "expired", can_retry: false });
   expect(buttons()).toEqual(["1rework.agentActions.refuse"]);
+});
+
+it("never resumes the run on a choice the card has not taken yet", async () => {
+  state.registers = false;
+  await render({ kind: "folder.create", status: "proposed", can_retry: false });
+  await act(async () => container.querySelector("button")!.click());
+  await act(async () => container.querySelectorAll("button")[1].click());
+  expect(onAnswer).not.toHaveBeenCalled();
 });

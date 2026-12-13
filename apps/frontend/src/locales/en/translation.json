@@ -8955,7 +8955,8 @@
         "inProgress": "In progress…",
         "expired": "This request has expired: nothing changed.",
         "closed": "Refused: nothing changed.",
-        "conversationDeleted": "This conversation was deleted: nothing changed."
+        "conversationDeleted": "This conversation was deleted: nothing changed.",
+        "tooManyAttempts": "This request was tried too many times: nothing changed."
       },
       "failed": {
         "forbidden": "You can no longer edit this space. Nothing changed.",
@@ -8968,8 +8969,14 @@
         "transfer_capacity": "Too many transfers are running. Try again in a moment.",
         "interrupted": "It was interrupted. Try again.",
         "process_refused": "The process does not take this link now. Nothing changed.",
-        "other": "It could not be done. Try again."
-      }
+        "other": "It could not be done. Try again.",
+        "invalid": "This request no longer holds: nothing changed. Ask the agent again.",
+        "extension_changed": "The new name changes the file type: nothing changed.",
+        "upload_timeout": "Saving took too long: nothing changed. Try again."
+      },
+      "proposedBy": "Proposed by {{agent}}",
+      "personalSpace": "My personal space",
+      "root": "Root"
     }
   },
   "runtime": {

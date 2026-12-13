@@ -198,8 +198,9 @@ conversation.
 
 Un agent ne range rien dans l'espace sans vous. Quand il veut créer un dossier,
 enregistrer un document ou relier un document à un livrable du processus, une
-carte s'affiche dans la conversation. Elle nomme toujours le document, le
-dossier et l'espace concernés. **Accepter** le fait avec vos droits du moment ;
+carte s'affiche dans la conversation. Elle nomme l'espace, le dossier, le nom
+que prendra le document ou le dossier, et l'agent qui le demande. Son bouton
+(**Créer**, **Enregistrer** ou **Relier**) le fait avec vos droits du moment ;
 **Refuser** ne change rien, et l'agent en est informé.
 
 Si l'action échoue, par exemple parce que l'espace est plein, la carte dit

@@ -19,7 +19,11 @@ import {
   useAgentActionQuery,
   useRefuseAgentActionMutation,
 } from "../../../slices/controlPlane/controlPlaneApiEnhancements";
-import type { AgentActionKind, AgentActionView } from "../../../slices/controlPlane/controlPlaneOpenApi";
+import type {
+  AgentActionDenial,
+  AgentActionKind,
+  AgentActionView,
+} from "../../../slices/controlPlane/controlPlaneOpenApi";
 import type { CapabilityHitlRendererProps } from "../capabilities/types";
 import styles from "./AgentActionCard.module.css";
 
@@ -42,9 +46,25 @@ function statusNotice(action: AgentActionView, t: TFunction): string | null {
     case "abandoned":
       return t("rework.agentActions.status.closed");
     case "failed":
-      return failureNotice(action.failure?.code, t);
+      return action.failure?.denial ? denialNotice(action.failure.denial, t) : failureNotice(action.failure?.code, t);
     default:
       return null;
+  }
+}
+
+/** Why the project's process refused a link, in the Process page's words. */
+function denialNotice(denial: AgentActionDenial, t: TFunction): string {
+  switch (denial.reason) {
+    case "role_required":
+      return t("rework.processes.project.decidedBy", { role: denial.role });
+    case "decider_required":
+      return t("rework.processes.project.deciderOnly", { role: denial.role });
+    case "phase_decided":
+      return t("rework.processes.project.phaseDecided", { phase: denial.phase });
+    case "process_finished":
+      return t("rework.processes.project.processFinished");
+    default:
+      return failureNotice("process_refused", t);
   }
 }
 
@@ -60,6 +80,7 @@ function refusalNotice(error: unknown, t: TFunction): string {
   if (code === "agent_action_expired") return t("rework.agentActions.status.expired");
   if (code === "agent_action_closed") return t("rework.agentActions.status.closed");
   if (code === "agent_action_in_progress") return t("rework.agentActions.status.inProgress");
+  if (code === "agent_action_attempts") return t("rework.agentActions.status.tooManyAttempts");
   if (code === "conversation_deleted") return t("rework.agentActions.status.conversationDeleted");
   if (status === 429) return failureNotice("transfer_capacity", t);
   return failureNotice(undefined, t);
@@ -69,11 +90,9 @@ interface AgentActionCardProps {
   actionId: string;
   /** Registers what the person's choice does; absent for a past prompt. */
   onDecide?: CapabilityHitlRendererProps["onDecide"];
-  /** The proposal as last read, for the prompt's own labels and choices. */
-  onView?: (action: AgentActionView | undefined) => void;
 }
 
-export function AgentActionCard({ actionId, onDecide, onView }: AgentActionCardProps) {
+export function AgentActionCard({ actionId, onDecide }: AgentActionCardProps) {
   const { t } = useTranslation();
   const proposal = useAgentActionQuery({ id: actionId }, { refetchOnMountOrArgChange: true });
   const action = proposal.currentData;
@@ -106,8 +125,6 @@ export function AgentActionCard({ actionId, onDecide, onView }: AgentActionCardP
     [action, accept, refuse, actionId, t],
   );
 
-  useEffect(() => onView?.(action), [onView, action]);
-
   useEffect(() => {
     if (!onDecide) return;
     onDecide(decide);
@@ -126,10 +143,8 @@ export function AgentActionCard({ actionId, onDecide, onView }: AgentActionCardP
     );
   }
   const { preview } = action;
-  const space = preview.space.kind === "personal" ? t("rework.resources.copyDialog.personalSpace") : preview.space.name;
-  const folder = preview.folder.path
-    ? preview.folder.path.split("/").join(" / ")
-    : t("rework.resources.copyDialog.root");
+  const space = preview.space.kind === "personal" ? t("rework.agentActions.personalSpace") : preview.space.name;
+  const folder = preview.folder.path ? preview.folder.path.split("/").join(" / ") : t("rework.agentActions.root");
   const status = notice ?? (onDecide && action.status === "proposed" ? null : statusNotice(action, t));
   return (
     <div className={styles.review}>
@@ -146,6 +161,7 @@ export function AgentActionCard({ actionId, onDecide, onView }: AgentActionCardP
             deliverable: preview.link?.deliverable_name,
           })}
         </span>
+        <span className={styles.summary}>{t("rework.agentActions.proposedBy", { agent: action.agent_name })}</span>
         {preview.source && (
           <span className={styles.summary}>
             {t(`rework.agentActions.source.${preview.source.kind}`, { name: preview.source.name })}

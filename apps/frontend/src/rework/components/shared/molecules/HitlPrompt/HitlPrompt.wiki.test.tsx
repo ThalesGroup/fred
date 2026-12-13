@@ -42,6 +42,7 @@ const proposalState = vi.hoisted(() => ({
 const decision = vi.hoisted(() => ({ submit: vi.fn(), withdraw: vi.fn() }));
 vi.mock("../../../../../slices/controlPlane/controlPlaneApiEnhancements", () => ({
   useGetAgentInstanceQuery: () => ({ currentData: { display_name: "Target agent" } }),
+  useAgentActionQuery: () => ({ currentData: undefined }),
   useSubmitWikiProposalMutation: () => [(args: unknown) => ({ unwrap: () => decision.submit(args) })],
   useWithdrawWikiProposalMutation: () => [(args: unknown) => ({ unwrap: () => decision.withdraw(args) })],
   useMySpacesQuery: () => ({ currentData: [{ id: "space", kind: "team", name: "Research" }] }),

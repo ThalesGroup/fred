@@ -8955,7 +8955,8 @@
         "inProgress": "En cours…",
         "expired": "Cette demande a expiré : rien n'a changé.",
         "closed": "Refusé : rien n'a changé.",
-        "conversationDeleted": "Cette conversation a été supprimée : rien n'a changé."
+        "conversationDeleted": "Cette conversation a été supprimée : rien n'a changé.",
+        "tooManyAttempts": "Cette demande a été tentée trop de fois : rien n'a changé."
       },
       "failed": {
         "forbidden": "Vous ne pouvez plus modifier cet espace. Rien n'a changé.",
@@ -8968,8 +8969,14 @@
         "transfer_capacity": "Trop de transferts sont en cours. Réessayez dans un instant.",
         "interrupted": "L'opération a été interrompue. Réessayez.",
         "process_refused": "Le processus n'accepte pas ce lien pour le moment. Rien n'a changé.",
-        "other": "L'opération n'a pas pu aboutir. Réessayez."
-      }
+        "other": "L'opération n'a pas pu aboutir. Réessayez.",
+        "invalid": "Cette demande n'est plus valable : rien n'a changé. Redemandez à l'agent.",
+        "extension_changed": "Le nouveau nom change le type du fichier : rien n'a changé.",
+        "upload_timeout": "L'enregistrement a pris trop de temps : rien n'a changé. Réessayez."
+      },
+      "proposedBy": "Proposé par {{agent}}",
+      "personalSpace": "Mon espace personnel",
+      "root": "Racine"
     }
   },
   "runtime": {

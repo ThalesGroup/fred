@@ -6,6 +6,8 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { AgentActionView } from "../../../slices/controlPlane/controlPlaneOpenApi";
+import en from "../../../locales/en/translation.json";
+import fr from "../../../locales/fr/translation.json";
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -17,12 +19,12 @@ const state = vi.hoisted(() => ({
 
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({
-    t: (key: string, values?: Record<string, unknown>) =>
-      values?.name
-        ? `${key}(${[values.name, values.folder, values.space, values.activity, values.deliverable]
-            .filter(Boolean)
-            .join("|")})`
-        : key,
+    t: (key: string, values?: Record<string, unknown>) => {
+      const shown = Object.entries(values ?? {})
+        .filter(([name, value]) => name !== "defaultValue" && typeof value === "string" && value)
+        .map(([, value]) => value);
+      return shown.length ? `${key}(${shown.join("|")})` : key;
+    },
   }),
 }));
 vi.mock("../../../slices/controlPlane/controlPlaneApiEnhancements", () => ({
@@ -37,10 +39,8 @@ const copy: AgentActionView = {
   id: "action-1",
   kind: "document.copy",
   status: "proposed",
-  created_at: "2026-12-13T00:00:00Z",
   expires_at: "2026-12-20T00:00:00Z",
-  agent: { instance_id: "agent-1", name: "Archiviste" },
-  session_id: "session-1",
+  agent_name: "Archiviste",
   preview: {
     space: { id: "space-1", name: "Offre", kind: "project" },
     folder: { id: "folder-1", path: "Livrables/2027" },
@@ -87,6 +87,47 @@ it("names what is saved, where, from what, and how", async () => {
   expect(text).toContain("rework.agentActions.source.attachment(cr.txt");
   expect(text).toContain("rework.agentActions.numbered(cr (2).txt");
   expect(text).toContain("rework.agentActions.processed");
+  expect(text).toContain("rework.agentActions.proposedBy(Archiviste)");
+});
+
+it("says why the process refused a link, in the Process page's words", async () => {
+  await render(
+    {
+      ...copy,
+      kind: "process.link_deliverable",
+      status: "failed",
+      can_retry: true,
+      failure: {
+        code: "process_refused",
+        message: "",
+        denial: { reason: "phase_decided", role: null, phase: "Qualification" },
+      },
+    },
+    false,
+  );
+  expect(container.textContent).toContain("rework.processes.project.phaseDecided(Qualification)");
+});
+
+it("has words for every failure Control Plane reports, in both languages", () => {
+  const codes = [
+    "forbidden",
+    "not_found",
+    "invalid",
+    "quota_exceeded",
+    "name_conflict",
+    "knowledge_base_managed",
+    "content_changed",
+    "extension_changed",
+    "file_too_large",
+    "upload_timeout",
+    "interrupted",
+    "process_refused",
+    "transfer_capacity",
+    "other",
+  ];
+  for (const locale of [en, fr]) {
+    expect(Object.keys(locale.rework.agentActions.failed).sort()).toEqual([...codes].sort());
+  }
 });
 
 it("names the deliverable a link fills, and its activity by number", async () => {

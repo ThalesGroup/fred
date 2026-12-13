@@ -4898,16 +4898,19 @@ export type SetPlatformUiSettingsRequest = {
   hidden_themes?: string[] | null;
   onboarding_tour_enabled?: boolean | null;
 };
-export type ProposingAgent = {
-  instance_id: string;
-  name: string;
+export type DenialReason = "role_required" | "decider_required" | "phase_decided" | "process_finished";
+export type AgentActionDenial = {
+  phase: string | null;
+  reason: DenialReason;
+  role: string | null;
 };
 export type AgentActionFailure = {
-  /** `forbidden`, `not_found`, `quota_exceeded`, `name_conflict`,
+  /** `forbidden`, `not_found`, `invalid`, `quota_exceeded`, `name_conflict`,
     `knowledge_base_managed`, `content_changed`, `extension_changed`,
-    `file_too_large`, `upload_timeout`, `transfer_capacity`, `interrupted`,
-    `process_refused`, or another error code of the operation. */
+    `file_too_large`, `upload_timeout`, `interrupted`, `process_refused`, or another
+    error code of the operation. */
   code: string;
+  denial?: AgentActionDenial | null;
   message: string;
 };
 export type AgentActionKind = "folder.create" | "document.copy" | "process.link_deliverable";
@@ -4967,10 +4970,10 @@ export type AgentActionResult = {
 };
 export type AgentActionStatus = "proposed" | "executing" | "done" | "failed" | "refused" | "abandoned" | "expired";
 export type AgentActionView = {
-  agent: ProposingAgent;
+  /** The agent that proposed it, named as it was then. */
+  agent_name: string;
   /** Whether accepting again retries a failed execution. */
   can_retry: boolean;
-  created_at: string;
   /** After it, an undecided proposal is expired and a failed one cannot be retried. */
   expires_at: string;
   failure?: AgentActionFailure | null;
@@ -4978,7 +4981,6 @@ export type AgentActionView = {
   kind: AgentActionKind;
   preview: AgentActionPreview;
   result?: AgentActionResult | null;
-  session_id: string;
   status: AgentActionStatus;
 };
 export type ToolFailureCode = "unexpected";
@@ -8643,7 +8645,6 @@ export type ActionKind =
   | "reopen_phase"
   | "complete_process"
   | "link_deliverable";
-export type DenialReason = "role_required" | "decider_required" | "phase_decided" | "process_finished";
 export type ActionDenial = {
   /** Phase key, for `phase_decided`. */
   phase: string | null;

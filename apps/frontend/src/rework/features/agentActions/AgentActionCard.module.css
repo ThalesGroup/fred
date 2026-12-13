@@ -11,7 +11,6 @@
   background: var(--surface-container);
   padding: var(--spacing-2xs) var(--spacing-s);
   min-width: 0;
-  max-width: 36rem;
 }
 
 .icon {
