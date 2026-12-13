@@ -67,9 +67,9 @@ vi.mock("../../../../../slices/controlPlane/controlPlaneApiEnhancements", async 
   useMySpacesQuery: () => ({ currentData: [{ id: "space", kind: "team", name: "Cooking" }] }),
   useCopyDocumentMutation: () => [saving.copy],
 }));
-vi.mock("@shared/organisms/CopyToFolderDialog/CopyToFolderDialog", () => ({
+vi.mock("@shared/organisms/FolderChoiceDialog/FolderChoiceDialog", () => ({
   copyRefusal: () => "refused",
-  CopyToFolderDialog: ({ onChoose }: { onChoose: (destination: unknown) => void }) => (
+  FolderChoiceDialog: ({ onChoose }: { onChoose: (destination: unknown) => void }) => (
     <button
       onClick={() => onChoose({ spaceId: "space", folderId: "folder", folderName: "Recettes", processingEnabled: true })}
     >

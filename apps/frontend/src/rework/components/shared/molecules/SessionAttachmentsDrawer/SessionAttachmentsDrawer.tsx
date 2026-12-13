@@ -40,10 +40,10 @@ import {
 } from "@rework/features/conversationFileSource";
 import { useCopyDocumentMutation } from "../../../../../slices/controlPlane/controlPlaneApiEnhancements";
 import {
-  CopyToFolderDialog,
+  FolderChoiceDialog,
   copyRefusal,
-  type CopyDestination,
-} from "@shared/organisms/CopyToFolderDialog/CopyToFolderDialog";
+  type FolderDestination,
+} from "@shared/organisms/FolderChoiceDialog/FolderChoiceDialog";
 import { useToast } from "../Toast/ToastProvider";
 import { ConfirmationDialog } from "../ConfirmationDialog/ConfirmationDialog";
 import styles from "./SessionAttachmentsDrawer.module.css";
@@ -201,7 +201,7 @@ export function SessionAttachmentsDrawer({
     );
   // Saving files in the space's resources: one copy each, processed as an upload is
   // by default. Drafts are exported at this moment and stay in the conversation.
-  const save = async (destination: CopyDestination) => {
+  const save = async (destination: FolderDestination) => {
     const target = saving;
     if (!target || savingBusy) return;
     setSavingBusy(true);
@@ -658,7 +658,7 @@ export function SessionAttachmentsDrawer({
         />
       )}
       {saving?.sessionId === sessionId && spaceId && (
-        <CopyToFolderDialog
+        <FolderChoiceDialog
           open
           documentName={saving.files[0]?.name ?? ""}
           spaceId={spaceId}

@@ -87,10 +87,10 @@ import ManageLabelsModal from "../ManageLabelsModal/ManageLabelsModal.tsx";
 import RenameModal from "../RenameModal/RenameModal.tsx";
 import { DocumentVersionsDialog } from "../DocumentVersionsDialog/DocumentVersionsDialog";
 import {
-  CopyToFolderDialog,
+  FolderChoiceDialog,
   copyRefusal,
-  type CopyDestination,
-} from "@shared/organisms/CopyToFolderDialog/CopyToFolderDialog";
+  type FolderDestination,
+} from "@shared/organisms/FolderChoiceDialog/FolderChoiceDialog";
 import { StatusChip } from "@shared/molecules/StatusChip/StatusChip.tsx";
 import type { DocStatus } from "@shared/atoms/DocStatusBadge/DocStatusBadge.tsx";
 import BulkActionsBar from "../BulkActionsBar/BulkActionsBar.tsx";
@@ -1919,7 +1919,7 @@ function DocumentWorkspace({
   };
 
   // A replay of the dialog's key answers the same copy, or retries it after a failure.
-  const copyDocument = async (doc: ResourceDocument, destination: CopyDestination) => {
+  const copyDocument = async (doc: ResourceDocument, destination: FolderDestination) => {
     const source = doc.managerDocument;
     if (!source) return;
     const profile = directory?.processing_enabled ? doc.managerProcessing?.profile : undefined;
@@ -1948,7 +1948,7 @@ function DocumentWorkspace({
     }
   };
 
-  const moveItem = async (destination: CopyDestination) => {
+  const moveItem = async (destination: FolderDestination) => {
     if (!moveTarget) return;
     setIsMoving(true);
     try {
@@ -2781,7 +2781,7 @@ function DocumentWorkspace({
         }}
       />
       {copyTarget?.managerDocument && managerSpaceId && (
-        <CopyToFolderDialog
+        <FolderChoiceDialog
           key={location}
           open
           documentName={documentDisplayName(copyTarget)}
@@ -2793,7 +2793,7 @@ function DocumentWorkspace({
         />
       )}
       {moveTarget && managerSpaceId && (
-        <CopyToFolderDialog
+        <FolderChoiceDialog
           key={location}
           open
           documentName={moveTarget.kind === "document" ? moveTarget.name : moveTarget.folder.name}

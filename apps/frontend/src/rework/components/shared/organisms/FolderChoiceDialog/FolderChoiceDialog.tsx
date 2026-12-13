@@ -10,9 +10,9 @@ import Select from "@shared/molecules/Select/Select.tsx";
 import { FolderTree } from "@shared/molecules/FolderTree/FolderTree";
 import { ROOT_FOLDER, useFolderListings } from "@shared/molecules/FolderTree/useFolderListings";
 import { useMySpacesQuery } from "../../../../../slices/controlPlane/controlPlaneApiEnhancements";
-import styles from "./CopyToFolderDialog.module.css";
+import styles from "./FolderChoiceDialog.module.css";
 
-export interface CopyDestination {
+export interface FolderDestination {
   spaceId: string;
   folderId: string;
   folderName: string;
@@ -34,7 +34,7 @@ export function copyRefusal(error: unknown, t: TFunction): string {
 /** What the dialog chooses a folder for: a copy anywhere in the organization, or a move within the item's space. */
 export type FolderChoice = { kind: "copy" } | { kind: "move"; folderId?: string };
 
-export interface CopyToFolderDialogProps {
+export interface FolderChoiceDialogProps {
   open: boolean;
   documentName: string;
   /** The item's space, offered first; for a copy, other spaces of its organization follow. */
@@ -48,7 +48,7 @@ export interface CopyToFolderDialogProps {
   confirmLabel?: string;
   busy?: boolean;
   onCancel: () => void;
-  onChoose: (destination: CopyDestination) => void;
+  onChoose: (destination: FolderDestination) => void;
 }
 
 type Chosen = { id: string; name: string; canWrite: boolean; processingEnabled: boolean };
@@ -146,7 +146,7 @@ function Destination({
  * Chooses a folder for a document's copy, in this space or another of the organization,
  * or for moving a document or folder within its space.
  */
-export function CopyToFolderDialog({
+export function FolderChoiceDialog({
   open,
   documentName,
   spaceId,
@@ -157,7 +157,7 @@ export function CopyToFolderDialog({
   busy = false,
   onCancel,
   onChoose,
-}: CopyToFolderDialogProps) {
+}: FolderChoiceDialogProps) {
   const { t } = useTranslation();
   const { currentData: mySpaces } = useMySpacesQuery();
   const [space, setSpace] = useState(spaceId);
