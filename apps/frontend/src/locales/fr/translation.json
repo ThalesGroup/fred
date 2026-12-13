@@ -4839,7 +4839,8 @@
         "relaunchIngestion": "Relancer l'ingestion",
         "rename": "Renommer",
         "searchable": "Exclure de la recherche",
-        "copyTo": "Copier vers…"
+        "copyTo": "Copier vers…",
+        "versions": "Versions"
       },
       "confirm": {
         "deleteManagerDocument": "Supprimer « {{name}} » ? Il disparaît immédiatement de Documents ; son contenu est effacé ensuite.",
@@ -5053,6 +5054,29 @@
         "gone": "Le document ou le dossier n'existe plus.",
         "error": "La copie n'a pas pu être faite. Réessayez.",
         "changed": "Le fichier a changé depuis votre sélection. Sélectionnez-le à nouveau."
+      },
+      "versions": {
+        "title": "Versions de « {{name}} »",
+        "list": "Versions du document",
+        "drop": "Déposez la nouvelle version, ou cliquez pour la choisir",
+        "sameType": "Même type de fichier : {{extension}}",
+        "adding": "Ajout de la version…",
+        "current": "Version actuelle",
+        "keptUntil": "Conservée jusqu'au {{date}}",
+        "byAgent": "{{person}} via {{agent}}",
+        "download": "Télécharger cette version",
+        "restore": "Rétablir cette version",
+        "added": "Nouvelle version ajoutée",
+        "restored": "Version rétablie",
+        "processing": "Elle remplacera la version actuelle une fois analysée.",
+        "busy": "Le document est en cours d'analyse ou reçoit déjà une nouvelle version. Réessayez dans un instant.",
+        "extension": "La nouvelle version doit garder le type de fichier du document.",
+        "changed": "Le document a changé entre-temps. Rien n'a changé.",
+        "managed": "Ce document est alimenté par une base de connaissances : il se met à jour depuis sa source.",
+        "quota": "L'espace n'a plus assez de place pour cette version.",
+        "tooLarge": "Ce fichier dépasse la taille autorisée.",
+        "forbidden": "Vous ne pouvez pas modifier les documents de cet espace.",
+        "error": "La version n'a pas pu être ajoutée. Réessayez."
       }
     },
     "save": "Sauvegarder",
@@ -8927,6 +8951,12 @@
           "question": "L'agent demande à enregistrer un document dans cet espace.",
           "accept": "Enregistrer",
           "summary": "Enregistrer « {{name}} » dans {{folder}} ({{space}})"
+        },
+        "version": {
+          "title": "Nouvelle version d'un document",
+          "question": "L'agent demande à ajouter une nouvelle version d'un document de cet espace.",
+          "accept": "Ajouter la version",
+          "summary": "Nouvelle version de « {{name}} » dans {{folder}} ({{space}})"
         }
       },
       "process": {
@@ -8972,7 +9002,9 @@
         "other": "L'opération n'a pas pu aboutir. Réessayez.",
         "invalid": "Cette demande n'est plus valable : rien n'a changé. Redemandez à l'agent.",
         "extension_changed": "Le nouveau nom change le type du fichier : rien n'a changé.",
-        "upload_timeout": "L'enregistrement a pris trop de temps : rien n'a changé. Réessayez."
+        "upload_timeout": "L'enregistrement a pris trop de temps : rien n'a changé. Réessayez.",
+        "processing_active": "Le document est en cours d'analyse ou reçoit déjà une nouvelle version. Réessayez une fois terminé.",
+        "retrieval_pending": "Le document est en cours d'analyse. Réessayez une fois terminé."
       },
       "proposedBy": "Proposé par {{agent}}",
       "personalSpace": "Mon espace personnel",

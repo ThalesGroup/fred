@@ -449,6 +449,34 @@ const injectedRtkApi = api.injectEndpoints({
         body: queryArg.setRetrievable,
       }),
     }),
+    versions: build.query<VersionsApiResponse, VersionsApiArg>({
+      query: (queryArg) => ({ url: `/control-plane/v1/documents/${queryArg.id}/versions` }),
+    }),
+    addVersion: build.mutation<AddVersionApiResponse, AddVersionApiArg>({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/documents/${queryArg.id}/versions`,
+        method: "POST",
+        body: queryArg.fileUpload,
+        headers: {
+          "Idempotency-Key": queryArg["Idempotency-Key"],
+        },
+      }),
+    }),
+    copyVersion: build.mutation<CopyVersionApiResponse, CopyVersionApiArg>({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/documents/${queryArg.id}/versions/copies`,
+        method: "POST",
+        body: queryArg.newVersion,
+        headers: {
+          "Idempotency-Key": queryArg["Idempotency-Key"],
+        },
+      }),
+    }),
+    versionContent: build.query<VersionContentApiResponse, VersionContentApiArg>({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/documents/${queryArg.id}/versions/${queryArg.versionId}/content`,
+      }),
+    }),
     createFolder: build.mutation<CreateFolderApiResponse, CreateFolderApiArg>({
       query: (queryArg) => ({ url: `/control-plane/v1/folders`, method: "POST", body: queryArg.createFolder }),
     }),
@@ -2958,6 +2986,33 @@ export type SetRetrievableApiArg = {
   id: string;
   setRetrievable: SetRetrievable;
 };
+export type VersionsApiResponse = /** status 200 undefined */ DocumentVersion[];
+export type VersionsApiArg = {
+  id: string;
+};
+export type AddVersionApiResponse = /** status 200 Replay of a stored request key */
+  | UploadReceipt
+  | /** status 201 Stored */ UploadReceipt;
+export type AddVersionApiArg = {
+  id: string;
+  /** Caller-chosen request UUID; replaying it is safe */
+  "Idempotency-Key": string;
+  fileUpload: FileUpload;
+};
+export type CopyVersionApiResponse = /** status 200 Replay of a stored request key */
+  | UploadReceipt
+  | /** status 201 Stored */ UploadReceipt;
+export type CopyVersionApiArg = {
+  id: string;
+  /** Caller-chosen request UUID; replaying it is safe */
+  "Idempotency-Key": string;
+  newVersion: NewVersion;
+};
+export type VersionContentApiResponse = /** status 200 undefined */ string;
+export type VersionContentApiArg = {
+  id: string;
+  versionId: string;
+};
 export type CreateFolderApiResponse = /** status 201 Success */ Folder;
 export type CreateFolderApiArg = {
   createFolder: CreateFolder;
@@ -4907,13 +4962,13 @@ export type AgentActionDenial = {
 export type AgentActionFailure = {
   /** `forbidden`, `not_found`, `invalid`, `quota_exceeded`, `name_conflict`,
     `knowledge_base_managed`, `content_changed`, `extension_changed`,
-    `file_too_large`, `upload_timeout`, `interrupted`, `process_refused`, or another
-    error code of the operation. */
+    `file_too_large`, `upload_timeout`, `interrupted`, `process_refused`,
+    `processing_active`, `retrieval_pending`, or another error code of the operation. */
   code: string;
   denial?: AgentActionDenial | null;
   message: string;
 };
-export type AgentActionKind = "folder.create" | "document.copy" | "process.link_deliverable";
+export type AgentActionKind = "folder.create" | "document.copy" | "document.version" | "process.link_deliverable";
 export type AgentActionFolder = {
   /** None for the top level. */
   id?: string | null;
@@ -4945,25 +5000,26 @@ export type AgentActionSpace = {
   name: string;
 };
 export type AgentActionPreview = {
-  /** The parent of a new folder, a copy's destination, or a linked document's folder. */
+  /** The parent of a new folder, a copy's destination, or a versioned or linked
+    document's folder. */
   folder: AgentActionFolder;
   link?: AgentActionLink | null;
-  /** The new folder's name, the copy's, or the linked document's. */
+  /** The new folder's name, the copy's, or the versioned or linked document's. */
   name: string;
   /** The name a copy gets because `name` was taken when proposed. */
   numbered_name?: string | null;
-  /** Whether a copy is processed for search. */
+  /** Whether a copy or a version is processed for search. */
   processed?: boolean | null;
   source?: AgentActionSource | null;
   /** The conversation's space, where the action writes. */
   space: AgentActionSpace;
 };
 export type AgentActionResult = {
-  /** The copy. */
+  /** The copy, or the versioned document. */
   document_id?: string | null;
-  /** The created folder, or the copy's folder. */
+  /** The created folder, or the copy's or versioned document's folder. */
   folder_id?: string | null;
-  /** The created folder's or the copy's final name. */
+  /** The created folder's or the document's final name. */
   name?: string | null;
   /** That folder's path from the top level. */
   path?: string | null;
@@ -5663,8 +5719,10 @@ export type UploadReceipt = {
   acknowledged_at?: string | null;
   /** When the upload became `stored` or `failed`. */
   completed_at?: string | null;
+  /** Set once `stored`: the stored bytes, the document's first version or a new one. */
+  content_id?: string | null;
   created_at: string;
-  /** Set once `stored`. */
+  /** Set once `stored`: the new document, or the document this upload is a version of. */
   document_id?: string | null;
   /** Failure code when `failed`. */
   error_code?: string | null;
@@ -5732,21 +5790,23 @@ export type Document = {
 export type SetRetrievable = {
   retrievable: boolean;
 };
-export type Folder = {
-  created_at: string;
+export type DocumentVersion = {
+  /** When it was stored. */
+  added_at: string;
+  /** The person who added it. */
+  added_by: string;
+  /** Their display name, when the directory knows them. */
+  added_by_name?: string | null;
+  /** The agent whose action the person accepted to add it, named as it was then. */
+  agent_name?: string | null;
+  current: boolean;
+  /** Names the version to download or restore. */
   id: string;
-  name: string;
-  parent_id: string | null;
-  path: string;
-  space_id: string;
-};
-export type CreateFolder = {
-  name: string;
-  parent_id?: string | null;
-  space_id: string;
-};
-export type Rename = {
-  name: string;
+  /** Until when a previous version stays retrievable; none for the current one. */
+  kept_until?: string | null;
+  mime: string;
+  sha256: string;
+  size: number;
 };
 export type FileUpload = {
   /** The file; its multipart filename becomes the document name. */
@@ -5768,6 +5828,36 @@ export type Draft =
       /** SHA-256 of the bytes the person saw; the file must still match it. */
       sha256?: string | null;
     };
+export type NewVersion = {
+  draft?: Draft | null;
+  /** The version this one replaces, as the caller saw it current: the request is
+    refused with `content_changed` when the document has another current version. */
+  replaces?: string | null;
+  /** One of the caller's conversations, holding the attachment, produced file or draft. */
+  session_id?: string | null;
+  /** A drive document the caller can read in the document's organization or, with
+    `session_id`, an attachment or produced file of that conversation. The document
+    itself, with `version_id`, restores one of its previous versions. */
+  source_document_id?: string | null;
+  /** One of the source document's kept versions; defaults to its current one. */
+  version_id?: string | null;
+};
+export type Folder = {
+  created_at: string;
+  id: string;
+  name: string;
+  parent_id: string | null;
+  path: string;
+  space_id: string;
+};
+export type CreateFolder = {
+  name: string;
+  parent_id?: string | null;
+  space_id: string;
+};
+export type Rename = {
+  name: string;
+};
 export type DocumentCopy = {
   draft?: Draft | null;
   /** The copy's name, with the source's extension; defaults to the source's name.
@@ -9555,6 +9645,12 @@ export const {
   useLazyHistoryQuery,
   useStartMutation,
   useSetRetrievableMutation,
+  useVersionsQuery,
+  useLazyVersionsQuery,
+  useAddVersionMutation,
+  useCopyVersionMutation,
+  useVersionContentQuery,
+  useLazyVersionContentQuery,
   useCreateFolderMutation,
   useDeleteFolderMutation,
   useRenameFolderMutation,

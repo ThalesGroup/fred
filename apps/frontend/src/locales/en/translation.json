@@ -4839,7 +4839,8 @@
         "relaunchIngestion": "Relaunch ingestion",
         "rename": "Rename",
         "searchable": "Exclude from search",
-        "copyTo": "Copy to…"
+        "copyTo": "Copy to…",
+        "versions": "Versions"
       },
       "confirm": {
         "deleteManagerDocument": "Delete \"{{name}}\"? It disappears from Documents immediately; its content is erased afterwards.",
@@ -5053,6 +5054,29 @@
         "gone": "The document or the folder no longer exists.",
         "error": "The copy could not be made. Try again.",
         "changed": "The file changed since you selected it. Select it again."
+      },
+      "versions": {
+        "title": "Versions of “{{name}}”",
+        "list": "Document versions",
+        "drop": "Drop the new version, or click to choose it",
+        "sameType": "Same file type: {{extension}}",
+        "adding": "Adding the version…",
+        "current": "Current version",
+        "keptUntil": "Kept until {{date}}",
+        "byAgent": "{{person}} via {{agent}}",
+        "download": "Download this version",
+        "restore": "Restore this version",
+        "added": "New version added",
+        "restored": "Version restored",
+        "processing": "It will replace the current version once analysed.",
+        "busy": "The document is being analysed or is already receiving a new version. Try again in a moment.",
+        "extension": "The new version must keep the document's file type.",
+        "changed": "The document changed meanwhile. Nothing changed.",
+        "managed": "This document is filled by a knowledge base: it is updated from its source.",
+        "quota": "The space does not have enough room left for this version.",
+        "tooLarge": "This file is larger than allowed.",
+        "forbidden": "You cannot change the documents of this space.",
+        "error": "The version could not be added. Try again."
       }
     },
     "save": "Save",
@@ -8927,6 +8951,12 @@
           "question": "The agent asks to save a document in this space.",
           "accept": "Save",
           "summary": "Save “{{name}}” in {{folder}} ({{space}})"
+        },
+        "version": {
+          "title": "New version of a document",
+          "question": "The agent asks to add a new version of a document of this space.",
+          "accept": "Add version",
+          "summary": "New version of “{{name}}” in {{folder}} ({{space}})"
         }
       },
       "process": {
@@ -8972,7 +9002,9 @@
         "other": "It could not be done. Try again.",
         "invalid": "This request no longer holds: nothing changed. Ask the agent again.",
         "extension_changed": "The new name changes the file type: nothing changed.",
-        "upload_timeout": "Saving took too long: nothing changed. Try again."
+        "upload_timeout": "Saving took too long: nothing changed. Try again.",
+        "processing_active": "The document is being analysed or is already receiving a new version. Try again once it is done.",
+        "retrieval_pending": "The document is being analysed. Try again once it is done."
       },
       "proposedBy": "Proposed by {{agent}}",
       "personalSpace": "My personal space",

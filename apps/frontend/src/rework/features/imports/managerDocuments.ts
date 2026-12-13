@@ -81,8 +81,11 @@ export function managerTypeStats(summary?: StorageSummary): ResourceTypeStatsEnt
 }
 const MAX_BYTES = 100 * 1024 * 1024;
 let downloading = false;
-/** One individual Blob at a time; the existing save helper owns the browser link. */
-export async function downloadManagerDocument(document: Pick<Document, "id" | "name" | "size">): Promise<void> {
+/** One individual Blob at a time, the current version or a kept one; the existing save helper owns the browser link. */
+export async function downloadManagerDocument(
+  document: Pick<Document, "id" | "name" | "size">,
+  versionId?: string,
+): Promise<void> {
   if (downloading) throw new Error("download_busy");
   if (document.size < 0 || document.size > MAX_BYTES) throw new Error("file_too_large");
   downloading = true;
@@ -90,7 +93,8 @@ export async function downloadManagerDocument(document: Pick<Document, "id" | "n
   try {
     await KeyCloakService.ensureFreshToken(30);
     if (managerActor() !== actor) throw new Error("account_changed");
-    const response = await fetch(`/control-plane/v1/documents/${encodeURIComponent(document.id)}/content`, {
+    const path = versionId ? `/versions/${encodeURIComponent(versionId)}/content` : "/content";
+    const response = await fetch(`/control-plane/v1/documents/${encodeURIComponent(document.id)}${path}`, {
       headers: { Authorization: `Bearer ${KeyCloakService.GetToken() ?? ""}` },
       cache: "no-store",
       signal: AbortSignal.timeout(610_000),

@@ -123,6 +123,8 @@ it("has words for every failure Control Plane reports, in both languages", () =>
     "interrupted",
     "process_refused",
     "transfer_capacity",
+    "processing_active",
+    "retrieval_pending",
     "other",
   ];
   for (const locale of [en, fr]) {
@@ -203,4 +205,25 @@ it("shows a past decision's outcome", async () => {
   await render({ ...copy, status: "done", kind: "folder.create", preview: { ...copy.preview, source: null } }, false);
   expect(container.textContent).toContain("rework.agentActions.folder.create.summary");
   expect(container.textContent).toContain("rework.agentActions.status.done");
+});
+
+it("names the document a version updates, and words its card in both languages", async () => {
+  const version: AgentActionView = {
+    ...copy,
+    kind: "document.version",
+    preview: { ...copy.preview, numbered_name: null, processed: false },
+  };
+  await render(version);
+  expect(container.textContent).toContain(
+    "rework.agentActions.document.version.summary(cr.txt|Livrables / 2027|Offre)",
+  );
+  expect(container.textContent).not.toContain("rework.agentActions.processed");
+  for (const locale of [en, fr]) {
+    expect(Object.keys(locale.rework.agentActions.document.version).sort()).toEqual([
+      "accept",
+      "question",
+      "summary",
+      "title",
+    ]);
+  }
 });

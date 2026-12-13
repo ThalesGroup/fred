@@ -1,0 +1,72 @@
+/*
+ * Copyright Thales 2026
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/* Fluid: the Dialog sets the width; the list scrolls on its own. */
+.body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-s);
+  width: 100%;
+  min-height: 0;
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-2xs);
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+/* The current version is outlined, as in a Wiki page's history. */
+.entry {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-2xs);
+  border: 2px solid transparent;
+  border-radius: var(--radius-s);
+  background: var(--surface-container-high);
+  padding: var(--spacing-xs);
+}
+
+.entry[data-current="true"] {
+  border-color: var(--secondary-container);
+}
+
+.main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.when {
+  color: var(--on-surface);
+  font: var(--font-label-medium);
+}
+
+.meta {
+  overflow: hidden;
+  color: var(--on-surface-retreat);
+  font: var(--font-label-small);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.state {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-2xs);
+  color: var(--on-surface-retreat);
+  font: var(--font-body-small);
+}
+
+.refusal {
+  color: var(--error);
+  font: var(--font-body-small);
+}

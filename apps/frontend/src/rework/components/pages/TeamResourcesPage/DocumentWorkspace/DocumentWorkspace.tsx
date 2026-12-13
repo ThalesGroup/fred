@@ -21,7 +21,7 @@ import { useDispatch, useSelector } from "react-redux";
 import { Dialog } from "@shared/molecules/Dialog/Dialog";
 import Select from "@shared/molecules/Select/Select";
 import ResourceExplorer from "@shared/organisms/ResourceExplorer/ResourceExplorer.tsx";
-import ResourceTreeDrawer from "./ResourceTreeDrawer/ResourceTreeDrawer.tsx";
+import ResourceTreeDrawer, { type TreeAction } from "./ResourceTreeDrawer/ResourceTreeDrawer.tsx";
 import type { DataTableColumn, SortState } from "@shared/molecules/DataTable/DataTable.tsx";
 import IconButton from "@shared/atoms/IconButton/IconButton.tsx";
 import IconButtonMenu from "@shared/molecules/IconButtonMenu/IconButtonMenu.tsx";
@@ -85,6 +85,7 @@ import { formatDateTime } from "../../../../utils/formatDateTime.ts";
 import CreateFolderModal from "../CreateFolderModal/CreateFolderModal.tsx";
 import ManageLabelsModal from "../ManageLabelsModal/ManageLabelsModal.tsx";
 import RenameModal from "../RenameModal/RenameModal.tsx";
+import { DocumentVersionsDialog } from "../DocumentVersionsDialog/DocumentVersionsDialog";
 import {
   CopyToFolderDialog,
   copyRefusal,
@@ -214,7 +215,7 @@ const pathIsWithinFolder = (path: string | null, folder: string) =>
 const renamedFolderPath = (path: string | null, oldFull: string, newFull: string) =>
   pathIsWithinFolder(path, oldFull) ? `${newFull}${path!.slice(oldFull.length)}` : path;
 
-type DocMenuAction = "copyName" | "rename" | "copyTo" | "download" | "searchable" | "relaunch" | "delete" | "labels";
+type DocMenuAction = TreeAction;
 
 function rowKey(row: Row): string {
   return row.kind === "folder" ? `folder:${row.node.full}` : `doc:${row.doc.identity.document_uid}`;
@@ -476,6 +477,7 @@ function DocumentWorkspace({
   // component's own mount lifetime (see the conditional render below).
   const [labelsTarget, setLabelsTarget] = useState<DocumentMetadata | null>(null);
   const [copyTarget, setCopyTarget] = useState<ResourceDocument | null>(null);
+  const [versionsTarget, setVersionsTarget] = useState<ResourceDocument | null>(null);
   // One request key per destination while the copy dialog is open: copying again after a
   // failure or a lost reply retries the same copy instead of adding another one.
   const copyKeys = useRef(new Map<string, string>());
@@ -1787,6 +1789,13 @@ function DocumentWorkspace({
         label: t("rework.resources.action.copyTo"),
         icon: { category: "outlined", type: "file_copy" },
       });
+      // Listing and downloading versions needs Read; adding one, Write (in the dialog).
+      options.push({
+        value: "versions",
+        key: "versions",
+        label: t("rework.resources.action.versions"),
+        icon: { category: "outlined", type: "history" },
+      });
     }
     if (canCreateFolder) {
       // Labels are descriptive metadata, not resource management — only
@@ -1835,7 +1844,10 @@ function DocumentWorkspace({
     }
     return doc.managerDocument
       ? options.map((option) =>
-          option.value === "delete" || option.value === "copyName" || option.value === "copyTo"
+          option.value === "delete" ||
+          option.value === "copyName" ||
+          option.value === "copyTo" ||
+          option.value === "versions"
             ? option
             : option.value === "rename"
               ? {
@@ -1901,6 +1913,7 @@ function DocumentWorkspace({
     const selectedTag = (tags ?? []).find((tag) => tag.id === tagId);
     if (value === "copyName") void copyName(doc.identity.document_name);
     if (value === "rename") setRenameTarget({ kind: "document", doc, tagId });
+    if (value === "versions" && doc.managerDocument) setVersionsTarget(doc);
     if (value === "copyTo" && doc.managerDocument) {
       copyKeys.current = new Map();
       setCopyTarget(doc);
@@ -2704,6 +2717,14 @@ function DocumentWorkspace({
           busy={isCopying}
           onCancel={() => setCopyTarget(null)}
           onCopy={(destination) => void copyDocument(copyTarget, destination)}
+        />
+      )}
+      {versionsTarget?.managerDocument && (
+        <DocumentVersionsDialog
+          key={location}
+          document={versionsTarget.managerDocument}
+          canWrite={canCreateFolder}
+          onClose={() => setVersionsTarget(null)}
         />
       )}
       {renameTarget && (

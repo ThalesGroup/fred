@@ -30,6 +30,7 @@ import styles from "./AgentActionCard.module.css";
 const ICON: Record<AgentActionKind, IconType> = {
   "folder.create": "create_new_folder",
   "document.copy": "drive_file_move",
+  "document.version": "history",
   "process.link_deliverable": "account_tree",
 };
 

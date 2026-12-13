@@ -1236,6 +1236,19 @@ export const enhancedControlPlaneApi = controlPlaneApi.enhanceEndpoints({
     deleteDocument: { extraOptions: { retryUnauthorized: false }, invalidatesTags: ["Documents"] },
     renameDocument: { extraOptions: { retryUnauthorized: false }, invalidatesTags: ["Documents"] },
     copyDocument: { extraOptions: { retryUnauthorized: false }, invalidatesTags: ["Documents"] },
+    versions: { providesTags: ["Documents"], keepUnusedDataFor: 0 },
+    addVersion(endpoint) {
+      endpoint.extraOptions = { retryUnauthorized: false };
+      endpoint.invalidatesTags = ["Documents", "DocumentUploads"];
+      const query = endpoint.query!;
+      endpoint.query = (args) => {
+        const request = query(args);
+        const body = new FormData();
+        body.append("file", args.fileUpload.file);
+        return { ...(typeof request === "string" ? { url: request } : request), body, timeout: 2_000_000 };
+      };
+    },
+    copyVersion: { extraOptions: { retryUnauthorized: false }, invalidatesTags: ["Documents", "DocumentUploads"] },
     // The card and its prompt read one proposal; a decision changes it, and maybe the space.
     agentAction: { providesTags: (_result, _error, { id }) => [{ type: "AgentActions", id }] },
     acceptAgentAction: {
@@ -1451,6 +1464,9 @@ export const {
   useDeleteDocumentMutation,
   useRenameDocumentMutation,
   useCopyDocumentMutation,
+  useVersionsQuery,
+  useAddVersionMutation,
+  useCopyVersionMutation,
   useAgentActionQuery,
   useAcceptAgentActionMutation,
   useRefuseAgentActionMutation,
