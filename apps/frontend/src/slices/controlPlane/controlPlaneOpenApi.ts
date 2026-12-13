@@ -320,6 +320,13 @@ const injectedRtkApi = api.injectEndpoints({
         body: queryArg.retrievalConfirmation,
       }),
     }),
+    abandonRetrieval: build.mutation<AbandonRetrievalApiResponse, AbandonRetrievalApiArg>({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/document-processing/retrievable/${queryArg.id}/abandon`,
+        method: "POST",
+        body: queryArg.retrievalAbandon,
+      }),
+    }),
     retiredCorpora: build.query<RetiredCorporaApiResponse, RetiredCorporaApiArg>({
       query: () => ({ url: `/control-plane/v1/document-processing/vector-reindex/retired` }),
     }),
@@ -2897,6 +2904,11 @@ export type ConfirmRetrievableApiResponse = unknown;
 export type ConfirmRetrievableApiArg = {
   id: string;
   retrievalConfirmation: RetrievalConfirmation;
+};
+export type AbandonRetrievalApiResponse = unknown;
+export type AbandonRetrievalApiArg = {
+  id: string;
+  retrievalAbandon: RetrievalAbandon;
 };
 export type RetiredCorporaApiResponse = /** status 200 undefined */ RetiredCorpus[];
 export type RetiredCorporaApiArg = void;
@@ -5598,7 +5610,7 @@ export type Manifest = {
   vector_ordinals: number[];
   vectors: number;
 };
-export type ProjectionPhase = "ready" | "writing" | "applied";
+export type ProjectionPhase = "ready" | "writing" | "applied" | "failed";
 export type RetrievalWork = {
   confirmed: boolean;
   corpus_generation?: string | null;
@@ -5619,6 +5631,9 @@ export type RetrievalConfirmation = {
   operation_id: string;
   retrievable: boolean;
   step: RetrievalStep;
+};
+export type RetrievalAbandon = {
+  operation_id: string;
 };
 export type RetiredCorpus = {
   corpus_generation?: string | null;
@@ -9677,6 +9692,7 @@ export const {
   useRetrievalWorkQuery,
   useLazyRetrievalWorkQuery,
   useConfirmRetrievableMutation,
+  useAbandonRetrievalMutation,
   useRetiredCorporaQuery,
   useLazyRetiredCorporaQuery,
   useRetiredCorpusProgressMutation,

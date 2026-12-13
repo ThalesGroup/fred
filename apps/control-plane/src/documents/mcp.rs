@@ -796,8 +796,7 @@ async fn move_document(
     let (current, version) = document(&mut tx, space.id, input.document_id).await?;
     live_folder(&mut tx, space.id, input.folder_id).await?;
     let moved =
-        super::moves::move_document_in(&mut tx, &space, &bound.person, current.id, input.folder_id)
-            .await?;
+        super::moves::move_document_in(&mut tx, &space, current.id, input.folder_id).await?;
     tx.rollback().await?;
     let destination = located(state, space.id, Some(input.folder_id)).await?;
     if !moved {
@@ -841,9 +840,7 @@ async fn move_folder(
     if let Some(parent) = input.parent_id {
         live_folder(&mut tx, space.id, parent).await?;
     }
-    let moved =
-        super::moves::move_folder_in(&mut tx, &space, &bound.person, current.id, input.parent_id)
-            .await?;
+    let moved = super::moves::move_folder_in(&mut tx, &space, current.id, input.parent_id).await?;
     tx.rollback().await?;
     if !moved {
         return Ok(Proposal::AlreadyDone(Outcome {

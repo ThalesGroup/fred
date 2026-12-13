@@ -251,21 +251,29 @@ async fn replay_without_admission(
     );
     enabled(true).await.unwrap();
 }
-async fn verify_terminal_replay(d: &Documents, p: &Processing, work: &Work, done: &Summary) {
-    let (published_generation, saved) = published(&d.e.pool, work.document_id).await;
-    let generation = saved.generation;
-    let mut restarted = Processing {
+/// Another instance of `p`'s service, which cannot reach Temporal: what it admits is
+/// committed, and only SQL recovers it.
+async fn offline(d: &Documents, p: &Processing) -> Processing {
+    let mut config = p.config.clone();
+    config.temporal.host = "127.0.0.1:1".into();
+    config.temporal.connect_timeout_seconds = 1;
+    Processing {
         pool: sqlx::PgPool::connect_with(p.pool.connect_options().as_ref().clone())
             .await
             .unwrap(),
         terms: p.terms.clone(),
         installation: p.installation,
-        config: p.config.clone(),
         auth: d.identity.auth().await,
         originals: p.originals.clone(),
         derived: p.derived.clone(),
-        contract: WorkerContract::load(&p.config.worker_contract_file, "ingestion").unwrap(),
-    };
+        contract: WorkerContract::load(&config.worker_contract_file, "ingestion").unwrap(),
+        config,
+    }
+}
+async fn verify_terminal_replay(d: &Documents, p: &Processing, work: &Work, done: &Summary) {
+    let (published_generation, saved) = published(&d.e.pool, work.document_id).await;
+    let generation = saved.generation;
+    let restarted = offline(d, p).await;
     use control_plane::processing::retrievable::{RetrievalConfirmation, SetRetrievable};
     let row = store::row(&d.e.pool, work.processing_id).await.unwrap();
     let mut inconsistent = saved.clone();
@@ -289,8 +297,6 @@ async fn verify_terminal_replay(d: &Documents, p: &Processing, work: &Work, done
         .is_err()
     );
     use control_plane::processing::retrievable::RetrievalStep;
-    restarted.config.temporal.host = "127.0.0.1:1".into();
-    restarted.config.temporal.connect_timeout_seconds = 1;
     // Admit through production code, with delivery unavailable. Another service
     // instance must recover the same command from SQL, without any local memory.
     assert!(
@@ -3840,4 +3846,186 @@ async fn vector_reindex_changes_one_model_resumes_checkpoints_and_finishes_atomi
         original.id
     );
     assert!(sqlx::query_scalar::<_,bool>("select exists(select 1 from vector_corpus_retirement where organization_id=$1 and corpus_generation is null)").bind(work.organization_id).fetch_one(&d.e.pool).await.unwrap());
+}
+
+/// A document in search that "writer" moved: its re-projection waits for a writer.
+/// Returns the document and the command.
+async fn reprojecting(d: &Documents, name: &str) -> (Uuid, Uuid) {
+    use crate::document_moves::{searchable, stored};
+    let space = d.folder.space_id;
+    let document = stored(&d.e, space, d.folder.id, name).await;
+    searchable(&d.e, document.id).await;
+    let archives = control_plane::spaces::create_folder(
+        &d.e.pool,
+        "writer",
+        space,
+        None,
+        format!("Archives {name}"),
+    )
+    .await
+    .unwrap();
+    control_plane::documents::moves::move_document(&d.e.pool, "writer", document.id, archives.id)
+        .await
+        .unwrap();
+    let operation = sqlx::query_scalar("select retrieval_id from document where id=$1")
+        .bind(document.id)
+        .fetch_one(&d.e.pool)
+        .await
+        .unwrap();
+    (document.id, operation)
+}
+
+fn retrieval_step(
+    operation: Uuid,
+    step: control_plane::processing::retrievable::RetrievalStep,
+) -> control_plane::processing::retrievable::RetrievalConfirmation {
+    control_plane::processing::retrievable::RetrievalConfirmation {
+        operation_id: operation,
+        retrievable: true,
+        step,
+    }
+}
+
+fn problem(error: control_plane::error::AppError) -> &'static str {
+    match error {
+        control_plane::error::AppError::Problem { code, .. } => code,
+        other => panic!("expected a coded refusal, got {other:?}"),
+    }
+}
+
+/// The inclusion command's phase, whether it is pending, and whether the document is in
+/// search for SQL.
+async fn command_state(d: &Documents, document: Uuid) -> (Option<String>, bool, bool) {
+    sqlx::query_as(
+        "select retrieval_phase, retrievable_pending, retrievable from document where id=$1",
+    )
+    .bind(document)
+    .fetch_one(&d.e.pool)
+    .await
+    .unwrap()
+}
+
+// Deleting a document ends an inclusion command no writer claimed yet, so the dispatcher
+// has nothing left to deliver for it; a writer that claimed one finishes first.
+#[tokio::test]
+#[ignore = "needs disposable PostgreSQL and SeaweedFS"]
+async fn deleting_a_document_ends_its_unclaimed_inclusion_command() {
+    use control_plane::processing::retrievable::RetrievalStep;
+    let (d, p) = Box::pin(setup()).await;
+    let mut lifecycle = control_plane::lifecycle::Lifecycle::default();
+    lifecycle.config.enabled = true;
+    let (waiting, operation) = reprojecting(&d, "waiting.pdf").await;
+    let (claimed, claim) = reprojecting(&d, "claimed.pdf").await;
+    p.confirm_retrievable(claimed, retrieval_step(claim, RetrievalStep::Claim))
+        .await
+        .unwrap();
+    let refused = lifecycle
+        .accept_document(&d.e.pool, "writer", claimed, None, false)
+        .await
+        .unwrap_err();
+    assert_eq!(problem(refused), "processing_active");
+    lifecycle
+        .accept_document(&d.e.pool, "writer", waiting, None, false)
+        .await
+        .unwrap();
+    assert_eq!(command_state(&d, waiting).await, (None, false, true));
+    let late = p.retrieval_work(waiting, operation).await.err().unwrap();
+    assert_eq!(problem(late), "retrieval_command_missing");
+    let delivered: Vec<Uuid> =
+        sqlx::query_scalar("select id from document where retrievable_pending")
+            .fetch_all(&d.e.pool)
+            .await
+            .unwrap();
+    assert_eq!(delivered, [claimed]);
+}
+
+// A move's re-projection is nobody's request: it goes on when the mover loses Write. A
+// person's command no writer claimed yet goes on in the name of whoever asks again.
+#[tokio::test]
+#[ignore = "needs disposable PostgreSQL and SeaweedFS"]
+async fn an_inclusion_command_outlives_its_authors_access() {
+    use control_plane::processing::retrievable::{RetrievalStep, SetRetrievable};
+    let (d, p) = Box::pin(setup()).await;
+    let space = d.folder.space_id;
+    let (moved, operation) = reprojecting(&d, "moved.pdf").await;
+    let toggled = crate::document_moves::stored(&d.e, space, d.folder.id, "toggled.pdf").await;
+    crate::document_moves::searchable(&d.e, toggled.id).await;
+    let toggle = Uuid::new_v4();
+    sqlx::query("update document set retrieval_id=$2,retrieval_actor='writer',retrieval_target=false,retrieval_phase='ready',retrieval_confirmed=false where id=$1")
+        .bind(toggled.id).bind(toggle).execute(&d.e.pool).await.unwrap();
+    control_plane::spaces::revoke(&d.e.pool, "alice", space, Role::Editor, "writer")
+        .await
+        .unwrap();
+    crate::grant(&d.e, space, Role::Editor, "reader").await;
+    p.retrieval_work(moved, operation).await.unwrap();
+    p.confirm_retrievable(moved, retrieval_step(operation, RetrievalStep::Claim))
+        .await
+        .unwrap();
+    assert!(matches!(
+        p.retrieval_work(toggled.id, toggle).await,
+        Err(control_plane::error::AppError::Forbidden)
+    ));
+    let asked = offline(&d, &p)
+        .await
+        .set_retrievable("reader", toggled.id, SetRetrievable { retrievable: false })
+        .await
+        .unwrap_err();
+    assert_eq!(problem(asked), "retrieval_pending");
+    let (id, actor): (Uuid, String) =
+        sqlx::query_as("select retrieval_id, retrieval_actor from document where id=$1")
+            .bind(toggled.id)
+            .fetch_one(&d.e.pool)
+            .await
+            .unwrap();
+    assert_eq!((id, actor.as_str()), (toggle, "reader"));
+    p.retrieval_work(toggled.id, toggle).await.unwrap();
+}
+
+// A command the worker abandons ends failed: out of search, no longer delivered, deaf to
+// late callbacks, and a new request starts a new one.
+#[tokio::test]
+#[ignore = "needs disposable PostgreSQL and SeaweedFS"]
+async fn an_abandoned_inclusion_command_ends_failed() {
+    use control_plane::processing::retrievable::{RetrievalAbandon, RetrievalStep, SetRetrievable};
+    let (d, p) = Box::pin(setup()).await;
+    let (moved, operation) = reprojecting(&d, "abandoned.pdf").await;
+    p.confirm_retrievable(moved, retrieval_step(operation, RetrievalStep::Claim))
+        .await
+        .unwrap();
+    let abandon = |operation_id| RetrievalAbandon { operation_id };
+    p.abandon_retrieval(moved, abandon(operation))
+        .await
+        .unwrap();
+    let failed = (Some("failed".to_owned()), false, false);
+    assert_eq!(command_state(&d, moved).await, failed);
+    for step in [RetrievalStep::Applied, RetrievalStep::Confirm] {
+        let late = p
+            .confirm_retrievable(moved, retrieval_step(operation, step))
+            .await
+            .unwrap_err();
+        assert_eq!(problem(late), "retrieval_projection_uncertain");
+    }
+    p.abandon_retrieval(moved, abandon(operation))
+        .await
+        .unwrap();
+    p.abandon_retrieval(moved, abandon(Uuid::new_v4()))
+        .await
+        .unwrap();
+    assert_eq!(command_state(&d, moved).await, failed);
+    let asked = offline(&d, &p)
+        .await
+        .set_retrievable("writer", moved, SetRetrievable { retrievable: true })
+        .await
+        .unwrap_err();
+    assert_eq!(problem(asked), "retrieval_pending");
+    let again: Uuid = sqlx::query_scalar("select retrieval_id from document where id=$1")
+        .bind(moved)
+        .fetch_one(&d.e.pool)
+        .await
+        .unwrap();
+    assert_ne!(again, operation);
+    assert_eq!(
+        command_state(&d, moved).await,
+        (Some("ready".to_owned()), true, false)
+    );
 }

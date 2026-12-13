@@ -40,9 +40,11 @@ def projection(monkeypatch):
     client = Mock()
     client.get.side_effect = lambda _: dict(state)
 
-    def post(_path, body):
+    def post(path, body):
         assert str(body.operation_id) == state["operation_id"]
-        if body.step == "claim":
+        if path.endswith("/abandon"):
+            state.update(phase="failed", confirmed=True, retrievable=False)
+        elif body.step == "claim":
             if state["phase"] != "ready":
                 raise retrievable.ManagerError("retrieval_projection_uncertain", permanent=True)
             state["phase"] = "writing"
@@ -107,7 +109,7 @@ def test_verification_failure_never_confirms(projection):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("failure", ["temporary", "closed", "lost", "uncertain"])
+@pytest.mark.parametrize("failure", ["temporary", "closed", "lost", "uncertain", "abandoned"])
 async def test_temporal_recovery(projection, failure):
     host = os.environ.get("CONTROL_PLANE_IT_TEMPORAL")
     if not host:
@@ -119,31 +121,37 @@ async def test_temporal_recovery(projection, failure):
     p.failures["lost"] = failure == "lost"
     if failure == "uncertain":
         p.vectors.set_chunk_facts.side_effect = RuntimeError("remote writer outcome unknown")
+    if failure == "abandoned":
+        p.vectors.verify_chunk_facts.side_effect = retrievable.ManagerError("integrity_failure", permanent=True)
     with ThreadPoolExecutor(max_workers=4) as executor:
         async with Worker(
             client,
             task_queue=queue,
             workflows=[SetDocumentRetrievable],
-            activities=[retrievable.set_document_retrievable, retrievable.record_retrievable_applied, retrievable.confirm_document_retrievable],
+            activities=[retrievable.set_document_retrievable, retrievable.record_retrievable_applied, retrievable.confirm_document_retrievable, retrievable.abandon_document_retrievable],
             activity_executor=executor,
         ):
 
             async def run():
                 return await client.execute_workflow(SetDocumentRetrievable.run, p.command, id=workflow_id, task_queue=queue, id_reuse_policy=WorkflowIDReusePolicy.ALLOW_DUPLICATE_FAILED_ONLY)
 
-            if failure in ("closed", "uncertain"):
+            if failure in ("closed", "uncertain", "abandoned"):
                 with pytest.raises(WorkflowFailureError):
                     await run()
                 if failure == "uncertain":
+                    # A run that failed is retried; one that finds the writer uncertain
+                    # can never apply the command, and abandons it.
+                    assert p.state["phase"] == "writing"
                     with pytest.raises(WorkflowFailureError):
                         await run()
-                    assert not p.state["confirmed"]
-                else:
+                if failure == "closed":
                     await run()
             else:
                 await run()
             assert p.vectors.set_chunk_facts.call_count == 1
-            if failure != "uncertain":
+            if failure in ("uncertain", "abandoned"):
+                assert p.state["phase"] == "failed" and not p.state["retrievable"]
+            else:
                 assert p.state["confirmed"]
                 with pytest.raises(WorkflowAlreadyStartedError):
                     await run()
@@ -253,7 +261,7 @@ async def test_terminated_workflow_cannot_overlap_a_live_writer(projection):
             client,
             task_queue=queue,
             workflows=[SetDocumentRetrievable],
-            activities=[retrievable.set_document_retrievable, retrievable.record_retrievable_applied, retrievable.confirm_document_retrievable],
+            activities=[retrievable.set_document_retrievable, retrievable.record_retrievable_applied, retrievable.confirm_document_retrievable, retrievable.abandon_document_retrievable],
             activity_executor=executor,
         ):
             handle = await client.start_workflow(SetDocumentRetrievable.run, p.command, id=workflow_id, task_queue=queue)
@@ -262,7 +270,9 @@ async def test_terminated_workflow_cannot_overlap_a_live_writer(projection):
                 await handle.terminate("fixture: writer thread remains alive")
                 with pytest.raises(WorkflowFailureError):
                     await client.execute_workflow(SetDocumentRetrievable.run, p.command, id=workflow_id, task_queue=queue, id_reuse_policy=WorkflowIDReusePolicy.ALLOW_DUPLICATE_FAILED_ONLY)
+                # The new run starts no second writer: it abandons the command, which
+                # leaves the document out of search whatever the first writer does.
                 assert p.vectors.set_chunk_facts.call_count == 1
-                assert p.state["phase"] == "writing" and not p.state["confirmed"]
+                assert p.state["phase"] == "failed" and not p.state["retrievable"]
             finally:
                 release.set()

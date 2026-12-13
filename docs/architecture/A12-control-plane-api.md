@@ -125,6 +125,7 @@ Operations: [`/admin`](#admin-routes) · [`/agent-actions`](#agent-actions-route
 | POST | `/document-processing/cleanup` | `cleaned` | Required |
 | GET | `/document-processing/retrievable/{id}` | `retrieval_work` | Required |
 | POST | `/document-processing/retrievable/{id}` | `confirm_retrievable` | Required |
+| POST | `/document-processing/retrievable/{id}/abandon` | `abandon_retrieval` | Required |
 | GET | `/document-processing/vector-reindex/retired` | `retired_corpora` | Required |
 | POST | `/document-processing/vector-reindex/retired` | `retired_corpus_progress` | Required |
 | POST | `/document-processing/vector-reindex/{id}` | `vector_reindex_progress` | Required |

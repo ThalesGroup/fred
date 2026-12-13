@@ -157,7 +157,7 @@ class RetrievalWork(Contract):
     space_id: UUID
     folder_path: str
     confirmed: bool
-    phase: Literal["ready", "writing", "applied"]
+    phase: Literal["ready", "writing", "applied", "failed"]
 
     @property
     def facts(self) -> dict[str, bool | str]:
@@ -169,3 +169,7 @@ class RetrievalConfirmation(Contract):
     step: Literal["claim", "applied", "confirm"]
     operation_id: UUID
     retrievable: bool
+
+
+class RetrievalAbandon(Contract):
+    operation_id: UUID

@@ -45,6 +45,8 @@ const DISPATCH_CONCURRENCY: usize = 16;
 const RECONCILE_INTERVAL: Duration = Duration::from_secs(120);
 /// An uncertain delivery is retried after this delay, reconciled by workflow identity.
 const RETRY_DELAY: Duration = Duration::from_secs(15);
+/// An inclusion command whose runs keep failing is delivered again at most this late.
+const MAX_RETRY_DELAY: Duration = Duration::from_secs(1800);
 
 async fn connect(config: &ProcessingConfig) -> Result<Client> {
     connect_temporal(&config.temporal, config.limits.queue_seconds).await
@@ -271,7 +273,7 @@ pub(crate) async fn deliver_workflow(
     row: WorkflowDelivery<'_>,
 ) -> Result<(String, bool)> {
     if row.describe_first {
-        match describe(client, config, &row).await {
+        match describe(client, config, row.workflow_id, row.run_id).await {
             Ok(result) => return Ok(result),
             Err(error) if error.code() == Code::NotFound && row.may_start => {}
             Err(_) => anyhow::bail!("workflow history unavailable"),
@@ -312,22 +314,26 @@ pub(crate) async fn deliver_workflow(
     match client.start_workflow_execution(Request::new(request)).await {
         Ok(reply) => Ok((reply.into_inner().run_id, false)),
         Err(e) if e.code() == Code::AlreadyExists => {
-            describe(client, config, &row).await.map_err(Into::into)
+            describe(client, config, row.workflow_id, row.run_id)
+                .await
+                .map_err(Into::into)
         }
         Err(_) => anyhow::bail!("workflow start uncertain"),
     }
 }
+/// The run of `workflow_id` (its latest without `run_id`), and whether it closed.
 async fn describe(
     client: &mut Client,
     config: &crate::lifecycle::policy::TemporalConfig,
-    row: &WorkflowDelivery<'_>,
+    workflow_id: &str,
+    run_id: Option<&str>,
 ) -> std::result::Result<(String, bool), temporalio_client::tonic::Status> {
     let result = client
         .describe_workflow_execution(Request::new(DescribeWorkflowExecutionRequest {
             namespace: config.namespace.clone(),
             execution: Some(WorkflowExecution {
-                workflow_id: row.workflow_id.into(),
-                run_id: row.run_id.unwrap_or_default().into(),
+                workflow_id: workflow_id.into(),
+                run_id: run_id.unwrap_or_default().into(),
             }),
         }))
         .await?
@@ -402,13 +408,17 @@ pub async fn run(pool: PgPool, config: ProcessingConfig) {
             client = connect(&config).await.ok();
         }
         if let Some(c) = client.as_ref() {
-            if drain(&pool, &config, c).await.is_err()
-                || retrievals.deliver(&pool, &config, c).await.is_err()
-            {
+            if drain(&pool, &config, c).await.is_err() {
                 client = None;
                 tracing::warn!(
                     error_code = "processing_dispatch_retry",
                     "Processing dispatcher will reconnect"
+                );
+            } else if retrievals.deliver(&pool, &config, c).await.is_err() {
+                // Temporal outcomes are settled per command: this is the database.
+                tracing::warn!(
+                    error_code = "retrieval_dispatch_retry",
+                    "Search inclusion commands will be read again"
                 );
             }
         } else {
@@ -422,36 +432,46 @@ pub async fn run(pool: PgPool, config: ProcessingConfig) {
     }
 }
 
-/// A document retains its inclusion command until KF confirms it, so the command is its
-/// own outbox, which `Retrievals` delivers until confirmed. The workflow id is the
-/// operation, and SQL fences the writer, so a redelivery never launches a second writer.
+/// A document retains its inclusion command until it ends, so the command is its own
+/// outbox, which `Retrievals` delivers until then. The workflow id is the operation, and
+/// SQL fences the writer, so a redelivery never launches a second writer.
 pub async fn deliver_retrieval(
     config: &ProcessingConfig,
     installation: Uuid,
     document: Uuid,
     operation: Uuid,
 ) -> Result<()> {
-    retrieval(
-        &mut connect(config).await?,
-        config,
-        installation,
-        document,
-        operation,
-    )
-    .await
+    let mut client = connect(config).await?;
+    retrieval(&mut client, config, installation, document, operation)
+        .await
+        .map(drop)
 }
 
+/// Starts the command's workflow unless a run of it is under way. A run that closed with
+/// the command unconfirmed failed without abandoning it (an outage or a crash): a new run
+/// replaces it, and the result says so. A command the worker can never apply ends when
+/// it abandons it, not here.
 async fn retrieval(
     client: &mut Client,
     config: &ProcessingConfig,
     installation: Uuid,
     document: Uuid,
     operation: Uuid,
-) -> Result<()> {
+) -> Result<bool> {
     let workflow_id = format!("manager-retrievable-{installation}-{operation}");
+    let rpc = Duration::from_secs(config.temporal.rpc_timeout_seconds);
+    let replaced =
+        match tokio::time::timeout(rpc, describe(client, &config.temporal, &workflow_id, None))
+            .await?
+        {
+            Ok((_, false)) => return Ok(false),
+            Ok((_, true)) => true,
+            Err(e) if e.code() == Code::NotFound => false,
+            Err(_) => anyhow::bail!("retrieval workflow history unavailable"),
+        };
     let request = StartWorkflowExecutionRequest {
         namespace: config.temporal.namespace.clone(),
-        workflow_id: workflow_id.clone(),
+        workflow_id,
         workflow_type: Some(WorkflowType {
             name: "SetDocumentRetrievable".into(),
         }),
@@ -474,47 +494,31 @@ async fn retrieval(
         workflow_id_conflict_policy: 1,
         ..Default::default()
     };
-    match tokio::time::timeout(
-        Duration::from_secs(config.temporal.rpc_timeout_seconds),
-        client.start_workflow_execution(Request::new(request)),
-    )
-    .await?
-    {
-        Ok(_) => Ok(()),
-        Err(e) if e.code() == Code::AlreadyExists => {
-            let reply = tokio::time::timeout(
-                Duration::from_secs(config.temporal.rpc_timeout_seconds),
-                client.describe_workflow_execution(Request::new(
-                    DescribeWorkflowExecutionRequest {
-                        namespace: config.temporal.namespace.clone(),
-                        execution: Some(WorkflowExecution {
-                            workflow_id,
-                            run_id: String::new(),
-                        }),
-                    },
-                )),
-            )
-            .await??
-            .into_inner();
-            anyhow::ensure!(
-                reply.workflow_execution_info.is_some_and(|i| i.status == 1),
-                "retrieval workflow is closed; SQL confirmation must be checked"
-            );
-            Ok(())
-        }
+    match tokio::time::timeout(rpc, client.start_workflow_execution(Request::new(request))).await? {
+        Ok(_) => Ok(replaced),
+        // Another delivery started it meanwhile, or its run completed: nothing to replace.
+        Err(e) if e.code() == Code::AlreadyExists => Ok(false),
         Err(_) => anyhow::bail!("retrieval delivery uncertain"),
     }
 }
 
-/// The unconfirmed inclusion commands this dispatcher delivered, each with when it is
-/// delivered again: SQL holds the commands, so a restart only delivers each once more.
+/// When this dispatcher visits each unconfirmed inclusion command again, and how many
+/// visits in a row found its run failed or Temporal unreachable. SQL holds the commands,
+/// so a restart only visits each once more.
 #[derive(Default)]
-pub struct Retrievals(std::collections::HashMap<Uuid, tokio::time::Instant>);
+pub struct Retrievals(std::collections::HashMap<Uuid, Visit>);
+
+struct Visit {
+    at: tokio::time::Instant,
+    setbacks: u32,
+}
 
 impl Retrievals {
-    /// Delivers each unconfirmed inclusion command when first seen, then again at the
-    /// reconcile cadence until the worker confirms it: one whose delivery was lost (an
-    /// outage during a move or a toggle) is not stranded out of search.
+    /// Delivers each unconfirmed inclusion command when first seen, then visits it at the
+    /// reconcile cadence until it ends: one whose delivery was lost (an outage during a
+    /// move or a toggle) is not stranded out of search. A run that keeps failing is
+    /// started again later and later. Errs only when SQL cannot be read; Temporal outcomes
+    /// are logged once per visit, not per command.
     pub async fn deliver(
         &mut self,
         pool: &PgPool,
@@ -532,28 +536,73 @@ impl Retrievals {
         self.0.retain(|operation, _| pending.contains(operation));
         let due: Vec<_> = commands
             .into_iter()
-            .filter(|c| self.0.get(&c.2).is_none_or(|at| *at <= now))
+            .filter(|c| self.0.get(&c.2).is_none_or(|visit| visit.at <= now))
             .collect();
-        let delivered: Vec<(Uuid, bool)> = stream::iter(due)
+        let outcomes: Vec<(Uuid, Result<bool>)> = stream::iter(due)
             .map(|(installation, document, operation)| {
                 let mut client = client.clone();
                 async move {
-                    let result =
+                    let outcome =
                         retrieval(&mut client, config, installation, document, operation).await;
-                    if let Err(error) = &result {
-                        tracing::warn!(document_id=%document, operation_id=%operation, error=%error,
-                            error_code="retrieval_delivery_uncertain", "Search inclusion will be delivered again");
-                    }
-                    (operation, result.is_ok())
+                    (operation, outcome)
                 }
             })
             .buffer_unordered(DISPATCH_CONCURRENCY)
             .collect()
             .await;
-        for (operation, ok) in delivered {
-            let delay = if ok { RECONCILE_INTERVAL } else { RETRY_DELAY };
-            self.0.insert(operation, now + delay);
+        let (mut replaced, mut uncertain) = (0, 0);
+        let mut error = None;
+        for (operation, outcome) in outcomes {
+            let setbacks = self.0.get(&operation).map_or(0, |visit| visit.setbacks);
+            let setbacks = match outcome {
+                Ok(false) => 0,
+                Ok(true) => {
+                    replaced += 1;
+                    setbacks + 1
+                }
+                Err(e) => {
+                    uncertain += 1;
+                    error = Some(e);
+                    setbacks + 1
+                }
+            };
+            let at = now + delay(setbacks);
+            self.0.insert(operation, Visit { at, setbacks });
+        }
+        if replaced > 0 {
+            tracing::warn!(
+                commands = replaced,
+                error_code = "retrieval_run_failed",
+                "Search inclusion runs that failed were started again"
+            );
+        }
+        if let Some(error) = error {
+            tracing::warn!(commands = uncertain, error = %error,
+                error_code = "retrieval_delivery_uncertain", "Search inclusion will be delivered again");
         }
         Ok(())
+    }
+}
+
+/// The next visit of a command: at the reconcile cadence while its run is under way,
+/// else after a delay that doubles with each setback in a row, up to `MAX_RETRY_DELAY`.
+fn delay(setbacks: u32) -> Duration {
+    match setbacks {
+        0 => RECONCILE_INTERVAL,
+        n => RETRY_DELAY
+            .saturating_mul(1 << (n - 1).min(16))
+            .min(MAX_RETRY_DELAY),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_failing_inclusion_command_is_delivered_later_and_later() {
+        let delays: Vec<u64> = (0..10).map(|n| delay(n).as_secs()).collect();
+        assert_eq!(delays, [120, 15, 30, 60, 120, 240, 480, 960, 1800, 1800]);
+        assert_eq!(delay(u32::MAX), MAX_RETRY_DELAY);
     }
 }

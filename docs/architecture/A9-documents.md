@@ -239,11 +239,21 @@ with a new inclusion command that keeps its inclusion (`retrievable::reproject`)
 the move's transaction: it is out of search while the worker writes the new placement
 on its chunks, then is found where it now is. The deferred `document_moved` and
 `folder_moved` triggers refuse a move that leaves a document in search without that
-command. The commit wakes the processing dispatcher, which delivers every
-unconfirmed inclusion command and delivers it again until the worker confirms it
+command. That command is in nobody's name: the move was already authorized, so the
+mover losing Write does not strand it.
+
+Every inclusion command ends. The commit wakes the processing dispatcher, which
+delivers every unconfirmed command and visits it again until it ends
 (`dispatch::Retrievals`); the workflow id is the command's id and SQL fences the
-writer, so a lost delivery only delays the document's return to search. Anyone
-with Write asking for the same inclusion is answered from the same command.
+writer, so a lost delivery only delays the document's return to search. A run that
+failed is started again after a delay that doubles each time, up to 30 minutes. A
+command the worker can never apply (an uncertain writer, a projection that does not
+verify, an author who lost Write) is abandoned: it ends `failed`, the document stays
+out of search, and including it again starts a new command. Deleting a document ends
+a command no writer claimed yet, and waits for one a writer did (`processing_active`):
+a deleted document holds no command. Anyone with Write asking for the same inclusion
+is answered from the same command, which then goes on in their name while no writer
+has claimed it.
 
 Refusals change nothing: `name_conflict` (a live document or pending upload of that
 name, or a sibling folder), `processing_active` (processing or an inclusion command

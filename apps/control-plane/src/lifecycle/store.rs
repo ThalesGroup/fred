@@ -477,7 +477,16 @@ impl Lifecycle {
                 "document deletion is disabled by configuration".into(),
             ));
         }
-        if crate::documents::busy(&mut **tx, document_id).await? {
+        // A writer holding an inclusion command finishes first; one no writer claimed yet
+        // ends with the document: a deleted document holds no inclusion command.
+        let writing: bool = sqlx::query_scalar(
+            "select document_busy(id) or (retrievable_pending and retrieval_phase<>'ready')
+             from document where id=$1",
+        )
+        .bind(document_id)
+        .fetch_one(&mut **tx)
+        .await?;
+        if writing {
             return Err(crate::processing::conflict("processing_active"));
         }
         let space_id = space.id;
@@ -488,7 +497,10 @@ impl Lifecycle {
             .bind(operation).bind(document_id).bind(TargetKind::Document).bind(space_id).bind(space.organization).bind(actor).bind(requested_at).bind(due_at).bind(rule).bind(session).fetch_one(&mut **tx).await?;
         // The database adjusts used storage bytes and schedules obsolete content cleanup.
         sqlx::query(
-            "update document set deletion_id = $2, purge_after = clock_timestamp() where id = $1",
+            "update document set deletion_id = $2, purge_after = clock_timestamp(),
+                retrieval_id = null, retrieval_actor = null, retrieval_target = null,
+                retrieval_phase = null, retrieval_confirmed = null
+             where id = $1",
         )
         .bind(document_id)
         .bind(operation)

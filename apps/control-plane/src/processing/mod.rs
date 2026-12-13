@@ -54,6 +54,9 @@ pub fn conflict(code: &'static str) -> AppError {
             "retrieval_pending" => {
                 "This document is entering or leaving search; try again once that is done."
             }
+            "retrieval_failed" => {
+                "This document could not enter or leave search: it stays out of search. Include it again to retry."
+            }
             _ => "Document processing state changed; refresh its status",
         },
     )

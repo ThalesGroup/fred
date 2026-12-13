@@ -7,7 +7,7 @@ use super::*;
 use control_plane::documents::moves::{move_document, move_folder};
 use serde_json::{Value, json};
 
-async fn stored(e: &Env, space_id: Uuid, folder_id: Uuid, name: &str) -> Document {
+pub(crate) async fn stored(e: &Env, space_id: Uuid, folder_id: Uuid, name: &str) -> Document {
     let d = Document {
         retrievable: false,
         retrievable_pending: false,
@@ -26,7 +26,7 @@ async fn stored(e: &Env, space_id: Uuid, folder_id: Uuid, name: &str) -> Documen
 }
 
 /// Puts `document` in search, as a processing with vectors and its inclusion would.
-async fn searchable(e: &Env, document: Uuid) {
+pub(crate) async fn searchable(e: &Env, document: Uuid) {
     let processing = Uuid::new_v4();
     sqlx::query("insert into document_processing(id,document_id,actor,request_key,profile,workflow_id,submission,deadline_at,profile_settings,preparation_seconds,extraction_seconds,indexing_seconds,content_id,expected_content_id,expected_generation_id) select $1,$2,'alice',$1,'fast',$1::text,'{}',now()+interval '1 hour','{}',60,60,60,current_content_id,current_content_id,published_generation from document where id=$2")
         .bind(processing).bind(document).execute(&e.pool).await.unwrap();

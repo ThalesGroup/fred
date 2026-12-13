@@ -50,7 +50,7 @@ pub(crate) async fn move_document_with(
     let (mut tx, space) =
         spaces::governance_mutation(pool, actor, space_id, Permission::Write).await?;
     join.begin(&mut tx).await?;
-    let changed = move_document_in(&mut tx, &space, actor, id, folder).await?;
+    let changed = move_document_in(&mut tx, &space, id, folder).await?;
     let agent = join.agent();
     join.written(&mut tx, &changed).await?;
     tx.commit().await?;
@@ -86,7 +86,7 @@ pub(crate) async fn move_folder_with(
     let (mut tx, space) =
         spaces::governance_mutation(pool, actor, space_id, Permission::Write).await?;
     join.begin(&mut tx).await?;
-    let changed = move_folder_in(&mut tx, &space, actor, id, parent).await?;
+    let changed = move_folder_in(&mut tx, &space, id, parent).await?;
     let agent = join.agent();
     join.written(&mut tx, &changed).await?;
     tx.commit().await?;
@@ -117,7 +117,6 @@ async fn destination(conn: &mut PgConnection, space: Uuid, id: Uuid) -> AppResul
 pub(crate) async fn move_document_in(
     tx: &mut PgConnection,
     space: &Space,
-    actor: &str,
     id: Uuid,
     folder: Uuid,
 ) -> AppResult<bool> {
@@ -135,7 +134,7 @@ pub(crate) async fn move_document_in(
         .bind(folder)
         .execute(&mut *tx)
         .await?;
-    moved(tx, space, actor, &[id]).await
+    moved(tx, space, &[id]).await
 }
 
 /// Moves live folder `id` of `space` under `parent`, or to its top level, with its
@@ -145,7 +144,6 @@ pub(crate) async fn move_document_in(
 pub(crate) async fn move_folder_in(
     tx: &mut PgConnection,
     space: &Space,
-    actor: &str,
     id: Uuid,
     parent: Option<Uuid>,
 ) -> AppResult<bool> {
@@ -230,18 +228,13 @@ pub(crate) async fn move_folder_in(
     .bind(&path)
     .fetch_all(&mut *tx)
     .await?;
-    moved(tx, space, actor, &documents).await
+    moved(tx, space, &documents).await
 }
 
 /// The moved `documents` that are in search leave it until re-projected; none can be
 /// while the organization's corpus is rebuilt.
-async fn moved(
-    tx: &mut PgConnection,
-    space: &Space,
-    actor: &str,
-    documents: &[Uuid],
-) -> AppResult<bool> {
-    if reproject(tx, documents, actor).await? {
+async fn moved(tx: &mut PgConnection, space: &Space, documents: &[Uuid]) -> AppResult<bool> {
+    if reproject(tx, documents).await? {
         crate::processing::reindex::require_writable(tx, space.organization).await?;
     }
     Ok(true)

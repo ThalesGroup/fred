@@ -105,8 +105,7 @@ pub async fn batch(
         "select exists(select 1 from document_upload u where u.put_pending and
           (u.session_id=$2 or u.space_id in (select id from space where deletion_id=$1)))
          or exists(select 1 from generation g join document d on d.id=g.document_id
-          where d.deletion_id=$1 and (cardinality(g.pending_writes)>0 or cardinality(g.pending_workspaces)>0))
-         or exists(select 1 from document d where d.deletion_id=$1 and d.retrieval_phase='writing')",
+          where d.deletion_id=$1 and (cardinality(g.pending_writes)>0 or cardinality(g.pending_workspaces)>0))",
     )
     .bind(id)
     .bind(receipt.target_id)
@@ -149,7 +148,6 @@ pub async fn batch(
             "select d.id from document d
              where d.deletion_id = $1
                and d.original_cleaned_at is not null
-               and d.retrieval_phase is distinct from 'writing'
                and not exists (select 1 from document_upload u where u.target_document_id=d.id and u.put_pending)
                and (d.purged_at is not null or not exists (
                    select 1 from document_processing p

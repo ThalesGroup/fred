@@ -253,11 +253,21 @@ async fn confirm_retrievable(
 ) -> AppResult<()> {
     service(&s)?.confirm_retrievable(id, input).await
 }
+#[utoipa::path(post,path="/document-processing/retrievable/{id}/abandon",params(("id"=Uuid,Path)),request_body=super::retrievable::RetrievalAbandon,responses((status=200),(status=400,body=crate::error::ErrorBody),(status=401,body=crate::error::ErrorBody),(status=403,body=crate::error::ErrorBody),(status=422,body=crate::error::ErrorBody),(status=503,body=crate::error::ErrorBody)))]
+async fn abandon_retrieval(
+    State(s): State<AppState>,
+    Worker: Worker,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiJson(input): ApiJson<super::retrievable::RetrievalAbandon>,
+) -> AppResult<()> {
+    service(&s)?.abandon_retrieval(id, input).await
+}
 pub fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .merge(super::reindex::routes())
         .routes(routes!(set_retrievable))
         .routes(routes!(retrieval_work, confirm_retrievable))
+        .routes(routes!(abandon_retrieval))
         .routes(routes!(vectors))
         .routes(routes!(writes))
         .routes(routes!(cleanup, cleaned))

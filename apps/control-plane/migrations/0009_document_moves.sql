@@ -32,8 +32,25 @@ end $$;
 comment on trigger kb_source_placement on document is
     'assertion: consistency - managed source placement and name are immutable; no document moves into a managed folder';
 
+-- An inclusion command ends confirmed, or `failed` when the worker cannot apply it: the
+-- document is then out of search until someone includes it again. A move's re-projection
+-- is nobody's request (no actor): the move that caused it was already authorized. A
+-- deleted document holds no command: deletion ends one no writer claimed, and waits for
+-- a writer that did.
+alter table document
+    drop constraint document_retrieval_phase_check,
+    add constraint document_retrieval_phase_check
+        check (retrieval_phase in ('ready', 'writing', 'applied', 'failed')),
+    drop constraint document_retrieval_command,
+    add constraint document_retrieval_command check (
+        num_nulls(retrieval_id, retrieval_target, retrieval_phase, retrieval_confirmed) in (0, 4)
+        and (retrieval_id is not null or retrieval_actor is null)
+        and (retrieval_phase is distinct from 'failed' or retrieval_confirmed)),
+    add constraint document_retrieval_settled
+        check (deletion_id is null or retrieval_id is null);
+
 -- Unconfirmed inclusion commands, which the processing dispatcher delivers again until
--- the worker confirms them: a move starts up to 200 at once.
+-- they end: a move starts up to 200 at once.
 create index document_retrieval_pending on document (id) where retrievable_pending;
 
 -- Whether a document's work in flight copies its placement: the busy rule, or an
