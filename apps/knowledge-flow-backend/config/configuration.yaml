@@ -366,8 +366,9 @@ embedding_model:
 # and other text generation tasks.
 chat_model:
   provider: openai # openai | azure | azure-apim | ollama | vertex-ai | vertex-ai-model-garden
-  name: "gpt-4o-mini"
+  name: mistral-small-latest
   settings:
+    base_url: https://api.mistral.ai/v1
     temperature: 0
     max_retries: 0
     timeout:
@@ -381,8 +382,9 @@ chat_model:
 preparation_worker_client_id: agentic
 vision_model:
   provider: openai
-  name: gpt-4o-mini # or gpt-4o if you want higher fidelity
+  name: mistral-small-latest
   settings:
+    base_url: https://api.mistral.ai/v1
     max_retries: 0
     timeout:
       connect: 10.0

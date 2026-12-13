@@ -29,6 +29,15 @@ The Runtime lists `ppt_builder` and `word_template` in
 `preparation.enabled_capabilities`. Keep user security, M2M and ReBAC disabled
 without a security profile. Use loopback URLs for all three APIs.
 
+Knowledge Flow's development `chat_model` (Word) and `vision_model`
+(PowerPoint) use `mistral-small-latest` at `https://api.mistral.ai/v1` through
+the OpenAI-compatible client. These settings also apply to other local text
+and vision tasks. The agent's chat catalog does not configure Knowledge Flow.
+Set `OPENAI_API_KEY` for Knowledge Flow to a Mistral key. If set,
+`KNOWLEDGE_FLOW_CHAT_API_KEY` and `KNOWLEDGE_FLOW_VISION_API_KEY` take
+precedence for their respective roles. To keep another provider, configure
+its model, endpoint and key together. Restart Knowledge Flow after changes.
+
 ## Upgrade
 
 1. Complete the [shared SQLite upgrade](shared-development-sqlite.md) if needed.
