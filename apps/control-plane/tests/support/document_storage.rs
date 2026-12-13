@@ -235,8 +235,14 @@ impl Documents {
                     .unwrap()
                     .success()
             );
-            use std::os::unix::fs::MetadataExt;
-            assert_eq!(std::fs::metadata(spool.path()).unwrap().uid(), 0);
+            // Docker Desktop and rootless daemons map container root back to the
+            // runner, so only the world-writable mode is guaranteed on every host.
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(spool.path())
+                .unwrap()
+                .permissions()
+                .mode();
+            assert_eq!(mode & 0o777, 0o777);
         }
         let mut config = bucket.config.clone();
         config.limits = limits;
@@ -408,8 +414,10 @@ async fn json_response(response: Response<Body>) -> (u16, Value) {
 async fn document_contract_guards_and_shared_project_quota() {
     let d = Documents::start_spool(8, true).await;
     use std::os::unix::fs::{MetadataExt, PermissionsExt};
+    // The service owns its private spool, whoever owns the shared parent.
+    let runner = tempfile::tempfile().unwrap().metadata().unwrap().uid();
     let private = std::fs::metadata(d._spool.path().join("private")).unwrap();
-    assert_ne!(private.uid(), 0);
+    assert_eq!(private.uid(), runner);
     assert_eq!(private.permissions().mode() & 0o777, 0o700);
     let endpoint = format!("/folders/{}/documents", d.folder.id);
     for (body, content_type, expected) in [
