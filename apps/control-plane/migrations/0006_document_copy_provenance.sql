@@ -27,6 +27,7 @@ alter table document_upload
 
 -- Where a receipt's bytes come from: the person's device (a new document or a new
 -- version), which only the person can send again, or a copy of a document, a kept
--- version or a conversation's draft, which is made again from its source.
-alter table document_upload add column kind text not null default 'upload'
+-- version or a conversation's draft, which is made again from its source. No default:
+-- every writer states it, so a copy is never taken for something to send again.
+alter table document_upload add column kind text not null
     check (kind in ('upload', 'copy'));

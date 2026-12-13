@@ -227,7 +227,7 @@ async fn folder_purge_waits_for_failed_upload_quiescence_and_cleanup() {
     sqlx::query("insert into storage_budget(space_id,scope,limit_bytes,used_bytes,reserved_bytes) values($1,'organization_total',100,0,0),($2,'local',100,0,0) on conflict do nothing")
         .bind(org.id).bind(team.id).execute(&e.pool).await.unwrap();
     let upload = Uuid::new_v4();
-    sqlx::query("insert into document_upload(id,request_key,actor,organization_id,space_id,folder_id,quota_owner,name,mime,size,sha256,object_key,status,expires_at,reserved_bytes,put_pending) values($1,$1,'writer',$2,$3,$4,$3,'pending.pdf','application/pdf',1,repeat('a',64),$1::text,'pending',now()+interval '1 hour',1,true)")
+    sqlx::query("insert into document_upload(id,request_key,actor,organization_id,space_id,folder_id,quota_owner,name,mime,size,sha256,object_key,status,expires_at,reserved_bytes,put_pending,kind) values($1,$1,'writer',$2,$3,$4,$3,'pending.pdf','application/pdf',1,repeat('a',64),$1::text,'pending',now()+interval '1 hour',1,true,'upload')")
         .bind(upload).bind(org.id).bind(team.id).bind(folder.id).execute(&e.pool).await.unwrap();
     assert!(matches!(
         l.accept_folder(&e.pool, "writer", folder.id, false, ())

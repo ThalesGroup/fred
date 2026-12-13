@@ -211,6 +211,16 @@ async fn document_versions_keep_identity_and_previous_versions() {
     .await;
     assert_eq!(status, 201, "{copied}");
     assert_eq!(identity(&d, document).await.3, sha(b"from a draft"));
+    // Each receipt states where its bytes come from: the first and the second version
+    // were sent from a device, the restored and the drafted ones copied.
+    let kinds: Vec<String> = sqlx::query_scalar(
+        "select kind from document_upload where target_document_id = $1 order by kind",
+    )
+    .bind(document)
+    .fetch_all(&d.e.pool)
+    .await
+    .unwrap();
+    assert_eq!(kinds, ["copy", "copy", "upload", "upload"]);
     // A version proposed on a version no longer current is refused.
     let (status, stale) = copy_version(
         &d,
@@ -316,10 +326,10 @@ async fn document_versions_in_transfer_refuse_processing() {
     sqlx::query(
         "insert into document_upload(id,request_key,actor,organization_id,space_id,folder_id,
             quota_owner,name,mime,size,sha256,object_key,status,expires_at,target_document_id,
-            expected_content_id,purpose,reserved_bytes)
+            expected_content_id,purpose,reserved_bytes,kind)
          select gen_random_uuid(),$2,u.actor,u.organization_id,u.space_id,
             u.folder_id,u.quota_owner,u.name,u.mime,u.size,u.sha256,u.object_key || '.next',
-            'pending',now()+interval '1 hour',d.id,d.current_content_id,'source',0
+            'pending',now()+interval '1 hour',d.id,d.current_content_id,'source',0,'upload'
          from document d join document_upload u on u.content_id = d.current_content_id
          where d.id = $1",
     )

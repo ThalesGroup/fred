@@ -3393,7 +3393,7 @@ async fn processing_content_binding_and_atomic_republication_foundation() {
     .unwrap();
     sqlx::query("insert into document_content(id,document_id,kind,object_key,mime,size,sha256,published_at) values($1,$2,'primary',$3,'text/plain',$4,$5,now())")
         .bind(candidate).bind(first_work.document_id).bind(&key).bind(bytes.len() as i64).bind(&digest).execute(&p.pool).await.unwrap();
-    sqlx::query("insert into document_upload(id,request_key,actor,organization_id,space_id,folder_id,quota_owner,name,mime,size,sha256,object_key,status,expires_at,completed_at,target_document_id,content_id,expected_content_id,reserved_bytes) select $1,$1,actor,organization_id,space_id,folder_id,quota_owner,name,'text/plain',$3,$4,$5,'stored',now(),now(),$2,$1,$2,$3-size from document_upload where id=$2")
+    sqlx::query("insert into document_upload(id,request_key,actor,organization_id,space_id,folder_id,quota_owner,name,mime,size,sha256,object_key,status,expires_at,completed_at,target_document_id,content_id,expected_content_id,reserved_bytes,kind) select $1,$1,actor,organization_id,space_id,folder_id,quota_owner,name,'text/plain',$3,$4,$5,'stored',now(),now(),$2,$1,$2,$3-size,'upload' from document_upload where id=$2")
         .bind(candidate).bind(first_work.document_id).bind(bytes.len() as i64).bind(&digest).bind(&key).execute(&p.pool).await.unwrap();
     sqlx::query("update document set retrievable=false where id=$1")
         .bind(first_work.document_id)

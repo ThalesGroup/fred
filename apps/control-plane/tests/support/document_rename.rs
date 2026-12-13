@@ -183,7 +183,7 @@ async fn document_rename_refuses_clashes_extension_changes_and_active_processing
 
     // A pending upload already holds its name in the folder.
     let upload = Uuid::new_v4();
-    sqlx::query("insert into document_upload(id,request_key,actor,organization_id,space_id,folder_id,quota_owner,name,mime,size,sha256,object_key,status,expires_at,reserved_bytes) values($1,$1,'alice',$2,$3,$4,$3,'arriving.pdf','application/pdf',1,repeat('a',64),$1::text,'pending',now()+interval '1 hour',1)")
+    sqlx::query("insert into document_upload(id,request_key,actor,organization_id,space_id,folder_id,quota_owner,name,mime,size,sha256,object_key,status,expires_at,reserved_bytes,kind) values($1,$1,'alice',$2,$3,$4,$3,'arriving.pdf','application/pdf',1,repeat('a',64),$1::text,'pending',now()+interval '1 hour',1,'upload')")
         .bind(upload).bind(org.id).bind(team.id).bind(folder.id).execute(&e.pool).await.unwrap();
     let (status, body) = patch(&app, &token, report.id, "arriving.pdf").await;
     assert_eq!(

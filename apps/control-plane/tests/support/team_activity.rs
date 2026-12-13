@@ -163,7 +163,7 @@ async fn team_activity_keeps_acknowledged_uploads_and_every_processing_attempt()
     let doc = document(team.id, Some(folder.id), "report.txt");
     environment::insert_document(&e.pool, &doc).await.unwrap();
     let upload = Uuid::new_v4();
-    sqlx::query("insert into document_upload(id,request_key,actor,organization_id,space_id,folder_id,quota_owner,name,mime,size,sha256,object_key,status,expires_at,completed_at,acknowledged_at,target_document_id) values($1,$1,'alice',$2,$3,$4,$3,'report.txt','text/plain',1,$5,$6,'stored',now(),now(),now(),$7)")
+    sqlx::query("insert into document_upload(id,request_key,actor,organization_id,space_id,folder_id,quota_owner,name,mime,size,sha256,object_key,status,expires_at,completed_at,acknowledged_at,target_document_id,kind) values($1,$1,'alice',$2,$3,$4,$3,'report.txt','text/plain',1,$5,$6,'stored',now(),now(),now(),$7,'upload')")
         .bind(upload).bind(team.organization).bind(team.id).bind(folder.id).bind("a".repeat(64))
         .bind(format!("upload/{upload}")).bind(doc.id).execute(&e.pool).await.unwrap();
     let failed = Uuid::new_v4();

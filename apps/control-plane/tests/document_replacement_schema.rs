@@ -37,10 +37,10 @@ begin
         values(result,doc,'primary',result::text,'text/plain',bytes,repeat('b',64),now());
     insert into document_upload(id,request_key,actor,organization_id,space_id,folder_id,session_id,
         quota_owner,name,mime,size,sha256,object_key,status,expires_at,completed_at,
-        target_document_id,content_id,expected_content_id,reserved_bytes,processing_profile)
+        target_document_id,content_id,expected_content_id,reserved_bytes,processing_profile,kind)
     select result,result,'alice',s.organization_id,d.space_id,d.folder_id,d.session_id,d.quota_owner,
         d.name,'text/plain',bytes,repeat('b',64),result::text,'stored',now()+interval '1 hour',now(),
-        doc,result,d.current_content_id,greatest(bytes-c.size,0),profile
+        doc,result,d.current_content_id,greatest(bytes-c.size,0),profile,'upload'
     from document d join document_content c on c.id=d.current_content_id join space s on s.id=d.space_id
     where d.id=doc;
     return result;
