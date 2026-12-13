@@ -451,27 +451,21 @@ async fn save(
         return Ok(not_done());
     };
     let key = agent_action_key(bound.session, call);
-    let receipt: Option<(Option<Uuid>, String, UploadStatus, Option<String>)> = sqlx::query_as(
-        "select folder_id, name, status, error_code from document_upload
-         where actor = $1 and request_key = $2",
-    )
-    .bind(&bound.person)
-    .bind(key)
-    .fetch_optional(&state.pool)
-    .await?;
-    let Some((placed, saved, status, error)) = receipt else {
+    let storage = state.content.as_deref().ok_or_else(super::unavailable)?;
+    // The last attempt of the card's copy, retries included.
+    let Some((_, row)) = storage.copy_receipt(&bound.person, key).await? else {
         return Ok(not_done());
     };
-    if placed != Some(input.folder_id) {
+    let receipt = row.receipt;
+    if receipt.folder_id != Some(input.folder_id) {
         return Ok(not_done());
     }
-    let document_id: Option<Uuid> = sqlx::query_scalar(
-        "select target_document_id from document_upload where actor = $1 and request_key = $2",
-    )
-    .bind(&bound.person)
-    .bind(key)
-    .fetch_one(&state.pool)
-    .await?;
+    let (saved, status, error, document_id) = (
+        receipt.name,
+        receipt.status,
+        receipt.error_code,
+        receipt.document_id,
+    );
     Ok(match status {
         UploadStatus::Stored => {
             let renamed = wanted.as_deref().is_some_and(|wanted| wanted != saved);

@@ -2954,7 +2954,7 @@ export type RenameFolderApiArg = {
   id: string;
   rename: Rename;
 };
-export type UploadApiResponse = /** status 200 Replay of a stored request key */
+export type UploadApiResponse = /** status 200 Replay of a stored request key; the receipt is its last attempt's */
   | UploadReceipt
   | /** status 201 Stored */ UploadReceipt;
 export type UploadApiArg = {
@@ -2968,9 +2968,10 @@ export type UploadApiArg = {
   profile?: Profile;
   fileUpload: FileUpload;
 };
-export type CopyDocumentApiResponse = /** status 200 Replay of a stored request key */
-  | UploadReceipt
-  | /** status 201 Copied */ UploadReceipt;
+export type CopyDocumentApiResponse =
+  /** status 200 Replay of a stored request key; the receipt is its last attempt's */
+    | UploadReceipt
+    | /** status 201 Copied */ UploadReceipt;
 export type CopyDocumentApiArg = {
   /** Destination folder */
   id: string;

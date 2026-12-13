@@ -8,9 +8,9 @@
 //! copy is stored, processed and counted like a person's upload of the same bytes.
 use super::{
     Storage, conflict, dependency_error, exceeded, invalid,
-    models::{Destination, DocumentCopy, FileMetadata, UploadReceipt, UploadRow},
+    models::{Destination, DocumentCopy, FileMetadata, UploadReceipt, UploadRow, UploadStatus},
     names, unavailable,
-    upload::{SourceUpload, replayed},
+    upload::SourceUpload,
 };
 use crate::{
     auth::CurrentUser,
@@ -178,6 +178,75 @@ fn outside_conversation_space() -> AppError {
     )
 }
 
+/// A copy's source, read and checked before any destination write: its bytes spooled
+/// under the name the copy asks for, the organization it belongs to, and the conversation
+/// it came through with the provenance an accepted agent action records.
+struct ResolvedSource {
+    spool: super::Spool,
+    /// The name asked for; the spool takes the free name the reservation finds.
+    name: String,
+    organization: Uuid,
+    conversation: Option<Conversation>,
+    provenance: Option<Provenance>,
+}
+
+/// One copy request of `actor`, as the steps after its validation see it.
+struct Copy<'a> {
+    actor: &'a str,
+    token: &'a CurrentUser,
+    key: Uuid,
+    folder: Uuid,
+    /// The requested name in its canonical form; none keeps the source's.
+    name: Option<String>,
+    fingerprint: String,
+    request: &'a DocumentCopy,
+}
+
+/// What an earlier request with the same key became.
+enum Prior {
+    /// The key is new.
+    None,
+    /// The copy is stored: replaying the key answers it.
+    Stored(Box<UploadReceipt>),
+    /// The last attempt failed: the same key retries it, linked by `retry_of`.
+    Failed(Uuid),
+}
+
+/// Reservations tried when a concurrent writer takes the chosen name first.
+const NAME_ATTEMPTS: usize = 5;
+
+impl DocumentCopy {
+    /// The request's shape, and the key of an agent's action accepted on its card.
+    fn check(&self, key: Uuid) -> AppResult<()> {
+        if self.source_document_id.is_some() == self.draft.is_some() {
+            return Err(invalid("Name exactly one source: a document or a draft."));
+        }
+        if let Some(draft) = &self.draft {
+            draft.validate()?;
+            if self.session_id.is_none() {
+                return Err(invalid("A draft is copied from its conversation."));
+            }
+        }
+        let Some(call) = self.tool_call_id.as_deref() else {
+            return Ok(());
+        };
+        let session = self
+            .session_id
+            .ok_or_else(|| invalid("An agent's action names its conversation."))?;
+        if !(1..=256).contains(&call.chars().count()) || call.chars().any(char::is_control) {
+            return Err(invalid("Invalid tool call."));
+        }
+        if key != agent_action_key(session, call) {
+            return Err(AppError::problem(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "agent_action_key",
+                "An agent's action is written with its tool call's key",
+            ));
+        }
+        Ok(())
+    }
+}
+
 impl Storage {
     /// Copies a document's current bytes, or a conversation's draft, into `folder` as a
     /// new document for `actor`.
@@ -186,9 +255,14 @@ impl Storage {
     /// A drive source must be readable by `actor` in the destination's organization; an
     /// attachment, produced file or draft is reached through `session_id`, a conversation
     /// of theirs. The destination needs Write. A name already taken gets the first free
-    /// number, `name (2).ext`. With `tool_call_id`, the copy is an agent's action the person
-    /// accepted: it stays in the conversation's space and records its agent. Replaying
-    /// `key` answers the stored receipt; the boolean says whether this call created it.
+    /// number, `name (2).ext`, also when a concurrent writer takes it first. With
+    /// `tool_call_id`, the copy is an agent's action the person accepted: it stays in the
+    /// conversation's space and records its agent. Replaying `key` answers the stored
+    /// receipt, and retries the copy when its last attempt failed; the boolean says
+    /// whether this call stored it.
+    ///
+    /// Three steps, none holding a transaction across network IO: resolve and spool the
+    /// source, reserve the name and quota, then transfer and publish like an upload.
     pub async fn copy_to_folder(
         &self,
         actor: &str,
@@ -198,65 +272,69 @@ impl Storage {
         request: &DocumentCopy,
         services: CopyServices<'_>,
     ) -> AppResult<(bool, UploadReceipt)> {
-        if usize::from(request.source_document_id.is_some()) + usize::from(request.draft.is_some())
-            != 1
-        {
-            return Err(invalid("Name exactly one source: a document or a draft."));
-        }
-        if let Some(draft) = &request.draft {
-            draft.validate()?;
-            if request.session_id.is_none() {
-                return Err(invalid("A draft is copied from its conversation."));
+        request.check(key)?;
+        let name = request.name.as_deref().map(names::canonical).transpose()?;
+        let copy = Copy {
+            actor,
+            token,
+            key,
+            folder,
+            fingerprint: fingerprint(folder, request, name.as_deref()),
+            name,
+            request,
+        };
+        let mut retry_of = match self.copy_replay(&copy).await? {
+            Prior::Stored(receipt) => return Ok((false, *receipt)),
+            Prior::Failed(attempt) => Some(attempt),
+            Prior::None => None,
+        };
+        let _permit = self
+            .admit_transfer(request.profile, services.processing)
+            .await?;
+        let mut source = self.resolve_source(&copy, services).await?;
+        let mut attempts = 0;
+        let row = loop {
+            attempts += 1;
+            let error = match self.reserve_name(&copy, &mut source, retry_of).await {
+                Ok(row) => break row,
+                Err(error) => error,
+            };
+            // A concurrent request with the same key may have won; else a concurrent
+            // writer took the name, and the next free one is tried.
+            match self.copy_replay(&copy).await? {
+                Prior::Stored(receipt) => return Ok((false, *receipt)),
+                _ if attempts == NAME_ATTEMPTS => return Err(error),
+                Prior::Failed(attempt) if retry_of != Some(attempt) => retry_of = Some(attempt),
+                _ if matches!(error, AppError::Conflict(_)) => {}
+                _ => return Err(error),
             }
-        }
-        if let Some(call) = request.tool_call_id.as_deref() {
-            let session = request
-                .session_id
-                .ok_or_else(|| invalid("An agent's action names its conversation."))?;
-            if !(1..=256).contains(&call.chars().count()) || call.chars().any(char::is_control) {
-                return Err(invalid("Invalid tool call."));
-            }
-            if key != agent_action_key(session, call) {
-                return Err(AppError::problem(
-                    StatusCode::UNPROCESSABLE_ENTITY,
-                    "agent_action_key",
-                    "An agent's action is written with its tool call's key",
-                ));
-            }
-        }
-        let processing = services.processing;
-        let wanted = request.name.as_deref().map(names::canonical).transpose()?;
-        let fingerprint = fingerprint(folder, request, wanted.as_deref());
-        if let Some(receipt) = self.copy_replay(actor, key, &fingerprint).await? {
-            return Ok((false, receipt));
-        }
+        };
+        self.complete_copy(&copy, &row, source, services.processing)
+            .await
+            .map(|receipt| (true, receipt))
+    }
+
+    /// Admission of a new transfer: uploads open, processing ready when a profile is
+    /// requested, and a free transfer slot, held until the copy ends.
+    async fn admit_transfer(
+        &self,
+        profile: Option<crate::processing::models::Profile>,
+        processing: Option<&crate::processing::Processing>,
+    ) -> AppResult<tokio::sync::OwnedSemaphorePermit> {
         if !self.config.uploads_enabled {
             return Err(unavailable());
         }
-        if request.profile.is_some() && processing.is_none_or(|p| !p.config.enabled) {
+        if profile.is_some() && processing.is_none_or(|p| !p.config.enabled) {
             return Err(crate::processing::unavailable());
         }
-        let _permit = self.uploads.clone().try_acquire_owned().map_err(|_| {
+        let permit = self.uploads.clone().try_acquire_owned().map_err(|_| {
             AppError::problem(
                 StatusCode::TOO_MANY_REQUESTS,
                 "transfer_capacity",
                 "All document transfer slots are busy",
             )
         })?;
-        let conversation = match request.session_id {
-            Some(session) => Some(self.conversation(actor, session).await?),
-            None => None,
-        };
-        let agent = request.tool_call_id.is_some();
-        let provenance = match (&conversation, request.session_id) {
-            (Some(conversation), Some(session)) if agent => Some(Provenance {
-                session,
-                agent_instance_id: conversation.agent_instance_id,
-                agent_name: conversation.agent_name.clone(),
-            }),
-            _ => None,
-        };
-        if request.profile.is_some() {
+        if profile.is_some() {
             Box::pin(
                 processing
                     .ok_or_else(crate::processing::unavailable)?
@@ -266,7 +344,31 @@ impl Storage {
             .await
             .map_err(|_| crate::processing::unavailable())?;
         }
-        let (mut spool, organization) = match (request.source_document_id, &request.draft) {
+        Ok(permit)
+    }
+
+    /// Step 1: checks that the person may read the source, then spools its bytes outside
+    /// SQL under the requested name, or the source's own. A draft is exported from its pod.
+    async fn resolve_source(
+        &self,
+        copy: &Copy<'_>,
+        services: CopyServices<'_>,
+    ) -> AppResult<ResolvedSource> {
+        let (actor, request) = (copy.actor, copy.request);
+        let agent = request.tool_call_id.is_some();
+        let conversation = match request.session_id {
+            Some(session) => Some(self.conversation(actor, session).await?),
+            None => None,
+        };
+        let provenance = match (&conversation, request.session_id) {
+            (Some(conversation), Some(session)) if agent => Some(Provenance {
+                session,
+                agent_instance_id: conversation.agent_instance_id,
+                agent_name: conversation.agent_name.clone(),
+            }),
+            _ => None,
+        };
+        let (spool, organization) = match (request.source_document_id, &request.draft) {
             (Some(document), _) => {
                 let (source, organization) = self
                     .copy_source(actor, document, request.session_id)
@@ -278,20 +380,18 @@ impl Storage {
                 {
                     return Err(outside_conversation_space());
                 }
-                let wanted = match wanted {
-                    Some(wanted) => {
-                        if !names::same_extension(&source.file.name, &wanted) {
-                            return Err(names::extension_changed("A copy"));
-                        }
-                        wanted
+                let name = match &copy.name {
+                    Some(name) if !names::same_extension(&source.file.name, name) => {
+                        return Err(names::extension_changed("A copy"));
                     }
+                    Some(name) => name.clone(),
                     None => source.file.name.clone(),
                 };
                 let spool = tokio::time::timeout(
                     self.deadline(),
                     self.spool_object(
                         &source.object_key,
-                        wanted,
+                        name,
                         source.file.mime.clone(),
                         source.file.size,
                         &source.file.sha256,
@@ -304,7 +404,7 @@ impl Storage {
             (None, Some(draft)) => {
                 let conversation = conversation.as_ref().ok_or(AppError::NotFound)?;
                 let session = request.session_id.ok_or(AppError::NotFound)?;
-                let name = draft.file_name(wanted.as_deref())?;
+                let name = draft.file_name(copy.name.as_deref())?;
                 let endpoint =
                     draft.endpoint(services.platform, &conversation.runtime_id, session, &name)?;
                 let spool = draft
@@ -314,76 +414,105 @@ impl Storage {
             }
             (None, None) => return Err(invalid("Missing source")),
         };
-        let wanted = spool.name.clone();
-        let destination = Destination::Folder(folder);
-        let reserved = async {
-            let space = db::folder(&self.pool, folder).await?.space_id;
-            let mut tx = self.writer(actor, token, destination, space).await?;
-            let space: Space = sqlx::query_as::<_, crate::domain::SpaceRow>(
-                "select * from space where id=$1 and deletion_id is null",
-            )
-            .bind(space)
-            .fetch_one(&mut *tx)
-            .await?
-            .into();
-            // Copies stay inside one organization; another one does not exist here.
-            if space.organization != organization
-                || db::folder(&mut *tx, folder).await?.space_id != space.id
-            {
-                return Err(AppError::NotFound);
-            }
-            if agent
-                && conversation
-                    .as_ref()
-                    .is_some_and(|c| c.space.id != space.id)
-            {
-                return Err(outside_conversation_space());
-            }
-            crate::knowledge_bases::documents::require_manual_folder(&mut *tx, folder).await?;
-            spool.name = names::free(&mut tx, space.id, destination, &wanted).await?;
-            let row = self
-                .reserve_source(
-                    &mut tx,
-                    &space,
-                    SourceUpload {
-                        actor,
-                        key,
-                        destination,
-                        file: &spool,
-                        profile: request.profile,
-                        retry_of: None,
-                        target: None,
-                        source: None,
-                        fingerprint: Some(&fingerprint),
-                        provenance: provenance.as_ref(),
-                    },
-                )
-                .await?;
-            tx.commit().await?;
-            Ok(row)
+        Ok(ResolvedSource {
+            name: spool.name.clone(),
+            spool,
+            organization,
+            conversation,
+            provenance,
+        })
+    }
+
+    /// Step 2: under the shared content guard, rechecks Write on the destination and
+    /// reserves the first free name and the quota in one short transaction. A retry
+    /// replaces the failed attempt `retry_of` of the same request.
+    async fn reserve_name(
+        &self,
+        copy: &Copy<'_>,
+        source: &mut ResolvedSource,
+        retry_of: Option<Uuid>,
+    ) -> AppResult<UploadRow> {
+        let destination = Destination::Folder(copy.folder);
+        let space = db::folder(&self.pool, copy.folder).await?.space_id;
+        let mut tx = self
+            .writer(copy.actor, copy.token, destination, space)
+            .await?;
+        let space: Space = sqlx::query_as::<_, crate::domain::SpaceRow>(
+            "select * from space where id=$1 and deletion_id is null",
+        )
+        .bind(space)
+        .fetch_one(&mut *tx)
+        .await?
+        .into();
+        // Copies stay inside one organization; another one does not exist here.
+        if space.organization != source.organization
+            || db::folder(&mut *tx, copy.folder).await?.space_id != space.id
+        {
+            return Err(AppError::NotFound);
         }
-        .await;
-        let row: UploadRow = match reserved {
-            Ok(row) => row,
-            // A concurrent request with the same key won the reservation.
-            Err(error) => {
-                return match self.copy_replay(actor, key, &fingerprint).await? {
-                    Some(receipt) => Ok((false, receipt)),
-                    None => Err(error),
-                };
-            }
+        if source.provenance.is_some()
+            && source
+                .conversation
+                .as_ref()
+                .is_some_and(|c| c.space.id != space.id)
+        {
+            return Err(outside_conversation_space());
+        }
+        crate::knowledge_bases::documents::require_manual_folder(&mut *tx, copy.folder).await?;
+        source.spool.name = names::free(&mut tx, space.id, destination, &source.name).await?;
+        // A retry gets its own journal key; the request's key reaches it by `retry_of`.
+        let attempt = match retry_of {
+            Some(_) => Uuid::new_v4(),
+            None => copy.key,
         };
+        let row = self
+            .reserve_source(
+                &mut tx,
+                &space,
+                SourceUpload {
+                    actor: copy.actor,
+                    key: attempt,
+                    destination,
+                    file: &source.spool.metadata(),
+                    profile: copy.request.profile,
+                    retry_of,
+                    target: None,
+                    source: None,
+                    fingerprint: Some(&copy.fingerprint),
+                    provenance: source.provenance.as_ref(),
+                },
+            )
+            .await?;
+        if let Some(failed) = retry_of {
+            super::upload::supersede(&mut tx, failed, attempt).await?;
+        }
+        tx.commit().await?;
+        Ok(row)
+    }
+
+    /// Step 3: transfers the spooled bytes, then publishes the document and admits its
+    /// processing like an upload. A failure leaves a failed attempt that the same key retries.
+    async fn complete_copy(
+        &self,
+        copy: &Copy<'_>,
+        row: &UploadRow,
+        source: ResolvedSource,
+        processing: Option<&crate::processing::Processing>,
+    ) -> AppResult<UploadReceipt> {
+        let (actor, request) = (copy.actor, copy.request);
+        let destination = Destination::Folder(copy.folder);
         // Boxed: inline, this future overflows a 2 MiB test-thread stack in debug builds.
         let outcome = Box::pin(async {
-            self.transfer_upload(row.id, &row.object_key, spool).await?;
-            self.publish(actor, token, destination, &row, processing)
+            self.transfer_upload(row.id, &row.object_key, source.spool)
+                .await?;
+            self.publish(actor, copy.token, destination, row, processing)
                 .await
         })
         .await;
         match outcome {
             Ok(receipt) => {
-                tracing::info!(target: "fred.security.audit", audit_event="document.copied", operation_id=%row.id, source_document_id=?request.source_document_id, draft=?request.draft.as_ref().map(|_| "conversation"), space_id=%row.receipt.space_id, actor_uid=%actor, agent_instance_id=?provenance.as_ref().map(|p| p.agent_instance_id), outcome="succeeded", "Document copied");
-                Ok((true, receipt))
+                tracing::info!(target: "fred.security.audit", audit_event="document.copied", operation_id=%row.id, source_document_id=?request.source_document_id, draft=?request.draft.as_ref().map(|_| "conversation"), space_id=%row.receipt.space_id, actor_uid=%actor, agent_instance_id=?source.provenance.as_ref().map(|p| p.agent_instance_id), outcome="succeeded", "Document copied");
+                Ok(receipt)
             }
             Err(error) => {
                 if self.fail(row.id, "copy_interrupted").await.is_err() {
@@ -394,42 +523,53 @@ impl Storage {
         }
     }
 
-    /// The stored receipt of `key`, if this person already used it for the same copy.
-    async fn copy_replay(
+    /// The last attempt of the copy `key` identifies for `actor`, following the retries
+    /// linked by `retry_of`, if any. Another request under the same key is a conflict.
+    pub(crate) async fn copy_receipt(
         &self,
         actor: &str,
         key: Uuid,
-        fingerprint: &str,
-    ) -> AppResult<Option<UploadReceipt>> {
+    ) -> AppResult<Option<(Option<String>, UploadRow)>> {
         #[derive(sqlx::FromRow)]
-        struct Prior {
+        struct Attempt {
             request_fingerprint: Option<String>,
             #[sqlx(flatten)]
             row: UploadRow,
         }
-        let prior: Option<Prior> = sqlx::query_as(
-            "select *, case when status='stored' then id end as document_id
-             from document_upload where actor=$1 and request_key=$2",
+        let attempt: Option<Attempt> = sqlx::query_as(
+            "with recursive attempt(id, depth) as (
+                select id, 0 from document_upload where actor=$1 and request_key=$2
+                union all
+                select retry.id, attempt.depth + 1 from attempt
+                join document_upload retry on retry.retry_of = attempt.id
+             )
+             select u.*, case when u.status='stored' then u.id end as document_id
+             from attempt join document_upload u using (id)
+             order by attempt.depth desc limit 1",
         )
         .bind(actor)
         .bind(key)
         .fetch_optional(&self.pool)
         .await?;
-        let Some(Prior {
-            request_fingerprint: prior,
-            row,
-        }) = prior
-        else {
-            return Ok(None);
+        Ok(attempt.map(|a| (a.request_fingerprint, a.row)))
+    }
+
+    /// What the copy's key already became, if this person used it for the same copy.
+    async fn copy_replay(&self, copy: &Copy<'_>) -> AppResult<Prior> {
+        let Some((prior, row)) = self.copy_receipt(copy.actor, copy.key).await? else {
+            return Ok(Prior::None);
         };
-        if prior.as_deref() != Some(fingerprint) {
+        if prior.as_deref() != Some(copy.fingerprint.as_str()) {
             return Err(conflict(
                 "idempotency_conflict",
                 "This request key identifies another write",
             ));
         }
-        replayed(row.receipt.status)?;
-        Ok(Some(row.receipt))
+        Ok(match row.receipt.status {
+            UploadStatus::Stored => Prior::Stored(Box::new(row.receipt)),
+            UploadStatus::Pending => return Err(super::in_progress()),
+            UploadStatus::Failed => Prior::Failed(row.id),
+        })
     }
 
     /// One of `actor`'s live conversations, in a space they still read.

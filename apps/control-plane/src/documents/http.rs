@@ -37,7 +37,7 @@ pub(crate) struct FileUpload {
 /// `Location` names the receipt; replaying a stored `Idempotency-Key` answers 200 with the same receipt.
 #[utoipa::path(post,path="/folders/{id}/documents",params(("id"=Uuid,Path,description="Destination folder"),("Idempotency-Key"=Uuid,Header,description="Caller-chosen request UUID; replaying it is safe"),("retry_of"=Option<Uuid>,Query,description="Request key of a failed upload of the same file to the same folder"),("profile"=Option<crate::processing::models::Profile>,Query,description="Processing profile; omit to store only")),request_body(content=FileUpload,content_type="multipart/form-data"),responses(
 (status=201,description="Stored",body=UploadReceipt),
-(status=200,description="Replay of a stored request key",body=UploadReceipt),
+(status=200,description="Replay of a stored request key; the receipt is its last attempt's",body=UploadReceipt),
 (status=400,description="`invalid_multipart`: not one multipart `file` part",body=crate::error::ErrorBody),
 (status=401,description="Missing token, or `token_expired` during the transfer",body=crate::error::ErrorBody),
 (status=403,body=crate::error::ErrorBody),
@@ -143,16 +143,17 @@ pub(crate) async fn upload_response(
 /// Copy a document, or a conversation's draft, into this folder as a new document; the
 /// source stays where it is. A name already taken gets a number, `name (2).ext`: the
 /// receipt holds the final name. The copy is stored, counted and, with `profile`,
-/// processed like an upload. An agent's action accepted on its approval card names its
-/// `tool_call_id`: it stays in the conversation's space and records the agent.
+/// processed like an upload. Replaying the key of a failed copy retries it. An agent's
+/// action accepted on its approval card names its `tool_call_id`: it stays in the
+/// conversation's space and records the agent.
 #[utoipa::path(post,path="/folders/{id}/documents/copies",params(("id"=Uuid,Path,description="Destination folder"),("Idempotency-Key"=Uuid,Header,description="Caller-chosen request UUID; replaying it is safe")),request_body=DocumentCopy,responses(
 (status=201,description="Copied",body=UploadReceipt),
-(status=200,description="Replay of a stored request key",body=UploadReceipt),
+(status=200,description="Replay of a stored request key; the receipt is its last attempt's",body=UploadReceipt),
 (status=401,body=crate::error::ErrorBody),
 (status=403,description="No Write on the destination, or no Read on the source",body=crate::error::ErrorBody),
 (status=404,description="Unknown folder or source, or a source of another organization",body=crate::error::ErrorBody),
 (status=408,description="`upload_timeout`",body=crate::error::ErrorBody),
-(status=409,description="`idempotency_conflict`, `upload_failed`, `upload_in_progress`, `upload_expired`, `knowledge_base_managed`, `content_changed` when a draft no longer matches its digest, or `name_conflict` when every numbered name is taken",body=crate::error::ErrorBody),
+(status=409,description="`idempotency_conflict`, `upload_in_progress`, `upload_expired`, `knowledge_base_managed`, `content_changed` when a draft no longer matches its digest, or `name_conflict` when every numbered name is taken",body=crate::error::ErrorBody),
 (status=413,description="`file_too_large`",body=crate::error::ErrorBody),
 (status=422,description="`quota_exceeded`, `extension_changed`, `outside_conversation_space` for an agent's action outside its conversation's space, `agent_action_key`, or an invalid name or source",body=crate::error::ErrorBody),
 (status=429,description="`transfer_capacity`: honour `Retry-After`",body=crate::error::ErrorBody),
@@ -189,13 +190,12 @@ async fn copy_document(
     } else {
         StatusCode::OK
     };
-    let mut response = (status, Json(receipt)).into_response();
     // Relative to folders/{id}/documents/copies, preserving either mounted API prefix.
+    let location = format!("../../../document-uploads/{}", receipt.request_key);
+    let mut response = (status, Json(receipt)).into_response();
     response.headers_mut().insert(
         header::LOCATION,
-        format!("../../../document-uploads/{key}")
-            .parse()
-            .map_err(|_| unavailable())?,
+        location.parse().map_err(|_| unavailable())?,
     );
     Ok(response)
 }

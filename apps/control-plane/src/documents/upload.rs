@@ -101,6 +101,31 @@ pub(crate) fn replayed(status: UploadStatus) -> AppResult<()> {
         )),
     }
 }
+/// Marks the failed attempt `previous` replaced by its retry, whose key is `successor`.
+/// Only one retry wins; the database runs local and organization reservation accounting.
+pub(crate) async fn supersede(
+    tx: &mut Transaction<'_, Postgres>,
+    previous: Uuid,
+    successor: Uuid,
+) -> AppResult<()> {
+    let superseded = sqlx::query(
+        "update document_upload set successor_key=$2, acknowledged_at=clock_timestamp()
+         where id=$1 and status='failed' and successor_key is null",
+    )
+    .bind(previous)
+    .bind(successor)
+    .execute(&mut **tx)
+    .await?
+    .rows_affected();
+    if superseded != 1 {
+        return Err(conflict(
+            "retry_superseded",
+            "A retry already exists; consult the original receipt",
+        ));
+    }
+    Ok(())
+}
+
 pub(crate) fn in_progress() -> AppError {
     conflict(
         "upload_in_progress",
@@ -500,8 +525,7 @@ impl Storage {
             .await?;
         let id = row.id;
         if let Some(previous) = predecessor {
-            // The database runs local and organization reservation accounting.
-            sqlx::query("update document_upload set successor_key=$2, acknowledged_at=clock_timestamp() where id=$1").bind(previous.id).bind(key).execute(&mut *tx).await?;
+            supersede(&mut tx, previous.id, key).await?;
         }
         tx.commit().await?;
         tracing::info!(operation_id=%id, space_id=%space.id, actor_uid=%user.uid, bytes=file.size, outcome="reserved", "document upload");

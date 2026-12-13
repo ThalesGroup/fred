@@ -63,6 +63,62 @@ async fn processing_profiles(d: &Documents, document: Uuid) -> Vec<String> {
         .unwrap()
 }
 
+// A failed copy is retried by replaying its key, the journal linking the attempts; copies
+// racing for one name in one folder each get the next free number.
+#[tokio::test]
+#[ignore = "needs disposable PostgreSQL and SeaweedFS"]
+async fn document_copy_retries_its_key_and_numbers_concurrent_names() {
+    let (d, _processing) = Box::pin(setup()).await;
+    let (status, uploaded) = d
+        .upload("writer", "plan.txt", b"plan", Uuid::new_v4(), None)
+        .await;
+    assert_eq!(status, 201, "{uploaded}");
+    let source = json!({"source_document_id": uploaded["document_id"]});
+    let archives = folder(&d, "writer", d.folder.space_id, "Archives").await;
+
+    let key = Uuid::new_v4();
+    d.proxy.fault.lock().await.deny_put = true;
+    let (status, failed) = copy(&d, "writer", archives, key, source.clone()).await;
+    assert_eq!(status, 503, "{failed}");
+    d.proxy.fault.lock().await.deny_put = false;
+    let (status, retried) = copy(&d, "writer", archives, key, source.clone()).await;
+    assert_eq!(status, 201, "{retried}");
+    assert_eq!(retried["name"], "plan.txt");
+    assert_ne!(retried["request_key"], json!(key));
+    let (status, replay) = copy(&d, "writer", archives, key, source.clone()).await;
+    assert_eq!(
+        (status, &replay["document_id"]),
+        (200, &retried["document_id"])
+    );
+    let (first, successor): (String, Option<Uuid>) = sqlx::query_as(
+        "select status, successor_key from document_upload where actor = 'writer' and request_key = $1",
+    )
+    .bind(key)
+    .fetch_one(&d.e.pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        (first.as_str(), successor),
+        ("failed", Some(id(&retried["request_key"])))
+    );
+
+    let race = |key| copy(&d, "writer", archives, key, source.clone());
+    let (a, b, c) = tokio::join!(
+        race(Uuid::new_v4()),
+        race(Uuid::new_v4()),
+        race(Uuid::new_v4())
+    );
+    let mut names: Vec<String> = [a, b, c]
+        .into_iter()
+        .map(|(status, receipt)| {
+            assert_eq!(status, 201, "{receipt}");
+            receipt["name"].as_str().unwrap().to_owned()
+        })
+        .collect();
+    names.sort();
+    assert_eq!(names, ["plan (2).txt", "plan (3).txt", "plan (4).txt"]);
+}
+
 // A copy is a new document with the same bytes, processed like an upload; the source stays.
 #[tokio::test]
 #[ignore = "needs disposable PostgreSQL and SeaweedFS"]
