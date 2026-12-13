@@ -230,6 +230,25 @@ fn upload_key(id: &Value, attempt: i16) -> Uuid {
     )
 }
 
+/// What `call` answers, with the security audit events `event` it logged.
+async fn audited(
+    event: &str,
+    call: impl std::future::Future<Output = (u16, Value)>,
+) -> (u16, Value, Vec<Value>) {
+    use tracing_subscriber::prelude::*;
+    let capture = crate::AuditCapture::default();
+    let _thread =
+        tracing::subscriber::set_default(tracing_subscriber::registry().with(capture.clone()));
+    let (status, body) = call.await;
+    let events = capture.0.lock().unwrap();
+    let audits = events
+        .iter()
+        .filter(|e| e["target"] == "fred.security.audit" && e["audit_event"] == event)
+        .cloned()
+        .collect();
+    (status, body, audits)
+}
+
 /// Moves a proposal's clock back, as days passing would.
 async fn age(d: &Documents, id: &Value, days: i32) {
     let mut tx = d.e.pool.begin().await.unwrap();
@@ -1429,12 +1448,18 @@ async fn agent_actions_rename_only_what_the_person_accepts() {
     // Only the person decides, with their own token.
     let (status, _) = a.card(&a.acting("writer"), &id, Some("acceptance")).await;
     assert_eq!(status, 403);
-    let (status, done) = a.card(&writer, &id, Some("acceptance")).await;
+    let (status, done, audits) =
+        audited("document.renamed", a.card(&writer, &id, Some("acceptance"))).await;
     assert_eq!((status, &done["status"]), (200, &json!("done")), "{done}");
     assert_eq!(
         db::document(&a.d.e.pool, document).await.unwrap().name,
         "Compte rendu.txt"
     );
+    // Audited like the person's own rename, with the agent whose card they accepted.
+    assert_eq!(audits.len(), 1, "{audits:?}");
+    assert_eq!(audits[0]["document_id"], document.to_string());
+    assert_eq!(audits[0]["actor_uid"], "writer");
+    assert_eq!(audits[0]["agent_instance_id"], format!("Some({})", a.agent));
     let (_, again) = a.card(&writer, &id, Some("acceptance")).await;
     assert_eq!(again["status"], "done", "accepting again answers the same");
     let outcome = a
@@ -1611,8 +1636,19 @@ async fn agent_actions_delete_only_what_the_person_accepts() {
     assert_eq!(failed["failure"]["code"], "forbidden", "{failed}");
     assert_eq!(a.count(deletions).await, 0);
     crate::grant(&a.d.e, a.team, Role::Editor, "writer").await;
-    let (_, done) = a.card(&writer, &id, Some("acceptance")).await;
+    let (_, done, audits) = audited(
+        "deletion.accepted",
+        a.card(&writer, &id, Some("acceptance")),
+    )
+    .await;
     assert_eq!(done["status"], "done", "{done}");
+    // Audited like the person's own deletion, with the agent whose card they accepted.
+    assert_eq!(audits.len(), 1, "{audits:?}");
+    assert_eq!(
+        (&audits[0]["target_kind"], &audits[0]["document_id"]),
+        (&json!("document"), &json!(document.to_string()))
+    );
+    assert_eq!(audits[0]["agent_instance_id"], format!("Some({})", a.agent));
     let (actor, retained): (String, bool) = sqlx::query_as(
         "select actor_subject, due_at > requested_at from deletion
          where target_id = $1 and target_kind = 'document'",

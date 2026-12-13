@@ -58,7 +58,11 @@ pub async fn move_document(
     let moved = move_document_in(&mut tx, &space, actor, id, folder).await?;
     tx.commit().await?;
     if moved.changed {
-        tracing::info!(target: "fred.security.audit", audit_event="document.moved", document_id=%id, folder_id=%folder, space_id=%space_id, actor_uid=actor, outcome="succeeded", "Document moved");
+        let change = super::Change::DocumentMoved {
+            document: id,
+            folder,
+        };
+        change.audit(space_id, actor, None);
     }
     moved.reprojection.deliver(processing).await;
     Ok(moved.changed)
@@ -79,7 +83,7 @@ pub async fn move_folder(
     let moved = move_folder_in(&mut tx, &space, actor, id, parent).await?;
     tx.commit().await?;
     if moved.changed {
-        tracing::info!(target: "fred.security.audit", audit_event="folder.moved", folder_id=%id, parent_id=?parent, space_id=%space_id, actor_uid=actor, outcome="succeeded", "Folder moved");
+        super::Change::FolderMoved { folder: id, parent }.audit(space_id, actor, None);
     }
     moved.reprojection.deliver(processing).await;
     Ok(moved.changed)

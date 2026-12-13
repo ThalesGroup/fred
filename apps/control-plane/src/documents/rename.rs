@@ -29,7 +29,7 @@ pub async fn rename(pool: &PgPool, actor: &str, id: Uuid, raw: &str) -> AppResul
     let renamed = rename_in(&mut tx, space_id, id, wanted).await?;
     tx.commit().await?;
     if renamed.changed {
-        tracing::info!(target: "fred.security.audit", audit_event="document.renamed", document_id=%id, space_id=%space_id, actor_uid=actor, outcome="succeeded", "Document renamed");
+        super::Change::DocumentRenamed { document: id }.audit(space_id, actor, None);
     }
     Ok(renamed)
 }

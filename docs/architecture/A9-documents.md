@@ -136,7 +136,10 @@ a rename, a move or a deletion runs the people's core under the organization's e
 lock, a deletion writing the same `deletion` receipt and retention as a person's
 (a folder only with no document and no pending upload in its subtree, its empty
 subfolders removed with it); or the link is journaled as the person's process decision with the proposal's id as
-request id, in the transaction that marks it done. A copy or a version never holds a
+request id, in the transaction that marks it done. Once it committed, a rename, a move
+or a deletion logs the domain's own audit event (`document.renamed`,
+`document.moved`, `folder.moved`, `deletion.accepted`) as the person's change does,
+with the agent whose card they accepted. A copy or a version never holds a
 transaction across its transfer: it is marked `executing`, stored under the upload key
 of that attempt, then finished, and an interrupted copy is reconciled from its upload
 journal. An attempt with no upload after the upload lease is failed as `interrupted`

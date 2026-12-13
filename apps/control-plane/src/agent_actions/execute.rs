@@ -20,6 +20,7 @@ use crate::{
     api::AppState,
     authorization::HumanActor,
     documents::{
+        Change,
         copies::{CopyServices, Provenance},
         models::{UploadReceipt, UploadStatus},
     },
@@ -356,8 +357,10 @@ async fn synchronous(state: &AppState, person: &HumanActor, row: Row) -> AppResu
     let Some(row) = begin(&mut tx, person, row.id).await? else {
         return load(&state.pool, person.uid(), row.id, false).await;
     };
-    // A move's search projection, delivered once the move committed.
+    // A move's search projection, delivered once the move committed, and the domain's
+    // audit of what changed, logged then, as for the person's own change.
     let mut reprojection = Reprojection::default();
+    let mut change = None;
     let written = match &row.request.0 {
         ActionRequest::FolderCreate { parent_id, name } => {
             create_folder(&mut tx, row.space_id, *parent_id, name).await
@@ -369,10 +372,15 @@ async fn synchronous(state: &AppState, person: &HumanActor, row: Row) -> AppResu
         ActionRequest::DocumentRename { document_id, name } => {
             crate::documents::rename::rename_in(&mut tx, space.id, *document_id, name.clone())
                 .await
-                .map(|renamed| AgentActionResult {
-                    document_id: Some(*document_id),
-                    name: Some(renamed.name),
-                    ..AgentActionResult::default()
+                .map(|renamed| {
+                    change = renamed.changed.then_some(Change::DocumentRenamed {
+                        document: *document_id,
+                    });
+                    AgentActionResult {
+                        document_id: Some(*document_id),
+                        name: Some(renamed.name),
+                        ..AgentActionResult::default()
+                    }
                 })
                 .map_err(Failure::written)
         }
@@ -393,6 +401,10 @@ async fn synchronous(state: &AppState, person: &HumanActor, row: Row) -> AppResu
                 )
                 .await?;
                 reprojection = moved.reprojection;
+                change = moved.changed.then_some(Change::DocumentMoved {
+                    document: *document_id,
+                    folder: *folder_id,
+                });
                 let name = crate::db::document(&mut *tx, *document_id).await?.name;
                 placed(&mut tx, space.id, *folder_id, Some(*document_id), name).await
             };
@@ -408,6 +420,10 @@ async fn synchronous(state: &AppState, person: &HumanActor, row: Row) -> AppResu
                 )
                 .await?;
                 reprojection = moved.reprojection;
+                change = moved.changed.then_some(Change::FolderMoved {
+                    folder: *folder_id,
+                    parent: *parent_id,
+                });
                 let name = crate::db::folder(&mut *tx, *folder_id).await?.name;
                 placed(&mut tx, space.id, *folder_id, None, name).await
             };
@@ -417,13 +433,25 @@ async fn synchronous(state: &AppState, person: &HumanActor, row: Row) -> AppResu
             .lifecycle
             .accept_document_in(&mut tx, uid, &space, *document_id, None, false)
             .await
-            .map(|_| AgentActionResult::default())
+            .map(|receipt| {
+                change = Some(Change::DocumentDeleted {
+                    document: *document_id,
+                    operation: receipt.id,
+                });
+                AgentActionResult::default()
+            })
             .map_err(Failure::written),
         ActionRequest::FolderDelete { folder_id } => state
             .lifecycle
             .accept_folder_in(&mut tx, uid, &space, *folder_id, false)
             .await
-            .map(|_| AgentActionResult::default())
+            .map(|receipt| {
+                change = Some(Change::FolderDeleted {
+                    folder: *folder_id,
+                    operation: receipt.id,
+                });
+                AgentActionResult::default()
+            })
             .map_err(Failure::written),
         ActionRequest::DocumentCopy { .. } | ActionRequest::DocumentVersion { .. } => {
             Err(Failure::new("invalid", "Not synchronous."))
@@ -433,6 +461,9 @@ async fn synchronous(state: &AppState, person: &HumanActor, row: Row) -> AppResu
         Ok(result) => {
             finish(&mut *tx, &row, Ok(result)).await?;
             tx.commit().await?;
+            if let Some(change) = change {
+                change.audit(space.id, uid, Some(row.agent_instance_id));
+            }
             reprojection.deliver(state.processing.as_deref()).await;
             load(&state.pool, person.uid(), row.id, false).await
         }

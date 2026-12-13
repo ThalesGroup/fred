@@ -168,7 +168,11 @@ impl Lifecycle {
             .accept_folder_in(&mut tx, actor, &space, id, empty_only)
             .await?;
         tx.commit().await?;
-        tracing::info!(target: "fred.security.audit", audit_event="deletion.accepted", target_kind="folder", operation_id=%receipt.id, folder_id=%id, space_id=%space_id, actor_uid=actor, "Folder deletion accepted");
+        let change = crate::documents::Change::FolderDeleted {
+            folder: id,
+            operation: receipt.id,
+        };
+        change.audit(space_id, actor, None);
         Ok(receipt)
     }
 
@@ -375,7 +379,11 @@ impl Lifecycle {
             .accept_document_in(&mut tx, actor, &space, document_id, session, immediate)
             .await?;
         tx.commit().await?;
-        tracing::info!(target: "fred.security.audit", audit_event="deletion.accepted", target_kind="document", operation_id=%receipt.id, document_id=%document_id, space_id=%space_id, actor_uid=actor, "Document deletion accepted");
+        let change = crate::documents::Change::DocumentDeleted {
+            document: document_id,
+            operation: receipt.id,
+        };
+        change.audit(space_id, actor, None);
         Ok(receipt)
     }
 

@@ -229,6 +229,49 @@ pub(crate) fn conflict(
 ) -> AppError {
     AppError::problem(StatusCode::CONFLICT, code, detail)
 }
+/// A change to a space's documents or folders, audited once its transaction committed:
+/// the same event whether the person made it or accepted an agent's card.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Change {
+    DocumentRenamed { document: Uuid },
+    DocumentMoved { document: Uuid, folder: Uuid },
+    FolderMoved { folder: Uuid, parent: Option<Uuid> },
+    DocumentDeleted { document: Uuid, operation: Uuid },
+    FolderDeleted { folder: Uuid, operation: Uuid },
+}
+
+impl Change {
+    /// Logs the committed change by `actor` in `space`, with the agent whose action they
+    /// accepted, if any.
+    pub(crate) fn audit(self, space: Uuid, actor: &str, agent: Option<Uuid>) {
+        macro_rules! audit {
+            ($event:literal, $message:literal, $($fields:tt)*) => {
+                tracing::info!(target: "fred.security.audit", audit_event = $event,
+                    space_id = %space, actor_uid = actor, agent_instance_id = ?agent,
+                    outcome = "succeeded", $($fields)*, $message)
+            };
+        }
+        match self {
+            Self::DocumentRenamed { document } => {
+                audit!("document.renamed", "Document renamed", document_id = %document)
+            }
+            Self::DocumentMoved { document, folder } => audit!("document.moved",
+                "Document moved", document_id = %document, folder_id = %folder),
+            Self::FolderMoved { folder, parent } => audit!("folder.moved", "Folder moved",
+                folder_id = %folder, parent_id = ?parent),
+            Self::DocumentDeleted {
+                document,
+                operation,
+            } => audit!("deletion.accepted",
+                "Document deletion accepted", target_kind = "document",
+                operation_id = %operation, document_id = %document),
+            Self::FolderDeleted { folder, operation } => audit!("deletion.accepted",
+                "Folder deletion accepted", target_kind = "folder", operation_id = %operation,
+                folder_id = %folder),
+        }
+    }
+}
+
 /// Whether work in flight carries document `id`'s current content (`document_busy`).
 pub(crate) async fn busy<'e>(ex: impl sqlx::PgExecutor<'e>, id: Uuid) -> AppResult<bool> {
     Ok(sqlx::query_scalar("select document_busy($1)")
