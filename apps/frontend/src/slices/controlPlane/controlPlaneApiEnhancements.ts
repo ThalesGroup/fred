@@ -508,6 +508,20 @@ export const enhancedControlPlaneApi = api.enhanceEndpoints({
         fork ? [{ type: "ControlPlaneSession", id: `LIST-${teamId}` }] : [],
     },
     retryConversationFork: {
+      async onQueryStarted(args, { dispatch, queryFulfilled }) {
+        try {
+          const { data } = await queryFulfilled;
+          if (data.fork_status !== "preparing") return;
+          // Keep the accepted retry visible until the session refresh reports its outcome.
+          dispatch(
+            api.util.updateQueryData("getTeamSessionControlPlaneV1TeamsTeamIdSessionsSessionIdGet", args, (session) => {
+              if (session.fork_status === "failed") session.fork_status = "preparing";
+            }),
+          );
+        } catch {
+          // The caller reports the failure and keeps the retry available.
+        }
+      },
       invalidatesTags: (fork, _error, { teamId, sessionId }) =>
         fork
           ? [

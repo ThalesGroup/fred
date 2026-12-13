@@ -187,6 +187,12 @@ describe("useConversationFork navigation", () => {
     window.history.pushState(null, "", "/chat?session=other");
     act(() => root.render(<SourceChat session="other" />));
     expect(api.busy).toBe(false);
+    mocks.create.mockReturnValueOnce({
+      unwrap: async () => ({ session_id: "other-branch", agent_instance_id: "agent" }),
+    });
+    await act(() => api.fork("checkpoint"));
+    expect(mocks.navigate).toHaveBeenCalledExactlyOnceWith("?session=other-branch");
+    mocks.navigate.mockClear();
     await act(async () => {
       resolve({ session_id: "new-fork", agent_instance_id: "agent" });
       await remaining;
