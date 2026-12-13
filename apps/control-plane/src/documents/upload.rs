@@ -55,6 +55,8 @@ pub(crate) struct SourceUpload<'a> {
     /// Identifies a copy request whose stored name may differ from the requested one.
     pub fingerprint: Option<&'a str>,
     pub provenance: Option<&'a super::copies::Provenance>,
+    /// How long a version keeps the content it replaces retrievable.
+    pub keep_replaced: Option<std::time::Duration>,
 }
 
 fn stalled() -> AppError {
@@ -124,6 +126,15 @@ pub(crate) async fn supersede(
         ));
     }
     Ok(())
+}
+
+/// The code a failed transfer or publication leaves on its upload receipt.
+pub(super) fn failure_code(error: &AppError) -> &'static str {
+    match error {
+        AppError::Forbidden | AppError::Denied(_) => "access_changed",
+        AppError::Problem { code, .. } => code,
+        _ => "upload_interrupted",
+    }
 }
 
 pub(crate) fn in_progress() -> AppError {
@@ -256,12 +267,7 @@ impl Storage {
         match outcome {
             Ok(receipt) => Ok((true, receipt)),
             Err(error) => {
-                let code = match &error {
-                    AppError::Forbidden | AppError::Denied(_) => "access_changed",
-                    AppError::Problem { code, .. } => *code,
-                    _ => "upload_interrupted",
-                };
-                if self.fail(row.id, code).await.is_err() {
+                if self.fail(row.id, failure_code(&error)).await.is_err() {
                     tracing::warn!(operation_id=%row.id, outcome="uncertain", "upload outcome awaits reconciliation");
                 }
                 Err(error)
@@ -444,7 +450,7 @@ impl Storage {
         };
         let digest = file.sha256();
         let existing: Option<UploadRow> =
-            sqlx::query_as("select *, case when status='stored' then id end as document_id from document_upload where actor=$1 and request_key=$2")
+            sqlx::query_as("select *, case when status='stored' then target_document_id end as document_id from document_upload where actor=$1 and request_key=$2")
                 .bind(&user.uid)
                 .bind(key)
                 .fetch_optional(&mut *tx)
@@ -466,7 +472,7 @@ impl Storage {
         }
         let predecessor: Option<UploadRow> = if let Some(retry) = retry_of {
             let previous: UploadRow = sqlx::query_as(
-                "select *, case when status='stored' then id end as document_id from document_upload where actor=$1 and request_key=$2 for update",
+                "select *, case when status='stored' then target_document_id end as document_id from document_upload where actor=$1 and request_key=$2 for update",
             )
             .bind(&user.uid)
             .bind(retry)
@@ -524,6 +530,7 @@ impl Storage {
                     source: None,
                     fingerprint: None,
                     provenance: None,
+                    keep_replaced: None,
                 },
             )
             .await?;
@@ -554,6 +561,7 @@ impl Storage {
             source,
             fingerprint,
             provenance,
+            keep_replaced,
         } = upload;
         let (folder_id, session_id) = destination.columns();
         if let Some(session) = session_id {
@@ -603,7 +611,7 @@ impl Storage {
                 "The encoded document path exceeds the object-store key limit",
             ));
         }
-        Ok(sqlx::query_as("insert into document_upload (id,request_key,actor,organization_id,space_id,folder_id,session_id,quota_owner,name,mime,size,sha256,object_key,status,expires_at,retry_of,processing_profile,put_pending,reserved_bytes,target_document_id,expected_content_id,kb_run_id,source_key,source_version,request_fingerprint,origin_session_id,agent_instance_id,agent_name) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,'pending',clock_timestamp()+make_interval(secs=>$14),$15,$16,true,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26) returning *, null::uuid as document_id")
+        Ok(sqlx::query_as("insert into document_upload (id,request_key,actor,organization_id,space_id,folder_id,session_id,quota_owner,name,mime,size,sha256,object_key,status,expires_at,retry_of,processing_profile,put_pending,reserved_bytes,target_document_id,expected_content_id,kb_run_id,source_key,source_version,request_fingerprint,origin_session_id,agent_instance_id,agent_name,keep_replaced) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,'pending',clock_timestamp()+make_interval(secs=>$14),$15,$16,true,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,make_interval(secs=>$27)) returning *, null::uuid as document_id")
             .bind(id).bind(key).bind(actor).bind(space.organization).bind(space.id).bind(folder_id).bind(session_id).bind(owner)
             .bind(&file.name).bind(&file.mime).bind(file.size).bind(&file.sha256).bind(object_key)
             .bind(self.config.limits.lease_seconds() as f64).bind(retry_of).bind(profile)
@@ -611,6 +619,7 @@ impl Storage {
             .bind(source.map(|s| s.0)).bind(source.map(|s| s.1)).bind(source.map(|s| s.2))
             .bind(fingerprint).bind(provenance.map(|p| p.session))
             .bind(provenance.map(|p| p.agent_instance_id)).bind(provenance.map(|p| &p.agent_name))
+            .bind(keep_replaced.map(|keep| keep.as_secs_f64()))
             .fetch_one(&mut **tx).await?)
     }
 
@@ -625,7 +634,7 @@ impl Storage {
         let mut tx = self
             .writer(actor, token, destination, upload.receipt.space_id)
             .await?;
-        let row: UploadRow = sqlx::query_as("select *, case when status='stored' then id end as document_id from document_upload where id=$1 for update")
+        let row: UploadRow = sqlx::query_as("select *, case when status='stored' then target_document_id end as document_id from document_upload where id=$1 for update")
             .bind(upload.id)
             .fetch_one(&mut *tx)
             .await?;
@@ -639,19 +648,10 @@ impl Storage {
             db::folder(&mut *tx, id).await?;
         }
         let receipt = self.store_upload(&mut tx, &row).await?;
-        if let Some(profile) = row.receipt.processing_profile {
+        if row.receipt.processing_profile.is_some() {
             processing
                 .ok_or_else(crate::processing::unavailable)?
-                .admit(
-                    &mut tx,
-                    &row.actor,
-                    row.receipt.request_key,
-                    row.id,
-                    &crate::processing::models::Start {
-                        profile,
-                        retry_of: None,
-                    },
-                )
+                .admit_upload(&mut tx, &row, None)
                 .await?;
         }
         token_current(token)?;
@@ -660,7 +660,9 @@ impl Storage {
         Ok(receipt)
     }
 
-    /// Publish verified original bytes, or retain a replacement candidate until processing commits.
+    /// Publish verified original bytes. A replacement is a version: stored only, it
+    /// becomes current at once if what it replaces still is; processed, it stays a
+    /// candidate until its processing publishes it.
     pub(crate) async fn store_upload(
         &self,
         tx: &mut Transaction<'_, Postgres>,
@@ -673,8 +675,11 @@ impl Storage {
             ));
         }
         let document = row.target_document_id.unwrap_or(row.id);
-        let receipt = sqlx::query_as("update document_upload set status='stored',completed_at=clock_timestamp() where id=$1 and status='pending' and not put_pending and expires_at>clock_timestamp() returning *, $2::uuid as document_id")
-            .bind(row.id).bind(document).fetch_one(&mut **tx).await?;
+        let stored_version =
+            row.expected_content_id.is_some() && row.receipt.processing_profile.is_none();
+        // A stored version's growth is used, not reserved, once it is current below.
+        let mut receipt: UploadReceipt = sqlx::query_as("update document_upload set status='stored',completed_at=clock_timestamp(),reserved_bytes=case when $3 then 0 else reserved_bytes end where id=$1 and status='pending' and not put_pending and expires_at>clock_timestamp() returning *, $2::uuid as document_id")
+            .bind(row.id).bind(document).bind(stored_version).fetch_one(&mut **tx).await?;
         if row.target_document_id.is_none() {
             sqlx::query("insert into document (id,space_id,folder_id,session_id,name,created_by,quota_owner) values ($1,$2,$3,$4,$5,$6,$7)")
                 .bind(document).bind(row.receipt.space_id).bind(row.receipt.folder_id).bind(row.receipt.session_id).bind(&row.receipt.name).bind(&row.actor).bind(row.quota_owner).execute(&mut **tx).await?;
@@ -693,6 +698,16 @@ impl Storage {
             .bind(document)
             .execute(&mut **tx)
             .await?;
+        receipt.content_id = Some(row.id);
+        if stored_version {
+            // The database keeps the replaced version for the upload's `keep_replaced`.
+            let replaced = sqlx::query("update document set current_content_id=$2,updated_at=now() where id=$1 and current_content_id=$3 and published_generation is null and deletion_id is null")
+                .bind(document).bind(row.id).bind(row.expected_content_id)
+                .execute(&mut **tx).await?.rows_affected();
+            if replaced != 1 {
+                return Err(super::exports::content_changed());
+            }
+        }
         Ok(receipt)
     }
 

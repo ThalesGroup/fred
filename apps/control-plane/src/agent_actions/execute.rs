@@ -5,10 +5,10 @@
 //!
 //! Each execution is one attempt: it starts `executing` and ends `done` or `failed`. A
 //! folder or a link runs in the transaction that starts and ends its attempt, under the
-//! organization lock then the proposal's row lock. A copy transfers bytes, so it never
-//! holds a transaction across the transfer: its attempt starts, the copy runs under that
-//! attempt's upload key, and the attempt ends with what the copy did. A copy interrupted
-//! meanwhile is reconciled from its upload journal.
+//! organization lock then the proposal's row lock. A copy or a version transfers bytes,
+//! so it never holds a transaction across the transfer: its attempt starts, the transfer
+//! runs under that attempt's upload key, and the attempt ends with what it did. A
+//! transfer interrupted meanwhile is reconciled from its upload journal.
 
 use axum::http::{HeaderValue, StatusCode};
 use fred_business_process::process::{ActionKind, ProcessAction};
@@ -21,7 +21,7 @@ use crate::{
     authorization::HumanActor,
     documents::{
         copies::{CopyServices, Provenance},
-        models::UploadStatus,
+        models::{UploadReceipt, UploadStatus},
     },
     domain::Permission,
     error::{AppError, AppResult},
@@ -169,31 +169,26 @@ async fn finish<'e>(
     Ok(())
 }
 
-/// What a copy wrote: the copy, in its folder.
-async fn copied(
+/// What a transfer wrote: the copy or the versioned document, in its folder.
+async fn stored(
     state: &AppState,
     row: &Row,
-    folder: Uuid,
-    document: Option<Uuid>,
-    name: String,
+    receipt: UploadReceipt,
 ) -> AppResult<AgentActionResult> {
     Ok(AgentActionResult {
-        folder_id: Some(folder),
-        path: Some(crate::db::folder_path(&state.pool, row.space_id, Some(folder)).await?),
-        document_id: document,
-        name: Some(name),
+        folder_id: receipt.folder_id,
+        path: Some(crate::db::folder_path(&state.pool, row.space_id, receipt.folder_id).await?),
+        document_id: receipt.document_id,
+        name: Some(receipt.name),
     })
 }
 
-/// A copy left `executing` by an interrupted request ends as its upload journal says:
-/// stored or failed, still in progress, or interrupted. A copy reserves its upload
-/// within the transfer deadline, which the upload lease exceeds, so a copy with no
+/// A transfer left `executing` by an interrupted request ends as its upload journal
+/// says: stored or failed, still in progress, or interrupted. A transfer reserves its
+/// upload within the transfer deadline, which the upload lease exceeds, so one with no
 /// upload after the lease is no longer running.
 pub(super) async fn reconcile(state: &AppState, row: Row) -> AppResult<Row> {
-    let ActionRequest::DocumentCopy { folder_id, .. } = &row.request.0 else {
-        return Ok(row);
-    };
-    if row.status != Status::Executing {
+    if row.status != Status::Executing || !row.request.0.transfers() {
         return Ok(row);
     }
     let storage = state
@@ -206,11 +201,11 @@ pub(super) async fn reconcile(state: &AppState, row: Row) -> AppResult<Row> {
         .map(|(_, upload)| upload.receipt);
     let outcome = match receipt {
         Some(receipt) if receipt.status == UploadStatus::Stored => {
-            Ok(copied(state, &row, *folder_id, receipt.document_id, receipt.name).await?)
+            Ok(stored(state, &row, receipt).await?)
         }
         Some(receipt) if receipt.status == UploadStatus::Failed => Err(Failure::new(
             receipt.error_code.unwrap_or_else(|| "interrupted".into()),
-            "The copy failed.",
+            "The transfer failed.",
         )),
         Some(_) => return Ok(row),
         None => {
@@ -225,7 +220,7 @@ pub(super) async fn reconcile(state: &AppState, row: Row) -> AppResult<Row> {
             if !lapsed {
                 return Ok(row);
             }
-            Err(Failure::new("interrupted", "The copy was interrupted."))
+            Err(Failure::new("interrupted", "The transfer was interrupted."))
         }
     };
     finish(&state.pool, &row, outcome).await?;
@@ -316,8 +311,8 @@ pub(crate) async fn accept(
     .is_err()
     {
         fail(state, person, id, Failure::forbidden()).await?
-    } else if let ActionRequest::DocumentCopy { folder_id, .. } = row.request.0 {
-        copy(state, person, row, folder_id, bearer).await?
+    } else if row.request.0.transfers() {
+        transfer(state, person, row, bearer).await?
     } else {
         synchronous(state, person, row).await?
     };
@@ -351,7 +346,9 @@ async fn synchronous(state: &AppState, person: &HumanActor, row: Row) -> AppResu
             deliverable_key,
             document_id,
         } => link(&mut tx, &space, person, &row, deliverable_key, *document_id).await,
-        ActionRequest::DocumentCopy { .. } => Err(Failure::new("invalid", "Not synchronous.")),
+        ActionRequest::DocumentCopy { .. } | ActionRequest::DocumentVersion { .. } => {
+            Err(Failure::new("invalid", "Not synchronous."))
+        }
     };
     match written {
         Ok(result) => {
@@ -436,29 +433,39 @@ async fn link(
     })
 }
 
-/// A copy runs outside any transaction, under its attempt's upload key.
-async fn copy(
+/// A copy or a version runs outside any transaction, under its attempt's upload key.
+async fn transfer(
     state: &AppState,
     person: &HumanActor,
     row: Row,
-    folder: Uuid,
     bearer: Option<&HeaderValue>,
 ) -> AppResult<Row> {
     let storage = state
         .content
         .as_deref()
         .ok_or_else(crate::documents::unavailable)?;
-    let ActionRequest::DocumentCopy { copy: request, .. } = &row.request.0 else {
-        return Err(AppError::Internal(anyhow::anyhow!("not a copy")));
-    };
     // The action stays in its conversation's space, whatever moved meanwhile.
+    let (folder, documents) = match &row.request.0 {
+        ActionRequest::DocumentCopy { folder_id, copy } => {
+            (Some(*folder_id), vec![copy.source_document_id])
+        }
+        ActionRequest::DocumentVersion {
+            document_id,
+            source,
+            ..
+        } => (None, vec![Some(*document_id), source.source_document_id]),
+        _ => return Err(AppError::Internal(anyhow::anyhow!("not a transfer"))),
+    };
+    let documents: Vec<Uuid> = documents.into_iter().flatten().collect();
     let in_space: bool = sqlx::query_scalar(
-        "select exists(select 1 from folder where id = $1 and space_id = $3 and deletion_id is null)
-            and ($2::uuid is null or exists(select 1 from document where id = $2
-                and space_id = $3 and deletion_id is null))",
+        "select ($1::uuid is null or exists(select 1 from folder where id = $1
+                and space_id = $3 and deletion_id is null))
+            and not exists(select 1 from unnest($2::uuid[]) as named(id) where not exists(
+                select 1 from document d where d.id = named.id and d.space_id = $3
+                and d.deletion_id is null))",
     )
     .bind(folder)
-    .bind(request.source_document_id)
+    .bind(&documents)
     .bind(row.space_id)
     .fetch_one(&state.pool)
     .await?;
@@ -471,30 +478,49 @@ async fn copy(
     let Some(row) = started else {
         return load(&state.pool, person.uid(), row.id, false).await;
     };
-    let ActionRequest::DocumentCopy { copy: request, .. } = &row.request.0 else {
-        return Err(AppError::Internal(anyhow::anyhow!("not a copy")));
-    };
     let provenance = Provenance {
         session: row.session_id,
         agent_instance_id: row.agent_instance_id,
         agent_name: row.agent_name.clone(),
     };
-    let copied_to = Box::pin(storage.copy_to_folder(
-        person,
-        upload_key(row.id, row.attempt),
-        folder,
-        request,
-        CopyServices {
-            processing: state.processing.as_deref(),
-            platform: &state.agent_catalog,
-            bearer,
-        },
-        Some(&provenance),
-    ))
-    .await;
-    match copied_to {
+    let services = CopyServices {
+        processing: state.processing.as_deref(),
+        platform: &state.agent_catalog,
+        bearer,
+        lifecycle: &state.lifecycle,
+    };
+    let key = upload_key(row.id, row.attempt);
+    let transferred = match &row.request.0 {
+        ActionRequest::DocumentCopy { folder_id, copy } => {
+            Box::pin(storage.copy_to_folder(
+                person,
+                key,
+                *folder_id,
+                copy,
+                services,
+                Some(&provenance),
+            ))
+            .await
+        }
+        ActionRequest::DocumentVersion {
+            document_id,
+            source,
+        } => {
+            Box::pin(storage.add_version(
+                person,
+                key,
+                *document_id,
+                source,
+                services,
+                Some(&provenance),
+            ))
+            .await
+        }
+        _ => return Err(AppError::Internal(anyhow::anyhow!("not a transfer"))),
+    };
+    match transferred {
         Ok((_, receipt)) => {
-            let result = copied(state, &row, folder, receipt.document_id, receipt.name).await?;
+            let result = stored(state, &row, receipt).await?;
             finish(&state.pool, &row, Ok(result)).await?;
         }
         Err(error) => match Failure::of(&error) {

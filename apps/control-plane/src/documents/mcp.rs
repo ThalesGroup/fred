@@ -6,9 +6,10 @@
 //! works only in that conversation's space, even where the person could reach others.
 //!
 //! Reading is delegated: `list_folder` answers with the person's Read. A delegated call
-//! writes no space content (arc42 §3.7): `create_folder` and `save_to_folder` validate the
-//! call with the person's rights and propose it as an agent action, which the person
-//! accepts or refuses on a card; the same call then reads what became of it.
+//! writes no space content (arc42 §3.7): `create_folder`, `save_to_folder` and
+//! `add_version` validate the call with the person's rights and propose it as an agent
+//! action, which the person accepts or refuses on a card; the same call then reads what
+//! became of it.
 
 use axum::Router;
 use rmcp::{
@@ -27,7 +28,7 @@ use uuid::Uuid;
 use super::{
     Storage,
     exports::Draft,
-    models::{Destination, DocumentCopy, Entry, EntryOrder, EntryQuery},
+    models::{Destination, DocumentCopy, Entry, EntryOrder, EntryQuery, NewVersion},
     names,
 };
 use crate::{
@@ -124,6 +125,30 @@ struct SaveToFolder {
     #[serde(default)]
     #[schema(max_length = 255)]
     name: Option<String>,
+}
+
+/// Exactly one source.
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+struct AddVersion {
+    /// The document of this space to update; it keeps its name, folder and links.
+    document_id: Uuid,
+    /// Its new content: an attachment or produced file of this conversation, or another
+    /// document of this space, with the same extension.
+    #[serde(default)]
+    source_document_id: Option<Uuid>,
+    /// Or a document written in this conversation, by its id; exported as Word for a
+    /// `.docx` document, else as Markdown.
+    #[serde(default)]
+    #[schema(max_length = 128)]
+    writable_document_id: Option<String>,
+    /// Or true for this conversation's Word document made from a template.
+    #[serde(default)]
+    word_template_document: Option<bool>,
+    /// Or the path of a file of this conversation's workspace.
+    #[serde(default)]
+    #[schema(max_length = 4096)]
+    workspace_path: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -393,27 +418,36 @@ async fn create(
     ))))
 }
 
+/// The conversation draft a tool call names, if any, and whether it names more than one.
+fn draft(
+    writable: &Option<String>,
+    word_template: Option<bool>,
+    workspace: &Option<String>,
+) -> AppResult<Option<Draft>> {
+    match (writable, word_template.unwrap_or(false), workspace) {
+        (Some(id), false, None) => Ok(Some(Draft::WritableDocument {
+            document_id: id.trim().to_owned(),
+            sha256: None,
+        })),
+        (None, true, None) => Ok(Some(Draft::WordTemplate {})),
+        (None, false, Some(path)) => Ok(Some(Draft::WorkspaceFile {
+            path: path.trim().trim_start_matches('/').to_owned(),
+            sha256: None,
+        })),
+        (None, false, None) => Ok(None),
+        _ => Err(one_source()),
+    }
+}
+
 impl SaveToFolder {
     /// The copy the Documents page would make from this conversation: of a document, or
     /// of a draft.
     fn copy(&self, session: Uuid) -> AppResult<DocumentCopy> {
-        let draft = match (
+        let draft = draft(
             &self.writable_document_id,
-            self.word_template_document.unwrap_or(false),
+            self.word_template_document,
             &self.workspace_path,
-        ) {
-            (Some(id), false, None) => Some(Draft::WritableDocument {
-                document_id: id.trim().to_owned(),
-                sha256: None,
-            }),
-            (None, true, None) => Some(Draft::WordTemplate {}),
-            (None, false, Some(path)) => Some(Draft::WorkspaceFile {
-                path: path.trim().trim_start_matches('/').to_owned(),
-                sha256: None,
-            }),
-            (None, false, None) => None,
-            _ => return Err(one_source()),
-        };
+        )?;
         if self.document_id.is_some() == draft.is_some() {
             return Err(one_source());
         }
@@ -429,12 +463,111 @@ impl SaveToFolder {
     }
 }
 
+impl AddVersion {
+    /// The version the Documents page would add from this conversation.
+    fn source(&self, session: Uuid) -> AppResult<NewVersion> {
+        let draft = draft(
+            &self.writable_document_id,
+            self.word_template_document,
+            &self.workspace_path,
+        )?;
+        if self.source_document_id.is_some() == draft.is_some() {
+            return Err(one_source());
+        }
+        let source = NewVersion {
+            source_document_id: self.source_document_id,
+            version_id: None,
+            draft,
+            session_id: Some(session),
+            replaces: None,
+        };
+        source.copy().check()?;
+        Ok(source)
+    }
+}
+
 fn one_source() -> AppError {
     AppError::Unprocessable(
-        "Give exactly one source: document_id, writable_document_id, word_template_document \
+        "Give exactly one source: a document id, writable_document_id, word_template_document \
          or workspace_path."
             .into(),
     )
+}
+
+/// What a copy or a version is made of, as the card names it, and the name it gets:
+/// `wanted`, else the source's, keeping the source's extension.
+async fn source(
+    state: &AppState,
+    bound: &Conversation,
+    space: Uuid,
+    document: Option<Uuid>,
+    draft: Option<&Draft>,
+    wanted: Option<String>,
+    what: &str,
+) -> AppResult<(String, AgentActionSource)> {
+    let Some(document) = document else {
+        let draft = draft.ok_or_else(one_source)?;
+        let name = draft.file_name(wanted.as_deref(), what)?;
+        let (kind, source_name) = match draft {
+            Draft::WritableDocument { .. } => (AgentActionSourceKind::Written, name.clone()),
+            Draft::WordTemplate {} => (AgentActionSourceKind::WordTemplate, name.clone()),
+            Draft::WorkspaceFile { path, .. } => {
+                (AgentActionSourceKind::WorkspaceFile, path.clone())
+            }
+        };
+        return Ok((
+            name,
+            AgentActionSource {
+                kind,
+                name: source_name,
+                size: None,
+            },
+        ));
+    };
+    let found: Option<(Uuid, String, Option<Uuid>, String, i64)> = sqlx::query_as(
+        "select d.space_id, d.name, d.session_id, d.purpose, c.size from document d
+         join document_content c on c.id = d.current_content_id
+         where d.id = $1 and d.deletion_id is null
+            and ((d.session_id is null and d.purpose = 'source')
+              or (d.session_id = $2 and d.purpose in ('source', 'output')))",
+    )
+    .bind(document)
+    .bind(bound.session)
+    .fetch_optional(&state.pool)
+    .await?;
+    let (source_space, source_name, session, purpose, size) = found.ok_or_else(|| {
+        AppError::Unprocessable(format!(
+            "No document {document} here: give a document of this space, or an \
+             attachment or produced file of this conversation (list_folder lists them)."
+        ))
+    })?;
+    if source_space != space {
+        return Err(AppError::Unprocessable(
+            "This document is in another space. You act only in this conversation's \
+             space: ask the person to copy it from the Documents page."
+                .into(),
+        ));
+    }
+    let name = match wanted {
+        Some(wanted) if !names::same_extension(&source_name, &wanted) => {
+            return Err(names::extension_changed(what));
+        }
+        Some(wanted) => wanted,
+        None => source_name.clone(),
+    };
+    let kind = match (session, purpose.as_str()) {
+        (None, _) => AgentActionSourceKind::Document,
+        (Some(_), "output") => AgentActionSourceKind::Produced,
+        (Some(_), _) => AgentActionSourceKind::Attachment,
+    };
+    Ok((
+        name,
+        AgentActionSource {
+            kind,
+            name: source_name,
+            size: Some(size),
+        },
+    ))
 }
 
 async fn save(state: &AppState, bound: &Conversation, input: SaveToFolder) -> AppResult<Proposal> {
@@ -442,73 +575,16 @@ async fn save(state: &AppState, bound: &Conversation, input: SaveToFolder) -> Ap
     let folder = destination(state, space.id, Some(input.folder_id)).await?;
     let mut copy = input.copy(bound.session)?;
     let wanted = copy.name.take();
-    let (name, preview) = match (copy.source_document_id, &copy.draft) {
-        (Some(document), _) => {
-            let found: Option<(Uuid, String, Option<Uuid>, String, i64)> = sqlx::query_as(
-                "select d.space_id, d.name, d.session_id, d.purpose, c.size from document d
-                 join document_content c on c.id = d.current_content_id
-                 where d.id = $1 and d.deletion_id is null
-                    and ((d.session_id is null and d.purpose = 'source')
-                      or (d.session_id = $2 and d.purpose in ('source', 'output')))",
-            )
-            .bind(document)
-            .bind(bound.session)
-            .fetch_optional(&state.pool)
-            .await?;
-            let (source_space, source_name, session, purpose, size) = found.ok_or_else(|| {
-                AppError::Unprocessable(format!(
-                    "No document {document} here: give a document of this space, or an \
-                     attachment or produced file of this conversation (list_folder lists them)."
-                ))
-            })?;
-            if source_space != space.id {
-                return Err(AppError::Unprocessable(
-                    "This document is in another space. You act only in this conversation's \
-                     space: ask the person to copy it from the Documents page."
-                        .into(),
-                ));
-            }
-            let name = match wanted {
-                Some(wanted) if !names::same_extension(&source_name, &wanted) => {
-                    return Err(names::extension_changed("A copy"));
-                }
-                Some(wanted) => wanted,
-                None => source_name.clone(),
-            };
-            let kind = match (session, purpose.as_str()) {
-                (None, _) => AgentActionSourceKind::Document,
-                (Some(_), "output") => AgentActionSourceKind::Produced,
-                (Some(_), _) => AgentActionSourceKind::Attachment,
-            };
-            (
-                name,
-                AgentActionSource {
-                    kind,
-                    name: source_name,
-                    size: Some(size),
-                },
-            )
-        }
-        (None, None) => return Err(one_source()),
-        (None, Some(draft)) => {
-            let name = draft.file_name(wanted.as_deref())?;
-            let (kind, source_name) = match draft {
-                Draft::WritableDocument { .. } => (AgentActionSourceKind::Written, name.clone()),
-                Draft::WordTemplate {} => (AgentActionSourceKind::WordTemplate, name.clone()),
-                Draft::WorkspaceFile { path, .. } => {
-                    (AgentActionSourceKind::WorkspaceFile, path.clone())
-                }
-            };
-            (
-                name,
-                AgentActionSource {
-                    kind,
-                    name: source_name,
-                    size: None,
-                },
-            )
-        }
-    };
+    let (name, preview) = source(
+        state,
+        bound,
+        space.id,
+        copy.source_document_id,
+        copy.draft.as_ref(),
+        wanted,
+        "A copy",
+    )
+    .await?;
     let space = writable(&space, can_write)?;
     // An estimate: the copy takes the first free name when it is made.
     let free = names::free(
@@ -543,6 +619,64 @@ async fn save(state: &AppState, bound: &Conversation, input: SaveToFolder) -> Ap
     ))))
 }
 
+/// A new version of a document of this space, made of a conversation file or another
+/// document: proposed on the document's current content, which it must still be when
+/// the person accepts.
+async fn version(state: &AppState, bound: &Conversation, input: AddVersion) -> AppResult<Proposal> {
+    let (space, can_write) = open(state, bound).await?;
+    let new = input.source(bound.session)?;
+    let missing = || {
+        AppError::Unprocessable(format!(
+            "No document {} in this space: give the id of one of its documents \
+             (list_folder lists them).",
+            input.document_id
+        ))
+    };
+    let replaced = match super::versions::replaced(
+        &mut *state.pool.acquire().await?,
+        input.document_id,
+        false,
+    )
+    .await
+    {
+        Ok(document) if document.space_id == space.id => document,
+        Ok(_) | Err(AppError::NotFound) => return Err(missing()),
+        Err(error) => return Err(error),
+    };
+    let folder = destination(state, space.id, replaced.folder_id).await?;
+    crate::knowledge_bases::documents::require_manual_document(&state.pool, input.document_id)
+        .await?;
+    let (name, preview) = source(
+        state,
+        bound,
+        space.id,
+        new.source_document_id,
+        new.draft.as_ref(),
+        Some(replaced.name.clone()),
+        "A version",
+    )
+    .await?;
+    let space = writable(&space, can_write)?;
+    Ok(Proposal::Action(Box::new((
+        ActionRequest::DocumentVersion {
+            document_id: input.document_id,
+            source: NewVersion {
+                replaces: Some(replaced.current_content_id),
+                ..new
+            },
+        },
+        agent_actions::AgentActionPreview {
+            space,
+            folder,
+            name,
+            numbered_name: None,
+            source: Some(preview),
+            processed: Some(replaced.profile.is_some()),
+            link: None,
+        },
+    ))))
+}
+
 impl Server {
     async fn dispatch(
         &self,
@@ -565,6 +699,13 @@ impl Server {
                 let call = Call::new(bound, meta, name, &args)?;
                 agent_actions::propose(state, &call, async {
                     save(state, bound, decode(args)?).await
+                })
+                .await
+            }
+            "add_version" => {
+                let call = Call::new(bound, meta, name, &args)?;
+                agent_actions::propose(state, &call, async {
+                    version(state, bound, decode(args)?).await
                 })
                 .await
             }
@@ -595,7 +736,11 @@ impl ServerHandler for Server {
                 )?),
                 agent_actions::proposing(tool::<SaveToFolder>(
                     "save_to_folder",
-                    "Save a copy into a folder of this conversation's space. The source is one of: a document of this space, an attachment or produced file of this conversation (document_id); a document written in this conversation (writable_document_id); this conversation's Word document made from a template (word_template_document); a workspace file (workspace_path). The person accepts or refuses it on a card first, and the source stays where it is. The copy is processed for search like an uploaded document. Returns the saved document and its final name, or what the person decided.",
+                    "Save a copy into a folder of this conversation's space. The source is one of: a document of this space, an attachment or produced file of this conversation (document_id); a document written in this conversation (writable_document_id); this conversation's Word document made from a template (word_template_document); a workspace file (workspace_path). The person accepts or refuses it on a card first, and the source stays where it is. The copy is processed for search like an uploaded document. A name already taken in the folder gets a number: to update that document instead, use add_version. Returns the saved document and its final name, or what the person decided.",
+                )?),
+                agent_actions::proposing(tool::<AddVersion>(
+                    "add_version",
+                    "Add a new version of a document of this space (document_id), keeping its name, folder and links; the previous version stays retrievable for a while. The new content, with the same extension, is one of: a document of this space, an attachment or produced file of this conversation (source_document_id); a document written in this conversation (writable_document_id); this conversation's Word document made from a template (word_template_document); a workspace file (workspace_path). The person accepts or refuses it on a card first. Returns the updated document, or what the person decided.",
                 )?),
             ],
             ..Default::default()
@@ -644,5 +789,24 @@ mod tests {
             save(serde_json::json!({"folder_id": folder, "workspace_path": "../a.md"})).is_err()
         );
         assert!(decode::<SaveToFolder>(serde_json::json!({"folder_id": folder, "x": 1})).is_err());
+    }
+
+    #[test]
+    fn a_version_names_exactly_one_source() {
+        let version = |value: Value| decode::<AddVersion>(value).unwrap().source(Uuid::nil());
+        let document = Uuid::nil();
+        assert!(version(serde_json::json!({"document_id": document})).is_err());
+        assert!(
+            version(serde_json::json!({"document_id": document, "source_document_id": document, "word_template_document": true}))
+                .is_err()
+        );
+        assert!(matches!(
+            version(serde_json::json!({"document_id": document, "writable_document_id": " w1 "})),
+            Ok(NewVersion { draft: Some(Draft::WritableDocument { document_id, .. }), version_id: None, .. }) if document_id == "w1"
+        ));
+        assert!(
+            decode::<AddVersion>(serde_json::json!({"document_id": document, "name": "a.md"}))
+                .is_err()
+        );
     }
 }

@@ -5,7 +5,9 @@
 //! Their owning domain checks access and binds the published document in its transaction.
 //!
 //! A copy into a drive folder is a new document: the source keeps its place, and the
-//! copy is stored, processed and counted like a person's upload of the same bytes.
+//! copy is stored, processed and counted like a person's upload of the same bytes. A
+//! new version of a drive document takes the same steps into that document
+//! (`versions`).
 use super::{
     Storage, conflict, dependency_error, exceeded, invalid,
     models::{Destination, DocumentCopy, FileMetadata, UploadReceipt, UploadRow, UploadStatus},
@@ -42,17 +44,9 @@ struct Source {
     file: FileMetadata,
 }
 
-/// Versioned request identity: the stored name may carry a number, the request does not.
-fn fingerprint(folder: Uuid, request: &DocumentCopy, name: Option<&str>) -> String {
-    let identity = serde_json::json!([
-        "documents.folder_copy.v1",
-        folder,
-        request.source_document_id,
-        request.session_id,
-        name,
-        request.profile,
-        request.draft,
-    ]);
+/// A request's identity, from its versioned description: a copy's stored name may carry
+/// a number, so a replay is matched by the request, never by the stored name.
+pub(super) fn fingerprint(identity: serde_json::Value) -> String {
     format!("{:x}", Sha256::digest(identity.to_string()))
 }
 
@@ -144,13 +138,15 @@ impl Storage {
     }
 }
 
-/// What a copy reaches beyond storage: processing, the pods holding drafts, and the
-/// person's bearer, which alone may export a draft.
+/// What a copy reaches beyond storage: processing, the pods holding drafts, the
+/// person's bearer, which alone may export a draft, and the retention a replaced version
+/// keeps.
 #[derive(Clone, Copy)]
 pub struct CopyServices<'a> {
     pub processing: Option<&'a crate::processing::Processing>,
     pub platform: &'a crate::agents::PlatformConfig,
     pub bearer: Option<&'a HeaderValue>,
+    pub lifecycle: &'a crate::lifecycle::Lifecycle,
 }
 
 /// One of the caller's live conversations.
@@ -161,29 +157,61 @@ struct Conversation {
 
 /// A copy's source, read and checked before any destination write: its bytes spooled
 /// under the name the copy asks for, and the organization it belongs to.
-struct ResolvedSource {
-    spool: super::Spool,
-    /// The name asked for; the spool takes the free name the reservation finds.
-    name: String,
-    organization: Uuid,
+pub(super) struct ResolvedSource {
+    pub spool: super::Spool,
+    /// The name asked for; the spool takes the name the reservation gives it.
+    pub name: String,
+    pub organization: Uuid,
+}
+
+/// Where a copy's bytes go.
+#[derive(Clone, Copy)]
+pub(super) enum Target {
+    /// A new document in this folder.
+    Folder(Uuid),
+    /// A new version of this document of `folder`; `base`, when given, is the version it
+    /// replaces, and another one current by then refuses it.
+    Version {
+        document: Uuid,
+        folder: Uuid,
+        base: Option<Uuid>,
+    },
+}
+
+impl Target {
+    fn folder(self) -> Uuid {
+        match self {
+            Self::Folder(folder) | Self::Version { folder, .. } => folder,
+        }
+    }
+
+    /// The operation, as a refusal names it.
+    fn noun(self) -> &'static str {
+        match self {
+            Self::Folder(_) => "A copy",
+            Self::Version { .. } => "A version",
+        }
+    }
 }
 
 /// One copy request of `actor`, as the steps after its validation see it.
-struct Copy<'a> {
-    actor: &'a str,
-    token: &'a CurrentUser,
-    key: Uuid,
-    folder: Uuid,
-    /// The requested name in its canonical form; none keeps the source's.
-    name: Option<String>,
-    fingerprint: String,
-    request: &'a DocumentCopy,
+pub(super) struct Copy<'a> {
+    pub actor: &'a str,
+    pub token: &'a CurrentUser,
+    pub key: Uuid,
+    pub target: Target,
+    /// The requested name in its canonical form; none keeps the source's. A version
+    /// asks for its document's name.
+    pub name: Option<String>,
+    pub fingerprint: String,
+    /// A new document's processing; a version's follows its document.
+    pub profile: Option<crate::processing::models::Profile>,
     /// The agent action the person accepted, which the copy records.
-    provenance: Option<&'a Provenance>,
+    pub provenance: Option<&'a Provenance>,
 }
 
 /// What an earlier request with the same key became.
-enum Prior {
+pub(super) enum Prior {
     /// The key is new.
     None,
     /// The copy is stored: replaying the key answers it.
@@ -241,36 +269,77 @@ impl Storage {
             actor: person.uid(),
             token: person.token(),
             key,
-            folder,
-            fingerprint: fingerprint(folder, request, name.as_deref()),
+            target: Target::Folder(folder),
+            fingerprint: fingerprint(serde_json::json!([
+                "documents.folder_copy.v1",
+                folder,
+                request.source_document_id,
+                request.session_id,
+                name,
+                request.profile,
+                request.draft,
+            ])),
             name,
-            request,
+            profile: request.profile,
             provenance,
         };
-        let mut retry_of = match self.copy_replay(&copy).await? {
+        let stored = self.copy_from(&copy, request, None, services).await?;
+        if stored.0 {
+            tracing::info!(target: "fred.security.audit", audit_event="document.copied", source_document_id=?request.source_document_id, draft=?request.draft.as_ref().map(|_| "conversation"), document_id=?stored.1.document_id, space_id=%stored.1.space_id, actor_uid=%copy.actor, agent_instance_id=?provenance.map(|p| p.agent_instance_id), outcome="succeeded", "Document copied");
+        }
+        Ok(stored)
+    }
+
+    /// Copies `request`'s source, or its kept version `version`, as `copy` says: a replay
+    /// answers or retries its key, else the source is resolved, then stored.
+    pub(super) async fn copy_from(
+        &self,
+        copy: &Copy<'_>,
+        request: &DocumentCopy,
+        version: Option<Uuid>,
+        services: CopyServices<'_>,
+    ) -> AppResult<(bool, UploadReceipt)> {
+        let retry_of = match self.copy_replay(copy).await? {
             Prior::Stored(receipt) => return Ok((false, *receipt)),
             Prior::Failed(attempt) => Some(attempt),
             Prior::None => None,
         };
         let _permit = self
-            .admit_transfer(request.profile, services.processing)
+            .admit_transfer(copy.profile, services.processing)
             .await?;
         // Bounded by the transfer deadline, which the upload lease exceeds: a copy with
         // no upload after the lease is no longer running (agent action reconciliation).
-        let mut source =
-            tokio::time::timeout(self.deadline(), self.resolve_source(&copy, services))
-                .await
-                .map_err(|_| exceeded())??;
+        let source = tokio::time::timeout(
+            self.deadline(),
+            self.resolve_source(copy, request, version, services),
+        )
+        .await
+        .map_err(|_| exceeded())??;
+        self.store_copy(copy, source, retry_of, services).await
+    }
+
+    /// Steps 2 and 3 of a resolved source: reserve, retrying when a concurrent writer
+    /// took the chosen name, then transfer and publish. The caller holds a transfer slot.
+    pub(super) async fn store_copy(
+        &self,
+        copy: &Copy<'_>,
+        mut source: ResolvedSource,
+        mut retry_of: Option<Uuid>,
+        services: CopyServices<'_>,
+    ) -> AppResult<(bool, UploadReceipt)> {
         let mut attempts = 0;
         let row = loop {
             attempts += 1;
-            let error = match self.reserve_name(&copy, &mut source, retry_of).await {
+            let error = match self
+                .reserve_target(copy, &mut source, retry_of, services)
+                .await
+            {
                 Ok(row) => break row,
                 Err(error) => error,
             };
             // A concurrent request with the same key may have won; else a concurrent
             // writer took the name, and the next free one is tried.
-            match self.copy_replay(&copy).await? {
+            match self.copy_replay(copy).await? {
                 Prior::Stored(receipt) => return Ok((false, *receipt)),
                 _ if attempts == NAME_ATTEMPTS => return Err(error),
                 Prior::Failed(attempt) if retry_of != Some(attempt) => retry_of = Some(attempt),
@@ -278,14 +347,14 @@ impl Storage {
                 _ => return Err(error),
             }
         };
-        self.complete_copy(&copy, &row, source, services.processing)
+        self.complete_copy(copy, &row, source, services.processing)
             .await
             .map(|receipt| (true, receipt))
     }
 
     /// Admission of a new transfer: uploads open, processing ready when a profile is
     /// requested, and a free transfer slot, held until the copy ends.
-    async fn admit_transfer(
+    pub(super) async fn admit_transfer(
         &self,
         profile: Option<crate::processing::models::Profile>,
         processing: Option<&crate::processing::Processing>,
@@ -321,9 +390,11 @@ impl Storage {
     async fn resolve_source(
         &self,
         copy: &Copy<'_>,
+        request: &DocumentCopy,
+        version: Option<Uuid>,
         services: CopyServices<'_>,
     ) -> AppResult<ResolvedSource> {
-        let (actor, request) = (copy.actor, copy.request);
+        let actor = copy.actor;
         let conversation = match request.session_id {
             Some(session) => Some(self.conversation(actor, session).await?),
             None => None,
@@ -331,11 +402,11 @@ impl Storage {
         let (spool, organization) = match (request.source_document_id, &request.draft) {
             (Some(document), _) => {
                 let (source, organization) = self
-                    .copy_source(actor, document, request.session_id)
+                    .copy_source(actor, document, version, request.session_id)
                     .await?;
                 let name = match &copy.name {
                     Some(name) if !names::same_extension(&source.file.name, name) => {
-                        return Err(names::extension_changed("A copy"));
+                        return Err(names::extension_changed(copy.target.noun()));
                     }
                     Some(name) => name.clone(),
                     None => source.file.name.clone(),
@@ -357,7 +428,7 @@ impl Storage {
             (None, Some(draft)) => {
                 let conversation = conversation.as_ref().ok_or(AppError::NotFound)?;
                 let session = request.session_id.ok_or(AppError::NotFound)?;
-                let name = draft.file_name(copy.name.as_deref())?;
+                let name = draft.file_name(copy.name.as_deref(), copy.target.noun())?;
                 let endpoint =
                     draft.endpoint(services.platform, &conversation.runtime_id, session, &name)?;
                 let spool = draft
@@ -375,16 +446,18 @@ impl Storage {
     }
 
     /// Step 2: under the shared content guard, rechecks Write on the destination and
-    /// reserves the first free name and the quota in one short transaction. A retry
-    /// replaces the failed attempt `retry_of` of the same request.
-    async fn reserve_name(
+    /// reserves the name and the quota in one short transaction: the first free name in a
+    /// folder, or the document's own for a version. A retry replaces the failed attempt
+    /// `retry_of` of the same request.
+    async fn reserve_target(
         &self,
         copy: &Copy<'_>,
         source: &mut ResolvedSource,
         retry_of: Option<Uuid>,
+        services: CopyServices<'_>,
     ) -> AppResult<UploadRow> {
-        let destination = Destination::Folder(copy.folder);
-        let space = db::folder(&self.pool, copy.folder).await?.space_id;
+        let destination = Destination::Folder(copy.target.folder());
+        let space = db::folder(&self.pool, copy.target.folder()).await?.space_id;
         let mut tx = self
             .writer(copy.actor, copy.token, destination, space)
             .await?;
@@ -397,12 +470,31 @@ impl Storage {
         .into();
         // Copies stay inside one organization; another one does not exist here.
         if space.organization != source.organization
-            || db::folder(&mut *tx, copy.folder).await?.space_id != space.id
+            || db::folder(&mut *tx, copy.target.folder()).await?.space_id != space.id
         {
             return Err(AppError::NotFound);
         }
-        crate::knowledge_bases::documents::require_manual_folder(&mut *tx, copy.folder).await?;
-        source.spool.name = names::free(&mut tx, space.id, destination, &source.name).await?;
+        let (target, profile, keep_replaced) = match copy.target {
+            Target::Folder(folder) => {
+                crate::knowledge_bases::documents::require_manual_folder(&mut *tx, folder).await?;
+                source.spool.name =
+                    names::free(&mut tx, space.id, destination, &source.name).await?;
+                (None, copy.profile, None)
+            }
+            Target::Version { document, base, .. } => {
+                let replaced = super::versions::replaceable(&mut tx, document, base).await?;
+                if !names::same_extension(&replaced.name, &source.name) {
+                    return Err(names::extension_changed(copy.target.noun()));
+                }
+                source.spool.name = replaced.name;
+                let (deletion, _) = services.lifecycle.catalog.resolve(space.id, space.kind);
+                (
+                    Some(document),
+                    replaced.profile,
+                    Some(deletion.retention.duration()),
+                )
+            }
+        };
         // A retry gets its own journal key; the request's key reaches it by `retry_of`.
         let attempt = match retry_of {
             Some(_) => Uuid::new_v4(),
@@ -417,12 +509,13 @@ impl Storage {
                     key: attempt,
                     destination,
                     file: &source.spool.metadata(),
-                    profile: copy.request.profile,
+                    profile,
                     retry_of,
-                    target: None,
+                    target,
                     source: None,
                     fingerprint: Some(&copy.fingerprint),
                     provenance: copy.provenance,
+                    keep_replaced,
                 },
             )
             .await?;
@@ -433,8 +526,9 @@ impl Storage {
         Ok(row)
     }
 
-    /// Step 3: transfers the spooled bytes, then publishes the document and admits its
-    /// processing like an upload. A failure leaves a failed attempt that the same key retries.
+    /// Step 3: transfers the spooled bytes, then publishes the document or its version and
+    /// admits its processing like an upload. A failure leaves a failed attempt that the
+    /// same key retries.
     async fn complete_copy(
         &self,
         copy: &Copy<'_>,
@@ -442,28 +536,24 @@ impl Storage {
         source: ResolvedSource,
         processing: Option<&crate::processing::Processing>,
     ) -> AppResult<UploadReceipt> {
-        let (actor, request) = (copy.actor, copy.request);
-        let destination = Destination::Folder(copy.folder);
+        let destination = Destination::Folder(copy.target.folder());
         // Boxed: inline, this future overflows a 2 MiB test-thread stack in debug builds.
         let outcome = Box::pin(async {
             self.transfer_upload(row.id, &row.object_key, source.spool)
                 .await?;
-            self.publish(actor, copy.token, destination, row, processing)
+            self.publish(copy.actor, copy.token, destination, row, processing)
                 .await
         })
         .await;
-        match outcome {
-            Ok(receipt) => {
-                tracing::info!(target: "fred.security.audit", audit_event="document.copied", operation_id=%row.id, source_document_id=?request.source_document_id, draft=?request.draft.as_ref().map(|_| "conversation"), space_id=%row.receipt.space_id, actor_uid=%actor, agent_instance_id=?copy.provenance.map(|p| p.agent_instance_id), outcome="succeeded", "Document copied");
-                Ok(receipt)
-            }
-            Err(error) => {
-                if self.fail(row.id, "copy_interrupted").await.is_err() {
-                    tracing::warn!(operation_id=%row.id, outcome="uncertain", "document copy awaits reconciliation");
-                }
-                Err(error)
-            }
+        if let Err(error) = &outcome
+            && self
+                .fail(row.id, super::upload::failure_code(error))
+                .await
+                .is_err()
+        {
+            tracing::warn!(operation_id=%row.id, outcome="uncertain", "document copy awaits reconciliation");
         }
+        outcome
     }
 
     /// The last attempt of the copy `key` identifies for `actor`, following the retries
@@ -486,7 +576,7 @@ impl Storage {
                 select retry.id, attempt.depth + 1 from attempt
                 join document_upload retry on retry.retry_of = attempt.id
              )
-             select u.*, case when u.status='stored' then u.id end as document_id
+             select u.*, case when u.status='stored' then u.target_document_id end as document_id
              from attempt join document_upload u using (id)
              order by attempt.depth desc limit 1",
         )
@@ -498,7 +588,7 @@ impl Storage {
     }
 
     /// What the copy's key already became, if this person used it for the same copy.
-    async fn copy_replay(&self, copy: &Copy<'_>) -> AppResult<Prior> {
+    pub(super) async fn copy_replay(&self, copy: &Copy<'_>) -> AppResult<Prior> {
         let Some((prior, row)) = self.copy_receipt(copy.actor, copy.key).await? else {
             return Ok(Prior::None);
         };
@@ -532,24 +622,27 @@ impl Storage {
         Ok(Conversation { space, runtime_id })
     }
 
-    /// The source's current content and organization, after checking `actor` may read it:
-    /// a drive document, or a file of their conversation `session`.
+    /// The source's content, its current one or its kept `version`, and its organization,
+    /// after checking `actor` may read it: a drive document, or a file of their
+    /// conversation `session`.
     async fn copy_source(
         &self,
         actor: &str,
         document: Uuid,
+        version: Option<Uuid>,
         session: Option<Uuid>,
     ) -> AppResult<(Source, Uuid)> {
         let source: Source = sqlx::query_as(
             "select d.space_id, d.session_id, c.object_key, d.name, c.mime, c.size, c.sha256
-             from document d join document_content c on c.id = d.current_content_id
-             where d.id = $1 and d.deletion_id is null
-               and c.published_at is not null and c.cleaned_at is null
+             from document d join document_version c
+                on c.document_id = d.id and c.id = coalesce($3, d.current_content_id)
+             where d.id = $1
                and ((d.session_id is null and d.purpose = 'source')
                  or (d.session_id = $2 and d.purpose in ('source', 'output')))",
         )
         .bind(document)
         .bind(session)
+        .bind(version)
         .fetch_optional(&self.pool)
         .await?
         .ok_or(AppError::NotFound)?;

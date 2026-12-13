@@ -33,7 +33,7 @@ use uuid::Uuid;
 
 use crate::{
     api::AppState,
-    documents::models::DocumentCopy,
+    documents::models::{DocumentCopy, NewVersion},
     domain::{Space, SpaceKind},
     error::{AppError, AppResult},
     mcp::Conversation,
@@ -58,6 +58,9 @@ pub enum AgentActionKind {
     #[serde(rename = "document.copy")]
     #[sqlx(rename = "document.copy")]
     DocumentCopy,
+    #[serde(rename = "document.version")]
+    #[sqlx(rename = "document.version")]
+    DocumentVersion,
     #[serde(rename = "process.link_deliverable")]
     #[sqlx(rename = "process.link_deliverable")]
     LinkDeliverable,
@@ -102,6 +105,13 @@ pub(crate) enum ActionRequest {
     /// The copy the Documents page would make into `folder_id`, from the conversation.
     #[serde(rename = "document.copy")]
     DocumentCopy { folder_id: Uuid, copy: DocumentCopy },
+    /// The version the Documents page would add to `document_id`, from the conversation,
+    /// in place of its current version when proposed (`source.replaces`).
+    #[serde(rename = "document.version")]
+    DocumentVersion {
+        document_id: Uuid,
+        source: NewVersion,
+    },
     #[serde(rename = "process.link_deliverable")]
     LinkDeliverable {
         deliverable_key: String,
@@ -114,8 +124,17 @@ impl ActionRequest {
         match self {
             Self::FolderCreate { .. } => AgentActionKind::FolderCreate,
             Self::DocumentCopy { .. } => AgentActionKind::DocumentCopy,
+            Self::DocumentVersion { .. } => AgentActionKind::DocumentVersion,
             Self::LinkDeliverable { .. } => AgentActionKind::LinkDeliverable,
         }
+    }
+
+    /// Whether executing it transfers bytes, outside any transaction.
+    fn transfers(&self) -> bool {
+        matches!(
+            self,
+            Self::DocumentCopy { .. } | Self::DocumentVersion { .. }
+        )
     }
 }
 
@@ -124,17 +143,18 @@ impl ActionRequest {
 pub struct AgentActionPreview {
     /// The conversation's space, where the action writes.
     pub space: AgentActionSpace,
-    /// The parent of a new folder, a copy's destination, or a linked document's folder.
+    /// The parent of a new folder, a copy's destination, or a versioned or linked
+    /// document's folder.
     pub folder: AgentActionFolder,
-    /// The new folder's name, the copy's, or the linked document's.
+    /// The new folder's name, the copy's, or the versioned or linked document's.
     pub name: String,
     /// The name a copy gets because `name` was taken when proposed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub numbered_name: Option<String>,
-    /// What a copy copies.
+    /// What a copy or a version is made of.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source: Option<AgentActionSource>,
-    /// Whether a copy is processed for search.
+    /// Whether a copy or a version is processed for search.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub processed: Option<bool>,
     /// The deliverable a link fills.
@@ -205,16 +225,16 @@ pub enum AgentActionSourceKind {
 /// What an executed action wrote.
 #[derive(Clone, Debug, Default, Serialize, Deserialize, ToSchema)]
 pub struct AgentActionResult {
-    /// The created folder, or the copy's folder.
+    /// The created folder, or the copy's or versioned document's folder.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub folder_id: Option<Uuid>,
     /// That folder's path from the top level.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub path: Option<String>,
-    /// The copy.
+    /// The copy, or the versioned document.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub document_id: Option<Uuid>,
-    /// The created folder's or the copy's final name.
+    /// The created folder's or the document's final name.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
 }
@@ -274,8 +294,8 @@ pub struct AgentActionView {
 pub struct AgentActionFailure {
     /// `forbidden`, `not_found`, `invalid`, `quota_exceeded`, `name_conflict`,
     /// `knowledge_base_managed`, `content_changed`, `extension_changed`,
-    /// `file_too_large`, `upload_timeout`, `interrupted`, `process_refused`, or another
-    /// error code of the operation.
+    /// `file_too_large`, `upload_timeout`, `interrupted`, `process_refused`,
+    /// `processing_active`, `retrieval_pending`, or another error code of the operation.
     pub code: String,
     pub message: String,
     /// For `process_refused`, the process's reason when it gives one.
@@ -618,28 +638,36 @@ impl Row {
         }
     }
 
-    /// What a done copy tells the model: its numbered name, and its processing.
+    /// What a done copy or version tells the model: a copy's numbered name, and the
+    /// processing.
     fn done_note(&self) -> Option<String> {
-        let ActionRequest::DocumentCopy { copy, .. } = &self.request.0 else {
-            return None;
-        };
         let mut notes = Vec::new();
-        let saved = self.result.as_ref().and_then(|r| r.0.name.as_deref());
-        let wanted = &self.preview.0.name;
-        if saved.is_some_and(|saved| saved != wanted) {
-            notes.push(format!(
-                "A document named \"{wanted}\" was already in this folder, so the copy was \
-                 saved as \"{}\". If the person meant to replace that document, tell them \
-                 that adding a new version of an existing document is not available here yet.",
-                saved.unwrap_or_default()
-            ));
-        }
-        if copy.profile.is_some() {
-            notes.push(
-                "It is processed for search like an uploaded document; search finds it once \
-                 that is done."
+        let processed = self.preview.0.processed == Some(true);
+        match &self.request.0 {
+            ActionRequest::DocumentCopy { .. } => {
+                let saved = self.result.as_ref().and_then(|r| r.0.name.as_deref());
+                let wanted = &self.preview.0.name;
+                if let Some(saved) = saved.filter(|saved| saved != wanted) {
+                    notes.push(format!(
+                        "A document named \"{wanted}\" was already in this folder, so the copy \
+                         was saved as \"{saved}\". If the person meant to update that \
+                         document, propose add_version on it instead; they can delete this copy."
+                    ));
+                }
+                if processed {
+                    notes.push(
+                        "It is processed for search like an uploaded document; search finds it \
+                         once that is done."
+                            .to_owned(),
+                    );
+                }
+            }
+            ActionRequest::DocumentVersion { .. } if processed => notes.push(
+                "The new version is processed for search like an upload; until that is done, \
+                 the document and search keep the previous version."
                     .to_owned(),
-            );
+            ),
+            _ => {}
         }
         (!notes.is_empty()).then(|| notes.join(" "))
     }

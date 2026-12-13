@@ -235,6 +235,7 @@ async fn reserve(
                 source: Some((run.id, &source.source_key, &source.source_version)),
                 fingerprint: None,
                 provenance: None,
+                keep_replaced: None,
             },
         )
         .await?;
@@ -292,7 +293,7 @@ async fn upload_knowledge_base_document(
         documents::token_current(&user)?;
         let row:UploadRow=sqlx::query_as("select *,target_document_id as document_id from document_upload where id=$1 for update").bind(row.id).fetch_one(&mut *tx).await?;
         let receipt=storage.store_upload(&mut tx,&row).await?;
-        let summary=processing.admit_kb(&mut tx,&user.uid,&row,&run).await?;
+        let summary=processing.admit_upload(&mut tx,&row,Some(run.id)).await?;
         sqlx::query("update kb_source_document set document_id=$3,pending_processing_id=$4 where instance_id=$1 and source_key=$2 and pending_upload_id=$5")
             .bind(run.instance_id).bind(&source.source_key).bind(receipt.document_id).bind(summary.id).bind(row.id).execute(&mut *tx).await?;
         tx.commit().await?;

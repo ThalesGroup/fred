@@ -1,0 +1,346 @@
+// Copyright Thales 2026
+// SPDX-License-Identifier: Apache-2.0
+
+//! A new version of a document: the document keeps its identity, the version replaced
+//! stays retrievable for the space's retention, and a processed document keeps its
+//! index until the version's processing publishes the next one.
+use super::*;
+
+/// Adds the file `name` as a new version of `document`.
+pub(super) async fn add(
+    d: &Documents,
+    user: &str,
+    document: Uuid,
+    name: &str,
+    bytes: &[u8],
+) -> (u16, Value) {
+    add_keyed(d, user, document, name, bytes, Uuid::new_v4()).await
+}
+
+async fn add_keyed(
+    d: &Documents,
+    user: &str,
+    document: Uuid,
+    name: &str,
+    bytes: &[u8],
+    key: Uuid,
+) -> (u16, Value) {
+    let mut body = format!("--fixture\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{name}\"\r\nContent-Type: text/plain\r\n\r\n").into_bytes();
+    body.extend_from_slice(bytes);
+    body.extend_from_slice(b"\r\n--fixture--\r\n");
+    json_response(
+        d.request(
+            user,
+            "POST",
+            &format!("/documents/{document}/versions"),
+            Body::from(body),
+            "multipart/form-data; boundary=fixture",
+            Some(key),
+        )
+        .await,
+    )
+    .await
+}
+
+async fn copy_version(d: &Documents, user: &str, document: Uuid, source: Value) -> (u16, Value) {
+    json_response(
+        d.request(
+            user,
+            "POST",
+            &format!("/documents/{document}/versions/copies"),
+            Body::from(source.to_string()),
+            "application/json",
+            Some(Uuid::new_v4()),
+        )
+        .await,
+    )
+    .await
+}
+
+async fn versions(d: &Documents, user: &str, document: Uuid) -> Vec<Value> {
+    let (status, listed) = d
+        .json(
+            user,
+            "GET",
+            &format!("/documents/{document}/versions"),
+            json!(null),
+        )
+        .await;
+    assert_eq!(status, 200, "{listed}");
+    listed.as_array().unwrap().clone()
+}
+
+async fn version_bytes(
+    d: &Documents,
+    user: &str,
+    document: Uuid,
+    version: &Value,
+) -> (u16, Vec<u8>) {
+    let response = d
+        .request(
+            user,
+            "GET",
+            &format!(
+                "/documents/{document}/versions/{}/content",
+                version.as_str().unwrap()
+            ),
+            Body::empty(),
+            "",
+            None,
+        )
+        .await;
+    let status = response.status().as_u16();
+    let bytes = to_bytes(response.into_body(), 1024 * 1024).await.unwrap();
+    (status, bytes.to_vec())
+}
+
+/// The identity a version keeps, and the bytes it changes.
+async fn identity(d: &Documents, document: Uuid) -> (Option<Uuid>, String, String, String) {
+    sqlx::query_as(
+        "select d.folder_id, d.name, d.created_at::text, c.sha256 from document d
+         join document_content c on c.id = d.current_content_id where d.id = $1",
+    )
+    .bind(document)
+    .fetch_one(&d.e.pool)
+    .await
+    .unwrap()
+}
+
+fn sha(bytes: &[u8]) -> String {
+    format!("{:x}", Sha256::digest(bytes))
+}
+
+async fn used_bytes(d: &Documents) -> i64 {
+    sqlx::query_scalar(
+        "select used_bytes from storage_budget where space_id = $1 and scope = 'local'",
+    )
+    .bind(d.folder.space_id)
+    .fetch_one(&d.e.pool)
+    .await
+    .unwrap()
+}
+
+// A document never processed takes a version at once, under the same identity; the
+// version replaced is listed, downloadable and restorable until its retention ends, and
+// counts in no quota meanwhile.
+#[tokio::test]
+#[ignore = "needs disposable PostgreSQL and SeaweedFS"]
+async fn document_versions_keep_identity_and_previous_versions() {
+    let (d, _processing) = Box::pin(setup()).await;
+    let (status, uploaded) = d
+        .upload("writer", "plan.txt", b"plan v1", Uuid::new_v4(), None)
+        .await;
+    assert_eq!(status, 201, "{uploaded}");
+    let document: Uuid = uploaded["document_id"].as_str().unwrap().parse().unwrap();
+    let before = identity(&d, document).await;
+
+    let key = Uuid::new_v4();
+    let (status, receipt) =
+        add_keyed(&d, "writer", document, "plan-final.txt", b"plan v2!", key).await;
+    assert_eq!(status, 201, "{receipt}");
+    // Same id: links from processes, conversations and the Wiki still resolve.
+    assert_eq!(receipt["document_id"], document.to_string());
+    assert_eq!(receipt["name"], "plan.txt", "the document keeps its name");
+    let after = identity(&d, document).await;
+    assert_eq!(
+        (&after.0, &after.1, &after.2),
+        (&before.0, &before.1, &before.2)
+    );
+    assert_eq!(after.3, sha(b"plan v2!"));
+    // A replay answers the stored receipt; one version.
+    let (status, replay) =
+        add_keyed(&d, "writer", document, "plan-final.txt", b"plan v2!", key).await;
+    assert_eq!(
+        (status, &replay["document_id"]),
+        (200, &receipt["document_id"])
+    );
+
+    let listed = versions(&d, "reader", document).await;
+    assert_eq!(listed.len(), 2, "{listed:?}");
+    assert_eq!(
+        (&listed[0]["current"], &listed[1]["current"]),
+        (&json!(true), &json!(false))
+    );
+    assert!(listed[0]["kept_until"].is_null());
+    assert!(listed[1]["kept_until"].is_string(), "{listed:?}");
+    assert_eq!(listed[1]["added_by"], "writer");
+    let previous = listed[1]["id"].clone();
+    assert_eq!(
+        version_bytes(&d, "reader", document, &previous).await,
+        (200, b"plan v1".to_vec())
+    );
+    // Old versions count in no quota: only the current bytes do.
+    assert_eq!(used_bytes(&d).await, b"plan v2!".len() as i64);
+
+    // Restoring adds the old bytes as a new version.
+    let (status, restored) = copy_version(
+        &d,
+        "writer",
+        document,
+        json!({"source_document_id": document, "version_id": previous}),
+    )
+    .await;
+    assert_eq!(status, 201, "{restored}");
+    assert_eq!(identity(&d, document).await.3, sha(b"plan v1"));
+    assert_eq!(versions(&d, "reader", document).await.len(), 3);
+
+    // A version made from another document of the space.
+    let (_, other) = d
+        .upload("writer", "draft.txt", b"from a draft", Uuid::new_v4(), None)
+        .await;
+    let current = versions(&d, "reader", document).await[0]["id"].clone();
+    let (status, copied) = copy_version(
+        &d,
+        "writer",
+        document,
+        json!({"source_document_id": other["document_id"], "replaces": current}),
+    )
+    .await;
+    assert_eq!(status, 201, "{copied}");
+    assert_eq!(identity(&d, document).await.3, sha(b"from a draft"));
+    // A version proposed on a version no longer current is refused.
+    let (status, stale) = copy_version(
+        &d,
+        "writer",
+        document,
+        json!({"source_document_id": other["document_id"], "replaces": current}),
+    )
+    .await;
+    assert_eq!(
+        (status, stale["code"].as_str()),
+        (409, Some("content_changed"))
+    );
+
+    // The version keeps the document's extension.
+    let (status, refused) = add(&d, "writer", document, "plan.pdf", b"%PDF").await;
+    assert_eq!(
+        (status, refused["code"].as_str()),
+        (422, Some("extension_changed"))
+    );
+    // Write on the space is needed, Read to list.
+    let (status, _) = add(&d, "reader", document, "plan.txt", b"nope").await;
+    assert_eq!(status, 403);
+    let (status, _) = d
+        .json(
+            "mallory",
+            "GET",
+            &format!("/documents/{document}/versions"),
+            json!(null),
+        )
+        .await;
+    assert!(matches!(status, 403 | 404), "{status}");
+    let receipts: i64 = sqlx::query_scalar(
+        "select count(*) from document_upload where target_document_id = $1 and status <> 'stored'",
+    )
+    .bind(document)
+    .fetch_one(&d.e.pool)
+    .await
+    .unwrap();
+    assert_eq!(receipts, 0, "refusals reserve nothing");
+
+    // Past its retention, a previous version is neither listed nor downloadable.
+    sqlx::query("update document_content set cleanup_after = clock_timestamp() where id = $1")
+        .bind(Uuid::parse_str(previous.as_str().unwrap()).unwrap())
+        .execute(&d.e.pool)
+        .await
+        .unwrap();
+    assert!(
+        versions(&d, "reader", document)
+            .await
+            .iter()
+            .all(|v| v["id"] != previous)
+    );
+    assert_eq!(
+        version_bytes(&d, "reader", document, &previous).await.0,
+        404
+    );
+}
+
+// Versions racing on one document: one at a time, and each success is listed.
+#[tokio::test]
+#[ignore = "needs disposable PostgreSQL and SeaweedFS"]
+async fn document_versions_race_one_at_a_time() {
+    let (d, _processing) = Box::pin(setup()).await;
+    let (_, uploaded) = d
+        .upload("writer", "note.txt", b"note", Uuid::new_v4(), None)
+        .await;
+    let document: Uuid = uploaded["document_id"].as_str().unwrap().parse().unwrap();
+    let (a, b, c) = tokio::join!(
+        add(&d, "writer", document, "note.txt", b"a"),
+        add(&d, "writer", document, "note.txt", b"b"),
+        add(&d, "writer", document, "note.txt", b"c"),
+    );
+    let mut stored = 0;
+    for (status, receipt) in [a, b, c] {
+        match status {
+            201 => stored += 1,
+            409 => assert!(
+                matches!(
+                    receipt["code"].as_str(),
+                    Some("processing_active" | "upload_in_progress")
+                ),
+                "{receipt}"
+            ),
+            _ => panic!("{status} {receipt}"),
+        }
+    }
+    assert!(stored >= 1);
+    assert_eq!(versions(&d, "writer", document).await.len(), 1 + stored);
+}
+
+// A processed document keeps its version and index until the new version's processing
+// publishes; the old index generation is then scheduled for cleanup.
+#[tokio::test]
+#[ignore = "needs disposable PostgreSQL and SeaweedFS"]
+async fn document_versions_of_a_processed_document_swap_with_the_index() {
+    let (d, p) = Box::pin(setup()).await;
+    let first = admit(&d, &p, "rapport.txt").await;
+    finish_source(&p, first).await;
+    let document = store::row(&p.pool, first)
+        .await
+        .unwrap()
+        .summary
+        .document_id;
+    let (old_generation, _) = published(&p.pool, document).await;
+    let before = identity(&d, document).await;
+
+    let (status, receipt) = add(&d, "writer", document, "rapport.txt", b"rapport v2").await;
+    assert_eq!(status, 201, "{receipt}");
+    assert_eq!(receipt["processing"]["status"], "pending", "{receipt}");
+    // Until then, the document, its listing and search keep the previous version.
+    assert_eq!(identity(&d, document).await.3, before.3);
+    assert_eq!(versions(&d, "writer", document).await.len(), 1);
+    let (status, busy) = add(&d, "writer", document, "rapport.txt", b"rapport v3").await;
+    assert_eq!(
+        (status, busy["code"].as_str()),
+        (409, Some("processing_active"))
+    );
+
+    let candidate: Uuid = sqlx::query_scalar(
+        "select id from document_processing where document_id = $1 and status = 'pending'",
+    )
+    .bind(document)
+    .fetch_one(&p.pool)
+    .await
+    .unwrap();
+    finish_source(&p, candidate).await;
+    assert_eq!(identity(&d, document).await.3, sha(b"rapport v2"));
+    let listed = versions(&d, "writer", document).await;
+    assert_eq!(listed.len(), 2, "{listed:?}");
+    let cleanup: Option<chrono::DateTime<chrono::Utc>> =
+        sqlx::query_scalar("select cleanup_after from generation where id = $1")
+            .bind(old_generation.id)
+            .fetch_one(&p.pool)
+            .await
+            .unwrap();
+    assert!(cleanup.is_some(), "the previous index is cleaned up");
+    // The growth reservation is released once the version is current.
+    let reserved: i64 = sqlx::query_scalar(
+        "select reserved_bytes from storage_budget where space_id = $1 and scope = 'local'",
+    )
+    .bind(d.folder.space_id)
+    .fetch_one(&p.pool)
+    .await
+    .unwrap();
+    assert_eq!(reserved, 0);
+}

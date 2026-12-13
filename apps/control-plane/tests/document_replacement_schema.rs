@@ -30,17 +30,17 @@ begin
     update document set current_content_id=content,published_generation=result where id=doc;
     return result;
 end $$;
-create function replacement(doc uuid, bytes bigint) returns uuid language plpgsql as $$
+create function replacement(doc uuid, bytes bigint, profile text default 'fast') returns uuid language plpgsql as $$
 declare result uuid:=gen_random_uuid();
 begin
     insert into document_content(id,document_id,kind,object_key,mime,size,sha256,published_at)
         values(result,doc,'primary',result::text,'text/plain',bytes,repeat('b',64),now());
     insert into document_upload(id,request_key,actor,organization_id,space_id,folder_id,session_id,
         quota_owner,name,mime,size,sha256,object_key,status,expires_at,completed_at,
-        target_document_id,content_id,expected_content_id,reserved_bytes)
+        target_document_id,content_id,expected_content_id,reserved_bytes,processing_profile)
     select result,result,'alice',s.organization_id,d.space_id,d.folder_id,d.session_id,d.quota_owner,
         d.name,'text/plain',bytes,repeat('b',64),result::text,'stored',now()+interval '1 hour',now(),
-        doc,result,d.current_content_id,greatest(bytes-c.size,0)
+        doc,result,d.current_content_id,greatest(bytes-c.size,0),profile
     from document d join document_content c on c.id=d.current_content_id join space s on s.id=d.space_id
     where d.id=doc;
     return result;
@@ -165,6 +165,47 @@ begin
         perform replacement(doc,101);
         raise exception 'over-quota candidate accepted';
     exception when sqlstate 'FR001' then null;
+    end;
+end $$;
+"#,
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+}
+
+// A person's version of a document never processed is current at once, and the version
+// it replaces is kept for the upload's retention; a processed document's index forbids it.
+#[tokio::test]
+#[ignore = "needs disposable PostgreSQL"]
+async fn stored_versions_replace_only_unprocessed_documents_and_keep_the_previous_one() {
+    let pool = fixture().await;
+    sqlx::raw_sql(
+        r#"
+do $$
+declare doc uuid:=source_document(); version uuid; processed uuid:=source_document();
+begin
+    version:=replacement(doc,30,null);
+    update document_upload set reserved_bytes=0,keep_replaced=interval '7 days' where id=version;
+    update document set current_content_id=version where id=doc;
+    if not exists(select 1 from document_content where id=doc and replaced_at is not null
+            and cleanup_after>now()+interval '6 days')
+        or (select count(*) from document_version where document_id=doc)<>2
+        or not exists(select 1 from document_version where id=version and current) then
+        raise exception 'the replaced version was not kept';
+    end if;
+    begin
+        update document_content set replaced_at=null where id=doc;
+        raise exception 'replacement time mutated';
+    exception when check_violation then null;
+    end;
+    perform publish_content(process_content(processed,processed));
+    version:=replacement(processed,5,null);
+    update document_upload set reserved_bytes=0 where id=version;
+    begin
+        update document set current_content_id=version where id=processed;
+        raise exception 'a processed document took an unprocessed version';
+    exception when check_violation then null;
     end;
 end $$;
 "#,

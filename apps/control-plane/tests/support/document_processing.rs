@@ -1421,6 +1421,29 @@ pub(super) async fn ready_temporal(host: &str) -> temporalio_client::Client {
     }
     panic!("Temporal did not become ready");
 }
+async fn finish_source(p: &Processing, task: Uuid) {
+    let row = store::row(&p.pool, task).await.unwrap();
+    let work = row.work(p.installation);
+    for stage in [Stage::Preparation, Stage::Extraction] {
+        let descriptor = p
+            .claim(claim(&work, stage, Uuid::new_v4(), 1))
+            .await
+            .unwrap();
+        commit(p, &descriptor, &[("policy.json", b"{}")], 0).await;
+    }
+    let descriptor = p
+        .claim(claim(&work, Stage::Indexing, Uuid::new_v4(), 1))
+        .await
+        .unwrap();
+    commit(
+        p,
+        &descriptor,
+        &[("output.md", b"result"), ("metadata.json", b"{}")],
+        0,
+    )
+    .await;
+}
+
 async fn admit(d: &Documents, p: &Processing, name: &str) -> Uuid {
     let (status, receipt) = d
         .upload("writer", name, b"kept", Uuid::new_v4(), None)
@@ -3235,6 +3258,9 @@ mod attachments;
 
 #[path = "document_copy.rs"]
 mod document_copy;
+
+#[path = "document_versions.rs"]
+mod document_versions;
 
 #[path = "agent_actions.rs"]
 mod agent_actions;

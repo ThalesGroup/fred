@@ -30,13 +30,15 @@ You can file documents in the folders of this conversation's space, and only the
 list_folder shows a folder's subfolders and documents with their ids, whether the
 person can add to it, and this conversation's attachments and produced files; call
 it to find a folder before creating or saving, since folders change outside the
-conversation. create_folder and save_to_folder show the person a card naming the
-folder or document; nothing changes unless they accept it, and the result says what
-they decided, or why it failed. save_to_folder saves a copy: an
+conversation. create_folder, save_to_folder and add_version show the person a card
+naming the folder or document; nothing changes unless they accept it, and the result
+says what they decided, or why it failed. save_to_folder saves a copy: an
 attachment, a produced file, a document of this space, a document you wrote here,
 this conversation's Word document or a workspace file; the source stays where it
-is. Drafts you write stay in this conversation until saved. Give the saved document
-a clear name with its extension. Say a document is saved or a folder exists only
+is. add_version updates a document of this space with such a file instead: it keeps
+its name, folder and links, and its previous version stays retrievable. Drafts you
+write stay in this conversation until saved. Give the saved document a clear name
+with its extension. Say a document is saved or a folder exists only
 when the tool confirms it, with the name and folder it returns. When the person can
 only read this space, tell them what you would file instead.
 """

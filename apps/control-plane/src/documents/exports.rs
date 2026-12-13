@@ -106,7 +106,7 @@ impl Draft {
 
     /// The exported file's name: `wanted`, else the draft's own. A written document is
     /// exported as Word for a `.docx` name, else as Markdown; the others keep their type.
-    pub(crate) fn file_name(&self, wanted: Option<&str>) -> AppResult<String> {
+    pub(crate) fn file_name(&self, wanted: Option<&str>, what: &str) -> AppResult<String> {
         let default = match self {
             Self::WritableDocument { .. } => "document.md",
             Self::WordTemplate {} => "document.docx",
@@ -122,7 +122,7 @@ impl Draft {
         if allowed {
             Ok(name.to_owned())
         } else {
-            Err(names::extension_changed("A copy"))
+            Err(names::extension_changed(what))
         }
     }
 
@@ -264,20 +264,27 @@ mod tests {
             document_id: "d1".into(),
             sha256: None,
         };
-        assert_eq!(written.file_name(None).unwrap(), "document.md");
+        assert_eq!(written.file_name(None, "A copy").unwrap(), "document.md");
         for name in ["Notes.MD", "Rapport.DOCX", "notes.md"] {
-            assert_eq!(written.file_name(Some(name)).unwrap(), name);
+            assert_eq!(written.file_name(Some(name), "A copy").unwrap(), name);
         }
-        assert!(written.file_name(Some("notes.txt")).is_err());
+        assert!(written.file_name(Some("notes.txt"), "A copy").is_err());
         assert!(is_docx("Rapport.DOCX") && !is_docx("notes.md"));
         let file = Draft::WorkspaceFile {
             path: "out/Report.PDF".into(),
             sha256: None,
         };
-        assert_eq!(file.file_name(None).unwrap(), "Report.PDF");
-        assert_eq!(file.file_name(Some("final.pdf")).unwrap(), "final.pdf");
-        assert!(file.file_name(Some("final.docx")).is_err());
-        assert!(Draft::WordTemplate {}.file_name(Some("Offre.Docx")).is_ok());
+        assert_eq!(file.file_name(None, "A copy").unwrap(), "Report.PDF");
+        assert_eq!(
+            file.file_name(Some("final.pdf"), "A copy").unwrap(),
+            "final.pdf"
+        );
+        assert!(file.file_name(Some("final.docx"), "A copy").is_err());
+        assert!(
+            Draft::WordTemplate {}
+                .file_name(Some("Offre.Docx"), "A copy")
+                .is_ok()
+        );
     }
 
     #[test]

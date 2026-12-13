@@ -17,6 +17,7 @@ pub mod powerpoint;
 mod reads;
 pub mod rename;
 mod upload;
+mod versions;
 pub(crate) use upload::{SourceUpload, Spool, exceeded, in_progress, replayed, token_current};
 
 use crate::{

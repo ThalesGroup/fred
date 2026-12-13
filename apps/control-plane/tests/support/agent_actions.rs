@@ -402,7 +402,7 @@ async fn agent_actions_copy_only_what_the_person_accepts() {
         .unwrap()
         .to_owned();
     assert!(
-        note.contains("cr (2).txt") && note.contains("new version"),
+        note.contains("cr (2).txt") && note.contains("add_version"),
         "{note}"
     );
 
@@ -1170,4 +1170,97 @@ async fn agent_actions_are_read_by_id_and_executed_once() {
         (&json!("failed"), &json!("upload_timeout"), &json!(true)),
         "{failed}"
     );
+}
+
+// A version: proposing writes nothing and freezes the version it replaces; the person's
+// acceptance adds it with their rights under the document's identity and records the
+// agent; a refusal, or a document changed since, writes nothing.
+#[tokio::test]
+#[ignore = "needs disposable PostgreSQL and SeaweedFS"]
+async fn agent_actions_add_a_version_only_when_the_person_accepts() {
+    let a = Box::pin(setup_agent()).await;
+    let attachment = attach(&a.d, "writer", a.team, a.session, "cr.txt").await;
+    let (status, uploaded) =
+        a.d.upload("writer", "cr.txt", b"premier jet", Uuid::new_v4(), None)
+            .await;
+    assert_eq!(status, 201, "{uploaded}");
+    let document: Uuid = uploaded["document_id"].as_str().unwrap().parse().unwrap();
+    let version = json!({"document_id": document, "source_document_id": attachment});
+    let versions = format!(
+        "select count(*) from document_upload where target_document_id = '{document}' and expected_content_id is not null"
+    );
+
+    let call = a.call("v1", "c1");
+    let id = awaiting(&a.tool(&call, "add_version", version.clone()).await);
+    assert_eq!(a.count(&versions).await, 0, "proposing writes nothing");
+    let (status, view) = a.card(&a.person("writer"), &id, None).await;
+    assert_eq!(status, 200, "{view}");
+    assert_eq!(view["kind"], "document.version");
+    assert_eq!(view["preview"]["name"], "cr.txt");
+    assert_eq!(view["preview"]["folder"]["path"], "Originals");
+    assert_eq!(view["preview"]["source"]["kind"], "attachment");
+    assert_eq!(view["preview"]["processed"], false);
+
+    // Refused: nothing is written.
+    let refused = awaiting(
+        &a.tool(&a.call("v2", "c1"), "add_version", version.clone())
+            .await,
+    );
+    let (status, view) = a.card(&a.person("writer"), &refused, Some("refusal")).await;
+    assert_eq!((status, &view["status"]), (200, &json!("refused")));
+    assert_eq!(a.count(&versions).await, 0);
+
+    let (status, done) = a.card(&a.person("writer"), &id, Some("acceptance")).await;
+    assert_eq!((status, &done["status"]), (200, &json!("done")), "{done}");
+    assert_eq!(done["result"]["document_id"], document.to_string());
+    let (current, agent, actor): (String, Option<String>, String) = sqlx::query_as(
+        "select c.sha256, u.agent_name, u.actor from document d
+         join document_content c on c.id = d.current_content_id
+         join document_upload u on u.content_id = c.id where d.id = $1",
+    )
+    .bind(document)
+    .fetch_one(&a.d.e.pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        (current, agent, actor),
+        (
+            format!("{:x}", Sha256::digest(b"compte rendu")),
+            Some("Archiviste".into()),
+            "writer".into()
+        )
+    );
+    let (status, listed) =
+        a.d.json(
+            "writer",
+            "GET",
+            &format!("/documents/{document}/versions"),
+            Value::Null,
+        )
+        .await;
+    assert_eq!(status, 200, "{listed}");
+    assert_eq!(listed[0]["agent_name"], "Archiviste", "{listed}");
+    assert_eq!(listed.as_array().unwrap().len(), 2);
+    let outcome = a.answered(&call, &id, "add_version", version.clone()).await;
+    assert_eq!(outcome["status"], "done", "{outcome}");
+    assert_eq!(outcome["document"]["id"], document.to_string());
+
+    // Proposed on a version the person replaced since: the acceptance fails, writing nothing.
+    let stale = awaiting(
+        &a.tool(&a.call("v3", "c1"), "add_version", version.clone())
+            .await,
+    );
+    let (status, _) =
+        super::document_versions::add(&a.d, "writer", document, "cr.txt", b"v3").await;
+    assert_eq!(status, 201);
+    let before = a.count(&versions).await;
+    let (status, failed) = a
+        .card(&a.person("writer"), &stale, Some("acceptance"))
+        .await;
+    assert_eq!(
+        (status, &failed["status"], &failed["failure"]["code"]),
+        (200, &json!("failed"), &json!("content_changed")),
+        "{failed}"
+    );
+    assert_eq!(a.count(&versions).await, before);
 }

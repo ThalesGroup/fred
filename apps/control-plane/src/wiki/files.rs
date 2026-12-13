@@ -215,10 +215,13 @@ async fn export_endpoint(
     let session = access
         .session
         .ok_or_else(|| invalid("Missing conversation"))?;
-    let name = draft.file_name(match draft {
-        Draft::WritableDocument { .. } => body.title.as_deref(),
-        _ => None,
-    })?;
+    let name = draft.file_name(
+        match draft {
+            Draft::WritableDocument { .. } => body.title.as_deref(),
+            _ => None,
+        },
+        "A Wiki file",
+    )?;
     let endpoint = draft.endpoint(&state.agent_catalog, &runtime, session, &name)?;
     Ok((name, endpoint))
 }

@@ -98,25 +98,7 @@ pub(crate) async fn upload_response(
         )
         .await;
     let (mut response, receipt_key) = match outcome {
-        Ok((fresh, mut receipt)) => {
-            if let Some(id) = receipt.document_id {
-                receipt.processing = crate::processing::store::summaries(&s.pool, &[id])
-                    .await?
-                    .remove(&id);
-            }
-            (
-                (
-                    if fresh {
-                        StatusCode::CREATED
-                    } else {
-                        StatusCode::OK
-                    },
-                    Json(receipt),
-                )
-                    .into_response(),
-                key,
-            )
-        }
+        Ok((fresh, receipt)) => (stored(s, fresh, receipt).await?, key),
         Err(
             error @ AppError::Problem {
                 code: "upload_in_progress",
@@ -166,32 +148,48 @@ async fn copy_document(
     ApiJson(request): ApiJson<DocumentCopy>,
 ) -> AppResult<Response> {
     let key = idempotency_key(&headers)?;
-    let (fresh, mut receipt) = Box::pin(storage(&s)?.copy_to_folder(
+    let (fresh, receipt) = Box::pin(storage(&s)?.copy_to_folder(
         &person,
         key,
         id,
         &request,
-        super::copies::CopyServices {
-            processing: s.processing.as_deref(),
-            platform: &s.agent_catalog,
-            bearer: headers.get(header::AUTHORIZATION),
-        },
+        copy_services(&s, &headers),
         None,
     ))
     .await?;
-    if let Some(document) = receipt.document_id {
-        receipt.processing = crate::processing::store::summaries(&s.pool, &[document])
+    // Relative to folders/{id}/documents/copies, preserving either mounted API prefix.
+    let location = format!("../../../document-uploads/{}", receipt.request_key);
+    located(stored(&s, fresh, receipt).await?, &location)
+}
+
+/// What a copy or a version reaches beyond storage, with the caller's own bearer.
+fn copy_services<'a>(s: &'a AppState, headers: &'a HeaderMap) -> super::copies::CopyServices<'a> {
+    super::copies::CopyServices {
+        processing: s.processing.as_deref(),
+        platform: &s.agent_catalog,
+        bearer: headers.get(header::AUTHORIZATION),
+        lifecycle: &s.lifecycle,
+    }
+}
+
+/// A stored receipt with the processing of its bytes: 201 when this request stored it,
+/// 200 for a replay.
+async fn stored(s: &AppState, fresh: bool, mut receipt: UploadReceipt) -> AppResult<Response> {
+    if let Some(content) = receipt.content_id {
+        receipt.processing = crate::processing::store::content_summaries(&s.pool, &[content])
             .await?
-            .remove(&document);
+            .remove(&content);
     }
     let status = if fresh {
         StatusCode::CREATED
     } else {
         StatusCode::OK
     };
-    // Relative to folders/{id}/documents/copies, preserving either mounted API prefix.
-    let location = format!("../../../document-uploads/{}", receipt.request_key);
-    let mut response = (status, Json(receipt)).into_response();
+    Ok((status, Json(receipt)).into_response())
+}
+
+/// `response` with the `Location` of its receipt.
+fn located(mut response: Response, location: &str) -> AppResult<Response> {
     response.headers_mut().insert(
         header::LOCATION,
         location.parse().map_err(|_| unavailable())?,
@@ -340,6 +338,124 @@ async fn rename_document(
     Ok(StatusCode::NO_CONTENT)
 }
 
+/// Add an uploaded file as a new version of a drive document. The document keeps its
+/// identity, name and links; the file needs its extension. A document never processed
+/// takes the version at once; a processed one when the version's processing publishes it,
+/// with the profile of its current index. The version replaced stays retrievable for the
+/// space's retention period.
+#[utoipa::path(post,path="/documents/{id}/versions",params(("id"=Uuid,Path),("Idempotency-Key"=Uuid,Header,description="Caller-chosen request UUID; replaying it is safe")),request_body(content=FileUpload,content_type="multipart/form-data"),responses(
+(status=201,description="Stored",body=UploadReceipt),
+(status=200,description="Replay of a stored request key",body=UploadReceipt),
+(status=400,description="`invalid_multipart`",body=crate::error::ErrorBody),
+(status=401,body=crate::error::ErrorBody),
+(status=403,body=crate::error::ErrorBody),
+(status=404,body=crate::error::ErrorBody),
+(status=408,description="`upload_timeout`",body=crate::error::ErrorBody),
+(status=409,description="`processing_active`: processing or another version is under way; `retrieval_pending`, `knowledge_base_managed`, `content_changed`, `idempotency_conflict`, `upload_in_progress` or `upload_expired`",body=crate::error::ErrorBody),
+(status=413,description="`file_too_large`",body=crate::error::ErrorBody),
+(status=422,description="`quota_exceeded`, `extension_changed`, or an invalid filename",body=crate::error::ErrorBody),
+(status=429,description="`transfer_capacity`: honour `Retry-After`",body=crate::error::ErrorBody),
+(status=503,description="`storage_unavailable` or `processing_unavailable`",body=crate::error::ErrorBody)
+))]
+async fn add_version(
+    State(s): State<AppState>,
+    person: crate::authorization::HumanActor,
+    ApiPath(id): ApiPath<Uuid>,
+    headers: HeaderMap,
+    multipart: Result<Multipart, axum::extract::multipart::MultipartRejection>,
+) -> AppResult<Response> {
+    let key = idempotency_key(&headers)?;
+    let multipart = multipart.map_err(|_| {
+        AppError::problem(
+            StatusCode::BAD_REQUEST,
+            "invalid_multipart",
+            "Expected multipart/form-data with one file",
+        )
+    })?;
+    let (fresh, receipt) = Box::pin(storage(&s)?.add_version_file(
+        &person,
+        key,
+        id,
+        multipart,
+        copy_services(&s, &headers),
+    ))
+    .await?;
+    let location = format!("../../document-uploads/{}", receipt.request_key);
+    located(stored(&s, fresh, receipt).await?, &location)
+}
+
+/// Add a new version of a drive document from another document, one of its own kept
+/// versions (a restore), or a conversation's draft; then as an uploaded version.
+#[utoipa::path(post,path="/documents/{id}/versions/copies",params(("id"=Uuid,Path),("Idempotency-Key"=Uuid,Header,description="Caller-chosen request UUID; replaying it is safe")),request_body=NewVersion,responses(
+(status=201,description="Stored",body=UploadReceipt),
+(status=200,description="Replay of a stored request key",body=UploadReceipt),
+(status=401,body=crate::error::ErrorBody),
+(status=403,description="No Write on the document, or no Read on the source",body=crate::error::ErrorBody),
+(status=404,description="Unknown document, source or version",body=crate::error::ErrorBody),
+(status=408,description="`upload_timeout`",body=crate::error::ErrorBody),
+(status=409,description="`processing_active`, `retrieval_pending`, `knowledge_base_managed`, `content_changed`, `idempotency_conflict`, `upload_in_progress` or `upload_expired`",body=crate::error::ErrorBody),
+(status=413,description="`file_too_large`",body=crate::error::ErrorBody),
+(status=422,description="`quota_exceeded`, `extension_changed`, or an invalid source",body=crate::error::ErrorBody),
+(status=429,description="`transfer_capacity`: honour `Retry-After`",body=crate::error::ErrorBody),
+(status=503,description="`storage_unavailable` or `processing_unavailable`",body=crate::error::ErrorBody)
+))]
+async fn copy_version(
+    State(s): State<AppState>,
+    person: crate::authorization::HumanActor,
+    ApiPath(id): ApiPath<Uuid>,
+    headers: HeaderMap,
+    ApiJson(source): ApiJson<NewVersion>,
+) -> AppResult<Response> {
+    let key = idempotency_key(&headers)?;
+    let (fresh, receipt) = Box::pin(storage(&s)?.add_version(
+        &person,
+        key,
+        id,
+        &source,
+        copy_services(&s, &headers),
+        None,
+    ))
+    .await?;
+    let location = format!("../../../document-uploads/{}", receipt.request_key);
+    located(stored(&s, fresh, receipt).await?, &location)
+}
+
+/// A drive document's versions, newest first: its current one, and the previous ones
+/// kept until `kept_until`.
+#[utoipa::path(get,path="/documents/{id}/versions",params(("id"=Uuid,Path)),responses((status=200,body=Vec<DocumentVersion>),(status=401,body=crate::error::ErrorBody),(status=403,body=crate::error::ErrorBody),(status=404,body=crate::error::ErrorBody),(status=503,body=crate::error::ErrorBody)))]
+async fn versions(
+    State(s): State<AppState>,
+    AdmittedUser(user): AdmittedUser,
+    ApiPath(id): ApiPath<Uuid>,
+) -> AppResult<Json<Vec<DocumentVersion>>> {
+    let mut versions = storage(&s)?.versions(&user.uid, id).await?;
+    let subjects = versions.iter().map(|v| v.added_by.clone()).collect();
+    // Display data, read after the SQL reads: an unavailable directory omits names.
+    let names = async {
+        crate::api::organization_directory(&s)?
+            .display_names(subjects)
+            .await
+    };
+    let names = names.await.unwrap_or_else(|_| {
+        tracing::warn!("Uploader names unavailable");
+        Default::default()
+    });
+    for version in &mut versions {
+        version.added_by_name = names.get(&version.added_by).cloned();
+    }
+    Ok(Json(versions))
+}
+
+/// The bytes of one of a drive document's kept versions.
+#[utoipa::path(get,path="/documents/{id}/versions/{version_id}/content",params(("id"=Uuid,Path),("version_id"=Uuid,Path)),responses((status=200,body=String,content_type="application/octet-stream"),(status=401,body=crate::error::ErrorBody),(status=403,body=crate::error::ErrorBody),(status=404,description="Unknown document, or a version no longer kept",body=crate::error::ErrorBody),(status=429,body=crate::error::ErrorBody),(status=503,body=crate::error::ErrorBody)))]
+async fn version_content(
+    State(s): State<AppState>,
+    AdmittedUser(user): AdmittedUser,
+    ApiPath((id, version)): ApiPath<(Uuid, Uuid)>,
+) -> AppResult<Response> {
+    storage(&s)?.version_content(&user.uid, id, version).await
+}
+
 pub fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .routes(routes!(upload).layer(DefaultBodyLimit::max(
@@ -354,6 +470,11 @@ pub fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(acknowledge))
         .routes(routes!(content))
         .routes(routes!(delete_document, rename_document))
+        .routes(routes!(add_version, versions).layer(DefaultBodyLimit::max(
+            super::config::MAX_FILE_BYTES as usize + 64 * 1024,
+        )))
+        .routes(routes!(copy_version))
+        .routes(routes!(version_content))
         .route_layer(axum::middleware::from_fn(no_store))
 }
 
