@@ -26,7 +26,7 @@ import type { HitlRequestPart, HitlResponsePart } from "../../../../../slices/ru
 import type { RuntimeAwaitingHumanEvent } from "@hooks/useChatSse";
 import { hitlRendererForTool } from "@rework/features/capabilities/hitlRendererRegistry";
 import { AgentActionCard } from "@rework/features/agentActions/AgentActionCard";
-import { AGENT_ACTION_STAGE, isDestructive } from "@rework/features/agentActions/agentActionStage";
+import { AGENT_ACTION_KINDS, AGENT_ACTION_STAGE } from "@rework/features/agentActions/agentActionStage";
 import { useAgentActionQuery } from "../../../../../slices/controlPlane/controlPlaneApiEnhancements";
 import styles from "./HitlPrompt.module.css";
 
@@ -110,7 +110,7 @@ export function HitlPrompt({
   const agentAction = useAgentActionQuery({ id: agentActionId ?? "" }, { skip: !agentActionId }).currentData;
   const actionKeys = agentAction && `rework.agentActions.${agentAction.kind}`;
   // A deletion de-emphasizes accepting and emphasizes keeping, like a critical dialog.
-  const destructive = !!agentAction && isDestructive(agentAction.kind);
+  const destructive = !!agentAction && !!AGENT_ACTION_KINDS[agentAction.kind].destructive;
   const declaredPresentation = actionKeys
     ? {
         titleKey: `${actionKeys}.title`,
@@ -216,10 +216,12 @@ export function HitlPrompt({
   const cardRef = useRef<HTMLDivElement>(null);
   // An expired proposal can only be closed.
   const closable = agentAction?.status === "expired";
+  // Keeping comes first on a deletion, so the first number key never deletes.
   const choices = readonly
     ? []
     : (payload.choices ?? [])
         .filter((choice) => !closable || choice.id !== "proceed")
+        .sort((a, b) => (destructive ? Number(a.id === "proceed") - Number(b.id === "proceed") : 0))
         .map((choice) =>
           presentation
             ? { ...choice, label: t(presentation.choiceLabelKeys[choice.id]), description: undefined }

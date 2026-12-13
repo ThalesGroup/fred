@@ -36,6 +36,7 @@ import { useToast } from "@shared/molecules/Toast/ToastProvider";
 import { makeSelectImportTasks, selectImportPanelOpenRequest, taskEvicted } from "../../../../features/tasks/taskSlice";
 import { useTaskAcknowledgement } from "../../../../features/tasks/useTaskAcknowledgement";
 import { managerProcessingFailure } from "../../../../features/imports/managerDocuments";
+import { writeFailure } from "../../../../features/writeFailure";
 import { importFailure, INTERRUPTED_BEFORE_SEND } from "../../../../features/imports/importFailure";
 import { importPhaseHintFor, importPhaseLabel } from "../../../../features/imports/importPhases";
 import {
@@ -514,15 +515,11 @@ const ImportItem = memo(function ImportItem({
   // What that line means, for a reader who has not imported before. The same
   // sentence the stepper's markers carry, on whichever phase the line names.
   const statusDetail = storageOnly
-    ? task.error === "name_conflict"
-      ? t("rework.documentStorage.nameConflict", { names: task.target?.label })
-      : task.error === "quota_exceeded"
-        ? t("documentLibrary.storageQuotaExceededMessage")
-        : task.error === "copy_interrupted"
-          ? t("rework.documentStorage.copyInterrupted")
-          : task.state === "failed"
-            ? t("rework.documentStorage.retryFailed")
-            : t("rework.documentStorage.storedHint")
+    ? task.step === "uncertain"
+      ? t("rework.documentStorage.retryFailed")
+      : task.state === "failed"
+        ? writeFailure(task.error, t)
+        : t("rework.documentStorage.storedHint")
     : task.untracked
       ? t("rework.imports.untracked.detail")
       : (failure?.detail ?? (awaitingDecision ? null : importPhaseHintFor(task, t)));

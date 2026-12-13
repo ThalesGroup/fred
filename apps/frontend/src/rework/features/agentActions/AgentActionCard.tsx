@@ -11,7 +11,6 @@ import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import Icon from "@shared/atoms/Icon/Icon";
-import type { IconType } from "@shared/utils/Type";
 import { Spinner } from "@shared/atoms/Spinner/Spinner";
 import { normalizeApiError } from "@core/errors/normalizeApiError";
 import {
@@ -25,21 +24,9 @@ import type {
   AgentActionView,
 } from "../../../slices/controlPlane/controlPlaneOpenApi";
 import type { CapabilityHitlRendererProps } from "../capabilities/types";
-import { isDestructive } from "./agentActionStage";
+import { writeFailure, writeRefusal } from "../writeFailure";
+import { AGENT_ACTION_KINDS } from "./agentActionStage";
 import styles from "./AgentActionCard.module.css";
-
-const ICON: Record<AgentActionKind, IconType> = {
-  "folder.create": "create_new_folder",
-  "document.copy": "drive_file_move",
-  "document.version": "history",
-  "document.rename": "edit",
-  "folder.rename": "drive_file_rename_outline",
-  "document.move": "drive_file_move",
-  "folder.move": "drive_file_move",
-  "document.delete": "delete",
-  "folder.delete": "delete",
-  "process.link_deliverable": "account_tree",
-};
 
 /** What the card says about a proposal no longer waiting for the person. */
 function statusNotice(action: AgentActionView, t: TFunction): string | null {
@@ -54,7 +41,9 @@ function statusNotice(action: AgentActionView, t: TFunction): string | null {
     case "abandoned":
       return t("rework.agentActions.status.closed");
     case "failed":
-      return action.failure?.denial ? denialNotice(action.failure.denial, t) : failureNotice(action.failure?.code, t);
+      return action.failure?.denial
+        ? denialNotice(action.failure.denial, t)
+        : writeFailure(action.failure?.code, t, failureOptions(action.kind));
     default:
       return null;
   }
@@ -72,26 +61,21 @@ function denialNotice(denial: AgentActionDenial, t: TFunction): string {
     case "process_finished":
       return t("rework.processes.project.processFinished");
     default:
-      return failureNotice("process_refused", t);
+      return writeFailure("process_refused", t);
   }
 }
 
-function failureNotice(code: string | undefined, t: TFunction): string {
-  return t(`rework.agentActions.failed.${code ?? "other"}`, {
-    defaultValue: t("rework.agentActions.failed.other"),
-  });
-}
+const failureOptions = (kind: AgentActionKind) => ({ folder: AGENT_ACTION_KINDS[kind].folder, agent: true });
 
 /** Why Control Plane refused the decision itself. */
-function refusalNotice(error: unknown, t: TFunction): string {
-  const { code, status } = normalizeApiError(error);
+function refusalNotice(error: unknown, kind: AgentActionKind | undefined, t: TFunction): string {
+  const { code } = normalizeApiError(error);
   if (code === "agent_action_expired") return t("rework.agentActions.status.expired");
   if (code === "agent_action_closed") return t("rework.agentActions.status.closed");
   if (code === "agent_action_in_progress") return t("rework.agentActions.status.inProgress");
   if (code === "agent_action_attempts") return t("rework.agentActions.status.tooManyAttempts");
   if (code === "conversation_deleted") return t("rework.agentActions.status.conversationDeleted");
-  if (status === 429) return failureNotice("transfer_capacity", t);
-  return failureNotice(undefined, t);
+  return writeRefusal(error, t, kind && failureOptions(kind));
 }
 
 interface AgentActionCardProps {
@@ -126,7 +110,7 @@ export function AgentActionCard({ actionId, onDecide }: AgentActionCardProps) {
         const { code, status } = normalizeApiError(error);
         // Carried out already, or gone with its conversation: nothing is left to refuse.
         if (choiceId !== "proceed" && (code === "agent_action_done" || status === 404)) return true;
-        setNotice(refusalNotice(error, t));
+        setNotice(refusalNotice(error, action?.kind, t));
         return false;
       }
     },
@@ -154,10 +138,11 @@ export function AgentActionCard({ actionId, onDecide }: AgentActionCardProps) {
   const space = preview.space.kind === "personal" ? t("rework.agentActions.personalSpace") : preview.space.name;
   const place = (path: string) => (path ? path.split("/").join(" / ") : t("rework.agentActions.root"));
   const status = notice ?? (onDecide && action.status === "proposed" ? null : statusNotice(action, t));
+  const kind = AGENT_ACTION_KINDS[action.kind];
   return (
     <div className={styles.review}>
-      <span className={`${styles.icon} ${isDestructive(action.kind) ? styles.destructive : ""}`} aria-hidden>
-        <Icon category="outlined" type={ICON[action.kind]} />
+      <span className={`${styles.icon} ${kind.destructive ? styles.destructive : ""}`} aria-hidden>
+        <Icon category="outlined" type={kind.icon} />
       </span>
       <div className={styles.content}>
         <span className={styles.question}>

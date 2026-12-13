@@ -107,13 +107,18 @@ it("never resumes the run on a choice the card has not taken yet", async () => {
   expect(onAnswer).not.toHaveBeenCalled();
 });
 
-it("asks for a deletion in the critical style: keeping stands out, deleting does not", async () => {
+it("asks for a deletion in the critical style: keeping comes first and stands out, deleting does not", async () => {
   const classes = () => [...container.querySelectorAll("button")].map((button) => button.className);
   await render({ kind: "folder.delete", status: "proposed", can_retry: false });
-  expect(buttons()).toEqual(["1rework.agentActions.folder.delete.accept", "2rework.agentActions.refuse"]);
-  expect(classes()[0]).toMatch(/destructiveChoice/);
-  expect(classes()[1]).toMatch(/keepChoice/);
+  expect(buttons()).toEqual(["1rework.agentActions.refuse", "2rework.agentActions.folder.delete.accept"]);
+  expect(classes()[0]).toMatch(/keepChoice/);
+  expect(classes()[1]).toMatch(/destructiveChoice/);
+  // The first number key keeps.
+  state.decide.mockResolvedValue(true);
+  await act(async () => document.dispatchEvent(new KeyboardEvent("keydown", { key: "1" })));
+  expect(onAnswer).toHaveBeenCalledWith("cancel");
   await render({ kind: "document.rename", status: "proposed", can_retry: false });
+  expect(buttons()[0]).toBe("1rework.agentActions.document.rename.accept");
   expect(classes()[0]).toMatch(/acceptChoice/);
   expect(classes()[1]).toMatch(/refuseChoice/);
 });

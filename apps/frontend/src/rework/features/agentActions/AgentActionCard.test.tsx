@@ -108,34 +108,15 @@ it("says why the process refused a link, in the Process page's words", async () 
   expect(container.textContent).toContain("rework.processes.project.phaseDecided(Qualification)");
 });
 
-it("has words for every failure Control Plane reports, in both languages", () => {
-  const codes = [
-    "forbidden",
-    "not_found",
-    "invalid",
-    "quota_exceeded",
-    "name_conflict",
-    "knowledge_base_managed",
-    "content_changed",
-    "extension_changed",
-    "file_too_large",
-    "upload_timeout",
-    "interrupted",
-    "process_refused",
-    "transfer_capacity",
-    "processing_active",
-    "retrieval_pending",
-    "folder_not_empty",
-    "upload_pending",
-    "folder_cycle",
-    "move_too_large",
-    "other_space",
-    "corpus_reindex_running",
-    "other",
-  ];
-  for (const locale of [en, fr]) {
-    expect(Object.keys(locale.rework.agentActions.failed).sort()).toEqual([...codes].sort());
-  }
+it("says why a write failed in the shared words, for an agent and for the kind's subject", async () => {
+  const failed = (kind: AgentActionView["kind"], code: string) =>
+    render({ ...copy, kind, status: "failed", can_retry: false, failure: { code, message: "" } }, false);
+  await failed("document.version", "content_changed");
+  expect(container.textContent).toContain("rework.writeFailure.content_changed(agent)");
+  await failed("folder.rename", "knowledge_base_managed");
+  expect(container.textContent).toContain("rework.writeFailure.knowledge_base_managed_folder(agent)");
+  await failed("document.rename", "knowledge_base_managed");
+  expect(container.textContent).toContain("rework.writeFailure.knowledge_base_managed(agent)");
 });
 
 it("names the deliverable a link fills, and its activity by number", async () => {
@@ -175,7 +156,7 @@ it("accepts through Control Plane, and keeps the card open with the reason when 
     accepted = await decide!("proceed");
   });
   expect(accepted).toBe(false);
-  expect(container.querySelector('[role="alert"]')?.textContent).toBe("rework.agentActions.failed.forbidden");
+  expect(container.querySelector('[role="alert"]')?.textContent).toBe("rework.writeFailure.forbidden(agent)");
 });
 
 it("refuses, and treats an action already done or gone as nothing left to refuse", async () => {
