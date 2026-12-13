@@ -4955,7 +4955,8 @@
         "nameTaken": "Un document porte déjà ce nom dans ce dossier. Choisissez un autre nom.",
         "extensionKept": "Le nom doit garder l'extension du fichier.",
         "invalidName": "Ce nom n'est pas valide : évitez « / », « \\ » et les caractères invisibles.",
-        "processing": "Ce document est en cours de traitement. Réessayez quand il sera terminé."
+        "processing": "Ce document est en cours de traitement. Réessayez quand il sera terminé.",
+        "knowledgeBaseManaged": "Ce document est synchronisé par une base de connaissance : renommez-le dans sa source."
       },
       "labelsModal": {
         "title": "Gérer les labels",
@@ -8773,8 +8774,6 @@
         "linkFolders": "Dossiers du projet",
         "linkDocuments": "Documents",
         "linkRoot": "Documents du projet",
-        "linkExpand": "Déplier {{name}}",
-        "linkCollapse": "Replier {{name}}",
         "linkCount_one": "{{count}} document",
         "linkCount_other": "{{count}} documents",
         "linkResults_one": "{{count}} document trouvé",

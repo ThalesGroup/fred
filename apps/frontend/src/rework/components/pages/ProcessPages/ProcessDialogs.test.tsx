@@ -215,7 +215,7 @@ describe("LinkDeliverableDialog", () => {
     expect(text).toContain("phase-1 / livrables · rework.processes.project.linkCount:1");
     expect(row("livrables")?.getAttribute("aria-pressed")).toBe("true");
     expect(
-      document.body.querySelector('button[aria-label="rework.processes.project.linkCollapse:phase-1"]'),
+      document.body.querySelector('button[aria-label="rework.resources.tree.collapse:phase-1"]'),
     ).not.toBeNull();
     expect(browse.mock.calls.every(([args]) => args.id === "project-1")).toBe(true);
     expect(text).not.toContain("brief.docx");

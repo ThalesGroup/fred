@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { useEffect, type ReactNode } from "react";
+import { useTranslation } from "react-i18next";
 import IconButton from "@shared/atoms/IconButton/IconButton.tsx";
 import { ROOT_FOLDER, type FolderListing } from "./useFolderListings";
 import styles from "./FolderTree.module.css";
@@ -17,8 +18,6 @@ export interface FolderTreeProps {
   onSelect: (folderId: string) => void;
   rootLabel: string;
   ariaLabel: string;
-  expandLabel: (name: string) => string;
-  collapseLabel: (name: string) => string;
   /** Shown under the root row, e.g. a load error. */
   children?: ReactNode;
   className?: string;
@@ -34,11 +33,10 @@ export function FolderTree({
   onSelect,
   rootLabel,
   ariaLabel,
-  expandLabel,
-  collapseLabel,
   children,
   className,
 }: FolderTreeProps) {
+  const { t } = useTranslation();
   // Read one level ahead, so chevrons appear only where there is something to open.
   useEffect(() => {
     for (const parentId of [ROOT_FOLDER, ...expanded]) {
@@ -72,7 +70,9 @@ export function FolderTree({
               variant="icon"
               size="2xs"
               icon={{ category: "outlined", type: isExpanded ? "expand_more" : "chevron_right" }}
-              aria-label={isExpanded ? collapseLabel(folder.name) : expandLabel(folder.name)}
+              aria-label={t(isExpanded ? "rework.resources.tree.collapse" : "rework.resources.tree.expand", {
+                name: folder.name,
+              })}
               aria-expanded={isExpanded}
               onClick={() => onToggle(folder.id)}
             />

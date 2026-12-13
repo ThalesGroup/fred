@@ -35,7 +35,7 @@ use super::{
 use crate::{
     api::AppState,
     authorization, db,
-    domain::{Permission, Space},
+    domain::Space,
     error::{AppError, AppResult},
     mcp::{Conversation, bind_conversation, bound, decode, json, reply, service, tool},
     processing::models::ProcessingStatus,
@@ -196,26 +196,42 @@ fn name(text: &str) -> String {
     text.trim().chars().take(NAME_CHARS).collect()
 }
 
-/// The conversation's space, after checking the conversation is the person's there.
-async fn open(state: &AppState, bound: &Conversation) -> AppResult<(Space, bool)> {
-    let owned: bool = sqlx::query_scalar(
-        "select exists(select 1 from session_metadata where session_id = $1 and space_id = $2
-            and user_id = $3 and deletion_id is null)",
+/// The conversation's space name, after checking the conversation is the person's there.
+async fn conversation_space(state: &AppState, bound: &Conversation) -> AppResult<String> {
+    sqlx::query_scalar(
+        "select s.name from session_metadata m join space s on s.id = m.space_id
+         where m.session_id = $1 and m.space_id = $2 and m.user_id = $3 and m.deletion_id is null",
     )
     .bind(bound.session)
     .bind(bound.space)
     .bind(&bound.person)
-    .fetch_one(&state.pool)
-    .await?;
-    if !owned {
-        return Err(AppError::NotFound);
-    }
+    .fetch_optional(&state.pool)
+    .await?
+    .ok_or(AppError::NotFound)
+}
+
+/// The conversation's space and whether the person can write there, from one decision.
+async fn open(state: &AppState, bound: &Conversation) -> AppResult<(Space, bool)> {
+    conversation_space(state, bound).await?;
     let facts = authorization::load_facts(&state.pool, &bound.person, bound.space).await?;
     authorization::decide(&facts, SpacePermission::Read)?;
     let can_write = authorization::decide(&facts, SpacePermission::Write).is_ok();
-    let space =
-        authorization::authorize(&state.pool, &bound.person, bound.space, Permission::Read).await?;
-    Ok((space, can_write))
+    Ok((facts.space.into(), can_write))
+}
+
+fn no_folder(id: Uuid) -> AppError {
+    AppError::Unprocessable(format!(
+        "No folder {id} in this conversation's space. Call list_folder to find one."
+    ))
+}
+
+/// A folder path from the top level, e.g. `Réunions/2027`.
+fn path(ancestors: &[crate::domain::Folder]) -> String {
+    ancestors
+        .iter()
+        .map(|f| name(&f.name))
+        .collect::<Vec<_>>()
+        .join("/")
 }
 
 /// A live folder of the conversation's space, with its path; an unknown one is invalid input.
@@ -223,18 +239,13 @@ async fn folder(state: &AppState, space: Uuid, id: Option<Uuid>) -> AppResult<Op
     let Some(id) = id else { return Ok(None) };
     let ancestors = db::folder_ancestors(&state.pool, space, Some(id))
         .await
-        .map_err(|_| {
-            AppError::Unprocessable(format!(
-                "No folder {id} in this conversation's space. Call list_folder to find one."
-            ))
+        .map_err(|error| match error {
+            sqlx::Error::RowNotFound => no_folder(id),
+            other => other.into(),
         })?;
     Ok(Some(FolderRef {
         id,
-        path: ancestors
-            .iter()
-            .map(|f| name(&f.name))
-            .collect::<Vec<_>>()
-            .join("/"),
+        path: path(&ancestors),
     }))
 }
 
@@ -276,12 +287,12 @@ pub(crate) async fn conversation_files(
 }
 
 async fn list(state: &AppState, bound: &Conversation, input: ListFolder) -> AppResult<Listing> {
-    let (space, _) = open(state, bound).await?;
-    let current = folder(state, space.id, input.folder_id).await?;
+    // The listing makes the one authorization decision, and reads the folder's path.
+    let space = conversation_space(state, bound).await?;
     let directory = Storage::directory(
         &state.pool,
         &bound.person,
-        space.id,
+        bound.space,
         EntryQuery {
             parent_id: input.folder_id,
             search: input.search,
@@ -290,7 +301,16 @@ async fn list(state: &AppState, bound: &Conversation, input: ListFolder) -> AppR
             limit: Some(LISTED),
         },
     )
-    .await?;
+    .await
+    .map_err(|error| match (error, input.folder_id) {
+        // The conversation is the person's here: what is not found is the folder.
+        (AppError::NotFound, Some(id)) => no_folder(id),
+        (error, _) => error,
+    })?;
+    let current = input.folder_id.map(|id| FolderRef {
+        id,
+        path: path(&directory.ancestors),
+    });
     let (mut folders, mut documents) = (Vec::new(), Vec::new());
     for entry in directory.items {
         match entry {
@@ -309,14 +329,14 @@ async fn list(state: &AppState, bound: &Conversation, input: ListFolder) -> AppR
     }
     let next = directory.offset + directory.limit;
     Ok(Listing {
-        space: name(&space.name),
+        space: name(&space),
         folder: current,
         can_write: directory.can_write,
         folders,
         documents,
         total: directory.total,
         next_offset: (next < directory.total).then_some(next),
-        conversation_files: conversation_files(&state.pool, space.id, bound.session).await?,
+        conversation_files: conversation_files(&state.pool, bound.space, bound.session).await?,
     })
 }
 
@@ -470,7 +490,8 @@ async fn save(
         UploadStatus::Stored => {
             let renamed = wanted.as_deref().is_some_and(|wanted| wanted != saved);
             let processed: bool = sqlx::query_scalar(
-                "select exists(select 1 from document_processing where document_id = $1)",
+                "select exists(select 1 from document_processing where document_id = $1
+                    and status in ('pending', 'running'))",
             )
             .bind(document_id)
             .fetch_one(&state.pool)

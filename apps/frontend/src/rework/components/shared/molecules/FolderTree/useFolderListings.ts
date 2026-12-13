@@ -22,8 +22,11 @@ export interface FolderListing {
   processingEnabled: boolean;
 }
 
-/** Complete folder listings of one space, read on demand and kept for the caller's life. */
-export function useFolderListings(spaceId: string) {
+/**
+ * Folder listings of one space, read on demand and kept while the space stays the same.
+ * `foldersOnly` stops reading a folder at its first document: folders come first.
+ */
+export function useFolderListings(spaceId: string, { foldersOnly = false }: { foldersOnly?: boolean } = {}) {
   const [browse] = useLazyEntriesQuery();
   // A stable `load` for the caller's effects, whatever the trigger's identity.
   const browseRef = useRef(browse);
@@ -38,11 +41,21 @@ export function useFolderListings(spaceId: string) {
       mounted.current = false;
     };
   }, []);
+  // Another space starts from nothing; answers still on their way for the old one are dropped.
+  const space = useRef(spaceId);
+  useEffect(() => {
+    if (space.current === spaceId) return;
+    space.current = spaceId;
+    requests.current.clear();
+    setListings({});
+    setFailed({});
+  }, [spaceId]);
 
   const load = useCallback(
     (parentId: string): Promise<FolderListing | undefined> => {
       const known = requests.current.get(parentId);
       if (known) return known;
+      const live = () => mounted.current && space.current === spaceId;
       const request = (async () => {
         setFailed((prev) => ({ ...prev, [parentId]: false }));
         try {
@@ -66,8 +79,10 @@ export function useFolderListings(spaceId: string) {
                 order: "name_asc",
               })
               .unwrap();
+            let documents = false;
             for (const entry of page.items) {
               if (entry.kind === "folder") listing.folders.push(entry.data);
+              else if (foldersOnly) documents = true;
               else listing.documents.push(entry.data);
             }
             Object.assign(listing.uploaders, page.uploaders);
@@ -76,20 +91,21 @@ export function useFolderListings(spaceId: string) {
             listing.processingEnabled = page.processing_enabled;
             total = page.total;
             offset += page.items.length;
-            if (!page.items.length) break;
+            if (!page.items.length || documents) break;
           } while (offset < total);
-          if (mounted.current) setListings((prev) => ({ ...prev, [parentId]: listing }));
+          if (live()) setListings((prev) => ({ ...prev, [parentId]: listing }));
           return listing;
         } catch {
+          if (!live()) return undefined;
           requests.current.delete(parentId);
-          if (mounted.current) setFailed((prev) => ({ ...prev, [parentId]: true }));
+          setFailed((prev) => ({ ...prev, [parentId]: true }));
           return undefined;
         }
       })();
       requests.current.set(parentId, request);
       return request;
     },
-    [spaceId],
+    [spaceId, foldersOnly],
   );
 
   // Search has no recursive endpoint: read every folder once, then filter locally.

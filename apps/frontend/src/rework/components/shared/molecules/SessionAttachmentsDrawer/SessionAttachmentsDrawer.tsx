@@ -182,7 +182,19 @@ export function SessionAttachmentsDrawer({
     onFileCount?.(sessionId, count);
   }, [sessionId, count, onFileCount]);
   const share = (entries: Record<string, DrawerFile>) => setSharing({ sessionId, files: shareable(entries) });
-  const saveTo = (entries: Record<string, DrawerFile>) => setSaving({ sessionId, files: shareable(entries) });
+  // One request key per file and destination while the dialog is open: saving again after
+  // a failure or a lost reply retries the same copies instead of adding new ones.
+  const saveKeys = useRef(new Map<string, string>());
+  const saveTo = (entries: Record<string, DrawerFile>) => {
+    saveKeys.current = new Map();
+    setSaving({ sessionId, files: shareable(entries) });
+  };
+  const saveKey = (file: CopyableConversationFile, folderId: string) => {
+    const intent = `${file.key}\n${folderId}`;
+    const key = saveKeys.current.get(intent) ?? crypto.randomUUID();
+    saveKeys.current.set(intent, key);
+    return key;
+  };
   const shareable = (entries: Record<string, DrawerFile>) =>
     Object.entries(entries).flatMap(([key, file]) =>
       file.prepareSource ? [{ key, name: file.name, prepareSource: file.prepareSource }] : [],
@@ -194,13 +206,14 @@ export function SessionAttachmentsDrawer({
     if (!target || savingBusy) return;
     setSavingBusy(true);
     let saved = 0;
+    const failed: CopyableConversationFile[] = [];
     try {
       for (const file of target.files) {
         try {
           const source = await file.prepareSource();
           await copyDocument({
             id: destination.folderId,
-            "Idempotency-Key": crypto.randomUUID(),
+            "Idempotency-Key": saveKey(file, destination.folderId),
             documentCopy: {
               ...("draft" in source ? source : { source_document_id: source.document_id }),
               session_id: target.sessionId,
@@ -209,12 +222,14 @@ export function SessionAttachmentsDrawer({
           }).unwrap();
           saved += 1;
         } catch (error) {
+          failed.push(file);
           showError?.({ summary: file.name, detail: copyRefusal(error, t) });
         }
       }
     } finally {
       setSavingBusy(false);
-      setSaving(null);
+      // The files that failed stay in the dialog, to save them again with the same keys.
+      setSaving(failed.length ? { sessionId: target.sessionId, files: failed } : null);
     }
     if (saved)
       showSuccess?.({

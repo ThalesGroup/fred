@@ -4955,7 +4955,8 @@
         "nameTaken": "A document with this name already exists in this folder. Choose another name.",
         "extensionKept": "The name must keep the file extension.",
         "invalidName": "This name is not valid: avoid \"/\", \"\\\" and invisible characters.",
-        "processing": "This document is being processed. Try again once it is done."
+        "processing": "This document is being processed. Try again once it is done.",
+        "knowledgeBaseManaged": "This document is kept in sync by a knowledge base: rename it in its source."
       },
       "labelsModal": {
         "title": "Manage labels",
@@ -8773,8 +8774,6 @@
         "linkFolders": "Project folders",
         "linkDocuments": "Documents",
         "linkRoot": "Project documents",
-        "linkExpand": "Expand {{name}}",
-        "linkCollapse": "Collapse {{name}}",
         "linkCount_one": "{{count}} document",
         "linkCount_other": "{{count}} documents",
         "linkResults_one": "{{count}} document found",

@@ -203,6 +203,7 @@ function managerRenameDetail(error: unknown, t: TFunction): string {
   if (code === "name_conflict") return t("rework.resources.renameModal.nameTaken");
   if (code === "extension_changed") return t("rework.resources.renameModal.extensionKept");
   if (code === "processing_active") return t("rework.resources.renameModal.processing");
+  if (code === "knowledge_base_managed") return t("rework.resources.renameModal.knowledgeBaseManaged");
   if (status === 422) return t("rework.resources.renameModal.invalidName");
   return t("rework.resources.renameModal.error");
 }
@@ -475,6 +476,9 @@ function DocumentWorkspace({
   // component's own mount lifetime (see the conditional render below).
   const [labelsTarget, setLabelsTarget] = useState<DocumentMetadata | null>(null);
   const [copyTarget, setCopyTarget] = useState<ResourceDocument | null>(null);
+  // One request key per destination while the copy dialog is open: copying again after a
+  // failure or a lost reply retries the same copy instead of adding another one.
+  const copyKeys = useRef(new Map<string, string>());
   const relaunchRequests = useRef(new Set<string>());
   const [pendingRelaunches, setPendingRelaunches] = useState(new Set<string>());
   const [profilePromptOpen, setProfilePromptOpen] = useState(false);
@@ -1857,16 +1861,18 @@ function DocumentWorkspace({
       : options;
   };
 
-  // A copy has its own request key; a replay of that key answers the same copy.
+  // A replay of the dialog's key answers the same copy, or retries it after a failure.
   const copyDocument = async (doc: ResourceDocument, destination: CopyDestination) => {
     const source = doc.managerDocument;
     if (!source) return;
     const profile = directory?.processing_enabled ? doc.managerProcessing?.profile : undefined;
+    const copyKey = copyKeys.current.get(destination.folderId) ?? crypto.randomUUID();
+    copyKeys.current.set(destination.folderId, copyKey);
     setIsCopying(true);
     try {
       const receipt = await copyManagerDocument({
         id: destination.folderId,
-        "Idempotency-Key": crypto.randomUUID(),
+        "Idempotency-Key": copyKey,
         documentCopy: { source_document_id: source.id, ...(profile ? { profile } : {}) },
       }).unwrap();
       if (!mounted.current || locationRef.current !== location) return;
@@ -1895,7 +1901,10 @@ function DocumentWorkspace({
     const selectedTag = (tags ?? []).find((tag) => tag.id === tagId);
     if (value === "copyName") void copyName(doc.identity.document_name);
     if (value === "rename") setRenameTarget({ kind: "document", doc, tagId });
-    if (value === "copyTo" && doc.managerDocument) setCopyTarget(doc);
+    if (value === "copyTo" && doc.managerDocument) {
+      copyKeys.current = new Map();
+      setCopyTarget(doc);
+    }
     if (value === "download") {
       if (doc.managerDocument)
         void downloadManagerDocument(doc.managerDocument).catch(() =>

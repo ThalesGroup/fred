@@ -59,7 +59,7 @@ function Destination({
   onChange: (folder: Chosen | null) => void;
 }) {
   const { t } = useTranslation();
-  const { listings, failed, load } = useFolderListings(spaceId);
+  const { listings, failed, load } = useFolderListings(spaceId, { foldersOnly: true });
   const [current, setCurrent] = useState(initialFolder);
   const [expanded, setExpanded] = useState<string[]>([]);
 
@@ -109,8 +109,6 @@ function Destination({
         onSelect={setCurrent}
         rootLabel={t("rework.resources.copyDialog.root")}
         ariaLabel={t("rework.resources.copyDialog.folders")}
-        expandLabel={(folder) => t("rework.processes.project.linkExpand", { name: folder })}
-        collapseLabel={(folder) => t("rework.processes.project.linkCollapse", { name: folder })}
       >
         {failed[ROOT_FOLDER] && (
           <span role="alert" className={styles.state}>
@@ -149,10 +147,7 @@ export function CopyToFolderDialog({
   const options = useMemo(() => {
     const organization = mySpaces?.find((item) => item.id === spaceId)?.organization_id;
     const spaces = (mySpaces ?? []).filter((item) => item.organization_id === organization);
-    const list = spaces.some((item) => item.id === spaceId)
-      ? spaces
-      : [{ id: spaceId, name: "", kind: "team" as const }, ...spaces];
-    return list.map((item) => ({
+    return spaces.map((item) => ({
       key: item.id,
       value: item.id,
       label: item.kind === "personal" ? t("rework.resources.copyDialog.personalSpace") : item.name,

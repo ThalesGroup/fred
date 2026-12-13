@@ -232,8 +232,6 @@ export function LinkDeliverableDialog({
             onSelect={setCurrentFolder}
             rootLabel={t("rework.processes.project.linkRoot")}
             ariaLabel={t("rework.processes.project.linkFolders")}
-            expandLabel={(name) => t("rework.processes.project.linkExpand", { name })}
-            collapseLabel={(name) => t("rework.processes.project.linkCollapse", { name })}
           >
             {failed[ROOT] && loadError(ROOT)}
           </FolderTree>
