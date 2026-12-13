@@ -31,6 +31,11 @@ The fred-agents catalog entry must use `preparation_client_id: local-dev`.
 Keep the three service URLs on loopback. Control Plane creates
 `~/.fred/local-fork.key` with owner-only permissions on first use.
 
+You can keep the `config/.delegation.local.json` files generated for Keycloak.
+The single-user profile ignores files discovered by Make. If you also exported
+`FRED_LOCAL_DELEGATION_FILE` explicitly, unset it before switching profiles.
+See [local delegation](../../../../scripts/README-local-delegation.md).
+
 ## Upgrade
 
 1. Use the same home directory and development `configuration.yaml` files.
