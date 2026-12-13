@@ -114,11 +114,14 @@ the person's rights, then stored as a normalized request and a frozen preview: t
 space, the folder and its path, the source and the final name, a numbered name when
 the name is taken, the version a new version replaces, the new name of a rename, the destination of a
 move, the subfolders a folder deletion removes, or the activity and deliverable of a
-link. A rename, a move or a deletion is validated by running the people's domain core
-in the person's governance transaction, rolled back: the same refusals
+link. A rename, a move, a deletion or a new version is validated by running the
+people's domain core in a transaction of the person's under the shared content guard,
+rolled back: acceptance runs the same core again under the organization's exclusive
+lock, so proposing never stalls the organization's writers. The same refusals
 (`name_conflict`, `processing_active`, `knowledge_base_managed`, `folder_cycle`,
-`move_too_large`, `folder_not_empty`, `upload_pending`) reach the agent as a `422` it
-can read, and an unchanged name or place is answered done. It belongs to the live
+`move_too_large`, `folder_not_empty`, `upload_pending`) reach the agent with their
+status and text, as every native refusal does (`403`, `404`, `409`, `422`), and an
+unchanged name or place is answered done. It belongs to the live
 conversation of the asserted agent and is identified by the invocation (the
 runtime's graph task and tool call id, from the call's `_meta`) and a digest of the
 input, so a replayed call finds it again; the call answered after the run resumed

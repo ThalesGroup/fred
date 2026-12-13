@@ -416,14 +416,15 @@ async fn destination(
     Ok(folder)
 }
 
-/// The person's own request on the conversation's space, under the organization's
-/// exclusive lock, in which a proposal runs the operation it proposes and then rolls it
-/// back: the same rules as when the person accepts, with nothing written.
+/// The person's own request on the conversation's space, in which a proposal runs the
+/// operation it proposes and then rolls it back: the same rules as when the person
+/// accepts, with nothing written. It takes the shared content guard, never the
+/// organization's exclusive lock: acceptance runs the same code again under that lock.
 async fn trial(
     state: &AppState,
     bound: &Conversation,
 ) -> AppResult<(sqlx::Transaction<'static, sqlx::Postgres>, Space)> {
-    crate::spaces::governance_mutation(&state.pool, &bound.person, bound.space, Permission::Write)
+    crate::spaces::authorized_mutation(&state.pool, &bound.person, bound.space, Permission::Write)
         .await
         .map_err(|error| match error {
             AppError::Forbidden => AppError::Denied(READ_ONLY.into()),
@@ -701,17 +702,13 @@ async fn save(state: &AppState, bound: &Conversation, input: SaveToFolder) -> Ap
 /// document: proposed on the document's current content, which it must still be when
 /// the person accepts.
 async fn version(state: &AppState, bound: &Conversation, input: AddVersion) -> AppResult<Proposal> {
-    let (space, can_write) = open(state, bound).await?;
     let new = input.source(bound.session)?;
-    let replaced =
-        super::versions::replaced(&mut *state.pool.acquire().await?, input.document_id, false)
-            .await?;
-    if replaced.space_id != space.id {
-        return Err(AppError::NotFound);
-    }
-    let folder = destination(state, space.id, replaced.folder_id).await?;
-    crate::knowledge_bases::documents::require_manual_document(&state.pool, input.document_id)
-        .await?;
+    // The reservation's own checks: managed, busy, being included in search.
+    let (mut tx, space) = trial(state, bound).await?;
+    document(&mut tx, space.id, input.document_id).await?;
+    let replaced = super::versions::replaceable(&mut tx, input.document_id, None).await?;
+    tx.rollback().await?;
+    let folder = located(state, space.id, replaced.folder_id).await?;
     let (name, preview) = source(
         state,
         bound,
@@ -722,7 +719,6 @@ async fn version(state: &AppState, bound: &Conversation, input: AddVersion) -> A
         "A version",
     )
     .await?;
-    let space = writable(&space, can_write)?;
     Ok(Proposal::Action(Box::new((
         ActionRequest::DocumentVersion {
             document_id: input.document_id,
@@ -734,7 +730,7 @@ async fn version(state: &AppState, bound: &Conversation, input: AddVersion) -> A
         AgentActionPreview {
             source: Some(preview),
             processed: Some(replaced.profile.is_some()),
-            ..AgentActionPreview::new(space, folder, name)
+            ..AgentActionPreview::new((&space).into(), folder, name)
         },
     ))))
 }

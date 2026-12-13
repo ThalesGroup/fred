@@ -32,7 +32,6 @@ use crate::{
 /// A drive document as a new version finds it.
 #[derive(sqlx::FromRow)]
 pub(super) struct Replaced {
-    pub space_id: Uuid,
     pub folder_id: Option<Uuid>,
     /// The name the version is stored under.
     pub name: String,
@@ -48,7 +47,7 @@ pub(super) struct Replaced {
 /// The live drive document a version replaces, read as `Replaced`.
 macro_rules! replaced {
     () => {
-        "select d.space_id, d.folder_id, d.name, d.current_content_id, d.retrievable_pending, p.profile,
+        "select d.folder_id, d.name, d.current_content_id, d.retrievable_pending, p.profile,
             exists(select 1 from document_processing a where a.document_id = d.id
                 and a.status in ('pending', 'running'))
             or exists(select 1 from document_upload u where u.target_document_id = d.id

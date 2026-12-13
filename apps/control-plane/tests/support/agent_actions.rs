@@ -1237,6 +1237,18 @@ async fn agent_actions_add_a_version_only_when_the_person_accepts() {
     assert_eq!(view["preview"]["source"]["kind"], "attachment");
     assert_eq!(view["preview"]["processed"], false);
 
+    // A busy document gets no card: the proposal runs the reservation's checks.
+    let processing = Uuid::new_v4();
+    sqlx::query("insert into document_processing(id,document_id,actor,request_key,profile,workflow_id,submission,deadline_at,profile_settings,preparation_seconds,extraction_seconds,indexing_seconds,content_id,expected_content_id,expected_generation_id) select $1,$2,'writer',$1,'fast','fixture-agent-version','{}',now()+interval '1 hour','{}',60,60,60,current_content_id,current_content_id,published_generation from document where id=$2")
+        .bind(processing).bind(document).execute(&a.d.e.pool).await.unwrap();
+    let busy = a
+        .tool(&a.call("v9", "c1"), "add_version", version.clone())
+        .await;
+    assert!(refusal(&busy).contains("being processed"), "{busy}");
+    assert_eq!(a.count("select count(*) from agent_action").await, 1);
+    sqlx::query("update document_processing set status='failed',completed_at=now(),error_code='worker_failed' where id=$1")
+        .bind(processing).execute(&a.d.e.pool).await.unwrap();
+
     // Refused: nothing is written.
     let refused = awaiting(
         &a.tool(&a.call("v2", "c1"), "add_version", version.clone())
@@ -1349,8 +1361,19 @@ async fn agent_actions_rename_only_what_the_person_accepts() {
     let document = put(&a.d, "writer", originals, "cr.txt").await;
     let rename = json!({"document_id": document, "name": "Compte rendu.txt"});
 
+    // Proposing takes the shared content guard, never the organization's exclusive
+    // lock: a content write in flight neither stalls it nor is stalled by it.
+    let (in_flight, _) = control_plane::spaces::authorized_mutation(
+        &a.d.e.pool,
+        "writer",
+        a.team,
+        control_plane::domain::Permission::Write,
+    )
+    .await
+    .unwrap();
     let call = a.call("r1", "c1");
     let id = awaiting(&a.tool(&call, "rename_document", rename.clone()).await);
+    drop(in_flight);
     assert_eq!(
         db::document(&a.d.e.pool, document).await.unwrap().name,
         "cr.txt",
