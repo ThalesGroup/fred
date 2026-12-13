@@ -765,6 +765,12 @@ impl Row {
                     self.preview.0.name
                 ));
             }
+            ActionRequest::LinkDeliverable { .. } => notes.push(
+                "The person accepted the card: the document is linked to this deliverable \
+                 now, and nothing is left for them to accept. Finishing, reviewing and \
+                 validating the activity stay the people's actions."
+                    .to_owned(),
+            ),
             ActionRequest::DocumentDelete { .. } | ActionRequest::FolderDelete { .. } => {
                 notes.push(format!(
                     "\"{}\" is deleted: it no longer appears in this space or in search.",

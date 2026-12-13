@@ -1035,6 +1035,13 @@ async fn agent_actions_link_deliverables_as_the_persons_decision() {
         .await;
     assert_eq!(outcome["status"], "done", "{outcome}");
     assert_eq!(outcome["link"]["document"]["name"], "synthese.pdf");
+    // The model reads that nothing is left to accept, so it cannot report the link as pending.
+    assert!(
+        outcome["note"]
+            .as_str()
+            .is_some_and(|note| note.contains("linked to this deliverable now")),
+        "{outcome}"
+    );
     // A link already there is done, with no card.
     let actions = "select count(*) from agent_action";
     let before = a.count(actions).await;
