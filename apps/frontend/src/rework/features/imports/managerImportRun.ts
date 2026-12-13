@@ -24,6 +24,8 @@ export interface ManagerImport {
   /** The document this file becomes a new version of, instead of a new document. */
   documentId?: string;
 }
+/** How an upload is processed for search unless the person picks another profile. */
+export const UPLOAD_PROFILE: Profile = "fast";
 const MAX_ENTRIES = 500;
 const TTL = 7 * 24 * 60 * 60 * 1000;
 const listeners = new Set<() => void>();

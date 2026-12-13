@@ -103,7 +103,10 @@ vi.mock("../../../../../slices/controlPlane/controlPlaneApiEnhancements", () => 
     },
   },
 }));
-vi.mock("../../../../features/imports/managerImportRun", () => ({ runManagerImport: probe.managerRun }));
+vi.mock("../../../../features/imports/managerImportRun", () => ({
+  runManagerImport: probe.managerRun,
+  UPLOAD_PROFILE: "fast",
+}));
 
 import { DocumentUploadDrawer } from "./DocumentUploadDrawer";
 

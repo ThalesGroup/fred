@@ -64,7 +64,7 @@ import {
   type UploadGroup,
 } from "./importConflicts";
 import { enhancedControlPlaneApi as managerApi } from "../../../../../slices/controlPlane/controlPlaneApiEnhancements";
-import { runManagerImport, type ManagerDispatch } from "../../../../features/imports/managerImportRun";
+import { UPLOAD_PROFILE, runManagerImport, type ManagerDispatch } from "../../../../features/imports/managerImportRun";
 import { readOnce } from "@rework/core/utils/readOnce";
 import styles from "./DocumentUploadDrawer.module.css";
 import { TOUR_ANCHORS } from "@rework/features/onboarding/tourAnchors";
@@ -123,7 +123,7 @@ export function DocumentUploadDrawer({
   const [uploadMode, setUploadMode] = useState<"upload" | "process">("process");
   const processingAvailable = !managerDestination || managerDestination.processingEnabled === true;
   const effectiveMode = processingAvailable ? uploadMode : "upload";
-  const [profile, setProfile] = useState<IngestionProcessingProfile>("fast");
+  const [profile, setProfile] = useState<IngestionProcessingProfile>(UPLOAD_PROFILE);
 
   const uploadModeOptions = useMemo<OptionModel<"upload" | "process">[]>(
     () => [

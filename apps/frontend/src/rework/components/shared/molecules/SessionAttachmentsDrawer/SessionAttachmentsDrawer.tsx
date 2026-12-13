@@ -40,6 +40,7 @@ import {
 } from "@rework/features/conversationFileSource";
 import { useCopyDocumentMutation } from "../../../../../slices/controlPlane/controlPlaneApiEnhancements";
 import { FolderChoiceDialog, type FolderDestination } from "@shared/organisms/FolderChoiceDialog/FolderChoiceDialog";
+import { UPLOAD_PROFILE } from "@rework/features/imports/managerImportRun";
 import { writeRefusal } from "@rework/features/writeFailure";
 import { useToast } from "../Toast/ToastProvider";
 import { ConfirmationDialog } from "../ConfirmationDialog/ConfirmationDialog";
@@ -214,7 +215,7 @@ export function SessionAttachmentsDrawer({
             documentCopy: {
               ...("draft" in source ? source : { source_document_id: source.document_id }),
               session_id: target.sessionId,
-              profile: destination.processingEnabled ? "fast" : null,
+              profile: destination.processingEnabled ? UPLOAD_PROFILE : null,
             },
           }).unwrap();
           saved += 1;
