@@ -9048,7 +9048,7 @@
       "processing_active": "The document is being analysed, receiving a new version, or entering or leaving search. Try again once it is done.",
       "processing_active_folder": "A document in this folder is being analysed, receiving a new version, or entering or leaving search. Try again once it is done.",
       "quota_exceeded": "The space's storage is full. Free some space, then try again.",
-      "retrieval_pending": "The document is being analysed. Try again once it is done.",
+      "retrieval_pending": "The document is being added to search or removed from it. Try again once it is done.",
       "transfer_capacity": "Too many transfers are running. Try again in a moment.",
       "upload_expired": "It waited too long to be saved: nothing changed. Start again.",
       "upload_in_progress": "This file is still being sent. Try again in a moment.",

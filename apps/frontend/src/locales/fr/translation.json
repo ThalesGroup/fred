@@ -9048,7 +9048,7 @@
       "processing_active": "Le document est en cours d'analyse, reçoit une nouvelle version, ou entre dans la recherche ou en sort. Réessayez une fois terminé.",
       "processing_active_folder": "Un document de ce dossier est en cours d'analyse, reçoit une nouvelle version, ou entre dans la recherche ou en sort. Réessayez une fois terminé.",
       "quota_exceeded": "Le stockage de l'espace est plein. Libérez de la place, puis réessayez.",
-      "retrieval_pending": "Le document est en cours d'analyse. Réessayez une fois terminé.",
+      "retrieval_pending": "Le document est en train d'entrer dans la recherche ou d'en sortir. Réessayez une fois terminé.",
       "transfer_capacity": "Trop de transferts sont en cours. Réessayez dans un instant.",
       "upload_expired": "L'enregistrement a trop attendu : rien n'a changé. Recommencez.",
       "upload_in_progress": "Ce fichier est encore en cours d'envoi. Réessayez dans un instant.",
