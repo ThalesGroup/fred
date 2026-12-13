@@ -1433,13 +1433,24 @@ async fn process_project_tools_follow_the_conversation_and_the_person() {
             .as_array()
             .unwrap()
             .iter()
-            .any(|r| r["key"] == "chef_offre" && r["validates"] == true && r["members"] == 1),
+            .any(|r| r["key"] == "chef_offre"
+                && r["validates"] == true
+                && r["members"] == 1
+                && r["yours"] == true),
         "{read:?}"
     );
 
-    // A read-only member reads.
+    // A read-only member reads, and holds no role.
     let read = tool("reader", project, reading, "read_process_state", json!({})).await;
     assert_eq!(read["structuredContent"]["can_write"], false, "{read:?}");
+    assert!(
+        read["structuredContent"]["roles"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|r| r["yours"] == false),
+        "{read:?}"
+    );
     // Linking is an agent action only a runtime proposes, for its run (agent_actions).
     let direct = tool(
         "editor",

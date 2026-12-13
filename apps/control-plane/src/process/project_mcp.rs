@@ -188,6 +188,8 @@ struct RoleState {
     /// It reviews an activity, decides a gate or completes the process.
     validates: bool,
     members: usize,
+    /// Whether the person you act for holds this role: its validations and decisions are theirs.
+    yours: bool,
 }
 
 #[derive(Serialize)]
@@ -601,6 +603,7 @@ async fn read_state(state: &AppState, bound: &Conversation) -> AppResult<Process
                 name: name(&role.name),
                 validates: validating.contains(role.key.as_str()),
                 members: roles.get(&role.key).map_or(0, Vec::len),
+                yours: opened.roles.contains(&role.key),
             })
             .collect(),
         phases,
