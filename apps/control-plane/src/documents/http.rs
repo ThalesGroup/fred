@@ -51,7 +51,7 @@ pub(crate) struct FileUpload {
 ))]
 async fn upload(
     State(s): State<AppState>,
-    AdmittedUser(user): AdmittedUser,
+    person: crate::authorization::HumanActor,
     ApiPath(id): ApiPath<Uuid>,
     ApiQuery(query): ApiQuery<UploadQuery>,
     headers: HeaderMap,
@@ -60,7 +60,7 @@ async fn upload(
     // Relative to folders/{id}/documents, preserving either mounted API prefix.
     upload_response(
         &s,
-        &user,
+        person.token(),
         Destination::Folder(id),
         query,
         &headers,

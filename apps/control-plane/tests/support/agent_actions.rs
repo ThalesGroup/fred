@@ -667,6 +667,34 @@ async fn agent_actions_refuse_invalid_calls_without_a_card() {
         (403, Some("delegated_write_refused")),
         "{refused}"
     );
+    // Nor do the document routes: one rule, the `HumanActor` extractor, before any body.
+    let document = attach(&a.d, "writer", a.team, a.session, "w.txt").await;
+    for (method, uri) in [
+        ("PATCH", format!("/v1/documents/{document}")),
+        ("DELETE", format!("/v1/documents/{document}")),
+        ("PUT", format!("/v1/documents/{document}/folder")),
+        ("PUT", format!("/v1/folders/{folder}/parent")),
+        ("POST", format!("/v1/documents/{document}/versions")),
+        ("POST", format!("/v1/documents/{document}/versions/copies")),
+        ("POST", format!("/v1/documents/{document}/processing")),
+        ("PUT", format!("/v1/documents/{document}/retrievable")),
+    ] {
+        let request = Request::builder()
+            .method(method)
+            .uri(&uri)
+            .header("authorization", format!("Bearer {}", a.acting("writer")))
+            .header("content-type", "application/json")
+            .header("idempotency-key", Uuid::new_v4().to_string())
+            .body(Body::from("{}"))
+            .unwrap();
+        let (status, refused) =
+            json_response(a.d.app.clone().oneshot(request).await.unwrap()).await;
+        assert_eq!(
+            (status, refused["code"].as_str()),
+            (403, Some("delegated_write_refused")),
+            "{method} {uri}: {refused}"
+        );
+    }
 }
 
 // What happens to a proposal over time: expiry, an undecided run that resumes, rights

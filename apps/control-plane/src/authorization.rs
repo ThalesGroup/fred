@@ -399,17 +399,6 @@ pub async fn set_agent_default_on(
 /// an agent action, never carry it out (arc42 §3.7).
 pub struct HumanActor(crate::auth::CurrentUser);
 impl HumanActor {
-    /// Refuses a workload token, whoever it names.
-    pub(crate) fn require(user: &crate::auth::CurrentUser) -> AppResult<()> {
-        if user.is_workload() {
-            return Err(AppError::problem(
-                axum::http::StatusCode::FORBIDDEN,
-                "delegated_write_refused",
-                "Only the person, with their own token, can do this; an agent proposes it to them.",
-            ));
-        }
-        Ok(())
-    }
     pub fn uid(&self) -> &str {
         &self.0.uid
     }
@@ -427,7 +416,15 @@ impl axum::extract::FromRequestParts<crate::api::AppState> for HumanActor {
         use axum::response::IntoResponse;
         let crate::onboarding::AdmittedUser(user) =
             crate::onboarding::AdmittedUser::from_request_parts(parts, state).await?;
-        Self::require(&user).map_err(IntoResponse::into_response)?;
+        // A workload token is refused, whoever it names.
+        if user.is_workload() {
+            return Err(AppError::problem(
+                axum::http::StatusCode::FORBIDDEN,
+                "delegated_write_refused",
+                "Only the person, with their own token, can do this; an agent proposes it to them.",
+            )
+            .into_response());
+        }
         Ok(Self(user))
     }
 }

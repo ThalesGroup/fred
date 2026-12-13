@@ -403,9 +403,9 @@ impl Storage {
         })
     }
 
-    /// A folder needs write access to its space and the person's own token; a
-    /// conversation, only its live ownership, also through a workload acting for them.
-    /// `actor` is the person; `token` the authenticated caller.
+    /// A folder needs write access to its space; a conversation, only its live ownership,
+    /// also through a workload acting for them. Only the person's own routes write into a
+    /// folder (`HumanActor`). `actor` is the person; `token` the authenticated caller.
     pub(super) async fn writer(
         &self,
         actor: &str,
@@ -413,9 +413,6 @@ impl Storage {
         destination: Destination,
         space: Uuid,
     ) -> AppResult<Transaction<'static, Postgres>> {
-        if let Destination::Folder(_) = destination {
-            crate::authorization::HumanActor::require(token)?;
-        }
         token_current(token)?;
         let mut tx = super::authorized_mutation(&self.pool, actor, space, destination.columns().1)
             .await
