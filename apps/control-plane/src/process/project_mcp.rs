@@ -6,9 +6,8 @@
 //! and the process is the one of the conversation's space: a team agent used in a
 //! project works on that project's process. Reading needs Read. Filing a document is
 //! a copy saved with the documents service's `save_to_folder` into the activity's
-//! deliverables folder. Linking stays a person's decision: the chat's approval card
-//! links with the person's own token through the process actions route, then
-//! `propose_deliverable_link` only reports what became of the link.
+//! deliverables folder. Linking is proposed as an agent action: the person accepts it
+//! on a card, and Control Plane links with their rights (`crate::agent_actions`).
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -36,6 +35,10 @@ use super::{
     truncate,
 };
 use crate::{
+    agent_actions::{
+        self, ActionRequest, AgentActionFolder, AgentActionLink, AgentActionPreview,
+        AgentActionSpace, Call, Proposal,
+    },
     api::AppState,
     authorization,
     domain::{Permission, Space, SpaceKind},
@@ -202,18 +205,6 @@ struct ProcessStateOut {
     expected_documents: Vec<DeliverableState>,
     /// Attachments and produced files of this conversation, that save_to_folder can file.
     conversation_files: Vec<crate::documents::mcp::ConversationFile>,
-}
-
-#[derive(Serialize)]
-struct LinkOutcome {
-    /// `linked`; `refused` when the process takes no link there now, with the
-    /// reason; else `not_linked`: the person did not confirm it.
-    status: &'static str,
-    activity: String,
-    deliverable: String,
-    document: DocumentRef,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    message: Option<String>,
 }
 
 /// The conversation's project process, as the person sees it now.
@@ -632,11 +623,13 @@ async fn read_state(state: &AppState, bound: &Conversation) -> AppResult<Process
     })
 }
 
+/// Validates a link with the person's rights and proposes it to them; a link already
+/// there is done, and one the process refuses now is an error that says why.
 async fn propose(
     state: &AppState,
     bound: &Conversation,
     input: ProposeDeliverableLink,
-) -> AppResult<LinkOutcome> {
+) -> AppResult<Proposal> {
     let opened = open(state, bound).await?;
     let target = find_activity(&opened.def, &input.activity)?;
     let deliverable = target
@@ -663,15 +656,19 @@ async fn propose(
             })
         })?;
     require_write(&opened)?;
-    let names = document_names(state, opened.space.id, &[input.document_id]).await?;
-    let document = DocumentRef {
-        id: input.document_id,
-        name: names.get(&input.document_id).map(|n| name(n)).ok_or_else(|| {
-            AppError::Unprocessable(
-                "This is not a document of the project: save a copy into the activity's deliverables folder with save_to_folder first, then propose the document it returns.".into(),
-            )
-        })?,
-    };
+    let found: Option<(String, Option<Uuid>)> = sqlx::query_as(
+        "select name, folder_id from document where id = $1 and space_id = $2
+            and purpose = 'source' and session_id is null and deletion_id is null",
+    )
+    .bind(input.document_id)
+    .bind(opened.space.id)
+    .fetch_optional(&state.pool)
+    .await?;
+    let (document, folder) = found.ok_or_else(|| {
+        AppError::Unprocessable(
+            "This is not a document of the project: save a copy into the activity's deliverables folder with save_to_folder first, then propose the document it returns.".into(),
+        )
+    })?;
     let current = opened
         .row
         .state
@@ -679,48 +676,79 @@ async fn propose(
         .get(&deliverable.key)
         .and_then(|d| d.document_id.as_deref())
         .and_then(|id| Uuid::parse_str(id).ok());
-    let (status, message) = if current == Some(input.document_id) {
-        ("linked", None)
-    } else {
-        // The state may refuse the link by itself: say why, rather than blame the person.
-        let request = bp::ProcessAction {
-            action: ActionKind::LinkDeliverable,
-            target: Some(deliverable.key.clone()),
-            comment: None,
-            document_id: Some(input.document_id.to_string()),
-        };
-        match bp::check_action(&opened.def, &opened.row.state, &request) {
-            Err(refusal) => (
-                "refused",
-                Some(format!("{} Nothing changed.", refusal.message)),
-            ),
-            Ok(()) => (
-                "not_linked",
-                Some(
-                    "Nothing is linked: the person did not confirm it. Do not propose it again \
-                     unless they ask; if the process may have changed, call read_process_state first."
-                        .into(),
-                ),
-            ),
-        }
+    if current == Some(input.document_id) {
+        return Ok(Proposal::AlreadyDone(serde_json::json!({
+            "status": "done",
+            "link": {
+                "activity": target.number,
+                "deliverable": deliverable.key,
+                "document": {"id": input.document_id, "name": name(&document)},
+            },
+            "note": "This document was already linked to this deliverable: nothing changed.",
+        })));
+    }
+    let request = bp::ProcessAction {
+        action: ActionKind::LinkDeliverable,
+        target: Some(deliverable.key.clone()),
+        comment: None,
+        document_id: Some(input.document_id.to_string()),
     };
-    Ok(LinkOutcome {
-        status,
-        activity: target.number,
-        deliverable: deliverable.key.clone(),
-        document,
-        message,
-    })
+    bp::check_action(&opened.def, &opened.row.state, &request).map_err(|refusal| {
+        AppError::Unprocessable(format!("{} Nothing changed.", refusal.message))
+    })?;
+    let path = crate::db::folder_ancestors(&state.pool, opened.space.id, folder)
+        .await?
+        .iter()
+        .map(|f| f.name.as_str())
+        .collect::<Vec<_>>()
+        .join("/");
+    Ok(Proposal::Action(Box::new((
+        ActionRequest::LinkDeliverable {
+            activity_key: target.activity.key.clone(),
+            deliverable_key: deliverable.key.clone(),
+            document_id: input.document_id,
+        },
+        AgentActionPreview {
+            space: AgentActionSpace {
+                id: opened.space.id,
+                name: opened.space.name.clone(),
+                kind: opened.space.kind,
+            },
+            folder: AgentActionFolder { id: folder, path },
+            name: document,
+            numbered_name: None,
+            source: None,
+            processed: None,
+            link: Some(AgentActionLink {
+                activity_number: target.number,
+                activity_name: name(&target.activity.name),
+                deliverable_key: deliverable.key.clone(),
+                deliverable_name: name(&deliverable.name),
+            }),
+        },
+    ))))
 }
 
 impl Server {
-    async fn dispatch(&self, name: &str, args: Value, bound: &Conversation) -> AppResult<Value> {
+    async fn dispatch(
+        &self,
+        name: &str,
+        args: Value,
+        bound: &Conversation,
+        meta: &serde_json::Map<String, Value>,
+    ) -> AppResult<Value> {
         match name {
             "read_process_state" => {
                 let _: ReadProcessState = decode(args)?;
                 json(read_state(&self.state, bound).await?)
             }
-            "propose_deliverable_link" => json(propose(&self.state, bound, decode(args)?).await?),
+            "propose_deliverable_link" => {
+                let call = Call::new(bound, meta, name, &args)?;
+                agent_actions::propose(&self.state, &call, async {
+                    propose(&self.state, bound, decode(args)?).await
+                })
+                .await
+            }
             _ => Err(AppError::NotFound),
         }
     }
@@ -742,10 +770,10 @@ impl ServerHandler for Server {
                     "read_process_state",
                     "Read the business process of this conversation's project: phases and activities with their numbers (activity 1.2 is the second activity of phase 1), statuses and gates, roles that validate, expected deliverables with their linked document or none, each activity's inputs (the documents it works from, whether each is available, the activity meant to produce it, and the project document linked to it, to read by its id), each activity's Livrables folder, and the files of this conversation. Designate activities by number.",
                 )?,
-                tool::<ProposeDeliverableLink>(
+                agent_actions::proposing(tool::<ProposeDeliverableLink>(
                     "propose_deliverable_link",
-                    "Ask the person to link a project document to an expected deliverable of an activity, designated by its number (e.g. \"1.1\") or key. The person confirms or refuses in the conversation; the tool then reports whether the link exists. Call read_process_state first.",
-                )?,
+                    "Link a project document to an expected deliverable of an activity, designated by its number (e.g. \"1.1\") or key. The person accepts or refuses it on a card first; the result says what they decided. Call read_process_state first.",
+                )?),
             ],
             ..Default::default()
         })
@@ -757,9 +785,10 @@ impl ServerHandler for Server {
         context: RequestContext<RoleServer>,
     ) -> Result<CallToolResponse, ErrorData> {
         let bound: Conversation = bound(&context)?;
+        // rmcp moves the request's `_meta` into the context.
         let args = Value::Object(request.arguments.unwrap_or_default());
         Ok(reply(
-            Box::pin(self.dispatch(&request.name, args, &bound)).await,
+            Box::pin(self.dispatch(&request.name, args, &bound, &context.meta.0.0)).await,
         ))
     }
 }

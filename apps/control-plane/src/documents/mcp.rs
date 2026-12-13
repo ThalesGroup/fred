@@ -14,8 +14,8 @@ use axum::Router;
 use rmcp::{
     ErrorData, RoleServer, ServerHandler,
     model::{
-        CallToolRequestParams, CallToolResponse, ListToolsResult, MetaObject,
-        PaginatedRequestParams, ServerCapabilities, ServerConfig, Tool,
+        CallToolRequestParams, CallToolResponse, ListToolsResult, PaginatedRequestParams,
+        ServerCapabilities, ServerConfig,
     },
     service::RequestContext,
 };
@@ -395,6 +395,7 @@ async fn create(
             numbered_name: None,
             source: None,
             processed: None,
+            link: None,
         },
     ))))
 }
@@ -538,16 +539,9 @@ async fn save(state: &AppState, bound: &Conversation, input: SaveToFolder) -> Ap
             name,
             source: Some(preview),
             processed: Some(profile.is_some()),
+            link: None,
         },
     ))))
-}
-
-/// A tool that proposes an agent action, as its definition declares it.
-fn proposing(tool: Tool) -> Tool {
-    let mut meta = MetaObject::new();
-    meta.0
-        .insert(agent_actions::PROPOSES_ACTION_META.into(), true.into());
-    tool.with_meta(meta)
 }
 
 impl Server {
@@ -596,11 +590,11 @@ impl ServerHandler for Server {
                     "list_folder",
                     "List one folder of this conversation's space: its subfolders and documents with their ids, including documents still being processed, the folder's path, whether the person you act for can add to it, and this conversation's attachments and produced files. Omit folder_id for the top level; use offset to read further.",
                 )?,
-                proposing(tool::<CreateFolder>(
+                agent_actions::proposing(tool::<CreateFolder>(
                     "create_folder",
                     "Create a folder in this conversation's space, at the top level or under parent_id. The person accepts or refuses it on a card first; the result says what they decided. If a folder with this name is already there, it is returned.",
                 )?),
-                proposing(tool::<SaveToFolder>(
+                agent_actions::proposing(tool::<SaveToFolder>(
                     "save_to_folder",
                     "Save a copy into a folder of this conversation's space. The source is one of: a document of this space, an attachment or produced file of this conversation (document_id); a document written in this conversation (writable_document_id); this conversation's Word document made from a template (word_template_document); a workspace file (workspace_path). The person accepts or refuses it on a card first, and the source stays where it is. The copy is processed for search like an uploaded document. Returns the saved document and its final name, or what the person decided.",
                 )?),

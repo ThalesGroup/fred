@@ -4,20 +4,18 @@
 
 The tools and their schemas come from the native Control Plane MCP, bound to the
 conversation's project and to the person it acts for. Linking a document to a
-deliverable stays the person's decision: `propose_deliverable_link` pauses for
-their confirmation in the chat, and their card links it with their own rights.
+deliverable stays the person's decision: `propose_deliverable_link` proposes it,
+the person accepts or refuses it on a card, and Control Plane links it with their
+own rights.
 """
 
 from collections.abc import Awaitable, Callable, Sequence
-from typing import Any
 
 from fred_sdk.contracts.capability import (
     AgentCapability,
     CapabilityContext,
     CapabilityManifest,
     EmptyModel,
-    HitlGateRequest,
-    HitlSpec,
 )
 from fred_sdk.contracts.prompt_utils import add_prompt_fragment
 from langchain.agents.middleware.types import (
@@ -25,9 +23,6 @@ from langchain.agents.middleware.types import (
     ModelRequest,
     ModelResponse,
 )
-
-READ_TOOL = "read_process_state"
-LINK_TOOL = "propose_deliverable_link"
 
 _CONTRACT = """
 PROJECT PROCESS TOOLS
@@ -47,14 +42,14 @@ list it with the others, say it is not available yet and, when produced_by is
 given, which activity will produce it.
 To file a document as a deliverable, save a copy with save_to_folder into the
 activity's deliverables_folder.id, then propose_deliverable_link with the
-document id it returns. propose_deliverable_link asks the person to link a
-project document to an expected deliverable; they confirm or refuse in the
-conversation. A file of this conversation is not a project document: save it
+document id it returns. propose_deliverable_link links a project document to an
+expected deliverable once the person accepts it on a card; its result says what
+they decided. A file of this conversation is not a project document: save it
 first, then propose the copy.
 Once a phase is decided, the links of its deliverables stay as they are until
 someone reopens it, and a finished process takes no link: read_process_state
 gives such a deliverable a link_refused reason, and propose_deliverable_link
-answers refused with it; tell the person instead of proposing.
+refuses it with that reason; tell the person instead of proposing.
 Never claim a document is filed or linked unless the tool confirmed it. When the
 person can only read the project, say what you would file or link instead.
 """
@@ -73,93 +68,6 @@ class _ToolContract(AgentMiddleware):
         )
 
 
-def _latest_state(request: HitlGateRequest) -> dict[str, Any] | None:
-    results = request.tool_results(READ_TOOL)
-    return results[-1] if results else None
-
-
-def _activity(
-    state: dict[str, Any], designation: object
-) -> tuple[dict[str, Any], dict[str, Any]] | None:
-    """The designated activity with its phase."""
-
-    if not isinstance(designation, str):
-        return None
-    wanted = designation.strip()
-    for phase in state.get("phases") or ():
-        for activity in phase.get("activities") or ():
-            if wanted in (activity.get("number"), activity.get("key")):
-                return phase, activity
-    return None
-
-
-def _needs_confirmation(request: HitlGateRequest) -> bool:
-    """Ask the person, unless the last read shows the tool will refuse by itself
-    without acting: a read-only person, a deliverable whose link the process
-    refuses now (`link_refused`: its phase or a later gate requiring it is
-    decided, or the process is finished), an unknown activity or deliverable, or
-    a file of this conversation rather than a project document. The refusal is
-    the server's own rule, read as is. Without a read, ask."""
-
-    state = _latest_state(request)
-    if state is None:
-        return True
-    if state.get("can_write") is False:
-        return False
-    args = request.tool_call.get("args")
-    args = args if isinstance(args, dict) else {}
-    conversation_files = {f.get("id") for f in state.get("conversation_files") or ()}
-    if args.get("document_id") in conversation_files:
-        return False
-    found = _activity(state, args.get("activity"))
-    if found is None:
-        return False
-    _, activity = found
-    deliverable = args.get("deliverable")
-    if not isinstance(deliverable, str):
-        return False
-    for item in activity.get("deliverables") or ():
-        if item.get("key") == deliverable.strip():
-            return not item.get("link_refused")
-    return False
-
-
-def _document_name(request: HitlGateRequest, document_id: str) -> str | None:
-    """The document's name as an earlier tool result gave it."""
-
-    def walk(value: object) -> str | None:
-        if isinstance(value, dict):
-            if value.get("id") == document_id and isinstance(value.get("name"), str):
-                return value["name"]
-            for item in value.values():
-                found = walk(item)
-                if found:
-                    return found
-        elif isinstance(value, list):
-            for item in value:
-                found = walk(item)
-                if found:
-                    return found
-        return None
-
-    for result in reversed(request.tool_results(READ_TOOL)):
-        found = walk(result)
-        if found:
-            return found
-    return None
-
-
-def _approval_metadata(request: HitlGateRequest) -> dict[str, str]:
-    """The proposed document's name for the card, when an earlier result named it."""
-
-    args = request.tool_call.get("args")
-    document_id = args.get("document_id") if isinstance(args, dict) else None
-    if not isinstance(document_id, str):
-        return {}
-    name = _document_name(request, document_id)
-    return {"document_name": name} if name else {}
-
-
 class ProjectProcessCapability(AgentCapability[EmptyModel, EmptyModel, EmptyModel]):
     ConfigModel = EmptyModel
     manifest = CapabilityManifest(
@@ -172,19 +80,6 @@ class ProjectProcessCapability(AgentCapability[EmptyModel, EmptyModel, EmptyMode
         execution_models=("react",),
         available_to_subagents=False,
     )
-
-    def hitl_specs(self) -> Sequence[HitlSpec]:
-        """Linking is the person's decision: the card links with their own rights
-        before the run resumes; the tool then only reads the outcome."""
-
-        return [
-            HitlSpec(
-                tool=LINK_TOOL,
-                require=True,
-                when=_needs_confirmation,
-                metadata=_approval_metadata,
-            )
-        ]
 
     def middleware(
         self, ctx: CapabilityContext[EmptyModel, EmptyModel]

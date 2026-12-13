@@ -1298,8 +1298,8 @@ async fn process_agents_wait_disabled_for_an_engagement_review() {
 }
 
 /// The project process tools answer for the conversation's project and the person
-/// it belongs to: a read-only member reads but neither files nor links, activities
-/// are designated by number, and a link exists only once the person made it.
+/// it belongs to: a read-only member reads, activities are designated by number, and a
+/// link made by the person reads as linked.
 #[tokio::test]
 #[ignore = "needs disposable Postgres"]
 async fn process_project_tools_follow_the_conversation_and_the_person() {
@@ -1437,19 +1437,19 @@ async fn process_project_tools_follow_the_conversation_and_the_person() {
         "{read:?}"
     );
 
-    // A read-only member reads, but does not link.
+    // A read-only member reads.
     let read = tool("reader", project, reading, "read_process_state", json!({})).await;
     assert_eq!(read["structuredContent"]["can_write"], false, "{read:?}");
-    let refused = tool(
-        "reader",
+    // Linking is an agent action only a runtime proposes, for its run (agent_actions).
+    let direct = tool(
+        "editor",
         project,
-        reading,
+        editing,
         "propose_deliverable_link",
         json!({"activity": "1.1", "deliverable": "synthese_dce", "document_id": document}),
     )
     .await;
-    assert_eq!(refused["isError"], true, "{refused:?}");
-    assert!(refused.to_string().contains("read-only"), "{refused:?}");
+    assert_eq!(direct["isError"], true, "{direct:?}");
     // Filing is a documents copy the person accepts: this service writes nothing.
     let listed = request_with_headers(
         &app,
@@ -1476,47 +1476,7 @@ async fn process_project_tools_follow_the_conversation_and_the_person() {
     let foreign = tool("reader", project, editing, "read_process_state", json!({})).await;
     assert_eq!(foreign["isError"], true, "{foreign:?}");
 
-    // An unknown number lists the valid ones.
-    let unknown = tool(
-        "editor",
-        project,
-        editing,
-        "propose_deliverable_link",
-        json!({"activity": "9.9", "deliverable": "synthese_dce", "document_id": document}),
-    )
-    .await;
-    assert_eq!(unknown["isError"], true, "{unknown:?}");
-    let text = unknown.to_string();
-    assert!(text.contains("No activity `9.9`"), "{text}");
-    assert!(text.contains("1.1 analyser_dce"), "{text}");
-    let wrong_deliverable = tool(
-        "editor",
-        project,
-        editing,
-        "propose_deliverable_link",
-        json!({"activity": "1.1", "deliverable": "missing", "document_id": document}),
-    )
-    .await;
-    assert!(
-        wrong_deliverable.to_string().contains("synthese_dce"),
-        "{wrong_deliverable:?}"
-    );
-
-    // Refused: the person did not link it, nothing changed.
-    let propose =
-        json!({"activity": "1.1", "deliverable": "synthese_dce", "document_id": document});
-    let refused = tool(
-        "editor",
-        project,
-        editing,
-        "propose_deliverable_link",
-        propose.clone(),
-    )
-    .await;
-    assert_eq!(
-        refused["structuredContent"]["status"], "not_linked",
-        "{refused:?}"
-    );
+    // Linked by the person, the deliverable reads as linked.
     let unchanged = call(
         "editor",
         "GET",
@@ -1524,8 +1484,6 @@ async fn process_project_tools_follow_the_conversation_and_the_person() {
         Value::Null,
     )
     .await;
-    assert_eq!(unchanged.1["journal"][0]["kind"], "associated");
-    // Confirmed: the card links with the person's token, as the dialog does.
     let linked = call(
         "editor",
         "POST",
@@ -1535,17 +1493,6 @@ async fn process_project_tools_follow_the_conversation_and_the_person() {
     )
     .await;
     assert_eq!(linked.0, 200, "{linked:?}");
-    let confirmed = tool(
-        "editor",
-        project,
-        editing,
-        "propose_deliverable_link",
-        propose,
-    )
-    .await;
-    let outcome = &confirmed["structuredContent"];
-    assert_eq!(outcome["status"], "linked", "{confirmed:?}");
-    assert_eq!(outcome["document"]["name"], "synthese.pdf");
     let read = tool("editor", project, editing, "read_process_state", json!({})).await;
     assert_eq!(
         read["structuredContent"]["phases"][0]["activities"][0]["deliverables"][0]["document"]["name"],
@@ -2177,11 +2124,9 @@ phases:
     .unwrap();
     sqlx::query("insert into storage_budget(space_id,scope,limit_bytes,used_bytes,reserved_bytes) values($1,'organization_total',100,0,0),($2,'local',100,0,0) on conflict do nothing")
         .bind(org).bind(team).execute(&pool).await.unwrap();
-    let (first, second) = (Uuid::new_v4(), Uuid::new_v4());
-    for (document, name) in [(first, "note.pdf"), (second, "note-2.pdf")] {
-        sqlx::query("insert into document(id,space_id,folder_id,name,created_by,quota_owner,purpose) values($1,$2,$3,$4,'lead',$5,'source')")
-            .bind(document).bind(project).bind(livrables).bind(name).bind(team).execute(&pool).await.unwrap();
-    }
+    let first = Uuid::new_v4();
+    sqlx::query("insert into document(id,space_id,folder_id,name,created_by,quota_owner,purpose) values($1,$2,$3,'note.pdf','lead',$4,'source')")
+        .bind(first).bind(project).bind(livrables).bind(team).execute(&pool).await.unwrap();
     let revision = std::cell::Cell::new(applied.1["state_revision"].as_i64().unwrap());
     let act = |actor: &'static str, action: &'static str, target: &'static str, extra: Value| {
         let mut body = json!({"request_id": Uuid::new_v4(), "action": action, "target": target,
@@ -2240,7 +2185,7 @@ phases:
         json!([{"action": "reopen_phase", "denial": {"reason": "decider_required", "role": "lead", "phase": null}}])
     );
 
-    // 4. The agent's proposal is refused with the reason, and its read says so first.
+    // 4. What the agent reads says why a link is refused (agent_actions proposes it).
     let linking = conversation("lead", assistant).await;
     let read = tool(
         "lead",
@@ -2256,50 +2201,11 @@ phases:
         refused_link.as_str().unwrap().contains("is decided"),
         "{read:?}"
     );
-    let propose = json!({"activity": "1.1", "deliverable": "note", "document_id": second});
-    let decided = tool(
-        "lead",
-        "project-process",
-        linking,
-        "propose_deliverable_link",
-        propose.clone(),
-    )
-    .await;
-    assert_eq!(
-        decided["structuredContent"]["status"], "refused",
-        "{decided:?}"
-    );
-    assert!(
-        decided["structuredContent"]["message"]
-            .as_str()
-            .unwrap()
-            .contains("Phase \"One\" is decided"),
-        "{decided:?}"
-    );
     let done = act("lead", "skip_phase", "two", json!({"comment": "Raison"})).await;
     assert_eq!(done.1["status"], "done");
     assert_eq!(
         done.1["view"]["deliverables"][0]["link_denied"]["reason"],
         "process_finished"
-    );
-    let finished = tool(
-        "lead",
-        "project-process",
-        linking,
-        "propose_deliverable_link",
-        propose,
-    )
-    .await;
-    assert_eq!(
-        finished["structuredContent"]["status"], "refused",
-        "{finished:?}"
-    );
-    assert!(
-        finished["structuredContent"]["message"]
-            .as_str()
-            .unwrap()
-            .contains("The process is finished"),
-        "{finished:?}"
     );
     // A finished process still takes role changes.
     let roles = call(

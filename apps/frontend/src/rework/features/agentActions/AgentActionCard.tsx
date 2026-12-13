@@ -26,6 +26,7 @@ import styles from "./AgentActionCard.module.css";
 const ICON: Record<AgentActionKind, IconType> = {
   "folder.create": "create_new_folder",
   "document.copy": "drive_file_move",
+  "process.link_deliverable": "account_tree",
 };
 
 /** What the card says about a proposal no longer waiting for the person. */
@@ -137,7 +138,13 @@ export function AgentActionCard({ actionId, onDecide, onView }: AgentActionCardP
       </span>
       <div className={styles.content}>
         <span className={styles.question}>
-          {t(`rework.agentActions.${action.kind}.summary`, { name: preview.name, folder, space })}
+          {t(`rework.agentActions.${action.kind}.summary`, {
+            name: preview.name,
+            folder,
+            space,
+            activity: preview.link && `${preview.link.activity_number} ${preview.link.activity_name}`,
+            deliverable: preview.link?.deliverable_name,
+          })}
         </span>
         {preview.source && (
           <span className={styles.summary}>

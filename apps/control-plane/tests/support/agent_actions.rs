@@ -79,8 +79,10 @@ async fn conversation(d: &Documents, owner: &str, space: Uuid) -> (Uuid, Uuid) {
     (session, agent)
 }
 
-/// One call of the native documents tools, as the runtime sends it for `person`.
+/// One call of a native tool, as the runtime sends it for `person`.
 struct ToolCall<'a> {
+    /// `documents` or `project-process`.
+    service: &'a str,
     person: &'a str,
     session: Uuid,
     agent: Uuid,
@@ -92,6 +94,7 @@ struct ToolCall<'a> {
 impl Agent {
     fn call(&self, exchange: &str, call: &str) -> ToolCall<'_> {
         ToolCall {
+            service: "documents",
             person: "writer",
             session: self.session,
             agent: self.agent,
@@ -106,8 +109,8 @@ impl Agent {
         let request = Request::builder()
             .method("POST")
             .uri(format!(
-                "/v1/spaces/{}/documents/mcp?person={}&run=test-run&agent={}&session_id={}",
-                call.space, call.person, call.agent, call.session
+                "/v1/spaces/{}/{}/mcp?person={}&run=test-run&agent={}&session_id={}",
+                call.space, call.service, call.person, call.agent, call.session
             ))
             .header("authorization", format!("Bearer {}", self.workload))
             .header("content-type", "application/json")
@@ -618,6 +621,7 @@ async fn agent_actions_refuse_invalid_calls_without_a_card() {
     let denied = a
         .tool(
             &ToolCall {
+                service: "documents",
                 person: "reader",
                 session: reading,
                 agent,
@@ -803,4 +807,183 @@ async fn agent_actions_survive_expiry_rights_and_interruptions() {
         .unwrap();
     let (status, _) = a.card(&writer, &id, None).await;
     assert_eq!(status, 404);
+}
+
+// A deliverable link: proposing changes no process; the person's acceptance is their
+// process decision, journaled under the proposal's id and checked against the process
+// as it is then.
+#[tokio::test]
+#[ignore = "requires PostgreSQL, Keycloak and MinIO"]
+async fn agent_actions_link_deliverables_as_the_persons_decision() {
+    let a = Box::pin(setup_agent()).await;
+    let pool = &a.d.e.pool;
+    let project = control_plane::spaces::create_space(
+        pool,
+        "alice",
+        SpaceKind::Project,
+        a.team,
+        "Offre".into(),
+        "alice",
+    )
+    .await
+    .unwrap()
+    .id;
+    crate::grant(&a.d.e, project, Role::Editor, "writer").await;
+    crate::grant(&a.d.e, project, Role::Member, "reader").await;
+    let (status, associated) = json_response(
+        a.d.request(
+            "writer",
+            "POST",
+            &format!("/spaces/{project}/process"),
+            Body::from(
+                json!({"source": {"yaml": include_str!(
+                    "../../../../libs/fred-business-process/examples/reponse-appel-offres.yaml"
+                )}, "role_assignments": {"chef_offre": ["writer"]}})
+                .to_string(),
+            ),
+            "application/json",
+            None,
+        )
+        .await,
+    )
+    .await;
+    assert_eq!(status, 201, "{associated}");
+    let livrables: Uuid =
+        associated["folders"]["activities"]["analyser_dce"]["deliverables_folder_id"]
+            .as_str()
+            .unwrap()
+            .parse()
+            .unwrap();
+    let (first, second) = (Uuid::new_v4(), Uuid::new_v4());
+    for (document, name) in [(first, "synthese.pdf"), (second, "synthese-2.pdf")] {
+        sqlx::query("insert into document(id,space_id,folder_id,name,created_by,quota_owner,purpose) values($1,$2,$3,$4,'writer',$5,'source')")
+            .bind(document).bind(project).bind(livrables).bind(name).bind(a.team).execute(pool).await.unwrap();
+    }
+    let (session, agent) = conversation(&a.d, "writer", project).await;
+    let call = |id: &'static str| ToolCall {
+        service: "project-process",
+        person: "writer",
+        session,
+        agent,
+        space: project,
+        meta: json!({"fred/exchange_id": "x1", "fred/tool_call_id": id}),
+    };
+    let link = |document: Uuid| json!({"activity": "1.1", "deliverable": "synthese_dce", "document_id": document});
+    let events = "select count(*) from process_event where kind = 'deliverable_linked'";
+
+    let proposed = a
+        .tool(&call("c1"), "propose_deliverable_link", link(first))
+        .await;
+    let id = awaiting(&proposed);
+    assert_eq!(a.count(events).await, 0, "proposing links nothing");
+    let (_, card) = a.card(&a.person("writer"), &id, None).await;
+    assert_eq!(card["kind"], "process.link_deliverable", "{card}");
+    assert_eq!(card["preview"]["name"], "synthese.pdf");
+    assert_eq!(card["preview"]["link"]["activity_number"], "1.1");
+    assert_eq!(card["preview"]["link"]["deliverable_key"], "synthese_dce");
+    assert_eq!(card["preview"]["folder"]["id"], livrables.to_string());
+
+    let (status, done) = a.card(&a.person("writer"), &id, Some("acceptance")).await;
+    assert_eq!((status, &done["status"]), (200, &json!("done")), "{done}");
+    // A replay is the same decision: journaled once, under the proposal's id.
+    let (status, _) = a.card(&a.person("writer"), &id, Some("acceptance")).await;
+    assert_eq!(status, 200);
+    let journaled: i64 = sqlx::query_scalar(
+        "select count(*) from process_event where request_id = $1 and kind = 'deliverable_linked'",
+    )
+    .bind(Uuid::parse_str(id.as_str().unwrap()).unwrap())
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    assert_eq!(journaled, 1);
+    let outcome = a
+        .answered(&call("c1"), "propose_deliverable_link", link(first))
+        .await;
+    assert_eq!(outcome["status"], "done", "{outcome}");
+    assert_eq!(outcome["link"]["document"]["name"], "synthese.pdf");
+    // A link already there is done, with no card.
+    let actions = "select count(*) from agent_action";
+    let before = a.count(actions).await;
+    let again = a
+        .tool(&call("c2"), "propose_deliverable_link", link(first))
+        .await;
+    assert_eq!(again["status"], "done", "{again}");
+    assert_eq!(a.count(actions).await, before);
+
+    // A deliverable the activity does not expect is named with those it does.
+    let unknown = a
+        .tool(
+            &call("c6"),
+            "propose_deliverable_link",
+            json!({"activity": "1.1", "deliverable": "missing", "document_id": second}),
+        )
+        .await;
+    assert!(
+        unknown["error"].as_str().unwrap().contains("synthese_dce"),
+        "{unknown}"
+    );
+    // A read-only member reads, but proposes no link.
+    let (reading, reading_agent) = conversation(&a.d, "reader", project).await;
+    let read_only = a
+        .tool(
+            &ToolCall {
+                person: "reader",
+                session: reading,
+                agent: reading_agent,
+                ..call("c3")
+            },
+            "propose_deliverable_link",
+            link(second),
+        )
+        .await;
+    assert!(
+        read_only["error"].as_str().unwrap().contains("read-only"),
+        "{read_only}"
+    );
+
+    // The process refuses the link once its phase is decided: at acceptance, the card
+    // fails and says why; when proposed, the tool says why and asks nothing.
+    let later = awaiting(
+        &a.tool(&call("c4"), "propose_deliverable_link", link(second))
+            .await,
+    );
+    sqlx::query(
+        "update process_instance set state = jsonb_set(state, '{phases}',
+            coalesce(state->'phases', '{}') || '{\"qualification\": {\"decision\": \"go\"}}')
+         where space_id = $1",
+    )
+    .bind(project)
+    .execute(pool)
+    .await
+    .unwrap();
+    let (status, failed) = a
+        .card(&a.person("writer"), &later, Some("acceptance"))
+        .await;
+    assert_eq!(
+        (status, &failed["status"]),
+        (200, &json!("failed")),
+        "{failed}"
+    );
+    assert_eq!(failed["failure"]["code"], "process_refused");
+    assert!(
+        failed["failure"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("decided"),
+        "{failed}"
+    );
+    assert_eq!(a.count(events).await, 1);
+    let outcome = a
+        .answered(&call("c4"), "propose_deliverable_link", link(second))
+        .await;
+    assert_eq!(outcome["status"], "failed", "{outcome}");
+    let before = a.count(actions).await;
+    let frozen = a
+        .tool(&call("c5"), "propose_deliverable_link", link(second))
+        .await;
+    assert!(
+        frozen["error"].as_str().unwrap().contains("decided"),
+        "{frozen}"
+    );
+    assert_eq!(a.count(actions).await, before);
 }

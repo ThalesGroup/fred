@@ -30,7 +30,6 @@ import { wordTemplateCapability } from "./word_template/plugin";
 import { webResearchCapability } from "./web_research/plugin";
 import { memoryCapability } from "./memory/plugin";
 import { agentDelegationCapability } from "./agent_delegation/plugin";
-import { projectProcessCapability } from "./project_process/plugin";
 
 export const capabilityUiPlugins: readonly CapabilityUiPlugin[] = [
   technicalDiagramCapability,
@@ -44,7 +43,6 @@ export const capabilityUiPlugins: readonly CapabilityUiPlugin[] = [
   webResearchCapability,
   memoryCapability,
   agentDelegationCapability,
-  projectProcessCapability,
 ];
 
 export type { CapabilityUiPlugin, UiPartRenderer, UiPartRendererProps } from "./types";

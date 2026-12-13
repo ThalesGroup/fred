@@ -18,7 +18,11 @@ const state = vi.hoisted(() => ({
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({
     t: (key: string, values?: Record<string, unknown>) =>
-      values?.name ? `${key}(${values.name}|${values.folder ?? ""}|${values.space ?? ""})` : key,
+      values?.name
+        ? `${key}(${[values.name, values.folder, values.space, values.activity, values.deliverable]
+            .filter(Boolean)
+            .join("|")})`
+        : key,
   }),
 }));
 vi.mock("../../../slices/controlPlane/controlPlaneApiEnhancements", () => ({
@@ -83,6 +87,29 @@ it("names what is saved, where, from what, and how", async () => {
   expect(text).toContain("rework.agentActions.source.attachment(cr.txt");
   expect(text).toContain("rework.agentActions.numbered(cr (2).txt");
   expect(text).toContain("rework.agentActions.processed");
+});
+
+it("names the deliverable a link fills, and its activity by number", async () => {
+  await render({
+    ...copy,
+    kind: "process.link_deliverable",
+    preview: {
+      ...copy.preview,
+      name: "synthese.pdf",
+      numbered_name: null,
+      source: null,
+      processed: null,
+      link: {
+        activity_number: "1.1",
+        activity_name: "Analyser le DCE",
+        deliverable_key: "synthese_dce",
+        deliverable_name: "Synthèse du DCE",
+      },
+    },
+  });
+  expect(container.textContent).toContain(
+    "rework.agentActions.process.link_deliverable.summary(synthese.pdf|Livrables / 2027|Offre|1.1 Analyser le DCE|Synthèse du DCE)",
+  );
 });
 
 it("accepts through Control Plane, and keeps the card open with the reason when it fails", async () => {

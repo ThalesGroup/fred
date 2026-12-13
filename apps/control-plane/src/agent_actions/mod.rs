@@ -44,7 +44,7 @@ const TOOL_CALL_META: &str = "fred/tool_call_id";
 const EXCHANGE_META: &str = "fred/exchange_id";
 const ANSWERED_META: &str = "fred/approval_answered";
 /// The `_meta` key a proposing tool's definition carries.
-pub(crate) const PROPOSES_ACTION_META: &str = "fred/proposes_action";
+const PROPOSES_ACTION_META: &str = "fred/proposes_action";
 
 /// What an agent may propose.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
@@ -53,6 +53,8 @@ pub enum AgentActionKind {
     FolderCreate,
     #[serde(rename = "document.copy")]
     DocumentCopy,
+    #[serde(rename = "process.link_deliverable")]
+    LinkDeliverable,
 }
 
 /// A proposal's lifecycle. `expired` is computed for an undecided proposal past its
@@ -88,6 +90,12 @@ pub(crate) enum ActionRequest {
         name: Option<String>,
         profile: Option<crate::processing::models::Profile>,
     },
+    #[serde(rename = "process.link_deliverable")]
+    LinkDeliverable {
+        activity_key: String,
+        deliverable_key: String,
+        document_id: Uuid,
+    },
 }
 
 /// A copy's source: a document of the space or of the conversation, or a draft.
@@ -103,6 +111,7 @@ impl ActionRequest {
         match self {
             Self::FolderCreate { .. } => AgentActionKind::FolderCreate,
             Self::DocumentCopy { .. } => AgentActionKind::DocumentCopy,
+            Self::LinkDeliverable { .. } => AgentActionKind::LinkDeliverable,
         }
     }
 }
@@ -112,9 +121,9 @@ impl ActionRequest {
 pub struct AgentActionPreview {
     /// The conversation's space, where the action writes.
     pub space: AgentActionSpace,
-    /// The parent of a new folder, or a copy's destination.
+    /// The parent of a new folder, a copy's destination, or a linked document's folder.
     pub folder: AgentActionFolder,
-    /// The new folder's name, or the copy's.
+    /// The new folder's name, the copy's, or the linked document's.
     pub name: String,
     /// The name a copy gets because `name` was taken when proposed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -125,6 +134,19 @@ pub struct AgentActionPreview {
     /// Whether a copy is processed for search.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub processed: Option<bool>,
+    /// The deliverable a link fills.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub link: Option<AgentActionLink>,
+}
+
+/// An expected deliverable of the project's process, as named when proposed.
+#[derive(Clone, Debug, Serialize, Deserialize, ToSchema)]
+pub struct AgentActionLink {
+    /// The activity's number, e.g. `1.2`: the second activity of phase 1.
+    pub activity_number: String,
+    pub activity_name: String,
+    pub deliverable_key: String,
+    pub deliverable_name: String,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, ToSchema)]
@@ -256,8 +278,8 @@ pub struct ProposingAgent {
 pub struct AgentActionFailure {
     /// `forbidden`, `not_found`, `quota_exceeded`, `name_conflict`,
     /// `knowledge_base_managed`, `content_changed`, `extension_changed`,
-    /// `file_too_large`, `upload_timeout`, `transfer_capacity`, `interrupted`, or another
-    /// error code of the operation.
+    /// `file_too_large`, `upload_timeout`, `transfer_capacity`, `interrupted`,
+    /// `process_refused`, or another error code of the operation.
     pub code: String,
     pub message: String,
 }
@@ -332,6 +354,13 @@ impl Call {
             answered: meta.get(ANSWERED_META).and_then(Value::as_bool) == Some(true),
         })
     }
+}
+
+/// A tool that proposes an agent action, as its definition declares it.
+pub(crate) fn proposing(tool: rmcp::model::Tool) -> rmcp::model::Tool {
+    let mut meta = rmcp::model::MetaObject::new();
+    meta.0.insert(PROPOSES_ACTION_META.into(), true.into());
+    tool.with_meta(meta)
 }
 
 /// What the domain makes of a new call.
@@ -480,6 +509,18 @@ fn outcome(row: &Row) -> AppResult<Value> {
         }
     };
     outcome.insert("status".into(), status.into());
+    if let ActionRequest::LinkDeliverable { document_id, .. } = &request
+        && let Some(link) = &row.preview.0.link
+    {
+        outcome.insert(
+            "link".into(),
+            json!({
+                "activity": link.activity_number,
+                "deliverable": link.deliverable_key,
+                "document": {"id": document_id, "name": row.preview.0.name},
+            }),
+        );
+    }
     if let Some(result) = result {
         if let Some(id) = result.folder_id {
             outcome.insert(
@@ -493,7 +534,7 @@ fn outcome(row: &Row) -> AppResult<Value> {
     }
     let note = match row.status() {
         AgentActionStatus::Done => match &request {
-            ActionRequest::FolderCreate { .. } => None,
+            ActionRequest::FolderCreate { .. } | ActionRequest::LinkDeliverable { .. } => None,
             ActionRequest::DocumentCopy { profile, .. } => {
                 let mut notes = Vec::new();
                 let saved = result.and_then(|r| r.name.as_deref()).unwrap_or_default();

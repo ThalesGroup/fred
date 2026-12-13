@@ -1070,19 +1070,7 @@
     },
     "project_process": {
       "name": "Processus du projet",
-      "description": "Suivre le processus d’un projet : lire où en sont les phases et les activités, ranger des documents dans les dossiers Livrables et proposer de les relier aux livrables attendus, après votre accord.",
-      "approval": {
-        "title": "Relier un livrable",
-        "question": "L’assistant aimerait relier un document à un livrable du processus du projet.",
-        "link": "Relier « {{document}} » au livrable « {{deliverable}} » de l’activité {{number}} {{activity}} ?",
-        "thisDocument": "ce document",
-        "accept": "Relier",
-        "decline": "Refuser",
-        "unavailable": "Ce livrable n’existe plus dans le processus du projet.",
-        "readOnly": "Vous pouvez consulter ce projet mais pas modifier son processus.",
-        "changed": "Le processus vient de changer. Réessayez.",
-        "failed": "Le lien n’a pas pu être fait. Réessayez."
-      }
+      "description": "Suivre le processus d’un projet : lire où en sont les phases et les activités, ranger des documents dans les dossiers Livrables et les relier aux livrables attendus, après votre accord."
     },
     "document_organization": {
       "name": "Dossiers de documents",
@@ -8941,6 +8929,14 @@
           "summary": "Enregistrer « {{name}} » dans {{folder}} ({{space}})"
         }
       },
+      "process": {
+        "link_deliverable": {
+          "title": "Relier un livrable",
+          "question": "L'agent demande à relier un document à un livrable du processus du projet.",
+          "accept": "Relier",
+          "summary": "Relier « {{name}} » au livrable « {{deliverable}} » de l'activité {{activity}}"
+        }
+      },
       "source": {
         "document": "Une copie de « {{name}} », un document de cet espace.",
         "attachment": "Une copie de « {{name}} », joint à cette conversation.",
@@ -8971,6 +8967,7 @@
         "name_conflict": "Ce dossier contient déjà trop de documents portant ce nom.",
         "transfer_capacity": "Trop de transferts sont en cours. Réessayez dans un instant.",
         "interrupted": "L'opération a été interrompue. Réessayez.",
+        "process_refused": "Le processus n'accepte pas ce lien pour le moment. Rien n'a changé.",
         "other": "L'opération n'a pas pu aboutir. Réessayez."
       }
     }

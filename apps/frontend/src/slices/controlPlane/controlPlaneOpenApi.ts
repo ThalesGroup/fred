@@ -4905,17 +4905,24 @@ export type ProposingAgent = {
 export type AgentActionFailure = {
   /** `forbidden`, `not_found`, `quota_exceeded`, `name_conflict`,
     `knowledge_base_managed`, `content_changed`, `extension_changed`,
-    `file_too_large`, `upload_timeout`, `transfer_capacity`, `interrupted`, or another
-    error code of the operation. */
+    `file_too_large`, `upload_timeout`, `transfer_capacity`, `interrupted`,
+    `process_refused`, or another error code of the operation. */
   code: string;
   message: string;
 };
-export type AgentActionKind = "folder.create" | "document.copy";
+export type AgentActionKind = "folder.create" | "document.copy" | "process.link_deliverable";
 export type AgentActionFolder = {
   /** None for the top level. */
   id?: string | null;
   /** From the top level, e.g. `Réunions/2027`; empty for the top level. */
   path: string;
+};
+export type AgentActionLink = {
+  activity_name: string;
+  /** The activity's number, e.g. `1.2`: the second activity of phase 1. */
+  activity_number: string;
+  deliverable_key: string;
+  deliverable_name: string;
 };
 export type AgentActionSourceKind =
   | "document"
@@ -4935,9 +4942,10 @@ export type AgentActionSpace = {
   name: string;
 };
 export type AgentActionPreview = {
-  /** The parent of a new folder, or a copy's destination. */
+  /** The parent of a new folder, a copy's destination, or a linked document's folder. */
   folder: AgentActionFolder;
-  /** The new folder's name, or the copy's. */
+  link?: AgentActionLink | null;
+  /** The new folder's name, the copy's, or the linked document's. */
   name: string;
   /** The name a copy gets because `name` was taken when proposed. */
   numbered_name?: string | null;

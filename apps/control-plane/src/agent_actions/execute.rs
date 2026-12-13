@@ -10,6 +10,7 @@
 //! by attempt. A copy interrupted meanwhile is reconciled from its upload journal.
 
 use axum::http::{HeaderValue, StatusCode};
+use fred_business_process::process::{ActionKind, ProcessAction};
 use sqlx::{Postgres, Transaction, types::Json};
 use uuid::Uuid;
 
@@ -231,9 +232,6 @@ pub(crate) async fn accept(
     acceptable(&row)?;
     require_conversation(&state.pool, &row).await?;
     let row = match row.request()? {
-        ActionRequest::FolderCreate { parent_id, name } => {
-            create_folder(state, person, row, parent_id, name).await?
-        }
         ActionRequest::DocumentCopy {
             folder_id,
             source,
@@ -255,6 +253,7 @@ pub(crate) async fn accept(
             };
             copy(state, person, row, folder_id, request, bearer).await?
         }
+        request => synchronous(state, person, row, request).await?,
     };
     let (event, outcome) = match row.status {
         AgentActionStatus::Failed => ("agent_action.failed", "failed"),
@@ -286,16 +285,15 @@ async fn refused_execution(state: &AppState, row: Row, error: AppError) -> AppRe
     load(&state.pool, &row.actor, row.id).await
 }
 
-/// A folder is created in the transaction that marks the proposal done; one already
-/// there with that name is the one created.
-async fn create_folder(
+/// A folder or a link is written in the transaction that marks the proposal done, under
+/// the organization lock then the proposal's row lock.
+async fn synchronous(
     state: &AppState,
     person: HumanActor<'_>,
     row: Row,
-    parent: Option<Uuid>,
-    name: String,
+    request: ActionRequest,
 ) -> AppResult<Row> {
-    let (mut tx, _) = match crate::spaces::authorized_mutation(
+    let (mut tx, space) = match crate::spaces::authorized_mutation(
         &state.pool,
         person.uid(),
         row.space_id,
@@ -309,38 +307,20 @@ async fn create_folder(
     let row = lock(&mut tx, person.uid(), row.id).await?;
     acceptable(&row)?;
     require_conversation(&mut *tx, &row).await?;
-    let created = async {
-        let existing: Option<Uuid> = sqlx::query_scalar(
-            "select id from folder where space_id = $1 and parent_id is not distinct from $2
-                and name = $3 and deletion_id is null",
-        )
-        .bind(row.space_id)
-        .bind(parent)
-        .bind(&name)
-        .fetch_optional(&mut *tx)
-        .await?;
-        let folder = match existing {
-            Some(id) => id,
-            None => {
-                crate::spaces::create_folder_in_transaction(
-                    &mut tx,
-                    row.space_id,
-                    parent,
-                    name.clone(),
-                )
-                .await?
-                .id
-            }
-        };
-        Ok::<_, AppError>(AgentActionResult {
-            folder_id: Some(folder),
-            path: Some(folder_path(&mut *tx, row.space_id, Some(folder)).await?),
-            document_id: None,
-            name: Some(name),
-        })
-    }
-    .await;
-    match created {
+    let written = match request {
+        ActionRequest::FolderCreate { parent_id, name } => {
+            create_folder(&mut tx, row.space_id, parent_id, name).await
+        }
+        ActionRequest::LinkDeliverable {
+            deliverable_key,
+            document_id,
+            ..
+        } => link(&mut tx, &space, &person, &row, deliverable_key, document_id).await,
+        ActionRequest::DocumentCopy { .. } => Err(AppError::Internal(anyhow::anyhow!(
+            "a copy is not synchronous"
+        ))),
+    };
+    match written {
         Ok(result) => {
             sqlx::query(
                 "update agent_action set status = 'done', attempt = attempt + 1,
@@ -360,6 +340,79 @@ async fn create_folder(
             refused_execution(state, row, error).await
         }
     }
+}
+
+/// A folder named so already there is the one created.
+async fn create_folder(
+    tx: &mut Transaction<'static, Postgres>,
+    space: Uuid,
+    parent: Option<Uuid>,
+    name: String,
+) -> AppResult<AgentActionResult> {
+    let existing: Option<Uuid> = sqlx::query_scalar(
+        "select id from folder where space_id = $1 and parent_id is not distinct from $2
+            and name = $3 and deletion_id is null",
+    )
+    .bind(space)
+    .bind(parent)
+    .bind(&name)
+    .fetch_optional(&mut **tx)
+    .await?;
+    let folder = match existing {
+        Some(id) => id,
+        None => {
+            crate::spaces::create_folder_in_transaction(tx, space, parent, name.clone())
+                .await?
+                .id
+        }
+    };
+    Ok(AgentActionResult {
+        folder_id: Some(folder),
+        path: Some(folder_path(&mut **tx, space, Some(folder)).await?),
+        document_id: None,
+        name: Some(name),
+    })
+}
+
+/// The link is the person's process decision, journaled under the proposal's id and
+/// checked against the process as it is now; a refusal of the process says why.
+async fn link(
+    tx: &mut Transaction<'static, Postgres>,
+    space: &crate::domain::Space,
+    person: &HumanActor<'_>,
+    row: &Row,
+    deliverable: String,
+    document: Uuid,
+) -> AppResult<AgentActionResult> {
+    let request = ProcessAction {
+        action: ActionKind::LinkDeliverable,
+        target: Some(deliverable),
+        comment: None,
+        document_id: Some(document.to_string()),
+    };
+    crate::process::act_in_transaction(tx, space, person, row.id, &request, None)
+        .await
+        .map_err(|error| match error {
+            AppError::Conflict(detail) | AppError::Unprocessable(detail) => {
+                AppError::problem(StatusCode::UNPROCESSABLE_ENTITY, "process_refused", detail)
+            }
+            AppError::Problem {
+                code: "process_role_required",
+                detail,
+                ..
+            } => AppError::problem(StatusCode::UNPROCESSABLE_ENTITY, "process_refused", detail),
+            AppError::NotFound => AppError::problem(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "process_refused",
+                "This project has no process anymore.",
+            ),
+            other => other,
+        })?;
+    Ok(AgentActionResult {
+        document_id: Some(document),
+        name: Some(row.preview.0.name.clone()),
+        ..AgentActionResult::default()
+    })
 }
 
 /// A copy runs outside any transaction, under its attempt's upload key.

@@ -833,7 +833,7 @@ pub(super) async fn act_on_project_process(
     ApiPath(space_id): ApiPath<Uuid>,
     ApiJson(body): ApiJson<ProcessActionRequest>,
 ) -> AppResult<Json<ProjectProcess>> {
-    crate::authorization::HumanActor::new(&user)?;
+    let person = crate::authorization::HumanActor::new(&user)?;
     let comment = body
         .comment
         .as_deref()
@@ -845,38 +845,70 @@ pub(super) async fn act_on_project_process(
         ));
     }
     let (mut tx, space) = mutation(&s, &user, space_id).await?;
-    let row = load(&mut tx, space.id, true).await?;
     let request = bp::ProcessAction {
         action: body.action,
-        target: body.target.clone(),
+        target: body.target,
         comment: comment.map(str::to_owned),
         document_id: body.document_id.map(|id| id.to_string()),
     };
+    act_in_transaction(
+        &mut tx,
+        &space,
+        &person,
+        body.request_id,
+        &request,
+        Some(body.expected_state_revision),
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(Json(view(&s, &user, &space).await?))
+}
+
+/// One decision of `person` on the project's process, in the transaction that holds the
+/// organization lock with Write on `space`; it locks the instance and journals the
+/// decision. A decision already journaled under `request_id` is not applied twice. The
+/// route checks the state revision the person saw; an agent action, decided on the card
+/// of its preview, is checked against the current state instead.
+pub(crate) async fn act_in_transaction(
+    tx: &mut PgConnection,
+    space: &Space,
+    person: &crate::authorization::HumanActor<'_>,
+    request_id: Uuid,
+    request: &bp::ProcessAction,
+    expected_revision: Option<i32>,
+) -> AppResult<()> {
+    let row = load(&mut *tx, space.id, true).await?;
     let kind = request.event_kind();
     let earlier: Option<(String, Option<String>)> = sqlx::query_as(
         "select kind, target from process_event where space_id = $1 and request_id = $2",
     )
     .bind(space.id)
-    .bind(body.request_id)
+    .bind(request_id)
     .fetch_optional(&mut *tx)
     .await?;
     if let Some((earlier_kind, earlier_target)) = earlier {
-        // A retried decision returns the current process; a reused id is a conflict.
-        if earlier_kind != kind || earlier_target != body.target {
+        // A retried decision changes nothing; a reused id is a conflict.
+        if earlier_kind != kind || earlier_target != request.target {
             return Err(AppError::Conflict(
                 "This request id was used for another action.".into(),
             ));
         }
-        drop(tx);
-        return Ok(Json(view(&s, &user, &space).await?));
+        return Ok(());
     }
-    if row.state_revision != body.expected_state_revision {
+    if expected_revision.is_some_and(|revision| revision != row.state_revision) {
         return Err(AppError::Conflict(
             "The process changed since this revision.".into(),
         ));
     }
     let def = applied(&row)?;
-    if let Some(document) = body.document_id {
+    let document = request
+        .document_id
+        .as_deref()
+        .map(|id| {
+            Uuid::parse_str(id).map_err(|_| AppError::Unprocessable("Invalid document id.".into()))
+        })
+        .transpose()?;
+    if let Some(document) = document {
         let found: bool = sqlx::query_scalar(
             "select exists(select 1 from document where id = $1 and space_id = $2
                 and purpose = 'source' and session_id is null and deletion_id is null)",
@@ -891,13 +923,14 @@ pub(super) async fn act_on_project_process(
             ));
         }
     }
-    let (roles, is_owner) = person(&mut tx, &row, &user.uid, space.id).await?;
+    let user = person.token();
+    let (roles, is_owner) = self::person(&mut *tx, &row, &user.uid, space.id).await?;
     let actor = bp::Actor {
         user: &user.uid,
         roles: &roles,
         is_owner,
     };
-    let state = bp::apply_action(&def, &row.state, &request, &actor).map_err(refusal)?;
+    let state = bp::apply_action(&def, &row.state, request, &actor).map_err(refusal)?;
     let status = bp::process_status(&def, &state);
     sqlx::query(
         "update process_instance set state = $2, state_revision = state_revision + 1, status = $3,
@@ -909,9 +942,10 @@ pub(super) async fn act_on_project_process(
     .bind(status.as_str())
     .execute(&mut *tx)
     .await?;
-    if let (ActionKind::StartActivity, Some(activity)) = (body.action, body.target.as_deref()) {
+    if let (ActionKind::StartActivity, Some(activity)) = (request.action, request.target.as_deref())
+    {
         let pages = corpus::pages(
-            &mut tx,
+            &mut *tx,
             space.id,
             &user.uid,
             &def,
@@ -919,19 +953,19 @@ pub(super) async fn act_on_project_process(
             &[activity],
         )
         .await?;
-        corpus::store(&mut tx, space.id, None, &pages).await?;
+        corpus::store(&mut *tx, space.id, None, &pages).await?;
     }
-    let follow_up = match body.action {
+    let follow_up = match request.action {
         ActionKind::ValidateActivity => Some(corpus::FollowUp::Validated),
         ActionKind::ReopenActivity => Some(corpus::FollowUp::Reopened),
         _ => None,
     };
-    if let (Some(event), Some(activity)) = (follow_up, body.target.as_deref()) {
+    if let (Some(event), Some(activity)) = (follow_up, request.target.as_deref()) {
         let pages = corpus::follow_up(
-            &mut tx,
+            &mut *tx,
             space.id,
             &user.uid,
-            &display_name(&user),
+            &display_name(user),
             &def,
             &state,
             &row.wiki_pages,
@@ -939,28 +973,27 @@ pub(super) async fn act_on_project_process(
             event,
         )
         .await?;
-        corpus::store(&mut tx, space.id, None, &pages).await?;
+        corpus::store(&mut *tx, space.id, None, &pages).await?;
     }
-    let target = body.target.as_deref().map(|t| truncate(t, 64));
+    let target = request.target.as_deref().map(|t| truncate(t, 64));
     journal(
-        &mut tx,
+        &mut *tx,
         Event {
             project: space.id,
-            request_id: body.request_id,
+            request_id,
             kind,
             target: target.as_deref(),
-            comment,
+            comment: request.comment.as_deref(),
             actor: &user.uid,
         },
         json!({
             "state": state,
-            "document_id": body.document_id,
+            "document_id": document,
             "roles": roles,
         }),
     )
     .await?;
-    tx.commit().await?;
-    Ok(Json(view(&s, &user, &space).await?))
+    Ok(())
 }
 
 /// "First Last" from the person's token, else their username.

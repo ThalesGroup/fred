@@ -1070,19 +1070,7 @@
     },
     "project_process": {
       "name": "Project process",
-      "description": "Follow a project's process: see where its phases and activities stand, put documents in the Livrables folders and offer to link them to the expected deliverables, with your agreement.",
-      "approval": {
-        "title": "Link a deliverable",
-        "question": "The assistant would like to link a document to a deliverable of the project's process.",
-        "link": "Link “{{document}}” to the deliverable “{{deliverable}}” of activity {{number}} {{activity}}?",
-        "thisDocument": "this document",
-        "accept": "Link",
-        "decline": "Refuse",
-        "unavailable": "This deliverable is no longer in the project's process.",
-        "readOnly": "You can view this project but not change its process.",
-        "changed": "The process just changed. Try again.",
-        "failed": "The link could not be made. Try again."
-      }
+      "description": "Follow a project's process: see where its phases and activities stand, put documents in the Livrables folders and link them to the expected deliverables, with your agreement."
     },
     "document_organization": {
       "name": "Document folders",
@@ -8941,6 +8929,14 @@
           "summary": "Save “{{name}}” in {{folder}} ({{space}})"
         }
       },
+      "process": {
+        "link_deliverable": {
+          "title": "Link a deliverable",
+          "question": "The agent asks to link a document to a deliverable of the project process.",
+          "accept": "Link",
+          "summary": "Link “{{name}}” to the deliverable “{{deliverable}}” of activity {{activity}}"
+        }
+      },
       "source": {
         "document": "A copy of “{{name}}”, a document of this space.",
         "attachment": "A copy of “{{name}}”, attached to this conversation.",
@@ -8971,6 +8967,7 @@
         "name_conflict": "This folder already holds too many documents with this name.",
         "transfer_capacity": "Too many transfers are running. Try again in a moment.",
         "interrupted": "It was interrupted. Try again.",
+        "process_refused": "The process does not take this link now. Nothing changed.",
         "other": "It could not be done. Try again."
       }
     }

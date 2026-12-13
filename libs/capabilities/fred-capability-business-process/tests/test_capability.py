@@ -97,92 +97,6 @@ async def test_process_authoring_contract_stays_in_tools():
     assert effective.endswith("<agent_instructions>\nRules\n</agent_instructions>")
 
 
-def _gate(messages, args):
-    from fred_capability_business_process.project_process import (
-        ProjectProcessCapability,
-    )
-    from fred_sdk.contracts.capability import HitlGateRequest
-
-    capability = ProjectProcessCapability()
-    (spec,) = capability.hitl_specs()
-    context = CapabilityContext(
-        identity=CapabilityIdentity(user_id="person", session_id="conversation"),
-        config=EmptyModel(),
-        turn_options=EmptyModel(),
-        services=RuntimeServices(),
-    )
-    request = HitlGateRequest(
-        tool_call={"name": spec.tool, "args": args, "id": "call"},
-        tool=None,
-        context=context,
-        messages=messages,
-    )
-    assert spec.tool == "propose_deliverable_link" and spec.require
-    assert spec.when is not None and spec.metadata is not None
-    return spec.when(request), spec.metadata(request)
-
-
-def _read(can_write: bool, link_refused: str | None = None):
-    import json
-
-    from langchain_core.messages import ToolMessage
-
-    deliverable: dict[str, object] = {"key": "summary", "document": None}
-    if link_refused:
-        deliverable["link_refused"] = link_refused
-    state = {
-        "can_write": can_write,
-        "status": "running",
-        "phases": [
-            {
-                "status": "ready",
-                "activities": [
-                    {
-                        "number": "1.1",
-                        "key": "read_rfp",
-                        "deliverables": [deliverable],
-                        "deliverables_folder": {
-                            "documents": [{"id": "doc-1", "name": "rapport.docx"}]
-                        },
-                    }
-                ],
-            }
-        ],
-        "conversation_files": [
-            {"id": "chat-file", "name": "brouillon.xlsx", "kind": "produced"}
-        ],
-    }
-    return ToolMessage(
-        content=json.dumps(state), name="read_process_state", tool_call_id="read"
-    )
-
-
-def test_link_proposal_asks_the_person_and_names_the_document():
-    args = {"activity": "1.1", "deliverable": "summary", "document_id": "doc-1"}
-    # Without a read, the person is always asked.
-    assert _gate([], args) == (True, {})
-    asks, facts = _gate([_read(True)], args)
-    assert asks and facts == {"document_name": "rapport.docx"}
-    assert _gate([_read(True)], {**args, "activity": "read_rfp"})[0]
-
-
-def test_link_proposal_the_tool_refuses_skips_the_card():
-    args = {"activity": "1.1", "deliverable": "summary", "document_id": "doc-1"}
-    # Read-only person, unknown activity or deliverable: the tool explains itself.
-    assert not _gate([_read(False)], args)[0]
-    assert not _gate([_read(True)], {**args, "activity": "9.9"})[0]
-    assert not _gate([_read(True)], {**args, "deliverable": "other"})[0]
-    # A file of this conversation is not a project document: it must be filed first.
-    assert not _gate([_read(True)], {**args, "document_id": "chat-file"})[0]
-    # The server refuses the link now (its phase or a later gate requiring it is
-    # decided, or the process is finished): its read says so, nothing to confirm.
-    for reason in (
-        'Phase "Review" is decided: reopen it before changing its deliverables.',
-        "The process is finished: reopen one of its phases first.",
-    ):
-        assert not _gate([_read(True, link_refused=reason)], args)[0]
-
-
 @pytest.mark.asyncio
 async def test_project_process_contract_names_activities_by_number():
     from fred_capability_business_process.project_process import (
@@ -191,6 +105,8 @@ async def test_project_process_contract_names_activities_by_number():
 
     capability = ProjectProcessCapability()
     assert capability.manifest.id == "project_process"
+    # The person decides on the agent action card: the capability gates no tool.
+    assert not capability.hitl_specs()
     context = CapabilityContext(
         identity=CapabilityIdentity(user_id="person", session_id="conversation"),
         config=EmptyModel(),
