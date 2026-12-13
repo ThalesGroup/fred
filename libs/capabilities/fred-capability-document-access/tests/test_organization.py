@@ -51,4 +51,5 @@ async def test_contract_stays_in_the_tools_block():
     tools = effective.split("<tools>", 1)[1].split("</tools>", 1)[0]
     assert "save_to_folder" in tools and "add_version" in tools and "accept" in tools
     assert "rename_document" in tools and "delete_folder" in tools
+    assert "move_document" in tools and "move_folder" in tools
     assert effective.endswith("<agent_instructions>\nRules\n</agent_instructions>")

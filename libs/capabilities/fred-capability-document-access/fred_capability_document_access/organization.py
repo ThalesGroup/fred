@@ -4,9 +4,9 @@
 
 The tools and their schemas come from the native Control Plane MCP, bound to the
 conversation and to the person the agent acts for. Reading a folder needs no
-approval. Creating, saving, renaming or deleting is a proposal Control Plane checks
-and stores: the person accepts or refuses it on a card in the chat, and the tool
-returns what they decided (arc42 §3.7).
+approval. Creating, saving, renaming, moving or deleting is a proposal Control
+Plane checks and stores: the person accepts or refuses it on a card in the chat,
+and the tool returns what they decided (arc42 §3.7).
 """
 
 from collections.abc import Awaitable, Callable, Sequence
@@ -37,12 +37,14 @@ file, a document of this space, a document you wrote here, this conversation's W
 document or a workspace file; the source stays where it is. add_version updates a
 document of this space with such a file instead: it keeps its name, folder and
 links, and its previous version stays retrievable. rename_document and
-rename_folder change a name only. delete_document and delete_folder remove only
-what the person asked to remove, one card each; a folder is deleted only once it
-holds no document. Drafts you write stay in this conversation until saved. Give the
-saved document a clear name with its extension. Say a document is saved, renamed
-or deleted, or a folder exists, only when the tool confirms it, with the name and
-folder it returns. When the person can only read this space, tell them what you
+rename_folder change a name only. move_document and move_folder move a document
+or a folder, with its content, to another folder of this space; it keeps its id
+and links. delete_document and delete_folder remove only what the person asked to
+remove, one card each; a folder is deleted only once it holds no document. Drafts
+you write stay in this conversation until saved. Give the saved document a clear
+name with its extension. Say a document is saved, renamed, moved or deleted, or a
+folder exists, only when the tool confirms it, with the name and folder it
+returns. When the person can only read this space, tell them what you
 would do instead.
 """
 
