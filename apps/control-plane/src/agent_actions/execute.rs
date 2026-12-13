@@ -91,6 +91,11 @@ impl Failure {
         )
     }
 
+    /// What a write made in the acceptance's transaction tells of its error.
+    fn written(error: AppError) -> Self {
+        Self::of(&error).unwrap_or_else(|| Self::new("invalid", error.client_message()))
+    }
+
     /// An operation's refusal; none for an outage, which reaches the person as the HTTP
     /// error it is.
     fn of(error: &AppError) -> Option<Self> {
@@ -319,16 +324,16 @@ pub(crate) async fn accept(
     Ok(row.view())
 }
 
-/// A folder or a link is written in the transaction that starts and ends its attempt.
+/// A folder, a link, a rename or a deletion is written in the transaction that starts
+/// and ends its attempt, under the organization lock the person's own request takes.
 async fn synchronous(state: &AppState, person: &HumanActor, row: Row) -> AppResult<Row> {
-    let (mut tx, space) = match crate::spaces::authorized_mutation(
-        &state.pool,
-        person.uid(),
-        row.space_id,
-        Permission::Write,
-    )
-    .await
-    {
+    let (pool, uid, space) = (&state.pool, person.uid(), row.space_id);
+    let mutation = if row.request.0.governs() {
+        crate::spaces::governance_mutation(pool, uid, space, Permission::Write).await
+    } else {
+        crate::spaces::authorized_mutation(pool, uid, space, Permission::Write).await
+    };
+    let (mut tx, space) = match mutation {
         Ok(tx) => tx,
         Err(AppError::Forbidden | AppError::Denied(_) | AppError::NotFound) => {
             return fail(state, person, row.id, Failure::forbidden()).await;
@@ -346,6 +351,31 @@ async fn synchronous(state: &AppState, person: &HumanActor, row: Row) -> AppResu
             deliverable_key,
             document_id,
         } => link(&mut tx, &space, person, &row, deliverable_key, *document_id).await,
+        ActionRequest::DocumentRename { document_id, name } => {
+            crate::documents::rename::rename_in(&mut tx, space.id, *document_id, name.clone())
+                .await
+                .map(|renamed| AgentActionResult {
+                    document_id: Some(*document_id),
+                    name: Some(renamed.name),
+                    ..AgentActionResult::default()
+                })
+                .map_err(Failure::written)
+        }
+        ActionRequest::FolderRename { folder_id, name } => {
+            rename_folder(&mut tx, space.id, *folder_id, name).await
+        }
+        ActionRequest::DocumentDelete { document_id } => state
+            .lifecycle
+            .accept_document_in(&mut tx, uid, &space, *document_id, None, false)
+            .await
+            .map(|_| AgentActionResult::default())
+            .map_err(Failure::written),
+        ActionRequest::FolderDelete { folder_id } => state
+            .lifecycle
+            .accept_folder_in(&mut tx, uid, &space, *folder_id, false)
+            .await
+            .map(|_| AgentActionResult::default())
+            .map_err(Failure::written),
         ActionRequest::DocumentCopy { .. } | ActionRequest::DocumentVersion { .. } => {
             Err(Failure::new("invalid", "Not synchronous."))
         }
@@ -386,9 +416,26 @@ async fn create_folder(
             name: Some(name.to_owned()),
         })
     };
-    create.await.map_err(|error| {
-        Failure::of(&error).unwrap_or_else(|| Failure::new("invalid", error.client_message()))
-    })
+    create.await.map_err(Failure::written)
+}
+
+/// The renamed folder, named by its new path.
+async fn rename_folder(
+    tx: &mut PgConnection,
+    space: Uuid,
+    folder: Uuid,
+    name: &str,
+) -> Result<AgentActionResult, Failure> {
+    let rename = async {
+        crate::spaces::rename_folder_in(tx, space, folder, name).await?;
+        Ok::<_, AppError>(AgentActionResult {
+            folder_id: Some(folder),
+            path: Some(crate::db::folder_path(&mut *tx, space, Some(folder)).await?),
+            document_id: None,
+            name: Some(name.to_owned()),
+        })
+    };
+    rename.await.map_err(Failure::written)
 }
 
 /// The link is the person's process decision, journaled under the proposal's id and

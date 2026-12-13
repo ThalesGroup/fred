@@ -52,7 +52,12 @@ async fn setup_agent() -> Agent {
             processing: Some(processing),
             directory: None,
             onboarding: Default::default(),
-            lifecycle: Default::default(),
+            lifecycle: {
+                // Deletions are accepted, as people's are; nothing here purges them.
+                let mut lifecycle = control_plane::lifecycle::Lifecycle::default();
+                lifecycle.config.enabled = true;
+                lifecycle
+            },
         },
         "/v1",
         &[],
@@ -1263,4 +1268,376 @@ async fn agent_actions_add_a_version_only_when_the_person_accepts() {
         "{failed}"
     );
     assert_eq!(a.count(&versions).await, before);
+}
+
+/// A document `user` adds to `folder`.
+async fn put(d: &Documents, user: &str, folder: Uuid, name: &str) -> Uuid {
+    let body = format!(
+        "--fixture\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{name}\"\r\nContent-Type: text/plain\r\n\r\nnotes\r\n--fixture--\r\n"
+    );
+    let (status, stored) = json_response(
+        d.request(
+            user,
+            "POST",
+            &format!("/folders/{folder}/documents"),
+            Body::from(body),
+            "multipart/form-data; boundary=fixture",
+            Some(Uuid::new_v4()),
+        )
+        .await,
+    )
+    .await;
+    assert_eq!(status, 201, "{stored}");
+    stored["document_id"].as_str().unwrap().parse().unwrap()
+}
+
+/// A folder `writer` creates in the team.
+async fn folder(a: &Agent, parent: Option<Uuid>, name: &str) -> Uuid {
+    control_plane::spaces::create_folder(&a.d.e.pool, "writer", a.team, parent, name.into())
+        .await
+        .unwrap()
+        .id
+}
+
+/// The tool's error text, or the outcome when it is not one.
+fn refusal(outcome: &Value) -> String {
+    outcome["error"]
+        .as_str()
+        .unwrap_or(&outcome.to_string())
+        .to_owned()
+}
+
+// A rename: proposing and refusing write nothing; the person's acceptance renames with
+// their rights, through the same rules as the Documents page, once.
+#[tokio::test]
+#[ignore = "needs disposable PostgreSQL and SeaweedFS"]
+async fn agent_actions_rename_only_what_the_person_accepts() {
+    let a = Box::pin(setup_agent()).await;
+    let writer = a.person("writer");
+    let originals = a.d.folder.id;
+    let document = put(&a.d, "writer", originals, "cr.txt").await;
+    let rename = json!({"document_id": document, "name": "Compte rendu.txt"});
+
+    let call = a.call("r1", "c1");
+    let id = awaiting(&a.tool(&call, "rename_document", rename.clone()).await);
+    assert_eq!(
+        db::document(&a.d.e.pool, document).await.unwrap().name,
+        "cr.txt",
+        "proposing writes nothing"
+    );
+    let (_, view) = a.card(&writer, &id, None).await;
+    assert_eq!(view["kind"], "document.rename");
+    assert_eq!(
+        (&view["preview"]["name"], &view["preview"]["new_name"]),
+        (&json!("cr.txt"), &json!("Compte rendu.txt"))
+    );
+    assert_eq!(view["preview"]["folder"]["path"], "Originals");
+
+    let refused = awaiting(
+        &a.tool(&a.call("r2", "c1"), "rename_document", rename.clone())
+            .await,
+    );
+    let (_, view) = a.card(&writer, &refused, Some("refusal")).await;
+    assert_eq!(view["status"], "refused");
+    assert_eq!(
+        db::document(&a.d.e.pool, document).await.unwrap().name,
+        "cr.txt"
+    );
+
+    // Only the person decides, with their own token.
+    let (status, _) = a.card(&a.acting("writer"), &id, Some("acceptance")).await;
+    assert_eq!(status, 403);
+    let (status, done) = a.card(&writer, &id, Some("acceptance")).await;
+    assert_eq!((status, &done["status"]), (200, &json!("done")), "{done}");
+    assert_eq!(
+        db::document(&a.d.e.pool, document).await.unwrap().name,
+        "Compte rendu.txt"
+    );
+    let (_, again) = a.card(&writer, &id, Some("acceptance")).await;
+    assert_eq!(again["status"], "done", "accepting again answers the same");
+    let outcome = a
+        .answered(&call, &id, "rename_document", rename.clone())
+        .await;
+    assert_eq!(
+        (&outcome["status"], &outcome["document"]["name"]),
+        (&json!("done"), &json!("Compte rendu.txt")),
+        "{outcome}"
+    );
+
+    // Already named so: done, with no card.
+    let proposals = a.count("select count(*) from agent_action").await;
+    let there = a.tool(&a.call("r3", "c1"), "rename_document", rename).await;
+    assert_eq!(there["status"], "done", "{there}");
+
+    // Invalid when proposed: a taken name, another type, another space, processing.
+    let other = put(&a.d, "writer", originals, "autre.txt").await;
+    let project = control_plane::spaces::create_space(
+        &a.d.e.pool,
+        "alice",
+        SpaceKind::Project,
+        a.team,
+        "Offre".into(),
+        "alice",
+    )
+    .await
+    .unwrap()
+    .id;
+    crate::grant(&a.d.e, project, Role::Editor, "writer").await;
+    let elsewhere =
+        control_plane::spaces::create_folder(&a.d.e.pool, "writer", project, None, "L".into())
+            .await
+            .unwrap()
+            .id;
+    let foreign = put(&a.d, "writer", elsewhere, "offre.txt").await;
+    let processing = Uuid::new_v4();
+    sqlx::query("insert into document_processing(id,document_id,actor,request_key,profile,workflow_id,submission,deadline_at,profile_settings,preparation_seconds,extraction_seconds,indexing_seconds,content_id,expected_content_id,expected_generation_id) select $1,$2,'writer',$1,'fast','fixture-agent-rename','{}',now()+interval '1 hour','{}',60,60,60,current_content_id,current_content_id,published_generation from document where id=$2")
+        .bind(processing).bind(other).execute(&a.d.e.pool).await.unwrap();
+    for (n, (arguments, expected)) in [
+        (
+            json!({"document_id": document, "name": "autre.txt"}),
+            "already exists",
+        ),
+        (
+            json!({"document_id": document, "name": "cr.pdf"}),
+            "extension",
+        ),
+        (
+            json!({"document_id": foreign, "name": "x.txt"}),
+            "No document",
+        ),
+        (json!({"document_id": other, "name": "y.txt"}), "processing"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let outcome = a
+            .tool(
+                &a.call("r4", &format!("c{n}")),
+                "rename_document",
+                arguments,
+            )
+            .await;
+        assert!(refusal(&outcome).contains(expected), "{n}: {outcome}");
+    }
+    assert_eq!(
+        a.count("select count(*) from agent_action").await,
+        proposals
+    );
+
+    // A folder: its path, then the same lifecycle.
+    let drafts = folder(&a, None, "Brouillons").await;
+    let call = a.call("r5", "c1");
+    let rename = json!({"folder_id": drafts, "name": "Archives 2026"});
+    let id = awaiting(&a.tool(&call, "rename_folder", rename.clone()).await);
+    assert_eq!(
+        db::folder(&a.d.e.pool, drafts).await.unwrap().name,
+        "Brouillons"
+    );
+    let (_, view) = a.card(&writer, &id, None).await;
+    assert_eq!(
+        (
+            &view["kind"],
+            &view["preview"]["name"],
+            &view["preview"]["new_name"],
+            &view["preview"]["folder"]["path"]
+        ),
+        (
+            &json!("folder.rename"),
+            &json!("Brouillons"),
+            &json!("Archives 2026"),
+            &json!("")
+        )
+    );
+    let (_, done) = a.card(&writer, &id, Some("acceptance")).await;
+    assert_eq!(done["result"]["path"], "Archives 2026", "{done}");
+    assert_eq!(
+        db::folder(&a.d.e.pool, drafts).await.unwrap().name,
+        "Archives 2026"
+    );
+    let outcome = a.answered(&call, &id, "rename_folder", rename).await;
+    assert_eq!(outcome["folder"]["path"], "Archives 2026", "{outcome}");
+    let taken = a
+        .tool(
+            &a.call("r6", "c1"),
+            "rename_folder",
+            json!({"folder_id": drafts, "name": "Originals"}),
+        )
+        .await;
+    assert!(refusal(&taken).contains("already exists"), "{taken}");
+    let foreign = a
+        .tool(
+            &a.call("r6", "c2"),
+            "rename_folder",
+            json!({"folder_id": elsewhere, "name": "Autre"}),
+        )
+        .await;
+    assert!(refusal(&foreign).contains("No folder"), "{foreign}");
+}
+
+// A deletion: always one card per target; proposing and refusing delete nothing; the
+// acceptance deletes as the Documents page does, with the space's retention, and only a
+// folder holding no document.
+#[tokio::test]
+#[ignore = "needs disposable PostgreSQL and SeaweedFS"]
+async fn agent_actions_delete_only_what_the_person_accepts() {
+    let a = Box::pin(setup_agent()).await;
+    let writer = a.person("writer");
+    let originals = a.d.folder.id;
+    let document = put(&a.d, "writer", originals, "brouillon.txt").await;
+    let deletions = "select count(*) from deletion";
+    let delete = json!({"document_id": document});
+
+    let call = a.call("d1", "c1");
+    let id = awaiting(&a.tool(&call, "delete_document", delete.clone()).await);
+    assert_eq!(a.count(deletions).await, 0, "proposing deletes nothing");
+    let (_, view) = a.card(&writer, &id, None).await;
+    assert_eq!(
+        (
+            &view["kind"],
+            &view["preview"]["name"],
+            &view["preview"]["folder"]["path"]
+        ),
+        (
+            &json!("document.delete"),
+            &json!("brouillon.txt"),
+            &json!("Originals")
+        )
+    );
+    let refused = awaiting(
+        &a.tool(&a.call("d2", "c1"), "delete_document", delete.clone())
+            .await,
+    );
+    let (_, view) = a.card(&writer, &refused, Some("refusal")).await;
+    assert_eq!(view["status"], "refused");
+    assert_eq!(a.count(deletions).await, 0);
+
+    // Write lost: nothing is deleted, and the person can retry once it is back.
+    sqlx::query(
+        "delete from space_role_grant where space_id = $1 and subject = 'writer' and role = 'editor'",
+    )
+    .bind(a.team)
+    .execute(&a.d.e.pool)
+    .await
+    .unwrap();
+    let (_, failed) = a.card(&writer, &id, Some("acceptance")).await;
+    assert_eq!(failed["failure"]["code"], "forbidden", "{failed}");
+    assert_eq!(a.count(deletions).await, 0);
+    crate::grant(&a.d.e, a.team, Role::Editor, "writer").await;
+    let (_, done) = a.card(&writer, &id, Some("acceptance")).await;
+    assert_eq!(done["status"], "done", "{done}");
+    let (actor, retained): (String, bool) = sqlx::query_as(
+        "select actor_subject, due_at > requested_at from deletion
+         where target_id = $1 and target_kind = 'document'",
+    )
+    .bind(document)
+    .fetch_one(&a.d.e.pool)
+    .await
+    .unwrap();
+    assert_eq!((actor.as_str(), retained), ("writer", true));
+    assert!(db::document(&a.d.e.pool, document).await.is_err());
+    let (_, again) = a.card(&writer, &id, Some("acceptance")).await;
+    assert_eq!(again["status"], "done");
+    assert_eq!(a.count(deletions).await, 1);
+    let outcome = a.answered(&call, &id, "delete_document", delete).await;
+    assert_eq!(outcome["status"], "done", "{outcome}");
+    assert!(
+        outcome["note"].as_str().unwrap().contains("is deleted"),
+        "{outcome}"
+    );
+
+    // A folder: with its empty subfolders, never with a document in it.
+    let old = folder(&a, None, "Ancien").await;
+    let year = folder(&a, Some(old), "2025").await;
+    let full = folder(&a, None, "Plein").await;
+    let kept = folder(&a, Some(full), "Gardé").await;
+    put(&a.d, "writer", kept, "garder.txt").await;
+    let call = a.call("d3", "c1");
+    let id = awaiting(
+        &a.tool(&call, "delete_folder", json!({"folder_id": old}))
+            .await,
+    );
+    let (_, view) = a.card(&writer, &id, None).await;
+    assert_eq!(
+        (
+            &view["kind"],
+            &view["preview"]["name"],
+            &view["preview"]["subfolders"]
+        ),
+        (&json!("folder.delete"), &json!("Ancien"), &json!(1))
+    );
+    assert!(db::folder(&a.d.e.pool, year).await.is_ok());
+    let (_, done) = a.card(&writer, &id, Some("acceptance")).await;
+    assert_eq!(done["status"], "done", "{done}");
+    assert!(db::folder(&a.d.e.pool, old).await.is_err());
+    assert!(db::folder(&a.d.e.pool, year).await.is_err());
+
+    let proposals = a.count("select count(*) from agent_action").await;
+    let holding = a
+        .tool(
+            &a.call("d4", "c1"),
+            "delete_folder",
+            json!({"folder_id": full}),
+        )
+        .await;
+    assert!(
+        refusal(&holding).contains("still holds 1 document"),
+        "{holding}"
+    );
+    // A folder a knowledge base manages.
+    let mirrored = folder(&a, None, "Miroir").await;
+    sqlx::query("insert into kb_service(runtime_id,organization_id,issuer,client_id,audience) select 'kb-fixture',organization_id,$2,'kb-worker','app' from space where id=$1").bind(a.team).bind(&a.d.identity.realm).execute(&a.d.e.pool).await.unwrap();
+    sqlx::query("insert into capability_source(source_id,origin,kb_service_id) values('kb-fixture','knowledge_base','kb-fixture')").execute(&a.d.e.pool).await.unwrap();
+    sqlx::query("insert into capability_offer(source_id,capability_id,version,descriptor,advertised) values('kb-fixture','knowledge-base:test','1','{\"name\":\"Fixture\",\"description\":\"A mirror\"}',true)").execute(&a.d.e.pool).await.unwrap();
+    sqlx::query("insert into kb_definition(id,runtime_id,config_schema,logical_name) values('test','kb-fixture','{\"fields\":[]}','test')").execute(&a.d.e.pool).await.unwrap();
+    sqlx::query("insert into kb_instance(id,definition_id,space_id,folder_id,config,credential_refs,profile,created_by) values($1,'test',$2,$3,'{}','{}','fast','writer')")
+        .bind(Uuid::new_v4()).bind(a.team).bind(mirrored).execute(&a.d.e.pool).await.unwrap();
+    for (n, (tool, arguments)) in [
+        ("delete_folder", json!({"folder_id": mirrored})),
+        (
+            "rename_folder",
+            json!({"folder_id": mirrored, "name": "Autre"}),
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let outcome = a
+            .tool(&a.call("d5", &format!("c{n}")), tool, arguments)
+            .await;
+        assert!(refusal(&outcome).contains("source"), "{n}: {outcome}");
+    }
+    // A reader's agent proposes nothing.
+    let (reading, agent) = conversation(&a.d, "reader", a.team).await;
+    let denied = a
+        .tool(
+            &ToolCall {
+                person: "reader",
+                session: reading,
+                agent,
+                ..a.call("d6", "c1")
+            },
+            "delete_folder",
+            json!({"folder_id": full}),
+        )
+        .await;
+    assert!(refusal(&denied).contains("only read"), "{denied}");
+    assert_eq!(
+        a.count("select count(*) from agent_action").await,
+        proposals
+    );
+
+    // A document added meanwhile: the acceptance fails, deleting nothing.
+    let emptied = folder(&a, None, "Vide").await;
+    let id = awaiting(
+        &a.tool(
+            &a.call("d7", "c1"),
+            "delete_folder",
+            json!({"folder_id": emptied}),
+        )
+        .await,
+    );
+    put(&a.d, "writer", emptied, "tard.txt").await;
+    let (_, failed) = a.card(&writer, &id, Some("acceptance")).await;
+    assert_eq!(failed["failure"]["code"], "folder_not_empty", "{failed}");
+    assert!(db::folder(&a.d.e.pool, emptied).await.is_ok());
 }

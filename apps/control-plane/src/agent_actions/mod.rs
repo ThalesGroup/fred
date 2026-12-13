@@ -61,6 +61,18 @@ pub enum AgentActionKind {
     #[serde(rename = "document.version")]
     #[sqlx(rename = "document.version")]
     DocumentVersion,
+    #[serde(rename = "document.rename")]
+    #[sqlx(rename = "document.rename")]
+    DocumentRename,
+    #[serde(rename = "folder.rename")]
+    #[sqlx(rename = "folder.rename")]
+    FolderRename,
+    #[serde(rename = "document.delete")]
+    #[sqlx(rename = "document.delete")]
+    DocumentDelete,
+    #[serde(rename = "folder.delete")]
+    #[sqlx(rename = "folder.delete")]
+    FolderDelete,
     #[serde(rename = "process.link_deliverable")]
     #[sqlx(rename = "process.link_deliverable")]
     LinkDeliverable,
@@ -117,6 +129,17 @@ pub(crate) enum ActionRequest {
         deliverable_key: String,
         document_id: Uuid,
     },
+    /// The rename the Documents page would make, to a canonical `name`.
+    #[serde(rename = "document.rename")]
+    DocumentRename { document_id: Uuid, name: String },
+    #[serde(rename = "folder.rename")]
+    FolderRename { folder_id: Uuid, name: String },
+    /// The deletion the Documents page would make, with the space's retention.
+    #[serde(rename = "document.delete")]
+    DocumentDelete { document_id: Uuid },
+    /// The deletion of a folder holding no document, with its subfolders.
+    #[serde(rename = "folder.delete")]
+    FolderDelete { folder_id: Uuid },
 }
 
 impl ActionRequest {
@@ -126,7 +149,23 @@ impl ActionRequest {
             Self::DocumentCopy { .. } => AgentActionKind::DocumentCopy,
             Self::DocumentVersion { .. } => AgentActionKind::DocumentVersion,
             Self::LinkDeliverable { .. } => AgentActionKind::LinkDeliverable,
+            Self::DocumentRename { .. } => AgentActionKind::DocumentRename,
+            Self::FolderRename { .. } => AgentActionKind::FolderRename,
+            Self::DocumentDelete { .. } => AgentActionKind::DocumentDelete,
+            Self::FolderDelete { .. } => AgentActionKind::FolderDelete,
         }
+    }
+
+    /// Whether it runs under the organization's exclusive lock, as the people's renames
+    /// and deletions do.
+    fn governs(&self) -> bool {
+        matches!(
+            self,
+            Self::DocumentRename { .. }
+                | Self::FolderRename { .. }
+                | Self::DocumentDelete { .. }
+                | Self::FolderDelete { .. }
+        )
     }
 
     /// Whether executing it transfers bytes, outside any transaction.
@@ -143,11 +182,18 @@ impl ActionRequest {
 pub struct AgentActionPreview {
     /// The conversation's space, where the action writes.
     pub space: AgentActionSpace,
-    /// The parent of a new folder, a copy's destination, or a versioned or linked
-    /// document's folder.
+    /// The parent of a new, renamed or deleted folder, a copy's destination, or the folder
+    /// of the document the action is about.
     pub folder: AgentActionFolder,
-    /// The new folder's name, the copy's, or the versioned or linked document's.
+    /// The new folder's name, the copy's, or the current name of the document or folder
+    /// the action is about.
     pub name: String,
+    /// The name a rename gives.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub new_name: Option<String>,
+    /// The subfolders a folder's deletion removes with it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subfolders: Option<i64>,
     /// The name a copy gets because `name` was taken when proposed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub numbered_name: Option<String>,
@@ -160,6 +206,23 @@ pub struct AgentActionPreview {
     /// The deliverable a link fills.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub link: Option<AgentActionLink>,
+}
+
+impl AgentActionPreview {
+    /// Where the action writes and what it is about, with nothing more to show.
+    pub(crate) fn new(space: AgentActionSpace, folder: AgentActionFolder, name: String) -> Self {
+        Self {
+            space,
+            folder,
+            name,
+            new_name: None,
+            subfolders: None,
+            numbered_name: None,
+            source: None,
+            processed: None,
+            link: None,
+        }
+    }
 }
 
 /// An expected deliverable of the project's process, as named when proposed.
@@ -295,7 +358,8 @@ pub struct AgentActionFailure {
     /// `forbidden`, `not_found`, `invalid`, `quota_exceeded`, `name_conflict`,
     /// `knowledge_base_managed`, `content_changed`, `extension_changed`,
     /// `file_too_large`, `upload_timeout`, `interrupted`, `process_refused`,
-    /// `processing_active`, `retrieval_pending`, or another error code of the operation.
+    /// `processing_active`, `retrieval_pending`, `folder_not_empty`, `upload_pending`, or
+    /// another error code of the operation.
     pub code: String,
     pub message: String,
     /// For `process_refused`, the process's reason when it gives one.
@@ -668,6 +732,12 @@ impl Row {
                  the document and search keep the previous version."
                     .to_owned(),
             ),
+            ActionRequest::DocumentDelete { .. } | ActionRequest::FolderDelete { .. } => {
+                notes.push(format!(
+                    "\"{}\" is deleted: it no longer appears in this space or in search.",
+                    self.preview.0.name
+                ));
+            }
             _ => {}
         }
         (!notes.is_empty()).then(|| notes.join(" "))

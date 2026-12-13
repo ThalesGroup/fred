@@ -6,10 +6,9 @@
 //! works only in that conversation's space, even where the person could reach others.
 //!
 //! Reading is delegated: `list_folder` answers with the person's Read. A delegated call
-//! writes no space content (arc42 §3.7): `create_folder`, `save_to_folder` and
-//! `add_version` validate the call with the person's rights and propose it as an agent
-//! action, which the person accepts or refuses on a card; the same call then reads what
-//! became of it.
+//! writes no space content (arc42 §3.7): every other tool validates the call with the
+//! person's rights and proposes it as an agent action, which the person accepts or
+//! refuses on a card; the same call then reads what became of it.
 
 use axum::Router;
 use rmcp::{
@@ -22,6 +21,7 @@ use rmcp::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use sqlx::PgConnection;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
@@ -33,12 +33,13 @@ use super::{
 };
 use crate::{
     agent_actions::{
-        self, ActionRequest, AgentActionFolder, AgentActionSource, AgentActionSourceKind,
-        AgentActionSpace, Call, Outcome, OutcomeFolder, Proposal,
+        self, ActionRequest, AgentActionFolder, AgentActionPreview, AgentActionSource,
+        AgentActionSourceKind, AgentActionSpace, Call, Outcome, OutcomeDocument, OutcomeFolder,
+        Proposal,
     },
     api::AppState,
     authorization, db,
-    domain::Space,
+    domain::{Document, Folder, Permission, Space},
     error::{AppError, AppResult},
     mcp::{Conversation, bind_conversation, bound, decode, json, reply, service, tool},
     processing::models::{ProcessingStatus, Profile},
@@ -52,8 +53,8 @@ const LISTED_FILES: i64 = 50;
 const NAME_CHARS: usize = 120;
 
 const READ_ONLY: &str = "The person you act for can only read the documents of this space: \
-     nothing changed. Tell them what you would create or save, and that a member who can \
-     edit here can do it.";
+     nothing changed. Tell them what you would do, and that a member who can edit here can \
+     do it.";
 
 pub fn routes(state: AppState) -> Router {
     service(
@@ -149,6 +150,40 @@ struct AddVersion {
     #[serde(default)]
     #[schema(max_length = 4096)]
     workspace_path: Option<String>,
+}
+
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+struct RenameDocument {
+    /// A document of this space.
+    document_id: Uuid,
+    /// Its new name, with the same extension.
+    #[schema(max_length = 255)]
+    name: String,
+}
+
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+struct RenameFolder {
+    /// A folder of this space.
+    folder_id: Uuid,
+    /// Its new name.
+    #[schema(max_length = 255)]
+    name: String,
+}
+
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+struct DeleteDocument {
+    /// A document of this space.
+    document_id: Uuid,
+}
+
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+struct DeleteFolder {
+    /// A folder of this space that holds no document.
+    folder_id: Uuid,
 }
 
 #[derive(Serialize)]
@@ -356,20 +391,61 @@ fn writable(space: &Space, can_write: bool) -> AppResult<AgentActionSpace> {
     Ok(space.into())
 }
 
+/// A folder of this space as the card names it.
+async fn located(state: &AppState, space: Uuid, id: Option<Uuid>) -> AppResult<AgentActionFolder> {
+    let path = folder(state, space, id).await?.map(|f| f.path);
+    Ok(AgentActionFolder {
+        id,
+        path: path.unwrap_or_default(),
+    })
+}
+
 /// A folder of this space the person may add to: not one a knowledge base manages.
 async fn destination(
     state: &AppState,
     space: Uuid,
     id: Option<Uuid>,
 ) -> AppResult<AgentActionFolder> {
-    let folder = folder(state, space, id).await?;
+    let folder = located(state, space, id).await?;
     if let Some(id) = id {
         crate::knowledge_bases::documents::require_manual_folder(&state.pool, id).await?;
     }
-    Ok(AgentActionFolder {
-        id,
-        path: folder.map(|f| f.path).unwrap_or_default(),
-    })
+    Ok(folder)
+}
+
+/// The person's own request on the conversation's space, under the organization's
+/// exclusive lock, in which a proposal runs the operation it proposes and then rolls it
+/// back: the same rules as when the person accepts, with nothing written.
+async fn trial(
+    state: &AppState,
+    bound: &Conversation,
+) -> AppResult<(sqlx::Transaction<'static, sqlx::Postgres>, Space)> {
+    crate::spaces::governance_mutation(&state.pool, &bound.person, bound.space, Permission::Write)
+        .await
+        .map_err(|error| match error {
+            AppError::Forbidden => AppError::Denied(READ_ONLY.into()),
+            other => other,
+        })
+}
+
+/// A live document of the conversation's space; an unknown one is invalid input.
+async fn document(conn: &mut PgConnection, space: Uuid, id: Uuid) -> AppResult<Document> {
+    match db::document(conn, id).await {
+        Ok(document) if document.space_id == space => Ok(document),
+        Ok(_) | Err(sqlx::Error::RowNotFound) => Err(AppError::Unprocessable(format!(
+            "No document {id} in this conversation's space. Call list_folder to find one."
+        ))),
+        Err(error) => Err(error.into()),
+    }
+}
+
+/// A live folder of the conversation's space; an unknown one is invalid input.
+async fn live_folder(conn: &mut PgConnection, space: Uuid, id: Uuid) -> AppResult<Folder> {
+    match db::folder(conn, id).await {
+        Ok(folder) if folder.space_id == space => Ok(folder),
+        Ok(_) | Err(sqlx::Error::RowNotFound) => Err(no_folder(id)),
+        Err(error) => Err(error.into()),
+    }
 }
 
 async fn create(
@@ -406,15 +482,7 @@ async fn create(
             parent_id: input.parent_id,
             name: wanted.clone(),
         },
-        agent_actions::AgentActionPreview {
-            space,
-            folder: parent,
-            name: wanted,
-            numbered_name: None,
-            source: None,
-            processed: None,
-            link: None,
-        },
+        AgentActionPreview::new(space, parent, wanted),
     ))))
 }
 
@@ -607,14 +675,11 @@ async fn save(state: &AppState, bound: &Conversation, input: SaveToFolder) -> Ap
             folder_id: input.folder_id,
             copy,
         },
-        agent_actions::AgentActionPreview {
-            space,
-            folder,
+        AgentActionPreview {
             numbered_name: (free != name).then_some(free),
-            name,
             source: Some(preview),
             processed: Some(profile.is_some()),
-            link: None,
+            ..AgentActionPreview::new(space, folder, name)
         },
     ))))
 }
@@ -665,14 +730,153 @@ async fn version(state: &AppState, bound: &Conversation, input: AddVersion) -> A
                 ..new
             },
         },
-        agent_actions::AgentActionPreview {
-            space,
-            folder,
-            name,
-            numbered_name: None,
+        AgentActionPreview {
             source: Some(preview),
             processed: Some(replaced.profile.is_some()),
-            link: None,
+            ..AgentActionPreview::new(space, folder, name)
+        },
+    ))))
+}
+
+/// A rename of a document of this space, run on trial: already named so, it is done.
+async fn rename_document(
+    state: &AppState,
+    bound: &Conversation,
+    input: RenameDocument,
+) -> AppResult<Proposal> {
+    let wanted = names::canonical(&input.name)?;
+    let (mut tx, space) = trial(state, bound).await?;
+    let current = document(&mut tx, space.id, input.document_id).await?;
+    let renamed = super::rename::rename_in(&mut tx, space.id, current.id, wanted).await?;
+    tx.rollback().await?;
+    if !renamed.changed {
+        return Ok(Proposal::AlreadyDone(Outcome {
+            status: "done",
+            document: Some(OutcomeDocument {
+                id: current.id,
+                name: name(&renamed.name),
+            }),
+            note: Some("It already has this name: nothing changed.".into()),
+            ..Outcome::default()
+        }));
+    }
+    let folder = located(state, space.id, current.folder_id).await?;
+    Ok(Proposal::Action(Box::new((
+        ActionRequest::DocumentRename {
+            document_id: current.id,
+            name: renamed.name.clone(),
+        },
+        AgentActionPreview {
+            new_name: Some(renamed.name),
+            ..AgentActionPreview::new((&space).into(), folder, current.name)
+        },
+    ))))
+}
+
+/// A rename of a folder of this space, run on trial: already named so, it is done.
+async fn rename_folder(
+    state: &AppState,
+    bound: &Conversation,
+    input: RenameFolder,
+) -> AppResult<Proposal> {
+    let wanted = crate::spaces::folder_name(&input.name)?;
+    let (mut tx, space) = trial(state, bound).await?;
+    let current = live_folder(&mut tx, space.id, input.folder_id).await?;
+    let changed = crate::spaces::rename_folder_in(&mut tx, space.id, current.id, &wanted).await?;
+    tx.rollback().await?;
+    let parent = located(state, space.id, current.parent_id).await?;
+    if !changed {
+        return Ok(Proposal::AlreadyDone(Outcome {
+            status: "done",
+            folder: Some(OutcomeFolder {
+                id: current.id,
+                path: db::folder_path(&state.pool, space.id, Some(current.id)).await?,
+            }),
+            note: Some("It already has this name: nothing changed.".into()),
+            ..Outcome::default()
+        }));
+    }
+    Ok(Proposal::Action(Box::new((
+        ActionRequest::FolderRename {
+            folder_id: current.id,
+            name: wanted.clone(),
+        },
+        AgentActionPreview {
+            new_name: Some(wanted),
+            ..AgentActionPreview::new((&space).into(), parent, current.name)
+        },
+    ))))
+}
+
+/// A deletion of a document of this space, run on trial.
+async fn delete_document(
+    state: &AppState,
+    bound: &Conversation,
+    input: DeleteDocument,
+) -> AppResult<Proposal> {
+    let (mut tx, space) = trial(state, bound).await?;
+    let current = document(&mut tx, space.id, input.document_id).await?;
+    let person = &bound.person;
+    (state.lifecycle)
+        .accept_document_in(&mut tx, person, &space, current.id, None, false)
+        .await?;
+    tx.rollback().await?;
+    let folder = located(state, space.id, current.folder_id).await?;
+    Ok(Proposal::Action(Box::new((
+        ActionRequest::DocumentDelete {
+            document_id: current.id,
+        },
+        AgentActionPreview::new((&space).into(), folder, current.name),
+    ))))
+}
+
+/// A deletion of a folder of this space and its subfolders, run on trial: refused while
+/// any of them holds a document.
+async fn delete_folder(
+    state: &AppState,
+    bound: &Conversation,
+    input: DeleteFolder,
+) -> AppResult<Proposal> {
+    let (mut tx, space) = trial(state, bound).await?;
+    let current = live_folder(&mut tx, space.id, input.folder_id).await?;
+    let (documents, subfolders): (i64, i64) = sqlx::query_as(
+        "with recursive subtree as (
+            select id from folder where id = $1
+            union all select f.id from folder f join subtree p on f.parent_id = p.id
+                where f.deletion_id is null
+         ) select (select count(*) from document d join subtree s on s.id = d.folder_id
+                    where d.deletion_id is null),
+                  (select count(*) - 1 from subtree)",
+    )
+    .bind(current.id)
+    .fetch_one(&mut *tx)
+    .await?;
+    let tried = (state.lifecycle)
+        .accept_folder_in(&mut tx, &bound.person, &space, current.id, false)
+        .await;
+    tx.rollback().await?;
+    match tried {
+        Err(AppError::Problem {
+            code: "folder_not_empty",
+            ..
+        }) => {
+            return Err(AppError::Unprocessable(format!(
+                "\"{}\" still holds {documents} document(s), in it or its subfolders: nothing \
+                 changed. A folder is deleted only once it holds no document; if the person \
+                 wants them gone, propose delete_document for each first.",
+                name(&current.name)
+            )));
+        }
+        tried => tried?,
+    };
+    let parent = located(state, space.id, current.parent_id).await?;
+    Ok(Proposal::Action(Box::new((
+        ActionRequest::FolderDelete {
+            folder_id: current.id,
+        },
+        AgentActionPreview {
+            subfolders: Some(subfolders),
+            ..AgentActionPreview::new((&space).into(), parent, current.name)
         },
     ))))
 }
@@ -686,31 +890,23 @@ impl Server {
         meta: &serde_json::Map<String, Value>,
     ) -> AppResult<Value> {
         let state = &self.state;
-        match name {
-            "list_folder" => json(list(state, bound, decode(args)?).await?),
-            "create_folder" => {
-                let call = Call::new(bound, meta, name, &args)?;
-                agent_actions::propose(state, &call, async {
-                    create(state, bound, decode(args)?).await
-                })
-                .await
-            }
-            "save_to_folder" => {
-                let call = Call::new(bound, meta, name, &args)?;
-                agent_actions::propose(state, &call, async {
-                    save(state, bound, decode(args)?).await
-                })
-                .await
-            }
-            "add_version" => {
-                let call = Call::new(bound, meta, name, &args)?;
-                agent_actions::propose(state, &call, async {
-                    version(state, bound, decode(args)?).await
-                })
-                .await
-            }
-            _ => Err(AppError::NotFound),
+        if name == "list_folder" {
+            return json(list(state, bound, decode(args)?).await?);
         }
+        let call = Call::new(bound, meta, name, &args)?;
+        agent_actions::propose(state, &call, async {
+            match name {
+                "create_folder" => create(state, bound, decode(args)?).await,
+                "save_to_folder" => save(state, bound, decode(args)?).await,
+                "add_version" => version(state, bound, decode(args)?).await,
+                "rename_document" => rename_document(state, bound, decode(args)?).await,
+                "rename_folder" => rename_folder(state, bound, decode(args)?).await,
+                "delete_document" => delete_document(state, bound, decode(args)?).await,
+                "delete_folder" => delete_folder(state, bound, decode(args)?).await,
+                _ => Err(AppError::NotFound),
+            }
+        })
+        .await
     }
 }
 
@@ -737,6 +933,22 @@ impl ServerHandler for Server {
                 agent_actions::proposing(tool::<SaveToFolder>(
                     "save_to_folder",
                     "Save a copy into a folder of this conversation's space. The source is one of: a document of this space, an attachment or produced file of this conversation (document_id); a document written in this conversation (writable_document_id); this conversation's Word document made from a template (word_template_document); a workspace file (workspace_path). The person accepts or refuses it on a card first, and the source stays where it is. The copy is processed for search like an uploaded document. A name already taken in the folder gets a number: to update that document instead, use add_version. Returns the saved document and its final name, or what the person decided.",
+                )?),
+                agent_actions::proposing(tool::<RenameDocument>(
+                    "rename_document",
+                    "Rename a document of this space, keeping its extension, folder, content and links. The person accepts or refuses it on a card first; the result says what they decided. A name another document of its folder has is refused.",
+                )?),
+                agent_actions::proposing(tool::<RenameFolder>(
+                    "rename_folder",
+                    "Rename a folder of this space, keeping its content. The person accepts or refuses it on a card first; the result says what they decided. A name another folder beside it has is refused.",
+                )?),
+                agent_actions::proposing(tool::<DeleteDocument>(
+                    "delete_document",
+                    "Delete a document of this space: it leaves the space and search. The person confirms it on a card first, one card per document; nothing is deleted unless they accept. Delete only what the person asked to delete.",
+                )?),
+                agent_actions::proposing(tool::<DeleteFolder>(
+                    "delete_folder",
+                    "Delete a folder of this space with its subfolders. Only a folder holding no document, in it or its subfolders, can be deleted. The person confirms it on a card first; nothing is deleted unless they accept. Delete only what the person asked to delete.",
                 )?),
                 agent_actions::proposing(tool::<AddVersion>(
                     "add_version",

@@ -161,9 +161,3 @@ begin
 end $$;
 comment on trigger document_upload_source_reservation on document_upload is
     'assertion: consistency - source uploads reserve initial bytes or replacement growth until it is published';
-
--- An agent may now propose a new version of a document.
-alter table agent_action
-    drop constraint agent_action_kind_check,
-    add constraint agent_action_kind_check check (kind in
-        ('folder.create', 'document.copy', 'document.version', 'process.link_deliverable'));

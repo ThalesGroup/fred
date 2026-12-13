@@ -709,18 +709,17 @@ async fn propose(
             document_id: input.document_id,
         },
         AgentActionPreview {
-            space: (&opened.space).into(),
-            folder: AgentActionFolder { id: folder, path },
-            name: document,
-            numbered_name: None,
-            source: None,
-            processed: None,
             link: Some(AgentActionLink {
                 activity_number: target.number,
                 activity_name: name(&target.activity.name),
                 deliverable_key: deliverable.key.clone(),
                 deliverable_name: name(&deliverable.name),
             }),
+            ..AgentActionPreview::new(
+                (&opened.space).into(),
+                AgentActionFolder { id: folder, path },
+                document,
+            )
         },
     ))))
 }
