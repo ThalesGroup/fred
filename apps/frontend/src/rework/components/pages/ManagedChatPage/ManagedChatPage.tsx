@@ -855,6 +855,7 @@ export function ManagedChatContent({
     input: chat.input,
     setInput: chat.setInput,
     send: () => void chat.handleSend(),
+    focusEnd: () => setFocusEndRequestId((n) => n + 1),
     ready:
       !composerInputDisabled && !chat.waitResponse && !chat.attachmentsUploading && chat.agentInstance !== undefined,
   });

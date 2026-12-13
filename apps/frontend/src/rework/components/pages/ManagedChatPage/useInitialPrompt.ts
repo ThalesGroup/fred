@@ -38,6 +38,8 @@ interface UseInitialPromptOptions {
   input: string;
   setInput: (text: string) => void;
   send: () => void;
+  /** Focuses the composer with the caret after its text: a draft is finished by typing on. */
+  focusEnd: () => void;
   /** The composer accepts a send now (agent known, nothing loading or pending). */
   ready: boolean;
 }
@@ -52,7 +54,7 @@ const MAX_COPIES = 3;
  * It travels in router state, not the URL, and the state is cleared at once so
  * a reload or a back navigation never sends it again.
  */
-export function useInitialPrompt({ input, setInput, send, ready }: UseInitialPromptOptions) {
+export function useInitialPrompt({ input, setInput, send, focusEnd, ready }: UseInitialPromptOptions) {
   const location = useLocation();
   const navigate = useNavigate();
   // A ref, so double effects cannot send twice.
@@ -75,7 +77,8 @@ export function useInitialPrompt({ input, setInput, send, ready }: UseInitialPro
     if (!current || current.step === "done" || !ready) return;
     if (current.step === "send" && input === current.text) {
       current.step = "done";
-      if (!current.draft) send();
+      if (current.draft) focusEnd();
+      else send();
       return;
     }
     // Something else typed by the person wins over the home question.
@@ -90,5 +93,5 @@ export function useInitialPrompt({ input, setInput, send, ready }: UseInitialPro
     current.copies += 1;
     current.step = "send";
     setInput(current.text);
-  }, [input, ready, send, setInput]);
+  }, [input, ready, send, focusEnd, setInput]);
 }
