@@ -1,5 +1,12 @@
 [
   {
+    "comment": "assertion: immutability - a proposal starts undecided, never changes, and its decisions move forward one attempt at a time",
+    "function": "protect_agent_action",
+    "table": "agent_action",
+    "trigger": "agent_action_lifecycle",
+    "when": "BEFORE INSERT OR UPDATE / ROW"
+  },
+  {
     "comment": "assertion: immutability - agent identity, placement and creation provenance; edit attribution",
     "function": "protect_agent_definition",
     "table": "agent_instance",

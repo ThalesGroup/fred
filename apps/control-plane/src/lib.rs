@@ -24,6 +24,7 @@ macro_rules! space_target {
     };
 }
 
+pub mod agent_actions;
 pub mod agent_instances;
 pub mod agents;
 pub mod analytics;

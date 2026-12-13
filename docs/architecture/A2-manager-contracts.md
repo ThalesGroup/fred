@@ -114,6 +114,7 @@ application path writes it yet.
 <!-- generated: triggers docs/architecture/generated/control-plane.triggers.json -->
 | Family | Table | Trigger / function | When | Why |
 | --- | --- | --- | --- | --- |
+| 1. Immutability | `agent_action` | `agent_action_lifecycle` / `protect_agent_action` | BEFORE INSERT OR UPDATE / ROW | a proposal starts undecided, never changes, and its decisions move forward one attempt at a time |
 | 1. Immutability | `agent_instance` | `agent_definition` / `protect_agent_definition` | BEFORE INSERT OR UPDATE / ROW | agent identity, placement and creation provenance; edit attribution |
 | 1. Immutability | `application` | `application_identity` / `preserve_application_identity` | BEFORE UPDATE / ROW | application UUID, logical name and owning organization |
 | 1. Immutability | `business_process_workspace` | `business_process_workspace_immutable` / `protect_business_process_workspace` | BEFORE UPDATE / ROW | workspace identity remains unchanged; every update advances revision |

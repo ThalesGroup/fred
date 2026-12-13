@@ -1,0 +1,806 @@
+// Copyright Thales 2026
+// SPDX-License-Identifier: Apache-2.0
+
+//! An agent's write is a proposal (arc42 §3.7): the native tool validates it with the
+//! person's rights and stores it, writing no space content; only the conversation's
+//! owner accepts or refuses it, with their own token, and Control Plane executes the
+//! stored request with that person's current rights. The tool reads the outcome by id.
+use super::*;
+use control_plane::domain::SpaceKind;
+
+/// An agent's conversation, with the runtime that acts for its owner.
+struct Agent {
+    d: Documents,
+    team: Uuid,
+    session: Uuid,
+    agent: Uuid,
+    /// The runtime's workload token: it may delegate, never decide.
+    workload: String,
+}
+
+/// The Documents app with the fixture pod as the runtime holding drafts, accepting
+/// delegated calls, and a conversation of `writer` in the team.
+async fn setup_agent() -> Agent {
+    use control_plane::{auth::Authenticator, config::Configuration};
+    let (mut d, processing) = Box::pin(setup()).await;
+    let mut config: Configuration =
+        serde_yaml_ng::from_str(include_str!("../../config/configuration.yaml")).unwrap();
+    config.security.user.realm_url = d.identity.realm.clone();
+    config.security.m2m = None;
+    config.security.delegation.accept_delegated_calls = true;
+    config.security.delegation.service_accounts_only = true;
+    let mut platform = control_plane::agents::PlatformConfig::default();
+    platform
+        .runtime_catalog_sources
+        .push(control_plane::agents::RuntimeCatalogSource {
+            runtime_id: "fixture".into(),
+            base_url: d._pod.base.clone(),
+            public_base_url: None,
+            enabled: true,
+        });
+    d.app = api::router(
+        api::AppState {
+            history: None,
+            agent_catalog: platform,
+            pool: d.e.pool.clone(),
+            auth: Arc::new(
+                Authenticator::start(config.security().unwrap())
+                    .await
+                    .unwrap(),
+            ),
+            content: Some(d.storage.clone()),
+            processing: Some(processing),
+            directory: None,
+            onboarding: Default::default(),
+            lifecycle: Default::default(),
+        },
+        "/v1",
+        &[],
+    );
+    let team = d.folder.space_id;
+    let (session, agent) = conversation(&d, "writer", team).await;
+    let now = chrono::Utc::now().timestamp();
+    let workload = d.identity.sign(json!({"sub":"service-account-agent","preferred_username":"service-account-agent","azp":"agent","client_id":"agent","iss":d.identity.realm,"aud":"fred-delegation","iat":now,"exp":now+300,"resource_access":{"fred-delegation":{"roles":["delegation_caller"]}}}));
+    Agent {
+        d,
+        team,
+        session,
+        agent,
+        workload,
+    }
+}
+
+/// A conversation of `owner` in `space`, run by its agent "Archiviste".
+async fn conversation(d: &Documents, owner: &str, space: Uuid) -> (Uuid, Uuid) {
+    let session = Uuid::new_v4();
+    let agent = crate::reviewed_agent(&d.e.pool, space, None, "fixture", owner, json!({})).await;
+    sqlx::query("insert into session_metadata (session_id,user_id,space_id,agent_instance_id,template_id,runtime_id,agent_display_name,agent_configuration_revision) values ($1,$2,$3,$4,$4,'fixture','Archiviste',1)")
+        .bind(session).bind(owner).bind(space).bind(agent).execute(&d.e.pool).await.unwrap();
+    (session, agent)
+}
+
+/// One call of the native documents tools, as the runtime sends it for `person`.
+struct ToolCall<'a> {
+    person: &'a str,
+    session: Uuid,
+    agent: Uuid,
+    space: Uuid,
+    /// The runtime's `_meta`: exchange and tool call ids, and whether the card was answered.
+    meta: Value,
+}
+
+impl Agent {
+    fn call(&self, exchange: &str, call: &str) -> ToolCall<'_> {
+        ToolCall {
+            person: "writer",
+            session: self.session,
+            agent: self.agent,
+            space: self.team,
+            meta: json!({"fred/exchange_id": exchange, "fred/tool_call_id": call}),
+        }
+    }
+
+    /// The tool's result: `structuredContent`, or the error text.
+    async fn tool(&self, call: &ToolCall<'_>, name: &str, arguments: Value) -> Value {
+        let params = json!({"name": name, "arguments": arguments, "_meta": call.meta});
+        let request = Request::builder()
+            .method("POST")
+            .uri(format!(
+                "/v1/spaces/{}/documents/mcp?person={}&run=test-run&agent={}&session_id={}",
+                call.space, call.person, call.agent, call.session
+            ))
+            .header("authorization", format!("Bearer {}", self.workload))
+            .header("content-type", "application/json")
+            .header("host", "control-plane-backend:8222")
+            .header("accept", "application/json, text/event-stream")
+            .header("mcp-protocol-version", "2025-03-26")
+            .body(Body::from(
+                json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":params}).to_string(),
+            ))
+            .unwrap();
+        let (status, body) =
+            json_response(self.d.app.clone().oneshot(request).await.unwrap()).await;
+        assert_eq!(status, 200, "{body}");
+        let result = &body["result"];
+        if result["isError"] == true {
+            json!({"error": result["content"][0]["text"]})
+        } else {
+            result["structuredContent"].clone()
+        }
+    }
+
+    /// The same call, after the run resumed on the person's answer.
+    async fn answered(&self, call: &ToolCall<'_>, name: &str, arguments: Value) -> Value {
+        let mut answered = call.clone();
+        answered.meta["fred/approval_answered"] = true.into();
+        self.tool(&answered, name, arguments).await
+    }
+
+    /// The person's card: `GET`, or `acceptance` / `refusal`, with `token`'s rights.
+    async fn card(&self, token: &str, id: &Value, decision: Option<&str>) -> (u16, Value) {
+        let id = id.as_str().unwrap();
+        let (method, path) = match decision {
+            Some(decision) => ("POST", format!("/v1/agent-actions/{id}/{decision}")),
+            None => ("GET", format!("/v1/agent-actions/{id}")),
+        };
+        let request = Request::builder()
+            .method(method)
+            .uri(path)
+            .header("authorization", format!("Bearer {token}"))
+            .body(Body::empty())
+            .unwrap();
+        json_response(self.d.app.clone().oneshot(request).await.unwrap()).await
+    }
+
+    fn person(&self, user: &str) -> String {
+        self.d.identity.token(user)
+    }
+
+    /// A workload token naming `user` as its subject.
+    fn acting(&self, user: &str) -> String {
+        let now = chrono::Utc::now().timestamp();
+        self.d.identity.sign(json!({"sub":user,"preferred_username":user,"iss":self.d.identity.realm,"aud":"app","iat":now,"exp":now+300,"resource_access":{"app":{"roles":["service_agent"]}}}))
+    }
+
+    async fn count(&self, sql: &str) -> i64 {
+        sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
+            .fetch_one(&self.d.e.pool)
+            .await
+            .unwrap()
+    }
+}
+
+impl Clone for ToolCall<'_> {
+    fn clone(&self) -> Self {
+        Self {
+            meta: self.meta.clone(),
+            ..*self
+        }
+    }
+}
+
+async fn attach(d: &Documents, user: &str, space: Uuid, session: Uuid, name: &str) -> Uuid {
+    let body = format!(
+        "--fixture\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{name}\"\r\nContent-Type: text/plain\r\n\r\ncompte rendu\r\n--fixture--\r\n"
+    );
+    let (status, attached) = json_response(
+        d.request(
+            user,
+            "POST",
+            &format!("/spaces/{space}/sessions/{session}/attachments"),
+            Body::from(body),
+            "multipart/form-data; boundary=fixture",
+            Some(Uuid::new_v4()),
+        )
+        .await,
+    )
+    .await;
+    assert_eq!(status, 201, "{attached}");
+    attached["document_id"].as_str().unwrap().parse().unwrap()
+}
+
+/// The proposal a call is waiting on.
+fn awaiting(outcome: &Value) -> Value {
+    assert_eq!(
+        outcome["agent_action"]["status"], "awaiting_approval",
+        "{outcome}"
+    );
+    outcome["agent_action"]["id"].clone()
+}
+
+/// The upload key Control Plane gives an accepted copy's attempt.
+fn upload_key(id: &Value, attempt: i16) -> Uuid {
+    Uuid::new_v5(
+        &Uuid::NAMESPACE_OID,
+        format!("agent-action:{}:{attempt}", id.as_str().unwrap()).as_bytes(),
+    )
+}
+
+/// Moves a proposal's clock back, as days passing would.
+async fn age(d: &Documents, id: &Value, days: i32) {
+    let mut tx = d.e.pool.begin().await.unwrap();
+    sqlx::query("alter table agent_action disable trigger agent_action_lifecycle")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::query("update agent_action set created_at = created_at - make_interval(days => $2), expires_at = expires_at - make_interval(days => $2), decided_at = decided_at - make_interval(days => $2) where id = $1")
+        .bind(Uuid::parse_str(id.as_str().unwrap()).unwrap()).bind(days)
+        .execute(&mut *tx).await.unwrap();
+    sqlx::query("alter table agent_action enable trigger agent_action_lifecycle")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+}
+
+// A copy: proposing writes nothing; the person's acceptance copies with their rights and
+// records the agent; the tool then reads the outcome; replays are idempotent.
+#[tokio::test]
+#[ignore = "needs disposable PostgreSQL and SeaweedFS"]
+async fn agent_actions_copy_only_what_the_person_accepts() {
+    let a = Box::pin(setup_agent()).await;
+    let attachment = attach(&a.d, "writer", a.team, a.session, "cr.txt").await;
+    let save = json!({"folder_id": a.d.folder.id, "document_id": attachment});
+    let uploads = "select count(*) from document_upload where folder_id is not null";
+
+    // Reads need no card.
+    let listed = a.tool(&a.call("x1", "c0"), "list_folder", json!({})).await;
+    assert_eq!(listed["can_write"], true, "{listed}");
+
+    // Proposing stores a proposal and nothing else.
+    let call = a.call("x1", "c1");
+    let id = awaiting(&a.tool(&call, "save_to_folder", save.clone()).await);
+    assert_eq!(a.count("select count(*) from agent_action").await, 1);
+    assert_eq!(a.count(uploads).await, 0);
+    // A replay finds it; other input, or another exchange, is another proposal.
+    assert_eq!(
+        awaiting(&a.tool(&call, "save_to_folder", save.clone()).await),
+        id
+    );
+    let renamed = json!({"folder_id": a.d.folder.id, "document_id": attachment, "name": "b.txt"});
+    let other = awaiting(&a.tool(&call, "save_to_folder", renamed).await);
+    let later = awaiting(
+        &a.tool(&a.call("x2", "c1"), "save_to_folder", save.clone())
+            .await,
+    );
+    assert!(other != id && later != id && other != later);
+
+    // The card names what it copies, where, and for whom.
+    let (status, view) = a.card(&a.person("writer"), &id, None).await;
+    assert_eq!(status, 200, "{view}");
+    assert_eq!(
+        (&view["kind"], &view["status"]),
+        (&json!("document.copy"), &json!("proposed"))
+    );
+    assert_eq!(view["agent"]["name"], "Archiviste");
+    assert_eq!(view["preview"]["source"]["kind"], "attachment");
+    assert_eq!(view["preview"]["source"]["name"], "cr.txt");
+    assert_eq!(view["preview"]["folder"]["path"], "Originals");
+    assert_eq!(view["preview"]["space"]["id"], a.team.to_string());
+    assert_eq!(view["preview"]["processed"], true);
+
+    // Only the conversation's owner decides, with their own token: not a workload, even
+    // one acting as them.
+    let (status, refused) = a.card(&a.acting("writer"), &id, Some("acceptance")).await;
+    assert_eq!(status, 403, "{refused}");
+    let (status, _) = a.card(&a.person("owner"), &id, Some("acceptance")).await;
+    assert_eq!(status, 404);
+    let (status, _) = a.card(&a.person("owner"), &id, None).await;
+    assert_eq!(status, 404);
+    assert_eq!(a.count(uploads).await, 0);
+
+    let (status, done) = a.card(&a.person("writer"), &id, Some("acceptance")).await;
+    assert_eq!(status, 200, "{done}");
+    assert_eq!(done["status"], "done", "{done}");
+    assert_eq!(done["result"]["name"], "cr.txt");
+    let document: Uuid = done["result"]["document_id"]
+        .as_str()
+        .unwrap()
+        .parse()
+        .unwrap();
+    // Provenance comes from the proposal, named as the agent was then.
+    sqlx::query("update agent_instance set display_name = 'Renamed' where agent_instance_id = $1")
+        .bind(a.agent)
+        .execute(&a.d.e.pool)
+        .await
+        .unwrap();
+    let recorded: (Option<Uuid>, Option<Uuid>, Option<String>, String) = sqlx::query_as(
+        "select origin_session_id, agent_instance_id, agent_name, actor from document_upload where id = $1",
+    )
+    .bind(document)
+    .fetch_one(&a.d.e.pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        recorded,
+        (
+            Some(a.session),
+            Some(a.agent),
+            Some("Archiviste".into()),
+            "writer".into()
+        )
+    );
+    let profiles: Vec<String> =
+        sqlx::query_scalar("select profile from document_processing where document_id = $1")
+            .bind(document)
+            .fetch_all(&a.d.e.pool)
+            .await
+            .unwrap();
+    assert_eq!(profiles, ["fast"], "processed like an upload");
+    let (status, listing) = json_response(
+        a.d.request(
+            "reader",
+            "GET",
+            &format!("/spaces/{}/entries?parent_id={}", a.team, a.d.folder.id),
+            Body::empty(),
+            "",
+            None,
+        )
+        .await,
+    )
+    .await;
+    assert_eq!(status, 200, "{listing}");
+    assert_eq!(listing["agents"][document.to_string()], "Archiviste");
+
+    // Replaying the acceptance answers it again: one copy.
+    let (status, again) = a.card(&a.person("writer"), &id, Some("acceptance")).await;
+    assert_eq!((status, &again["result"]), (200, &done["result"]));
+    assert_eq!(a.count(uploads).await, 1);
+
+    // The resumed call reads the outcome by id.
+    let outcome = a.answered(&call, "save_to_folder", save.clone()).await;
+    assert_eq!(outcome["status"], "done", "{outcome}");
+    assert_eq!(outcome["document"]["id"], document.to_string());
+    assert_eq!(outcome["folder"]["path"], "Originals");
+    assert!(outcome["note"].as_str().unwrap().contains("processed"));
+    // Refusing after it was done changes nothing.
+    let (status, refused) = a.card(&a.person("writer"), &id, Some("refusal")).await;
+    assert_eq!(
+        (status, refused["code"].as_str()),
+        (409, Some("agent_action_done"))
+    );
+
+    // Refused: nothing is written, and it cannot be accepted any more.
+    let (status, view) = a.card(&a.person("writer"), &later, Some("refusal")).await;
+    assert_eq!((status, &view["status"]), (200, &json!("refused")));
+    let (status, closed) = a
+        .card(&a.person("writer"), &later, Some("acceptance"))
+        .await;
+    assert_eq!(
+        (status, closed["code"].as_str()),
+        (409, Some("agent_action_closed"))
+    );
+    let declined = a
+        .answered(&a.call("x2", "c1"), "save_to_folder", save.clone())
+        .await;
+    assert_eq!(declined["status"], "refused", "{declined}");
+    assert_eq!(a.count(uploads).await, 1);
+
+    // A name taken when proposed: the card shows the numbered name, and the tool says so.
+    let numbered = json!({"folder_id": a.d.folder.id, "document_id": attachment, "name": "cr.txt"});
+    let id = awaiting(
+        &a.tool(&a.call("x3", "c1"), "save_to_folder", numbered.clone())
+            .await,
+    );
+    let (_, view) = a.card(&a.person("writer"), &id, None).await;
+    assert_eq!(view["preview"]["numbered_name"], "cr (2).txt", "{view}");
+    let (_, done) = a.card(&a.person("writer"), &id, Some("acceptance")).await;
+    assert_eq!(done["result"]["name"], "cr (2).txt", "{done}");
+    let note = a
+        .answered(&a.call("x3", "c1"), "save_to_folder", numbered)
+        .await["note"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert!(
+        note.contains("cr (2).txt") && note.contains("new version"),
+        "{note}"
+    );
+
+    // A written draft is exported from its pod with the person's own bearer.
+    let draft = json!({"folder_id": a.d.folder.id, "writable_document_id": "note-1", "name": "Compte rendu.md"});
+    let id = awaiting(&a.tool(&a.call("x4", "c1"), "save_to_folder", draft).await);
+    let (_, view) = a.card(&a.person("writer"), &id, None).await;
+    assert_eq!(view["preview"]["source"]["kind"], "written");
+    let (status, done) = a.card(&a.person("writer"), &id, Some("acceptance")).await;
+    assert_eq!((status, &done["status"]), (200, &json!("done")), "{done}");
+    let sha: String = sqlx::query_scalar("select sha256 from document_upload where id = $1")
+        .bind(Uuid::parse_str(done["result"]["document_id"].as_str().unwrap()).unwrap())
+        .fetch_one(&a.d.e.pool)
+        .await
+        .unwrap();
+    assert_eq!(sha, format!("{:x}", Sha256::digest(b"# Compte rendu\n")));
+}
+
+// A folder is created in the transaction that marks its proposal done; one already
+// there is returned without a card, or found by the acceptance.
+#[tokio::test]
+#[ignore = "needs disposable PostgreSQL and SeaweedFS"]
+async fn agent_actions_create_folders_on_acceptance() {
+    let a = Box::pin(setup_agent()).await;
+    let folders = "select count(*) from folder where deletion_id is null";
+    let before = a.count(folders).await;
+    let create = json!({"name": "Comptes rendus", "parent_id": a.d.folder.id});
+    let call = a.call("x1", "c1");
+    let id = awaiting(&a.tool(&call, "create_folder", create.clone()).await);
+    assert_eq!(a.count(folders).await, before);
+    let (_, view) = a.card(&a.person("writer"), &id, None).await;
+    assert_eq!(
+        (&view["preview"]["name"], &view["preview"]["folder"]["path"]),
+        (&json!("Comptes rendus"), &json!("Originals"))
+    );
+    let (status, done) = a.card(&a.person("writer"), &id, Some("acceptance")).await;
+    assert_eq!((status, &done["status"]), (200, &json!("done")), "{done}");
+    assert_eq!(done["result"]["path"], "Originals/Comptes rendus");
+    let created: Uuid = done["result"]["folder_id"]
+        .as_str()
+        .unwrap()
+        .parse()
+        .unwrap();
+    assert_eq!(
+        db::folder(&a.d.e.pool, created).await.unwrap().space_id,
+        a.team
+    );
+    let outcome = a.answered(&call, "create_folder", create).await;
+    assert_eq!(outcome["status"], "done", "{outcome}");
+    assert_eq!(outcome["folder"]["id"], created.to_string());
+
+    // Already there when proposed: done, with no proposal and no card.
+    let proposals = a.count("select count(*) from agent_action").await;
+    let there = a
+        .tool(
+            &a.call("x1", "c2"),
+            "create_folder",
+            json!({"name": "Originals"}),
+        )
+        .await;
+    assert_eq!(there["status"], "done", "{there}");
+    assert_eq!(there["folder"]["id"], a.d.folder.id.to_string());
+    assert_eq!(
+        a.count("select count(*) from agent_action").await,
+        proposals
+    );
+
+    // Created meanwhile by the person: the acceptance finds it.
+    let id = awaiting(
+        &a.tool(
+            &a.call("x1", "c3"),
+            "create_folder",
+            json!({"name": "Archives"}),
+        )
+        .await,
+    );
+    let meanwhile = control_plane::spaces::create_folder(
+        &a.d.e.pool,
+        "writer",
+        a.team,
+        None,
+        "Archives".into(),
+    )
+    .await
+    .unwrap()
+    .id;
+    let (_, done) = a.card(&a.person("writer"), &id, Some("acceptance")).await;
+    assert_eq!(done["result"]["folder_id"], meanwhile.to_string(), "{done}");
+}
+
+// Control Plane validates a call fully before proposing it: an invalid one reaches the
+// model as a tool error, with no proposal and no card.
+#[tokio::test]
+#[ignore = "needs disposable PostgreSQL and SeaweedFS"]
+async fn agent_actions_refuse_invalid_calls_without_a_card() {
+    let a = Box::pin(setup_agent()).await;
+    let attachment = attach(&a.d, "writer", a.team, a.session, "cr.txt").await;
+    let project = control_plane::spaces::create_space(
+        &a.d.e.pool,
+        "alice",
+        SpaceKind::Project,
+        a.team,
+        "Offre".into(),
+        "alice",
+    )
+    .await
+    .unwrap()
+    .id;
+    crate::grant(&a.d.e, project, Role::Editor, "writer").await;
+    let elsewhere = control_plane::spaces::create_folder(
+        &a.d.e.pool,
+        "writer",
+        project,
+        None,
+        "Livrables".into(),
+    )
+    .await
+    .unwrap()
+    .id;
+    let (status, other) = json_response(
+        a.d.request(
+            "writer",
+            "POST",
+            &format!("/folders/{elsewhere}/documents"),
+            Body::from("--fixture\r\nContent-Disposition: form-data; name=\"file\"; filename=\"offre.txt\"\r\nContent-Type: text/plain\r\n\r\noffre\r\n--fixture--\r\n"),
+            "multipart/form-data; boundary=fixture",
+            Some(Uuid::new_v4()),
+        )
+        .await,
+    )
+    .await;
+    assert_eq!(status, 201, "{other}");
+    // A folder a knowledge base manages.
+    let mirrored =
+        control_plane::spaces::create_folder(&a.d.e.pool, "writer", a.team, None, "Miroir".into())
+            .await
+            .unwrap()
+            .id;
+    sqlx::query("insert into kb_service(runtime_id,organization_id,issuer,client_id,audience) select 'kb-fixture',organization_id,$2,'kb-worker','app' from space where id=$1").bind(a.team).bind(&a.d.identity.realm).execute(&a.d.e.pool).await.unwrap();
+    sqlx::query("insert into capability_source(source_id,origin,kb_service_id) values('kb-fixture','knowledge_base','kb-fixture')").execute(&a.d.e.pool).await.unwrap();
+    sqlx::query("insert into capability_offer(source_id,capability_id,version,descriptor,advertised) values('kb-fixture','knowledge-base:test','1','{\"name\":\"Fixture\",\"description\":\"A mirror\"}',true)").execute(&a.d.e.pool).await.unwrap();
+    sqlx::query("insert into kb_definition(id,runtime_id,config_schema,logical_name) values('test','kb-fixture','{\"fields\":[]}','test')").execute(&a.d.e.pool).await.unwrap();
+    sqlx::query("insert into kb_instance(id,definition_id,space_id,folder_id,config,credential_refs,profile,created_by) values($1,'test',$2,$3,'{}','{}','fast','writer')")
+        .bind(Uuid::new_v4()).bind(a.team).bind(mirrored).execute(&a.d.e.pool).await.unwrap();
+
+    let folder = a.d.folder.id;
+    for (n, (tool, arguments, expected)) in [
+        (
+            "save_to_folder",
+            json!({"folder_id": Uuid::new_v4(), "document_id": attachment}),
+            "No folder",
+        ),
+        (
+            "save_to_folder",
+            json!({"folder_id": elsewhere, "document_id": attachment}),
+            "No folder",
+        ),
+        (
+            "save_to_folder",
+            json!({"folder_id": folder, "document_id": other["document_id"]}),
+            "another space",
+        ),
+        (
+            "save_to_folder",
+            json!({"folder_id": folder, "document_id": attachment, "workspace_path": "a.txt"}),
+            "exactly one source",
+        ),
+        (
+            "save_to_folder",
+            json!({"folder_id": folder, "document_id": attachment, "name": "cr.pdf"}),
+            "extension",
+        ),
+        (
+            "save_to_folder",
+            json!({"folder_id": mirrored, "document_id": attachment}),
+            "conflicts",
+        ),
+        ("create_folder", json!({"name": "a/b"}), "slashes"),
+        (
+            "create_folder",
+            json!({"name": "Sous", "parent_id": mirrored}),
+            "conflicts",
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let refused = a
+            .tool(&a.call("x1", &format!("c{n}")), tool, arguments)
+            .await;
+        assert!(
+            refused["error"]
+                .as_str()
+                .unwrap_or_default()
+                .contains(expected),
+            "{n}: {refused}"
+        );
+    }
+
+    // A call the runtime cannot pause on, and a conversation of another agent.
+    let mut unpaused = a.call("x1", "c9");
+    unpaused.meta = json!({});
+    let refused = a
+        .tool(&unpaused, "create_folder", json!({"name": "Archives"}))
+        .await;
+    assert!(
+        refused["error"]
+            .as_str()
+            .unwrap()
+            .contains("cannot ask the person"),
+        "{refused}"
+    );
+    let mut impostor = a.call("x1", "c10");
+    impostor.agent = Uuid::new_v4();
+    let refused = a
+        .tool(&impostor, "create_folder", json!({"name": "Archives"}))
+        .await;
+    assert!(refused["error"].as_str().is_some(), "{refused}");
+
+    // A reader's agent is told it cannot write; no card asks them.
+    let (reading, agent) = conversation(&a.d, "reader", a.team).await;
+    let denied = a
+        .tool(
+            &ToolCall {
+                person: "reader",
+                session: reading,
+                agent,
+                space: a.team,
+                meta: json!({"fred/exchange_id": "x1", "fred/tool_call_id": "c1"}),
+            },
+            "create_folder",
+            json!({"name": "Archives"}),
+        )
+        .await;
+    assert!(
+        denied["error"].as_str().unwrap().contains("only read"),
+        "{denied}"
+    );
+    assert_eq!(a.count("select count(*) from agent_action").await, 0);
+
+    // The folder routes refuse a workload: an agent's write is only ever a proposal.
+    let request = Request::builder()
+        .method("POST")
+        .uri(format!("/v1/folders/{folder}/documents"))
+        .header("authorization", format!("Bearer {}", a.acting("writer")))
+        .header("content-type", "multipart/form-data; boundary=fixture")
+        .header("idempotency-key", Uuid::new_v4().to_string())
+        .body(Body::from("--fixture\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a.txt\"\r\nContent-Type: text/plain\r\n\r\na\r\n--fixture--\r\n"))
+        .unwrap();
+    let (status, refused) = json_response(a.d.app.clone().oneshot(request).await.unwrap()).await;
+    assert_eq!(
+        (status, refused["code"].as_str()),
+        (403, Some("delegated_write_refused")),
+        "{refused}"
+    );
+}
+
+// What happens to a proposal over time: expiry, an undecided run that resumes, rights
+// lost then restored, an interrupted copy, and a deleted conversation.
+#[tokio::test]
+#[ignore = "needs disposable PostgreSQL and SeaweedFS"]
+async fn agent_actions_survive_expiry_rights_and_interruptions() {
+    let a = Box::pin(setup_agent()).await;
+    let attachment = attach(&a.d, "writer", a.team, a.session, "cr.txt").await;
+    let save = json!({"folder_id": a.d.folder.id, "document_id": attachment});
+    let writer = a.person("writer");
+
+    // Expired: the card can only close it, and the tool says so.
+    let expired = awaiting(
+        &a.tool(&a.call("x1", "c1"), "save_to_folder", save.clone())
+            .await,
+    );
+    age(&a.d, &expired, 8).await;
+    let (_, view) = a.card(&writer, &expired, None).await;
+    assert_eq!(view["status"], "expired", "{view}");
+    let (status, refused) = a.card(&writer, &expired, Some("acceptance")).await;
+    assert_eq!(
+        (status, refused["code"].as_str()),
+        (409, Some("agent_action_expired"))
+    );
+    let outcome = a
+        .tool(&a.call("x1", "c1"), "save_to_folder", save.clone())
+        .await;
+    assert_eq!(outcome["status"], "expired", "{outcome}");
+
+    // The run resumed with no decision: the proposal closes, and a late accept fails.
+    let call = a.call("x2", "c1");
+    let id = awaiting(&a.tool(&call, "save_to_folder", save.clone()).await);
+    let outcome = a.answered(&call, "save_to_folder", save.clone()).await;
+    assert_eq!(outcome["status"], "refused", "{outcome}");
+    let (status, closed) = a.card(&writer, &id, Some("acceptance")).await;
+    assert_eq!(
+        (status, closed["code"].as_str()),
+        (409, Some("agent_action_closed"))
+    );
+
+    // Write lost: the execution fails and can be retried once rights return.
+    let id = awaiting(
+        &a.tool(&a.call("x3", "c1"), "save_to_folder", save.clone())
+            .await,
+    );
+    sqlx::query(
+        "delete from space_role_grant where space_id = $1 and subject = 'writer' and role = 'editor'",
+    )
+    .bind(a.team)
+    .execute(&a.d.e.pool)
+    .await
+    .unwrap();
+    let (status, failed) = a.card(&writer, &id, Some("acceptance")).await;
+    assert_eq!(status, 200, "{failed}");
+    assert_eq!(
+        (
+            &failed["status"],
+            &failed["failure"]["code"],
+            &failed["can_retry"]
+        ),
+        (&json!("failed"), &json!("forbidden"), &json!(true)),
+        "{failed}"
+    );
+    crate::grant(&a.d.e, a.team, Role::Editor, "writer").await;
+    let (_, done) = a.card(&writer, &id, Some("acceptance")).await;
+    assert_eq!(done["status"], "done", "{done}");
+    let attempts: i16 = sqlx::query_scalar("select attempt from agent_action where id = $1")
+        .bind(Uuid::parse_str(id.as_str().unwrap()).unwrap())
+        .fetch_one(&a.d.e.pool)
+        .await
+        .unwrap();
+    assert_eq!(attempts, 2);
+    assert_eq!(
+        a.count(
+            "select count(*) from document_upload where folder_id is not null and status = 'stored'"
+        )
+        .await,
+        1
+    );
+
+    // Interrupted after the copy was stored: the journal settles it.
+    let id = awaiting(
+        &a.tool(&a.call("x4", "c1"), "save_to_folder", save.clone())
+            .await,
+    );
+    let action = Uuid::parse_str(id.as_str().unwrap()).unwrap();
+    sqlx::query("update agent_action set status = 'executing', attempt = 1, decided_at = clock_timestamp() where id = $1")
+        .bind(action).execute(&a.d.e.pool).await.unwrap();
+    let (_, busy) = a.card(&writer, &id, Some("acceptance")).await;
+    assert_eq!(busy["code"], "agent_action_in_progress", "{busy}");
+    let (status, receipt) = json_response(
+        a.d.request(
+            "writer",
+            "POST",
+            &format!("/folders/{}/documents/copies", a.d.folder.id),
+            Body::from(json!({"source_document_id": attachment, "session_id": a.session, "name": "cr.txt", "profile": "fast"}).to_string()),
+            "application/json",
+            Some(upload_key(&id, 1)),
+        )
+        .await,
+    )
+    .await;
+    assert_eq!(status, 201, "{receipt}");
+    let (_, view) = a.card(&writer, &id, None).await;
+    assert_eq!(view["status"], "done", "{view}");
+    assert_eq!(view["result"]["document_id"], receipt["document_id"]);
+    // Interrupted before anything was reserved, past the upload lease: failed.
+    let id = awaiting(
+        &a.tool(&a.call("x5", "c1"), "save_to_folder", save.clone())
+            .await,
+    );
+    sqlx::query("update agent_action set status = 'executing', attempt = 1, decided_at = clock_timestamp() where id = $1")
+        .bind(Uuid::parse_str(id.as_str().unwrap()).unwrap()).execute(&a.d.e.pool).await.unwrap();
+    age(&a.d, &id, 1).await;
+    let (_, view) = a.card(&writer, &id, None).await;
+    assert_eq!(
+        (&view["status"], &view["failure"]["code"]),
+        (&json!("failed"), &json!("interrupted")),
+        "{view}"
+    );
+
+    // A deleted conversation decides nothing more; its purge removes its proposals.
+    let (session, agent) = conversation(&a.d, "writer", a.team).await;
+    let call = ToolCall {
+        session,
+        agent,
+        ..a.call("x6", "c1")
+    };
+    let id = awaiting(
+        &a.tool(&call, "create_folder", json!({"name": "Archives"}))
+            .await,
+    );
+    let deletion = Uuid::new_v4();
+    sqlx::query("insert into deletion(id,target_id,target_kind,target_parent_id,organization_id,actor_subject,requested_at,due_at) select $1,$2,'session',$3,organization_id,'writer',now(),now() from space where id=$3")
+        .bind(deletion).bind(session).bind(a.team).execute(&a.d.e.pool).await.unwrap();
+    sqlx::query("update session_metadata set deletion_id = $1 where session_id = $2")
+        .bind(deletion)
+        .bind(session)
+        .execute(&a.d.e.pool)
+        .await
+        .unwrap();
+    let (status, deleted) = a.card(&writer, &id, Some("acceptance")).await;
+    assert_eq!(
+        (status, deleted["code"].as_str()),
+        (409, Some("conversation_deleted"))
+    );
+    sqlx::query("delete from session_metadata where session_id = $1")
+        .bind(session)
+        .execute(&a.d.e.pool)
+        .await
+        .unwrap();
+    let (status, _) = a.card(&writer, &id, None).await;
+    assert_eq!(status, 404);
+}

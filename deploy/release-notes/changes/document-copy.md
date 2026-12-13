@@ -1,9 +1,9 @@
 ---
 schema: 1
-title: "Copy documents into a folder; agents file documents after approval"
+title: "Copy documents into a folder; agents propose document actions the person accepts"
 impact: minor
 configuration: none
-configuration_reason: "A new Control Plane route, a native documents MCP, a new agent capability, their UI actions and three nullable journal columns; no environment variable, secret, Helm value or default changes."
+configuration_reason: "New Control Plane routes, a native documents MCP, a new agent capability, their UI actions, three nullable journal columns and one state table; no environment variable, secret, Helm value or default changes."
 ---
 ## Applicability
 
@@ -12,8 +12,8 @@ Fred v5 Weaver fresh installations. Upgrades from Swift or earlier Weaver instal
 ## Prerequisites
 
 Deploy matching frontend and Control Plane versions together. The initialization
-command or deployment hook applies SQL migration `0006_document_copy_provenance`
-after `0005_business_process`; API startup verifies the schema.
+command or deployment hook applies SQL migrations `0006_document_copy_provenance`
+and `0007_agent_action` after `0005_business_process`; API startup verifies the schema.
 
 ## Configuration
 
@@ -25,11 +25,16 @@ Use the normal fresh-install deployment procedure. Migration `0006` changes
 `document_upload` (state):
 
 - adds `origin_session_id`, `agent_instance_id` and `agent_name`, null for a
-  person's upload or copy, filled only when an agent's save is accepted through
-  its approval card, with a check that an agent is recorded only with its
-  conversation;
+  person's upload or copy, filled only when the person accepts an agent's action,
+  with a check that an agent is recorded only with its conversation;
 - lets a drive copy (`purpose = 'source'`) carry a `request_fingerprint`, so a
   replayed request key finds its copy even when the stored name has a number.
+
+Migration `0007` adds `agent_action` (state): one row per write an agent proposes
+in a conversation (`folder.create`, `document.copy`, `process.link_deliverable`),
+with its frozen request and preview, its decision and outcome. Rows expire after
+7 days undecided and are removed with their conversation. A trigger keeps the
+proposal immutable and its lifecycle forward-only.
 
 Behavior changes:
 
@@ -48,11 +53,20 @@ Behavior changes:
 - New capability `document_organization` (package
   `fred-capability-document-access`) and native Control Plane MCP
   `/spaces/{space}/documents/mcp`: `list_folder` reads freely; `create_folder` and
-  `save_to_folder` stop on an approval card that writes with the person's token, in
-  the conversation's space only (`422 outside_conversation_space`).
+  `save_to_folder` write nothing. Control Plane validates the call with the
+  person's rights, in the conversation's space only, and stores it as an agent
+  action; the chat shows a card naming the space, folder and document.
+- `GET /agent-actions/{id}`, `POST /agent-actions/{id}/acceptance` and
+  `POST /agent-actions/{id}/refusal` take the conversation owner's own token only
+  (`403` for a workload). Acceptance executes the stored request with the person's
+  current rights; a refused operation is reported as `failed` with its reason and
+  can be retried from the card until the proposal expires. Audit events
+  `agent_action.proposed`, `.accepted`, `.refused` and `.failed`.
+- The copy route no longer accepts `tool_call_id`: no request can record an agent.
+  The agent is recorded only for an action the person accepted.
 - The business process tool `file_deliverable` is removed: a process agent files a
   deliverable with `save_to_folder` into the activity's deliverables folder, on the
-  same approval card. The agent is recorded only for an action the person accepted.
+  same card.
 - A folder destination refuses a workload token (`403 delegated_write_refused`), as
   do folder creation, document rename and delete, and process decisions: an agent
   acting for a person never writes space content itself.

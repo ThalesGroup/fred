@@ -112,11 +112,6 @@ pub struct DocumentCopy {
     pub name: Option<String>,
     /// Omitted means store only; a profile requests processing, like an upload.
     pub profile: Option<crate::processing::models::Profile>,
-    /// The agent's tool call the person accepted in `session_id`, from its approval card.
-    /// The copy then records the conversation and its agent, stays in that conversation's
-    /// space, and its `Idempotency-Key` must be the call's key (UUID v5, URL namespace, of
-    /// `fred:agent-action:<session_id>:<tool_call_id>`).
-    pub tool_call_id: Option<String>,
 }
 
 #[derive(Deserialize, utoipa::ToSchema)]

@@ -3236,8 +3236,8 @@ mod attachments;
 #[path = "document_copy.rs"]
 mod document_copy;
 
-#[path = "document_agent_tools.rs"]
-mod document_agent_tools;
+#[path = "agent_actions.rs"]
+mod agent_actions;
 
 #[tokio::test]
 #[ignore = "needs disposable PostgreSQL and SeaweedFS"]

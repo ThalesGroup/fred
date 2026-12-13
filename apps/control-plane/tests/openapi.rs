@@ -182,6 +182,9 @@ fn all_registered_routes_have_a_unique_operation_and_auth_contract() {
     }
     let expected = [
         "get /healthz",
+        "get /agent-actions/{id}",
+        "post /agent-actions/{id}/acceptance",
+        "post /agent-actions/{id}/refusal",
         "get /organizations/{organization_id}/applications",
         "post /organizations/{organization_id}/applications",
         "put /organizations/{organization_id}/applications/{application_id}",

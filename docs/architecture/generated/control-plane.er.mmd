@@ -179,6 +179,7 @@ erDiagram
 "control_plane.process_conversation" }o--o| "control_plane.process_instance" : "project_space_id"
 "control_plane.project_team_agent" }o--|| "control_plane.agent_instance" : "agent_instance_id, team_space_id"
 "control_plane.project_team_agent" }o--|| "control_plane.space" : "project_space_id, team_space_id"
+"control_plane.agent_action" }o--|| "control_plane.session_metadata" : "session_id, space_id"
 
 "control_plane.deletion" {
   uuid id
@@ -1416,4 +1417,25 @@ erDiagram
   uuid team_space_id FK
   uuid agent_instance_id FK
   timestamp_with_time_zone created_at
+}
+"control_plane.agent_action" {
+  uuid id
+  uuid session_id FK
+  uuid space_id FK
+  text actor
+  uuid agent_instance_id
+  varchar_255_ agent_name
+  text invocation
+  text input_digest
+  text kind
+  jsonb request
+  jsonb preview
+  text status
+  smallint attempt
+  timestamp_with_time_zone created_at
+  timestamp_with_time_zone expires_at
+  timestamp_with_time_zone decided_at
+  jsonb result
+  text error_code
+  text error_message
 }

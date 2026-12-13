@@ -612,6 +612,10 @@
   ],
   "tables": [
     {
+      "comment": "state",
+      "table": "agent_action"
+    },
+    {
       "comment": "configuration",
       "table": "agent_instance"
     },

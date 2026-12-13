@@ -6,44 +6,44 @@
 //! works only in that conversation's space, even where the person could reach others.
 //!
 //! Reading is delegated: `list_folder` answers with the person's Read. A delegated call
-//! writes no space content (arc42 §3.7): `create_folder` and `save_to_folder` pause for
-//! the person's approval card, which creates the folder or copies the document with the
-//! person's own token through the Documents routes, the copy keyed by the tool call.
-//! After the run resumes, the tool only reads what became of it.
+//! writes no space content (arc42 §3.7): `create_folder` and `save_to_folder` validate the
+//! call with the person's rights and propose it as an agent action, which the person
+//! accepts or refuses on a card; the same call then reads what became of it.
 
 use axum::Router;
 use rmcp::{
     ErrorData, RoleServer, ServerHandler,
     model::{
-        CallToolRequestParams, CallToolResponse, ListToolsResult, PaginatedRequestParams,
-        ServerCapabilities, ServerConfig,
+        CallToolRequestParams, CallToolResponse, ListToolsResult, MetaObject,
+        PaginatedRequestParams, ServerCapabilities, ServerConfig, Tool,
     },
     service::RequestContext,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use unicode_normalization::UnicodeNormalization;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
 use super::{
     Storage,
-    copies::agent_action_key,
     exports::Draft,
-    models::{Entry, EntryOrder, EntryQuery, UploadStatus},
+    models::{Destination, Entry, EntryOrder, EntryQuery},
+    names,
 };
 use crate::{
+    agent_actions::{
+        self, ActionRequest, AgentActionFolder, AgentActionSource, AgentActionSourceKind,
+        AgentActionSpace, Call, CopySource, Proposal,
+    },
     api::AppState,
     authorization, db,
     domain::Space,
     error::{AppError, AppResult},
     mcp::{Conversation, bind_conversation, bound, decode, json, reply, service, tool},
-    processing::models::ProcessingStatus,
+    processing::models::{ProcessingStatus, Profile},
     roles::SpacePermission,
 };
 
-/// The `_meta` key carrying the runtime's id of the tool call being executed.
-const TOOL_CALL_META: &str = "fred/tool_call_id";
 /// Entries listed per call, and conversation files listed.
 const LISTED: i64 = 50;
 const LISTED_FILES: i64 = 50;
@@ -53,8 +53,6 @@ const NAME_CHARS: usize = 120;
 const READ_ONLY: &str = "The person you act for can only read the documents of this space: \
      nothing changed. Tell them what you would create or save, and that a member who can \
      edit here can do it.";
-const NOT_DONE: &str = "Nothing changed: the person's approval did not carry out this action. \
-     Tell them; they can do it themselves on the Documents page.";
 
 pub fn routes(state: AppState) -> Router {
     service(
@@ -178,18 +176,6 @@ struct Listing {
     #[serde(skip_serializing_if = "Option::is_none")]
     next_offset: Option<i64>,
     conversation_files: Vec<ConversationFile>,
-}
-
-#[derive(Serialize)]
-struct Outcome {
-    /// `created`, `saved` or `in_progress`; else `not_done`, with the reason.
-    status: &'static str,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    folder: Option<FolderRef>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    document: Option<ListedFolder>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    note: Option<String>,
 }
 
 fn name(text: &str) -> String {
@@ -340,15 +326,44 @@ async fn list(state: &AppState, bound: &Conversation, input: ListFolder) -> AppR
     })
 }
 
-async fn create(state: &AppState, bound: &Conversation, input: CreateFolder) -> AppResult<Outcome> {
-    let (space, can_write) = open(state, bound).await?;
-    let wanted = crate::spaces::folder_name(&input.name)?;
-    let parent = folder(state, space.id, input.parent_id).await?;
+/// The space as the card names it, after checking the person may write there.
+fn writable(space: &Space, can_write: bool) -> AppResult<AgentActionSpace> {
     if !can_write {
         return Err(AppError::Denied(READ_ONLY.into()));
     }
-    // The card created it, or found it already there.
-    let id: Option<Uuid> = sqlx::query_scalar(
+    Ok(AgentActionSpace {
+        id: space.id,
+        name: space.name.clone(),
+        kind: space.kind,
+    })
+}
+
+/// A folder of this space the person may add to: not one a knowledge base manages.
+async fn destination(
+    state: &AppState,
+    space: Uuid,
+    id: Option<Uuid>,
+) -> AppResult<AgentActionFolder> {
+    let folder = folder(state, space, id).await?;
+    if let Some(id) = id {
+        crate::knowledge_bases::documents::require_manual_folder(&state.pool, id).await?;
+    }
+    Ok(AgentActionFolder {
+        id,
+        path: folder.map(|f| f.path).unwrap_or_default(),
+    })
+}
+
+async fn create(
+    state: &AppState,
+    bound: &Conversation,
+    input: CreateFolder,
+) -> AppResult<Proposal> {
+    let (space, can_write) = open(state, bound).await?;
+    let wanted = crate::spaces::folder_name(&input.name)?;
+    let parent = destination(state, space.id, input.parent_id).await?;
+    let space = writable(&space, can_write)?;
+    let existing: Option<Uuid> = sqlx::query_scalar(
         "select id from folder where space_id = $1 and parent_id is not distinct from $2
             and name = $3 and deletion_id is null",
     )
@@ -357,30 +372,36 @@ async fn create(state: &AppState, bound: &Conversation, input: CreateFolder) -> 
     .bind(&wanted)
     .fetch_optional(&state.pool)
     .await?;
-    Ok(match id {
-        Some(id) => Outcome {
-            status: "created",
-            folder: Some(FolderRef {
-                id,
-                path: parent.map(|p| p.path + "/").unwrap_or_default() + &name(&wanted),
-            }),
-            document: None,
-            note: Some(
-                "The folder is there; if it already existed, it is the one returned.".into(),
-            ),
+    let path = |parent: &str| match parent {
+        "" => name(&wanted),
+        parent => format!("{parent}/{}", name(&wanted)),
+    };
+    if let Some(id) = existing {
+        return Ok(Proposal::AlreadyDone(serde_json::json!({
+            "status": "done",
+            "folder": {"id": id, "path": path(&parent.path)},
+            "note": "This folder was already there: nothing was created.",
+        })));
+    }
+    Ok(Proposal::Action(Box::new((
+        ActionRequest::FolderCreate {
+            parent_id: input.parent_id,
+            name: wanted.clone(),
         },
-        None => Outcome {
-            status: "not_done",
-            folder: None,
-            document: None,
-            note: Some(NOT_DONE.into()),
+        agent_actions::AgentActionPreview {
+            space,
+            folder: parent,
+            name: wanted,
+            numbered_name: None,
+            source: None,
+            processed: None,
         },
-    })
+    ))))
 }
 
 impl SaveToFolder {
-    /// The source as the approval card copies it: a document, or a draft.
-    fn source(&self) -> AppResult<(Option<Uuid>, Option<Draft>)> {
+    /// The source to copy: a document, or a draft.
+    fn source(&self) -> AppResult<CopySource> {
         let draft = match (
             &self.writable_document_id,
             self.word_template_document.unwrap_or(false),
@@ -398,13 +419,14 @@ impl SaveToFolder {
             (None, false, None) => None,
             _ => return Err(one_source()),
         };
-        if draft.is_some() == self.document_id.is_some() {
-            return Err(one_source());
+        match (self.document_id, draft) {
+            (Some(document), None) => Ok(CopySource::Document(document)),
+            (None, Some(draft)) => {
+                draft.validate()?;
+                Ok(CopySource::Draft(draft))
+            }
+            _ => Err(one_source()),
         }
-        if let Some(draft) = &draft {
-            draft.validate()?;
-        }
-        Ok((self.document_id, draft))
     }
 }
 
@@ -416,131 +438,116 @@ fn one_source() -> AppError {
     )
 }
 
-async fn save(
-    state: &AppState,
-    bound: &Conversation,
-    input: SaveToFolder,
-    tool_call: Option<&str>,
-) -> AppResult<Outcome> {
+async fn save(state: &AppState, bound: &Conversation, input: SaveToFolder) -> AppResult<Proposal> {
     let (space, can_write) = open(state, bound).await?;
-    let destination = folder(state, space.id, Some(input.folder_id)).await?;
-    let (document, draft) = input.source()?;
-    // The name the person was shown, before any number added on a clash.
-    let wanted = match (&input.name, document, &draft) {
-        (Some(wanted), _, _) => Some(wanted.nfc().collect::<String>()),
-        (None, Some(document), _) => {
-            let source: Option<(Uuid, String)> = sqlx::query_as(
-                "select space_id, name from document where id = $1 and deletion_id is null
-                    and ((session_id is null and purpose = 'source')
-                      or (session_id = $2 and purpose in ('source', 'output')))",
+    let folder = destination(state, space.id, Some(input.folder_id)).await?;
+    let source = input.source()?;
+    let wanted = input.name.as_deref().map(names::canonical).transpose()?;
+    let (name, preview) = match &source {
+        CopySource::Document(document) => {
+            let found: Option<(Uuid, String, Option<Uuid>, String, i64)> = sqlx::query_as(
+                "select d.space_id, d.name, d.session_id, d.purpose, c.size from document d
+                 join document_content c on c.id = d.current_content_id
+                 where d.id = $1 and d.deletion_id is null
+                    and ((d.session_id is null and d.purpose = 'source')
+                      or (d.session_id = $2 and d.purpose in ('source', 'output')))",
             )
             .bind(document)
             .bind(bound.session)
             .fetch_optional(&state.pool)
             .await?;
-            match source {
-                Some((source_space, _)) if source_space != space.id => {
-                    return Err(AppError::Unprocessable(
-                        "This document is in another space. You act only in this conversation's \
-                         space: ask the person to copy it from the Documents page."
-                            .into(),
-                    ));
-                }
-                Some((_, source)) => Some(source),
-                None => {
-                    return Err(AppError::Unprocessable(format!(
-                        "No document {document} here: give a document of this space, or an \
-                         attachment or produced file of this conversation (list_folder lists them)."
-                    )));
-                }
-            }
-        }
-        (None, None, Some(draft)) => draft.file_name(None).ok(),
-        (None, None, None) => None,
-    };
-    if !can_write {
-        return Err(AppError::Denied(READ_ONLY.into()));
-    }
-    let not_done = || Outcome {
-        status: "not_done",
-        folder: None,
-        document: None,
-        note: Some(NOT_DONE.into()),
-    };
-    let Some(call) = tool_call else {
-        return Ok(not_done());
-    };
-    let key = agent_action_key(bound.session, call);
-    let storage = state.content.as_deref().ok_or_else(super::unavailable)?;
-    // The last attempt of the card's copy, retries included.
-    let Some((_, row)) = storage.copy_receipt(&bound.person, key).await? else {
-        return Ok(not_done());
-    };
-    let receipt = row.receipt;
-    if receipt.folder_id != Some(input.folder_id) {
-        return Ok(not_done());
-    }
-    let (saved, status, error, document_id) = (
-        receipt.name,
-        receipt.status,
-        receipt.error_code,
-        receipt.document_id,
-    );
-    Ok(match status {
-        UploadStatus::Stored => {
-            let renamed = wanted.as_deref().is_some_and(|wanted| wanted != saved);
-            let processed: bool = sqlx::query_scalar(
-                "select exists(select 1 from document_processing where document_id = $1
-                    and status in ('pending', 'running'))",
-            )
-            .bind(document_id)
-            .fetch_one(&state.pool)
-            .await?;
-            let mut notes = Vec::new();
-            if renamed {
-                notes.push(format!(
-                    "A document named \"{}\" was already in this folder, so the copy was saved \
-                     as \"{}\". If the person meant to replace that document, tell them that \
-                     adding a new version of an existing document is not available here yet.",
-                    name(wanted.as_deref().unwrap_or_default()),
-                    name(&saved)
+            let (source_space, source_name, session, purpose, size) = found.ok_or_else(|| {
+                AppError::Unprocessable(format!(
+                    "No document {document} here: give a document of this space, or an \
+                     attachment or produced file of this conversation (list_folder lists them)."
+                ))
+            })?;
+            if source_space != space.id {
+                return Err(AppError::Unprocessable(
+                    "This document is in another space. You act only in this conversation's \
+                     space: ask the person to copy it from the Documents page."
+                        .into(),
                 ));
             }
-            if processed {
-                notes.push(
-                    "It is being processed like an uploaded document; search finds it once that \
-                     is done."
-                        .into(),
-                );
-            }
-            Outcome {
-                status: "saved",
-                folder: destination,
-                document: document_id.map(|id| ListedFolder {
-                    id,
-                    name: name(&saved),
-                }),
-                note: (!notes.is_empty()).then(|| notes.join(" ")),
-            }
+            let name = match wanted {
+                Some(wanted) if !names::same_extension(&source_name, &wanted) => {
+                    return Err(names::extension_changed("A copy"));
+                }
+                Some(wanted) => wanted,
+                None => source_name.clone(),
+            };
+            let kind = match (session, purpose.as_str()) {
+                (None, _) => AgentActionSourceKind::Document,
+                (Some(_), "output") => AgentActionSourceKind::Produced,
+                (Some(_), _) => AgentActionSourceKind::Attachment,
+            };
+            (
+                name,
+                AgentActionSource {
+                    kind,
+                    name: source_name,
+                    size: Some(size),
+                },
+            )
         }
-        UploadStatus::Pending => Outcome {
-            status: "in_progress",
-            folder: destination,
-            document: None,
-            note: Some(
-                "The copy is still being saved; call list_folder in a moment to see it.".into(),
-            ),
+        CopySource::Draft(draft) => {
+            let name = draft.file_name(wanted.as_deref())?;
+            let (kind, source_name) = match draft {
+                Draft::WritableDocument { .. } => (AgentActionSourceKind::Written, name.clone()),
+                Draft::WordTemplate {} => (AgentActionSourceKind::WordTemplate, name.clone()),
+                Draft::WorkspaceFile { path, .. } => {
+                    (AgentActionSourceKind::WorkspaceFile, path.clone())
+                }
+            };
+            (
+                name,
+                AgentActionSource {
+                    kind,
+                    name: source_name,
+                    size: None,
+                },
+            )
+        }
+    };
+    let space = writable(&space, can_write)?;
+    // An estimate: the copy takes the first free name when it is made.
+    let free = names::free(
+        &mut *state.pool.acquire().await?,
+        space.id,
+        Destination::Folder(input.folder_id),
+        &name,
+    )
+    .await?;
+    // A copy is processed for search like the Documents page's uploads, when available.
+    let profile = state
+        .processing
+        .as_ref()
+        .is_some_and(|p| p.config.enabled)
+        .then_some(Profile::Fast);
+    Ok(Proposal::Action(Box::new((
+        ActionRequest::DocumentCopy {
+            folder_id: input.folder_id,
+            source,
+            name: Some(name.clone()),
+            profile,
         },
-        UploadStatus::Failed => Outcome {
-            status: "not_done",
-            folder: destination,
-            document: None,
-            note: Some(format!(
-                "The copy failed ({}); nothing was saved.",
-                error.as_deref().unwrap_or("unknown")
-            )),
+        agent_actions::AgentActionPreview {
+            space,
+            folder,
+            numbered_name: (free != name).then_some(free),
+            name,
+            source: Some(preview),
+            processed: Some(profile.is_some()),
         },
-    })
+    ))))
+}
+
+/// A tool that proposes an agent action, as its definition declares it.
+fn proposing(tool: Tool) -> Tool {
+    let mut meta = MetaObject::new();
+    meta.0
+        .insert(agent_actions::PROPOSES_ACTION_META.into(), true.into());
+    tool.with_meta(meta)
 }
 
 impl Server {
@@ -549,12 +556,25 @@ impl Server {
         name: &str,
         args: Value,
         bound: &Conversation,
-        tool_call: Option<&str>,
+        meta: &serde_json::Map<String, Value>,
     ) -> AppResult<Value> {
+        let state = &self.state;
         match name {
-            "list_folder" => json(list(&self.state, bound, decode(args)?).await?),
-            "create_folder" => json(create(&self.state, bound, decode(args)?).await?),
-            "save_to_folder" => json(save(&self.state, bound, decode(args)?, tool_call).await?),
+            "list_folder" => json(list(state, bound, decode(args)?).await?),
+            "create_folder" => {
+                let call = Call::new(bound, meta, name, &args)?;
+                agent_actions::propose(state, &call, async {
+                    create(state, bound, decode(args)?).await
+                })
+                .await
+            }
+            "save_to_folder" => {
+                let call = Call::new(bound, meta, name, &args)?;
+                agent_actions::propose(state, &call, async {
+                    save(state, bound, decode(args)?).await
+                })
+                .await
+            }
             _ => Err(AppError::NotFound),
         }
     }
@@ -576,14 +596,14 @@ impl ServerHandler for Server {
                     "list_folder",
                     "List one folder of this conversation's space: its subfolders and documents with their ids, including documents still being processed, the folder's path, whether the person you act for can add to it, and this conversation's attachments and produced files. Omit folder_id for the top level; use offset to read further.",
                 )?,
-                tool::<CreateFolder>(
+                proposing(tool::<CreateFolder>(
                     "create_folder",
-                    "Create a folder in this conversation's space, at the top level or under parent_id. The person confirms it in the conversation first. If a folder with this name is already there, it is returned.",
-                )?,
-                tool::<SaveToFolder>(
+                    "Create a folder in this conversation's space, at the top level or under parent_id. The person accepts or refuses it on a card first; the result says what they decided. If a folder with this name is already there, it is returned.",
+                )?),
+                proposing(tool::<SaveToFolder>(
                     "save_to_folder",
-                    "Save a copy into a folder of this conversation's space. The source is one of: a document of this space, an attachment or produced file of this conversation (document_id); a document written in this conversation (writable_document_id); this conversation's Word document made from a template (word_template_document); a workspace file (workspace_path). The person confirms it in the conversation first, and the source stays where it is. The copy is processed for search like an uploaded document. Returns the saved document and its final name.",
-                )?,
+                    "Save a copy into a folder of this conversation's space. The source is one of: a document of this space, an attachment or produced file of this conversation (document_id); a document written in this conversation (writable_document_id); this conversation's Word document made from a template (word_template_document); a workspace file (workspace_path). The person accepts or refuses it on a card first, and the source stays where it is. The copy is processed for search like an uploaded document. Returns the saved document and its final name, or what the person decided.",
+                )?),
             ],
             ..Default::default()
         })
@@ -596,15 +616,9 @@ impl ServerHandler for Server {
     ) -> Result<CallToolResponse, ErrorData> {
         let bound: Conversation = bound(&context)?;
         // rmcp moves the request's `_meta` into the context.
-        let tool_call = context
-            .meta
-            .get(TOOL_CALL_META)
-            .and_then(Value::as_str)
-            .filter(|call| (1..=256).contains(&call.chars().count()))
-            .map(str::to_owned);
         let args = Value::Object(request.arguments.unwrap_or_default());
         Ok(reply(
-            Box::pin(self.dispatch(&request.name, args, &bound, tool_call.as_deref())).await,
+            Box::pin(self.dispatch(&request.name, args, &bound, &context.meta.0.0)).await,
         ))
     }
 }
@@ -624,33 +638,15 @@ mod tests {
         );
         assert!(matches!(
             save(serde_json::json!({"folder_id": folder, "word_template_document": true})),
-            Ok((None, Some(Draft::WordTemplate {})))
+            Ok(CopySource::Draft(Draft::WordTemplate {}))
         ));
         assert!(matches!(
             save(serde_json::json!({"folder_id": folder, "workspace_path": "/notes/a.md"})),
-            Ok((None, Some(Draft::WorkspaceFile { path, .. }))) if path == "notes/a.md"
+            Ok(CopySource::Draft(Draft::WorkspaceFile { path, .. })) if path == "notes/a.md"
         ));
         assert!(
             save(serde_json::json!({"folder_id": folder, "workspace_path": "../a.md"})).is_err()
         );
         assert!(decode::<SaveToFolder>(serde_json::json!({"folder_id": folder, "x": 1})).is_err());
-    }
-
-    #[test]
-    fn agent_actions_are_keyed_by_their_tool_call() {
-        let session = Uuid::nil();
-        assert_eq!(
-            agent_action_key(session, "call_1"),
-            agent_action_key(session, "call_1")
-        );
-        assert_ne!(
-            agent_action_key(session, "call_1"),
-            agent_action_key(session, "call_2")
-        );
-        // The browser card derives the same key: UUID v5, URL namespace.
-        assert_eq!(
-            agent_action_key(session, "call_1").to_string(),
-            "ae39cd88-8aba-58f5-b8c9-5506b0d13676"
-        );
     }
 }

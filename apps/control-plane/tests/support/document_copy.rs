@@ -339,11 +339,10 @@ async fn document_copy_needs_read_on_the_source_and_write_on_the_folder() {
     assert_eq!(receipts, 0, "refusals reserve nothing");
 }
 
-// A copy the person accepted for an agent records the conversation and its agent, named
-// as it was then; a person filing their own attachment records no agent.
+// A person filing their own attachment records no agent, and no request can assert one.
 #[tokio::test]
 #[ignore = "needs disposable PostgreSQL and SeaweedFS"]
-async fn document_copy_from_a_conversation_records_its_agent() {
+async fn document_copy_from_a_conversation_records_no_agent() {
     let (d, _processing) = Box::pin(setup()).await;
     let team = d.folder.space_id;
     let session = Uuid::new_v4();
@@ -404,66 +403,21 @@ async fn document_copy_from_a_conversation_records_its_agent() {
         (None, None, None)
     );
 
-    // The agent's request, accepted on its card, is keyed by its tool call.
-    let key = Uuid::new_v5(
-        &Uuid::NAMESPACE_URL,
-        format!("fred:agent-action:{session}:call_1").as_bytes(),
-    );
-    let (status, receipt) = copy(
+    // No request asserts an agent: only an agent action the person accepts records one.
+    let (status, refused) = copy(
         &d,
         "writer",
         d.folder.id,
-        key,
+        Uuid::new_v4(),
         json!({"source_document_id": attachment, "session_id": session, "tool_call_id": "call_1"}),
     )
     .await;
-    assert_eq!(status, 201, "{receipt}");
-    let copied = id(&receipt["document_id"]);
-    assert_eq!(stored(&d, copied).await.1, Some(d.folder.id));
-    // Renaming the agent later does not rewrite what the copy recorded.
-    sqlx::query("update agent_instance set display_name = 'Renamed' where agent_instance_id = $1")
-        .bind(agent)
-        .execute(&d.e.pool)
-        .await
-        .unwrap();
-    assert_eq!(
-        provenance(&d, copied).await,
-        (
-            Some(session),
-            Some(agent),
-            Some("Assistant juridique".into())
-        )
-    );
-    let kept: Option<Uuid> = sqlx::query_scalar("select session_id from document where id = $1")
-        .bind(attachment)
-        .fetch_one(&d.e.pool)
-        .await
-        .unwrap();
-    assert_eq!(
-        kept,
-        Some(session),
-        "the attachment stays in its conversation"
-    );
-
-    // The Documents listing names the agent next to the person who added the copy.
-    let (status, listing) = json_response(
-        d.request(
-            "reader",
-            "GET",
-            &format!("/spaces/{team}/entries?parent_id={}", d.folder.id),
-            Body::empty(),
-            "",
-            None,
-        )
-        .await,
-    )
-    .await;
-    assert_eq!(status, 200, "{listing}");
-    assert_eq!(listing["agents"][copied.to_string()], "Assistant juridique");
-    assert_eq!(listing["agents"].as_object().unwrap().len(), 1);
-    assert!(
-        listing["agents"]
-            .get(id(&own["document_id"]).to_string())
-            .is_none()
-    );
+    assert_eq!(status, 422, "{refused}");
+    let recorded: i64 =
+        sqlx::query_scalar("select count(*) from document_upload where agent_instance_id = $1")
+            .bind(agent)
+            .fetch_one(&d.e.pool)
+            .await
+            .unwrap();
+    assert_eq!(recorded, 0);
 }

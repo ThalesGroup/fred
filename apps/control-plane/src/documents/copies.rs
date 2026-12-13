@@ -52,7 +52,6 @@ fn fingerprint(folder: Uuid, request: &DocumentCopy, name: Option<&str>) -> Stri
         name,
         request.profile,
         request.draft,
-        request.tool_call_id,
     ]);
     format!("{:x}", Sha256::digest(identity.to_string()))
 }
@@ -145,15 +144,6 @@ impl Storage {
     }
 }
 
-/// The key of an agent's action accepted on its approval card: the card writes with it,
-/// and the agent's tool reads the outcome by it after the run resumes.
-pub fn agent_action_key(session: Uuid, tool_call: &str) -> Uuid {
-    Uuid::new_v5(
-        &Uuid::NAMESPACE_URL,
-        format!("fred:agent-action:{session}:{tool_call}").as_bytes(),
-    )
-}
-
 /// What a copy reaches beyond storage: processing, the pods holding drafts, and the
 /// person's bearer, which alone may export a draft.
 #[derive(Clone, Copy)]
@@ -163,32 +153,19 @@ pub struct CopyServices<'a> {
     pub bearer: Option<&'a HeaderValue>,
 }
 
-/// One of the caller's live conversations, with its agent named as it is now.
+/// One of the caller's live conversations.
 struct Conversation {
     space: Space,
     runtime_id: String,
-    agent_instance_id: Uuid,
-    agent_name: String,
-}
-
-fn outside_conversation_space() -> AppError {
-    AppError::problem(
-        StatusCode::UNPROCESSABLE_ENTITY,
-        "outside_conversation_space",
-        "An agent's action stays in its conversation's space",
-    )
 }
 
 /// A copy's source, read and checked before any destination write: its bytes spooled
-/// under the name the copy asks for, the organization it belongs to, and the conversation
-/// it came through with the provenance an accepted agent action records.
+/// under the name the copy asks for, and the organization it belongs to.
 struct ResolvedSource {
     spool: super::Spool,
     /// The name asked for; the spool takes the free name the reservation finds.
     name: String,
     organization: Uuid,
-    conversation: Option<Conversation>,
-    provenance: Option<Provenance>,
 }
 
 /// One copy request of `actor`, as the steps after its validation see it.
@@ -201,6 +178,8 @@ struct Copy<'a> {
     name: Option<String>,
     fingerprint: String,
     request: &'a DocumentCopy,
+    /// The agent action the person accepted, which the copy records.
+    provenance: Option<&'a Provenance>,
 }
 
 /// What an earlier request with the same key became.
@@ -217,8 +196,8 @@ enum Prior {
 const NAME_ATTEMPTS: usize = 5;
 
 impl DocumentCopy {
-    /// The request's shape, and the key of an agent's action accepted on its card.
-    fn check(&self, key: Uuid) -> AppResult<()> {
+    /// The request's shape.
+    fn check(&self) -> AppResult<()> {
         if self.source_document_id.is_some() == self.draft.is_some() {
             return Err(invalid("Name exactly one source: a document or a draft."));
         }
@@ -227,22 +206,6 @@ impl DocumentCopy {
             if self.session_id.is_none() {
                 return Err(invalid("A draft is copied from its conversation."));
             }
-        }
-        let Some(call) = self.tool_call_id.as_deref() else {
-            return Ok(());
-        };
-        let session = self
-            .session_id
-            .ok_or_else(|| invalid("An agent's action names its conversation."))?;
-        if !(1..=256).contains(&call.chars().count()) || call.chars().any(char::is_control) {
-            return Err(invalid("Invalid tool call."));
-        }
-        if key != agent_action_key(session, call) {
-            return Err(AppError::problem(
-                StatusCode::UNPROCESSABLE_ENTITY,
-                "agent_action_key",
-                "An agent's action is written with its tool call's key",
-            ));
         }
         Ok(())
     }
@@ -255,23 +218,23 @@ impl Storage {
     /// Only the person writes, with their own token. A drive source must be readable by `actor` in the destination's organization; an
     /// attachment, produced file or draft is reached through `session_id`, a conversation
     /// of theirs. The destination needs Write. A name already taken gets the first free
-    /// number, `name (2).ext`, also when a concurrent writer takes it first. With
-    /// `tool_call_id`, the copy is an agent's action the person accepted: it stays in the
-    /// conversation's space and records its agent. Replaying `key` answers the stored
-    /// receipt, and retries the copy when its last attempt failed; the boolean says
-    /// whether this call stored it.
+    /// number, `name (2).ext`, also when a concurrent writer takes it first. An agent
+    /// action the person accepted passes its `provenance`, which the copy records; no
+    /// request can assert it. Replaying `key` answers the stored receipt, and retries the
+    /// copy when its last attempt failed; the boolean says whether this call stored it.
     ///
     /// Three steps, none holding a transaction across network IO: resolve and spool the
     /// source, reserve the name and quota, then transfer and publish like an upload.
-    pub async fn copy_to_folder(
+    pub(crate) async fn copy_to_folder(
         &self,
         person: HumanActor<'_>,
         key: Uuid,
         folder: Uuid,
         request: &DocumentCopy,
         services: CopyServices<'_>,
+        provenance: Option<&Provenance>,
     ) -> AppResult<(bool, UploadReceipt)> {
-        request.check(key)?;
+        request.check()?;
         let name = request.name.as_deref().map(names::canonical).transpose()?;
         let copy = Copy {
             actor: person.uid(),
@@ -281,6 +244,7 @@ impl Storage {
             fingerprint: fingerprint(folder, request, name.as_deref()),
             name,
             request,
+            provenance,
         };
         let mut retry_of = match self.copy_replay(&copy).await? {
             Prior::Stored(receipt) => return Ok((false, *receipt)),
@@ -354,31 +318,15 @@ impl Storage {
         services: CopyServices<'_>,
     ) -> AppResult<ResolvedSource> {
         let (actor, request) = (copy.actor, copy.request);
-        let agent = request.tool_call_id.is_some();
         let conversation = match request.session_id {
             Some(session) => Some(self.conversation(actor, session).await?),
             None => None,
-        };
-        let provenance = match (&conversation, request.session_id) {
-            (Some(conversation), Some(session)) if agent => Some(Provenance {
-                session,
-                agent_instance_id: conversation.agent_instance_id,
-                agent_name: conversation.agent_name.clone(),
-            }),
-            _ => None,
         };
         let (spool, organization) = match (request.source_document_id, &request.draft) {
             (Some(document), _) => {
                 let (source, organization) = self
                     .copy_source(actor, document, request.session_id)
                     .await?;
-                if agent
-                    && conversation
-                        .as_ref()
-                        .is_some_and(|c| c.space.id != source.space_id)
-                {
-                    return Err(outside_conversation_space());
-                }
                 let name = match &copy.name {
                     Some(name) if !names::same_extension(&source.file.name, name) => {
                         return Err(names::extension_changed("A copy"));
@@ -417,8 +365,6 @@ impl Storage {
             name: spool.name.clone(),
             spool,
             organization,
-            conversation,
-            provenance,
         })
     }
 
@@ -449,14 +395,6 @@ impl Storage {
         {
             return Err(AppError::NotFound);
         }
-        if source.provenance.is_some()
-            && source
-                .conversation
-                .as_ref()
-                .is_some_and(|c| c.space.id != space.id)
-        {
-            return Err(outside_conversation_space());
-        }
         crate::knowledge_bases::documents::require_manual_folder(&mut *tx, copy.folder).await?;
         source.spool.name = names::free(&mut tx, space.id, destination, &source.name).await?;
         // A retry gets its own journal key; the request's key reaches it by `retry_of`.
@@ -478,7 +416,7 @@ impl Storage {
                     target: None,
                     source: None,
                     fingerprint: Some(&copy.fingerprint),
-                    provenance: source.provenance.as_ref(),
+                    provenance: copy.provenance,
                 },
             )
             .await?;
@@ -510,7 +448,7 @@ impl Storage {
         .await;
         match outcome {
             Ok(receipt) => {
-                tracing::info!(target: "fred.security.audit", audit_event="document.copied", operation_id=%row.id, source_document_id=?request.source_document_id, draft=?request.draft.as_ref().map(|_| "conversation"), space_id=%row.receipt.space_id, actor_uid=%actor, agent_instance_id=?source.provenance.as_ref().map(|p| p.agent_instance_id), outcome="succeeded", "Document copied");
+                tracing::info!(target: "fred.security.audit", audit_event="document.copied", operation_id=%row.id, source_document_id=?request.source_document_id, draft=?request.draft.as_ref().map(|_| "conversation"), space_id=%row.receipt.space_id, actor_uid=%actor, agent_instance_id=?copy.provenance.map(|p| p.agent_instance_id), outcome="succeeded", "Document copied");
                 Ok(receipt)
             }
             Err(error) => {
@@ -573,26 +511,19 @@ impl Storage {
 
     /// One of `actor`'s live conversations, in a space they still read.
     async fn conversation(&self, actor: &str, session: Uuid) -> AppResult<Conversation> {
-        let (space_id, runtime_id, agent_instance_id, agent_name): (Uuid, String, Uuid, String) =
-            sqlx::query_as(
-                "select space_id, runtime_id, agent_instance_id, agent_display_name
-                 from session_metadata
-                 where session_id = $1 and user_id = $2 and deletion_id is null",
-            )
-            .bind(session)
-            .bind(actor)
-            .fetch_optional(&self.pool)
-            .await?
-            .ok_or(AppError::NotFound)?;
+        let (space_id, runtime_id): (Uuid, String) = sqlx::query_as(
+            "select space_id, runtime_id from session_metadata
+             where session_id = $1 and user_id = $2 and deletion_id is null",
+        )
+        .bind(session)
+        .bind(actor)
+        .fetch_optional(&self.pool)
+        .await?
+        .ok_or(AppError::NotFound)?;
         let space = sessions::require_owner(&self.pool, actor, space_id, session)
             .await
             .map_err(dependency_error)?;
-        Ok(Conversation {
-            space,
-            runtime_id,
-            agent_instance_id,
-            agent_name,
-        })
+        Ok(Conversation { space, runtime_id })
     }
 
     /// The source's current content and organization, after checking `actor` may read it:

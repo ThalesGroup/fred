@@ -143,9 +143,8 @@ pub(crate) async fn upload_response(
 /// Copy a document, or a conversation's draft, into this folder as a new document; the
 /// source stays where it is. A name already taken gets a number, `name (2).ext`: the
 /// receipt holds the final name. The copy is stored, counted and, with `profile`,
-/// processed like an upload. Replaying the key of a failed copy retries it. An agent's
-/// action accepted on its approval card names its `tool_call_id`: it stays in the
-/// conversation's space and records the agent.
+/// processed like an upload. Replaying the key of a failed copy retries it. A copy made
+/// here never records an agent: only an agent action the person accepts does.
 #[utoipa::path(post,path="/folders/{id}/documents/copies",params(("id"=Uuid,Path,description="Destination folder"),("Idempotency-Key"=Uuid,Header,description="Caller-chosen request UUID; replaying it is safe")),request_body=DocumentCopy,responses(
 (status=201,description="Copied",body=UploadReceipt),
 (status=200,description="Replay of a stored request key; the receipt is its last attempt's",body=UploadReceipt),
@@ -155,7 +154,7 @@ pub(crate) async fn upload_response(
 (status=408,description="`upload_timeout`",body=crate::error::ErrorBody),
 (status=409,description="`idempotency_conflict`, `upload_in_progress`, `upload_expired`, `knowledge_base_managed`, `content_changed` when a draft no longer matches its digest, or `name_conflict` when every numbered name is taken",body=crate::error::ErrorBody),
 (status=413,description="`file_too_large`",body=crate::error::ErrorBody),
-(status=422,description="`quota_exceeded`, `extension_changed`, `outside_conversation_space` for an agent's action outside its conversation's space, `agent_action_key`, or an invalid name or source",body=crate::error::ErrorBody),
+(status=422,description="`quota_exceeded`, `extension_changed`, or an invalid name or source",body=crate::error::ErrorBody),
 (status=429,description="`transfer_capacity`: honour `Retry-After`",body=crate::error::ErrorBody),
 (status=503,description="`storage_unavailable`, or `processing_unavailable` when a profile is requested",body=crate::error::ErrorBody)
 ))]
@@ -177,6 +176,7 @@ async fn copy_document(
             platform: &s.agent_catalog,
             bearer: headers.get(header::AUTHORIZATION),
         },
+        None,
     ))
     .await?;
     if let Some(document) = receipt.document_id {
