@@ -7936,6 +7936,13 @@ target receipt committed with the transcript and checkpoint supports retry
 after a successful copy even if the source disappears. A receipt-only request
 never creates the copy. One timeout includes cold SQL initialization.
 
+In the [single-user SQLite stack](../ops/migrations/local-conversation-forks.md)
+(2026-12-12), the private endpoints require a loopback peer, a loopback
+host and the local service credential. Only the local `admin` workspace
+can fork the anonymous Runtime history stored as `unknown`. Team, agent,
+session and checkpoint checks still apply. Before erasing a fork, the
+Runtime checks with Control Plane that this Runtime owns the pending erasure.
+
 The private `POST /agents/internal/conversation-fork-anchors` returns the
 eligible exchange IDs on a scoped source without exposing checkpoint IDs.
 Managed streams include the server exchange ID in the final event so the

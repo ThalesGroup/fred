@@ -40,6 +40,7 @@ from fred_core.scheduler import (
     TemporalClientProvider,
     resolve_scheduler_backend,
 )
+from fred_core.security.fork_workload import uses_loopback_credential
 from fred_core.sql import create_async_engine_from_config
 from fred_core.store import (
     ContentStore,
@@ -444,7 +445,12 @@ class ApplicationContext:
         """
         if self._runtime_http_client is None:
             self._runtime_http_client = httpx.AsyncClient(
-                timeout=_RUNTIME_HTTP_TIMEOUT_SECONDS
+                timeout=_RUNTIME_HTTP_TIMEOUT_SECONDS,
+                # Never route private loopback credentials through an environment proxy.
+                trust_env=not uses_loopback_credential(
+                    self.configuration.security,
+                    self.configuration.storage.postgres.sqlite_path,
+                ),
             )
         return self._runtime_http_client
 

@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING, Awaitable, Callable
 import httpx
 from fastapi import Request
 from fred_core.kpi.base_kpi_writer import BaseKPIWriter
+from fred_core.security.fork_workload import ForkWorkload, uses_loopback_credential
 from fred_core.sql import make_session_factory
 from fred_core.store.base_content_store import ContentStore
 from fred_core.tasks.service import TaskService
@@ -141,6 +142,7 @@ class ProductServiceDependencies:
     )
     get_content_store: Callable[[], ContentStore] | None = None
     get_service_bearer: Callable[[], Awaitable[str]] | None = None
+    fork_workload: ForkWorkload = ForkWorkload()
 
 
 def build_product_service_dependencies(
@@ -161,8 +163,16 @@ def build_product_service_dependencies(
     Example:
     - `deps = build_product_service_dependencies(container)`
     """
+    config = container.configuration
     return ProductServiceDependencies(
-        configuration=container.configuration,
+        configuration=config,
+        fork_workload=ForkWorkload(
+            client_id=config.security.m2m.client_id,
+            loopback_only=config.app.address in {"127.0.0.1", "::1", "localhost"}
+            and uses_loopback_credential(
+                config.security, config.storage.postgres.sqlite_path
+            ),
+        ),
         team_dependencies=build_team_service_dependencies(container),
         get_agent_instance_store=container.get_agent_instance_store,
         get_agent_marketplace_store=container.get_agent_marketplace_store,

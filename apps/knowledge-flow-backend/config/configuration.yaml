@@ -303,6 +303,8 @@ processing:
 #   - suffix: ".csv"
 #     class_path: knowledge_flow_backend.core.processors.input.fast_text_processor.fast_lite_csv_processor.FastLiteCsvProcessor
 security:
+  # Single-user SQLite stack only. Internal fork calls require a private loopback credential.
+  conversation_fork_client_id: local-dev
   m2m:
     enabled: false
     client_id: "knowledge-flow"

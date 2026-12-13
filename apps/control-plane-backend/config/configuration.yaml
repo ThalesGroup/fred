@@ -24,10 +24,10 @@ observability:
     process_metrics_interval_sec: 0
 
 scheduler:
-  enabled: false
+  enabled: true
   # temporal: requires Temporal server + run-worker process
-  # memory: execute lifecycle pass in API process (no worker needed)
-  backend: temporal
+  # memory: run tasks in the API process, as for local ingestion
+  backend: memory
   temporal:
     host: localhost:7233
     namespace: default
@@ -36,6 +36,8 @@ scheduler:
     connect_timeout_seconds: 5
 
 security:
+  # Single-user SQLite stack only. Internal fork calls require a private loopback credential.
+  conversation_fork_client_id: local-dev
   m2m:
     enabled: false
     realm_url: http://localhost:8080/realms/app
