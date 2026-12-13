@@ -30,7 +30,7 @@ export interface LinkDeliverableDialogProps {
   onLink: (documentId: string) => void;
 }
 
-/** Picks one existing project document for a deliverable: folders on the left, documents on the right. */
+/** Picks one existing project document for a deliverable: folders on the left, the current folder's subfolders then documents on the right. */
 export function LinkDeliverableDialog({
   open,
   spaceId,
@@ -106,7 +106,7 @@ export function LinkDeliverableDialog({
   );
 
   const documentsLabel = t("rework.processes.project.linkDocuments");
-  const renderPane = (): { header: string; content: ReactNode } => {
+  const renderPane = (): { header?: string; headerDetail?: string; content: ReactNode } => {
     if (search) {
       const matches = Object.values(listings)
         .flatMap((listing) => listing.documents)
@@ -131,11 +131,8 @@ export function LinkDeliverableDialog({
       };
     }
     const listing = listings[currentFolder];
-    const path = folderPath(currentFolder || null);
     return {
-      header: listing
-        ? `${path} · ${t("rework.processes.project.linkCount", { count: listing.documents.length })}`
-        : path,
+      headerDetail: listing && t("rework.processes.project.linkCount", { count: listing.documents.length }),
       content: (
         <>
           {failed[currentFolder] && loadError(currentFolder)}
@@ -193,6 +190,7 @@ export function LinkDeliverableDialog({
           </div>
         }
         header={pane.header}
+        headerDetail={pane.headerDetail}
       >
         {pane.content}
       </FolderPicker>

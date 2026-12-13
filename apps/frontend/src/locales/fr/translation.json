@@ -4893,6 +4893,7 @@
         "resize": "Redimensionner l'arborescence",
         "expand": "Déplier {{name}}",
         "collapse": "Replier {{name}}",
+        "path": "Emplacement",
         "loadMore": "Charger plus de fichiers",
         "retry": "Réessayer le chargement"
       },

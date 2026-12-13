@@ -4893,6 +4893,7 @@
         "resize": "Resize folder tree",
         "expand": "Expand {{name}}",
         "collapse": "Collapse {{name}}",
+        "path": "Location",
         "loadMore": "Load more files",
         "retry": "Retry loading files"
       },

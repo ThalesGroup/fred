@@ -3,11 +3,11 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+/* Rows as in the Documents page's tree: full width, 32px, no gap. */
 .tree {
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  padding: var(--spacing-xs);
+  padding: var(--spacing-2xs) 0;
   min-width: 0;
   min-height: 0;
   overflow-y: auto;
@@ -15,31 +15,34 @@
 }
 
 .list {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
-.folderRow {
+.row {
   display: flex;
   align-items: center;
-  border-radius: var(--radius-s);
-  padding-right: var(--spacing-xs);
+  width: 100%;
+  min-width: 0;
+  min-height: 32px;
   color: var(--on-surface);
 }
 
-.chevronSpace {
-  visibility: hidden;
+.row:hover:not(.selected) {
+  background: var(--surface-container-high);
 }
 
-.folderButton {
+.selected {
+  background: var(--secondary-container);
+  color: var(--on-secondary-container);
+}
+
+.name {
   display: flex;
   flex: 1;
   align-items: center;
-  gap: var(--spacing-xs);
+  gap: var(--spacing-2xs);
   cursor: pointer;
   border: 0;
   background: transparent;
@@ -51,21 +54,19 @@
   text-align: left;
 }
 
-.folderRow:hover:not(.selected) {
-  background: var(--surface-container-high);
-}
-
-.selected {
-  background: var(--secondary-container);
-  color: var(--on-secondary-container);
-}
-
-.folderButton:focus-visible {
+.name:focus-visible {
   outline: 2px solid var(--primary);
   outline-offset: -2px;
 }
 
-.name {
+.icon {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  font-size: 18px;
+}
+
+.label {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

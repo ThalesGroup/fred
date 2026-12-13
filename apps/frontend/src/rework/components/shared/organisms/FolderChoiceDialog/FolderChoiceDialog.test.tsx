@@ -18,6 +18,9 @@ vi.mock("../../../../../slices/controlPlane/controlPlaneApiEnhancements", () => 
   useMySpacesQuery: () => ({ currentData: [] }),
 }));
 import { FolderChoiceDialog } from "./FolderChoiceDialog";
+import { localStorageKey } from "../../../../../hooks/useLocalStorageState";
+
+const STORED_WIDTH = localStorageKey("folder-picker:tree:width");
 
 let container: HTMLDivElement;
 let root: Root;
@@ -55,12 +58,16 @@ const paneRows = () => [
 ];
 // The icon is a ligature: the name is the text after it.
 const subfolderRows = () => paneRows().map((row) => row.children[1]?.textContent);
-const treeRow = (name: string) =>
-  [
-    ...document.body.querySelectorAll<HTMLButtonElement>(
-      'nav[aria-label="rework.resources.copyDialog.folders"] button[aria-pressed]',
-    ),
-  ].find((row) => row.textContent === name);
+const treeRows = () => [
+  ...document.body.querySelectorAll<HTMLButtonElement>(
+    'nav[aria-label="rework.resources.copyDialog.folders"] button[aria-pressed]',
+  ),
+];
+const treeRow = (name: string) => treeRows().find((row) => row.lastElementChild?.textContent === name);
+const crumbs = () =>
+  [...document.body.querySelectorAll('nav[aria-label="rework.resources.tree.path"] li')].map(
+    (item) => item.firstElementChild!,
+  );
 const button = (label: string) =>
   [...document.body.querySelectorAll<HTMLButtonElement>("button")].find((item) => item.textContent === label);
 const settle = () => act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
@@ -110,9 +117,13 @@ describe("FolderChoiceDialog", () => {
     await settle();
     expect(treeRow("livrables")?.getAttribute("aria-pressed")).toBe("true");
     expect(document.body.querySelector('button[aria-label="rework.resources.tree.collapse:phase-1"]')).not.toBeNull();
-    const text = document.body.textContent ?? "";
-    expect(text).toContain("phase-1 / livrables");
-    expect(text).toContain("rework.resources.copyDialog.noSubfolders");
+    expect(crumbs().map((crumb) => crumb.textContent)).toEqual([
+      "rework.resources.copyDialog.root",
+      "phase-1",
+      "livrables",
+    ]);
+    expect(crumbs()[2].getAttribute("aria-current")).toBe("page");
+    expect(document.body.textContent).toContain("rework.resources.copyDialog.noSubfolders");
 
     await act(async () => button("rework.resources.moveDialog.confirm")?.click());
     expect(onChoose).toHaveBeenCalledExactlyOnceWith({
@@ -121,6 +132,77 @@ describe("FolderChoiceDialog", () => {
       folderName: "livrables",
       processingEnabled: false,
     });
+  });
+
+  it("starts the tree at the top-level folders, each with a chevron", async () => {
+    await renderDialog();
+    expect(treeRows().map((row) => row.lastElementChild?.textContent)).toEqual(["phase-1", "moved"]);
+    expect(treeRows().some((row) => row.getAttribute("aria-pressed") === "true")).toBe(false);
+    const chevron = document.body.querySelector<HTMLButtonElement>(
+      'button[aria-label="rework.resources.tree.expand:phase-1"]',
+    )!;
+    expect(chevron.getAttribute("aria-expanded")).toBe("false");
+    expect(document.body.querySelector('button[aria-label="rework.resources.tree.expand:moved"]')).not.toBeNull();
+
+    await act(async () => chevron.click());
+    await settle();
+    expect(treeRow("livrables")).toBeDefined();
+    expect(
+      document.body
+        .querySelector('button[aria-label="rework.resources.tree.collapse:phase-1"]')
+        ?.getAttribute("aria-expanded"),
+    ).toBe("true");
+  });
+
+  it("opens the top level from the breadcrumb, where only a moved folder can go", async () => {
+    const onChoose = await renderDialog({ folderId: "phase-1" });
+    await act(async () => (crumbs()[0] as HTMLButtonElement).click());
+    await settle();
+    expect(subfolderRows()).toEqual(["phase-1", "moved"]);
+    expect(crumbs().map((crumb) => crumb.textContent)).toEqual(["rework.resources.copyDialog.root"]);
+    expect(document.body.textContent).toContain("rework.resources.moveDialog.chooseFolder");
+    expect(button("rework.resources.moveDialog.confirm")?.disabled).toBe(true);
+    expect(onChoose).not.toHaveBeenCalled();
+
+    act(() => root.unmount());
+    root = createRoot(container);
+    const onChooseFolder = await renderDialog({ folderId: "phase-1", choice: { kind: "move", folderId: "moved" } });
+    await act(async () => (crumbs()[0] as HTMLButtonElement).click());
+    await settle();
+    await act(async () => button("rework.resources.moveDialog.confirm")?.click());
+    expect(onChooseFolder).toHaveBeenCalledExactlyOnceWith({
+      spaceId: "space-1",
+      folderId: "",
+      folderName: "rework.resources.copyDialog.root",
+      processingEnabled: false,
+    });
+  });
+
+  it("resizes the tree from its handle, within bounds, and keeps the width for every picker", async () => {
+    window.localStorage.removeItem(STORED_WIDTH);
+    await renderDialog();
+    const handle = document.body.querySelector<HTMLElement>('[role="separator"]')!;
+    expect(handle.getAttribute("aria-label")).toBe("rework.resources.tree.resize");
+    expect(handle.getAttribute("aria-valuenow")).toBe("240");
+    expect(handle.getAttribute("aria-valuemin")).toBe("180");
+    expect(handle.getAttribute("aria-valuemax")).toBe("360");
+
+    const press = (key: string) =>
+      act(() => handle.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true })));
+    press("ArrowRight");
+    expect(handle.getAttribute("aria-valuenow")).toBe("256");
+    press("End");
+    expect(handle.getAttribute("aria-valuenow")).toBe("360");
+    press("Home");
+    press("ArrowLeft");
+    expect(handle.getAttribute("aria-valuenow")).toBe("180");
+    expect(window.localStorage.getItem(STORED_WIDTH)).toBe("180");
+
+    act(() => root.unmount());
+    root = createRoot(container);
+    await renderDialog({ choice: { kind: "copy" } });
+    expect(document.body.querySelector('[role="separator"]')?.getAttribute("aria-valuenow")).toBe("180");
+    window.localStorage.removeItem(STORED_WIDTH);
   });
 
   it("never lists a moved folder as a destination", async () => {

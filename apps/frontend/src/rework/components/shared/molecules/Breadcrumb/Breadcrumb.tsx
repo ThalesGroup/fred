@@ -30,6 +30,8 @@ export interface BreadcrumbProps {
   segments: BreadcrumbSegment[];
   /** Accessible name of the navigation landmark, for localized consumers. */
   label?: string;
+  /** One line in a smaller type, long labels ellipsized, e.g. in a dialog pane's header. */
+  compact?: boolean;
 }
 
 /**
@@ -41,13 +43,13 @@ export interface BreadcrumbProps {
  * Not tied to any domain — any feature with a drill-down hierarchy can reuse
  * this by supplying its own segments and `onClick` handlers.
  */
-export function Breadcrumb({ segments, label = "Breadcrumb" }: BreadcrumbProps) {
+export function Breadcrumb({ segments, label = "Breadcrumb", compact = false }: BreadcrumbProps) {
   if (segments.length === 0) return null;
 
   const lastIndex = segments.length - 1;
 
   return (
-    <nav aria-label={label} className={styles.nav}>
+    <nav aria-label={label} className={`${styles.nav} ${compact ? styles.compact : ""}`}>
       <ol className={styles.list}>
         {segments.map((segment, index) => {
           const isCurrent = index === lastIndex;

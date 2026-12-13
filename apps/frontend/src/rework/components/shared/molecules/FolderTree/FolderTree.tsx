@@ -1,76 +1,46 @@
 // Copyright Thales 2026
 // SPDX-License-Identifier: Apache-2.0
 
-import { useEffect, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import Icon from "@shared/atoms/Icon/Icon.tsx";
 import IconButton from "@shared/atoms/IconButton/IconButton.tsx";
+import { FOLDER_ICON } from "../../../../utils/fileIconSpec.ts";
 import { ROOT_FOLDER, type FolderListing } from "./useFolderListings";
 import styles from "./FolderTree.module.css";
 
+/** Per level, as in the Documents page's tree. */
+const TREE_INDENT = 8;
+
 export interface FolderTreeProps {
   listings: Record<string, FolderListing>;
-  load: (parentId: string) => Promise<FolderListing | undefined>;
-  /** Folders shown open; `ROOT_FOLDER` is always open. */
+  /** Folders shown open; the top level always is. */
   expanded: string[];
   onToggle: (folderId: string) => void;
-  /** The chosen folder, or `ROOT_FOLDER`. */
+  /** The chosen folder, or `ROOT_FOLDER`, which no row stands for. */
   current: string;
   onSelect: (folderId: string) => void;
-  rootLabel: string;
   ariaLabel: string;
   /** A folder left out with its subfolders, e.g. one being moved. */
   hidden?: string;
-  /** Shown under the root row, e.g. a load error. */
+  /** Shown above the folders, e.g. a load error. */
   children?: ReactNode;
   className?: string;
 }
 
-/** One space's folders as a tree: a folder shows a chevron once it is known to hold folders. */
+/** One space's folders as a tree, from its top-level folders, each with a chevron as in the Documents page. */
 export function FolderTree({
   listings,
-  load,
   expanded,
   onToggle,
   current,
   onSelect,
-  rootLabel,
   ariaLabel,
   hidden,
   children,
   className,
 }: FolderTreeProps) {
   const { t } = useTranslation();
-  // Read one level ahead, so chevrons appear only where there is something to open.
-  useEffect(() => {
-    for (const parentId of [ROOT_FOLDER, ...expanded]) {
-      listings[parentId]?.folders.forEach((folder) => void load(folder.id));
-    }
-  }, [expanded, listings, load]);
-
-  const row = (id: string, name: string, depth: number, chevron: ReactNode) => (
-    <div
-      className={`${styles.folderRow} ${current === id ? styles.selected : ""}`}
-      style={depth ? { paddingLeft: `calc(${depth} * var(--spacing-s))` } : undefined}
-    >
-      {chevron ?? (
-        // An unseen chevron keeps the room of a real one, so every row lines up.
-        <IconButton
-          type="button"
-          variant="icon"
-          size="medium"
-          color="on-surface-retreat"
-          icon={{ category: "outlined", type: "chevron_right" }}
-          className={styles.chevronSpace}
-          tabIndex={-1}
-          aria-hidden
-          disabled
-        />
-      )}
-      <button type="button" className={styles.folderButton} aria-pressed={current === id} onClick={() => onSelect(id)}>
-        <span className={styles.name}>{name}</span>
-      </button>
-    </div>
-  );
 
   const renderFolders = (parentId: string, depth: number): ReactNode => {
     const folders = listings[parentId]?.folders.filter((folder) => folder.id !== hidden);
@@ -79,24 +49,41 @@ export function FolderTree({
       <ul className={styles.list}>
         {folders.map((folder) => {
           const isExpanded = expanded.includes(folder.id);
-          const leaf = !listings[folder.id]?.folders.some((child) => child.id !== hidden);
-          const chevron = leaf ? null : (
-            <IconButton
-              type="button"
-              variant="icon"
-              size="medium"
-              color="on-surface-retreat"
-              icon={{ category: "outlined", type: isExpanded ? "expand_more" : "chevron_right" }}
-              aria-label={t(isExpanded ? "rework.resources.tree.collapse" : "rework.resources.tree.expand", {
-                name: folder.name,
-              })}
-              aria-expanded={isExpanded}
-              onClick={() => onToggle(folder.id)}
-            />
-          );
+          const isCurrent = current === folder.id;
           return (
             <li key={folder.id}>
-              {row(folder.id, folder.name, depth, chevron)}
+              <div
+                className={`${styles.row} ${isCurrent ? styles.selected : ""}`}
+                style={{ paddingLeft: `${depth * TREE_INDENT + 4}px` }}
+              >
+                <IconButton
+                  type="button"
+                  variant="icon"
+                  size="2xs"
+                  color="on-surface-retreat"
+                  icon={{ category: "outlined", type: isExpanded ? "expand_more" : "chevron_right" }}
+                  aria-label={t(isExpanded ? "rework.resources.tree.collapse" : "rework.resources.tree.expand", {
+                    name: folder.name,
+                  })}
+                  aria-expanded={isExpanded}
+                  onClick={(event) => {
+                    // A double-click on the name toggles already.
+                    if (event.detail <= 1) onToggle(folder.id);
+                  }}
+                />
+                <button
+                  type="button"
+                  className={styles.name}
+                  aria-pressed={isCurrent}
+                  onClick={() => onSelect(folder.id)}
+                  onDoubleClick={() => onToggle(folder.id)}
+                >
+                  <span className={styles.icon} style={{ color: FOLDER_ICON.color }} aria-hidden>
+                    <Icon category="outlined" type={FOLDER_ICON.type} filled={FOLDER_ICON.filled} />
+                  </span>
+                  <span className={styles.label}>{folder.name}</span>
+                </button>
+              </div>
               {isExpanded && renderFolders(folder.id, depth + 1)}
             </li>
           );
@@ -107,9 +94,8 @@ export function FolderTree({
 
   return (
     <nav className={`${styles.tree} ${className ?? ""}`} aria-label={ariaLabel}>
-      {row(ROOT_FOLDER, rootLabel, 0, null)}
       {children}
-      {renderFolders(ROOT_FOLDER, 1)}
+      {renderFolders(ROOT_FOLDER, 0)}
     </nav>
   );
 }

@@ -91,3 +91,36 @@
   color: var(--on-surface-retreat);
   font-size: 1rem;
 }
+
+/* One line: every segment shrinks, its label ellipsized. */
+.compact .list {
+  flex-wrap: nowrap;
+  overflow: hidden;
+}
+
+.compact .item {
+  flex-shrink: 1;
+}
+
+.compact .separator {
+  flex-shrink: 0;
+}
+
+.compact .link,
+.compact .current,
+.compact .plain {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow-wrap: normal;
+}
+
+.compact .link,
+.compact .plain {
+  font: var(--font-label-medium);
+}
+
+.compact .current {
+  font: var(--font-label-medium-emphasized);
+}

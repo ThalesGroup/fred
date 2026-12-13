@@ -5,15 +5,9 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Dialog } from "@shared/molecules/Dialog/Dialog";
 import Select from "@shared/molecules/Select/Select.tsx";
-import {
-  FolderPicker,
-  FolderPickerList,
-  FolderPickerNote,
-  FolderPickerRow,
-} from "@shared/molecules/FolderPicker/FolderPicker";
+import { FolderPicker, FolderPickerNote } from "@shared/molecules/FolderPicker/FolderPicker";
 import { useFolderPicker } from "@shared/molecules/FolderPicker/useFolderPicker";
 import { ROOT_FOLDER } from "@shared/molecules/FolderTree/useFolderListings";
-import { FOLDER_ICON } from "../../../../utils/fileIconSpec.ts";
 import { useMySpacesQuery } from "../../../../../slices/controlPlane/controlPlaneApiEnhancements";
 
 export interface FolderDestination {
@@ -80,8 +74,7 @@ function Destination({
     );
   }, [current, here, listing, name, onChange]);
 
-  const path = current ? (opened?.ancestors.map((folder) => folder.name).join(" / ") ?? "") : root;
-  const subfolders = opened?.folders.filter((folder) => folder.id !== move?.folderId) ?? [];
+  const noSubfolders = !!opened && !opened.folders.some((folder) => folder.id !== move?.folderId);
 
   return (
     <FolderPicker
@@ -91,7 +84,6 @@ function Destination({
       hidden={move?.folderId}
       treeNote={failed[ROOT_FOLDER] && <FolderPickerNote role="alert">{t("common.loadingError")}</FolderPickerNote>}
       top={top}
-      header={path}
       footer={
         <FolderPickerNote kind="hint" role="status">
           {here
@@ -108,21 +100,7 @@ function Destination({
         <FolderPickerNote role="alert">{t("common.loadingError")}</FolderPickerNote>
       )}
       {!opened && !failed[current] && <FolderPickerNote>{t("rework.loading")}</FolderPickerNote>}
-      {subfolders.length > 0 && (
-        <FolderPickerList label={t("rework.resources.copyDialog.subfolders")}>
-          {subfolders.map((folder) => (
-            <FolderPickerRow
-              key={folder.id}
-              icon={FOLDER_ICON}
-              name={folder.name}
-              onClick={() => void picker.open(folder.id)}
-            />
-          ))}
-        </FolderPickerList>
-      )}
-      {opened && !subfolders.length && (
-        <FolderPickerNote>{t("rework.resources.copyDialog.noSubfolders")}</FolderPickerNote>
-      )}
+      {noSubfolders && <FolderPickerNote>{t("rework.resources.copyDialog.noSubfolders")}</FolderPickerNote>}
     </FolderPicker>
   );
 }

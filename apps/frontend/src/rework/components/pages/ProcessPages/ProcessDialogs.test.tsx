@@ -207,18 +207,50 @@ describe("LinkDeliverableDialog", () => {
     [...document.body.querySelectorAll<HTMLButtonElement>("button[aria-pressed]")].find((item) =>
       item.textContent?.includes(name),
     );
+  const subfolderRows = () => [
+    ...document.body.querySelectorAll<HTMLButtonElement>(
+      'ul[aria-label="rework.resources.copyDialog.subfolders"] button',
+    ),
+  ];
+  const crumbs = () =>
+    [...document.body.querySelectorAll('nav[aria-label="rework.resources.tree.path"] li')].map(
+      (item) => item.firstElementChild as HTMLElement,
+    );
 
   it("opens on the activity's Livrables folder with its path expanded", async () => {
     await renderDialog();
     const text = document.body.textContent ?? "";
     expect(text).toContain("rework.processes.project.linkExpected:Synthèse du DCE");
-    expect(text).toContain("phase-1 / livrables · rework.processes.project.linkCount:1");
+    expect(crumbs().map((crumb) => crumb.textContent)).toEqual([
+      "rework.processes.project.linkRoot",
+      "phase-1",
+      "livrables",
+    ]);
+    expect(text).toContain("· rework.processes.project.linkCount:1");
     expect(row("livrables")?.getAttribute("aria-pressed")).toBe("true");
-    expect(
-      document.body.querySelector('button[aria-label="rework.resources.tree.collapse:phase-1"]'),
-    ).not.toBeNull();
+    expect(document.body.querySelector('button[aria-label="rework.resources.tree.collapse:phase-1"]')).not.toBeNull();
     expect(browse.mock.calls.every(([args]) => args.id === "project-1")).toBe(true);
     expect(text).not.toContain("brief.docx");
+  });
+
+  it("lists the current folder's subfolders before its documents, and opens one on a click", async () => {
+    await renderDialog();
+    await act(async () => crumbs()[1].click());
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
+    expect(subfolderRows().map((item) => item.lastElementChild?.textContent)).toEqual(["livrables"]);
+    const rows = [...document.body.querySelectorAll<HTMLButtonElement>("ul button")];
+    expect(rows.findIndex((item) => item.textContent?.includes("brief.docx"))).toBeGreaterThan(
+      rows.indexOf(subfolderRows()[0]),
+    );
+
+    await act(async () => subfolderRows()[0].click());
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
+    expect(crumbs()[crumbs().length - 1]?.textContent).toBe("livrables");
+    expect(row("synthese.docx")).toBeDefined();
+
+    await act(async () => crumbs()[0].click());
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
+    expect(subfolderRows().map((item) => item.lastElementChild?.textContent)).toEqual(["phase-1"]);
   });
 
   it("links the selected document, and only once one is selected", async () => {
@@ -261,6 +293,7 @@ describe("LinkDeliverableDialog", () => {
     expect(row("synthese-2.docx")?.textContent).toContain("phase-2");
     expect(row("synthese-racine.docx")?.textContent).toContain("rework.processes.project.linkRoot");
     expect(text).not.toContain("brief.docx");
+    expect(subfolderRows()).toEqual([]);
     await act(async () => row("synthese-2.docx")?.click());
     await act(async () => button("rework.processes.project.linkConfirm")?.click());
     expect(onLink).toHaveBeenCalledWith("synthese-2");
