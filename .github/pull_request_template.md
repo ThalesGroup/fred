@@ -42,6 +42,13 @@
      which endpoint, which component, and what it now does differently.
      Two or three sentences is enough. Ten vague words is not. -->
 
+### Architecture decisions and Weaver porting notes
+
+<!-- During the transition, follow AGENTS.md#temporary-weaver-porting-notes.
+     What did this PR decide and why? What must Weaver preserve, what is
+     specific to Swift, and how can someone verify parity? Link dependencies
+     and flag unknowns. If nothing needs porting, briefly explain why. -->
+
 ---
 
 ## 4. Proof of quality
