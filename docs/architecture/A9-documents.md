@@ -239,8 +239,11 @@ with a new inclusion command that keeps its inclusion (`retrievable::reproject`)
 the move's transaction: it is out of search while the worker writes the new placement
 on its chunks, then is found where it now is. The deferred `document_moved` and
 `folder_moved` triggers refuse a move that leaves a document in search without that
-command. A command not delivered keeps the document out of search until its
-inclusion is requested again, as for any inclusion command.
+command. Like any inclusion command, it is delivered right after commit and then
+again by the processing dispatcher until the worker confirms it
+(`dispatch::redeliver_retrievals`); the workflow id is the command's id and SQL fences
+the writer, so a lost delivery only delays the document's return to search. Anyone
+with Write asking for the same inclusion is answered from the same command.
 
 Refusals change nothing: `name_conflict` (a live document or pending upload of that
 name, or a sibling folder), `processing_active` (processing or an inclusion command

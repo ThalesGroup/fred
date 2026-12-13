@@ -6,7 +6,7 @@ use super::{config::ProcessingConfig, models::Stage};
 use anyhow::{Context, Result};
 use chrono::DateTime;
 use chrono::Utc;
-use futures::{TryStreamExt, stream};
+use futures::{StreamExt, TryStreamExt, stream};
 use sqlx::{PgPool, postgres::PgListener, types::Json};
 use std::time::Duration;
 use temporalio_client::{
@@ -390,6 +390,7 @@ pub async fn run(pool: PgPool, config: ProcessingConfig) {
     interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let mut client = None;
     let mut listener = None;
+    let mut redelivery = tokio::time::Instant::now();
     loop {
         // Listening precedes the first immediate tick, so no commit falls between them.
         if listener.is_none() {
@@ -401,12 +402,17 @@ pub async fn run(pool: PgPool, config: ProcessingConfig) {
             client = connect(&config).await.ok();
         }
         if let Some(c) = client.as_ref() {
-            if drain(&pool, &config, c).await.is_err() {
+            let due = tokio::time::Instant::now() >= redelivery;
+            if drain(&pool, &config, c).await.is_err()
+                || (due && redeliver_retrievals(&pool, &config, c).await.is_err())
+            {
                 client = None;
                 tracing::warn!(
                     error_code = "processing_dispatch_retry",
                     "Processing dispatcher will reconnect"
                 );
+            } else if due {
+                redelivery = tokio::time::Instant::now() + RECONCILE_INTERVAL;
             }
         } else {
             // Expire queued work even during an extended Temporal outage.
@@ -419,17 +425,37 @@ pub async fn run(pool: PgPool, config: ProcessingConfig) {
     }
 }
 
-/// A document retains the command until KF confirms it. Replays never launch a second writer.
+/// A document retains its inclusion command until KF confirms it, so the command is its
+/// own outbox: delivered right after its commit, then again from `redeliver_retrievals`
+/// until confirmed. The workflow id is the operation, and SQL fences the writer, so a
+/// redelivery never launches a second writer.
 pub async fn deliver_retrieval(
     config: &ProcessingConfig,
     installation: Uuid,
     document: Uuid,
     operation: Uuid,
 ) -> Result<()> {
-    let mut client = connect(config).await?;
+    retrieval(
+        &mut connect(config).await?,
+        config,
+        installation,
+        document,
+        operation,
+    )
+    .await
+}
+
+async fn retrieval(
+    client: &mut Client,
+    config: &ProcessingConfig,
+    installation: Uuid,
+    document: Uuid,
+    operation: Uuid,
+) -> Result<()> {
+    let workflow_id = format!("manager-retrievable-{installation}-{operation}");
     let request = StartWorkflowExecutionRequest {
         namespace: config.temporal.namespace.clone(),
-        workflow_id: format!("manager-retrievable-{installation}-{operation}"),
+        workflow_id: workflow_id.clone(),
         workflow_type: Some(WorkflowType {
             name: "SetDocumentRetrievable".into(),
         }),
@@ -447,7 +473,7 @@ pub async fn deliver_retrieval(
             }],
         }),
         identity: "control-plane-processing".into(),
-        request_id: Uuid::new_v4().to_string(),
+        request_id: operation.to_string(),
         workflow_id_reuse_policy: 2, // ALLOW_DUPLICATE_FAILED_ONLY; SQL fences the writer.
         workflow_id_conflict_policy: 1,
         ..Default::default()
@@ -466,7 +492,7 @@ pub async fn deliver_retrieval(
                     DescribeWorkflowExecutionRequest {
                         namespace: config.temporal.namespace.clone(),
                         execution: Some(WorkflowExecution {
-                            workflow_id: format!("manager-retrievable-{installation}-{operation}"),
+                            workflow_id,
                             run_id: String::new(),
                         }),
                     },
@@ -482,4 +508,33 @@ pub async fn deliver_retrieval(
         }
         Err(_) => anyhow::bail!("retrieval delivery uncertain"),
     }
+}
+
+/// Delivers every unconfirmed inclusion command again: one whose delivery after its
+/// commit was lost (an outage during a move or a toggle) is not stranded out of search.
+pub async fn redeliver_retrievals(
+    pool: &PgPool,
+    config: &ProcessingConfig,
+    client: &Client,
+) -> Result<()> {
+    let commands: Vec<(Uuid, Uuid, Uuid)> = sqlx::query_as(
+        "select s.namespace, d.id, d.retrieval_id from document d
+         cross join document_storage s where s.singleton and d.retrievable_pending",
+    )
+    .fetch_all(pool)
+    .await?;
+    stream::iter(commands)
+        .for_each_concurrent(DISPATCH_CONCURRENCY, |(installation, document, operation)| {
+            let mut client = client.clone();
+            async move {
+                if let Err(error) =
+                    retrieval(&mut client, config, installation, document, operation).await
+                {
+                    tracing::warn!(document_id=%document, operation_id=%operation, error=%error,
+                        error_code="retrieval_delivery_uncertain", "Search inclusion will be redelivered");
+                }
+            }
+        })
+        .await;
+    Ok(())
 }

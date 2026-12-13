@@ -1324,7 +1324,7 @@ async fn document_cleanup_skips_a_contended_organization_without_starving_other_
 }
 
 #[path = "document_processing.rs"]
-mod processing;
+pub(crate) mod processing;
 
 // Proves: I22, I25
 #[tokio::test]

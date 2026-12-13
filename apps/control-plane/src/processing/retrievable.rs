@@ -204,36 +204,31 @@ impl Processing {
             return Ok(updated);
         }
         let previous: Columns = sqlx::query_as(COMMAND).bind(id).fetch_one(&mut *tx).await?;
-        let command = match command(previous) {
+        let operation = match command(previous) {
+            // The same inclusion requested again, by anyone, delivers the same command.
             Some(c) if !c.confirmed => {
-                if c.target != input.retrievable || c.actor != actor {
+                if c.target != input.retrievable {
                     return Err(conflict("retrieval_pending"));
                 }
-                c
+                c.id
             }
             // Publication and confirmation both record verified projection state.
             _ if document.retrievable == input.retrievable => return Ok(document),
-            _ => Command {
-                id: start(&mut tx, &[id], actor, Some(input.retrievable))
-                    .await?
-                    .0
-                    .first()
-                    .map(|(_, operation)| *operation)
-                    .ok_or(AppError::NotFound)?,
-                actor: actor.to_owned(),
-                target: input.retrievable,
-                phase: ProjectionPhase::Ready,
-                confirmed: false,
-            },
+            _ => start(&mut tx, &[id], actor, Some(input.retrievable))
+                .await?
+                .0
+                .first()
+                .map(|(_, operation)| *operation)
+                .ok_or(AppError::NotFound)?,
         };
         tx.commit().await?;
-        super::dispatch::deliver_retrieval(&self.config, self.installation, id, command.id)
+        super::dispatch::deliver_retrieval(&self.config, self.installation, id, operation)
             .await
             .map_err(|_| pending())?;
         // No connection or authorization lock is held while KF applies the projection.
         for _ in 0..50 {
             let current = self.retrieval_command(id).await?;
-            if current.id != command.id {
+            if current.id != operation {
                 return Err(conflict("retrieval_changed"));
             }
             if current.confirmed {
@@ -387,8 +382,8 @@ impl Reprojection {
         self.0.is_empty()
     }
 
-    /// Hands each command to the worker. One not delivered keeps its document out of
-    /// search until the same inclusion is requested again, which delivers it.
+    /// Hands each command to the worker right away; the processing dispatcher redelivers
+    /// one this misses (`dispatch::redeliver_retrievals`).
     pub async fn deliver(self, processing: Option<&Processing>) {
         for (document, operation) in self.0 {
             let delivered = match processing {
@@ -405,7 +400,7 @@ impl Reprojection {
             };
             if let Err(error) = delivered {
                 tracing::warn!(document_id=%document, operation_id=%operation, error=%error,
-                    "Search projection after a move not delivered");
+                    "Search projection after a move will be redelivered");
             }
         }
     }

@@ -310,6 +310,77 @@ async fn a_document_in_search_moves_with_its_index_projection() {
     assert_eq!(placement(&e, other.id).await, (Some(drafts.id), true, None));
 }
 
+// A projection whose delivery after the move was lost (here, no processing configured)
+// is not stranded: the dispatcher delivers every unconfirmed command again, by the same
+// workflow however often, and anyone asking for the same inclusion is answered the same.
+#[tokio::test]
+#[ignore = "needs Postgres and Docker: make test-integration"]
+async fn a_lost_reprojection_is_delivered_again() {
+    use crate::document_storage::processing::{ready_temporal, start_temporal};
+    use temporalio_client::{grpc::WorkflowService, tonic::Request};
+    use temporalio_common::protos::temporal::api::{
+        common::v1::WorkflowExecution, workflowservice::v1::DescribeWorkflowExecutionRequest,
+    };
+    let e = env().await;
+    let (_, team) = org_and_team(&e).await;
+    grant(&e, team.id, Role::Editor, "alice").await;
+    let drafts = folder(&e, team.id, None, "Brouillons").await;
+    let archives = folder(&e, team.id, None, "Archives").await;
+    let indexed = stored(&e, team.id, drafts.id, "indexed.pdf").await;
+    searchable(&e, indexed.id).await;
+    assert!(
+        move_document(&e.pool, None, "alice", indexed.id, archives.id)
+            .await
+            .unwrap()
+    );
+    sqlx::query("insert into document_storage(namespace,endpoint,bucket,prefix) values(gen_random_uuid(),'http://s3.invalid','originals','') on conflict do nothing")
+        .execute(&e.pool).await.unwrap();
+    let (operation, installation): (Uuid, Uuid) = sqlx::query_as(
+        "select d.retrieval_id, s.namespace from document d, document_storage s where d.id=$1",
+    )
+    .bind(indexed.id)
+    .fetch_one(&e.pool)
+    .await
+    .unwrap();
+    let (_temporal, host) = start_temporal();
+    let mut client = ready_temporal(&host).await;
+    let config: control_plane::processing::config::ProcessingConfig =
+        serde_json::from_value(json!({
+            "temporal":{"host":host,"namespace":"default","task_queue":"ingestion"},
+            "worker_contract_file":"unused.json",
+            "worker":{"issuer":"https://issuer.invalid","audience":"app","client_id":"worker"},
+            "derived":{"endpoint":"http://s3.invalid","bucket":"originals","allow_insecure":true}
+        }))
+        .unwrap();
+    for _ in 0..2 {
+        control_plane::processing::dispatch::redeliver_retrievals(&e.pool, &config, &client)
+            .await
+            .unwrap();
+    }
+    let workflow = client
+        .describe_workflow_execution(Request::new(DescribeWorkflowExecutionRequest {
+            namespace: "default".into(),
+            execution: Some(WorkflowExecution {
+                workflow_id: format!("manager-retrievable-{installation}-{operation}"),
+                run_id: String::new(),
+            }),
+        }))
+        .await
+        .unwrap()
+        .into_inner()
+        .workflow_execution_info
+        .unwrap();
+    assert_eq!(
+        workflow.status, 1,
+        "one running delivery of the same command"
+    );
+    // The command and the document's place out of search are unchanged until KF confirms.
+    assert_eq!(
+        placement(&e, indexed.id).await,
+        (Some(archives.id), false, Some(true))
+    );
+}
+
 // A folder moves with its whole subtree, by path, inside its space; never into itself,
 // over 15 levels, onto a name taken there, or with work in flight below it.
 #[tokio::test]

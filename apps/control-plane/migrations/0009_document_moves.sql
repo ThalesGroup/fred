@@ -32,6 +32,10 @@ end $$;
 comment on trigger kb_source_placement on document is
     'assertion: consistency - managed source placement and name are immutable; no document moves into a managed folder';
 
+-- Unconfirmed inclusion commands, which the processing dispatcher delivers again until
+-- the worker confirms them: a move starts up to 200 at once.
+create index document_retrieval_pending on document (id) where retrievable_pending;
+
 -- Whether a document's work in flight copies its placement: the busy rule, or an
 -- inclusion command not yet confirmed.
 create function document_placement_busy(uuid) returns boolean language sql stable as $$
