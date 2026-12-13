@@ -114,6 +114,7 @@ async fn retired_documents_do_not_reserve_folder_names_or_change_cleanup_ownersh
 #[ignore = "needs Postgres: make test-integration"]
 async fn parent_retirement_preserves_child_receipt_deadline_and_recreated_subtree() {
     let e = env().await;
+    bootstrap::grant_root(&e.pool, "root").await.unwrap();
     let (org, team) = org_and_team(&e).await;
     grant(&e, org.id, Role::Member, "writer").await;
     grant(&e, team.id, Role::Editor, "writer").await;
@@ -178,7 +179,6 @@ async fn parent_retirement_preserves_child_receipt_deadline_and_recreated_subtre
     assert_eq!(receipt(&e, child_receipt.id).await.folders_deleted, 1);
     assert!(db::folder(&e.pool, fresh_child.id).await.is_ok());
     // A space cleanup must not steal a folder job's manifest or retention.
-    bootstrap::grant_root(&e.pool, "root").await.unwrap();
     let retired = l
         .accept_folder(&e.pool, "writer", fresh.id, false)
         .await
