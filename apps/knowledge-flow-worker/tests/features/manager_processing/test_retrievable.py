@@ -22,7 +22,7 @@ from knowledge_flow_worker.features.manager_processing.retrievable_workflow impo
 def projection(monkeypatch):
     from knowledge_flow_worker.application_context import ApplicationContext
 
-    document, operation, generation, organization = uuid4(), uuid4(), uuid4(), uuid4()
+    document, operation, generation, organization, space = uuid4(), uuid4(), uuid4(), uuid4(), uuid4()
     ids = [str(uuid5(generation, str(i))) for i in (0, 2)]
     vectors = Mock()
     state = {
@@ -30,6 +30,8 @@ def projection(monkeypatch):
         "organization_id": str(organization),
         "operation_id": str(operation),
         "retrievable": False,
+        "space_id": str(space),
+        "folder_path": f"/{uuid4()}/",
         "confirmed": False,
         "phase": "ready",
         "manifest": {"generation": str(generation), "artifacts": [], "chunks": 2, "vectors": 2, "vector_ordinals": [0, 2], "rows": None},
@@ -76,12 +78,14 @@ def test_projection(projection, value):
     assert retrievable.set_document_retrievable(p.command)
     retrievable.record_retrievable_applied(p.command)
     retrievable.confirm_document_retrievable(p.command)
-    p.vectors.set_chunks_retrievable.assert_called_once_with(document_uid=p.command["document_id"], chunk_ids=p.ids, value=value)
-    p.vectors.verify_chunks_retrievable.assert_called_once_with(document_uid=p.command["document_id"], chunk_ids=p.ids, value=value)
+    # The current placement travels with the inclusion: a move's command rewrites it.
+    facts = {"retrievable": value, "space_id": p.state["space_id"], "folder_path": p.state["folder_path"]}
+    p.vectors.set_chunk_facts.assert_called_once_with(document_uid=p.command["document_id"], chunk_ids=p.ids, facts=facts)
+    p.vectors.verify_chunk_facts.assert_called_once_with(document_uid=p.command["document_id"], chunk_ids=p.ids, facts=facts)
     assert p.state["confirmed"]
     assert not retrievable.set_document_retrievable(p.command)
     retrievable.confirm_document_retrievable(p.command)
-    assert p.vectors.verify_chunks_retrievable.call_count == 1
+    assert p.vectors.verify_chunk_facts.call_count == 1
 
 
 def test_unknown_writer_cannot_be_confirmed_or_rewritten(projection):
@@ -90,13 +94,13 @@ def test_unknown_writer_cannot_be_confirmed_or_rewritten(projection):
         for action in (retrievable.set_document_retrievable, retrievable.confirm_document_retrievable):
             with pytest.raises(ApplicationError, match="retrieval_projection_uncertain"):
                 action(projection.command)
-    projection.vectors.set_chunks_retrievable.assert_not_called()
+    projection.vectors.set_chunk_facts.assert_not_called()
     projection.client.post.assert_not_called()
 
 
 def test_verification_failure_never_confirms(projection):
     projection.state["phase"] = "applied"
-    projection.vectors.verify_chunks_retrievable.side_effect = RuntimeError("partial")
+    projection.vectors.verify_chunk_facts.side_effect = RuntimeError("partial")
     with pytest.raises(RuntimeError):
         retrievable.confirm_document_retrievable(projection.command)
     projection.client.post.assert_not_called()
@@ -114,7 +118,7 @@ async def test_temporal_recovery(projection, failure):
     p.failures["confirm"] = 5 if failure == "closed" else int(failure == "temporary")
     p.failures["lost"] = failure == "lost"
     if failure == "uncertain":
-        p.vectors.set_chunks_retrievable.side_effect = RuntimeError("remote writer outcome unknown")
+        p.vectors.set_chunk_facts.side_effect = RuntimeError("remote writer outcome unknown")
     with ThreadPoolExecutor(max_workers=4) as executor:
         async with Worker(
             client,
@@ -138,7 +142,7 @@ async def test_temporal_recovery(projection, failure):
                     await run()
             else:
                 await run()
-            assert p.vectors.set_chunks_retrievable.call_count == 1
+            assert p.vectors.set_chunk_facts.call_count == 1
             if failure != "uncertain":
                 assert p.state["confirmed"]
                 with pytest.raises(WorkflowAlreadyStartedError):
@@ -154,9 +158,19 @@ def test_opensearch_partial_projection_is_not_a_success():
     for result in ({"updated": 1}, {"updated": 2, "timed_out": True}, {"updated": 2, "version_conflicts": 1}, {"updated": 2, "failures": [{"reason": "failed"}]}):
         store._client.update_by_query.return_value = result
         with pytest.raises(RuntimeError):
-            store.set_chunks_retrievable(document_uid="doc", chunk_ids=["published-1", "published-2"], value=False)
+            store.set_chunk_facts(document_uid="doc", chunk_ids=["published-1", "published-2"], facts={"retrievable": False})
     body = store._client.update_by_query.call_args.kwargs["body"]
     assert body["query"]["bool"]["filter"] == [{"ids": {"values": ["published-1", "published-2"]}}, {"term": {"metadata.document_uid": "doc"}}]
+    assert body["script"]["params"] == {"facts": {"retrievable": False}}
+
+
+def test_verification_rejects_a_stale_placement():
+    store = vector_store()
+    metadata = {"document_uid": "doc", "retrievable": True, "space_id": "s", "folder_path": "/old/"}
+    store._client.mget.return_value = {"docs": [{"_id": "a", "found": True, "_source": {"metadata": metadata}}]}
+    with pytest.raises(RuntimeError):
+        store.verify_chunk_facts(document_uid="doc", chunk_ids=["a"], facts={"retrievable": True, "space_id": "s", "folder_path": "/new/"})
+    assert store._client.mget.call_args.kwargs["params"] == {"_source_includes": "metadata.document_uid,metadata.retrievable,metadata.space_id,metadata.folder_path"}
 
 
 def vector_store():
@@ -194,7 +208,7 @@ def test_grouped_verification_rejects_invalid_elements(fault):
         docs[0]["error"] = {"reason": "failed shard"}
     store._client.mget.return_value = {"docs": docs}
     with pytest.raises(RuntimeError):
-        store.verify_chunks_retrievable(document_uid="doc", chunk_ids=["a", "b"], value=False)
+        store.verify_chunk_facts(document_uid="doc", chunk_ids=["a", "b"], facts={"retrievable": False})
 
 
 def test_grouped_verification_bounds_requests_and_source_fields():
@@ -207,7 +221,7 @@ def test_grouped_verification_bounds_requests_and_source_fields():
         return {"docs": [chunk(i) for i in reversed(kwargs["body"]["ids"])]}
 
     store._client.mget.side_effect = response
-    store.verify_chunks_retrievable(document_uid="doc", chunk_ids=ids, value=False)
+    store.verify_chunk_facts(document_uid="doc", chunk_ids=ids, facts={"retrievable": False})
     assert store._client.mget.call_count == 3
     assert [i for call in store._client.mget.call_args_list for i in call.kwargs["body"]["ids"]] == ids
 
@@ -216,7 +230,7 @@ def test_unsupported_store_rejects_verification():
     from fred_knowledge.vector.base_vector_store import BaseVectorStore
 
     with pytest.raises(NotImplementedError):
-        BaseVectorStore.verify_chunks_retrievable(None, document_uid="doc", chunk_ids=["a"], value=False)
+        BaseVectorStore.verify_chunk_facts(None, document_uid="doc", chunk_ids=["a"], facts={"retrievable": False})
 
 
 @pytest.mark.asyncio
@@ -231,7 +245,7 @@ async def test_terminated_workflow_cannot_overlap_a_live_writer(projection):
         entered.set()
         assert release.wait(30)
 
-    p.vectors.set_chunks_retrievable.side_effect = slow_write
+    p.vectors.set_chunk_facts.side_effect = slow_write
     client = await Client.connect(host)
     queue, workflow_id = str(uuid4()), str(uuid4())
     with ThreadPoolExecutor(max_workers=4) as executor:
@@ -248,7 +262,7 @@ async def test_terminated_workflow_cannot_overlap_a_live_writer(projection):
                 await handle.terminate("fixture: writer thread remains alive")
                 with pytest.raises(WorkflowFailureError):
                     await client.execute_workflow(SetDocumentRetrievable.run, p.command, id=workflow_id, task_queue=queue, id_reuse_policy=WorkflowIDReusePolicy.ALLOW_DUPLICATE_FAILED_ONLY)
-                assert p.vectors.set_chunks_retrievable.call_count == 1
+                assert p.vectors.set_chunk_facts.call_count == 1
                 assert p.state["phase"] == "writing" and not p.state["confirmed"]
             finally:
                 release.set()

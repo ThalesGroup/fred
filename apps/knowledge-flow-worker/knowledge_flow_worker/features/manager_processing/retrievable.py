@@ -1,6 +1,10 @@
 # Copyright Thales 2026
 # SPDX-License-Identifier: Apache-2.0
-"""One fenced writer, then repeatable projection verification and SQL confirmation."""
+"""One fenced writer, then repeatable projection verification and SQL confirmation.
+
+The projection writes the document's current inclusion and placement on its chunks, so
+an inclusion command started by a move also carries the new placement.
+"""
 
 from contextlib import contextmanager
 from uuid import UUID, uuid5
@@ -51,7 +55,7 @@ def set_document_retrievable(command: dict) -> bool:
         callback(client, path, work, "claim")
         if not ids:
             raise ManagerError("indexing_failed", permanent=True)
-        context.get_corpus_store(work.organization_id, corpus_generation=work.corpus_generation).set_chunks_retrievable(document_uid=str(work.document_id), chunk_ids=ids, value=work.retrievable)
+        context.get_corpus_store(work.organization_id, corpus_generation=work.corpus_generation).set_chunk_facts(document_uid=str(work.document_id), chunk_ids=ids, facts=work.facts)
         return True
 
 
@@ -71,7 +75,5 @@ def confirm_document_retrievable(command: dict) -> None:
         if work.phase != "applied":
             raise ManagerError("retrieval_projection_uncertain", permanent=True)
         if ids:
-            context.get_corpus_store(work.organization_id, corpus_generation=work.corpus_generation).verify_chunks_retrievable(
-                document_uid=str(work.document_id), chunk_ids=ids, value=work.retrievable
-            )
+            context.get_corpus_store(work.organization_id, corpus_generation=work.corpus_generation).verify_chunk_facts(document_uid=str(work.document_id), chunk_ids=ids, facts=work.facts)
         callback(client, path, work, "confirm")
