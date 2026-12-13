@@ -31,6 +31,9 @@ Two packs choose where it looks; turn on one or both:
 - **Space documents** - the agent searches the documents of the space where it
   is used, and those of its home space (team or organization), then cites the
   useful passages. You can restrict it to specific folders of its home space.
+  This pack also turns on [Document folders](/help/en/features/capabilities#document-folders): the agent
+  can organize the documents of the conversation's space, always with your
+  approval.
 
 An agent sees nothing else: a project agent reads only the project's documents,
 never the team's; a team agent used in its team reads only the team's. A team
@@ -219,8 +222,10 @@ one action; if it fails, **Try again** runs it again.
 conversation, visible in the **Files** panel, until someone saves it. You can
 also save it yourself from that panel.
 
-**How to turn it on** — in the agent's **Capabilities** tab, turn on
-**Document folders**.
+**How to turn it on** — in the agent's **Capabilities** tab, turn on the
+**Space documents** pack, which includes it. To turn it on alone, or to take it
+out of the pack, switch to the **Advanced** view and use the **Document
+folders** switch.
 
 **Its limits** — the agent acts only in the conversation's space, and only if
 you can add documents there; otherwise it tells you why it changed nothing. It

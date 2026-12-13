@@ -32,7 +32,9 @@ confiez. Deux packs choisissent où il regarde ; activez-en un ou les deux :
 - **Documents de l'espace** - l'agent recherche dans les documents de l'espace
   où il est utilisé, et dans ceux de son espace d'origine (équipe ou
   organisation), puis cite les passages utiles. Vous pouvez le limiter à
-  certains dossiers de son espace d'origine.
+  certains dossiers de son espace d'origine. Ce pack active aussi
+  [Dossiers de documents](/help/fr/features/capabilities#dossiers-de-documents) : l'agent peut ranger les
+  documents de l'espace de la conversation, toujours avec votre accord.
 
 Un agent ne voit rien d'autre : un agent de projet ne lit que les documents du
 projet, jamais ceux de l'équipe ; un agent d'équipe utilisé dans l'équipe ne lit
@@ -241,7 +243,9 @@ la relance.
 conversation, visible dans le panneau **Fichiers**, tant que personne ne
 l'enregistre. Vous pouvez aussi l'enregistrer vous-même depuis ce panneau.
 
-**Comment l'activer** — dans l'onglet **Capacités** de l'agent, activez
+**Comment l'activer** — dans l'onglet **Capacités** de l'agent, activez le
+pack **Documents de l'espace**, qui l'inclut. Pour l'activer seule, ou pour la
+retirer du pack, passez en vue **Avancé** et utilisez l'interrupteur
 **Dossiers de documents**.
 
 **Ses limites** — l'agent n'agit que dans l'espace de la conversation, et

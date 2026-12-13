@@ -25,6 +25,7 @@ import {
 import {
   CAP_DOCUMENT_ACCESS,
   CAP_DOCUMENT_EXTRACT,
+  CAP_DOCUMENT_ORGANIZATION,
   CAP_DOCUMENT_SIMILARITY,
   CAP_DOCUMENT_SUMMARIZE,
   CAP_DOCUMENT_VERBATIM,
@@ -51,7 +52,7 @@ const WORD_TEMPLATE = packById("word_template");
 const PPT = packById("powerpoint_document");
 const SPREADSHEET = packById("spreadsheet");
 const SHARED_IDS = [CAP_DOCUMENT_ACCESS, CAP_DOCUMENT_SUMMARIZE, CAP_DOCUMENT_VERBATIM, CAP_DOCUMENT_EXTRACT];
-const TEAM_DOCUMENT_IDS = [...SHARED_IDS, CAP_DOCUMENT_SIMILARITY];
+const TEAM_DOCUMENT_IDS = [...SHARED_IDS, CAP_DOCUMENT_SIMILARITY, CAP_DOCUMENT_ORGANIZATION];
 const ALL_IDS: ReadonlySet<string> = new Set([
   ...TEAM_DOCUMENT_IDS,
   CAP_TABULAR,
@@ -97,6 +98,8 @@ describe("document pack registry", () => {
     expect(sorted(ATTACHMENTS.includes.map((entry) => entry.capabilityId))).toEqual(sorted(SHARED_IDS));
     expect(sorted(TEAM_DOCUMENTS.enablesCapabilityIds)).toEqual(sorted(TEAM_DOCUMENT_IDS));
     expect(sorted(TEAM_DOCUMENTS.includes.map((entry) => entry.capabilityId))).toEqual(sorted(TEAM_DOCUMENT_IDS));
+    // Only this pack organizes documents; a pack reusing its reading tools does not.
+    expect(packById("business_process").enablesCapabilityIds).not.toContain(CAP_DOCUMENT_ORGANIZATION);
   });
 });
 
@@ -132,7 +135,7 @@ describe("document packs", () => {
     expect(sources(state)).toEqual({ attachments: false, team_documents: true });
   });
 
-  it("withdraws only similarity when team documents goes off and attachments stays", () => {
+  it("withdraws only similarity and organization when team documents goes off and attachments stays", () => {
     let state = applyPackToggle(TEAM_DOCUMENTS, true, empty(), ALL_IDS);
     state = applyPackToggle(ATTACHMENTS, true, state, ALL_IDS);
     state = applyPackToggle(TEAM_DOCUMENTS, false, state, ALL_IDS);

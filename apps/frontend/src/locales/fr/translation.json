@@ -5867,7 +5867,7 @@
             },
             "teamDocuments": {
               "title": "Documents de l'espace",
-              "description": "Recherche dans les documents de l'espace où l'agent est utilisé, et dans les documents de son espace d'origine (équipe ou organisation)."
+              "description": "Recherche dans les documents de l'espace où l'agent est utilisé, et dans les documents de son espace d'origine (équipe ou organisation). Range aussi les documents de l'espace de la conversation, toujours après votre accord."
             },
             "teamWiki": {
               "title": "Accès au Wiki de l'équipe",

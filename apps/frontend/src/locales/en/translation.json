@@ -5867,7 +5867,7 @@
             },
             "teamDocuments": {
               "title": "Space documents",
-              "description": "Searches the documents of the space where the agent is used, and the documents of its home space (team or organization)."
+              "description": "Searches the documents of the space where the agent is used, and the documents of its home space (team or organization). Also organizes the documents of the conversation's space, always after your approval."
             },
             "teamWiki": {
               "title": "Access to the team wiki",

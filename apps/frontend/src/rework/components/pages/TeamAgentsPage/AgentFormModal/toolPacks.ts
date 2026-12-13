@@ -58,6 +58,8 @@ export const CAP_DOCUMENT_SUMMARIZE = "document_summarize";
 // corpus targets and never the conversation's attachments, so only the Team
 // documents pack grants it.
 export const CAP_DOCUMENT_SIMILARITY = "document_similarity";
+// Writes in the conversation's space, each one after the person's approval.
+export const CAP_DOCUMENT_ORGANIZATION = "document_organization";
 // Native capability: selection and configuration use this stable ID.
 export const CAP_TABULAR = "mcp-knowledge-flow-mcp-tabular";
 export const CAP_WRITABLE_DOCUMENT = "writable_document";
@@ -107,6 +109,11 @@ const SIMILARITY_INCLUDE: ToolPackIncludedCapability = {
 };
 const ATTACHMENTS_INCLUDES = [...SHARED_DOCUMENT_INCLUDES, ...READING_INCLUDES];
 const TEAM_DOCUMENTS_INCLUDES = [...SHARED_DOCUMENT_INCLUDES, SIMILARITY_INCLUDE, ...READING_INCLUDES];
+// The space's documents can also be organized: only this pack grants it, not packs reusing its reading tools.
+const TEAM_DOCUMENTS_PACK_INCLUDES: ToolPackIncludedCapability[] = [
+  ...TEAM_DOCUMENTS_INCLUDES,
+  { capabilityId: CAP_DOCUMENT_ORGANIZATION, labelKey: "capability.document_organization.name" },
+];
 
 export const TOOL_PACK_SECTIONS: ToolPackSection[] = [
   {
@@ -127,8 +134,8 @@ export const TOOL_PACK_SECTIONS: ToolPackSection[] = [
         icon: "database",
         titleKey: "rework.teams.formAgent.capabilities.packs.teamDocuments.title",
         descriptionKey: "rework.teams.formAgent.capabilities.packs.teamDocuments.description",
-        includes: TEAM_DOCUMENTS_INCLUDES,
-        enablesCapabilityIds: TEAM_DOCUMENTS_INCLUDES.map((entry) => entry.capabilityId),
+        includes: TEAM_DOCUMENTS_PACK_INCLUDES,
+        enablesCapabilityIds: TEAM_DOCUMENTS_PACK_INCLUDES.map((entry) => entry.capabilityId),
         documentSource: DOC_ACCESS_TEAM_DOCUMENTS,
       },
       {
