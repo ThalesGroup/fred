@@ -9,6 +9,8 @@ import type { TFunction } from "i18next";
 import { normalizeApiError } from "@core/errors/normalizeApiError";
 
 const KEYS = "rework.writeFailure";
+/** The codes worded for a folder, which holds the documents they are about. */
+const FOLDER_WORDS = new Set(["knowledge_base_managed", "processing_active"]);
 
 export interface WriteFailureOptions {
   /** The write was on a folder; the default is a document. */
@@ -23,7 +25,7 @@ export function writeFailure(
   t: TFunction,
   { folder = false, agent = false }: WriteFailureOptions = {},
 ): string {
-  const key = folder && code === "knowledge_base_managed" ? "knowledge_base_managed_folder" : (code ?? "other");
+  const key = folder && code && FOLDER_WORDS.has(code) ? `${code}_folder` : (code ?? "other");
   return t(`${KEYS}.${key}`, { context: agent ? "agent" : undefined, defaultValue: t(`${KEYS}.other`) });
 }
 

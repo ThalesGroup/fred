@@ -45,7 +45,13 @@ const translator = async (translation: object) => {
 };
 
 it("words every code the same way in both languages, and only those", () => {
-  const variants = ["knowledge_base_managed_folder", "content_changed_agent", "invalid_agent", "other"];
+  const variants = [
+    "knowledge_base_managed_folder",
+    "processing_active_folder",
+    "content_changed_agent",
+    "invalid_agent",
+    "other",
+  ];
   for (const locale of [en, fr]) {
     expect(Object.keys(locale.rework.writeFailure).sort()).toEqual([...CODES, ...variants].sort());
   }
@@ -56,6 +62,8 @@ it("gives each code its own sentence, the folder and agent variants, and a fallb
   const words = en.rework.writeFailure as Record<string, string>;
   for (const code of CODES) expect(writeFailure(code, t)).toBe(words[code]);
   expect(writeFailure("knowledge_base_managed", t, { folder: true })).toBe(words.knowledge_base_managed_folder);
+  expect(writeFailure("processing_active", t, { folder: true })).toBe(words.processing_active_folder);
+  expect(writeFailure("name_conflict", t, { folder: true })).toBe(words.name_conflict);
   expect(writeFailure("content_changed", t, { agent: true })).toBe(words.content_changed_agent);
   expect(writeFailure("quota_exceeded", t, { agent: true })).toBe(words.quota_exceeded);
   expect(writeFailure("unheard_of", t)).toBe(words.other);

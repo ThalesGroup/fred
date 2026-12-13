@@ -171,7 +171,23 @@ it("refuses, and treats an action already done or gone as nothing left to refuse
     refused = await decide!("cancel");
   });
   expect(refused).toBe(false);
+  // Read again, the proposal says it is being carried out.
+  await render({ ...copy, status: "executing" });
   expect(container.textContent).toContain("rework.agentActions.status.inProgress");
+});
+
+it("takes a second acceptance of a done action as done", async () => {
+  await render(copy);
+  state.accept.mockReturnValueOnce(rejected(409, "agent_action_done"));
+  expect(await decide!("proceed")).toBe(true);
+  expect(container.querySelector('[role="alert"]')).toBeNull();
+});
+
+it("tells a refusal from a proposal nobody answered", async () => {
+  await render({ ...copy, status: "refused" }, false);
+  expect(container.textContent).toContain("rework.agentActions.status.refused");
+  await render({ ...copy, status: "abandoned" }, false);
+  expect(container.textContent).toContain("rework.agentActions.status.abandoned");
 });
 
 it("cannot accept an unreadable proposal, and an expired one says so", async () => {
@@ -185,6 +201,7 @@ it("cannot accept an unreadable proposal, and an expired one says so", async () 
     accepted = await decide!("proceed");
   });
   expect(accepted).toBe(false);
+  await render({ ...copy, status: "expired" });
   expect(container.textContent).toContain("rework.agentActions.status.expired");
 });
 

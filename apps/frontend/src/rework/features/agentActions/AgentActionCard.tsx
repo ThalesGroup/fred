@@ -38,8 +38,9 @@ function statusNotice(action: AgentActionView, t: TFunction): string | null {
     case "expired":
       return t("rework.agentActions.status.expired");
     case "refused":
+      return t("rework.agentActions.status.refused");
     case "abandoned":
-      return t("rework.agentActions.status.closed");
+      return t("rework.agentActions.status.abandoned");
     case "failed":
       return action.failure?.denial
         ? denialNotice(action.failure.denial, t)
@@ -67,12 +68,10 @@ function denialNotice(denial: AgentActionDenial, t: TFunction): string {
 
 const failureOptions = (kind: AgentActionKind) => ({ folder: AGENT_ACTION_KINDS[kind].folder, agent: true });
 
-/** Why Control Plane refused the decision itself. */
-function refusalNotice(error: unknown, kind: AgentActionKind | undefined, t: TFunction): string {
+/** Why Control Plane refused the decision itself; none when the proposal, read again, says it. */
+function refusalNotice(error: unknown, kind: AgentActionKind | undefined, t: TFunction): string | null {
   const { code } = normalizeApiError(error);
-  if (code === "agent_action_expired") return t("rework.agentActions.status.expired");
-  if (code === "agent_action_closed") return t("rework.agentActions.status.closed");
-  if (code === "agent_action_in_progress") return t("rework.agentActions.status.inProgress");
+  if (code && ["agent_action_expired", "agent_action_closed", "agent_action_in_progress"].includes(code)) return null;
   if (code === "agent_action_attempts") return t("rework.agentActions.status.tooManyAttempts");
   if (code === "conversation_deleted") return t("rework.agentActions.status.conversationDeleted");
   return writeRefusal(error, t, kind && failureOptions(kind));
@@ -108,8 +107,9 @@ export function AgentActionCard({ actionId, onDecide }: AgentActionCardProps) {
         return true;
       } catch (error) {
         const { code, status } = normalizeApiError(error);
-        // Carried out already, or gone with its conversation: nothing is left to refuse.
-        if (choiceId !== "proceed" && (code === "agent_action_done" || status === 404)) return true;
+        // Carried out already, by another acceptance, or gone with its conversation: nothing
+        // is left to decide, and the card, read again, says it is done.
+        if (code === "agent_action_done" || (choiceId !== "proceed" && status === 404)) return true;
         setNotice(refusalNotice(error, action?.kind, t));
         return false;
       }
