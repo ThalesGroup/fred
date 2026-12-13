@@ -245,7 +245,7 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
     chat.sessionId,
     chat.executionDisabled,
     chat.threadMessages,
-    chat.waitResponse || Boolean(chat.pendingHitl) || chat.isResumingHitl,
+    chat.waitResponse || Boolean(chat.pendingHitl) || chat.isResumingHitl || chat.isRetryingSubmission,
   );
   const forkBusy = fork.queued || fork.busy;
   const forkStatus = chat.sessionData?.fork_status;
