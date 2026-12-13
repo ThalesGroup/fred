@@ -25,6 +25,7 @@ import {
   dismissManagerImport,
   refreshManagerImports,
   cancelManagerImport,
+  managerAwaitsFile,
 } from "./managerImportRun";
 
 const NativeRequest = globalThis.Request;
@@ -36,6 +37,7 @@ const reply = (value: unknown, status = 200) =>
 function receipt(key: string, status: UploadReceipt["status"] = "stored"): UploadReceipt {
   return {
     request_key: key,
+    kind: "upload",
     space_id: "space",
     folder_id: "folder",
     session_id: null,
@@ -102,6 +104,17 @@ it("resolves a lost upload acknowledgement through its receipt without a second 
   expect(fetcher.mock.calls.filter(([r]) => r.method === "POST")).toHaveLength(1);
   expect(managerImportsSnapshot()).toEqual([expect.objectContaining({ key, phase: "stored" })]);
   expect(managerFileHeld(key)).toBe(false);
+});
+
+it("asks the device again only for a failed upload, never for a copy or a version", async () => {
+  const failed = (key: string, kind: UploadReceipt["kind"]) => ({ ...receipt(key, "failed"), kind });
+  const listed = [failed("upload", "upload"), failed("copy", "copy"), failed("version", "version")];
+  fetcher.mockImplementation(async (request) => {
+    const path = new URL(request.url).pathname;
+    return reply(path.endsWith("/document-uploads") ? listed : listed.find((r) => path.endsWith(r.request_key)));
+  });
+  await refreshManagerImports(store.dispatch, "space");
+  expect(listed.map(({ request_key }) => managerAwaitsFile(request_key))).toEqual([true, false, false]);
 });
 
 it("sends a file that replaces a document as a new version of it, tracked like an upload", async () => {

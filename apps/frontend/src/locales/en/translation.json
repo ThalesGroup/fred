@@ -9043,10 +9043,10 @@
       "root": "Root"
     },
     "writeFailure": {
+      "access_changed": "Your access to this space changed meanwhile: nothing was saved.",
       "conflict": "Something changed meanwhile: nothing changed. Try again.",
       "content_changed": "The document changed meanwhile. Nothing changed.",
       "content_changed_agent": "The document changed since the agent proposed this. Nothing changed; ask the agent again.",
-      "copy_interrupted": "The copy was interrupted. Make it again from the conversation or the document it came from.",
       "corpus_reindex_running": "Search is being rebuilt for the organization. Try again once it is done.",
       "dependency_unavailable": "The service is unavailable for now. Try again in a moment.",
       "extension_changed": "The file type would change: nothing changed. Keep the document's file type.",
@@ -9070,7 +9070,9 @@
       "quota_exceeded": "The space's storage is full. Free some space, then try again.",
       "retrieval_pending": "The document is being analysed. Try again once it is done.",
       "transfer_capacity": "Too many transfers are running. Try again in a moment.",
+      "upload_expired": "It waited too long to be saved: nothing changed. Start again.",
       "upload_in_progress": "This file is still being sent. Try again in a moment.",
+      "upload_interrupted": "It was interrupted before being saved: nothing changed. Try again.",
       "upload_pending": "An import is running in this folder. Try again once it is done.",
       "upload_timeout": "Saving took too long: nothing changed. Try again."
     }

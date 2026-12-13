@@ -59,6 +59,7 @@ import type { ConflictDecision } from "../DocumentUploadDrawer/importConflicts";
 import { ImportStepper } from "./ImportStepper";
 import { useManagerImports } from "../../../../features/imports/useManagerImports";
 import {
+  managerAwaitsFile,
   managerCanRetryWithoutFile,
   canCancelManagerImport,
   cancelManagerImport,
@@ -443,13 +444,7 @@ export function ImportPanel({
                   onDismiss={onDismiss}
                   dismissing={isAcknowledging(task.taskId)}
                   onResend={
-                    // A copy has no file on disk to send again.
-                    managerSpaceId &&
-                    task.state === "failed" &&
-                    task.error !== "copy_interrupted" &&
-                    !managerCanRetryWithoutFile(task.taskId)
-                      ? onResend
-                      : undefined
+                    managerSpaceId && task.state === "failed" && managerAwaitsFile(task.taskId) ? onResend : undefined
                   }
                 />
               ))}

@@ -9043,10 +9043,10 @@
       "root": "Racine"
     },
     "writeFailure": {
+      "access_changed": "Vos droits sur cet espace ont changé entre-temps : rien n'a été enregistré.",
       "conflict": "Quelque chose a changé entre-temps : rien n'a changé. Réessayez.",
       "content_changed": "Le document a changé entre-temps. Rien n'a changé.",
       "content_changed_agent": "Le document a changé depuis la proposition de l'agent. Rien n'a changé ; redemandez à l'agent.",
-      "copy_interrupted": "La copie a été interrompue. Refaites-la depuis la conversation ou le document d'origine.",
       "corpus_reindex_running": "La recherche de l'organisation est en cours de reconstruction. Réessayez une fois terminé.",
       "dependency_unavailable": "Le service est momentanément indisponible. Réessayez dans un instant.",
       "extension_changed": "Le type du fichier changerait : rien n'a changé. Gardez le type de fichier du document.",
@@ -9070,7 +9070,9 @@
       "quota_exceeded": "Le stockage de l'espace est plein. Libérez de la place, puis réessayez.",
       "retrieval_pending": "Le document est en cours d'analyse. Réessayez une fois terminé.",
       "transfer_capacity": "Trop de transferts sont en cours. Réessayez dans un instant.",
+      "upload_expired": "L'enregistrement a trop attendu : rien n'a changé. Recommencez.",
       "upload_in_progress": "Ce fichier est encore en cours d'envoi. Réessayez dans un instant.",
+      "upload_interrupted": "L'opération a été interrompue avant l'enregistrement : rien n'a changé. Réessayez.",
       "upload_pending": "Un import est en cours dans ce dossier. Réessayez une fois terminé.",
       "upload_timeout": "L'enregistrement a pris trop de temps : rien n'a changé. Réessayez."
     }
