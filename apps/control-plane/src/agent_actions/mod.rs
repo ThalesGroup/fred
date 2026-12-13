@@ -650,8 +650,9 @@ impl Row {
                 if let Some(saved) = saved.filter(|saved| saved != wanted) {
                     notes.push(format!(
                         "A document named \"{wanted}\" was already in this folder, so the copy \
-                         was saved as \"{saved}\". If the person meant to update that \
-                         document, propose add_version on it instead; they can delete this copy."
+                         was saved as \"{saved}\". If the person meant to update the \
+                         existing \"{wanted}\", propose add_version on that document (list_folder \
+                         gives its id), not on this copy; they can delete the copy."
                     ));
                 }
                 if processed {
