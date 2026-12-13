@@ -48,6 +48,12 @@ pub fn conflict(code: &'static str) -> AppError {
             "embedding_model_unavailable" => {
                 "The target embedding model is unavailable. The active corpus was kept."
             }
+            "processing_active" => {
+                "This document is being processed or receiving a new version; try again once that is done."
+            }
+            "retrieval_pending" => {
+                "This document is entering or leaving search; try again once that is done."
+            }
             _ => "Document processing state changed; refresh its status",
         },
     )

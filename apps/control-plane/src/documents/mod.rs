@@ -223,7 +223,10 @@ pub(crate) fn unavailable() -> AppError {
         "Document storage is temporarily unavailable",
     )
 }
-pub(crate) fn conflict(code: &'static str, detail: &'static str) -> AppError {
+pub(crate) fn conflict(
+    code: &'static str,
+    detail: impl Into<std::borrow::Cow<'static, str>>,
+) -> AppError {
     AppError::problem(StatusCode::CONFLICT, code, detail)
 }
 pub(crate) fn invalid(detail: &'static str) -> AppError {

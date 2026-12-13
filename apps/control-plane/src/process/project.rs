@@ -847,7 +847,7 @@ fn named(
     }
 }
 
-fn refusal(error: ActionRefusal) -> AppError {
+pub(super) fn refusal(error: ActionRefusal) -> AppError {
     match error.kind {
         RefusalKind::NotFound => AppError::Unprocessable(error.message),
         RefusalKind::Forbidden => AppError::problem(

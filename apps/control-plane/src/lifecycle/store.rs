@@ -191,9 +191,8 @@ impl Lifecycle {
         let managed: bool = sqlx::query_scalar("with recursive subtree as (select id from folder where id=$1 union all select f.id from folder f join subtree p on f.parent_id=p.id) select exists(select 1 from kb_instance i join subtree f on f.id=i.folder_id)")
             .bind(id).fetch_one(&mut **tx).await?;
         if managed {
-            return Err(crate::documents::conflict(
-                "knowledge_base_managed",
-                "A managed source folder cannot be deleted manually",
+            return Err(crate::knowledge_bases::documents::managed(
+                "folder, or one of its subfolders,",
             ));
         }
 
@@ -219,13 +218,17 @@ impl Lifecycle {
         if uploads {
             return Err(crate::documents::conflict(
                 "upload_pending",
-                "folder has pending document uploads",
+                "Documents are being uploaded into this folder or its subfolders; try again once that is done.",
             ));
         }
         if documents || (empty_only && children) {
             return Err(crate::documents::conflict(
                 "folder_not_empty",
-                "folder is not empty",
+                if documents {
+                    "This folder, or one of its subfolders, still holds documents: delete or move them first."
+                } else {
+                    "This folder still holds subfolders."
+                },
             ));
         }
         let requested_at = Utc::now();
@@ -437,11 +440,7 @@ impl Lifecycle {
         .fetch_one(&mut **tx)
         .await?;
         if active {
-            return Err(AppError::problem(
-                axum::http::StatusCode::CONFLICT,
-                "processing_active",
-                "document processing is active",
-            ));
+            return Err(crate::processing::conflict("processing_active"));
         }
         let space_id = space.id;
         let requested_at = Utc::now();

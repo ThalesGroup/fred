@@ -699,9 +699,7 @@ async fn propose(
         comment: None,
         document_id: Some(input.document_id.to_string()),
     };
-    bp::check_action(&opened.def, &opened.row.state, &request).map_err(|refusal| {
-        AppError::Unprocessable(format!("{} Nothing changed.", refusal.message))
-    })?;
+    bp::check_action(&opened.def, &opened.row.state, &request).map_err(project::refusal)?;
     let path = crate::db::folder_path(&state.pool, opened.space.id, folder).await?;
     Ok(Proposal::Action(Box::new((
         ActionRequest::LinkDeliverable {

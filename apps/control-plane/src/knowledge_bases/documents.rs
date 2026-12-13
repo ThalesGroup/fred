@@ -49,7 +49,7 @@ pub(crate) async fn require_manual_folder<'e>(
         .fetch_one(ex)
         .await?
     {
-        return Err(conflict("knowledge_base_managed"));
+        return Err(managed("folder"));
     }
     Ok(())
 }
@@ -64,9 +64,17 @@ pub(crate) async fn require_manual_document<'e>(
     .fetch_one(ex)
     .await?
     {
-        return Err(conflict("knowledge_base_managed"));
+        return Err(managed("document"));
     }
     Ok(())
+}
+
+/// A person's change to what a knowledge base fills from its source.
+pub(crate) fn managed(what: &str) -> AppError {
+    documents::conflict(
+        "knowledge_base_managed",
+        format!("A knowledge base fills this {what} from its source; it changes only there."),
+    )
 }
 
 async fn writer(pool: &PgPool, run: &Run) -> AppResult<(Transaction<'static, Postgres>, Space)> {

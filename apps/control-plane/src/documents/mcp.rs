@@ -284,37 +284,6 @@ async fn open(state: &AppState, bound: &Conversation) -> AppResult<(Space, bool)
     Ok((facts.space.into(), can_write))
 }
 
-/// A rule a call breaks, in words for the model: the runtime passes on only invalid
-/// input's words, so a refusal of the operation's state is told as one.
-fn refused(error: AppError) -> AppError {
-    let detail = match error {
-        AppError::Problem {
-            code: "knowledge_base_managed",
-            ..
-        } => "A knowledge base fills this from its source; it changes only there.".into(),
-        AppError::Problem {
-            code: "processing_active",
-            ..
-        } => "This document is being processed or receiving a new version; try again once \
-              list_folder shows its processing done."
-            .into(),
-        AppError::Problem {
-            status: StatusCode::CONFLICT,
-            detail,
-            ..
-        } => detail.into_owned(),
-        AppError::Conflict(detail) => detail,
-        other => return other,
-    };
-    AppError::Unprocessable(format!("{detail} Nothing changed."))
-}
-
-fn no_folder(id: Uuid) -> AppError {
-    AppError::Unprocessable(format!(
-        "No folder {id} in this conversation's space. Call list_folder to find one."
-    ))
-}
-
 /// A folder path from the top level, e.g. `Réunions/2027`.
 fn path(ancestors: &[crate::domain::Folder]) -> String {
     ancestors
@@ -324,15 +293,10 @@ fn path(ancestors: &[crate::domain::Folder]) -> String {
         .join("/")
 }
 
-/// A live folder of the conversation's space, with its path; an unknown one is invalid input.
+/// A live folder of the conversation's space, with its path.
 async fn folder(state: &AppState, space: Uuid, id: Option<Uuid>) -> AppResult<Option<FolderRef>> {
     let Some(id) = id else { return Ok(None) };
-    let path = db::folder_path(&state.pool, space, Some(id))
-        .await
-        .map_err(|error| match error {
-            sqlx::Error::RowNotFound => no_folder(id),
-            other => other.into(),
-        })?;
+    let path = db::folder_path(&state.pool, space, Some(id)).await?;
     Ok(Some(FolderRef { id, path }))
 }
 
@@ -388,12 +352,7 @@ async fn list(state: &AppState, bound: &Conversation, input: ListFolder) -> AppR
             limit: Some(LISTED),
         },
     )
-    .await
-    .map_err(|error| match (error, input.folder_id) {
-        // The conversation is the person's here: what is not found is the folder.
-        (AppError::NotFound, Some(id)) => no_folder(id),
-        (error, _) => error,
-    })?;
+    .await?;
     let current = input.folder_id.map(|id| FolderRef {
         id,
         path: path(&directory.ancestors),
@@ -472,23 +431,33 @@ async fn trial(
         })
 }
 
-/// A live document of the conversation's space; an unknown one is invalid input.
+/// A live document of the conversation's space; another space's is not found.
 async fn document(conn: &mut PgConnection, space: Uuid, id: Uuid) -> AppResult<Document> {
-    match db::document(conn, id).await {
-        Ok(document) if document.space_id == space => Ok(document),
-        Ok(_) | Err(sqlx::Error::RowNotFound) => Err(AppError::Unprocessable(format!(
-            "No document {id} in this conversation's space. Call list_folder to find one."
-        ))),
-        Err(error) => Err(error.into()),
-    }
+    let document = db::document(conn, id).await?;
+    (document.space_id == space)
+        .then_some(document)
+        .ok_or(AppError::NotFound)
 }
 
-/// A live folder of the conversation's space; an unknown one is invalid input.
+/// A live folder of the conversation's space; another space's is not found.
 async fn live_folder(conn: &mut PgConnection, space: Uuid, id: Uuid) -> AppResult<Folder> {
-    match db::folder(conn, id).await {
-        Ok(folder) if folder.space_id == space => Ok(folder),
-        Ok(_) | Err(sqlx::Error::RowNotFound) => Err(no_folder(id)),
-        Err(error) => Err(error.into()),
+    let folder = db::folder(conn, id).await?;
+    (folder.space_id == space)
+        .then_some(folder)
+        .ok_or(AppError::NotFound)
+}
+
+/// What the model reads when an id it gave names nothing of this space: the one place a
+/// tool's not-found is worded.
+fn not_found(error: AppError) -> AppError {
+    match error {
+        AppError::NotFound => AppError::problem(
+            StatusCode::NOT_FOUND,
+            "not_found",
+            "No such document or folder in this conversation's space. Call list_folder to \
+             find one.",
+        ),
+        other => other,
     }
 }
 
@@ -734,24 +703,12 @@ async fn save(state: &AppState, bound: &Conversation, input: SaveToFolder) -> Ap
 async fn version(state: &AppState, bound: &Conversation, input: AddVersion) -> AppResult<Proposal> {
     let (space, can_write) = open(state, bound).await?;
     let new = input.source(bound.session)?;
-    let missing = || {
-        AppError::Unprocessable(format!(
-            "No document {} in this space: give the id of one of its documents \
-             (list_folder lists them).",
-            input.document_id
-        ))
-    };
-    let replaced = match super::versions::replaced(
-        &mut *state.pool.acquire().await?,
-        input.document_id,
-        false,
-    )
-    .await
-    {
-        Ok(document) if document.space_id == space.id => document,
-        Ok(_) | Err(AppError::NotFound) => return Err(missing()),
-        Err(error) => return Err(error),
-    };
+    let replaced =
+        super::versions::replaced(&mut *state.pool.acquire().await?, input.document_id, false)
+            .await?;
+    if replaced.space_id != space.id {
+        return Err(AppError::NotFound);
+    }
     let folder = destination(state, space.id, replaced.folder_id).await?;
     crate::knowledge_bases::documents::require_manual_document(&state.pool, input.document_id)
         .await?;
@@ -966,36 +923,15 @@ async fn delete_folder(
 ) -> AppResult<Proposal> {
     let (mut tx, space) = trial(state, bound).await?;
     let current = live_folder(&mut tx, space.id, input.folder_id).await?;
-    let (documents, subfolders): (i64, i64) = sqlx::query_as(
-        "with recursive subtree as (
-            select id from folder where id = $1
-            union all select f.id from folder f join subtree p on f.parent_id = p.id
-                where f.deletion_id is null
-         ) select (select count(*) from document d join subtree s on s.id = d.folder_id
-                    where d.deletion_id is null),
-                  (select count(*) - 1 from subtree)",
-    )
-    .bind(current.id)
-    .fetch_one(&mut *tx)
-    .await?;
-    let tried = (state.lifecycle)
+    let receipt = (state.lifecycle)
         .accept_folder_in(&mut tx, &bound.person, &space, current.id, false)
-        .await;
+        .await?;
+    let subfolders: i64 =
+        sqlx::query_scalar("select count(*) - 1 from folder where deletion_id = $1")
+            .bind(receipt.id)
+            .fetch_one(&mut *tx)
+            .await?;
     tx.rollback().await?;
-    match tried {
-        Err(AppError::Problem {
-            code: "folder_not_empty",
-            ..
-        }) => {
-            return Err(AppError::Unprocessable(format!(
-                "\"{}\" still holds {documents} document(s), in it or its subfolders: nothing \
-                 changed. A folder is deleted only once it holds no document; if the person \
-                 wants them gone, propose delete_document for each first.",
-                name(&current.name)
-            )));
-        }
-        tried => tried?,
-    };
     let parent = located(state, space.id, current.parent_id).await?;
     Ok(Proposal::Action(Box::new((
         ActionRequest::FolderDelete {
@@ -1022,7 +958,7 @@ impl Server {
         }
         let call = Call::new(bound, meta, name, &args)?;
         agent_actions::propose(state, &call, async {
-            let validated = match name {
+            match name {
                 "create_folder" => create(state, bound, decode(args)?).await,
                 "save_to_folder" => save(state, bound, decode(args)?).await,
                 "add_version" => version(state, bound, decode(args)?).await,
@@ -1033,8 +969,7 @@ impl Server {
                 "delete_document" => delete_document(state, bound, decode(args)?).await,
                 "delete_folder" => delete_folder(state, bound, decode(args)?).await,
                 _ => Err(AppError::NotFound),
-            };
-            validated.map_err(refused)
+            }
         })
         .await
     }
@@ -1106,7 +1041,9 @@ impl ServerHandler for Server {
         // rmcp moves the request's `_meta` into the context.
         let args = Value::Object(request.arguments.unwrap_or_default());
         Ok(reply(
-            Box::pin(self.dispatch(&request.name, args, &bound, &context.meta.0.0)).await,
+            Box::pin(self.dispatch(&request.name, args, &bound, &context.meta.0.0))
+                .await
+                .map_err(not_found),
         ))
     }
 }

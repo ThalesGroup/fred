@@ -712,7 +712,18 @@ async def test_mcp_structured_results_survive_the_agent_tool_path(
             422,
         ),
         ({"status": 500, "message": "private provider details"}, 500),
+        ({"status": 503, "message": "database temporarily busy"}, 503),
         ({"status": 403}, 403),
+        # A read-only person's refusal, an unknown id and a busy document say why.
+        (
+            {
+                "status": 403,
+                "message": "The person you act for can only read the documents of this space: nothing changed.",
+            },
+            403,
+        ),
+        ({"status": 404, "message": "No such document or folder here."}, 404),
+        ({"status": 409, "message": "This document is being processed."}, 409),
         ({"status": 409}, 409),
         ({"status": 500}, 500),
     ],
@@ -786,7 +797,7 @@ async def test_native_process_mcp_survives_provider_and_react_binding(
             assert result.artifact.ui_parts == ()
             message = payload.get("message")
             if isinstance(message, str):
-                if failure_status == 422:
+                if failure_status in (403, 404, 409, 422):
                     assert message in str(result.content)
                 else:
                     assert message not in str(result.content)

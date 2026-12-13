@@ -558,12 +558,12 @@ async fn agent_actions_refuse_invalid_calls_without_a_card() {
         (
             "save_to_folder",
             json!({"folder_id": Uuid::new_v4(), "document_id": attachment}),
-            "No folder",
+            "No such document or folder",
         ),
         (
             "save_to_folder",
             json!({"folder_id": elsewhere, "document_id": attachment}),
-            "No folder",
+            "No such document or folder",
         ),
         (
             "save_to_folder",
@@ -643,8 +643,11 @@ async fn agent_actions_refuse_invalid_calls_without_a_card() {
             json!({"name": "Archives"}),
         )
         .await;
+    // The runtime passes a 403's message on to the model: it is why nothing changed.
+    let denied: Value = serde_json::from_str(denied["error"].as_str().unwrap()).unwrap();
+    assert_eq!(denied["status"], 403, "{denied}");
     assert!(
-        denied["error"].as_str().unwrap().contains("only read"),
+        denied["message"].as_str().unwrap().contains("only read"),
         "{denied}"
     );
     assert_eq!(a.count("select count(*) from agent_action").await, 0);
@@ -1403,9 +1406,12 @@ async fn agent_actions_rename_only_what_the_person_accepts() {
         ),
         (
             json!({"document_id": foreign, "name": "x.txt"}),
-            "No document",
+            "No such document or folder",
         ),
-        (json!({"document_id": other, "name": "y.txt"}), "processing"),
+        (
+            json!({"document_id": other, "name": "y.txt"}),
+            "being processed",
+        ),
     ]
     .into_iter()
     .enumerate()
@@ -1471,7 +1477,10 @@ async fn agent_actions_rename_only_what_the_person_accepts() {
             json!({"folder_id": elsewhere, "name": "Autre"}),
         )
         .await;
-    assert!(refusal(&foreign).contains("No folder"), "{foreign}");
+    assert!(
+        refusal(&foreign).contains("No such document or folder"),
+        "{foreign}"
+    );
 }
 
 // A deletion: always one card per target; proposing and refusing delete nothing; the
@@ -1580,7 +1589,7 @@ async fn agent_actions_delete_only_what_the_person_accepts() {
         )
         .await;
     assert!(
-        refusal(&holding).contains("still holds 1 document"),
+        refusal(&holding).contains("still holds documents"),
         "{holding}"
     );
     // A folder a knowledge base manages.
@@ -1732,7 +1741,7 @@ async fn agent_actions_move_only_what_the_person_accepts() {
         (
             "move_document",
             json!({"document_id": document, "folder_id": elsewhere}),
-            "No folder",
+            "No such document or folder",
         ),
         (
             "move_document",
@@ -1747,7 +1756,7 @@ async fn agent_actions_move_only_what_the_person_accepts() {
         (
             "move_folder",
             json!({"folder_id": archives, "parent_id": elsewhere}),
-            "No folder",
+            "No such document or folder",
         ),
     ]
     .into_iter()
