@@ -177,5 +177,17 @@ copy is filed there and analysed like a document you uploaded. This works for
 an attachment, a produced file or a document still being written. Until you
 save it, a draft stays in the conversation.
 
+## Accepting what the agent proposes
+
+An agent files nothing in the space without you. When it wants to create a
+folder, save a document or link a document to a deliverable of the process, a
+card appears in the conversation. It always names the document, the folder and
+the space. **Accept** does it with your rights at that moment; **Refuse**
+changes nothing, and the agent is told.
+
+If the action fails, for example because the space is full, the card says why
+and stays open: **Try again** runs the same action again. A card left
+unanswered expires after seven days, without changing anything.
+
 If something goes wrong, see
 [Common problems](/help/en/troubleshooting/common-problems).

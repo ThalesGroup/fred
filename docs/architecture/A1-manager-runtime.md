@@ -643,6 +643,14 @@ prompt size.
 A tool call of the Python runtime pauses for the person's explicit approval when its
 capability declares it (the team wiki's proposal submission, a structural edit, cleanup
 or requested undo of a Word template document, a document summary or extraction while
-its confirmation setting is on, the default, a folder creation or a document save in
-the space's resources) or when the agent's approval policy lists
+its confirmation setting is on, the default) or when the agent's approval policy lists
 the tool; no capability declares approval for the tools of external MCP connections.
+
+A native Control Plane tool whose definition carries `_meta.fred/proposes_action`
+pauses from inside the call instead: its result names a stored agent action, and the
+run interrupts on the `agent_action` stage with the proposal's id as occurrence id,
+one card per proposal. The call carries `fred/exchange_id` and `fred/tool_call_id`
+in its `_meta`; when the run resumes, the same call is replayed with
+`fred/approval_answered` and reads what became of the proposal. A nested run, where
+nobody can answer, never proposes: the tool is hidden from Deep children and the call
+returns the refusal text. Such tools are never gated twice by an approval policy.

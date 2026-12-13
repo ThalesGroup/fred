@@ -59,8 +59,8 @@ so a replay answers the same copy even though the stored name may differ. Replay
 key of a failed copy retries it: the new attempt gets its own journal key, linked to the
 failed one by `retry_of`, and later replays answer the last attempt. With a conversation, the journal row keeps the conversation, its agent and
 the agent's name at that time (`origin_session_id`, `agent_instance_id`,
-`agent_name`, without foreign keys) only for an agent action accepted through its
-approval card, never for a person's own copy; a document's ID is the ID of its first
+`agent_name`, without foreign keys) only for an accepted agent action, taken from its
+stored proposal, never for a person's own copy; a document's ID is the ID of its first
 upload, so the listing reads that provenance directly.
 
 A conversation draft is a copy source too
@@ -77,13 +77,32 @@ Agents reach these operations through the native
 [documents MCP](../../apps/control-plane/src/documents/mcp.rs)
 (`/spaces/{space}/documents/mcp`, capability `document_organization`), bound to the
 admitted conversation like the other native services. `list_folder` reads with the
-person's rights and has no card. `create_folder` and `save_to_folder` never write:
-their approval card performs the write with the person's token, the copy keyed by
-`UUIDv5(URL, "fred:agent-action:{session}:{tool_call_id}")`, and the tool then reads
-the folder or the receipt of that key. Control Plane checks the key and keeps both the
-source and the destination in the conversation's space (`422 agent_action_key`,
-`422 outside_conversation_space`). The runtime passes the tool call ID in the MCP
-request metadata (`fred/tool_call_id`).
+person's rights and has no card. `create_folder` and `save_to_folder`, like the
+process MCP's `propose_deliverable_link`, never write: they propose an
+[agent action](../../apps/control-plane/src/agent_actions/mod.rs), and the tool then
+reads what became of it.
+
+An agent action (`agent_action`) is validated by the domain that owns the tool, with
+the person's rights, then stored as a normalized request and a frozen preview: the
+space, the folder and its path, the source and the final name, a numbered name when
+the name is taken, or the activity and deliverable of a link. It belongs to the live
+conversation of the asserted agent and is identified by the invocation
+(`exchange_id:tool_call_id`, from the call's `_meta`) and a digest of the input, so a
+replayed call finds it again. A folder already there, or a link already in place,
+is answered done with no proposal. Its status moves forward only: `proposed`, then
+`done`, `failed`, `refused` or, when the run resumed with no decision, `abandoned`; a
+copy passes through `executing`, and a failed action can be retried, each attempt
+counted. An undecided proposal reads as expired seven days after it was made.
+Acceptance runs under the organization lock then the row lock: a folder is created,
+or the link is journaled as the person's process decision with the proposal's id as
+request id, in the transaction that marks it done. A copy never holds a transaction
+across its transfer: it is marked `executing`, copied under the upload key of that
+attempt, then finished; an interrupted copy is reconciled from its upload journal. A
+refusal of the domain is a `failed` status with its code (`forbidden`, `not_found`,
+`quota_exceeded`, `process_refused`…); a decision the proposal no longer takes is a
+`409` (`agent_action_expired`, `agent_action_closed`, `agent_action_done`,
+`agent_action_in_progress`, `conversation_deleted`). Deleting the conversation
+removes its proposals; the provenance written on a copy stays.
 
 ## Authority
 

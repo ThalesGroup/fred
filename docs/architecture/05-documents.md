@@ -29,7 +29,9 @@ stay in the conversation until then.
 An agent with the document folders capability can browse the folders of its
 conversation's space, create a folder and save a document there. Every write stops
 on an approval card: the person reads the action, the name, the folder and the
-space, and the write runs only if they accept, with their own rights. Only these
+space, and the write runs only if they accept, with their own rights at that
+moment. A write that fails can be tried again from the card; an unanswered card
+expires after seven days. Only these
 accepted agent actions record the conversation's agent, shown next to the person
 who added the document. An agent never writes outside its conversation's space,
 and it cannot add a version to an existing document yet.

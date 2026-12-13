@@ -157,6 +157,11 @@ never vetoes a decision: at the page size limit the platform drops its own
 oldest lines, never people's text, and otherwise skips the line, the journal
 remaining the record.
 
+An agent with the project process capability files a deliverable the same way as
+documents: it saves a copy into the activity's Livrables folder, then proposes to
+link it. The person accepts or refuses each step on its card; the link is their own
+decision, journaled like a link made from the process page.
+
 ## How instructions reach the model
 
 Each space can describe its work: goals, constraints, vocabulary and rules.

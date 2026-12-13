@@ -170,10 +170,12 @@ offer to link that document to an expected deliverable.
 the process view: "1.2" is the second activity of phase 1. You can do the
 same: "put the report in activity 1.2".
 
-**You decide on links** — putting a document in a folder links it to no
-deliverable. To link it, the agent asks you first, for example: "Link
-“report.docx” to the deliverable “DCE summary” of activity 1.1?". **Link**
-makes the link, as from the process page; **Refuse** changes nothing.
+**You stay in control** — filing a document and linking it to a deliverable
+are two steps, each on its own card, as in **Document folders**. For the link,
+the card reads for example: "Link “report.docx” to the deliverable “DCE
+summary” of activity 1.1". **Link** makes the link, as from the process page;
+**Refuse** changes nothing. If the phase was decided meanwhile, the card says
+the process no longer takes this link.
 
 **Inputs too** — on an activity card, each input has its own **Link a
 document**. Link the document the activity starts from, the tender file for
@@ -206,7 +208,7 @@ a document it is writing or a document of the space.
 **Always with your approval** — before each creation or save, a card shows you
 the action, the document's name, the folder and the space. **Save** or
 **Create** does it with your rights; **Refuse** changes nothing. One card covers
-one action.
+one action; if it fails, **Try again** runs it again.
 
 **Where drafts live** — a document the agent is writing stays in the
 conversation, visible in the **Files** panel, until someone saves it. You can

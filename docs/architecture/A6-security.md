@@ -349,9 +349,20 @@ are not connected under it.
 Companion to [what an assistant may write](03-security.md#37-what-an-assistant-may-write).
 A delegated call writes no space content. Wiki routes refuse a delegated Write;
 a delegated proposal is a draft bound to the conversation of the admitted turn.
-The documents MCP reads folders with the person's rights; its folder creation and
-saves are written by the person's approval card with their own token, keyed by the
-tool call, in the conversation's space only; the delegated tool reads the outcome.
+The documents MCP reads folders with the person's rights. Its folder creation and
+saves, and the process MCP's deliverable link, are agent actions: the delegated
+call validates the input with the person's rights and inserts a proposal bound to
+the live conversation of the asserted agent (`agent_action`), which is
+conversation state, not space content. Its identity is the invocation
+(`exchange_id:tool_call_id` from the call's `_meta`) plus a digest of the input; a
+call without both ids is refused. Only the conversation's owner, with their own
+token, reads, accepts or refuses it (`/agent-actions/{id}`, `403` for a workload,
+`404` for anyone else); acceptance executes the stored request with their rights
+then, never anything the browser sends, and `Write` is checked again. Folder
+writers refuse a workload token (`403 delegated_write_refused`), and the agent
+recorded on a copy comes only from an accepted proposal. The delegated tool reads
+the outcome by proposal; the call after the run resumed may only close an
+undecided proposal.
 The person submits with their own token; `Read` allows submission and `Write`
 allows publication. The admitted turn only reads the outcome.
 Agent memory is the one delegated mutation of instance state: the delegated

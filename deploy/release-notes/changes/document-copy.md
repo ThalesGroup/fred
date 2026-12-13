@@ -66,7 +66,9 @@ Behavior changes:
   The agent is recorded only for an action the person accepted.
 - The business process tool `file_deliverable` is removed: a process agent files a
   deliverable with `save_to_folder` into the activity's deliverables folder, on the
-  same card.
+  same card. `propose_deliverable_link` is an agent action too: accepting it
+  journals the person's link decision under the proposal's id, checked against the
+  process as it is then (`process_refused` otherwise).
 - A folder destination refuses a workload token (`403 delegated_write_refused`), as
   do folder creation, document rename and delete, and process decisions: an agent
   acting for a person never writes space content itself.
@@ -80,6 +82,8 @@ Behavior changes:
   deliverable: after you accept its card, **Added by** shows you and the agent.
 - Turn on **Document folders** for an agent, ask it to save a draft in a folder:
   a card appears; refusing changes nothing, accepting files a processed copy.
+- Ask a project process agent to link the filed document to its deliverable: a
+  second card appears; after you accept it, the process view shows the link.
 - Save a file from the conversation's Files panel: **Added by** shows only the person.
 
 These are functional acceptance steps, not a record of completed deployed validation.

@@ -185,11 +185,13 @@ proposer de relier ce document à un livrable attendu.
 dans la vue du processus : « 1.2 » est la deuxième activité de la phase 1.
 Vous pouvez faire de même : « range le rapport dans l'activité 1.2 ».
 
-**Vous gardez la main sur les liens** — ranger un document ne le relie à aucun
-livrable. Pour le relier, l'agent vous le demande, par exemple : « Relier
-« rapport.docx » au livrable « Synthèse du DCE » de l'activité 1.1 ? ».
+**Vous gardez la main** — ranger un document et le relier à un livrable sont
+deux étapes, chacune sur sa carte, comme dans la section **Dossiers de
+documents**. Pour le lien, la carte indique par exemple : « Relier
+« rapport.docx » au livrable « Synthèse du DCE » de l'activité 1.1 ».
 **Relier** fait le lien, comme depuis la page du processus ; **Refuser** ne
-change rien.
+change rien. Si la phase a été décidée entre-temps, la carte dit que le
+processus n'accepte plus ce lien.
 
 **Les entrants aussi** — sur la carte d'une activité, chaque entrant a son
 **Relier un document**. Reliez le document dont l'activité part, le DCE par
@@ -225,7 +227,8 @@ document de l'espace.
 **Toujours avec votre accord** — avant chaque création ou enregistrement, une
 carte vous montre l'action, le nom du document, le dossier et l'espace.
 **Enregistrer** ou **Créer** le fait avec vos droits ; **Refuser** ne change
-rien. Une carte correspond à une seule action.
+rien. Une carte correspond à une seule action ; si elle échoue, **Réessayer**
+la relance.
 
 **Où sont les brouillons** — un document que l'agent rédige reste dans la
 conversation, visible dans le panneau **Fichiers**, tant que personne ne

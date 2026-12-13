@@ -194,5 +194,17 @@ une pièce jointe, un fichier produit ou un document encore en cours de
 rédaction. Tant que vous ne l'enregistrez pas, un brouillon reste dans la
 conversation.
 
+## Accepter ce que l'agent propose
+
+Un agent ne range rien dans l'espace sans vous. Quand il veut créer un dossier,
+enregistrer un document ou relier un document à un livrable du processus, une
+carte s'affiche dans la conversation. Elle nomme toujours le document, le
+dossier et l'espace concernés. **Accepter** le fait avec vos droits du moment ;
+**Refuser** ne change rien, et l'agent en est informé.
+
+Si l'action échoue, par exemple parce que l'espace est plein, la carte dit
+pourquoi et reste ouverte : **Réessayer** relance la même action. Une carte
+sans réponse expire au bout de sept jours, sans rien changer.
+
 En cas de difficulté, voir
 [Problèmes courants](/help/fr/troubleshooting/common-problems).
