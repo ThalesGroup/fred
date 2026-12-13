@@ -24,3 +24,11 @@ alter table document_upload
         (purpose not in ('wiki','marketplace') or request_fingerprint is not null)
         and (request_fingerprint is null or request_fingerprint ~ '^[0-9a-f]{64}$')
         and (request_fingerprint is null or purpose in ('wiki','marketplace','source')));
+
+-- What a receipt's request was: a file sent as a new document, a copy (of a document or
+-- of a conversation's draft) or a new version. Only an upload is sent again from the
+-- person's device; a copy or a version is made again from where it came from.
+alter table document_upload add column kind text not null generated always as (
+    case when target_document_id is not null then 'version'
+        when request_fingerprint is not null then 'copy'
+        else 'upload' end) stored;

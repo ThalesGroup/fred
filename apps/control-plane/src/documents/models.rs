@@ -28,6 +28,21 @@ pub enum UploadStatus {
     Failed,
 }
 
+/// What an upload receipt's request was.
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, sqlx::Type, utoipa::ToSchema,
+)]
+#[serde(rename_all = "snake_case")]
+#[sqlx(type_name = "text", rename_all = "snake_case")]
+pub enum UploadKind {
+    /// A file sent as a new document: only it can be sent again from the device.
+    Upload,
+    /// A copy of a document or of a conversation's draft.
+    Copy,
+    /// A new version of a document.
+    Version,
+}
+
 /// Durable outcome of one upload request, readable by its request key.
 #[derive(Clone, Debug, Serialize, sqlx::FromRow, utoipa::ToSchema)]
 pub struct UploadReceipt {
@@ -49,6 +64,7 @@ pub struct UploadReceipt {
     /// Hex SHA-256 of the received bytes.
     pub sha256: String,
     pub status: UploadStatus,
+    pub kind: UploadKind,
     /// The new document once `stored`; for a version, the document it targets, whatever
     /// its status.
     pub document_id: Option<Uuid>,

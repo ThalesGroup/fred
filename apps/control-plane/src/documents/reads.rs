@@ -47,7 +47,8 @@ impl Storage {
         if query.before.is_some() != query.before_key.is_some() {
             return Err(invalid("Both receipt cursor fields are required"));
         }
-        let mut receipts:Vec<UploadReceipt>=sqlx::query_as(concat!(receipt!(), " u where actor=$1 and space_id=$2 and session_id is null and purpose='source' and (acknowledged_at is null or exists(select 1 from document_processing p where p.content_id=u.id and p.status in ('pending','running'))) and successor_key is null and ($3::timestamptz is null or (created_at,request_key)<($3,$4)) order by created_at desc,request_key desc limit $5"))
+        // An agent action's failed attempt is retried from its card, not from this list.
+        let mut receipts:Vec<UploadReceipt>=sqlx::query_as(concat!(receipt!(), " u where actor=$1 and space_id=$2 and session_id is null and purpose='source' and (acknowledged_at is null or exists(select 1 from document_processing p where p.content_id=u.id and p.status in ('pending','running'))) and successor_key is null and not (status='failed' and agent_instance_id is not null) and ($3::timestamptz is null or (created_at,request_key)<($3,$4)) order by created_at desc,request_key desc limit $5"))
             .bind(actor).bind(space).bind(query.before).bind(query.before_key).bind(query.limit.unwrap_or(50).clamp(1,200)).fetch_all(&self.pool).await?;
         let ids: Vec<Uuid> = receipts.iter().filter_map(|r| r.content_id).collect();
         let mut summaries = crate::processing::store::content_summaries(&self.pool, &ids).await?;
@@ -179,6 +180,7 @@ impl Storage {
             .execute(&mut *tx)
             .await?;
         let ancestors = db::folder_ancestors(&mut *tx, space, query.parent_id).await?;
+        // A managed folder holds no folder (`folder_immutable`): only its own flag counts.
         if let Some(id) = query.parent_id {
             let managed: bool =
                 sqlx::query_scalar("select exists(select 1 from kb_instance where folder_id=$1)")
