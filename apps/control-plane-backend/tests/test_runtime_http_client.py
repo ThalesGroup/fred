@@ -26,7 +26,8 @@ async def test_runtime_http_client_is_reused_and_closed(
     """Runtime calls reuse one client, which application shutdown closes."""
 
     class _Client:
-        def __init__(self, *, timeout: float) -> None:
+        def __init__(self, *, timeout: float, trust_env: bool) -> None:
+            self.trust_env = trust_env
             self.timeout = timeout
             self.closed = False
 
@@ -50,7 +51,8 @@ async def test_runtime_http_client_is_reused_and_closed(
 
     assert first is second
     assert created == [first]
-    assert first.timeout == 15.0
+    assert created[0].timeout == 15.0
+    assert created[0].trust_env
 
     await context.shutdown()
 
