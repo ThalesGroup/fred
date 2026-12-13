@@ -999,7 +999,7 @@ impl ServerHandler for Server {
                 )?),
                 agent_actions::proposing(tool::<DeleteDocument>(
                     "delete_document",
-                    "Delete a document of this space: it leaves the space and search. The person confirms it on a card first, one card per document; nothing is deleted unless they accept. Delete only what the person asked to delete.",
+                    "Delete a document of this space: it leaves the space and search, and a process deliverable it fills is no longer linked. The person confirms it on a card first, one card per document; nothing is deleted unless they accept. Delete only what the person asked to delete: to replace a document's content, propose add_version, which keeps its links and its previous version.",
                 )?),
                 agent_actions::proposing(tool::<DeleteFolder>(
                     "delete_folder",
@@ -1025,7 +1025,8 @@ impl ServerHandler for Server {
         Ok(reply(
             Box::pin(self.dispatch(&request.name, args, &bound, &context.meta.0.0))
                 .await
-                .map_err(not_found),
+                .map_err(not_found)
+                .map_err(agent_actions::for_the_model),
         ))
     }
 }

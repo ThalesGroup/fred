@@ -1373,6 +1373,13 @@ async fn agent_actions_add_a_version_only_when_the_person_accepts() {
         .tool(&a.call("v9", "c1"), "add_version", version.clone())
         .await;
     assert_eq!(refusal(&busy), 409);
+    // The model reads that the work outlasts its answer, so asking again now is refused too.
+    assert!(
+        busy["error"]
+            .as_str()
+            .is_some_and(|e| e.contains("propose the change again in a later message")),
+        "{busy}"
+    );
     assert_eq!(a.count("select count(*) from agent_action").await, 1);
     sqlx::query("update document_processing set status='failed',completed_at=now(),error_code='worker_failed' where id=$1")
         .bind(processing).execute(&a.d.e.pool).await.unwrap();

@@ -658,6 +658,32 @@ fn audit(row: &Row, event: &'static str) {
 
 const NOTHING_CHANGED: &str = "Nothing changed. Do not propose it again unless they ask.";
 
+/// What the model reads when work under way on a document refuses a change. That work
+/// outlasts an answer, so the change is refused again however soon it is asked, as is
+/// one on a copy just saved: the one place a conversation reads it.
+const BUSY: &str = "Work is under way on this document: processing for search, a new \
+    version, or its entry into or exit from search. It usually takes a minute or two, longer \
+    for a large document, and does not end while you answer: until then every change to it \
+    is refused the same way, and so is a change to a copy just saved, which is processed \
+    too. Nothing changed. Tell the person, and propose the change again in a later message; \
+    list_folder shows each document's processing.";
+
+/// Whether a refusal's code says that work under way on a document holds it.
+fn busy(code: &str) -> bool {
+    matches!(code, "processing_active" | "retrieval_pending")
+}
+
+/// A refusal of a proposal as the model reads it: work under way on a document is worded
+/// for a conversation; any other refusal is unchanged.
+pub(crate) fn for_the_model(error: AppError) -> AppError {
+    match error {
+        AppError::Problem { status, code, .. } if busy(code) => {
+            AppError::problem(status, code, BUSY)
+        }
+        other => other,
+    }
+}
+
 impl Row {
     /// What the model reads about a decided proposal.
     fn outcome(&self) -> Outcome {
@@ -674,11 +700,13 @@ impl Row {
             ),
             AgentActionStatus::Failed => (
                 "failed",
-                Some(format!(
-                    "It failed ({}): {} Nothing changed.",
-                    self.error_code.as_deref().unwrap_or("unknown"),
-                    self.error_message.as_deref().unwrap_or_default()
-                )),
+                Some(match self.error_code.as_deref().unwrap_or("unknown") {
+                    code if busy(code) => BUSY.to_owned(),
+                    code => format!(
+                        "It failed ({code}): {} Nothing changed.",
+                        self.error_message.as_deref().unwrap_or_default()
+                    ),
+                }),
             ),
             AgentActionStatus::Expired => (
                 "expired",
