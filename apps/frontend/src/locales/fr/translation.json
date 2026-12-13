@@ -4697,7 +4697,7 @@
         "awaitingInput": "Réponse attendue",
         "deleteDialog": {
           "resetTitle": "Réinitialiser cette conversation ?",
-          "resetMessage": "La conversation « {{name}} » sera supprimée avec son historique, ses points de reprise et ses pièces jointes selon les règles de conservation de cet espace. Cette action est irréversible.",
+          "resetMessage": "La conversation « {{name}} » sera supprimée avec son historique, ses points de reprise, ses pièces jointes et ses fichiers générés selon les règles de conservation de cet espace. Cette action est irréversible.",
           "resetConfirm": "Supprimer et recommencer",
           "checkingConsent": "Vérification du partage de la conversation avec le support...",
           "consentError": "Impossible de vérifier le partage de cette conversation. Réessayez.",

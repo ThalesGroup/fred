@@ -101,10 +101,76 @@ async def test_office_erasure_stays_in_the_branch_directories():
     scoped = ScopedAreaFilesystem(scoped_storage=storage, rebac=None)
     owner = KeycloakUser(uid="owner", username="owner", roles=[])
 
-    await scoped.erase_fork_office_exports(owner, "team", "agent", target)
+    await scoped.erase_conversation_exports(owner, "team", "agent", target)
 
     assert [call.args[1] for call in storage.delete.await_args_list] == [
-        f"agents/agent/users/owner/outputs/{target}/office-versions",
+        f"agents/agent/users/owner/outputs/{target}",
         f"agents/agent/users/owner/spreadsheets/{target}",
     ]
     assert all(call.kwargs == {"owner_override": "team", "root_prefix": "teams"} for call in storage.delete.await_args_list)
+
+
+@pytest.mark.asyncio
+async def test_erasure_removes_generated_files_and_previews_only_from_the_target(tmp_path):
+    from fred_core.filesystem.local_filesystem import LocalFilesystem
+
+    from knowledge_flow_backend.features.filesystem.workspace_filesystem import WorkspaceFilesystem
+
+    storage = WorkspaceFilesystem(LocalFilesystem(str(tmp_path)))
+    scoped = ScopedAreaFilesystem(scoped_storage=storage, rebac=None)
+    owner = KeycloakUser(uid="owner", username="owner", roles=[])
+    root = tmp_path / "teams/team/agents/agent/users/owner"
+    files = [
+        "outputs/{}/office-versions/version/slides.pptx",
+        "outputs/{}/office-versions/version/slides.pdf",
+        "outputs/{}/legacy.pptx",
+        "spreadsheets/{}/workbook.xlsx",
+        "spreadsheets/{}/workbook.preview.json",
+    ]
+    for session in ("chat", "chat-other"):
+        for filename in files:
+            path = root / filename.format(session)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b"content")
+    for _ in range(2):
+        await scoped.erase_conversation_exports(owner, "team", "agent", "chat")
+    for filename in files:
+        assert not (root / filename.format("chat")).exists()
+        assert (root / filename.format("chat-other")).read_bytes() == b"content"
+
+
+@pytest.mark.asyncio
+async def test_office_erasure_requires_a_fenced_session_and_uses_its_owner(monkeypatch):
+    from contextlib import asynccontextmanager
+
+    from fastapi import FastAPI
+    from httpx import ASGITransport, AsyncClient
+    from sqlalchemy import create_engine, text
+
+    db = create_engine("sqlite://")
+    workspace = AsyncMock()
+    monkeypatch.setattr(controller, "McpFilesystemService", lambda: workspace)
+
+    @asynccontextmanager
+    async def lock(target):
+        with db.begin() as conn:
+            yield SimpleNamespace(execute=AsyncMock(side_effect=conn.execute))
+
+    monkeypatch.setattr(controller, "_office_copy_lock", lock)
+    with db.begin() as conn:
+        conn.execute(text("CREATE TABLE session_metadata (session_id TEXT, user_id TEXT, team_id TEXT, agent_instance_id TEXT, trace_erasing BOOLEAN)"))
+        conn.execute(text("INSERT INTO session_metadata VALUES ('chat.1', 'owner', 'team', 'agent', false)"))
+    app = FastAPI()
+    router = APIRouter()
+    controller.McpFilesystemController(router)
+    app.include_router(router)
+    app.dependency_overrides[controller._office_workload] = lambda: None
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        path = "/internal/conversation-fork/office/chat.1"
+        assert (await client.delete(path)).status_code == 409
+        workspace.scoped_areas.erase_conversation_exports.assert_not_awaited()
+        with db.begin() as conn:
+            conn.execute(text("UPDATE session_metadata SET trace_erasing=true"))
+        assert (await client.delete(path)).status_code == 204
+        user, team, agent, target = workspace.scoped_areas.erase_conversation_exports.await_args.args
+        assert (user.uid, team, agent, target) == ("owner", "team", "agent", "chat.1")

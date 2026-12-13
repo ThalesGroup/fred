@@ -45,8 +45,9 @@ menu, press **Enter** after inserting it.
 - `/fork` branches from the latest assistant reply. The original conversation
   remains available.
 - `/clear` asks for confirmation before deleting the conversation and starting
-  over with the same agent. Support access is revoked. Your space's retention
-  policy applies to the history, checkpoints and attachments.
+  over with the same agent. Support access is revoked. History, checkpoints,
+  attachments and generated files are erased according to your space's
+  retention policy.
 
 If the agent is still working, `/fork` silently waits for the current reply
 and any messages already queued. The branch opens automatically. Stopping
