@@ -1083,6 +1083,15 @@ it("disables a document move while it enters or leaves search", async () => {
   expect(item.textContent).toContain("rework.resources.action.moveDisabledWhileProcessing");
 });
 
+it("lists a document's folder choices together, moving under copying", async () => {
+  await openDocuments();
+  await click(action("action.more"));
+  const labels = [...document.querySelectorAll('[role="presentation"] li')].map((node) => node.textContent ?? "");
+  const at = (name: string) => labels.findIndex((label) => label.includes(`rework.resources.action.${name}`));
+  expect(at("copyTo")).toBeGreaterThan(-1);
+  expect(at("moveTo")).toBe(at("copyTo") + 1);
+});
+
 it("offers a new version while processing, which it supersedes, but not while search inclusion changes", async () => {
   probe.processing = {
     "doc-0": {

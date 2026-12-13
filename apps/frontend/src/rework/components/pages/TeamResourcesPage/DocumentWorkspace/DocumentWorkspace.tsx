@@ -1783,10 +1783,9 @@ function DocumentWorkspace({
         label: t("rework.resources.action.rename"),
         icon: { category: "outlined", type: "drive_file_rename_outline" },
       });
-      if (doc.managerDocument) options.push(moveToOption);
     }
     // Download is read-only — offered regardless of canCreateFolder, unlike
-    // the three mutating actions around it.
+    // the mutating actions around it.
     options.push({
       value: "download",
       key: "download",
@@ -1801,6 +1800,8 @@ function DocumentWorkspace({
         label: t("rework.resources.action.copyTo"),
         icon: { category: "outlined", type: "file_copy" },
       });
+      // Moving sits under copying: both choose a folder, and moving also needs Write here.
+      if (canCreateFolder) options.push(moveToOption);
       // Listing and downloading versions needs Read; adding one, Write (in the dialog).
       options.push({
         value: "versions",
