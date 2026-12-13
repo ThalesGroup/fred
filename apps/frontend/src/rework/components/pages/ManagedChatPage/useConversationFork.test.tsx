@@ -94,6 +94,13 @@ describe("useConversationFork navigation", () => {
     act(() => api.forkLatest());
     expect(api.queued).toBe(true);
     mocks.anchors = ["checkpoint", "middle"];
+    act(() =>
+      root.render(<SourceChat messages={[first, reply("middle"), { ...pending, steeringSubmitting: true }]} />),
+    );
+    act(() => {
+      vi.advanceTimersByTime(6000);
+    });
+    expect(api.queued).toBe(true);
     act(() => root.render(<SourceChat messages={[first, reply("middle"), pending]} />));
     act(() => root.render(<SourceChat running messages={[first, reply("middle"), reply("last", true)]} />));
     act(() => {

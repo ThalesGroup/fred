@@ -24,7 +24,8 @@ Deploy the frontend through the normal release process.
 
 ## Validation
 
-Check that `/new` starts a fresh conversation with the same agent. Queue a
+Select `/new` and check that a fresh conversation opens immediately with the
+same agent. Type `/new` in full and verify that it waits for Enter. Queue a
 message during a reply, then submit `/fork`. Check that the branch includes
 the reply to that queued message. Confirm `/clear` on a disposable session
 and check that the same agent opens in a new conversation. The dollar menu
