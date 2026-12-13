@@ -88,15 +88,11 @@ async def test_admin_default_applies_to_eligible_agents_with_space_access(monkey
             [diagram, slides], defaults, execution_model="deep"
         ) == [diagram.id]
         assert (
-            await allowed_agent_defaults(deps, personal_team_id("person"), defaults, ())
+            await allowed_agent_defaults(deps, personal_team_id("person"), defaults)
             == defaults
         )
-        assert (
-            await allowed_agent_defaults(deps, TeamId("team"), defaults, [diagram.id])
-            == set()
-        )
         allowed.return_value = False
-        assert await allowed_agent_defaults(deps, TeamId("team"), defaults, ()) == set()
+        assert await allowed_agent_defaults(deps, TeamId("team"), defaults) == set()
         await service.set_agent_default(
             user=user, capability_id=diagram.id, enabled=False, deps=deps
         )
