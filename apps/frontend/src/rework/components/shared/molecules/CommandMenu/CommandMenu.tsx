@@ -59,7 +59,7 @@ interface CommandMenuProps {
   teamName?: string;
   /** Builds the id the composer's active-descendant names. */
   optionId: (index: number) => string;
-  /** Pointer activation, which behaves as `Tab` and `Enter`: completes, never sends. */
+  /** Pointer activation behaves like Tab and Enter. */
   onActivate: (index: number) => void;
   /** Hovering an entry focuses it, so pointer and keyboard share one highlight. */
   onFocusEntry: (index: number) => void;
@@ -95,11 +95,11 @@ export const CommandMenu = memo(function CommandMenu({
     if (list && activeIndex === 0) list.scrollTop = 0;
   }, [activeIndex, entries]);
 
-  // Activating on mousedown, with the default suppressed: a click that first
-  // blurred the textarea would take the caret out of the composer.
-  const activate = (index: number) => (event: MouseEvent) => {
+  // Keep the composer focused. Conversation actions wait for a full click
+  // so a secondary button or a cancelled press cannot start one.
+  const onPress = (index: number) => (event: MouseEvent) => {
     event.preventDefault();
-    onActivate(index);
+    if (entries[index].kind !== "action") onActivate(index);
   };
 
   // Nothing to offer: a status line rather than a listbox with no options, the
@@ -168,7 +168,8 @@ export const CommandMenu = memo(function CommandMenu({
                   : entry.description?.trim() || entry.name
               }
               onMouseMove={() => onFocusEntry(index)}
-              onMouseDown={activate(index)}
+              onMouseDown={onPress(index)}
+              onClick={entry.kind === "action" ? () => onActivate(index) : undefined}
             >
               <span className={styles.rowIcon} aria-hidden>
                 {entry.kind === "skill" ? (

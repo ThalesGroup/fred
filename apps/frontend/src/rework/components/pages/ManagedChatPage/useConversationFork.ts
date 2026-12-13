@@ -57,6 +57,7 @@ export function useConversationFork(
   const cancelQueuedFork = useCallback(() => setRequest(undefined), []);
   const tail = messages[messages.length - 1];
   const latest = tail?.role === "assistant" && !tail.isStreaming ? tail.forkExchangeId : undefined;
+  const submitting = tail?.steeringState === "pending" && tail.steeringSubmitting;
   const waiting = running || tail?.steeringState === "pending";
 
   const lastRunningSession = useRef<string | null>(null);
@@ -144,7 +145,7 @@ export function useConversationFork(
   }, [request, queued, disabled, busy, waiting, tail?.id, latest, anchors, cancelQueuedFork, fork, showError, t]);
 
   useEffect(() => {
-    if (!queued || running) return;
+    if (!queued || running || submitting) return;
     // Bound the wait for a pending message that failed to start, or a reply
     // whose checkpoint never became available after the refreshes above.
     const timer = window.setTimeout(() => {
@@ -152,7 +153,7 @@ export function useConversationFork(
       showError({ summary: t("chatbot.fork.noReply") });
     }, 5000);
     return () => window.clearTimeout(timer);
-  }, [queued, running, cancelQueuedFork, showError, t]);
+  }, [queued, running, submitting, cancelQueuedFork, showError, t]);
 
   const retryFork = useCallback(async () => {
     if (!sessionId || retrying) return;

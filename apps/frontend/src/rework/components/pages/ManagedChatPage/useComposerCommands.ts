@@ -46,14 +46,7 @@ import { useTranslation } from "react-i18next";
 import { skillPresentation } from "@rework/utils/skillPresentation";
 import type { SkillInvocation, TurnCommand } from "../../../../slices/runtime/runtimeOpenApi";
 
-/**
- * The composer's command trigger: the menu `/` or `$` opens, and the resolution of a
- * command on submit.
- *
- * The menu only ever inserts a command: `Tab`, `Enter` and a click all complete
- * the row and send nothing. Resolution happens on submit, with the menu closed.
- */
-
+// Conversation actions run on selection. Prompts and skills resolve on submit.
 const actionOf = (line: string) => CHAT_ACTIONS.find((name) => line === `/${name}`);
 const actionQuery = /^\/[a-z]*$/i;
 
@@ -582,21 +575,20 @@ export function useComposerCommands(params: {
     void fetchPrompt({ teamId: focusedPromptTeamId, promptId: focusedPromptId }, true);
   }, [focusedPromptId, focusedPromptTeamId, fetchPrompt]);
 
-  const complete = useCallback(
+  const activateEntry = useCallback(
     (entry: CommandMenuEntry) => {
       const activeRange = commandRangeRef.current;
       if (!activeRange) return;
       const input = paramsRef.current.input;
       if (entry.kind === "action") {
-        if (!actionQuery.test(input.trim())) return;
-        const value = `/${entry.command} `;
-        updateDraft(value, []);
-        setSelectionRequest((previous) => ({ id: (previous?.id ?? 0) + 1, caret: value.length }));
+        if (actionQuery.test(input.trim())) paramsRef.current.onChatAction?.(entry.command);
         return;
       }
       const range = completionRange(input, activeRange);
       const name = entry.command;
-      const token = input[range.start] + name;
+      // A chosen prompt or skill must stay invocable even if it ends up alone.
+      const prefix = paramsRef.current.onChatAction && actionOf(`/${name}`) ? "$" : input[range.start];
+      const token = prefix + name;
       const trailing = input.slice(range.end);
       const separator = /^\s/.test(trailing) ? "" : " ";
       const value = input.slice(0, range.start) + token + separator + trailing;
@@ -869,25 +861,24 @@ export function useComposerCommands(params: {
           return true;
         case "Tab":
         case "Enter":
-          if (event.key === "Enter" && (event.shiftKey || event.nativeEvent.isComposing)) return false;
+          if (event.nativeEvent.isComposing || event.shiftKey) return false;
+          if (focusedEntry.kind === "action" && (event.ctrlKey || event.altKey || event.metaKey)) return false;
           event.preventDefault();
-          // Enter picks the row like Tab and sends nothing: the next Enter,
-          // with the menu closed, goes through the ordinary submit.
-          complete(focusedEntry);
+          activateEntry(focusedEntry);
           return true;
         default:
           return false;
       }
     },
-    [complete],
+    [activateEntry],
   );
 
   const onActivate = useCallback(
     (index: number) => {
       const entry = entriesRef.current[index];
-      if (entry) complete(entry);
+      if (entry) activateEntry(entry);
     },
-    [complete],
+    [activateEntry],
   );
 
   const onFocusEntry = useCallback((index: number) => setActiveIndex(index), []);

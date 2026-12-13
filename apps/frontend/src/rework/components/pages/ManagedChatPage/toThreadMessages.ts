@@ -362,6 +362,7 @@ export function toThreadMessages(
         text: textOf(userMsg),
         isStreaming: false,
         steeringState: userMsg.metadata?.extras?.steering_state === "pending" ? "pending" : undefined,
+        steeringSubmitting: userMsg.metadata?.extras?.steering_submission === "submitting",
         pendingMessageId:
           userMsg.metadata?.extras?.steering_state === "pending" &&
           typeof userMsg.metadata?.extras?.steered_message_id === "string"

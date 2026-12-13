@@ -324,9 +324,8 @@ export function RichInputField({
 
   const handleKeyDown = useCallback(
     (e: CommandKeyEvent) => {
-      // The menu owns Enter, Tab, the arrows and Esc while it is open, and says
-      // so by returning true: it has already called preventDefault. Enter on a
-      // row only inserts it, so the menu gets the key whatever the send state.
+      // Menu navigation and prompt insertion stay available while sending is
+      // blocked. The host checks the same restrictions for conversation actions.
       if (commandTrigger?.onKeyDown(e)) return;
       if (onRecallKeyDown?.(e)) return;
       if (e.key === "Enter" && !e.shiftKey && !disabled && !sendDisabled && !e.nativeEvent.isComposing) {

@@ -13,6 +13,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import type { CommandTriggerBinding } from "@shared/molecules/RichInputField/RichInputField";
 import { SkillBadge } from "@shared/molecules/SkillBadge/SkillBadge";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -45,6 +46,7 @@ const bootstrap = vi.hoisted(() => ({ activeTeamId: "team-1" }));
 const tour = vi.hoisted(() => ({ active: false }));
 // The composer's recall handler, captured so a test can press an arrow on it.
 const composerKeys = vi.hoisted(() => ({
+  trigger: undefined as CommandTriggerBinding | undefined,
   recall: undefined as undefined | ((event: unknown) => boolean),
   send: undefined as undefined | (() => void),
 }));
@@ -96,6 +98,7 @@ vi.mock("./useConversationFork", () => ({ useConversationFork: () => ({ ...forkS
 vi.mock("@shared/molecules/RichInputField/RichInputField", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@shared/molecules/RichInputField/RichInputField")>()),
   RichInputField: (props: {
+    commandTrigger?: CommandTriggerBinding;
     aboveTextSlot?: React.ReactNode;
     placeholder?: string;
     accessibleDescription?: string;
@@ -120,6 +123,7 @@ vi.mock("@shared/molecules/RichInputField/RichInputField", async (importOriginal
     onSend?: () => void;
     onRecallKeyDown?: (event: unknown) => boolean;
   }) => {
+    composerKeys.trigger = props.commandTrigger;
     composerKeys.recall = props.onRecallKeyDown;
     composerKeys.send = props.onSend;
     return (
@@ -710,6 +714,43 @@ describe("ManagedChatPage unavailable conversation", () => {
 const deleteSession = vi.fn();
 
 describe("ManagedChatPage new conversation action", () => {
+  it("applies the send restrictions to menu actions and queues a selected fork during streaming", () => {
+    forkLatest.mockClear();
+    const setInput = vi.fn();
+    const handleSend = vi.fn();
+    chatValue = { ...baseChatValue([]), input: "/fo", waitResponse: true, setInput, handleSend };
+    const root = createRoot(document.createElement("div"));
+    const select = () =>
+      act(() => {
+        composerKeys.trigger!.onKeyDown({
+          key: "Enter",
+          shiftKey: false,
+          nativeEvent: { isComposing: false },
+          preventDefault: vi.fn(),
+        });
+      });
+    try {
+      tour.active = true;
+      act(() => root.render(<ManagedChatPage />));
+      act(() => {
+        composerKeys.trigger!.onFocusChange(true);
+        composerKeys.trigger!.onQueryChange("fo", { start: 0, end: 3 });
+      });
+      select();
+      expect(forkLatest).not.toHaveBeenCalled();
+      expect(setInput).not.toHaveBeenCalled();
+      tour.active = false;
+      act(() => root.render(<ManagedChatPage />));
+      select();
+      expect(forkLatest).toHaveBeenCalledOnce();
+      expect(setInput).toHaveBeenCalledWith("");
+      expect(handleSend).not.toHaveBeenCalled();
+    } finally {
+      tour.active = false;
+      act(() => root.unmount());
+    }
+  });
+
   it.each([true, false])("handles /fork locally even when streaming is %s", (waitResponse) => {
     const handleSend = vi.fn();
     const startNewConversation = vi.fn();

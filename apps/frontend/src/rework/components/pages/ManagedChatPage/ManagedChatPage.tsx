@@ -713,9 +713,6 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
     ready:
       !composerInputDisabled && !chat.waitResponse && !chat.attachmentsUploading && chat.agentInstance !== undefined,
   });
-  // Slash commands and inline skills. Owns the menu and resolves the
-  // first token on submit, so `Tab` then `Enter` and `Enter` from the open
-  // menu reach the same send.
   const [clearTarget, setClearTarget] = useState<string | null>(null);
   useEffect(() => setClearTarget(null), [teamId, agentInstanceId, chat.sessionId]);
   const startFresh = () => {
@@ -724,15 +721,17 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
   };
   const commands = useComposerCommands({
     onChatAction: (action) => {
-      if (composerInputDisabled || chat.attachmentsUploading) return;
+      if (composerSendDisabled) return;
       if (action === "fork") {
         chat.setInput("");
         fork.forkLatest();
         return;
       }
       if (chat.waitResponse) return;
-      if (action === "clear" && chat.sessionId) setClearTarget(chat.sessionId);
-      else startFresh();
+      if (action === "clear" && chat.sessionId) {
+        chat.setInput("");
+        setClearTarget(chat.sessionId);
+      } else startFresh();
     },
     teamId,
     agentInstanceId,
@@ -819,6 +818,12 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
   const selectedPromptAnchor = selectedPrompt ? TOUR_ANCHORS.chatSelectedPrompt : undefined;
   const demoPromptReady = !!selectedPrompt && commands.composerValue.slice(selectedPrompt.to).trim().length > 0;
   const tourBlocksSend = useTourBlocksSend(demoPromptReady);
+  const composerSendDisabled =
+    composerInputDisabled ||
+    chat.attachmentsUploading ||
+    chat.inputTooLong ||
+    chat.waitingForContentExplanation ||
+    tourBlocksSend;
   const composer = (
     <RichInputField
       tourAnchor={composerTourAnchor}
@@ -851,13 +856,7 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
         !chat.executionDisabled && commands.menu ? <CommandMenu {...commands.menu} teamName={team?.name} /> : undefined
       }
       disabled={composerInputDisabled}
-      sendDisabled={
-        composerInputDisabled ||
-        chat.attachmentsUploading ||
-        chat.inputTooLong ||
-        chat.waitingForContentExplanation ||
-        tourBlocksSend
-      }
+      sendDisabled={composerSendDisabled}
       characterCount={chat.inputCharacterCount}
       characterLimit={chat.maxChatInputChars}
       enableVoiceInput
