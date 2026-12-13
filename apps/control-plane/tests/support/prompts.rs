@@ -892,8 +892,8 @@ async fn prompts_competing_creates_and_independent_patches_persist() {
     .unwrap();
     assert_eq!(saved, [(id, winner["text"].as_str().unwrap().to_owned())]);
     let path = format!("{}/{id}", collection(team.id));
-    // Hold the row so the first PATCH retains its organization lock at UPDATE.
-    // The second must wait before reading the old fields, otherwise it loses an edit.
+    // Hold the row: each PATCH locks it before reading, so partial edits compose
+    // on the current row instead of overwriting each other with stale fields.
     let mut blocker = e.pool.begin().await.unwrap();
     sqlx::query("select prompt_id from prompt where prompt_id=$1 for update")
         .bind(id)
@@ -906,26 +906,29 @@ async fn prompts_competing_creates_and_independent_patches_persist() {
             async move { request(&app, &identity, Some("alice"), "PATCH", &path, patch).await },
         )
     };
+    let waiting = |count: i64| {
+        let pool = e.pool.clone();
+        async move {
+            tokio::time::timeout(Duration::from_secs(3), async {
+                loop {
+                    let blocked: i64 = sqlx::query_scalar("select count(*) from pg_stat_activity where datname=current_database() and wait_event_type='Lock' and query like 'select prompt_id from prompt%for update'").fetch_one(&pool).await.unwrap();
+                    if blocked >= count {
+                        break;
+                    }
+                    tokio::task::yield_now().await;
+                }
+            })
+            .await
+        }
+    };
     let first = launch(json!({"description":"Concurrent description"}));
-    tokio::time::timeout(Duration::from_secs(3), async {
-        loop {
-            let blocked: bool = sqlx::query_scalar("select exists(select 1 from pg_stat_activity where datname=current_database() and wait_event_type='Lock' and query like 'update prompt%')").fetch_one(&e.pool).await.unwrap();
-            if blocked { break; }
-            tokio::task::yield_now().await;
-        }
-    }).await.expect("first PATCH must reach its row update");
-    let since: chrono::DateTime<chrono::Utc> = sqlx::query_scalar("select clock_timestamp()")
-        .fetch_one(&e.pool)
+    waiting(1)
         .await
-        .unwrap();
+        .expect("first PATCH must wait for the row before reading it");
     let second = launch(json!({"text":"Concurrent text"}));
-    tokio::time::timeout(Duration::from_secs(3), async {
-        loop {
-            let retried: bool = sqlx::query_scalar("select exists(select 1 from pg_stat_activity where datname=current_database() and state='idle' and query ilike 'rollback%' and state_change >= $1)").bind(since).fetch_one(&e.pool).await.unwrap();
-            if retried { break; }
-            tokio::task::yield_now().await;
-        }
-    }).await.expect("second PATCH must contend on the organization lock");
+    waiting(2)
+        .await
+        .expect("second PATCH must wait for the row before reading it");
     blocker.commit().await.unwrap();
     for result in [first.await.unwrap(), second.await.unwrap()] {
         assert_eq!(result.0, 200, "{result:?}");
