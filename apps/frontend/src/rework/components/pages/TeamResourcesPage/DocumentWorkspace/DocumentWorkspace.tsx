@@ -77,6 +77,7 @@ import {
   useUsersByIdsQuery,
 } from "../../../../../slices/legacyControlPlane/legacyControlPlaneApiEnhancements";
 import { writeRefusal } from "@rework/features/writeFailure";
+import { deletedDeliverables } from "@rework/features/deletedDeliverables";
 import { userDisplayName } from "@core/utils/userDisplayName.ts";
 import { useTeamCapabilities } from "@hooks/useTeamCapabilities.ts";
 import { formatBytes } from "@shared/utils/formatBytes.ts";
@@ -1427,7 +1428,7 @@ function DocumentWorkspace({
     if (managerSpaceId) {
       showConfirmationDialog({
         title: t("rework.resources.action.delete"),
-        message:
+        message: [
           selectedFolders.length === 0
             ? t("rework.resources.confirm.deleteManagerDocuments", { count: selectedDocs.length })
             : selectedDocs.length === 0
@@ -1436,6 +1437,10 @@ function DocumentWorkspace({
                   folderCount: selectedFolders.length,
                   docCount: selectedDocs.length,
                 }),
+          ...selectedDocs.flatMap((doc) =>
+            deletedDeliverables(documentDisplayName(doc), directory?.deliverables?.[doc.managerDocument!.id], t),
+          ),
+        ].join(" "),
         onConfirm: async () => {
           if (!mounted.current || locationRef.current !== location || managerBulkPending.current) return;
           managerBulkPending.current = true;
@@ -1971,11 +1976,13 @@ function DocumentWorkspace({
     if (value === "relaunch" && (doc.managerDocument || tagId)) void relaunchIngestion([doc], tagId ?? "");
     if (value === "delete" && doc.managerDocument) {
       const id = doc.managerDocument.id;
+      const name = documentDisplayName(doc);
       showConfirmationDialog({
         title: t("rework.resources.action.delete"),
-        message: t("rework.resources.confirm.deleteManagerDocument", {
-          name: documentDisplayName(doc),
-        }),
+        message: [
+          t("rework.resources.confirm.deleteManagerDocument", { name }),
+          ...deletedDeliverables(name, directory?.deliverables?.[id], t),
+        ].join(" "),
         onConfirm: async () => {
           if (!mounted.current || locationRef.current !== location) return;
           try {

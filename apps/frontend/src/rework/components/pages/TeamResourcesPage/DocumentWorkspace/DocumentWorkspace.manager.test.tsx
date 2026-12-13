@@ -56,6 +56,10 @@ const probe = vi.hoisted(() => ({
   moveDocument: vi.fn(),
   moveFolder: vi.fn(),
   agents: {} as Record<string, string>,
+  deliverables: {} as Record<
+    string,
+    import("../../../../../slices/controlPlane/controlPlaneOpenApi").FilledDeliverable[]
+  >,
   showSuccess: vi.fn(),
   showError: vi.fn(),
   renames: [] as Record<string, unknown>[],
@@ -98,6 +102,7 @@ vi.mock("../../../../../slices/controlPlane/controlPlaneApiEnhancements", () => 
         processing: probe.processing,
         uploaders: probe.uploaders,
         agents: probe.agents,
+        deliverables: probe.deliverables,
       },
       isSuccess: !probe.error,
       isError: probe.error,
@@ -311,6 +316,7 @@ beforeEach(async () => {
   probe.legacyRequests = [];
   probe.drawerProps = [];
   probe.confirm = undefined;
+  probe.deliverables = {};
   probe.createResolve = undefined;
   probe.deferDelete = false;
   probe.deleteResolves = [];
@@ -733,6 +739,32 @@ it("confirms manager document deletion and reports success without using legacy 
   expect(probe.deleteDocument).toHaveBeenCalledExactlyOnceWith({ id: "doc-0" });
   expect(probe.showSuccess).toHaveBeenCalledWith({ summary: "documentLibrary.removeSuccess" });
   expect(probe.legacyRequests).toEqual([]);
+});
+
+it("says which process deliverables a deletion leaves with no linked document, alone or in a selection", async () => {
+  probe.deliverables = {
+    "doc-0": [
+      {
+        activity_number: "1.2",
+        activity_name: "Relever les points ouverts",
+        deliverable_key: "open_points_register",
+        deliverable_name: "Registre",
+      },
+    ],
+  };
+  await openDocuments(2);
+  await menuAction("delete");
+  expect(probe.confirm?.message).toBe(
+    "rework.resources.confirm.deleteManagerDocument rework.processes.project.deletesDeliverable",
+  );
+  probe.confirm = undefined;
+  await act(async () => {
+    (container.querySelectorAll('input[type="checkbox"]')[0] as HTMLInputElement).click();
+  });
+  await click(action("bulkActions.delete"));
+  expect(probe.confirm?.message).toBe(
+    "rework.resources.confirm.deleteManagerDocuments rework.processes.project.deletesDeliverable",
+  );
 });
 
 it.each(["pending", "running"] as const)(

@@ -5016,6 +5016,14 @@ export type AgentActionKind =
   | "document.delete"
   | "folder.delete"
   | "process.link_deliverable";
+export type FilledDeliverable = {
+  activity_name?: string | null;
+  /** The number of the activity that produces it, e.g. `1.2`: the second activity of
+    phase 1. None for a document the project brings. */
+  activity_number?: string | null;
+  deliverable_key: string;
+  deliverable_name: string;
+};
 export type AgentActionFolder = {
   /** None for the top level. */
   id?: string | null;
@@ -5047,6 +5055,9 @@ export type AgentActionSpace = {
   name: string;
 };
 export type AgentActionPreview = {
+  /** The project process deliverables a deleted document fills: once it is deleted,
+    they are no longer linked. */
+  deliverables?: FilledDeliverable[];
   destination?: AgentActionFolder | null;
   /** The parent of a new, renamed, moved or deleted folder, a copy's destination, or
     the folder of the document the action is about. */
@@ -5066,7 +5077,7 @@ export type AgentActionPreview = {
   space: AgentActionSpace;
   /** The subfolders a folder's deletion removes with it. */
   subfolders?: number | null;
-  /** The current version of the document the action is about. */
+  /** The current version of the document a deletion or a version replaces. */
   version?: string | null;
 };
 export type AgentActionResult = {
@@ -7384,6 +7395,11 @@ export type Directory = {
   };
   ancestors: Folder[];
   can_write: boolean;
+  /** For listed documents linked to the project's process: the deliverables they fill,
+    which deleting them leaves not linked. */
+  deliverables: {
+    [key: string]: FilledDeliverable[];
+  };
   items: Entry[];
   limit: number;
   offset: number;

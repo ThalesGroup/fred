@@ -80,6 +80,10 @@ commentaire.
   exige : rouvrez la phase pour les changer.
 - Un document supprimé ne compte plus comme relié : reliez-en un autre avant
   de valider la phase. Les décisions déjà prises restent dans le journal.
+  Avant la suppression d'un document relié, la confirmation, dans Documents
+  comme sur la carte d'un agent, nomme le livrable et l'activité qu'il laisse
+  sans document. Pour remplacer son contenu en gardant le lien, ajoutez-en
+  plutôt une nouvelle version depuis **Versions**.
 - Un processus terminé, achevé ou arrêté par un No-Go, n'accepte plus
   d'action, de lien ni d'ajustement appliqué tant qu'aucune de ses phases
   n'est rouverte. Son brouillon reste modifiable et ses rôles aussi.

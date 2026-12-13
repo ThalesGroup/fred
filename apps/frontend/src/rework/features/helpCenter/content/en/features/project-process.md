@@ -77,7 +77,11 @@ through, **Complete the process** closes the work.
   linked to its deliverables stay as they are, and so do the documents its
   decision requires: reopen the phase to change them.
 - A deleted document no longer counts as linked: link another one before the
-  phase is validated. Decisions already taken stay in the journal.
+  phase is validated. Decisions already taken stay in the journal. Before a
+  linked document is deleted, the confirmation, in Documents as on an agent's
+  card, names the deliverable and the activity it leaves with no document. To
+  replace its content and keep the link, add a new version from **Versions**
+  instead.
 - A finished process, done or stopped by a No-Go, takes no more actions,
   links or applied adjustments until someone reopens one of its phases. Its
   draft can still be edited and its roles changed.

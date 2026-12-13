@@ -25,6 +25,7 @@ import type {
   AgentActionView,
 } from "../../../slices/controlPlane/controlPlaneOpenApi";
 import type { CapabilityHitlRendererProps } from "../capabilities/types";
+import { deletedDeliverables } from "../deletedDeliverables";
 import { writeFailure, writeRefusal } from "../writeFailure";
 import { AGENT_ACTION_KINDS, closable } from "./agentActionStage";
 import styles from "./AgentActionCard.module.css";
@@ -175,6 +176,11 @@ export function AgentActionCard({ actionId, summaryId, onDecide }: AgentActionCa
           <span className={styles.summary}>{t("rework.agentActions.numbered", { name: preview.numbered_name })}</span>
         )}
         {preview.processed && <span className={styles.summary}>{t("rework.agentActions.processed")}</span>}
+        {deletedDeliverables(preview.name, preview.deliverables, t).map((notice) => (
+          <span key={notice} className={styles.summary}>
+            {notice}
+          </span>
+        ))}
         {status && (
           <span className={styles.summary} role={notice ? "alert" : undefined}>
             {status}

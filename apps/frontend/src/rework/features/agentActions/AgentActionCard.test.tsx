@@ -142,6 +142,38 @@ it("names the deliverable a link fills, and its activity by number", async () =>
   );
 });
 
+it("says which process deliverables a deletion leaves with no linked document", async () => {
+  await render({
+    ...copy,
+    kind: "document.delete",
+    preview: {
+      ...copy.preview,
+      name: "registre.xlsx",
+      numbered_name: null,
+      source: null,
+      processed: null,
+      deliverables: [
+        {
+          activity_number: "1.2",
+          activity_name: "Relever les points ouverts",
+          deliverable_key: "open_points_register",
+          deliverable_name: "Registre des points ouverts",
+        },
+        { deliverable_key: "cahier_des_charges", deliverable_name: "Cahier des charges" },
+      ],
+    },
+  });
+  const text = container.textContent ?? "";
+  expect(text).toContain(
+    "rework.processes.project.deletesDeliverable(registre.xlsx|Registre des points ouverts|1.2 Relever les points ouverts)",
+  );
+  expect(text).toContain("rework.processes.project.deletesExpected(registre.xlsx|Cahier des charges)");
+  for (const locale of [en, fr]) {
+    expect(locale.rework.processes.project.deletesDeliverable).toContain("{{activity}}");
+    expect(locale.rework.processes.project.deletesExpected).toContain("{{deliverable}}");
+  }
+});
+
 it("accepts through Control Plane, and keeps the card open with the reason when it fails", async () => {
   await render(copy);
   expect(await decide!("proceed", true)).toBe(true);

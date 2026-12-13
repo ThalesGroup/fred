@@ -8746,6 +8746,8 @@
         "linkTitle": "Link a document",
         "linkConfirm": "Link",
         "linkExpected": "Expected deliverable: {{name}}",
+        "deletesDeliverable": "“{{name}}” is the deliverable “{{deliverable}}” of activity {{activity}}: once it is deleted, that deliverable has no linked document.",
+        "deletesExpected": "“{{name}}” is the expected document “{{deliverable}}” of the process: once it is deleted, it has no linked document.",
         "linkSearch": "Search documents",
         "linkClearSearch": "Clear search",
         "linkFolders": "Project folders",

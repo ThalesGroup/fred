@@ -8746,6 +8746,8 @@
         "linkTitle": "Relier un document",
         "linkConfirm": "Relier",
         "linkExpected": "Livrable attendu : {{name}}",
+        "deletesDeliverable": "« {{name}} » est le livrable « {{deliverable}} » de l'activité {{activity}} : une fois supprimé, ce livrable n'a plus de document relié.",
+        "deletesExpected": "« {{name}} » est le document attendu « {{deliverable}} » du processus : une fois supprimé, il n'a plus de document relié.",
         "linkSearch": "Rechercher un document",
         "linkClearSearch": "Effacer la recherche",
         "linkFolders": "Dossiers du projet",
