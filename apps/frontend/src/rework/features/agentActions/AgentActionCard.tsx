@@ -5,7 +5,8 @@
 // conversation, read from Control Plane, which resolved its space, folder and
 // source when it was proposed. Accepting asks Control Plane to carry out the
 // stored request with the person's own rights; refusing changes nothing. A
-// failure keeps the card open, and accepting again retries it.
+// failure keeps the card open, and accepting again retries it. A card that can
+// only be closed keeps its outcome.
 
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -25,7 +26,7 @@ import type {
 } from "../../../slices/controlPlane/controlPlaneOpenApi";
 import type { CapabilityHitlRendererProps } from "../capabilities/types";
 import { writeFailure, writeRefusal } from "../writeFailure";
-import { AGENT_ACTION_KINDS } from "./agentActionStage";
+import { AGENT_ACTION_KINDS, closable } from "./agentActionStage";
 import styles from "./AgentActionCard.module.css";
 
 /** What the card says about a proposal no longer waiting for the person. */
@@ -97,6 +98,9 @@ export function AgentActionCard({ actionId, summaryId, onDecide }: AgentActionCa
     async (choiceId: string, preflight?: boolean) => {
       // Refusing never needs the proposal; accepting needs one to show.
       if (preflight) return choiceId !== "proceed" || !!action;
+      // Closing a card accepting can no longer act on only answers the prompt: a failure
+      // or an expiry stays as it is, never turned into a refusal.
+      if (choiceId !== "proceed" && action && closable(action)) return true;
       setNotice(null);
       try {
         if (choiceId === "proceed") {

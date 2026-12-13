@@ -176,6 +176,19 @@ it("refuses, and treats an action already done or gone as nothing left to refuse
   expect(container.textContent).toContain("rework.agentActions.status.inProgress");
 });
 
+it("closes a card accepting can no longer act on without refusing it", async () => {
+  for (const status of ["expired", "failed", "done", "refused", "abandoned"] as const) {
+    await render({ ...copy, status, failure: { code: "name_conflict", message: "taken" } });
+    expect(await decide!("cancel")).toBe(true);
+  }
+  expect(state.refuse).not.toHaveBeenCalled();
+  // A failure accepting can retry is still the person's to refuse.
+  await render({ ...copy, status: "failed", can_retry: true });
+  state.refuse.mockReturnValueOnce(resolved({ ...copy, status: "refused" }));
+  expect(await decide!("cancel")).toBe(true);
+  expect(state.refuse).toHaveBeenCalledTimes(1);
+});
+
 it("takes a second acceptance of a done action as done", async () => {
   await render(copy);
   state.accept.mockReturnValueOnce(rejected(409, "agent_action_done"));

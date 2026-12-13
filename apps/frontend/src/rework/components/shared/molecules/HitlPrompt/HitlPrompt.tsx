@@ -26,7 +26,11 @@ import type { HitlRequestPart, HitlResponsePart } from "../../../../../slices/ru
 import type { RuntimeAwaitingHumanEvent } from "@hooks/useChatSse";
 import { hitlRendererForTool } from "@rework/features/capabilities/hitlRendererRegistry";
 import { AgentActionCard } from "@rework/features/agentActions/AgentActionCard";
-import { AGENT_ACTION_KINDS, AGENT_ACTION_STAGE } from "@rework/features/agentActions/agentActionStage";
+import {
+  AGENT_ACTION_KINDS,
+  AGENT_ACTION_STAGE,
+  closable as agentActionClosable,
+} from "@rework/features/agentActions/agentActionStage";
 import { useAgentActionQuery } from "../../../../../slices/controlPlane/controlPlaneApiEnhancements";
 import styles from "./HitlPrompt.module.css";
 
@@ -111,9 +115,7 @@ export function HitlPrompt({
   const actionKeys = agentAction && `rework.agentActions.${agentAction.kind}`;
   // A deletion de-emphasizes accepting and emphasizes keeping, like a critical dialog.
   const destructive = !!agentAction && !!AGENT_ACTION_KINDS[agentAction.kind].destructive;
-  // A proposal accepting can no longer carry out (done, refused, unanswered, expired, or
-  // failed for good) can only be closed.
-  const closable = !!agentAction && !["proposed", "executing"].includes(agentAction.status) && !agentAction.can_retry;
+  const closable = !!agentAction && agentActionClosable(agentAction);
   const declaredPresentation = actionKeys
     ? {
         titleKey: `${actionKeys}.title`,

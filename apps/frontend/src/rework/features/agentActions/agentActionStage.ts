@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import type { IconType } from "@shared/utils/Type";
-import type { AgentActionKind } from "../../../slices/controlPlane/controlPlaneOpenApi";
+import type { AgentActionKind, AgentActionView } from "../../../slices/controlPlane/controlPlaneOpenApi";
 
 /** The pause stage of a tool that proposed an agent action; its occurrence id is the proposal's. */
 export const AGENT_ACTION_STAGE = "agent_action";
@@ -21,3 +21,8 @@ export const AGENT_ACTION_KINDS: Record<AgentActionKind, { icon: IconType; folde
   "document.delete": { icon: "delete", destructive: true },
   "process.link_deliverable": { icon: "account_tree" },
 };
+
+/** Whether accepting can no longer carry the proposal out (done, refused, unanswered,
+ * expired, or failed for good): its card can only be closed, which keeps its outcome. */
+export const closable = (action: AgentActionView) =>
+  !["proposed", "executing"].includes(action.status) && !action.can_retry;
