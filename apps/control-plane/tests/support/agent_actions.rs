@@ -87,19 +87,19 @@ struct ToolCall<'a> {
     session: Uuid,
     agent: Uuid,
     space: Uuid,
-    /// The runtime's `_meta`: exchange and tool call ids, and whether the card was answered.
+    /// The runtime's `_meta`: graph task and tool call ids, and the answered proposal.
     meta: Value,
 }
 
 impl Agent {
-    fn call(&self, exchange: &str, call: &str) -> ToolCall<'_> {
+    fn call(&self, task: &str, call: &str) -> ToolCall<'_> {
         ToolCall {
             service: "documents",
             person: "writer",
             session: self.session,
             agent: self.agent,
             space: self.team,
-            meta: json!({"fred/exchange_id": exchange, "fred/tool_call_id": call}),
+            meta: json!({"fred/graph_task": task, "fred/tool_call_id": call}),
         }
     }
 
@@ -132,10 +132,16 @@ impl Agent {
         }
     }
 
-    /// The same call, after the run resumed on the person's answer.
-    async fn answered(&self, call: &ToolCall<'_>, name: &str, arguments: Value) -> Value {
+    /// The same call, after the run resumed on the person's answer to proposal `id`.
+    async fn answered(
+        &self,
+        call: &ToolCall<'_>,
+        id: &Value,
+        name: &str,
+        arguments: Value,
+    ) -> Value {
         let mut answered = call.clone();
-        answered.meta["fred/approval_answered"] = true.into();
+        answered.meta["fred/agent_action_id"] = id.clone();
         self.tool(&answered, name, arguments).await
     }
 
@@ -275,7 +281,7 @@ async fn agent_actions_copy_only_what_the_person_accepts() {
         (&view["kind"], &view["status"]),
         (&json!("document.copy"), &json!("proposed"))
     );
-    assert_eq!(view["agent"]["name"], "Archiviste");
+    assert_eq!(view["agent_name"], "Archiviste");
     assert_eq!(view["preview"]["source"]["kind"], "attachment");
     assert_eq!(view["preview"]["source"]["name"], "cr.txt");
     assert_eq!(view["preview"]["folder"]["path"], "Originals");
@@ -351,7 +357,7 @@ async fn agent_actions_copy_only_what_the_person_accepts() {
     assert_eq!(a.count(uploads).await, 1);
 
     // The resumed call reads the outcome by id.
-    let outcome = a.answered(&call, "save_to_folder", save.clone()).await;
+    let outcome = a.answered(&call, &id, "save_to_folder", save.clone()).await;
     assert_eq!(outcome["status"], "done", "{outcome}");
     assert_eq!(outcome["document"]["id"], document.to_string());
     assert_eq!(outcome["folder"]["path"], "Originals");
@@ -374,7 +380,7 @@ async fn agent_actions_copy_only_what_the_person_accepts() {
         (409, Some("agent_action_closed"))
     );
     let declined = a
-        .answered(&a.call("x2", "c1"), "save_to_folder", save.clone())
+        .answered(&a.call("x2", "c1"), &later, "save_to_folder", save.clone())
         .await;
     assert_eq!(declined["status"], "refused", "{declined}");
     assert_eq!(a.count(uploads).await, 1);
@@ -390,7 +396,7 @@ async fn agent_actions_copy_only_what_the_person_accepts() {
     let (_, done) = a.card(&a.person("writer"), &id, Some("acceptance")).await;
     assert_eq!(done["result"]["name"], "cr (2).txt", "{done}");
     let note = a
-        .answered(&a.call("x3", "c1"), "save_to_folder", numbered)
+        .answered(&a.call("x3", "c1"), &id, "save_to_folder", numbered)
         .await["note"]
         .as_str()
         .unwrap()
@@ -444,7 +450,7 @@ async fn agent_actions_create_folders_on_acceptance() {
         db::folder(&a.d.e.pool, created).await.unwrap().space_id,
         a.team
     );
-    let outcome = a.answered(&call, "create_folder", create).await;
+    let outcome = a.answered(&call, &id, "create_folder", create).await;
     assert_eq!(outcome["status"], "done", "{outcome}");
     assert_eq!(outcome["folder"]["id"], created.to_string());
 
@@ -626,7 +632,7 @@ async fn agent_actions_refuse_invalid_calls_without_a_card() {
                 session: reading,
                 agent,
                 space: a.team,
-                meta: json!({"fred/exchange_id": "x1", "fred/tool_call_id": "c1"}),
+                meta: json!({"fred/graph_task": "x1", "fred/tool_call_id": "c1"}),
             },
             "create_folder",
             json!({"name": "Archives"}),
@@ -686,7 +692,7 @@ async fn agent_actions_survive_expiry_rights_and_interruptions() {
     // The run resumed with no decision: the proposal closes, and a late accept fails.
     let call = a.call("x2", "c1");
     let id = awaiting(&a.tool(&call, "save_to_folder", save.clone()).await);
-    let outcome = a.answered(&call, "save_to_folder", save.clone()).await;
+    let outcome = a.answered(&call, &id, "save_to_folder", save.clone()).await;
     assert_eq!(outcome["status"], "refused", "{outcome}");
     let (status, closed) = a.card(&writer, &id, Some("acceptance")).await;
     assert_eq!(
@@ -866,7 +872,7 @@ async fn agent_actions_link_deliverables_as_the_persons_decision() {
         session,
         agent,
         space: project,
-        meta: json!({"fred/exchange_id": "x1", "fred/tool_call_id": id}),
+        meta: json!({"fred/graph_task": "x1", "fred/tool_call_id": id}),
     };
     let link = |document: Uuid| json!({"activity": "1.1", "deliverable": "synthese_dce", "document_id": document});
     let events = "select count(*) from process_event where kind = 'deliverable_linked'";
@@ -897,7 +903,7 @@ async fn agent_actions_link_deliverables_as_the_persons_decision() {
     .unwrap();
     assert_eq!(journaled, 1);
     let outcome = a
-        .answered(&call("c1"), "propose_deliverable_link", link(first))
+        .answered(&call("c1"), &id, "propose_deliverable_link", link(first))
         .await;
     assert_eq!(outcome["status"], "done", "{outcome}");
     assert_eq!(outcome["link"]["document"]["name"], "synthese.pdf");
@@ -965,6 +971,12 @@ async fn agent_actions_link_deliverables_as_the_persons_decision() {
         "{failed}"
     );
     assert_eq!(failed["failure"]["code"], "process_refused");
+    // The card says why as the Process page does; the model reads the process's reason.
+    assert_eq!(
+        failed["failure"]["denial"],
+        json!({"reason": "phase_decided", "role": null, "phase": "Qualification Go / No-Go"}),
+        "{failed}"
+    );
     assert!(
         failed["failure"]["message"]
             .as_str()
@@ -974,7 +986,12 @@ async fn agent_actions_link_deliverables_as_the_persons_decision() {
     );
     assert_eq!(a.count(events).await, 1);
     let outcome = a
-        .answered(&call("c4"), "propose_deliverable_link", link(second))
+        .answered(
+            &call("c4"),
+            &later,
+            "propose_deliverable_link",
+            link(second),
+        )
         .await;
     assert_eq!(outcome["status"], "failed", "{outcome}");
     let before = a.count(actions).await;
@@ -986,4 +1003,171 @@ async fn agent_actions_link_deliverables_as_the_persons_decision() {
         "{frozen}"
     );
     assert_eq!(a.count(actions).await, before);
+}
+
+// The resumed call reads its proposal by id, whatever ids the resumed run gives it; an
+// acceptance is idempotent, bounded and concurrent-safe; a copy is never reported
+// interrupted while its source is still being read.
+#[tokio::test]
+#[ignore = "needs disposable PostgreSQL and SeaweedFS"]
+async fn agent_actions_are_read_by_id_and_executed_once() {
+    let a = Box::pin(setup_agent()).await;
+    let writer = a.person("writer");
+    let actions = "select count(*) from agent_action";
+
+    // Read by id: a resumed run with other ids reads the accepted proposal, proposes
+    // nothing more, and another call's input is not read through it.
+    let create = json!({"name": "Rapports"});
+    let id = awaiting(
+        &a.tool(&a.call("t1", "c1"), "create_folder", create.clone())
+            .await,
+    );
+    let (_, done) = a.card(&writer, &id, Some("acceptance")).await;
+    assert_eq!(done["status"], "done", "{done}");
+    let replayed = a
+        .tool(&a.call("t1", "c1"), "create_folder", create.clone())
+        .await;
+    assert_eq!(replayed["status"], "done", "{replayed}");
+    let outcome = a
+        .answered(&a.call("t9", "c9"), &id, "create_folder", create.clone())
+        .await;
+    assert_eq!(outcome["status"], "done", "{outcome}");
+    assert_eq!(outcome["folder"]["id"], done["result"]["folder_id"]);
+    let other = a
+        .answered(
+            &a.call("t1", "c1"),
+            &id,
+            "create_folder",
+            json!({"name": "Autre"}),
+        )
+        .await;
+    assert!(
+        other["error"].as_str().unwrap().contains("no proposal"),
+        "{other}"
+    );
+    assert_eq!(a.count(actions).await, 1);
+
+    // Two acceptances at once: one folder, and both read done.
+    let id = awaiting(
+        &a.tool(
+            &a.call("t2", "c1"),
+            "create_folder",
+            json!({"name": "Offres"}),
+        )
+        .await,
+    );
+    let (first, second) = tokio::join!(
+        a.card(&writer, &id, Some("acceptance")),
+        a.card(&writer, &id, Some("acceptance"))
+    );
+    assert_eq!(
+        (first.0, &first.1["status"]),
+        (200, &json!("done")),
+        "{}",
+        first.1
+    );
+    assert_eq!(
+        (second.0, &second.1["result"]),
+        (200, &first.1["result"]),
+        "{}",
+        second.1
+    );
+    assert_eq!(
+        a.count("select count(*) from folder where name = 'Offres' and deletion_id is null")
+            .await,
+        1
+    );
+
+    // A proposal tried too many times answers a clean conflict.
+    let id = awaiting(
+        &a.tool(&a.call("t3", "c1"), "create_folder", json!({"name": "Bis"}))
+            .await,
+    );
+    let mut tx = a.d.e.pool.begin().await.unwrap();
+    sqlx::query("alter table agent_action disable trigger agent_action_lifecycle")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::query("update agent_action set status = 'failed', attempt = 20, decided_at = clock_timestamp(), error_code = 'invalid' where id = $1")
+        .bind(Uuid::parse_str(id.as_str().unwrap()).unwrap()).execute(&mut *tx).await.unwrap();
+    sqlx::query("alter table agent_action enable trigger agent_action_lifecycle")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let (status, tried) = a.card(&writer, &id, Some("acceptance")).await;
+    assert_eq!(
+        (status, tried["code"].as_str()),
+        (409, Some("agent_action_attempts")),
+        "{tried}"
+    );
+
+    // A folder too deep for a subfolder is refused when proposed: no card.
+    let mut parent = None;
+    for level in 0..15 {
+        parent = Some(
+            control_plane::spaces::create_folder(
+                &a.d.e.pool,
+                "writer",
+                a.team,
+                parent,
+                format!("N{level}"),
+            )
+            .await
+            .unwrap()
+            .id,
+        );
+    }
+    let before = a.count(actions).await;
+    let deep = a
+        .tool(
+            &a.call("t4", "c1"),
+            "create_folder",
+            json!({"name": "Trop", "parent_id": parent}),
+        )
+        .await;
+    assert!(
+        deep["error"].as_str().unwrap().contains("15 folder levels"),
+        "{deep}"
+    );
+    assert_eq!(a.count(actions).await, before);
+
+    // Folder rename and deletion refuse a workload acting as the person.
+    for method in ["PATCH", "DELETE"] {
+        let request = Request::builder()
+            .method(method)
+            .uri(format!("/v1/folders/{}", a.d.folder.id))
+            .header("authorization", format!("Bearer {}", a.acting("writer")))
+            .header("content-type", "application/json")
+            .body(Body::from(json!({"name": "Renamed"}).to_string()))
+            .unwrap();
+        let (status, refused) =
+            json_response(a.d.app.clone().oneshot(request).await.unwrap()).await;
+        assert_eq!(
+            (status, refused["code"].as_str()),
+            (403, Some("delegated_write_refused")),
+            "{method}: {refused}"
+        );
+    }
+
+    // A draft whose export is slow: executing while it runs, never interrupted, and the
+    // transfer deadline ends it as a failure the person can retry.
+    let slow = json!({"folder_id": a.d.folder.id, "writable_document_id": "slow"});
+    let id = awaiting(&a.tool(&a.call("t5", "c1"), "save_to_folder", slow).await);
+    let accepting = a.card(&writer, &id, Some("acceptance"));
+    let reading = async {
+        tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+        a.card(&writer, &id, None).await
+    };
+    let ((_, failed), (_, running)) = tokio::join!(accepting, reading);
+    assert_eq!(running["status"], "executing", "{running}");
+    assert_eq!(
+        (
+            &failed["status"],
+            &failed["failure"]["code"],
+            &failed["can_retry"]
+        ),
+        (&json!("failed"), &json!("upload_timeout"), &json!(true)),
+        "{failed}"
+    );
 }

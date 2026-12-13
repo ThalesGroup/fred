@@ -109,7 +109,6 @@ from fred_runtime.runtime_support.run_scope import (
     complete_cleanup,
     terminal_stop_event,
 )
-from fred_runtime.runtime_support.tool_approval import exempt_agent_actions
 from fred_runtime.runtime_support.tool_execution import result_failure
 from fred_runtime.runtime_support.trace_payloads import (
     serialize_model_request,
@@ -1441,14 +1440,13 @@ class ReActRuntime(AgentRuntime[ReActAgentDefinition, ReActInput, ReActOutput]):
             },
         )
 
-        tools = [bound_tool.tool for bound_tool in bound_tools]
         compiled_agent = _create_compiled_react_agent(
             model=self._model,
             skills=self.services.skills,
-            tools=tools,
+            tools=[bound_tool.tool for bound_tool in bound_tools],
             system_prompt=system_prompt,
             binding=binding,
-            approval_policy=exempt_agent_actions(policy.tool_approval, tools),
+            approval_policy=policy.tool_approval,
             checkpointer=cast(Checkpointer, self.services.checkpointer),
             tracer=self.services.tracer,
             kpi=self.services.kpi_writer,

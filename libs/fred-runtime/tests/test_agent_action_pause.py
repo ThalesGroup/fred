@@ -8,8 +8,6 @@ ContextAwareTool, provider resolution and binding); only the MCP server is faked
 
 from __future__ import annotations
 
-import asyncio
-import contextvars
 import json
 from types import SimpleNamespace
 from typing import Any, cast
@@ -19,16 +17,17 @@ from fastmcp import Client
 from fred_runtime.common import native_service_mcp
 from fred_runtime.common.context_aware_tool import ContextAwareTool
 from fred_runtime.common.outbound_credentials import static_person_provider
-from fred_runtime.react.middleware.hitl import DeepChildHitlMiddleware
+from fred_runtime.react.middleware.hitl import (
+    DeepChildHitlMiddleware,
+    FredHitlMiddleware,
+)
 from fred_runtime.react.react_tool_binding import ReActToolBinder
 from fred_runtime.react.react_tool_loop import build_tool_loop_compiled_react_agent
 from fred_runtime.react.react_tool_resolution import ReActRuntimeToolResolver
-from fred_runtime.runtime_support.run_scope import enter_nested_run
 from fred_runtime.runtime_support.tool_approval import (
-    DELEGATED_APPROVAL_REFUSAL,
     ToolApproval,
-    exempt_agent_actions,
     proposes_action,
+    proposing_tool_names,
 )
 from fred_sdk.contracts.models import ReActAgentDefinition, ToolApprovalPolicy
 from fred_sdk.contracts.runtime import (
@@ -60,7 +59,7 @@ class _Server:
 
     def __init__(self) -> None:
         self.calls: list[tuple[str, dict[str, Any], dict[str, Any]]] = []
-        # (exchange, tool call, name) -> [proposal id, status]
+        # (graph task, tool call, name) -> [proposal id, status]
         self.proposals: dict[tuple[str, str, str], list[str]] = {}
 
     def decide(self, name: str, status: str) -> None:
@@ -68,13 +67,18 @@ class _Server:
             if wanted == name:
                 proposal[1] = status
 
+    def _answered(self, action_id: str) -> list[str]:
+        (proposal,) = [p for p in self.proposals.values() if p[0] == action_id]
+        return proposal
+
     async def call(self, name: str, arguments: dict[str, Any], meta: dict[str, Any]):
         self.calls.append((name, arguments, meta))
         if name == "note":
             return {"noted": True}
-        key = (meta["fred/exchange_id"], meta["fred/tool_call_id"], arguments["name"])
-        if meta.get("fred/approval_answered"):
-            proposal = self.proposals[key]
+        key = (meta["fred/graph_task"], meta["fred/tool_call_id"], arguments["name"])
+        if meta.get("fred/agent_action_id"):
+            # Read by id: the answered call names its proposal.
+            proposal = self._answered(meta["fred/agent_action_id"])
             if proposal[1] == "proposed":
                 proposal[1] = "abandoned"
             return {"status": proposal[1], "name": arguments["name"]}
@@ -112,8 +116,8 @@ async def _load(monkeypatch, server: _Server) -> tuple[Any, ...]:
     ]
 
     class _Client(native_service_mcp._NativeServiceClient):
-        def __init__(self, *args: Any, exchange_id: str | None = None, **kwargs: Any):
-            self._exchange_id = exchange_id
+        def __init__(self, *args: Any, **kwargs: Any):
+            pass
 
         async def __aenter__(self):
             return self
@@ -154,7 +158,6 @@ async def _load(monkeypatch, server: _Server) -> tuple[Any, ...]:
         can_update_workspace=False,
         service="documents",
         server_id="document_organization",
-        exchange_id="exchange-1",
         language="fr",
     )
     return tuple(
@@ -227,20 +230,20 @@ async def test_a_proposal_pauses_on_its_own_card_and_reads_its_outcome(monkeypat
         "create_folder",
     )
     first_meta = server.calls[0][2]
-    assert first_meta == {
-        "fred/tool_call_id": "call-1",
-        "fred/exchange_id": "exchange-1",
-    }
+    assert first_meta["fred/tool_call_id"] == "call-1"
+    assert first_meta["fred/graph_task"].startswith("tools:")
 
     # The person accepted on the card; the answer itself decides nothing.
     server.decide("A", "done")
     await _drive(agent, Command(resume={paused.id: {"choice_id": "cancel"}}), "one")
     assert json.loads(_results(model)["call-1"]) == {"status": "done", "name": "A"}
-    # The replay proposed again and found the decided proposal: no second pause.
-    assert [meta.get("fred/approval_answered") for _, _, meta in server.calls] == [
+    # The replay ran in the same graph task and found the decided proposal by its
+    # invocation: no second pause, and nothing to answer.
+    assert [meta.get("fred/agent_action_id") for _, _, meta in server.calls] == [
         None,
         None,
     ]
+    assert len({meta["fred/graph_task"] for _, _, meta in server.calls}) == 1
 
 
 @pytest.mark.asyncio
@@ -258,7 +261,8 @@ async def test_an_undecided_proposal_is_closed_when_the_run_resumes(monkeypatch)
     (paused,) = await _drive(agent, {"messages": [HumanMessage("go")]}, "close")
     await _drive(agent, Command(resume={paused.id: {"choice_id": "proceed"}}), "close")
     assert json.loads(_results(model)["call-1"]) == {"status": "abandoned", "name": "A"}
-    assert server.calls[-1][2]["fred/approval_answered"] is True
+    # The answered call names its proposal: Control Plane reads it by id.
+    assert server.calls[-1][2]["fred/agent_action_id"] == "action-A"
 
 
 @pytest.mark.asyncio
@@ -305,16 +309,31 @@ async def test_each_proposal_of_a_response_has_its_card_and_replays_alone(monkey
 
 
 @pytest.mark.asyncio
-async def test_a_run_nobody_can_approve_never_proposes(monkeypatch):
+async def test_where_nobody_can_approve_the_gate_refuses_a_proposing_call(monkeypatch):
     server = _Server()
-    (_, proposing) = await _load(monkeypatch, server)
-
-    async def nested() -> str:
-        enter_nested_run()
-        return await proposing.ainvoke({"name": "A"})
-
-    result = await asyncio.create_task(nested(), context=contextvars.copy_context())
-    assert DELEGATED_APPROVAL_REFUSAL in str(result)
+    tools = await _load(monkeypatch, server)
+    middleware = DeepChildHitlMiddleware(
+        binding=question_binding(),
+        approval_policy=ToolApprovalPolicy(enabled=False),
+        available_tool_names={"note", "create_folder"},
+        proposing_tools=proposing_tool_names(tools),
+    )
+    state = {
+        "messages": [
+            AIMessage(
+                content="",
+                tool_calls=[
+                    _call("note", "call-0", name="x"),
+                    _call("create_folder", "call-1", name="A"),
+                ],
+            )
+        ]
+    }
+    refused = await middleware.aafter_model(cast(Any, state), cast(Any, None))
+    assert refused is not None
+    (message,) = refused["messages"]
+    assert (message.tool_call_id, message.status) == ("call-1", "error")
+    # The proposing call never reached Control Plane; the plain one is left to run.
     assert server.calls == []
 
 
@@ -324,19 +343,31 @@ async def test_proposing_tools_are_hidden_where_nobody_approves_and_never_gated_
 ):
     tools = await _load(monkeypatch, _Server())
     assert [proposes_action(tool) for tool in tools] == [False, True]
+    proposing = proposing_tool_names(tools)
     policy = ToolApprovalPolicy(
         enabled=True, always_require_tools=("create_folder", "note")
     )
-    exempt = exempt_agent_actions(policy, tools)
-    assert exempt.always_require_tools == ("note",)
-    approval = ToolApproval(approval_policy=exempt)
+    approval = ToolApproval(approval_policy=policy, proposing_tools=proposing)
     assert approval.decision("create_folder", {"args": {}}) == (False, None)
+    assert approval.decision("note", {"args": {}}) == (True, None)
+    parent = FredHitlMiddleware(
+        binding=question_binding(),
+        approval_policy=policy,
+        available_tool_names={"note", "create_folder"},
+        proposing_tools=proposing,
+    )
+    state = {
+        "messages": [
+            AIMessage(content="", tool_calls=[_call("create_folder", "c", name="A")])
+        ]
+    }
+    assert await parent.aafter_model(cast(Any, state), cast(Any, None)) is None
 
-    binding = question_binding()
     middleware = DeepChildHitlMiddleware(
-        binding=binding,
+        binding=question_binding(),
         approval_policy=ToolApprovalPolicy(enabled=False),
         available_tool_names={"note", "create_folder"},
+        proposing_tools=proposing,
     )
     seen: list[list[str]] = []
 

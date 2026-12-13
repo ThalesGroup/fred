@@ -138,10 +138,9 @@ async def test_native_calls_name_the_executing_tool_call(monkeypatch):
     client = native_service_mcp._NativeServiceClient.__new__(
         native_service_mcp._NativeServiceClient
     )
-    client._exchange_id = None
     await client.call_tool("list_folder", {})
-    # The turn's exchange and the model's call identify a proposed agent action.
-    client._exchange_id = "exchange-1"
+    # The model's call identifies a proposed agent action (with its graph task
+    # inside a run).
     token = active_tool_call_id.set("call_7")
     try:
         await client.call_tool("save_to_folder", {}, raise_on_error=False)
@@ -150,5 +149,5 @@ async def test_native_calls_name_the_executing_tool_call(monkeypatch):
     assert seen[0] == {}
     assert seen[1] == {
         "raise_on_error": False,
-        "meta": {"fred/tool_call_id": "call_7", "fred/exchange_id": "exchange-1"},
+        "meta": {"fred/tool_call_id": "call_7"},
     }

@@ -3,54 +3,53 @@
 
 //! The person's decision on a proposal, and its execution with their current rights.
 //!
-//! A synchronous action (a folder) runs in the transaction that marks it done, under the
+//! Each execution is one attempt: it starts `executing` and ends `done` or `failed`. A
+//! folder or a link runs in the transaction that starts and ends its attempt, under the
 //! organization lock then the proposal's row lock. A copy transfers bytes, so it never
-//! holds a transaction across the transfer: the proposal is marked `executing` with a new
-//! attempt, the copy runs under that attempt's upload key, and its outcome is recorded
-//! by attempt. A copy interrupted meanwhile is reconciled from its upload journal.
+//! holds a transaction across the transfer: its attempt starts, the copy runs under that
+//! attempt's upload key, and the attempt ends with what the copy did. A copy interrupted
+//! meanwhile is reconciled from its upload journal.
 
 use axum::http::{HeaderValue, StatusCode};
 use fred_business_process::process::{ActionKind, ProcessAction};
-use sqlx::{Postgres, Transaction, types::Json};
+use sqlx::{PgConnection, types::Json};
 use uuid::Uuid;
 
-use super::{
-    ActionRequest, AgentActionResult, AgentActionStatus, AgentActionView, CopySource, Row,
-};
+use super::{ActionRequest, AgentActionDenial, AgentActionResult, AgentActionView, Row, Status};
 use crate::{
     api::AppState,
     authorization::HumanActor,
     documents::{
         copies::{CopyServices, Provenance},
-        models::{DocumentCopy, UploadStatus},
+        models::UploadStatus,
     },
     domain::Permission,
     error::{AppError, AppResult},
 };
 
+/// At most this many executions of one proposal; the schema holds the same bound.
+const ATTEMPTS: i16 = 20;
+
 fn conflict(code: &'static str, detail: &'static str) -> AppError {
     AppError::problem(StatusCode::CONFLICT, code, detail)
 }
 
-/// The proposal `id` of `actor`; another person's is not found.
+/// The proposal `id` of `actor`, row-locked with `lock`; another person's is not found.
 pub(super) async fn load<'e>(
     ex: impl sqlx::PgExecutor<'e>,
     actor: &str,
     id: Uuid,
+    lock: bool,
 ) -> AppResult<Row> {
-    sqlx::query_as::<_, Row>(concat!(row!(), " where id = $1 and actor = $2"))
+    let sql = if lock {
+        concat!(row!(), " where id = $1 and actor = $2 for update")
+    } else {
+        concat!(row!(), " where id = $1 and actor = $2")
+    };
+    sqlx::query_as::<_, Row>(sql)
         .bind(id)
         .bind(actor)
         .fetch_optional(ex)
-        .await?
-        .ok_or(AppError::NotFound)
-}
-
-async fn lock(tx: &mut Transaction<'_, Postgres>, actor: &str, id: Uuid) -> AppResult<Row> {
-    sqlx::query_as::<_, Row>(concat!(row!(), " where id = $1 and actor = $2 for update"))
-        .bind(id)
-        .bind(actor)
-        .fetch_optional(&mut **tx)
         .await?
         .ok_or(AppError::NotFound)
 }
@@ -63,41 +62,140 @@ fn upload_key(id: Uuid, attempt: i16) -> Uuid {
     )
 }
 
-/// Ends an execution: done with what it wrote, or failed with why.
+/// Why an execution wrote nothing, as the card and the model read it.
+struct Failure {
+    code: String,
+    message: String,
+    denial: Option<AgentActionDenial>,
+}
+
+impl Failure {
+    fn new(code: impl Into<String>, message: impl Into<String>) -> Self {
+        Self {
+            code: code.into(),
+            message: message.into(),
+            denial: None,
+        }
+    }
+
+    /// The person can no longer write in the conversation's space.
+    fn forbidden() -> Self {
+        Self::new("forbidden", "You can no longer edit this space.")
+    }
+
+    /// What the action names was deleted or moved out of the conversation's space.
+    fn gone() -> Self {
+        Self::new(
+            "not_found",
+            "The folder or the document is no longer there.",
+        )
+    }
+
+    /// An operation's refusal; none for an outage, which reaches the person as the HTTP
+    /// error it is.
+    fn of(error: &AppError) -> Option<Self> {
+        let code = match error {
+            AppError::Forbidden | AppError::Denied(_) => return Some(Self::forbidden()),
+            AppError::NotFound => return Some(Self::gone()),
+            AppError::Conflict(_) => "name_conflict",
+            AppError::BadRequest(_) | AppError::Unprocessable(_) => "invalid",
+            AppError::Problem { status, code, .. }
+                if status.is_client_error() && *status != StatusCode::TOO_MANY_REQUESTS =>
+            {
+                code
+            }
+            _ => return None,
+        };
+        Some(Self::new(code, error.client_message()))
+    }
+}
+
+/// Starts a new attempt of an undecided or failed proposal, locked by `tx`.
+async fn start(tx: &mut PgConnection, row: &Row) -> AppResult<Row> {
+    let started = sqlx::query_as::<_, Row>(
+        "update agent_action set status = 'executing', attempt = attempt + 1,
+            decided_at = clock_timestamp(), error_code = null, error_message = null, denial = null
+         where id = $1 and attempt < $2 returning *, false as expired",
+    )
+    .bind(row.id)
+    .bind(ATTEMPTS)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or_else(|| {
+        conflict(
+            "agent_action_attempts",
+            "This request was tried too many times: nothing more can be done with it",
+        )
+    })?;
+    super::audit(&started, "agent_action.accepted");
+    Ok(started)
+}
+
+/// Ends an attempt with what it wrote or why it failed; an attempt already ended, or
+/// superseded, stays as it is.
 async fn finish<'e>(
     ex: impl sqlx::PgExecutor<'e>,
     row: &Row,
-    outcome: Result<&AgentActionResult, (&str, &str)>,
+    outcome: Result<AgentActionResult, Failure>,
 ) -> AppResult<()> {
-    let (result, failure) = match outcome {
-        Ok(result) => (Some(Json(result)), None),
-        Err(failure) => (None, Some(failure)),
+    let (result, failure, denial) = match outcome {
+        Ok(result) => (Some(Json(result)), None, None),
+        Err(Failure {
+            code,
+            message,
+            denial,
+        }) => (None, Some((code, message)), denial.map(Json)),
     };
-    sqlx::query(
+    let finished = sqlx::query_as::<_, Row>(
         "update agent_action set status = case when $3::jsonb is null then 'failed' else 'done' end,
-            result = $3, error_code = $4, error_message = left($5, 500)
-         where id = $1 and attempt = $2 and status = 'executing'",
+            result = $3, error_code = $4, error_message = left($5, 500), denial = $6
+         where id = $1 and attempt = $2 and status = 'executing' returning *, false as expired",
     )
     .bind(row.id)
     .bind(row.attempt)
     .bind(result)
-    .bind(failure.map(|f| f.0))
-    .bind(failure.map(|f| f.1))
-    .execute(ex)
+    .bind(failure.as_ref().map(|f| f.0.as_str()))
+    .bind(failure.as_ref().map(|f| f.1.as_str()))
+    .bind(denial)
+    .fetch_optional(ex)
     .await?;
+    if let Some(row) = finished {
+        let event = match row.status {
+            Status::Done => "agent_action.done",
+            _ => "agent_action.failed",
+        };
+        super::audit(&row, event);
+    }
     Ok(())
 }
 
+/// What a copy wrote: the copy, in its folder.
+async fn copied(
+    state: &AppState,
+    row: &Row,
+    folder: Uuid,
+    document: Option<Uuid>,
+    name: String,
+) -> AppResult<AgentActionResult> {
+    Ok(AgentActionResult {
+        folder_id: Some(folder),
+        path: Some(crate::db::folder_path(&state.pool, row.space_id, Some(folder)).await?),
+        document_id: document,
+        name: Some(name),
+    })
+}
+
 /// A copy left `executing` by an interrupted request ends as its upload journal says:
-/// stored or failed, still in progress, or interrupted when nothing was reserved within
-/// the upload lease.
+/// stored or failed, still in progress, or interrupted. A copy reserves its upload
+/// within the transfer deadline, which the upload lease exceeds, so a copy with no
+/// upload after the lease is no longer running.
 pub(super) async fn reconcile(state: &AppState, row: Row) -> AppResult<Row> {
-    if row.status != AgentActionStatus::Executing {
-        return Ok(row);
-    }
-    let ActionRequest::DocumentCopy { folder_id, .. } = row.request()? else {
+    let ActionRequest::DocumentCopy { folder_id, .. } = &row.request.0 else {
         return Ok(row);
     };
+    if row.status != Status::Executing {
+        return Ok(row);
+    }
     let storage = state
         .content
         .as_deref()
@@ -106,72 +204,51 @@ pub(super) async fn reconcile(state: &AppState, row: Row) -> AppResult<Row> {
         .copy_receipt(&row.actor, upload_key(row.id, row.attempt))
         .await?
         .map(|(_, upload)| upload.receipt);
-    match receipt {
+    let outcome = match receipt {
         Some(receipt) if receipt.status == UploadStatus::Stored => {
-            let result = AgentActionResult {
-                folder_id: Some(folder_id),
-                path: Some(folder_path(&state.pool, row.space_id, Some(folder_id)).await?),
-                document_id: receipt.document_id,
-                name: Some(receipt.name),
-            };
-            finish(&state.pool, &row, Ok(&result)).await?;
+            Ok(copied(state, &row, *folder_id, receipt.document_id, receipt.name).await?)
         }
-        Some(receipt) if receipt.status == UploadStatus::Failed => {
-            let code = receipt.error_code.unwrap_or_else(|| "interrupted".into());
-            finish(&state.pool, &row, Err((&code, "The copy failed."))).await?;
-        }
+        Some(receipt) if receipt.status == UploadStatus::Failed => Err(Failure::new(
+            receipt.error_code.unwrap_or_else(|| "interrupted".into()),
+            "The copy failed.",
+        )),
         Some(_) => return Ok(row),
         None => {
-            sqlx::query(
-                "update agent_action set status = 'failed', error_code = 'interrupted',
-                    error_message = 'The copy was interrupted.'
-                 where id = $1 and attempt = $2 and status = 'executing'
-                    and decided_at < clock_timestamp() - make_interval(secs => $3)",
+            let lapsed: bool = sqlx::query_scalar(
+                "select decided_at < clock_timestamp() - make_interval(secs => $2)
+                 from agent_action where id = $1",
             )
             .bind(row.id)
-            .bind(row.attempt)
             .bind(storage.config.limits.lease_seconds() as f64)
-            .execute(&state.pool)
+            .fetch_one(&state.pool)
             .await?;
+            if !lapsed {
+                return Ok(row);
+            }
+            Err(Failure::new("interrupted", "The copy was interrupted."))
         }
-    }
-    load(&state.pool, &row.actor, row.id).await
+    };
+    finish(&state.pool, &row, outcome).await?;
+    load(&state.pool, &row.actor, row.id, false).await
 }
 
-/// A folder's path from the top level; empty for the top level.
-async fn folder_path<'e>(
-    ex: impl sqlx::PgExecutor<'e>,
-    space: Uuid,
-    folder: Option<Uuid>,
-) -> AppResult<String> {
-    Ok(crate::db::folder_ancestors(ex, space, folder)
-        .await?
-        .iter()
-        .map(|f| f.name.as_str())
-        .collect::<Vec<_>>()
-        .join("/"))
-}
-
-/// Whether the proposal can still be accepted, read from the row (locked or not).
-fn acceptable(row: &Row) -> AppResult<()> {
-    match row.status() {
-        AgentActionStatus::Proposed => Ok(()),
-        AgentActionStatus::Failed if !row.expired => Ok(()),
-        AgentActionStatus::Expired | AgentActionStatus::Failed => Err(conflict(
+/// Whether the proposal can be executed now; false when it is already done, which
+/// answers the acceptance again.
+fn acceptable(row: &Row) -> AppResult<bool> {
+    match row.status {
+        Status::Done => Ok(false),
+        Status::Proposed | Status::Failed if !row.expired => Ok(true),
+        Status::Proposed | Status::Failed => Err(conflict(
             "agent_action_expired",
             "This request has expired: nothing changed",
         )),
-        AgentActionStatus::Refused | AgentActionStatus::Abandoned => Err(conflict(
+        Status::Refused | Status::Abandoned => Err(conflict(
             "agent_action_closed",
             "This request was closed without being carried out",
         )),
-        AgentActionStatus::Executing => Err(conflict(
+        Status::Executing => Err(conflict(
             "agent_action_in_progress",
             "This request is being carried out",
-        )),
-        AgentActionStatus::Done => Err(conflict(
-            "agent_action_done",
-            "This request was already carried out",
         )),
     }
 }
@@ -195,104 +272,60 @@ async fn require_conversation<'e>(ex: impl sqlx::PgExecutor<'e>, row: &Row) -> A
     }
 }
 
-/// Why an operation refused to write, as the card shows it; none for an outage, which
-/// reaches the person as the HTTP error it is.
-fn failure(error: &AppError) -> Option<(&'static str, String)> {
-    let code = match error {
-        AppError::Forbidden | AppError::Denied(_) => "forbidden",
-        AppError::NotFound => "not_found",
-        AppError::Conflict(_) => "name_conflict",
-        AppError::BadRequest(_) | AppError::Unprocessable(_) => "invalid",
-        AppError::Problem { status, code, .. }
-            if status.is_client_error() && *status != StatusCode::TOO_MANY_REQUESTS =>
-        {
-            code
-        }
-        _ => return None,
-    };
-    let message = match error {
-        AppError::Forbidden => "You can no longer edit this space.".to_owned(),
-        AppError::NotFound => "The folder or the document is no longer there.".to_owned(),
-        other => other.client_message(),
-    };
-    Some((code, message))
+/// Locks an acceptable proposal of a live conversation and starts its attempt in `tx`;
+/// none when it is already done.
+async fn begin(tx: &mut PgConnection, person: &HumanActor, id: Uuid) -> AppResult<Option<Row>> {
+    let row = load(&mut *tx, person.uid(), id, true).await?;
+    if !acceptable(&row)? {
+        return Ok(None);
+    }
+    require_conversation(&mut *tx, &row).await?;
+    start(tx, &row).await.map(Some)
+}
+
+/// An execution that wrote nothing: its attempt starts and fails in one transaction.
+async fn fail(state: &AppState, person: &HumanActor, id: Uuid, failure: Failure) -> AppResult<Row> {
+    let mut tx = state.pool.begin().await?;
+    if let Some(row) = begin(&mut tx, person, id).await? {
+        finish(&mut *tx, &row, Err(failure)).await?;
+    }
+    tx.commit().await?;
+    load(&state.pool, person.uid(), id, false).await
 }
 
 /// The person accepts: Control Plane executes the stored request with their rights.
 pub(crate) async fn accept(
     state: &AppState,
-    person: HumanActor<'_>,
+    person: &HumanActor,
     id: Uuid,
     bearer: Option<&HeaderValue>,
 ) -> AppResult<AgentActionView> {
-    let row = reconcile(state, load(&state.pool, person.uid(), id).await?).await?;
-    if row.status == AgentActionStatus::Done {
-        return row.view();
+    let row = reconcile(state, load(&state.pool, person.uid(), id, false).await?).await?;
+    if !acceptable(&row)? {
+        return Ok(row.view());
     }
-    acceptable(&row)?;
     require_conversation(&state.pool, &row).await?;
-    let row = match row.request()? {
-        ActionRequest::DocumentCopy {
-            folder_id,
-            source,
-            name,
-            profile,
-        } => {
-            let request = DocumentCopy {
-                source_document_id: match &source {
-                    CopySource::Document(id) => Some(*id),
-                    CopySource::Draft(_) => None,
-                },
-                draft: match source {
-                    CopySource::Draft(draft) => Some(draft),
-                    CopySource::Document(_) => None,
-                },
-                session_id: Some(row.session_id),
-                name,
-                profile,
-            };
-            copy(state, person, row, folder_id, request, bearer).await?
-        }
-        request => synchronous(state, person, row, request).await?,
-    };
-    let (event, outcome) = match row.status {
-        AgentActionStatus::Failed => ("agent_action.failed", "failed"),
-        AgentActionStatus::Executing => ("agent_action.accepted", "in_progress"),
-        _ => ("agent_action.accepted", "succeeded"),
-    };
-    tracing::info!(target: "fred.security.audit", audit_event = event,
-        action_id = %row.id, kind = %row.kind, space_id = %row.space_id, actor_uid = %row.actor,
-        agent_instance_id = %row.agent_instance_id, attempt = row.attempt,
-        failure = ?row.error_code, outcome, "Agent action accepted");
-    row.view()
-}
-
-/// An execution that wrote nothing ends failed, with a new attempt.
-async fn refused_execution(state: &AppState, row: Row, error: AppError) -> AppResult<Row> {
-    let Some((code, message)) = failure(&error) else {
-        return Err(error);
-    };
-    sqlx::query(
-        "update agent_action set status = 'failed', attempt = attempt + 1,
-            decided_at = clock_timestamp(), result = null, error_code = $2, error_message = $3
-         where id = $1 and status in ('proposed', 'failed')",
+    // The person must still be able to write where the action writes.
+    let row = if crate::authorization::authorize(
+        &state.pool,
+        person.uid(),
+        row.space_id,
+        Permission::Write,
     )
-    .bind(row.id)
-    .bind(code)
-    .bind(message)
-    .execute(&state.pool)
-    .await?;
-    load(&state.pool, &row.actor, row.id).await
+    .await
+    .is_err()
+    {
+        fail(state, person, id, Failure::forbidden()).await?
+    } else if let ActionRequest::DocumentCopy { folder_id, .. } = row.request.0 {
+        copy(state, person, row, folder_id, bearer).await?
+    } else {
+        synchronous(state, person, row).await?
+    };
+    Ok(row.view())
 }
 
-/// A folder or a link is written in the transaction that marks the proposal done, under
-/// the organization lock then the proposal's row lock.
-async fn synchronous(
-    state: &AppState,
-    person: HumanActor<'_>,
-    row: Row,
-    request: ActionRequest,
-) -> AppResult<Row> {
+/// A folder or a link is written in the transaction that starts and ends its attempt.
+async fn synchronous(state: &AppState, person: &HumanActor, row: Row) -> AppResult<Row> {
     let (mut tx, space) = match crate::spaces::authorized_mutation(
         &state.pool,
         person.uid(),
@@ -302,129 +335,122 @@ async fn synchronous(
     .await
     {
         Ok(tx) => tx,
-        Err(error) => return refused_execution(state, row, error).await,
+        Err(AppError::Forbidden | AppError::Denied(_) | AppError::NotFound) => {
+            return fail(state, person, row.id, Failure::forbidden()).await;
+        }
+        Err(error) => return Err(error),
     };
-    let row = lock(&mut tx, person.uid(), row.id).await?;
-    acceptable(&row)?;
-    require_conversation(&mut *tx, &row).await?;
-    let written = match request {
+    let Some(row) = begin(&mut tx, person, row.id).await? else {
+        return load(&state.pool, person.uid(), row.id, false).await;
+    };
+    let written = match &row.request.0 {
         ActionRequest::FolderCreate { parent_id, name } => {
-            create_folder(&mut tx, row.space_id, parent_id, name).await
+            create_folder(&mut tx, row.space_id, *parent_id, name).await
         }
         ActionRequest::LinkDeliverable {
             deliverable_key,
             document_id,
-            ..
-        } => link(&mut tx, &space, &person, &row, deliverable_key, document_id).await,
-        ActionRequest::DocumentCopy { .. } => Err(AppError::Internal(anyhow::anyhow!(
-            "a copy is not synchronous"
-        ))),
+        } => link(&mut tx, &space, person, &row, deliverable_key, *document_id).await,
+        ActionRequest::DocumentCopy { .. } => Err(Failure::new("invalid", "Not synchronous.")),
     };
     match written {
         Ok(result) => {
-            sqlx::query(
-                "update agent_action set status = 'done', attempt = attempt + 1,
-                    decided_at = clock_timestamp(), result = $2, error_code = null,
-                    error_message = null
-                 where id = $1",
-            )
-            .bind(row.id)
-            .bind(Json(result))
-            .execute(&mut *tx)
-            .await?;
+            finish(&mut *tx, &row, Ok(result)).await?;
             tx.commit().await?;
-            load(&state.pool, person.uid(), row.id).await
+            load(&state.pool, person.uid(), row.id, false).await
         }
-        Err(error) => {
+        Err(failure) => {
             drop(tx);
-            refused_execution(state, row, error).await
+            fail(state, person, row.id, failure).await
         }
     }
 }
 
 /// A folder named so already there is the one created.
 async fn create_folder(
-    tx: &mut Transaction<'static, Postgres>,
+    tx: &mut PgConnection,
     space: Uuid,
     parent: Option<Uuid>,
-    name: String,
-) -> AppResult<AgentActionResult> {
-    let existing: Option<Uuid> = sqlx::query_scalar(
-        "select id from folder where space_id = $1 and parent_id is not distinct from $2
-            and name = $3 and deletion_id is null",
-    )
-    .bind(space)
-    .bind(parent)
-    .bind(&name)
-    .fetch_optional(&mut **tx)
-    .await?;
-    let folder = match existing {
-        Some(id) => id,
-        None => {
-            crate::spaces::create_folder_in_transaction(tx, space, parent, name.clone())
-                .await?
-                .id
-        }
+    name: &str,
+) -> Result<AgentActionResult, Failure> {
+    let create = async {
+        let folder = match crate::db::folder_named(&mut *tx, space, parent, name).await? {
+            Some(id) => id,
+            None => {
+                crate::spaces::create_folder_in_transaction(tx, space, parent, name.to_owned())
+                    .await?
+                    .id
+            }
+        };
+        Ok::<_, AppError>(AgentActionResult {
+            folder_id: Some(folder),
+            path: Some(crate::db::folder_path(&mut *tx, space, Some(folder)).await?),
+            document_id: None,
+            name: Some(name.to_owned()),
+        })
     };
-    Ok(AgentActionResult {
-        folder_id: Some(folder),
-        path: Some(folder_path(&mut **tx, space, Some(folder)).await?),
-        document_id: None,
-        name: Some(name),
+    create.await.map_err(|error| {
+        Failure::of(&error).unwrap_or_else(|| Failure::new("invalid", error.client_message()))
     })
 }
 
 /// The link is the person's process decision, journaled under the proposal's id and
 /// checked against the process as it is now; a refusal of the process says why.
 async fn link(
-    tx: &mut Transaction<'static, Postgres>,
+    tx: &mut PgConnection,
     space: &crate::domain::Space,
-    person: &HumanActor<'_>,
+    person: &HumanActor,
     row: &Row,
-    deliverable: String,
+    deliverable: &str,
     document: Uuid,
-) -> AppResult<AgentActionResult> {
+) -> Result<AgentActionResult, Failure> {
     let request = ProcessAction {
         action: ActionKind::LinkDeliverable,
-        target: Some(deliverable),
+        target: Some(deliverable.to_owned()),
         comment: None,
         document_id: Some(document.to_string()),
     };
-    crate::process::act_in_transaction(tx, space, person, row.id, &request, None)
-        .await
-        .map_err(|error| match error {
-            AppError::Conflict(detail) | AppError::Unprocessable(detail) => {
-                AppError::problem(StatusCode::UNPROCESSABLE_ENTITY, "process_refused", detail)
-            }
-            AppError::Problem {
-                code: "process_role_required",
-                detail,
-                ..
-            } => AppError::problem(StatusCode::UNPROCESSABLE_ENTITY, "process_refused", detail),
-            AppError::NotFound => AppError::problem(
-                StatusCode::UNPROCESSABLE_ENTITY,
-                "process_refused",
-                "This project has no process anymore.",
-            ),
-            other => other,
-        })?;
-    // The outcome names the link from the request and the preview.
-    Ok(AgentActionResult::default())
+    let refusal =
+        match crate::process::act_in_transaction(tx, space, person, row.id, &request, None).await {
+            // The outcome names the link from the request and the preview.
+            Ok(()) => return Ok(AgentActionResult::default()),
+            Err(refusal) => refusal,
+        };
+    let message = match &refusal.error {
+        AppError::Conflict(detail) | AppError::Unprocessable(detail) => detail.clone(),
+        AppError::Problem {
+            code: "process_role_required",
+            detail,
+            ..
+        } => detail.to_string(),
+        AppError::NotFound => "This project has no process anymore.".to_owned(),
+        other => {
+            return Err(Failure::of(other)
+                .unwrap_or_else(|| Failure::new("invalid", other.client_message())));
+        }
+    };
+    Err(Failure {
+        code: "process_refused".into(),
+        message,
+        denial: refusal.denial,
+    })
 }
 
 /// A copy runs outside any transaction, under its attempt's upload key.
 async fn copy(
     state: &AppState,
-    person: HumanActor<'_>,
+    person: &HumanActor,
     row: Row,
     folder: Uuid,
-    request: DocumentCopy,
     bearer: Option<&HeaderValue>,
 ) -> AppResult<Row> {
     let storage = state
         .content
         .as_deref()
         .ok_or_else(crate::documents::unavailable)?;
+    let ActionRequest::DocumentCopy { copy: request, .. } = &row.request.0 else {
+        return Err(AppError::Internal(anyhow::anyhow!("not a copy")));
+    };
     // The action stays in its conversation's space, whatever moved meanwhile.
     let in_space: bool = sqlx::query_scalar(
         "select exists(select 1 from folder where id = $1 and space_id = $3 and deletion_id is null)
@@ -437,32 +463,27 @@ async fn copy(
     .fetch_one(&state.pool)
     .await?;
     if !in_space {
-        return refused_execution(state, row, AppError::NotFound).await;
+        return fail(state, person, row.id, Failure::gone()).await;
     }
     let mut tx = state.pool.begin().await?;
-    let row = lock(&mut tx, person.uid(), row.id).await?;
-    acceptable(&row)?;
-    require_conversation(&mut *tx, &row).await?;
-    sqlx::query(
-        "update agent_action set status = 'executing', attempt = attempt + 1,
-            decided_at = clock_timestamp(), error_code = null, error_message = null
-         where id = $1",
-    )
-    .bind(row.id)
-    .execute(&mut *tx)
-    .await?;
+    let started = begin(&mut tx, person, row.id).await?;
     tx.commit().await?;
-    let row = load(&state.pool, person.uid(), row.id).await?;
+    let Some(row) = started else {
+        return load(&state.pool, person.uid(), row.id, false).await;
+    };
+    let ActionRequest::DocumentCopy { copy: request, .. } = &row.request.0 else {
+        return Err(AppError::Internal(anyhow::anyhow!("not a copy")));
+    };
     let provenance = Provenance {
         session: row.session_id,
         agent_instance_id: row.agent_instance_id,
         agent_name: row.agent_name.clone(),
     };
-    let copied = Box::pin(storage.copy_to_folder(
+    let copied_to = Box::pin(storage.copy_to_folder(
         person,
         upload_key(row.id, row.attempt),
         folder,
-        &request,
+        request,
         CopyServices {
             processing: state.processing.as_deref(),
             platform: &state.agent_catalog,
@@ -471,79 +492,73 @@ async fn copy(
         Some(&provenance),
     ))
     .await;
-    match copied {
+    match copied_to {
         Ok((_, receipt)) => {
-            let result = AgentActionResult {
-                folder_id: Some(folder),
-                path: Some(folder_path(&state.pool, row.space_id, Some(folder)).await?),
-                document_id: receipt.document_id,
-                name: Some(receipt.name),
-            };
-            finish(&state.pool, &row, Ok(&result)).await?;
+            let result = copied(state, &row, folder, receipt.document_id, receipt.name).await?;
+            finish(&state.pool, &row, Ok(result)).await?;
         }
-        Err(error) => {
-            let (code, message) =
-                failure(&error).unwrap_or(("interrupted", error.client_message()));
-            finish(&state.pool, &row, Err((code, &message))).await?;
+        Err(error) => match Failure::of(&error) {
+            Some(failure) => finish(&state.pool, &row, Err(failure)).await?,
             // An outage, a busy transfer slot included, reaches the person as such; the
             // card offers the retry.
-            if failure(&error).is_none() {
+            None => {
+                let failure = Failure::new("interrupted", error.client_message());
+                finish(&state.pool, &row, Err(failure)).await?;
                 return Err(error);
             }
-        }
+        },
     }
-    load(&state.pool, person.uid(), row.id).await
+    load(&state.pool, person.uid(), row.id, false).await
 }
 
 /// The person refuses: nothing is written. Refusing a closed proposal changes nothing.
 pub(crate) async fn refuse(
     state: &AppState,
-    person: HumanActor<'_>,
+    person: &HumanActor,
     id: Uuid,
 ) -> AppResult<AgentActionView> {
-    reconcile(state, load(&state.pool, person.uid(), id).await?).await?;
+    reconcile(state, load(&state.pool, person.uid(), id, false).await?).await?;
     let mut tx = state.pool.begin().await?;
-    let row = lock(&mut tx, person.uid(), id).await?;
+    let row = load(&mut *tx, person.uid(), id, true).await?;
     match row.status {
-        AgentActionStatus::Proposed | AgentActionStatus::Failed => {
-            sqlx::query(
+        Status::Proposed | Status::Failed => {
+            let refused = sqlx::query_as::<_, Row>(
                 "update agent_action set status = 'refused', decided_at = clock_timestamp(),
-                    error_code = null, error_message = null
-                 where id = $1",
+                    error_code = null, error_message = null, denial = null
+                 where id = $1 returning *, false as expired",
             )
             .bind(id)
-            .execute(&mut *tx)
+            .fetch_one(&mut *tx)
             .await?;
             tx.commit().await?;
-            tracing::info!(target: "fred.security.audit", audit_event = "agent_action.refused",
-                action_id = %row.id, kind = %row.kind, space_id = %row.space_id,
-                actor_uid = %row.actor, agent_instance_id = %row.agent_instance_id,
-                outcome = "succeeded", "Agent action refused");
+            super::audit(&refused, "agent_action.refused");
         }
-        AgentActionStatus::Refused | AgentActionStatus::Abandoned | AgentActionStatus::Expired => {}
-        AgentActionStatus::Executing => {
+        Status::Refused | Status::Abandoned => {}
+        Status::Executing => {
             return Err(conflict(
                 "agent_action_in_progress",
                 "This request is being carried out",
             ));
         }
-        AgentActionStatus::Done => {
+        Status::Done => {
             return Err(conflict(
                 "agent_action_done",
                 "This request was already carried out",
             ));
         }
     }
-    load(&state.pool, person.uid(), id).await?.view()
+    Ok(load(&state.pool, person.uid(), id, false).await?.view())
 }
 
 /// The person reads their proposal, its interrupted copy reconciled.
 pub(crate) async fn view(
     state: &AppState,
-    person: HumanActor<'_>,
+    person: &HumanActor,
     id: Uuid,
 ) -> AppResult<AgentActionView> {
-    reconcile(state, load(&state.pool, person.uid(), id).await?)
-        .await?
-        .view()
+    Ok(
+        reconcile(state, load(&state.pool, person.uid(), id, false).await?)
+            .await?
+            .view(),
+    )
 }

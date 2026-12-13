@@ -86,22 +86,26 @@ An agent action (`agent_action`) is validated by the domain that owns the tool, 
 the person's rights, then stored as a normalized request and a frozen preview: the
 space, the folder and its path, the source and the final name, a numbered name when
 the name is taken, or the activity and deliverable of a link. It belongs to the live
-conversation of the asserted agent and is identified by the invocation
-(`exchange_id:tool_call_id`, from the call's `_meta`) and a digest of the input, so a
-replayed call finds it again. A folder already there, or a link already in place,
+conversation of the asserted agent and is identified by the invocation (the
+runtime's graph task and tool call id, from the call's `_meta`) and a digest of the
+input, so a replayed call finds it again; the call answered after the run resumed
+names the proposal and is read by id. A folder already there, or a link already in place,
 is answered done with no proposal. Its status moves forward only: `proposed`, then
-`done`, `failed`, `refused` or, when the run resumed with no decision, `abandoned`; a
-copy passes through `executing`, and a failed action can be retried, each attempt
-counted. An undecided proposal reads as expired seven days after it was made.
+`refused`, `abandoned` (the run resumed with no decision) or one execution: each
+attempt starts `executing` and ends `done` or `failed`, and a failed action can be
+retried, at most 20 attempts (then `409 agent_action_attempts`). Accepting a done
+action answers it again. An undecided proposal reads as expired seven days after it was made.
 Acceptance runs under the organization lock then the row lock: a folder is created,
 or the link is journaled as the person's process decision with the proposal's id as
 request id, in the transaction that marks it done. A copy never holds a transaction
 across its transfer: it is marked `executing`, copied under the upload key of that
-attempt, then finished; an interrupted copy is reconciled from its upload journal. A
+attempt, then finished; its source export is bounded by the transfer deadline, so a copy
+still running is never taken for interrupted, and an interrupted copy is reconciled
+from its upload journal. A
 refusal of the domain is a `failed` status with its code (`forbidden`, `not_found`,
-`quota_exceeded`, `process_refused`…); a decision the proposal no longer takes is a
+`quota_exceeded`, `process_refused` with the process's structured denial…); a decision the proposal no longer takes is a
 `409` (`agent_action_expired`, `agent_action_closed`, `agent_action_done`,
-`agent_action_in_progress`, `conversation_deleted`). Deleting the conversation
+`agent_action_in_progress`, `agent_action_attempts`, `conversation_deleted`). Deleting the conversation
 removes its proposals; the provenance written on a copy stays.
 
 ## Authority

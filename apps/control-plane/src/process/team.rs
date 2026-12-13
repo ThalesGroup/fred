@@ -177,11 +177,11 @@ pub(super) async fn list_processes(
     (status = 422, body = crate::error::ErrorBody), (status = 500, body = crate::error::ErrorBody)))]
 pub(super) async fn create_process(
     State(s): State<AppState>,
-    AdmittedUser(user): AdmittedUser,
+    person: crate::authorization::HumanActor,
     ApiPath(space_id): ApiPath<Uuid>,
     ApiJson(body): ApiJson<CreateProcessRequest>,
 ) -> AppResult<(StatusCode, Json<ProcessDetail>)> {
-    crate::authorization::HumanActor::new(&user)?;
+    let user = person.token();
     let yaml = body.yaml.unwrap_or_default();
     let report = parse(&yaml, ProcessScope::Team)?;
     let (key, name, description) = listed(&report);
@@ -206,7 +206,7 @@ pub(super) async fn create_process(
     tx.commit().await?;
     Ok((
         StatusCode::CREATED,
-        Json(detail(&s, &user, &space, id).await?),
+        Json(detail(&s, user, &space, id).await?),
     ))
 }
 
@@ -233,10 +233,10 @@ pub(super) async fn get_process(
     (status = 422, body = crate::error::ErrorBody), (status = 500, body = crate::error::ErrorBody)))]
 pub(super) async fn archive_process(
     State(s): State<AppState>,
-    AdmittedUser(user): AdmittedUser,
+    person: crate::authorization::HumanActor,
     ApiPath((space_id, process_id)): ApiPath<(Uuid, Uuid)>,
 ) -> AppResult<StatusCode> {
-    crate::authorization::HumanActor::new(&user)?;
+    let user = person.token();
     let (mut tx, space) =
         spaces::authorized_mutation(&s.pool, &user.uid, space_id, Permission::Write).await?;
     require_kind(&space, SpaceKind::Team)?;
@@ -355,11 +355,11 @@ async fn stale(tx: &mut sqlx::PgConnection, space_id: Uuid, id: Uuid) -> AppErro
     (status = 422, body = crate::error::ErrorBody), (status = 500, body = crate::error::ErrorBody)))]
 pub(super) async fn publish_process(
     State(s): State<AppState>,
-    AdmittedUser(user): AdmittedUser,
+    person: crate::authorization::HumanActor,
     ApiPath((space_id, process_id)): ApiPath<(Uuid, Uuid)>,
     ApiJson(body): ApiJson<PublishProcessRequest>,
 ) -> AppResult<Json<ProcessDetail>> {
-    crate::authorization::HumanActor::new(&user)?;
+    let user = person.token();
     let (mut tx, space) =
         spaces::authorized_mutation(&s.pool, &user.uid, space_id, Permission::Write).await?;
     require_kind(&space, SpaceKind::Team)?;
@@ -423,7 +423,7 @@ pub(super) async fn publish_process(
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;
-    Ok(Json(detail(&s, &user, &space, process_id).await?))
+    Ok(Json(detail(&s, user, &space, process_id).await?))
 }
 
 #[utoipa::path(operation_id = "process_validate", post, path = "/spaces/{space_id}/processes/validate",

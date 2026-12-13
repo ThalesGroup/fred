@@ -649,8 +649,10 @@ the tool; no capability declares approval for the tools of external MCP connecti
 A native Control Plane tool whose definition carries `_meta.fred/proposes_action`
 pauses from inside the call instead: its result names a stored agent action, and the
 run interrupts on the `agent_action` stage with the proposal's id as occurrence id,
-one card per proposal. The call carries `fred/exchange_id` and `fred/tool_call_id`
-in its `_meta`; when the run resumes, the same call is replayed with
-`fred/approval_answered` and reads what became of the proposal. A nested run, where
-nobody can answer, never proposes: the tool is hidden from Deep children and the call
-returns the refusal text. Such tools are never gated twice by an approval policy.
+one card per proposal. The call carries `fred/graph_task` (the LangGraph task
+namespace, stable while the call is replayed) and `fred/tool_call_id` in its
+`_meta`; when the run resumes, the same call is replayed with `fred/agent_action_id`
+and Control Plane reads that proposal by id. One rule of the approval gate covers
+these tools: where a person can approve, no gate asks before them; where nobody can
+(a Deep child or a delegated callee), the gate refuses the call, and the tool is
+hidden from that run.

@@ -23,6 +23,7 @@ pub mod http;
 use std::future::Future;
 
 use chrono::{DateTime, Utc};
+use fred_business_process::process::DenialReason;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
@@ -32,36 +33,52 @@ use uuid::Uuid;
 
 use crate::{
     api::AppState,
-    documents::exports::Draft,
-    domain::SpaceKind,
+    documents::models::DocumentCopy,
+    domain::{Space, SpaceKind},
     error::{AppError, AppResult},
     mcp::Conversation,
 };
 
-/// The `_meta` keys of a proposing tool call: the runtime's ids of the call and of its
-/// exchange, and, on the call after the run resumed, that the person's card was answered.
+/// The `_meta` keys of a proposing tool call: the runtime's graph task and tool call,
+/// which a replay after the pause repeats, and, once the person answered the card, the
+/// proposal the call reads.
 const TOOL_CALL_META: &str = "fred/tool_call_id";
-const EXCHANGE_META: &str = "fred/exchange_id";
-const ANSWERED_META: &str = "fred/approval_answered";
+const GRAPH_TASK_META: &str = "fred/graph_task";
+const ANSWERED_META: &str = "fred/agent_action_id";
 /// The `_meta` key a proposing tool's definition carries.
 const PROPOSES_ACTION_META: &str = "fred/proposes_action";
 
 /// What an agent may propose.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, sqlx::Type, ToSchema)]
+#[sqlx(type_name = "text")]
 pub enum AgentActionKind {
     #[serde(rename = "folder.create")]
+    #[sqlx(rename = "folder.create")]
     FolderCreate,
     #[serde(rename = "document.copy")]
+    #[sqlx(rename = "document.copy")]
     DocumentCopy,
     #[serde(rename = "process.link_deliverable")]
+    #[sqlx(rename = "process.link_deliverable")]
     LinkDeliverable,
 }
 
-/// A proposal's lifecycle. `expired` is computed for an undecided proposal past its
-/// `expires_at`, never stored.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, sqlx::Type, ToSchema)]
-#[serde(rename_all = "snake_case")]
+/// A stored proposal's lifecycle.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, sqlx::Type)]
 #[sqlx(type_name = "text", rename_all = "snake_case")]
+enum Status {
+    Proposed,
+    Executing,
+    Done,
+    Failed,
+    Refused,
+    Abandoned,
+}
+
+/// A proposal's lifecycle as the person sees it: an undecided proposal past its
+/// `expires_at` is `expired`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
 pub enum AgentActionStatus {
     Proposed,
     Executing,
@@ -74,7 +91,7 @@ pub enum AgentActionStatus {
 
 /// The stored request Control Plane executes on acceptance; never sent by a browser.
 #[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(tag = "kind", content = "request", deny_unknown_fields)]
+#[serde(tag = "kind", deny_unknown_fields)]
 pub(crate) enum ActionRequest {
     #[serde(rename = "folder.create")]
     FolderCreate {
@@ -82,28 +99,14 @@ pub(crate) enum ActionRequest {
         /// Canonical folder name.
         name: String,
     },
+    /// The copy the Documents page would make into `folder_id`, from the conversation.
     #[serde(rename = "document.copy")]
-    DocumentCopy {
-        folder_id: Uuid,
-        source: CopySource,
-        /// Canonical name; none keeps the source's.
-        name: Option<String>,
-        profile: Option<crate::processing::models::Profile>,
-    },
+    DocumentCopy { folder_id: Uuid, copy: DocumentCopy },
     #[serde(rename = "process.link_deliverable")]
     LinkDeliverable {
-        activity_key: String,
         deliverable_key: String,
         document_id: Uuid,
     },
-}
-
-/// A copy's source: a document of the space or of the conversation, or a draft.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case", deny_unknown_fields)]
-pub(crate) enum CopySource {
-    Document(Uuid),
-    Draft(Draft),
 }
 
 impl ActionRequest {
@@ -156,6 +159,16 @@ pub struct AgentActionSpace {
     pub kind: SpaceKind,
 }
 
+impl From<&Space> for AgentActionSpace {
+    fn from(space: &Space) -> Self {
+        Self {
+            id: space.id,
+            name: space.name.clone(),
+            kind: space.kind,
+        }
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, ToSchema)]
 pub struct AgentActionFolder {
     /// None for the top level.
@@ -206,6 +219,17 @@ pub struct AgentActionResult {
     pub name: Option<String>,
 }
 
+/// Why the project's process refused a link, as its Process page says it: the role and
+/// the phase are named as the process names them.
+#[derive(Clone, Debug, Serialize, Deserialize, ToSchema)]
+pub struct AgentActionDenial {
+    pub reason: DenialReason,
+    #[schema(required = true)]
+    pub role: Option<String>,
+    #[schema(required = true)]
+    pub phase: Option<String>,
+}
+
 /// One stored proposal, read with `row!()`.
 #[derive(sqlx::FromRow)]
 pub(crate) struct Row {
@@ -215,37 +239,17 @@ pub(crate) struct Row {
     actor: String,
     agent_instance_id: Uuid,
     agent_name: String,
-    kind: String,
-    request: Json<Value>,
+    kind: AgentActionKind,
+    request: Json<ActionRequest>,
     preview: Json<AgentActionPreview>,
-    status: AgentActionStatus,
+    status: Status,
     attempt: i16,
-    created_at: DateTime<Utc>,
     expires_at: DateTime<Utc>,
     result: Option<Json<AgentActionResult>>,
     error_code: Option<String>,
     error_message: Option<String>,
+    denial: Option<Json<AgentActionDenial>>,
     expired: bool,
-}
-
-impl Row {
-    fn request(&self) -> AppResult<ActionRequest> {
-        serde_json::from_value(json!({"kind": self.kind, "request": self.request.0}))
-            .map_err(|error| AppError::Internal(error.into()))
-    }
-
-    /// The status a reader sees.
-    fn status(&self) -> AgentActionStatus {
-        if self.status == AgentActionStatus::Proposed && self.expired {
-            AgentActionStatus::Expired
-        } else {
-            self.status
-        }
-    }
-
-    fn kind(&self) -> AppResult<AgentActionKind> {
-        Ok(self.request()?.kind())
-    }
 }
 
 /// How the person's card and the Agent action routes see a proposal.
@@ -254,11 +258,10 @@ pub struct AgentActionView {
     pub id: Uuid,
     pub kind: AgentActionKind,
     pub status: AgentActionStatus,
-    pub created_at: DateTime<Utc>,
     /// After it, an undecided proposal is expired and a failed one cannot be retried.
     pub expires_at: DateTime<Utc>,
-    pub agent: ProposingAgent,
-    pub session_id: Uuid,
+    /// The agent that proposed it, named as it was then.
+    pub agent_name: String,
     pub preview: AgentActionPreview,
     pub result: Option<AgentActionResult>,
     pub failure: Option<AgentActionFailure>,
@@ -266,46 +269,51 @@ pub struct AgentActionView {
     pub can_retry: bool,
 }
 
-/// The agent that proposed it, named as it was then.
-#[derive(Serialize, ToSchema)]
-pub struct ProposingAgent {
-    pub instance_id: Uuid,
-    pub name: String,
-}
-
 /// Why the last execution failed.
 #[derive(Serialize, ToSchema)]
 pub struct AgentActionFailure {
-    /// `forbidden`, `not_found`, `quota_exceeded`, `name_conflict`,
+    /// `forbidden`, `not_found`, `invalid`, `quota_exceeded`, `name_conflict`,
     /// `knowledge_base_managed`, `content_changed`, `extension_changed`,
-    /// `file_too_large`, `upload_timeout`, `transfer_capacity`, `interrupted`,
-    /// `process_refused`, or another error code of the operation.
+    /// `file_too_large`, `upload_timeout`, `interrupted`, `process_refused`, or another
+    /// error code of the operation.
     pub code: String,
     pub message: String,
+    /// For `process_refused`, the process's reason when it gives one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub denial: Option<AgentActionDenial>,
 }
 
 impl Row {
-    fn view(&self) -> AppResult<AgentActionView> {
+    /// The status a reader sees.
+    fn status(&self) -> AgentActionStatus {
+        match self.status {
+            Status::Proposed if self.expired => AgentActionStatus::Expired,
+            Status::Proposed => AgentActionStatus::Proposed,
+            Status::Executing => AgentActionStatus::Executing,
+            Status::Done => AgentActionStatus::Done,
+            Status::Failed => AgentActionStatus::Failed,
+            Status::Refused => AgentActionStatus::Refused,
+            Status::Abandoned => AgentActionStatus::Abandoned,
+        }
+    }
+
+    fn view(&self) -> AgentActionView {
         let status = self.status();
-        Ok(AgentActionView {
+        AgentActionView {
             id: self.id,
-            kind: self.kind()?,
+            kind: self.kind,
             status,
-            created_at: self.created_at,
             expires_at: self.expires_at,
-            agent: ProposingAgent {
-                instance_id: self.agent_instance_id,
-                name: self.agent_name.clone(),
-            },
-            session_id: self.session_id,
+            agent_name: self.agent_name.clone(),
             preview: self.preview.0.clone(),
             result: self.result.as_ref().map(|r| r.0.clone()),
             failure: self.error_code.as_ref().map(|code| AgentActionFailure {
                 code: code.clone(),
                 message: self.error_message.clone().unwrap_or_default(),
+                denial: self.denial.as_ref().map(|d| d.0.clone()),
             }),
             can_retry: status == AgentActionStatus::Failed && !self.expired,
-        })
+        }
     }
 }
 
@@ -314,8 +322,8 @@ pub(crate) struct Call {
     bound: Conversation,
     invocation: String,
     digest: String,
-    /// The call after the run resumed on the person's answer: it reads, never proposes.
-    answered: bool,
+    /// The proposal whose card the person answered: the call then only reads it.
+    answered: Option<Uuid>,
 }
 
 impl Call {
@@ -327,21 +335,29 @@ impl Call {
         tool: &str,
         args: &Value,
     ) -> AppResult<Self> {
+        let cannot_ask = || {
+            AppError::Unprocessable(
+                "This call cannot ask the person: nothing changed. Tell them what you would \
+                 do, so they can do it themselves."
+                    .into(),
+            )
+        };
         let id = |key| {
             meta.get(key)
                 .and_then(Value::as_str)
                 .filter(|id| {
                     (1..=256).contains(&id.chars().count()) && !id.chars().any(char::is_control)
                 })
-                .ok_or_else(|| {
-                    AppError::Unprocessable(
-                        "This call cannot ask the person: nothing changed. Tell them what you \
-                         would do, so they can do it themselves."
-                            .into(),
-                    )
-                })
+                .ok_or_else(cannot_ask)
         };
-        let invocation = format!("{}:{}", id(EXCHANGE_META)?, id(TOOL_CALL_META)?);
+        let answered = match meta.get(ANSWERED_META) {
+            None => None,
+            Some(id) => Some(
+                id.as_str()
+                    .and_then(|id| id.parse().ok())
+                    .ok_or_else(cannot_ask)?,
+            ),
+        };
         // serde_json maps are sorted: the same input always gives the same digest.
         let digest = format!(
             "{:x}",
@@ -349,9 +365,9 @@ impl Call {
         );
         Ok(Self {
             bound: bound.clone(),
-            invocation,
+            invocation: format!("{}:{}", id(GRAPH_TASK_META)?, id(TOOL_CALL_META)?),
             digest,
-            answered: meta.get(ANSWERED_META).and_then(Value::as_bool) == Some(true),
+            answered,
         })
     }
 }
@@ -367,11 +383,45 @@ pub(crate) fn proposing(tool: rmcp::model::Tool) -> rmcp::model::Tool {
 pub(crate) enum Proposal {
     /// Ask the person.
     Action(Box<(ActionRequest, AgentActionPreview)>),
-    /// Nothing to ask: what the call wants is already there. The model reads this.
-    AlreadyDone(Value),
+    /// Nothing to ask: what the call wants is already there.
+    AlreadyDone(Outcome),
 }
 
-/// Proposes the call, or reads its earlier proposal: what the runtime or the model reads.
+/// What the model reads about a call, the same shape for every kind.
+#[derive(Default, Serialize)]
+pub(crate) struct Outcome {
+    pub status: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub folder: Option<OutcomeFolder>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub document: Option<OutcomeDocument>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub link: Option<OutcomeLink>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+}
+
+#[derive(Serialize)]
+pub(crate) struct OutcomeFolder {
+    pub id: Uuid,
+    pub path: String,
+}
+
+#[derive(Serialize)]
+pub(crate) struct OutcomeDocument {
+    pub id: Uuid,
+    pub name: String,
+}
+
+#[derive(Serialize)]
+pub(crate) struct OutcomeLink {
+    /// The activity's number.
+    pub activity: String,
+    pub deliverable: String,
+    pub document: OutcomeDocument,
+}
+
+/// Proposes the call, or reads its proposal: what the runtime or the model reads.
 /// `validate` runs only for a new call; it checks the input with the person's rights and
 /// resolves the preview, and its errors reach the model with no proposal and no card.
 pub(crate) async fn propose(
@@ -397,19 +447,24 @@ pub(crate) async fn propose(
     .fetch_optional(&state.pool)
     .await?
     .ok_or(AppError::NotFound)?;
-    let earlier = sqlx::query_as::<_, Row>(concat!(
+    // This call's proposal: by id once answered, else by its invocation and input.
+    let mine = concat!(
         row!(),
-        " where session_id = $1 and invocation = $2 and input_digest = $3 and actor = $4"
-    ))
-    .bind(bound.session)
-    .bind(&call.invocation)
-    .bind(&call.digest)
-    .bind(&bound.person)
-    .fetch_optional(&state.pool)
-    .await?;
-    let row = match earlier {
+        " where session_id = $1 and actor = $2 and input_digest = $3",
+        " and (id = $4 or ($4 is null and invocation = $5))"
+    );
+    let find = || {
+        sqlx::query_as::<_, Row>(mine)
+            .bind(bound.session)
+            .bind(&bound.person)
+            .bind(&call.digest)
+            .bind(call.answered)
+            .bind(&call.invocation)
+            .fetch_optional(&state.pool)
+    };
+    let row = match find().await? {
         Some(row) => row,
-        None if call.answered => {
+        None if call.answered.is_some() => {
             return Err(AppError::Unprocessable(
                 "This call has no proposal: nothing changed.".into(),
             ));
@@ -417,12 +472,7 @@ pub(crate) async fn propose(
         None => {
             let (request, preview) = match validate.await? {
                 Proposal::Action(action) => *action,
-                Proposal::AlreadyDone(outcome) => return Ok(outcome),
-            };
-            let Value::Object(mut stored) =
-                serde_json::to_value(&request).map_err(|error| AppError::Internal(error.into()))?
-            else {
-                return Err(AppError::Internal(anyhow::anyhow!("untagged agent action")));
+                Proposal::AlreadyDone(outcome) => return model_value(&outcome),
             };
             let inserted = sqlx::query_as::<_, Row>(
                 "insert into agent_action(id, session_id, space_id, actor, agent_instance_id,
@@ -440,149 +490,165 @@ pub(crate) async fn propose(
             .bind(&agent_name)
             .bind(&call.invocation)
             .bind(&call.digest)
-            .bind(
-                stored
-                    .remove("kind")
-                    .and_then(|k| k.as_str().map(str::to_owned)),
-            )
-            .bind(Json(stored.remove("request")))
+            .bind(request.kind())
+            .bind(Json(&request))
             .bind(Json(&preview))
             .fetch_optional(&state.pool)
             .await?;
             match inserted {
                 Some(row) => {
-                    tracing::info!(target: "fred.security.audit", audit_event = "agent_action.proposed",
-                        action_id = %row.id, kind = %row.kind, space_id = %row.space_id,
-                        actor_uid = %row.actor, agent_instance_id = %row.agent_instance_id,
-                        outcome = "succeeded", "Agent action proposed");
+                    audit(&row, "agent_action.proposed");
                     row
                 }
                 // A concurrent replay of the same call proposed it first.
-                None => {
-                    sqlx::query_as::<_, Row>(concat!(
-                        row!(),
-                        " where session_id = $1 and invocation = $2 and input_digest = $3"
-                    ))
-                    .bind(bound.session)
-                    .bind(&call.invocation)
-                    .bind(&call.digest)
-                    .fetch_one(&state.pool)
-                    .await?
-                }
+                None => find().await?.ok_or(AppError::NotFound)?,
             }
         }
     };
     let mut row = execute::reconcile(state, row).await?;
+    // An expired proposal stays expired; a live undecided one waits for its card.
     if row.status() == AgentActionStatus::Proposed {
-        if !call.answered {
+        if call.answered.is_none() {
             return Ok(json!({"agent_action": {
-                "id": row.id, "kind": row.kind()?, "status": "awaiting_approval",
+                "id": row.id, "kind": row.kind, "status": "awaiting_approval",
             }}));
         }
         // The run resumed with no decision recorded: the proposal closes undecided.
-        sqlx::query(
+        let abandoned = sqlx::query_as::<_, Row>(
             "update agent_action set status = 'abandoned', decided_at = clock_timestamp()
-             where id = $1 and status = 'proposed'",
+             where id = $1 and status = 'proposed' returning *, false as expired",
         )
         .bind(row.id)
-        .execute(&state.pool)
+        .fetch_optional(&state.pool)
         .await?;
-        row = execute::load(&state.pool, &bound.person, row.id).await?;
+        row = match abandoned {
+            Some(row) => {
+                audit(&row, "agent_action.abandoned");
+                row
+            }
+            // The person decided meanwhile.
+            None => execute::load(&state.pool, &row.actor, row.id, false).await?,
+        };
     }
-    outcome(&row)
+    model_value(&row.outcome())
+}
+
+fn model_value(outcome: &Outcome) -> AppResult<Value> {
+    serde_json::to_value(outcome).map_err(|error| AppError::Internal(error.into()))
+}
+
+/// One security audit event of a proposal's lifecycle.
+fn audit(row: &Row, event: &'static str) {
+    tracing::info!(target: "fred.security.audit", audit_event = event,
+        action_id = %row.id, kind = ?row.kind, space_id = %row.space_id,
+        actor_uid = %row.actor, agent_instance_id = %row.agent_instance_id,
+        attempt = row.attempt, failure = ?row.error_code, outcome = "succeeded",
+        "Agent action {event}");
 }
 
 const NOTHING_CHANGED: &str = "Nothing changed. Do not propose it again unless they ask.";
 
-/// What the model reads about a decided proposal, the same shape for every kind.
-fn outcome(row: &Row) -> AppResult<Value> {
-    let request = row.request()?;
-    let result = row.result.as_ref().map(|r| &r.0);
-    let mut outcome = Map::new();
-    let status = match row.status() {
-        AgentActionStatus::Done => "done",
-        AgentActionStatus::Executing => "in_progress",
-        AgentActionStatus::Failed => "failed",
-        AgentActionStatus::Expired => "expired",
-        AgentActionStatus::Refused | AgentActionStatus::Abandoned | AgentActionStatus::Proposed => {
-            "refused"
-        }
-    };
-    outcome.insert("status".into(), status.into());
-    if let ActionRequest::LinkDeliverable { document_id, .. } = &request
-        && let Some(link) = &row.preview.0.link
-    {
-        outcome.insert(
-            "link".into(),
-            json!({
-                "activity": link.activity_number,
-                "deliverable": link.deliverable_key,
-                "document": {"id": document_id, "name": row.preview.0.name},
+impl Row {
+    /// What the model reads about a decided proposal.
+    fn outcome(&self) -> Outcome {
+        let preview = &self.preview.0;
+        let result = self.result.as_ref().map(|r| &r.0);
+        let (status, note) = match self.status() {
+            AgentActionStatus::Done => ("done", self.done_note()),
+            AgentActionStatus::Executing => (
+                "in_progress",
+                Some(
+                    "It is still being carried out; call list_folder in a moment to see it."
+                        .to_owned(),
+                ),
+            ),
+            AgentActionStatus::Failed => (
+                "failed",
+                Some(format!(
+                    "It failed ({}): {} Nothing changed.",
+                    self.error_code.as_deref().unwrap_or("unknown"),
+                    self.error_message.as_deref().unwrap_or_default()
+                )),
+            ),
+            AgentActionStatus::Expired => (
+                "expired",
+                Some(
+                    "The person did not answer in time: nothing changed. Ask again if it is \
+                     still wanted."
+                        .to_owned(),
+                ),
+            ),
+            AgentActionStatus::Refused => (
+                "refused",
+                Some(format!("The person declined. {NOTHING_CHANGED}")),
+            ),
+            AgentActionStatus::Abandoned | AgentActionStatus::Proposed => (
+                "refused",
+                Some(format!("The person did not accept it. {NOTHING_CHANGED}")),
+            ),
+        };
+        Outcome {
+            status,
+            folder: result.and_then(|r| {
+                r.folder_id.map(|id| OutcomeFolder {
+                    id,
+                    path: r.path.clone().unwrap_or_default(),
+                })
             }),
-        );
+            document: result.and_then(|r| {
+                Some(OutcomeDocument {
+                    id: r.document_id?,
+                    name: r.name.clone()?,
+                })
+            }),
+            link: match (&self.request.0, &preview.link) {
+                (ActionRequest::LinkDeliverable { document_id, .. }, Some(link)) => {
+                    Some(OutcomeLink {
+                        activity: link.activity_number.clone(),
+                        deliverable: link.deliverable_key.clone(),
+                        document: OutcomeDocument {
+                            id: *document_id,
+                            name: preview.name.clone(),
+                        },
+                    })
+                }
+                _ => None,
+            },
+            note,
+        }
     }
-    if let Some(result) = result {
-        if let Some(id) = result.folder_id {
-            outcome.insert(
-                "folder".into(),
-                json!({"id": id, "path": result.path.clone().unwrap_or_default()}),
+
+    /// What a done copy tells the model: its numbered name, and its processing.
+    fn done_note(&self) -> Option<String> {
+        let ActionRequest::DocumentCopy { copy, .. } = &self.request.0 else {
+            return None;
+        };
+        let mut notes = Vec::new();
+        let saved = self.result.as_ref().and_then(|r| r.0.name.as_deref());
+        let wanted = &self.preview.0.name;
+        if saved.is_some_and(|saved| saved != wanted) {
+            notes.push(format!(
+                "A document named \"{wanted}\" was already in this folder, so the copy was \
+                 saved as \"{}\". If the person meant to replace that document, tell them \
+                 that adding a new version of an existing document is not available here yet.",
+                saved.unwrap_or_default()
+            ));
+        }
+        if copy.profile.is_some() {
+            notes.push(
+                "It is processed for search like an uploaded document; search finds it once \
+                 that is done."
+                    .to_owned(),
             );
         }
-        if let (Some(id), Some(name)) = (result.document_id, &result.name) {
-            outcome.insert("document".into(), json!({"id": id, "name": name}));
-        }
+        (!notes.is_empty()).then(|| notes.join(" "))
     }
-    let note = match row.status() {
-        AgentActionStatus::Done => match &request {
-            ActionRequest::FolderCreate { .. } | ActionRequest::LinkDeliverable { .. } => None,
-            ActionRequest::DocumentCopy { profile, .. } => {
-                let mut notes = Vec::new();
-                let saved = result.and_then(|r| r.name.as_deref()).unwrap_or_default();
-                let wanted = &row.preview.0.name;
-                if wanted != saved {
-                    notes.push(format!(
-                        "A document named \"{wanted}\" was already in this folder, so the copy \
-                         was saved as \"{saved}\". If the person meant to replace that document, \
-                         tell them that adding a new version of an existing document is not \
-                         available here yet."
-                    ));
-                }
-                if profile.is_some() {
-                    notes.push(
-                        "It is processed for search like an uploaded document; search finds it \
-                         once that is done."
-                            .to_owned(),
-                    );
-                }
-                (!notes.is_empty()).then(|| notes.join(" "))
-            }
-        },
-        AgentActionStatus::Executing => Some(
-            "It is still being carried out; call list_folder in a moment to see it.".to_owned(),
-        ),
-        AgentActionStatus::Failed => Some(format!(
-            "It failed ({}): {} Nothing changed.",
-            row.error_code.as_deref().unwrap_or("unknown"),
-            row.error_message.as_deref().unwrap_or_default()
-        )),
-        AgentActionStatus::Expired => Some(
-            "The person did not answer in time: nothing changed. Ask again if it is still wanted."
-                .to_owned(),
-        ),
-        AgentActionStatus::Refused => Some(format!("The person declined. {NOTHING_CHANGED}")),
-        AgentActionStatus::Abandoned | AgentActionStatus::Proposed => {
-            Some(format!("The person did not accept it. {NOTHING_CHANGED}"))
-        }
-    };
-    if let Some(note) = note {
-        outcome.insert("note".into(), note.into());
-    }
-    Ok(Value::Object(outcome))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::documents::exports::Draft;
 
     fn bound() -> Conversation {
         Conversation {
@@ -599,44 +665,52 @@ mod tests {
 
     #[test]
     fn a_call_is_its_invocation_and_its_raw_input() {
-        let ids = meta(json!({"fred/exchange_id": "x1", "fred/tool_call_id": "c1"}));
+        let ids = meta(json!({"fred/graph_task": "tools:t1", "fred/tool_call_id": "c1"}));
         let call = |meta: &Map<String, Value>, args: Value| {
             Call::new(&bound(), meta, "create_folder", &args).unwrap()
         };
         let first = call(&ids, json!({"name": "A", "parent_id": null}));
-        assert_eq!(first.invocation, "x1:c1");
-        assert!(!first.answered);
+        assert_eq!(first.invocation, "tools:t1:c1");
+        assert!(first.answered.is_none());
         // Key order does not matter; values do.
         assert_eq!(
             first.digest,
             call(&ids, json!({"parent_id": null, "name": "A"})).digest
         );
         assert_ne!(first.digest, call(&ids, json!({"name": "B"})).digest);
-        let answered = meta(
-            json!({"fred/exchange_id": "x1", "fred/tool_call_id": "c1", "fred/approval_answered": true}),
-        );
-        assert!(call(&answered, json!({})).answered);
-        for missing in [
+        let id = Uuid::new_v4();
+        let answered = meta(json!({
+            "fred/graph_task": "tools:t1", "fred/tool_call_id": "c1", "fred/agent_action_id": id,
+        }));
+        assert_eq!(call(&answered, json!({})).answered, Some(id));
+        for invalid in [
             json!({}),
             json!({"fred/tool_call_id": "c1"}),
-            json!({"fred/exchange_id": "", "fred/tool_call_id": "c1"}),
+            json!({"fred/graph_task": "", "fred/tool_call_id": "c1"}),
+            json!({"fred/graph_task": "t", "fred/tool_call_id": "c1", "fred/agent_action_id": "x"}),
         ] {
-            assert!(Call::new(&bound(), &meta(missing), "t", &json!({})).is_err());
+            assert!(Call::new(&bound(), &meta(invalid), "t", &json!({})).is_err());
         }
     }
 
     #[test]
-    fn a_request_is_stored_as_its_kind_and_fields() {
+    fn a_request_is_stored_tagged_with_its_kind() {
         let request = ActionRequest::DocumentCopy {
             folder_id: Uuid::nil(),
-            source: CopySource::Draft(Draft::WordTemplate {}),
-            name: None,
-            profile: None,
+            copy: DocumentCopy {
+                source_document_id: None,
+                draft: Some(Draft::WordTemplate {}),
+                session_id: Some(Uuid::nil()),
+                name: None,
+                profile: None,
+            },
         };
         let value = serde_json::to_value(&request).unwrap();
         assert_eq!(value["kind"], "document.copy");
-        assert_eq!(value["request"]["source"]["draft"]["kind"], "word_template");
+        assert_eq!(value["copy"]["draft"]["kind"], "word_template");
         let back: ActionRequest = serde_json::from_value(value).unwrap();
         assert_eq!(back.kind(), AgentActionKind::DocumentCopy);
+        let unknown = json!({"kind": "folder.create", "name": "A", "parent_id": null, "x": 1});
+        assert!(serde_json::from_value::<ActionRequest>(unknown).is_err());
     }
 }

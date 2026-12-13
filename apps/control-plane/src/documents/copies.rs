@@ -197,7 +197,7 @@ const NAME_ATTEMPTS: usize = 5;
 
 impl DocumentCopy {
     /// The request's shape.
-    fn check(&self) -> AppResult<()> {
+    pub(crate) fn check(&self) -> AppResult<()> {
         if self.source_document_id.is_some() == self.draft.is_some() {
             return Err(invalid("Name exactly one source: a document or a draft."));
         }
@@ -224,10 +224,11 @@ impl Storage {
     /// copy when its last attempt failed; the boolean says whether this call stored it.
     ///
     /// Three steps, none holding a transaction across network IO: resolve and spool the
-    /// source, reserve the name and quota, then transfer and publish like an upload.
+    /// source within the transfer deadline, reserve the name and quota, then transfer and
+    /// publish like an upload.
     pub(crate) async fn copy_to_folder(
         &self,
-        person: HumanActor<'_>,
+        person: &HumanActor,
         key: Uuid,
         folder: Uuid,
         request: &DocumentCopy,
@@ -254,7 +255,12 @@ impl Storage {
         let _permit = self
             .admit_transfer(request.profile, services.processing)
             .await?;
-        let mut source = self.resolve_source(&copy, services).await?;
+        // Bounded by the transfer deadline, which the upload lease exceeds: a copy with
+        // no upload after the lease is no longer running (agent action reconciliation).
+        let mut source =
+            tokio::time::timeout(self.deadline(), self.resolve_source(&copy, services))
+                .await
+                .map_err(|_| exceeded())??;
         let mut attempts = 0;
         let row = loop {
             attempts += 1;

@@ -160,14 +160,14 @@ pub(crate) async fn upload_response(
 ))]
 async fn copy_document(
     State(s): State<AppState>,
-    AdmittedUser(user): AdmittedUser,
+    person: crate::authorization::HumanActor,
     ApiPath(id): ApiPath<Uuid>,
     headers: HeaderMap,
     ApiJson(request): ApiJson<DocumentCopy>,
 ) -> AppResult<Response> {
     let key = idempotency_key(&headers)?;
     let (fresh, mut receipt) = Box::pin(storage(&s)?.copy_to_folder(
-        crate::authorization::HumanActor::new(&user)?,
+        &person,
         key,
         id,
         &request,
@@ -302,11 +302,10 @@ async fn content(
 #[utoipa::path(delete,path="/documents/{id}",params(("id"=Uuid,Path),crate::lifecycle::DeleteQuery),responses((status=202,body=crate::lifecycle::Receipt),(status=200,body=crate::lifecycle::Receipt),(status=401,body=crate::error::ErrorBody),(status=403,body=crate::error::ErrorBody),(status=404,body=crate::error::ErrorBody),(status=422,body=crate::error::ErrorBody),(status=429,body=crate::error::ErrorBody),(status=409,body=crate::error::ErrorBody),(status=503,body=crate::error::ErrorBody)))]
 async fn delete_document(
     State(s): State<AppState>,
-    AdmittedUser(user): AdmittedUser,
+    person: crate::authorization::HumanActor,
     ApiPath(id): ApiPath<Uuid>,
     ApiQuery(query): ApiQuery<crate::lifecycle::DeleteQuery>,
 ) -> AppResult<(StatusCode, Json<crate::lifecycle::Receipt>)> {
-    let person = crate::authorization::HumanActor::new(&user)?;
     let receipt = s
         .lifecycle
         .accept_document(&s.pool, person.uid(), id, None, query.immediate)
@@ -333,11 +332,10 @@ pub(crate) struct DocumentRename {
 ))]
 async fn rename_document(
     State(s): State<AppState>,
-    AdmittedUser(user): AdmittedUser,
+    person: crate::authorization::HumanActor,
     ApiPath(id): ApiPath<Uuid>,
     ApiJson(req): ApiJson<DocumentRename>,
 ) -> AppResult<StatusCode> {
-    let person = crate::authorization::HumanActor::new(&user)?;
     super::rename::rename(&s.pool, person.uid(), id, &req.name).await?;
     Ok(StatusCode::NO_CONTENT)
 }

@@ -108,7 +108,7 @@ from fred_runtime.react.react_tool_resolution import ReActRuntimeToolResolver
 from fred_runtime.runtime_support.run_scope import in_nested_run
 from fred_runtime.runtime_support.tool_approval import (
     CapabilityHitlBinding,
-    exempt_agent_actions,
+    proposing_tool_names,
 )
 from fred_runtime.runtime_support.turn_steering import TurnSteeringMiddleware
 from fred_runtime.skills.catalog import PlatformSkills
@@ -339,11 +339,11 @@ class DeepAgentRuntime(ReActRuntime):
             )
         child_filesystem = DeepConversationFilesystemPort(backend, child_permissions)
         tools = [bound_tool.tool for bound_tool in bound_tools]
-        subagent_tools = [tool.tool for tool in child_bound_tools]
+        proposing_tools = proposing_tool_names(tools)
         compiled_agent = _create_compiled_deep_agent(
             model=self._model,
             tools=tools,
-            subagent_tools=subagent_tools,
+            subagent_tools=[tool.tool for tool in child_bound_tools],
             system_prompt=system_prompt,
             subagent_system_prompt=child_system_prompt,
             checkpointer=cast(Checkpointer, self.services.checkpointer),
@@ -351,7 +351,8 @@ class DeepAgentRuntime(ReActRuntime):
                 tracer=self.services.tracer,
                 kpi=self.services.kpi_writer,
                 binding=binding,
-                approval_policy=exempt_agent_actions(policy.tool_approval, tools),
+                approval_policy=policy.tool_approval,
+                proposing_tools=proposing_tools,
                 available_tool_names=available_tool_names,
                 capability_block=capability_block,
                 filesystem=filesystem,
@@ -362,9 +363,8 @@ class DeepAgentRuntime(ReActRuntime):
                 tracer=self.services.tracer,
                 kpi=self.services.kpi_writer,
                 binding=binding,
-                approval_policy=exempt_agent_actions(
-                    policy.tool_approval, subagent_tools
-                ),
+                approval_policy=policy.tool_approval,
+                proposing_tools=proposing_tools,
                 available_tool_names=child_available_tool_names,
                 capability_block=child_capability_block,
                 filesystem=child_filesystem,
@@ -673,6 +673,7 @@ def _build_deepagent_runtime_middleware(
     binding: BoundRuntimeContext,
     approval_policy: ToolApprovalPolicy,
     available_tool_names: Collection[str],
+    proposing_tools: Collection[str] = (),
     capability_block: CapabilityAgentBlock | None = None,
     filesystem: ConversationFilesystemPort | None = None,
     catalogue: WorkspaceFsPort | None = None,
@@ -755,6 +756,7 @@ def _build_deepagent_runtime_middleware(
             approval_policy=approval_policy,
             available_tool_names=available_tool_names,
             capability_hitl=capability_hitl,
+            proposing_tools=proposing_tools,
         ),
     ]
     for tool_name in _unavailable_filesystem_tool_names(available_tool_names):

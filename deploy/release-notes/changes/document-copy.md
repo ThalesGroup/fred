@@ -32,9 +32,11 @@ Use the normal fresh-install deployment procedure. Migration `0006` changes
 
 Migration `0007` adds `agent_action` (state): one row per write an agent proposes
 in a conversation (`folder.create`, `document.copy`, `process.link_deliverable`),
-with its frozen request and preview, its decision and outcome. Rows expire after
-7 days undecided and are removed with their conversation. A trigger keeps the
-proposal immutable and its lifecycle forward-only.
+with its frozen request and preview, its decision and outcome, and for a refused
+deliverable link the process's structured denial. Undecided rows expire after 7
+days and are removed with their conversation. A trigger keeps the proposal
+immutable and its lifecycle forward-only, each execution one counted attempt (at
+most 20).
 
 Behavior changes:
 
@@ -61,7 +63,9 @@ Behavior changes:
   (`403` for a workload). Acceptance executes the stored request with the person's
   current rights; a refused operation is reported as `failed` with its reason and
   can be retried from the card until the proposal expires. Audit events
-  `agent_action.proposed`, `.accepted`, `.refused` and `.failed`.
+  `agent_action.proposed`, `.accepted` (each attempt), `.done`, `.failed`,
+  `.refused` and `.abandoned` (the run resumed with no decision); an interrupted
+  copy settled later is audited `.failed` with `interrupted`.
 - The copy route no longer accepts `tool_call_id`: no request can record an agent.
   The agent is recorded only for an action the person accepted.
 - The business process tool `file_deliverable` is removed: a process agent files a
@@ -70,8 +74,10 @@ Behavior changes:
   journals the person's link decision under the proposal's id, checked against the
   process as it is then (`process_refused` otherwise).
 - A folder destination refuses a workload token (`403 delegated_write_refused`), as
-  do folder creation, document rename and delete, and process decisions: an agent
-  acting for a person never writes space content itself.
+  do folder creation, rename and delete, document copy, rename and delete, and
+  process decisions: an agent acting for a person never writes space content itself.
+- A process agent created for a project gets the document folders tools too when
+  the organization offers them.
 
 ## Validation
 

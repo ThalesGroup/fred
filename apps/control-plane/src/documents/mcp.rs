@@ -27,13 +27,13 @@ use uuid::Uuid;
 use super::{
     Storage,
     exports::Draft,
-    models::{Destination, Entry, EntryOrder, EntryQuery},
+    models::{Destination, DocumentCopy, Entry, EntryOrder, EntryQuery},
     names,
 };
 use crate::{
     agent_actions::{
         self, ActionRequest, AgentActionFolder, AgentActionSource, AgentActionSourceKind,
-        AgentActionSpace, Call, CopySource, Proposal,
+        AgentActionSpace, Call, Outcome, OutcomeFolder, Proposal,
     },
     api::AppState,
     authorization, db,
@@ -196,9 +196,9 @@ async fn conversation_space(state: &AppState, bound: &Conversation) -> AppResult
     .ok_or(AppError::NotFound)
 }
 
-/// The conversation's space and whether the person can write there, from one decision.
+/// The conversation's space and whether the person can write there, from one decision;
+/// the proposal already checked that the conversation is theirs there.
 async fn open(state: &AppState, bound: &Conversation) -> AppResult<(Space, bool)> {
-    conversation_space(state, bound).await?;
     let facts = authorization::load_facts(&state.pool, &bound.person, bound.space).await?;
     authorization::decide(&facts, SpacePermission::Read)?;
     let can_write = authorization::decide(&facts, SpacePermission::Write).is_ok();
@@ -223,16 +223,13 @@ fn path(ancestors: &[crate::domain::Folder]) -> String {
 /// A live folder of the conversation's space, with its path; an unknown one is invalid input.
 async fn folder(state: &AppState, space: Uuid, id: Option<Uuid>) -> AppResult<Option<FolderRef>> {
     let Some(id) = id else { return Ok(None) };
-    let ancestors = db::folder_ancestors(&state.pool, space, Some(id))
+    let path = db::folder_path(&state.pool, space, Some(id))
         .await
         .map_err(|error| match error {
             sqlx::Error::RowNotFound => no_folder(id),
             other => other.into(),
         })?;
-    Ok(Some(FolderRef {
-        id,
-        path: path(&ancestors),
-    }))
+    Ok(Some(FolderRef { id, path }))
 }
 
 /// The conversation's attachments and produced files, newest first.
@@ -331,11 +328,7 @@ fn writable(space: &Space, can_write: bool) -> AppResult<AgentActionSpace> {
     if !can_write {
         return Err(AppError::Denied(READ_ONLY.into()));
     }
-    Ok(AgentActionSpace {
-        id: space.id,
-        name: space.name.clone(),
-        kind: space.kind,
-    })
+    Ok(space.into())
 }
 
 /// A folder of this space the person may add to: not one a knowledge base manages.
@@ -363,26 +356,26 @@ async fn create(
     let wanted = crate::spaces::folder_name(&input.name)?;
     let parent = destination(state, space.id, input.parent_id).await?;
     let space = writable(&space, can_write)?;
-    let existing: Option<Uuid> = sqlx::query_scalar(
-        "select id from folder where space_id = $1 and parent_id is not distinct from $2
-            and name = $3 and deletion_id is null",
-    )
-    .bind(space.id)
-    .bind(input.parent_id)
-    .bind(&wanted)
-    .fetch_optional(&state.pool)
-    .await?;
-    let path = |parent: &str| match parent {
-        "" => name(&wanted),
-        parent => format!("{parent}/{}", name(&wanted)),
-    };
-    if let Some(id) = existing {
-        return Ok(Proposal::AlreadyDone(serde_json::json!({
-            "status": "done",
-            "folder": {"id": id, "path": path(&parent.path)},
-            "note": "This folder was already there: nothing was created.",
-        })));
+    if let Some(id) = db::folder_named(&state.pool, space.id, input.parent_id, &wanted).await? {
+        return Ok(Proposal::AlreadyDone(Outcome {
+            status: "done",
+            folder: Some(OutcomeFolder {
+                id,
+                path: match parent.path.as_str() {
+                    "" => name(&wanted),
+                    parent => format!("{parent}/{}", name(&wanted)),
+                },
+            }),
+            note: Some("This folder was already there: nothing was created.".into()),
+            ..Outcome::default()
+        }));
     }
+    let levels = parent
+        .path
+        .split('/')
+        .filter(|level| !level.is_empty())
+        .count();
+    crate::spaces::require_subfolder_room(levels)?;
     Ok(Proposal::Action(Box::new((
         ActionRequest::FolderCreate {
             parent_id: input.parent_id,
@@ -401,8 +394,9 @@ async fn create(
 }
 
 impl SaveToFolder {
-    /// The source to copy: a document, or a draft.
-    fn source(&self) -> AppResult<CopySource> {
+    /// The copy the Documents page would make from this conversation: of a document, or
+    /// of a draft.
+    fn copy(&self, session: Uuid) -> AppResult<DocumentCopy> {
         let draft = match (
             &self.writable_document_id,
             self.word_template_document.unwrap_or(false),
@@ -420,14 +414,18 @@ impl SaveToFolder {
             (None, false, None) => None,
             _ => return Err(one_source()),
         };
-        match (self.document_id, draft) {
-            (Some(document), None) => Ok(CopySource::Document(document)),
-            (None, Some(draft)) => {
-                draft.validate()?;
-                Ok(CopySource::Draft(draft))
-            }
-            _ => Err(one_source()),
+        if self.document_id.is_some() == draft.is_some() {
+            return Err(one_source());
         }
+        let copy = DocumentCopy {
+            source_document_id: self.document_id,
+            draft,
+            session_id: Some(session),
+            name: self.name.as_deref().map(names::canonical).transpose()?,
+            profile: None,
+        };
+        copy.check()?;
+        Ok(copy)
     }
 }
 
@@ -442,10 +440,10 @@ fn one_source() -> AppError {
 async fn save(state: &AppState, bound: &Conversation, input: SaveToFolder) -> AppResult<Proposal> {
     let (space, can_write) = open(state, bound).await?;
     let folder = destination(state, space.id, Some(input.folder_id)).await?;
-    let source = input.source()?;
-    let wanted = input.name.as_deref().map(names::canonical).transpose()?;
-    let (name, preview) = match &source {
-        CopySource::Document(document) => {
+    let mut copy = input.copy(bound.session)?;
+    let wanted = copy.name.take();
+    let (name, preview) = match (copy.source_document_id, &copy.draft) {
+        (Some(document), _) => {
             let found: Option<(Uuid, String, Option<Uuid>, String, i64)> = sqlx::query_as(
                 "select d.space_id, d.name, d.session_id, d.purpose, c.size from document d
                  join document_content c on c.id = d.current_content_id
@@ -491,7 +489,8 @@ async fn save(state: &AppState, bound: &Conversation, input: SaveToFolder) -> Ap
                 },
             )
         }
-        CopySource::Draft(draft) => {
+        (None, None) => return Err(one_source()),
+        (None, Some(draft)) => {
             let name = draft.file_name(wanted.as_deref())?;
             let (kind, source_name) = match draft {
                 Draft::WritableDocument { .. } => (AgentActionSourceKind::Written, name.clone()),
@@ -525,12 +524,12 @@ async fn save(state: &AppState, bound: &Conversation, input: SaveToFolder) -> Ap
         .as_ref()
         .is_some_and(|p| p.config.enabled)
         .then_some(Profile::Fast);
+    copy.name = Some(name.clone());
+    copy.profile = profile;
     Ok(Proposal::Action(Box::new((
         ActionRequest::DocumentCopy {
             folder_id: input.folder_id,
-            source,
-            name: Some(name.clone()),
-            profile,
+            copy,
         },
         agent_actions::AgentActionPreview {
             space,
@@ -623,7 +622,7 @@ mod tests {
 
     #[test]
     fn a_save_names_exactly_one_source() {
-        let save = |value: Value| decode::<SaveToFolder>(value).unwrap().source();
+        let save = |value: Value| decode::<SaveToFolder>(value).unwrap().copy(Uuid::nil());
         let folder = Uuid::nil();
         assert!(save(serde_json::json!({"folder_id": folder})).is_err());
         assert!(
@@ -632,11 +631,14 @@ mod tests {
         );
         assert!(matches!(
             save(serde_json::json!({"folder_id": folder, "word_template_document": true})),
-            Ok(CopySource::Draft(Draft::WordTemplate {}))
+            Ok(DocumentCopy {
+                draft: Some(Draft::WordTemplate {}),
+                ..
+            })
         ));
         assert!(matches!(
             save(serde_json::json!({"folder_id": folder, "workspace_path": "/notes/a.md"})),
-            Ok(CopySource::Draft(Draft::WorkspaceFile { path, .. })) if path == "notes/a.md"
+            Ok(DocumentCopy { draft: Some(Draft::WorkspaceFile { path, .. }), .. }) if path == "notes/a.md"
         ));
         assert!(
             save(serde_json::json!({"folder_id": folder, "workspace_path": "../a.md"})).is_err()

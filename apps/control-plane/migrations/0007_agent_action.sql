@@ -8,9 +8,10 @@ set local lock_timeout = '5s';
 
 -- One row per proposed write, kept for the conversation's lifetime: its purge removes
 -- the rows. The agent is a snapshot named as it was then, like document provenance.
--- `invocation` is `exchange_id:tool_call_id` and `input_digest` the SHA-256 of the
--- tool name and its raw arguments: a replayed call finds its proposal again, even
--- when what it names changed meanwhile. Expiry is computed on read, never stored.
+-- `invocation` is the runtime's graph task and tool call id, and `input_digest` the
+-- SHA-256 of the tool name and its raw arguments: a call replayed after a pause finds
+-- its proposal again, even when what it names changed meanwhile. Expiry is computed
+-- on read, never stored.
 create table agent_action (
     id uuid primary key,
     session_id uuid not null,
@@ -21,18 +22,20 @@ create table agent_action (
     invocation text not null check (char_length(invocation) between 3 and 600),
     input_digest text not null check (input_digest ~ '^[0-9a-f]{64}$'),
     kind text not null check (kind in ('folder.create', 'document.copy', 'process.link_deliverable')),
-    request jsonb not null check (jsonb_typeof(request) = 'object'),
+    request jsonb not null check (request->>'kind' = kind),
     preview jsonb not null check (jsonb_typeof(preview) = 'object'),
     status text not null default 'proposed'
         check (status in ('proposed', 'executing', 'done', 'failed', 'refused', 'abandoned')),
     attempt smallint not null default 0 check (attempt between 0 and 20),
     created_at timestamptz not null default clock_timestamp() check (isfinite(created_at)),
     expires_at timestamptz not null check (expires_at > created_at),
-    -- The last decision: the refusal, or the start of the last execution.
+    -- The last decision: the refusal, the abandonment, or the start of the last execution.
     decided_at timestamptz check (decided_at >= created_at),
     result jsonb check (jsonb_typeof(result) = 'object'),
     error_code text check (error_code ~ '^[a-z_]{1,64}$'),
     error_message text check (char_length(error_message) <= 500),
+    -- Why the project's process refused a link, as the person is shown it.
+    denial jsonb check (denial is null or (jsonb_typeof(denial) = 'object' and error_code = 'process_refused')),
     unique (session_id, invocation, input_digest),
     foreign key (session_id, space_id) references session_metadata (session_id, space_id)
         on delete cascade,
@@ -43,8 +46,9 @@ create table agent_action (
 );
 comment on table agent_action is 'state';
 
--- A proposal starts undecided and never changes what it asks; decisions only move
--- forward, and each execution is a new attempt.
+-- A proposal starts undecided and never changes what it asks. Each execution is one
+-- attempt: it starts `executing` and ends `done` or `failed`; a failed one can be
+-- retried or refused.
 create function protect_agent_action() returns trigger language plpgsql as $$
 begin
     if tg_op = 'INSERT' then
@@ -64,16 +68,13 @@ begin
         raise exception 'an agent action proposal is immutable' using errcode = '23514',
             constraint = TG_NAME, table = TG_TABLE_NAME;
     end if;
-    -- An execution starts a new attempt; a synchronous one also ends in it.
-    if not ((old.status = 'proposed' and new.status in ('executing', 'done', 'failed', 'refused', 'abandoned'))
+    if not ((old.status = 'proposed' and new.status in ('executing', 'refused', 'abandoned'))
         or (old.status = 'executing' and new.status in ('done', 'failed'))
-        or (old.status = 'failed' and new.status in ('executing', 'done', 'failed', 'refused'))) then
+        or (old.status = 'failed' and new.status in ('executing', 'refused'))) then
         raise exception 'invalid agent action transition' using errcode = '23514',
             constraint = TG_NAME, table = TG_TABLE_NAME;
     end if;
-    if new.attempt <> old.attempt + (case
-            when new.status = 'executing' or (old.status <> 'executing' and new.status in ('done', 'failed'))
-            then 1 else 0 end) then
+    if new.attempt <> old.attempt + (new.status = 'executing')::int then
         raise exception 'each agent action execution is one new attempt' using errcode = '23514',
             constraint = TG_NAME, table = TG_TABLE_NAME;
     end if;
@@ -82,4 +83,4 @@ end $$;
 create trigger agent_action_lifecycle before insert or update on agent_action
     for each row execute function protect_agent_action();
 comment on trigger agent_action_lifecycle on agent_action is
-    'assertion: immutability - a proposal starts undecided, never changes, and its decisions move forward one attempt at a time';
+    'assertion: immutability - a proposal starts undecided, never changes, and each execution is one new attempt';

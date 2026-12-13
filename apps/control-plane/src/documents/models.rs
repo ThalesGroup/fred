@@ -97,7 +97,7 @@ pub(crate) struct UploadRow {
 }
 
 /// A copy of a document, or of a conversation's draft, into the destination folder.
-#[derive(Deserialize, utoipa::ToSchema)]
+#[derive(Clone, Debug, Serialize, Deserialize, utoipa::ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DocumentCopy {
     /// The document to copy: a drive document the caller can read in the destination's

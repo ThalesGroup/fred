@@ -420,20 +420,20 @@ pub(super) async fn get_project_process(
     (status = 503, body = crate::error::ErrorBody)))]
 pub(super) async fn associate_process(
     State(s): State<AppState>,
-    AdmittedUser(user): AdmittedUser,
+    person: crate::authorization::HumanActor,
     ApiPath(space_id): ApiPath<Uuid>,
     headers: HeaderMap,
     ApiJson(body): ApiJson<AssociateProcessRequest>,
 ) -> AppResult<(StatusCode, Json<ProjectProcess>)> {
-    crate::authorization::HumanActor::new(&user)?;
-    let space = project(&s, &user, space_id, Permission::Write).await?;
+    let user = person.token();
+    let space = project(&s, user, space_id, Permission::Write).await?;
     let (yaml, source) = match body.source {
         ProcessSource {
             definition_id: Some(definition_id),
             version: Some(version),
             yaml: None,
         } => {
-            let teams = readable_teams(&s, &user, &space).await?;
+            let teams = readable_teams(&s, user, &space).await?;
             let yaml: String = sqlx::query_scalar(
                 "select v.yaml from process_version v join process_definition d on d.id = v.definition_id
                  where v.definition_id = $1 and v.version = $2 and d.archived_at is null
@@ -471,11 +471,11 @@ pub(super) async fn associate_process(
             "This project already has a process.".into(),
         ));
     }
-    let prepared = agents::prepare(&s, &user, &space, &headers, def, &specs).await?;
-    let (mut tx, space) = mutation(&s, &user, space_id).await?;
+    let prepared = agents::prepare(&s, user, &space, &headers, def, &specs).await?;
+    let (mut tx, space) = mutation(&s, user, space_id).await?;
     let declared: BTreeSet<&str> = def.roles.iter().map(|r| r.key.as_str()).collect();
     let roles = check_roles(&mut tx, space.id, &body.role_assignments, &declared).await?;
-    let created = agents::save(&mut tx, &user, &space, &prepared).await?;
+    let created = agents::save(&mut tx, user, &space, &prepared).await?;
     let team_agents = agents::link_team_agents(&mut tx, &user.uid, &space, def).await?;
     let yaml = agents::rewrite(&yaml, def, &created, &team_agents)?;
     let rewritten = bp::parse_process(&yaml, ProcessScope::Project);
@@ -534,7 +534,7 @@ pub(super) async fn associate_process(
     )
     .await?;
     tx.commit().await?;
-    Ok((StatusCode::CREATED, Json(view(&s, &user, &space).await?)))
+    Ok((StatusCode::CREATED, Json(view(&s, user, &space).await?)))
 }
 
 #[utoipa::path(operation_id = "process_save_project_draft", put, path = "/spaces/{space_id}/process/draft",
@@ -675,13 +675,13 @@ pub(super) async fn preview_project_process_apply(
     (status = 503, body = crate::error::ErrorBody)))]
 pub(super) async fn apply_project_process(
     State(s): State<AppState>,
-    AdmittedUser(user): AdmittedUser,
+    person: crate::authorization::HumanActor,
     ApiPath(space_id): ApiPath<Uuid>,
     headers: HeaderMap,
     ApiJson(body): ApiJson<ApplyProcessRequest>,
 ) -> AppResult<Json<ProjectProcess>> {
-    crate::authorization::HumanActor::new(&user)?;
-    let space = project(&s, &user, space_id, Permission::Write).await?;
+    let user = person.token();
+    let space = project(&s, user, space_id, Permission::Write).await?;
     let row = load(&mut *s.pool.acquire().await?, space.id, false).await?;
     if row.draft_revision != body.base_revision {
         return Err(AppError::Conflict(
@@ -697,8 +697,8 @@ pub(super) async fn apply_project_process(
     }
     let specs = agents::requested(draft, &body.create_agents)?;
     // Agent preparation calls the pod: no transaction is open meanwhile.
-    let prepared = agents::prepare(&s, &user, &space, &headers, draft, &specs).await?;
-    let (mut tx, space) = mutation(&s, &user, space_id).await?;
+    let prepared = agents::prepare(&s, user, &space, &headers, draft, &specs).await?;
+    let (mut tx, space) = mutation(&s, user, space_id).await?;
     let current = load(&mut tx, space.id, true).await?;
     if current.draft_revision != row.draft_revision
         || current.state_revision != row.state_revision
@@ -708,7 +708,7 @@ pub(super) async fn apply_project_process(
             "The process changed during the application; review it again.".into(),
         ));
     }
-    let created = agents::save(&mut tx, &user, &space, &prepared).await?;
+    let created = agents::save(&mut tx, user, &space, &prepared).await?;
     let team_agents = agents::link_team_agents(&mut tx, &user.uid, &space, draft).await?;
     let yaml = agents::rewrite(&row.draft_yaml, draft, &created, &team_agents)?;
     let rewritten = bp::parse_process(&yaml, ProcessScope::Project);
@@ -755,7 +755,7 @@ pub(super) async fn apply_project_process(
     )
     .await?;
     tx.commit().await?;
-    Ok(Json(view(&s, &user, &space).await?))
+    Ok(Json(view(&s, user, &space).await?))
 }
 
 #[utoipa::path(operation_id = "process_assign_roles", put, path = "/spaces/{space_id}/process/roles",
@@ -766,12 +766,12 @@ pub(super) async fn apply_project_process(
     (status = 422, body = crate::error::ErrorBody), (status = 500, body = crate::error::ErrorBody)))]
 pub(super) async fn assign_project_process_roles(
     State(s): State<AppState>,
-    AdmittedUser(user): AdmittedUser,
+    person: crate::authorization::HumanActor,
     ApiPath(space_id): ApiPath<Uuid>,
     ApiJson(body): ApiJson<AssignProcessRolesRequest>,
 ) -> AppResult<Json<ProjectProcess>> {
-    crate::authorization::HumanActor::new(&user)?;
-    let (mut tx, space) = mutation(&s, &user, space_id).await?;
+    let user = person.token();
+    let (mut tx, space) = mutation(&s, user, space_id).await?;
     let row = load(&mut tx, space.id, true).await?;
     let def = applied(&row)?;
     let draft = bp::parse_process(&row.draft_yaml, ProcessScope::Project).definition;
@@ -805,7 +805,46 @@ pub(super) async fn assign_project_process_roles(
     )
     .await?;
     tx.commit().await?;
-    Ok(Json(view(&s, &user, &space).await?))
+    Ok(Json(view(&s, user, &space).await?))
+}
+
+/// A decision not taken: its error, and for a refusal of the process, why.
+pub(crate) struct Refused {
+    pub error: AppError,
+    pub denial: Option<crate::agent_actions::AgentActionDenial>,
+}
+
+impl<E: Into<AppError>> From<E> for Refused {
+    fn from(error: E) -> Self {
+        Self {
+            error: error.into(),
+            denial: None,
+        }
+    }
+}
+
+/// A denial with its role and phase named as the process names them.
+fn named(
+    def: &bp::ProcessDefinition,
+    denial: bp::ActionDenial,
+) -> crate::agent_actions::AgentActionDenial {
+    let role = |key: String| {
+        def.roles
+            .iter()
+            .find(|r| r.key == key)
+            .map_or(key, |r| r.name.clone())
+    };
+    let phase = |key: String| {
+        def.phases
+            .iter()
+            .find(|p| p.key == key)
+            .map_or(key, |p| p.name.clone())
+    };
+    crate::agent_actions::AgentActionDenial {
+        reason: denial.reason,
+        role: denial.role.map(role),
+        phase: denial.phase.map(phase),
+    }
 }
 
 fn refusal(error: ActionRefusal) -> AppError {
@@ -829,11 +868,11 @@ fn refusal(error: ActionRefusal) -> AppError {
     (status = 422, body = crate::error::ErrorBody), (status = 500, body = crate::error::ErrorBody)))]
 pub(super) async fn act_on_project_process(
     State(s): State<AppState>,
-    AdmittedUser(user): AdmittedUser,
+    person: crate::authorization::HumanActor,
     ApiPath(space_id): ApiPath<Uuid>,
     ApiJson(body): ApiJson<ProcessActionRequest>,
 ) -> AppResult<Json<ProjectProcess>> {
-    let person = crate::authorization::HumanActor::new(&user)?;
+    let user = person.token();
     let comment = body
         .comment
         .as_deref()
@@ -844,7 +883,7 @@ pub(super) async fn act_on_project_process(
             "A comment holds at most 4000 characters.".into(),
         ));
     }
-    let (mut tx, space) = mutation(&s, &user, space_id).await?;
+    let (mut tx, space) = mutation(&s, user, space_id).await?;
     let request = bp::ProcessAction {
         action: body.action,
         target: body.target,
@@ -859,24 +898,26 @@ pub(super) async fn act_on_project_process(
         &request,
         Some(body.expected_state_revision),
     )
-    .await?;
+    .await
+    .map_err(|refused| refused.error)?;
     tx.commit().await?;
-    Ok(Json(view(&s, &user, &space).await?))
+    Ok(Json(view(&s, user, &space).await?))
 }
 
 /// One decision of `person` on the project's process, in the transaction that holds the
 /// organization lock with Write on `space`; it locks the instance and journals the
 /// decision. A decision already journaled under `request_id` is not applied twice. The
 /// route checks the state revision the person saw; an agent action, decided on the card
-/// of its preview, is checked against the current state instead.
+/// of its preview, is checked against the current state instead. A refusal of the
+/// process keeps the reason the person is shown.
 pub(crate) async fn act_in_transaction(
     tx: &mut PgConnection,
     space: &Space,
-    person: &crate::authorization::HumanActor<'_>,
+    person: &crate::authorization::HumanActor,
     request_id: Uuid,
     request: &bp::ProcessAction,
     expected_revision: Option<i32>,
-) -> AppResult<()> {
+) -> Result<(), Refused> {
     let row = load(&mut *tx, space.id, true).await?;
     let kind = request.event_kind();
     let earlier: Option<(String, Option<String>)> = sqlx::query_as(
@@ -889,16 +930,14 @@ pub(crate) async fn act_in_transaction(
     if let Some((earlier_kind, earlier_target)) = earlier {
         // A retried decision changes nothing; a reused id is a conflict.
         if earlier_kind != kind || earlier_target != request.target {
-            return Err(AppError::Conflict(
-                "This request id was used for another action.".into(),
-            ));
+            return Err(
+                AppError::Conflict("This request id was used for another action.".into()).into(),
+            );
         }
         return Ok(());
     }
     if expected_revision.is_some_and(|revision| revision != row.state_revision) {
-        return Err(AppError::Conflict(
-            "The process changed since this revision.".into(),
-        ));
+        return Err(AppError::Conflict("The process changed since this revision.".into()).into());
     }
     let def = applied(&row)?;
     let document = request
@@ -920,7 +959,8 @@ pub(crate) async fn act_in_transaction(
         if !found {
             return Err(AppError::Unprocessable(
                 "The document is not a document of this project.".into(),
-            ));
+            )
+            .into());
         }
     }
     let user = person.token();
@@ -930,7 +970,10 @@ pub(crate) async fn act_in_transaction(
         roles: &roles,
         is_owner,
     };
-    let state = bp::apply_action(&def, &row.state, request, &actor).map_err(refusal)?;
+    let state = bp::apply_action(&def, &row.state, request, &actor).map_err(|refused| Refused {
+        denial: refused.denial.clone().map(|denial| named(&def, denial)),
+        error: refusal(refused),
+    })?;
     let status = bp::process_status(&def, &state);
     sqlx::query(
         "update process_instance set state = $2, state_revision = state_revision + 1, status = $3,
@@ -1023,11 +1066,11 @@ fn display_name(user: &CurrentUser) -> String {
 /// when the activity starts.
 pub(super) async fn open_activity_page(
     State(s): State<AppState>,
-    AdmittedUser(user): AdmittedUser,
+    person: crate::authorization::HumanActor,
     ApiPath((space_id, activity_key)): ApiPath<(Uuid, String)>,
 ) -> AppResult<Json<ProjectProcess>> {
-    crate::authorization::HumanActor::new(&user)?;
-    let (mut tx, space) = mutation(&s, &user, space_id).await?;
+    let user = person.token();
+    let (mut tx, space) = mutation(&s, user, space_id).await?;
     let row = load(&mut tx, space.id, true).await?;
     let def = applied(&row)?;
     if !def
@@ -1049,7 +1092,7 @@ pub(super) async fn open_activity_page(
     .await?;
     corpus::store(&mut tx, space.id, None, &pages).await?;
     tx.commit().await?;
-    Ok(Json(view(&s, &user, &space).await?))
+    Ok(Json(view(&s, user, &space).await?))
 }
 
 #[cfg(test)]

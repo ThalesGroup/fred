@@ -173,16 +173,23 @@ impl PreparationPod {
                 assert!(body["asset_files"]["template.pptx"].is_string());
                 axum::Json(json!({"schema_version":"1","config":{"use_vision":false},"notices":[]}))
             }));
-        // A written draft, exported only with the person's own bearer.
+        // A written draft, exported only with the person's own bearer; `slow` outlasts
+        // the transfer deadline.
         let app = app.route(
             "/capabilities/writable_document/sessions/{session}/documents/{document}/export",
-            axum::routing::get(|headers: axum::http::HeaderMap| async move {
-                if headers.contains_key("authorization") {
-                    (axum::http::StatusCode::OK, "# Compte rendu\n")
-                } else {
-                    (axum::http::StatusCode::UNAUTHORIZED, "")
-                }
-            }),
+            axum::routing::get(
+                |axum::extract::Path((_, document)): axum::extract::Path<(String, String)>,
+                 headers: axum::http::HeaderMap| async move {
+                    if document == "slow" {
+                        tokio::time::sleep(std::time::Duration::from_secs(4)).await;
+                    }
+                    if headers.contains_key("authorization") {
+                        (axum::http::StatusCode::OK, "# Compte rendu\n")
+                    } else {
+                        (axum::http::StatusCode::UNAUTHORIZED, "")
+                    }
+                },
+            ),
         );
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let base = format!("http://{}", listener.local_addr().unwrap());

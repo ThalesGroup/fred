@@ -590,10 +590,9 @@ struct CreateFolder {
 )]
 async fn create_folder(
     State(s): State<AppState>,
-    AdmittedUser(user): AdmittedUser,
+    person: authorization::HumanActor,
     ApiJson(req): ApiJson<CreateFolder>,
 ) -> AppResult<(StatusCode, Json<Folder>)> {
-    let person = authorization::HumanActor::new(&user)?;
     let folder =
         spaces::create_folder(&s.pool, person.uid(), req.space_id, req.parent_id, req.name).await?;
     Ok((StatusCode::CREATED, Json(folder)))
@@ -621,13 +620,14 @@ struct Rename {
 )]
 async fn rename_folder(
     State(s): State<AppState>,
-    AdmittedUser(CurrentUser { uid: user, .. }): AdmittedUser,
+    person: authorization::HumanActor,
     ApiPath(id): ApiPath<Uuid>,
     ApiJson(req): ApiJson<Rename>,
 ) -> AppResult<StatusCode> {
     let folder = db::folder(&s.pool, id).await?;
     let (mut tx, _) =
-        spaces::governance_mutation(&s.pool, &user, folder.space_id, Permission::Write).await?;
+        spaces::governance_mutation(&s.pool, person.uid(), folder.space_id, Permission::Write)
+            .await?;
     db::folder(&mut *tx, id).await?;
     crate::knowledge_bases::documents::require_manual_folder(&mut *tx, id).await?;
     db::rename_folder(&mut *tx, id, &spaces::folder_name(&req.name)?).await?;
@@ -660,13 +660,13 @@ struct DeleteFolderQuery {
 )]
 async fn delete_folder(
     State(s): State<AppState>,
-    AdmittedUser(CurrentUser { uid: user, .. }): AdmittedUser,
+    person: authorization::HumanActor,
     ApiPath(id): ApiPath<Uuid>,
     ApiQuery(query): ApiQuery<DeleteFolderQuery>,
 ) -> AppResult<(StatusCode, Json<crate::lifecycle::Receipt>)> {
     let receipt = s
         .lifecycle
-        .accept_folder(&s.pool, &user, id, query.empty_only)
+        .accept_folder(&s.pool, person.uid(), id, query.empty_only)
         .await?;
     Ok(crate::lifecycle::deletion_response(&s.lifecycle.config, receipt, false).await)
 }

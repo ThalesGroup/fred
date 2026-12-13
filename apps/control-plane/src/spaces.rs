@@ -1058,6 +1058,16 @@ pub async fn create_folder(
     Ok(folder)
 }
 
+/// A folder `levels` deep can still hold a subfolder: at most 15 levels are allowed.
+pub(crate) fn require_subfolder_room(levels: usize) -> AppResult<()> {
+    if levels >= 15 {
+        return Err(AppError::Unprocessable(
+            "at most 15 folder levels are allowed".into(),
+        ));
+    }
+    Ok(())
+}
+
 /// Shared owner primitive; the caller holds the authorized space mutation transaction.
 pub(crate) async fn create_folder_in_transaction(
     conn: &mut sqlx::PgConnection,
@@ -1078,13 +1088,8 @@ pub(crate) async fn create_folder_in_transaction(
     if let Some(id) = parent_id {
         crate::knowledge_bases::documents::require_manual_folder(&mut *conn, id).await?;
     }
-    if parent
-        .as_ref()
-        .is_some_and(|p| p.path.split('/').filter(|s| !s.is_empty()).count() >= 15)
-    {
-        return Err(AppError::Unprocessable(
-            "at most 15 folder levels are allowed".into(),
-        ));
+    if let Some(parent) = &parent {
+        require_subfolder_room(parent.path.split('/').filter(|s| !s.is_empty()).count())?;
     }
     let id = Uuid::new_v4();
     let folder = Folder {

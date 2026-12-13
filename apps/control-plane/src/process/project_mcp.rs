@@ -36,8 +36,8 @@ use super::{
 };
 use crate::{
     agent_actions::{
-        self, ActionRequest, AgentActionFolder, AgentActionLink, AgentActionPreview,
-        AgentActionSpace, Call, Proposal,
+        self, ActionRequest, AgentActionFolder, AgentActionLink, AgentActionPreview, Call, Outcome,
+        OutcomeDocument, OutcomeLink, Proposal,
     },
     api::AppState,
     authorization,
@@ -677,15 +677,21 @@ async fn propose(
         .and_then(|d| d.document_id.as_deref())
         .and_then(|id| Uuid::parse_str(id).ok());
     if current == Some(input.document_id) {
-        return Ok(Proposal::AlreadyDone(serde_json::json!({
-            "status": "done",
-            "link": {
-                "activity": target.number,
-                "deliverable": deliverable.key,
-                "document": {"id": input.document_id, "name": name(&document)},
-            },
-            "note": "This document was already linked to this deliverable: nothing changed.",
-        })));
+        return Ok(Proposal::AlreadyDone(Outcome {
+            status: "done",
+            link: Some(OutcomeLink {
+                activity: target.number,
+                deliverable: deliverable.key.clone(),
+                document: OutcomeDocument {
+                    id: input.document_id,
+                    name: name(&document),
+                },
+            }),
+            note: Some(
+                "This document was already linked to this deliverable: nothing changed.".into(),
+            ),
+            ..Outcome::default()
+        }));
     }
     let request = bp::ProcessAction {
         action: ActionKind::LinkDeliverable,
@@ -696,24 +702,14 @@ async fn propose(
     bp::check_action(&opened.def, &opened.row.state, &request).map_err(|refusal| {
         AppError::Unprocessable(format!("{} Nothing changed.", refusal.message))
     })?;
-    let path = crate::db::folder_ancestors(&state.pool, opened.space.id, folder)
-        .await?
-        .iter()
-        .map(|f| f.name.as_str())
-        .collect::<Vec<_>>()
-        .join("/");
+    let path = crate::db::folder_path(&state.pool, opened.space.id, folder).await?;
     Ok(Proposal::Action(Box::new((
         ActionRequest::LinkDeliverable {
-            activity_key: target.activity.key.clone(),
             deliverable_key: deliverable.key.clone(),
             document_id: input.document_id,
         },
         AgentActionPreview {
-            space: AgentActionSpace {
-                id: opened.space.id,
-                name: opened.space.name.clone(),
-                kind: opened.space.kind,
-            },
+            space: (&opened.space).into(),
             folder: AgentActionFolder { id: folder, path },
             name: document,
             numbered_name: None,

@@ -1,6 +1,6 @@
 [
   {
-    "comment": "assertion: immutability - a proposal starts undecided, never changes, and its decisions move forward one attempt at a time",
+    "comment": "assertion: immutability - a proposal starts undecided, never changes, and each execution is one new attempt",
     "function": "protect_agent_action",
     "table": "agent_action",
     "trigger": "agent_action_lifecycle",

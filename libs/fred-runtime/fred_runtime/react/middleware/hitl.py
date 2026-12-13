@@ -44,7 +44,6 @@ from fred_runtime.runtime_support.tool_approval import (
     ToolApproval,
     build_tool_approval_request,
     is_tool_approval_granted,
-    proposes_action,
     tool_approval_refusal_message,
 )
 from fred_runtime.support.filesystem_context import rewrite_filesystem_tool_arguments
@@ -92,12 +91,15 @@ class FredHitlMiddleware(AgentMiddleware):
         approval_policy: ToolApprovalPolicy,
         available_tool_names: Collection[str],
         capability_hitl: Mapping[str, CapabilityHitlBinding] | None = None,
+        proposing_tools: Collection[str] = (),
     ) -> None:
         super().__init__()
         self._binding = binding
         self._available_tool_names = frozenset(available_tool_names)
         self._approval = ToolApproval(
-            approval_policy=approval_policy, capability_hitl=capability_hitl
+            approval_policy=approval_policy,
+            capability_hitl=capability_hitl,
+            proposing_tools=proposing_tools,
         )
 
     @hook_config(can_jump_to=["model", "end"])
@@ -209,6 +211,7 @@ class DeepChildHitlMiddleware(FredHitlMiddleware):
         approval_policy: ToolApprovalPolicy,
         available_tool_names: Collection[str],
         capability_hitl: Mapping[str, CapabilityHitlBinding] | None = None,
+        proposing_tools: Collection[str] = (),
     ) -> None:
         super().__init__(
             binding=binding,
@@ -216,11 +219,13 @@ class DeepChildHitlMiddleware(FredHitlMiddleware):
             available_tool_names=available_tool_names,
             capability_hitl=capability_hitl,
         )
-        # Nobody can approve here: a required tool is never waived through.
+        # Nobody can approve here: a required tool is never waived through, and a
+        # tool that would ask the person is stopped.
         self._approval = ToolApproval(
             approval_policy=approval_policy,
             capability_hitl=capability_hitl,
             waive_required=False,
+            proposing_tools=proposing_tools,
         )
         # Built inside the callee task, so this reads the run it gates.
         self._delegated = in_nested_run()
@@ -249,7 +254,7 @@ class DeepChildHitlMiddleware(FredHitlMiddleware):
             return not (
                 self._approval.requires_human_approval(name)
                 or (bound is not None and bound.spec.require)
-                or proposes_action(tool)
+                or name in self._approval.proposing_tools
             )
 
         kept = [tool for tool in request.tools if visible(tool)]

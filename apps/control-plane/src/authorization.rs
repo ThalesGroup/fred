@@ -394,13 +394,13 @@ pub async fn set_agent_default_on(
         > 0)
 }
 
-/// A person acting with their own token. Only they write space content and take
-/// process decisions: a workload acting for them may read and propose an agent action,
-/// never carry it out (arc42 §3.7).
-#[derive(Clone, Copy)]
-pub struct HumanActor<'a>(&'a crate::auth::CurrentUser);
-impl<'a> HumanActor<'a> {
-    pub fn new(user: &'a crate::auth::CurrentUser) -> AppResult<Self> {
+/// A person acting with their own token: the extractor of every route that writes space
+/// content or takes a process decision. A workload acting for them may read and propose
+/// an agent action, never carry it out (arc42 §3.7).
+pub struct HumanActor(crate::auth::CurrentUser);
+impl HumanActor {
+    /// Refuses a workload token, whoever it names.
+    pub(crate) fn require(user: &crate::auth::CurrentUser) -> AppResult<()> {
         if user.is_workload() {
             return Err(AppError::problem(
                 axum::http::StatusCode::FORBIDDEN,
@@ -408,14 +408,27 @@ impl<'a> HumanActor<'a> {
                 "Only the person, with their own token, can do this; an agent proposes it to them.",
             ));
         }
-        Ok(Self(user))
+        Ok(())
     }
-    pub fn uid(&self) -> &'a str {
+    pub fn uid(&self) -> &str {
         &self.0.uid
     }
     /// The person's token, which must stay current during a write.
-    pub fn token(&self) -> &'a crate::auth::CurrentUser {
-        self.0
+    pub fn token(&self) -> &crate::auth::CurrentUser {
+        &self.0
+    }
+}
+impl axum::extract::FromRequestParts<crate::api::AppState> for HumanActor {
+    type Rejection = axum::response::Response;
+    async fn from_request_parts(
+        parts: &mut axum::http::request::Parts,
+        state: &crate::api::AppState,
+    ) -> Result<Self, Self::Rejection> {
+        use axum::response::IntoResponse;
+        let crate::onboarding::AdmittedUser(user) =
+            crate::onboarding::AdmittedUser::from_request_parts(parts, state).await?;
+        Self::require(&user).map_err(IntoResponse::into_response)?;
+        Ok(Self(user))
     }
 }
 

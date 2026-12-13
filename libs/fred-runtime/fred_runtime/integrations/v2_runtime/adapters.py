@@ -2180,8 +2180,6 @@ class FredMcpToolProvider(ToolProviderPort):
             if selected
         )
         self._native = bool(self._native_services)
-        # Stable across a resume of the turn: it identifies the actions its calls propose.
-        self._exchange_id = binding.portable_context.baggage.get("exchange_id")
         self._control_plane_url = control_plane_url
         self._native_tools: tuple[BaseTool, ...] | None = None
         self._agent = _McpRuntimeAgentShim(
@@ -2194,7 +2192,6 @@ class FredMcpToolProvider(ToolProviderPort):
 
     def bind(self, binding: BoundRuntimeContext) -> None:
         self._agent.rebind(binding)
-        self._exchange_id = binding.portable_context.baggage.get("exchange_id")
         self._native_tools = None
 
     async def activate(self) -> None:
@@ -2235,7 +2232,6 @@ class FredMcpToolProvider(ToolProviderPort):
                     ),
                     service=service,
                     server_id=server_id,
-                    exchange_id=self._exchange_id,
                     language=context.language,
                 )
             # Use the same result/error boundary as other MCP tools: the raw

@@ -353,11 +353,16 @@ The documents MCP reads folders with the person's rights. Its folder creation an
 saves, and the process MCP's deliverable link, are agent actions: the delegated
 call validates the input with the person's rights and inserts a proposal bound to
 the live conversation of the asserted agent (`agent_action`), which is
-conversation state, not space content. Its identity is the invocation
-(`exchange_id:tool_call_id` from the call's `_meta`) plus a digest of the input; a
-call without both ids is refused. Only the conversation's owner, with their own
+conversation state, not space content. Its identity is the invocation (the
+runtime's graph task and tool call id from the call's `_meta`) plus a digest of the
+input; a call without both ids is refused. The call answered after the run resumed
+names the proposal (`fred/agent_action_id`), read by id within the same conversation,
+person and input. The runtime also holds the person's own bearer, which `HumanActor`
+cannot tell from the browser's: the runtime must never call a person route
+(acceptance, refusal, folder or document writes) with it, and no runtime code does. Only the conversation's owner, with their own
 token, reads, accepts or refuses it (`/agent-actions/{id}`, `403` for a workload,
-`404` for anyone else); acceptance executes the stored request with their rights
+`404` for anyone else). Every space-content write route takes the person as a
+`HumanActor` extractor, so a workload token is refused before the handler runs; acceptance executes the stored request with their rights
 then, never anything the browser sends, and `Write` is checked again. Folder
 writers refuse a workload token (`403 delegated_write_refused`), and the agent
 recorded on a copy comes only from an accepted proposal. The delegated tool reads

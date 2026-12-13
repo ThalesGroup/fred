@@ -408,7 +408,7 @@ impl Storage {
         space: Uuid,
     ) -> AppResult<Transaction<'static, Postgres>> {
         if let Destination::Folder(_) = destination {
-            crate::authorization::HumanActor::new(token)?;
+            crate::authorization::HumanActor::require(token)?;
         }
         token_current(token)?;
         let mut tx = super::authorized_mutation(&self.pool, actor, space, destination.columns().1)

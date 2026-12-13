@@ -159,6 +159,38 @@ pub async fn folder_ancestors<'e>(
     }
 }
 
+/// A folder's path from the top level, e.g. `Réunions/2027`; empty for the top level.
+pub async fn folder_path<'e>(
+    ex: impl sqlx::PgExecutor<'e>,
+    space: Uuid,
+    folder: Option<Uuid>,
+) -> sqlx::Result<String> {
+    Ok(folder_ancestors(ex, space, folder)
+        .await?
+        .iter()
+        .map(|f| f.name.as_str())
+        .collect::<Vec<_>>()
+        .join("/"))
+}
+
+/// The live folder named `name` directly under `parent` (the top level when none).
+pub async fn folder_named<'e>(
+    ex: impl sqlx::PgExecutor<'e>,
+    space: Uuid,
+    parent: Option<Uuid>,
+    name: &str,
+) -> sqlx::Result<Option<Uuid>> {
+    sqlx::query_scalar(
+        "select id from folder where space_id = $1 and parent_id is not distinct from $2
+            and name = $3 and deletion_id is null",
+    )
+    .bind(space)
+    .bind(parent)
+    .bind(name)
+    .fetch_optional(ex)
+    .await
+}
+
 pub async fn insert_folder<'e>(
     pool: impl sqlx::PgExecutor<'e>,
     f: &Folder,
