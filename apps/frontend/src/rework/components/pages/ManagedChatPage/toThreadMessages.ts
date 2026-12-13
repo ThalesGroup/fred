@@ -39,6 +39,7 @@ import {
   uiPartsOf,
 } from "../../../utils/traceUtils";
 import { hitlAnswerSummary, type HitlAnswerSummary } from "../../../utils/hitlAnswerSummary";
+import { AGENT_ACTION_STAGE } from "@rework/features/agentActions/agentActionStage";
 
 function isUserMessage(m: ChatMessage): boolean {
   return m.role === "user" && (m.channel as string) !== "hitl_response";
@@ -534,7 +535,8 @@ export function toThreadMessages(
       if (hitlRespMsg) {
         const responsePart = hitlResponsePart(hitlRespMsg);
         // Rebuild cancellations after reload; real or optimistic results take precedence.
-        if (responsePart?.choice_id === "cancel") {
+        // A refused agent action has the tool's own result.
+        if (responsePart?.choice_id === "cancel" && requestPart?.stage !== AGENT_ACTION_STAGE) {
           for (const call of requestPart?.pending_calls ?? []) {
             if (!call.tool_call_id || resolvedCallIds.has(call.tool_call_id)) continue;
             traceMessages.push({
@@ -560,7 +562,7 @@ export function toThreadMessages(
           hitlAnswerSummary:
             requestPart?.stage === "agent_question" && responsePart
               ? hitlAnswerSummary(requestPart, responsePart)
-              : requestPart?.stage === "tool_approval" && responsePart
+              : (requestPart?.stage === "tool_approval" || requestPart?.stage === AGENT_ACTION_STAGE) && responsePart
                 ? toolApprovalSummary(requestPart, responsePart)
                 : undefined,
           isStreaming: false,

@@ -158,6 +158,15 @@ const injectedRtkApi = api.injectEndpoints({
         },
       }),
     }),
+    agentAction: build.query<AgentActionApiResponse, AgentActionApiArg>({
+      query: (queryArg) => ({ url: `/control-plane/v1/agent-actions/${queryArg.id}` }),
+    }),
+    acceptAgentAction: build.mutation<AcceptAgentActionApiResponse, AcceptAgentActionApiArg>({
+      query: (queryArg) => ({ url: `/control-plane/v1/agent-actions/${queryArg.id}/acceptance`, method: "POST" }),
+    }),
+    refuseAgentAction: build.mutation<RefuseAgentActionApiResponse, RefuseAgentActionApiArg>({
+      query: (queryArg) => ({ url: `/control-plane/v1/agent-actions/${queryArg.id}/refusal`, method: "POST" }),
+    }),
     executeStream: build.mutation<ExecuteStreamApiResponse, ExecuteStreamApiArg>({
       query: (queryArg) => ({
         url: `/control-plane/v1/agents/execute/stream`,
@@ -2735,6 +2744,18 @@ export type TeamRegistryApiArg = {
   /** Exclusive UUID cursor; at most 100 non-personal teams, ordered by ID. */
   after?: string;
 };
+export type AgentActionApiResponse = /** status 200 undefined */ AgentActionView;
+export type AgentActionApiArg = {
+  id: string;
+};
+export type AcceptAgentActionApiResponse = /** status 200 undefined */ AgentActionView;
+export type AcceptAgentActionApiArg = {
+  id: string;
+};
+export type RefuseAgentActionApiResponse = /** status 200 undefined */ AgentActionView;
+export type RefuseAgentActionApiArg = {
+  id: string;
+};
 export type ExecuteStreamApiResponse =
   /** status 200 SSE data frames containing RuntimeEvent JSON; final closes the stream without a sentinel */ RuntimeEvent;
 export type ExecuteStreamApiArg = {
@@ -4877,6 +4898,81 @@ export type SetPlatformUiSettingsRequest = {
   hidden_themes?: string[] | null;
   onboarding_tour_enabled?: boolean | null;
 };
+export type ProposingAgent = {
+  instance_id: string;
+  name: string;
+};
+export type AgentActionFailure = {
+  /** `forbidden`, `not_found`, `quota_exceeded`, `name_conflict`,
+    `knowledge_base_managed`, `content_changed`, `extension_changed`,
+    `file_too_large`, `upload_timeout`, `transfer_capacity`, `interrupted`, or another
+    error code of the operation. */
+  code: string;
+  message: string;
+};
+export type AgentActionKind = "folder.create" | "document.copy";
+export type AgentActionFolder = {
+  /** None for the top level. */
+  id?: string | null;
+  /** From the top level, e.g. `Réunions/2027`; empty for the top level. */
+  path: string;
+};
+export type AgentActionSourceKind =
+  | "document"
+  | "attachment"
+  | "produced"
+  | "written"
+  | "word_template"
+  | "workspace_file";
+export type AgentActionSource = {
+  kind: AgentActionSourceKind;
+  name: string;
+  size?: number | null;
+};
+export type AgentActionSpace = {
+  id: string;
+  kind: SpaceKind;
+  name: string;
+};
+export type AgentActionPreview = {
+  /** The parent of a new folder, or a copy's destination. */
+  folder: AgentActionFolder;
+  /** The new folder's name, or the copy's. */
+  name: string;
+  /** The name a copy gets because `name` was taken when proposed. */
+  numbered_name?: string | null;
+  /** Whether a copy is processed for search. */
+  processed?: boolean | null;
+  source?: AgentActionSource | null;
+  /** The conversation's space, where the action writes. */
+  space: AgentActionSpace;
+};
+export type AgentActionResult = {
+  /** The copy. */
+  document_id?: string | null;
+  /** The created folder, or the copy's folder. */
+  folder_id?: string | null;
+  /** The created folder's or the copy's final name. */
+  name?: string | null;
+  /** That folder's path from the top level. */
+  path?: string | null;
+};
+export type AgentActionStatus = "proposed" | "executing" | "done" | "failed" | "refused" | "abandoned" | "expired";
+export type AgentActionView = {
+  agent: ProposingAgent;
+  /** Whether accepting again retries a failed execution. */
+  can_retry: boolean;
+  created_at: string;
+  /** After it, an undecided proposal is expired and a failed one cannot be retried. */
+  expires_at: string;
+  failure?: AgentActionFailure | null;
+  id: string;
+  kind: AgentActionKind;
+  preview: AgentActionPreview;
+  result?: AgentActionResult | null;
+  session_id: string;
+  status: AgentActionStatus;
+};
 export type ToolFailureCode = "unexpected";
 export type ToolFailure = {
   code: ToolFailureCode;
@@ -5673,11 +5769,6 @@ export type DocumentCopy = {
   /** The document to copy: a drive document the caller can read in the destination's
     organization or, with `session_id`, an attachment or produced file of that conversation. */
   source_document_id?: string | null;
-  /** The agent's tool call the person accepted in `session_id`, from its approval card.
-    The copy then records the conversation and its agent, stays in that conversation's
-    space, and its `Idempotency-Key` must be the call's key (UUID v5, URL namespace, of
-    `fred:agent-action:<session_id>:<tool_call_id>`). */
-  tool_call_id?: string | null;
 };
 export type TypeUsage = {
   bytes: number;
@@ -9394,6 +9485,10 @@ export const {
   useSetPlatformUiSettingsMutation,
   useTeamRegistryQuery,
   useLazyTeamRegistryQuery,
+  useAgentActionQuery,
+  useLazyAgentActionQuery,
+  useAcceptAgentActionMutation,
+  useRefuseAgentActionMutation,
   useExecuteStreamMutation,
   useMessagesQuery,
   useLazyMessagesQuery,

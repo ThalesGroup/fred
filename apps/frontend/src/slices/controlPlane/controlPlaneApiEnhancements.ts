@@ -263,6 +263,7 @@ export const enhancedControlPlaneApi = controlPlaneApi.enhanceEndpoints({
     "SpaceCapabilityPolicies",
     "Processes",
     "ProjectProcess",
+    "AgentActions",
   ],
   endpoints: {
     // Team process list: creating, publishing or archiving changes its rows.
@@ -1235,6 +1236,17 @@ export const enhancedControlPlaneApi = controlPlaneApi.enhanceEndpoints({
     deleteDocument: { extraOptions: { retryUnauthorized: false }, invalidatesTags: ["Documents"] },
     renameDocument: { extraOptions: { retryUnauthorized: false }, invalidatesTags: ["Documents"] },
     copyDocument: { extraOptions: { retryUnauthorized: false }, invalidatesTags: ["Documents"] },
+    // The card and its prompt read one proposal; a decision changes it, and maybe the space.
+    agentAction: { providesTags: (_result, _error, { id }) => [{ type: "AgentActions", id }] },
+    acceptAgentAction: {
+      invalidatesTags: (_result, _error, { id }) => [
+        { type: "AgentActions", id },
+        "Documents",
+        "Folders",
+        "ProjectProcess",
+      ],
+    },
+    refuseAgentAction: { invalidatesTags: (_result, _error, { id }) => [{ type: "AgentActions", id }] },
     deleteFolder: { extraOptions: { retryUnauthorized: false }, invalidatesTags: ["Folders", "KnowledgeBases"] },
     createPersonalSpace: {
       extraOptions: { retryUnauthorized: false },
@@ -1439,6 +1451,9 @@ export const {
   useDeleteDocumentMutation,
   useRenameDocumentMutation,
   useCopyDocumentMutation,
+  useAgentActionQuery,
+  useAcceptAgentActionMutation,
+  useRefuseAgentActionMutation,
   useMeQuery,
   useGetTeamAvatarQuery,
   usePutTeamAvatarMutation,

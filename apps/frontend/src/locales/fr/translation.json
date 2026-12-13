@@ -1086,30 +1086,7 @@
     },
     "document_organization": {
       "name": "Dossiers de documents",
-      "description": "Permet à l'assistant de parcourir les dossiers de l'espace, de créer un dossier et d'y enregistrer un document, toujours après votre accord.",
-      "approval": {
-        "saveTitle": "Enregistrer un document",
-        "saveQuestion": "L'assistant souhaite enregistrer un document dans les ressources de l'espace.",
-        "saveAccept": "Enregistrer",
-        "createTitle": "Créer un dossier",
-        "createQuestion": "L'assistant souhaite créer un dossier dans les ressources de l'espace.",
-        "createAccept": "Créer",
-        "decline": "Refuser",
-        "save": "Enregistrer « {{name}} » dans {{folder}} ({{space}}) ?",
-        "create": "Créer le dossier « {{name}} » dans {{folder}} ({{space}}) ?",
-        "exists": "Le dossier « {{name}} » existe déjà dans {{folder}} ({{space}}). L'assistant l'utilisera.",
-        "numbered": "Un document porte déjà ce nom : la copie recevra un numéro.",
-        "processed": "Il sera préparé pour la recherche, comme un import.",
-        "unavailable": "Cette action n'est plus possible depuis cette conversation.",
-        "readOnly": "Vous pouvez consulter cet espace mais pas y ajouter de documents.",
-        "failed": "Le dossier n'a pas pu être créé. Réessayez.",
-        "source": {
-          "document": "ce document",
-          "written": "le document en cours de rédaction",
-          "word": "le document Word en cours de rédaction",
-          "workspace": "ce fichier"
-        }
-      }
+      "description": "Permet à l'assistant de parcourir les dossiers de l'espace, de créer un dossier et d'y enregistrer un document, toujours après votre accord."
     }
   },
   "chatbot": {
@@ -8945,6 +8922,56 @@
         "working": "L'assistant modifie le brouillon…",
         "unavailable": "Assistant indisponible",
         "unavailableHelp": "L'assistant ne peut pas être ouvert ici pour le moment. Vous pouvez continuer à modifier le processus."
+      }
+    },
+    "agentActions": {
+      "folder": {
+        "create": {
+          "title": "Créer un dossier",
+          "question": "L'agent demande à créer un dossier dans cet espace.",
+          "accept": "Créer",
+          "summary": "Créer le dossier « {{name}} » dans {{folder}} ({{space}})"
+        }
+      },
+      "document": {
+        "copy": {
+          "title": "Enregistrer un document",
+          "question": "L'agent demande à enregistrer un document dans cet espace.",
+          "accept": "Enregistrer",
+          "summary": "Enregistrer « {{name}} » dans {{folder}} ({{space}})"
+        }
+      },
+      "source": {
+        "document": "Une copie de « {{name}} », un document de cet espace.",
+        "attachment": "Une copie de « {{name}} », joint à cette conversation.",
+        "produced": "Une copie de « {{name}} », créé dans cette conversation.",
+        "written": "Le document rédigé dans cette conversation.",
+        "word_template": "Le document Word de cette conversation.",
+        "workspace_file": "Une copie du fichier « {{name}} » de cette conversation."
+      },
+      "numbered": "Ce nom est déjà pris : il sera enregistré sous « {{name}} ».",
+      "processed": "Il sera préparé pour la recherche, comme un import.",
+      "refuse": "Refuser",
+      "retry": "Réessayer",
+      "unavailable": "Cette demande ne peut plus être lue.",
+      "status": {
+        "done": "C'est fait.",
+        "inProgress": "En cours…",
+        "expired": "Cette demande a expiré : rien n'a changé.",
+        "closed": "Refusé : rien n'a changé.",
+        "conversationDeleted": "Cette conversation a été supprimée : rien n'a changé."
+      },
+      "failed": {
+        "forbidden": "Vous ne pouvez plus modifier cet espace. Rien n'a changé.",
+        "not_found": "Le dossier ou le document n'existe plus. Rien n'a changé.",
+        "quota_exceeded": "Le stockage de l'espace est plein. Libérez de la place, puis réessayez.",
+        "file_too_large": "Ce fichier est trop volumineux pour être enregistré.",
+        "content_changed": "Le document a changé entre-temps. Rien n'a changé ; redemandez à l'agent.",
+        "knowledge_base_managed": "Ce dossier est alimenté par une base de connaissances : rien ne peut y être ajouté.",
+        "name_conflict": "Ce dossier contient déjà trop de documents portant ce nom.",
+        "transfer_capacity": "Trop de transferts sont en cours. Réessayez dans un instant.",
+        "interrupted": "L'opération a été interrompue. Réessayez.",
+        "other": "L'opération n'a pas pu aboutir. Réessayez."
       }
     }
   },

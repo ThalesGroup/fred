@@ -1086,30 +1086,7 @@
     },
     "document_organization": {
       "name": "Document folders",
-      "description": "Lets the assistant browse the space's folders, create a folder and save a document there, always after your approval.",
-      "approval": {
-        "saveTitle": "Save a document",
-        "saveQuestion": "The assistant would like to save a document in the space's resources.",
-        "saveAccept": "Save",
-        "createTitle": "Create a folder",
-        "createQuestion": "The assistant would like to create a folder in the space's resources.",
-        "createAccept": "Create",
-        "decline": "Refuse",
-        "save": "Save “{{name}}” in {{folder}} ({{space}})?",
-        "create": "Create the folder “{{name}}” in {{folder}} ({{space}})?",
-        "exists": "The folder “{{name}}” already exists in {{folder}} ({{space}}). The assistant will use it.",
-        "numbered": "A document with this name is already there: the copy will get a number.",
-        "processed": "It will be prepared for search like an upload.",
-        "unavailable": "This action is no longer possible from this conversation.",
-        "readOnly": "You can view this space but not add documents to it.",
-        "failed": "The folder could not be created. Try again.",
-        "source": {
-          "document": "this document",
-          "written": "the document being written",
-          "word": "the Word document being written",
-          "workspace": "this file"
-        }
-      }
+      "description": "Lets the assistant browse the space's folders, create a folder and save a document there, always after your approval."
     }
   },
   "chatbot": {
@@ -8945,6 +8922,56 @@
         "working": "The assistant is editing the draft…",
         "unavailable": "Assistant unavailable",
         "unavailableHelp": "The assistant cannot be opened here right now. You can keep editing the process."
+      }
+    },
+    "agentActions": {
+      "folder": {
+        "create": {
+          "title": "Create a folder",
+          "question": "The agent asks to create a folder in this space.",
+          "accept": "Create",
+          "summary": "Create the folder “{{name}}” in {{folder}} ({{space}})"
+        }
+      },
+      "document": {
+        "copy": {
+          "title": "Save a document",
+          "question": "The agent asks to save a document in this space.",
+          "accept": "Save",
+          "summary": "Save “{{name}}” in {{folder}} ({{space}})"
+        }
+      },
+      "source": {
+        "document": "A copy of “{{name}}”, a document of this space.",
+        "attachment": "A copy of “{{name}}”, attached to this conversation.",
+        "produced": "A copy of “{{name}}”, created in this conversation.",
+        "written": "The document written in this conversation.",
+        "word_template": "The Word document of this conversation.",
+        "workspace_file": "A copy of the file “{{name}}” of this conversation."
+      },
+      "numbered": "This name is taken: it will be saved as “{{name}}”.",
+      "processed": "It will be prepared for search like an upload.",
+      "refuse": "Refuse",
+      "retry": "Try again",
+      "unavailable": "This request can no longer be read.",
+      "status": {
+        "done": "Done.",
+        "inProgress": "In progress…",
+        "expired": "This request has expired: nothing changed.",
+        "closed": "Refused: nothing changed.",
+        "conversationDeleted": "This conversation was deleted: nothing changed."
+      },
+      "failed": {
+        "forbidden": "You can no longer edit this space. Nothing changed.",
+        "not_found": "The folder or the document is no longer there. Nothing changed.",
+        "quota_exceeded": "The space's storage is full. Free some space, then try again.",
+        "file_too_large": "This file is too large to be saved.",
+        "content_changed": "The document changed meanwhile. Nothing changed; ask the agent again.",
+        "knowledge_base_managed": "This folder is filled by a knowledge base: nothing can be added to it.",
+        "name_conflict": "This folder already holds too many documents with this name.",
+        "transfer_capacity": "Too many transfers are running. Try again in a moment.",
+        "interrupted": "It was interrupted. Try again.",
+        "other": "It could not be done. Try again."
       }
     }
   },

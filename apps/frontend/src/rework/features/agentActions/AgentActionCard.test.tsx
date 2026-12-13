@@ -1,0 +1,138 @@
+// @vitest-environment happy-dom
+// Copyright Thales 2026
+// SPDX-License-Identifier: Apache-2.0
+
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import type { AgentActionView } from "../../../slices/controlPlane/controlPlaneOpenApi";
+
+globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+
+const state = vi.hoisted(() => ({
+  action: undefined as AgentActionView | undefined,
+  accept: vi.fn(),
+  refuse: vi.fn(),
+}));
+
+vi.mock("react-i18next", () => ({
+  useTranslation: () => ({
+    t: (key: string, values?: Record<string, unknown>) =>
+      values?.name ? `${key}(${values.name}|${values.folder ?? ""}|${values.space ?? ""})` : key,
+  }),
+}));
+vi.mock("../../../slices/controlPlane/controlPlaneApiEnhancements", () => ({
+  useAgentActionQuery: () => ({ currentData: state.action, isError: false }),
+  useAcceptAgentActionMutation: () => [state.accept],
+  useRefuseAgentActionMutation: () => [state.refuse],
+}));
+
+import { AgentActionCard } from "./AgentActionCard";
+
+const copy: AgentActionView = {
+  id: "action-1",
+  kind: "document.copy",
+  status: "proposed",
+  created_at: "2026-12-13T00:00:00Z",
+  expires_at: "2026-12-20T00:00:00Z",
+  agent: { instance_id: "agent-1", name: "Archiviste" },
+  session_id: "session-1",
+  preview: {
+    space: { id: "space-1", name: "Offre", kind: "project" },
+    folder: { id: "folder-1", path: "Livrables/2027" },
+    name: "cr.txt",
+    numbered_name: "cr (2).txt",
+    source: { kind: "attachment", name: "cr.txt", size: 12 },
+    processed: true,
+  },
+  can_retry: false,
+};
+
+let container: HTMLDivElement;
+let root: Root;
+let decide: ((choiceId: string, preflight?: boolean) => Promise<boolean>) | undefined;
+const resolved = (value: unknown) => ({ unwrap: () => Promise.resolve(value) });
+const rejected = (status: number, code: string) => ({
+  unwrap: () => Promise.reject({ status, data: { code, detail: code } }),
+});
+
+async function render(action: AgentActionView | undefined, live = true) {
+  state.action = action;
+  await act(async () =>
+    root.render(<AgentActionCard actionId="action-1" onDecide={live ? (next) => (decide = next) : undefined} />),
+  );
+}
+
+beforeEach(() => {
+  container = document.createElement("div");
+  document.body.appendChild(container);
+  root = createRoot(container);
+  decide = undefined;
+  state.accept.mockReset();
+  state.refuse.mockReset();
+});
+afterEach(() => {
+  act(() => root.unmount());
+  container.remove();
+});
+
+it("names what is saved, where, from what, and how", async () => {
+  await render(copy);
+  const text = container.textContent ?? "";
+  expect(text).toContain("rework.agentActions.document.copy.summary(cr.txt|Livrables / 2027|Offre)");
+  expect(text).toContain("rework.agentActions.source.attachment(cr.txt");
+  expect(text).toContain("rework.agentActions.numbered(cr (2).txt");
+  expect(text).toContain("rework.agentActions.processed");
+});
+
+it("accepts through Control Plane, and keeps the card open with the reason when it fails", async () => {
+  await render(copy);
+  expect(await decide!("proceed", true)).toBe(true);
+  state.accept.mockReturnValueOnce(resolved({ ...copy, status: "done" }));
+  expect(await decide!("proceed")).toBe(true);
+  expect(state.accept).toHaveBeenCalledWith({ id: "action-1" });
+  state.accept.mockReturnValueOnce(
+    resolved({ ...copy, status: "failed", can_retry: true, failure: { code: "forbidden", message: "" } }),
+  );
+  let accepted = true;
+  await act(async () => {
+    accepted = await decide!("proceed");
+  });
+  expect(accepted).toBe(false);
+  expect(container.querySelector('[role="alert"]')?.textContent).toBe("rework.agentActions.failed.forbidden");
+});
+
+it("refuses, and treats an action already done or gone as nothing left to refuse", async () => {
+  await render(copy);
+  state.refuse.mockReturnValueOnce(resolved({ ...copy, status: "refused" }));
+  expect(await decide!("cancel")).toBe(true);
+  state.refuse.mockReturnValueOnce(rejected(409, "agent_action_done"));
+  expect(await decide!("cancel")).toBe(true);
+  state.refuse.mockReturnValueOnce(rejected(409, "agent_action_in_progress"));
+  let refused = true;
+  await act(async () => {
+    refused = await decide!("cancel");
+  });
+  expect(refused).toBe(false);
+  expect(container.textContent).toContain("rework.agentActions.status.inProgress");
+});
+
+it("cannot accept an unreadable proposal, and an expired one says so", async () => {
+  await render(undefined);
+  expect(await decide!("proceed", true)).toBe(false);
+  expect(await decide!("cancel", true)).toBe(true);
+  state.accept.mockReturnValueOnce(rejected(409, "agent_action_expired"));
+  await render(copy);
+  let accepted = true;
+  await act(async () => {
+    accepted = await decide!("proceed");
+  });
+  expect(accepted).toBe(false);
+  expect(container.textContent).toContain("rework.agentActions.status.expired");
+});
+
+it("shows a past decision's outcome", async () => {
+  await render({ ...copy, status: "done", kind: "folder.create", preview: { ...copy.preview, source: null } }, false);
+  expect(container.textContent).toContain("rework.agentActions.folder.create.summary");
+  expect(container.textContent).toContain("rework.agentActions.status.done");
+});
