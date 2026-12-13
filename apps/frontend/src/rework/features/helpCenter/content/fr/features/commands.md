@@ -48,8 +48,8 @@ dans le menu, appuyez sur **Entrée** après l'avoir insérée.
   La conversation d'origine reste disponible.
 - `/clear` demande confirmation avant de supprimer la conversation et de
   repartir avec le même agent. L'accès du support est révoqué. La suppression
-  de l'historique, des points de reprise, des pièces jointes et des fichiers
-  générés suit le délai de conservation de votre espace.
+  de l'historique, des points de reprise et des pièces jointes suit le
+  délai de conservation de votre espace.
 
 Si l'agent répond encore, `/fork` attend discrètement la fin de la réponse
 et le traitement des messages déjà en file. La branche s'ouvre automatiquement.
