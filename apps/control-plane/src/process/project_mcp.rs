@@ -150,6 +150,9 @@ struct ActivityState {
     review_by_name: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     validated_by: Option<String>,
+    /// What the person you act for can do on it now: the buttons they have.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    your_actions: Vec<ActionKind>,
     inputs: Vec<InputState>,
     deliverables: Vec<DeliverableState>,
     /// Where the activity's deliverables are filed: save a copy here with save_to_folder.
@@ -178,6 +181,9 @@ struct PhaseOut {
     status: PhaseStatus,
     #[serde(skip_serializing_if = "Option::is_none")]
     gate: Option<GateState>,
+    /// What the person you act for can do on the phase now, such as deciding its gate.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    your_actions: Vec<ActionKind>,
     activities: Vec<ActivityState>,
 }
 
@@ -199,6 +205,9 @@ struct ProcessStateOut {
     current_phase: Option<String>,
     /// Whether the person you act for can file and link documents.
     can_write: bool,
+    /// What the person you act for can do on the whole process now, such as completing it.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    your_actions: Vec<ActionKind>,
     /// Activity number -> key, in process order.
     numbers: BTreeMap<String, String>,
     roles: Vec<RoleState>,
@@ -491,11 +500,19 @@ async fn read_state(state: &AppState, bound: &Conversation) -> AppResult<Process
         }))
         .collect();
     let mut folders = deliverables_folders(state, &opened).await?;
-    let statuses: BTreeMap<&str, (ActivityStatus, Option<&String>)> = view
+    // Every process action also requires writing in the project: a reader has none.
+    let yours = |actions: &[ActionKind]| {
+        if opened.can_write {
+            actions.to_vec()
+        } else {
+            Vec::new()
+        }
+    };
+    let activity_views: BTreeMap<&str, &bp::ActivityView> = view
         .phases
         .iter()
         .flat_map(|p| p.activities.iter())
-        .map(|a| (a.key.as_str(), (a.status, a.validated_by.as_ref())))
+        .map(|a| (a.key.as_str(), a))
         .collect();
     let mut phases: Vec<PhaseOut> = def
         .phases
@@ -513,6 +530,7 @@ async fn read_state(state: &AppState, bound: &Conversation) -> AppResult<Process
                 by_name: gate.by.as_deref().and_then(|key| role_name(def, key)),
                 requires: gate.requires.clone(),
             }),
+            your_actions: yours(&phase_view.actions),
             activities: Vec::new(),
         })
         .collect();
@@ -527,22 +545,20 @@ async fn read_state(state: &AppState, bound: &Conversation) -> AppResult<Process
         .collect();
     for n in numbered(def) {
         let activity = n.activity;
-        let (status, validated_by) = statuses
-            .get(activity.key.as_str())
-            .copied()
-            .unwrap_or((ActivityStatus::Todo, None));
+        let activity_view = activity_views.get(activity.key.as_str());
         let state = ActivityState {
             number: n.number,
             key: activity.key.clone(),
             name: name(&activity.name),
-            status,
+            status: activity_view.map_or(ActivityStatus::Todo, |a| a.status),
             required: activity.required,
             review_by: activity.review_by.clone(),
             review_by_name: activity
                 .review_by
                 .as_deref()
                 .and_then(|key| role_name(def, key)),
-            validated_by: validated_by.cloned(),
+            validated_by: activity_view.and_then(|a| a.validated_by.clone()),
+            your_actions: activity_view.map(|a| yours(&a.actions)).unwrap_or_default(),
             inputs: activity
                 .inputs
                 .iter()
@@ -591,6 +607,7 @@ async fn read_state(state: &AppState, bound: &Conversation) -> AppResult<Process
         status: view.status,
         current_phase: view.current_phase.clone(),
         can_write: opened.can_write,
+        your_actions: yours(&view.actions),
         numbers: numbered(def)
             .into_iter()
             .map(|n| (n.number, n.activity.key.clone()))
@@ -764,7 +781,7 @@ impl ServerHandler for Server {
             tools: vec![
                 tool::<ReadProcessState>(
                     "read_process_state",
-                    "Read the business process of this conversation's project: phases and activities with their numbers (activity 1.2 is the second activity of phase 1), statuses and gates, roles that validate, expected deliverables with their linked document or none, each activity's inputs (the documents it works from, whether each is available, the activity meant to produce it, and the project document linked to it, to read by its id), each activity's Livrables folder, and the files of this conversation. Designate activities by number.",
+                    "Read the business process of this conversation's project: phases and activities with their numbers (activity 1.2 is the second activity of phase 1), statuses and gates, roles that validate and those the person you act for holds, what that person can do now on each activity, phase and the process (your_actions), expected deliverables with their linked document or none, each activity's inputs (the documents it works from, whether each is available, the activity meant to produce it, and the project document linked to it, to read by its id), each activity's Livrables folder, and the files of this conversation. Designate activities by number.",
                 )?,
                 agent_actions::proposing(tool::<ProposeDeliverableLink>(
                     "propose_deliverable_link",

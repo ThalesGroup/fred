@@ -1418,6 +1418,8 @@ async fn process_project_tools_follow_the_conversation_and_the_person() {
     assert_eq!(state["can_write"], true);
     let analyse = &state["phases"][0]["activities"][0];
     assert_eq!(analyse["number"], "1.1");
+    // The person's buttons: whatever its inputs, an activity to do can be started.
+    assert_eq!(analyse["your_actions"][0], "start_activity", "{read:?}");
     assert_eq!(analyse["deliverables"][0]["key"], "synthese_dce");
     assert_eq!(analyse["deliverables"][0]["document"], Value::Null);
     // Until it is linked, a later activity's input says it is not available and who produces it.
@@ -1449,6 +1451,12 @@ async fn process_project_tools_follow_the_conversation_and_the_person() {
             .unwrap()
             .iter()
             .all(|r| r["yours"] == false),
+        "{read:?}"
+    );
+    // Every process action requires writing: a reader is offered none.
+    assert_eq!(
+        read["structuredContent"]["phases"][0]["activities"][0]["your_actions"],
+        Value::Null,
         "{read:?}"
     );
     // Linking is an agent action only a runtime proposes, for its run (agent_actions).

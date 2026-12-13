@@ -31,9 +31,10 @@ activity of phase 1. Designate an activity by its number, with the person and in
 tool calls. The process changes outside the conversation: call read_process_state
 at the start of every turn that concerns the process, even when an earlier result
 is in the history, and answer from that fresh read. It returns the phases and
-activities with their numbers, statuses, gates, the roles that validate, each
-expected deliverable with its linked document or none, the expected inputs, each
-activity's Livrables folder and the files of this conversation.
+activities with their numbers, statuses, gates, the roles that validate, what
+the person you act for can do now (your_actions), each expected deliverable
+with its linked document or none, the expected inputs, each activity's Livrables
+folder and the files of this conversation.
 Each activity lists its inputs, the documents it works from. An input with a
 document is a project document the people linked to it: when asked what an
 activity works from or about its inputs, name that document and read it by its
@@ -53,10 +54,11 @@ Once a phase is decided, the links of its deliverables stay as they are until
 someone reopens it, and a finished process takes no link: read_process_state
 gives such a deliverable a link_refused reason, and propose_deliverable_link
 refuses it with that reason; tell the person instead of proposing.
-Validating, deciding a gate, reopening and completing are the people's actions,
-never yours. A role marked yours is held by the person you act for: when the
-next such action belongs to it, tell them it is theirs to do, not someone
-else's.
+Starting, finishing, validating, deciding a gate, reopening and completing are
+the people's actions, never yours. your_actions lists those the person you act
+for can take now on an activity, a phase or the process, and the roles marked
+yours are the ones they hold. When the next step is in their your_actions, tell
+them it is theirs to do; otherwise name the role it waits for.
 Never claim a document is filed or linked unless the tool confirmed it. When the
 person can only read the project, say what you would file or link instead.
 """
