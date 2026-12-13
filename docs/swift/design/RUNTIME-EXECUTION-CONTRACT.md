@@ -1642,9 +1642,10 @@ of redacting them: a tabular/SQL tool result (`{sql_query, rows, error}`,
 e.g. `knowledge-flow-backend`'s `RawSQLResponse`) shows the executed SQL and a
 row preview; a RAG/vector-search tool result (`{query, hits}`) shows the
 search query and the retrieved hits via the existing `SourcesPanel` molecule.
-Any other tool shape still falls back to the original redacted view — the
-redaction default from #1774 is preserved for unrecognized tools, only two
-specifically useful shapes are now exempted from it.
+Other tools can display their recorded JSON arguments and results in a common
+field view. It uses top-level scalar fields from the payload. Text fields show
+the first line. The drawer filters credential and internal scope fields and
+uses curated descriptions for provider failures.
 
 **Why.** User-reported regression (chain-of-thought review, 2026-07-22): the
 #1774/CHAT-13 fix for noisy raw tool identifiers (see §8.6 area) overcorrected
@@ -2410,10 +2411,13 @@ round trip rather than a new one. `_iterate_runtime_event_payloads` now takes
 `reasoning_enabled_model_ids` as a parameter sourced from this resolved
 target instead of reading it off the caller-supplied context.
 
-Managed bindings also carry `inherited_capability_ids` computed from current
-space grants and the agent's exclusions. The runtime includes an inherited
-tool when the current pod declares it eligible and supports the agent's
-execution model. Preparation reports the matching routes to managed chat.
+Managed bindings carry `inherited_capability_ids` computed from current space
+grants and the platform's auto-add policy. On each turn the runtime combines
+the compatible inherited tools with the stored selections. This uses the
+current pod's eligibility and the agent's execution model. Turning off the
+policy changes the next turn of an existing conversation. Preparation reports
+the active capability routes to managed chat so it can drop options for tools
+that have since been removed.
 
 **Left alone, on purpose:** `chat_default_profile_id`/`agent_profile_overrides`
 keep riding the client-forwarded context unchanged. The per-turn model

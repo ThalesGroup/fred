@@ -533,13 +533,29 @@ While a `combo` has no result yet (`combo.result === undefined`):
 
 ### 3.3 Body
 
-Curated content is selected from the paired call/result messages. Tabular
-failures show the submitted business arguments (document selectors, SQL,
-keyword and result limits as applicable) and the safe recorded error. Invalid
-arguments remain inspectable. Credentials, injected scope fields and arbitrary
-provider error bodies are excluded. Recognized runtime error categories have
-French/English cause labels; empty or untrusted historical errors have a
-localized fallback. The drawer has no next-step section or recovery advice.
+The paired call arguments and JSON result supply the fields in the tool drawer.
+Top-level scalar fields use the shared monospace font. String previews show
+the first line, up to 160 Unicode code points. The generic drawer skips the
+argument already shown on the trace row. A field with the same key and value
+in both sections appears under Result. Dedicated views display previews such
+as document excerpts and SQL tables. The trace debugger exposes captured
+technical payloads according to trace availability and access permissions.
+Control labels, headings and status messages follow the interface language.
+
+Document previews are bounded. Workspace commands show an exit code when
+recorded. Tool results that contain supported deliverables show their names and
+available counts.
+PostgreSQL previews use positional rows and preserve duplicate column names.
+They show at most ten recorded rows and eight columns, with a count when the
+preview is shorter. When a PowerPoint slide summary is available, the drawer
+shows the first ten slides with localized build notes and lets users reveal
+the remaining slides at once.
+
+Failures show the approved diagnostic and useful scalar request fields. Tabular
+failures retain the submitted SQL, keyword and result limits where applicable.
+Credentials, injected scope fields and arbitrary provider error bodies are
+excluded. The drawer uses a localized description when the failure has no
+usable diagnostic.
 
 Successful SQL results show the query and row preview. Zero matching rows show
 an explicit localized success explanation; a row containing a zero or null

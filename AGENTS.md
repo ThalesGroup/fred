@@ -89,6 +89,16 @@ instructions](docs/swift/ux/COMPONENT-UX.md#guided-tutorial-featuresonboarding--
 Use the [add-guided-tour skill](.claude/skills/add-guided-tour/SKILL.md) to add
 or update a tour.
 
+## Help Center maintenance
+
+For every user-facing behavior change, check which Help Center articles are
+affected, just as for guided tours. Add, update or remove the relevant articles
+in the same PR, including coverage for new user-facing features and capabilities.
+Keep French and English content under
+`apps/frontend/src/rework/features/helpCenter/content/` aligned with the shipped
+behavior. Before merging, verify that instructions, navigation, links and any
+screenshots match the updated UI and its availability conditions.
+
 ## Author review before readiness
 
 Before declaring implementation ready or requesting final PR review, apply

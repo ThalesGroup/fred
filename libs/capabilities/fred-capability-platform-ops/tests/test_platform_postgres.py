@@ -221,6 +221,21 @@ async def test_run_query_envelope_happy_path() -> None:
 
 
 @pytest.mark.asyncio
+async def test_run_query_preserves_non_finite_values_in_content_and_artifact() -> None:
+    port = StubSqlPort(
+        result=SqlQueryResult(
+            columns=("nan_value", "positive_infinity", "negative_infinity", "missing"),
+            rows=((float("nan"), float("inf"), float("-inf"), None),),
+        )
+    )
+    message = await _invoke(_ctx(port=port), "postgres_run_query", {"sql": "SELECT *"})
+
+    envelope = json.loads(message.content)
+    assert envelope["rows"] == [["NaN", "Infinity", "-Infinity", None]]
+    assert message.artifact.model_dump(mode="json")["blocks"][0]["data"] == envelope
+
+
+@pytest.mark.asyncio
 async def test_run_query_empty_result() -> None:
     port = StubSqlPort(result=SqlQueryResult(columns=("id",)))
     message = await _invoke(_ctx(port=port), "postgres_run_query", {"sql": "SELECT 1"})

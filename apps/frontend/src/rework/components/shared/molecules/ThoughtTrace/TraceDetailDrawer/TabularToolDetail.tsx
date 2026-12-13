@@ -47,7 +47,7 @@ function PagedItems<T>({ items, renderItem }: { items: T[]; renderItem: (item: T
           type="button"
           onClick={() => setVisible((count) => count + PAGE_SIZE)}
         >
-          {t("rework.chatTrace.tabular.showMore", { count: Math.min(PAGE_SIZE, items.length - visible) })}
+          {t("rework.chatTrace.showMore", { count: Math.min(PAGE_SIZE, items.length - visible) })}
         </Button>
       )}
     </>
@@ -351,7 +351,7 @@ function SearchDetail({ data }: { data: Extract<TabularTraceResult, { kind: "sea
             type="button"
             onClick={() => setVisible((count) => count + PAGE_SIZE)}
           >
-            {t("rework.chatTrace.tabular.showMore", { count: Math.min(PAGE_SIZE, data.matches.length - visible) })}
+            {t("rework.chatTrace.showMore", { count: Math.min(PAGE_SIZE, data.matches.length - visible) })}
           </Button>
         )}
         {matches.some((match) => match.row_truncated) && (

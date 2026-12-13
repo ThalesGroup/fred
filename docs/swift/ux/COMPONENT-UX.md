@@ -1006,13 +1006,6 @@ how `ThoughtTrace` trims the rail when a reasoning row opens or closes the seque
   - SSE consumption) — a reasonable fast-follow, not required for the current fix since
     `content` already carries enough to render useful citations.
 
-- **Unrecognized-tool fallback still raw JSON** — two content shapes (SQL
-  `{sql_query, rows, error}`, RAG `{query, hits}`) plus two named first-party tools
-  (`summarize_document`, `list_document_tree`, see Resolved below) are recognized; any
-  other tool still falls back to the redacted `{action, status, latency}` JSON view.
-  Intentional (see Resolved below) but the list of recognized tools/shapes may need to
-  grow as more tools are added.
-
 #### Resolved
 
 - **Single page-level instance (2026-06-18)** — the panel state is lifted to `ManagedChatPage`
@@ -1027,6 +1020,29 @@ how `ThoughtTrace` trims the rail when a reasoning row opens or closes the seque
   render header + conclusion only — no "no reasoning text" placeholder.
 
 - **Close affordance** — `InlineDrawer` already uses the `Icon`-atom close button.
+
+- **Readable tool details (2026-12-11)** - status and duration stay in the
+  header. The drawer reads request keys and structured response values from
+  the recorded payload. It uses the shared monospace font for top-level scalar
+  fields and shows the first line of text values. Dedicated previews and
+  useful result fields are visible on open. Wider sets of fields reveal more
+  entries in batches.
+  The request heading reads `Requête` in French. Empty and unfinished calls
+  carry a localized explanation. Failures show an approved diagnostic when
+  available. The chat and trace replay use the same renderer.
+  The advanced chat tutorial points to these details.
+
+- **Document, PostgreSQL and PowerPoint results (2026-12-11)** - document reads
+  show the recorded character range, the total length and any continuation
+  position. Extractions show a short preview, the reported counts and any
+  processing limitation. PostgreSQL shows catalog entries with their estimated
+  row counts and column types, and previews query results in the returned column
+  order. The result states when PostgreSQL truncated or omitted data.
+  PowerPoint shows the requested work and the delivered file and PDF availability.
+  The slide list uses the deck preview's build notes. It shows up to ten slides
+  initially, with a button for any remaining slides. Saved tool details show the
+  list when the reply's preview identifies a single delivery with a matching
+  filename and slide count in the same exchange.
 
 - **Native web research view (2026-10-06)** — `web_search` and `fetch_url`
   get their own label, show the query or public URL on the row with
@@ -1045,9 +1061,8 @@ how `ThoughtTrace` trims the rail when a reasoning row opens or closes the seque
   #1774/CHAT-13). Two common, specifically useful content shapes are now recognized and
   rendered richly: a tabular/SQL result (`{sql_query, rows, error}`) shows the executed SQL
   plus a row-count and preview; a RAG/vector-search result (`{query, hits}`) shows the
-  search query plus retrieved sources via the existing `SourcesPanel` molecule. Any other
-  tool shape still falls back to the original redacted view - see
-  `RUNTIME-EXECUTION-CONTRACT.md` §8.21.
+  search query plus retrieved sources via the existing `SourcesPanel` molecule.
+  See `RUNTIME-EXECUTION-CONTRACT.md` §8.21 for the wire contract.
 
 - **Responsive tabular inspection (2026-11-12)** - SQL details show the query first and
   a JSON response preview with the existing syntax colors, initially limited to ten rows
@@ -1126,18 +1141,16 @@ how `ThoughtTrace` trims the rail when a reasoning row opens or closes the seque
   tabs/devices remain independent; no extra history requests are added.
   Mechanism: `core/hooks/backgroundTurns.ts`.
 
-- **Monaco replaced by `CodeBlock`, single header copy action (2026-07-22)** — manual UI
+- **SQL and row preview formatting (2026-07-22)** — manual UI
   testing found the Monaco JSON pane (forced `vs-dark`, editor chrome, imposed fixed
   heights — the theme open issue above) heavy for what's often a 3-line payload, and each
   view had its own scattered copy button. `MonacoPane` is no longer used anywhere in this
   drawer (nor anywhere else in the frontend — the atom, `@monaco-editor/react`, and
-  `monaco-editor` were removed from the codebase entirely). `InlineDrawer` gained a
-  `headerActions` slot (next to the close button) that now hosts a single copy action:
-  the SQL query text for the SQL view, the curated JSON for the generic fallback, nothing
-  for the RAG view (sources are browsed via `SourcesPanel`, not copied as text). The
-  generic fallback and the SQL row preview render through the same lightweight `CodeBlock`
-  used for the SQL query itself (Prism syntax highlighting, no editor chrome, no imposed
-  height — the drawer body scrolls naturally instead).
+  `monaco-editor` were removed from the codebase entirely).
+  SQL queries and recorded row previews have their own copy controls. Sources are
+  browsed via `SourcesPanel`. The lightweight `CodeBlock` provides syntax
+  highlighting for SQL and its recorded row preview. The drawer body scrolls
+  naturally.
 
 ---
 
@@ -3565,6 +3578,13 @@ browser; step 2 is a full-width `ButtonGroup` tab strip (`variant="radio"`,
 - **Prompts** — every `ui.group == "Prompts"` field, unchanged content.
 - **Outils** - the Simple view offers two document packs, Attachments and Team documents, each turning on one `document_access` source (`attachments` / `team_documents`). Shared members (document access, tabular, summarize, verbatim, extract) stay while either pack is on; similarity belongs to Team documents only; turning off the last pack deselects document access. Library binding lives under Team documents. A pack reads on when document access is selected and its source is on; legacy configs are read through the source mapping on load, without rewriting the stored selection. In Advanced, the Documents card shows the two source switches first, hides the scope fields while Team documents is off (a hidden `visible_when` gate also hides its dependants), and turning off the last source deselects the card (both sources reset to on). Pack cards are compact for small screens: `radius-s`, 12px padding, a 32px icon, `title-small` / `body-small` text and 32px section headers. They have no switch: the card body is the pack's switch (`role="switch"`, pointer cursor, its own hover), and a separate full-height end segment with its own hover expands the included capabilities. The on state shows through the primary title and icon colors, and a missing admin-enabled capability shows as an error icon next to the title. Inactive pack and Advanced cards use `surface-container-low`, active ones `surface-container` with a 0.5px primary border at 70% (pack cards). Reasoning comes first; turning it on also ticks "on by default". The tab header reads "Activer des capacités pour votre agent" with a "En savoir plus" link to the Help Center Capabilities page; the info banner and the empty "Actions and integration" section are gone; Advanced switches are `small`. An agent without free selection (`supports_capabilities=false`, the Graph default) gets no capability packs: Simple lists its included capabilities under "Inclus avec cet agent" as `CapabilityCard`s with a neutral `StatusBadge` "Incluse" in place of the switch, each with its configuration (Documents keeps the Team documents library-binding control, others the `CapabilityConfigForm`); Advanced shows the same cards with the full config form; an agent that includes nothing shows one neutral empty-state line.
   The **Search the web** pack under **Data and knowledge** selects the native web research capability.
+  Capabilities required by the platform are identified in both views. The
+  Simple view groups them separately, and the Advanced selection switch is
+  disabled while the configuration remains editable. Hovering over or focusing
+  a required capability's card header shows that the platform enables it by
+  default. Document access requires at least one source while it is imposed by
+  the platform.
+
   **Technical diagrams** appears in Advanced when the current space can use it.
   Its switch starts on for new agents and keeps the creator's choice when the
   creation assistant applies suggested tools.

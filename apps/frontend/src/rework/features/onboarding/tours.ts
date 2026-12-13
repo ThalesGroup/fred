@@ -169,7 +169,13 @@ export const ADVANCED_CHAT_TOUR: TourDefinition = {
     { key: "sentImages", anchor: TOUR_ANCHORS.chatSentImages, side: "bottom", lazy: true, lookOnly: true },
     { key: "tools", anchor: TOUR_ANCHORS.chatTools, side: "top" },
     { key: "reasoning", anchor: TOUR_ANCHORS.chatReasoning, side: "top" },
-    { key: "trace", anchor: TOUR_ANCHORS.chatTrace, side: "bottom", helpPage: "features/chat" },
+    {
+      key: "trace",
+      anchor: TOUR_ANCHORS.chatTraceActivity,
+      side: "bottom",
+      allowedAnchors: [TOUR_ANCHORS.chatTraceDetails],
+      helpPage: "features/chat",
+    },
     { key: "fork", anchor: TOUR_ANCHORS.chatFork, side: "bottom", lazy: true },
     {
       key: "title",
