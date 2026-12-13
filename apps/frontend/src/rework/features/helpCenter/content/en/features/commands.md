@@ -1,18 +1,20 @@
 ---
 title: Commands
 order: 45
-description: Run a prompt from the input field, by typing /.
+description: Run a prompt from the input field, by typing / or $.
 icon: bolt
 ---
 
 # Commands
 
 A **command** is a shortcut to a prompt, yours or a team's. In a conversation,
-type `/` followed by its name: when you send, the agent receives the prompt's
+type `/` or `$` followed by its name: when you send, the agent receives the prompt's
 text directly, without going through the library.
 
 It pays off on the requests you make over and over: a review, a summary, a
 framed search.
+
+You can mix both prefixes in one message, for example `$summary /proofread`.
 
 ## Give a prompt a command
 
@@ -35,7 +37,7 @@ space, a suffix is added (`/summary-2`) so both stay reachable.
 
 ## Run a command
 
-In a conversation's input field, type `/`: the list of commands opens above
+In a conversation's input field, type `/` or `$`: the list of commands opens above
 it. You can do this anywhere in your message, even when the field already
 contains text: start the command after a space or on a new line.
 
@@ -51,7 +53,7 @@ The list comes in three parts, each under its own title:
 
 A part with nothing to offer does not appear. In your personal space, your
 commands are listed once, under **Personal space**. If the commands cannot be
-loaded, the list says so: type `/` again to retry.
+loaded, the list says so: type `/` or `$` again to retry.
 
 If the team and you have a command with the same name, it appears in both
 parts: pick the row you want, and that exact prompt is the one that runs. If
@@ -103,7 +105,7 @@ To adapt a prompt before sending it, go through the library instead: see
 
 Some agents come with skills: ready-made procedures provided by the platform.
 When the agent offers some, they appear in the list under **Platform skills**.
-Type `/`, choose a skill with **↑/↓** then **Enter**, **Tab** or a click, and
+Type `/` or `$`, choose a skill with **↑/↓** then **Enter**, **Tab** or a click, and
 add a request if you wish. For example:
 
 `/meeting-minutes Summarize these meeting notes: we chose option A; Alex will draft the proposal.`
@@ -114,10 +116,10 @@ anything: press Enter again or use the send button. You can send
 contains or asks you for the missing notes. Some skills show, after their
 name, a hint of what is useful to give them; it is never mandatory.
 
-The skill stays where you insert it in the text. Typing its exact name with a
-slash, then a space (for example `/meeting-minutes `), also selects it;
+The skill stays where you insert it in the text. Typing its exact name after
+`/` or `$`, then a space (for example `$meeting-minutes `), also selects it;
 pasting uses the same format. Copying the whole message or selecting only the
-skill's name keeps `/skill-name`. If a prompt has the same name as a skill,
+skill's name keeps the original prefix. If a prompt has the same name as a skill,
 pick the row you want in the list: their icon tells them apart.
 
 The skills offered depend on the chosen agent. The instructions of a selected

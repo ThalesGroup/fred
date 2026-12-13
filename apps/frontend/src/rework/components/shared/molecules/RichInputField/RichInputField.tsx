@@ -80,11 +80,14 @@ export function commandQueryOf(
   inlineCommandNames: readonly string[] = [],
 ): string | null {
   const beforeCaret = value.slice(0, caret);
+  if (/(?:^|\s)\$\d+$/.test(beforeCaret)) return null;
   const match =
-    /^\/(skill [a-z0-9-]*|\S*)$/.exec(value) ?? /(?:^|\s)\/(skill(?: [a-z0-9-]*)?|skil|ski|sk|s|)$/.exec(beforeCaret);
+    /^\/(skill [a-z0-9-]*|\S*)$/.exec(value) ??
+    /^\$(skill [a-z0-9-]*|[a-zA-Z0-9_-]*)$/.exec(value) ??
+    /(?:^|\s)[/$](skill(?: [a-z0-9-]*)?|skil|ski|sk|s|)$/.exec(beforeCaret);
   if (match) return match[1];
   // Same match as the menu's filter: anywhere inside a name, whatever the case.
-  const named = /(?:^|\s)\/([a-z0-9_-]+)$/i.exec(beforeCaret)?.[1];
+  const named = /(?:^|\s)[/$]([a-z0-9_-]+)$/i.exec(beforeCaret)?.[1];
   return named !== undefined && inlineCommandNames.some((name) => name.includes(named.toLowerCase())) ? named : null;
 }
 
@@ -217,7 +220,7 @@ export function RichInputField({
   // that rebuilds the binding every render does not re-report on every render.
   const commandCaret = commandSelection.value === value ? commandSelection.caret : value.length;
   const commandQuery = commandTrigger ? commandQueryOf(value, commandCaret, commandTrigger.inlineCommandNames) : null;
-  const commandEnd = commandQuery !== null && value === `/${commandQuery}` ? value.length : commandCaret;
+  const commandEnd = commandQuery !== null && value.length === commandQuery.length + 1 ? value.length : commandCaret;
   const onCommandQueryChangeRef = useRef(commandTrigger?.onQueryChange);
   onCommandQueryChangeRef.current = commandTrigger?.onQueryChange;
   const lastCommandQueryRef = useRef({ query: null as string | null, caret: -1 });

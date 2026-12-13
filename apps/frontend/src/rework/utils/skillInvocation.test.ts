@@ -152,12 +152,13 @@ describe("assemblePromptTurn with line breaks", () => {
 
 describe("command words", () => {
   it("finds every delimited /name, and nothing inside a path or a word", () => {
-    const value = "/one see /etc/hosts a/b\n/two\t/three-3 /Four /five";
+    const value = "/one see /etc/hosts a/b\n/two\t/three-3 /Four /five $5 $tone foo$bar $$baz";
     expect(findCommandWords(value).map((word) => [word.name, value.slice(word.from, word.to)])).toEqual([
       ["one", "/one"],
       ["two", "/two"],
       ["three-3", "/three-3"],
       ["five", "/five"],
+      ["tone", "$tone"],
     ]);
   });
 
