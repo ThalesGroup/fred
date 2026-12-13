@@ -299,17 +299,19 @@ async fn document_versions_in_transfer_refuse_processing() {
         .await;
     let document: Uuid = uploaded["document_id"].as_str().unwrap().parse().unwrap();
     // A stored-only version reserved, its bytes still on their way.
+    let key = Uuid::new_v4();
     sqlx::query(
         "insert into document_upload(id,request_key,actor,organization_id,space_id,folder_id,
             quota_owner,name,mime,size,sha256,object_key,status,expires_at,target_document_id,
             expected_content_id,purpose,reserved_bytes)
-         select gen_random_uuid(),gen_random_uuid(),u.actor,u.organization_id,u.space_id,
+         select gen_random_uuid(),$2,u.actor,u.organization_id,u.space_id,
             u.folder_id,u.quota_owner,u.name,u.mime,u.size,u.sha256,u.object_key || '.next',
             'pending',now()+interval '1 hour',d.id,d.current_content_id,'source',0
          from document d join document_upload u on u.content_id = d.current_content_id
          where d.id = $1",
     )
     .bind(document)
+    .bind(key)
     .execute(&d.e.pool)
     .await
     .unwrap();
@@ -329,6 +331,22 @@ async fn document_versions_in_transfer_refuse_processing() {
         (status, refused["code"].as_str()),
         (409, Some("processing_active")),
         "{refused}"
+    );
+    // A failed version's receipt names its document, so a retry goes to it.
+    sqlx::query("update document_upload set status='failed',completed_at=now(),error_code='upload_timeout' where request_key=$1")
+        .bind(key).execute(&d.e.pool).await.unwrap();
+    let (status, receipt) = d
+        .json(
+            "writer",
+            "GET",
+            &format!("/document-uploads/{key}"),
+            Value::Null,
+        )
+        .await;
+    assert_eq!(status, 200, "{receipt}");
+    assert_eq!(
+        (&receipt["status"], &receipt["document_id"]),
+        (&json!("failed"), &json!(document.to_string()))
     );
 }
 

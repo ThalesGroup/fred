@@ -49,7 +49,8 @@ pub struct UploadReceipt {
     /// Hex SHA-256 of the received bytes.
     pub sha256: String,
     pub status: UploadStatus,
-    /// Set once `stored`: the new document, or the document this upload is a version of.
+    /// The new document once `stored`; for a version, the document it targets, whatever
+    /// its status.
     pub document_id: Option<Uuid>,
     /// Set once `stored`: the stored bytes, the document's first version or a new one.
     pub content_id: Option<Uuid>,

@@ -447,7 +447,7 @@ impl Storage {
         };
         let digest = file.sha256();
         let existing: Option<UploadRow> =
-            sqlx::query_as("select *, case when status='stored' then target_document_id end as document_id from document_upload where actor=$1 and request_key=$2")
+            sqlx::query_as(concat!(receipt!(), " where actor=$1 and request_key=$2"))
                 .bind(&user.uid)
                 .bind(key)
                 .fetch_optional(&mut *tx)
@@ -468,9 +468,10 @@ impl Storage {
             return Ok((false, row));
         }
         let predecessor: Option<UploadRow> = if let Some(retry) = retry_of {
-            let previous: UploadRow = sqlx::query_as(
-                "select *, case when status='stored' then target_document_id end as document_id from document_upload where actor=$1 and request_key=$2 for update",
-            )
+            let previous: UploadRow = sqlx::query_as(concat!(
+                receipt!(),
+                " where actor=$1 and request_key=$2 for update"
+            ))
             .bind(&user.uid)
             .bind(retry)
             .fetch_one(&mut *tx)
@@ -631,7 +632,7 @@ impl Storage {
         let mut tx = self
             .writer(actor, token, destination, upload.receipt.space_id)
             .await?;
-        let row: UploadRow = sqlx::query_as("select *, case when status='stored' then target_document_id end as document_id from document_upload where id=$1 for update")
+        let row: UploadRow = sqlx::query_as(concat!(receipt!(), " where id=$1 for update"))
             .bind(upload.id)
             .fetch_one(&mut *tx)
             .await?;

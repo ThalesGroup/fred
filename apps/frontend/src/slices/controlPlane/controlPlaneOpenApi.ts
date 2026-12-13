@@ -5767,7 +5767,8 @@ export type UploadReceipt = {
   /** Set once `stored`: the stored bytes, the document's first version or a new one. */
   content_id?: string | null;
   created_at: string;
-  /** Set once `stored`: the new document, or the document this upload is a version of. */
+  /** The new document once `stored`; for a version, the document it targets, whatever
+    its status. */
   document_id?: string | null;
   /** Failure code when `failed`. */
   error_code?: string | null;

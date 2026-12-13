@@ -2,6 +2,22 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! Original storage and upload recovery, with optional atomic processing intent.
+/// The document an upload's receipt names: the new document once stored, or the document
+/// a version targets, whatever its status, so a failed version is retried on it.
+macro_rules! receipt_document {
+    () => {
+        "case when status = 'stored' or expected_content_id is not null
+            then target_document_id end as document_id"
+    };
+}
+
+/// An upload's receipt, read with the document it names.
+macro_rules! receipt {
+    () => {
+        concat!("select *, ", receipt_document!(), " from document_upload")
+    };
+}
+
 pub mod activity;
 mod cleanup;
 pub mod config;

@@ -598,17 +598,19 @@ impl Storage {
             #[sqlx(flatten)]
             row: UploadRow,
         }
-        let attempt: Option<Attempt> = sqlx::query_as(
+        let attempt: Option<Attempt> = sqlx::query_as(concat!(
             "with recursive attempt(id, depth) as (
                 select id, 0 from document_upload where actor=$1 and request_key=$2
                 union all
                 select retry.id, attempt.depth + 1 from attempt
                 join document_upload retry on retry.retry_of = attempt.id
              )
-             select u.*, case when u.status='stored' then u.target_document_id end as document_id
+             select u.*, ",
+            receipt_document!(),
+            "
              from attempt join document_upload u using (id)
              order by attempt.depth desc limit 1",
-        )
+        ))
         .bind(actor)
         .bind(key)
         .fetch_optional(&self.pool)
