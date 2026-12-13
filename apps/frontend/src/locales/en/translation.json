@@ -6727,7 +6727,7 @@
         },
         "fork": {
           "title": "Branch from a reply",
-          "body": "Choose Branch on any eligible reply or type /fork to branch from the latest reply. The branch keeps the context, available attachments sent by then, and eligible Office exports."
+          "body": "Choose Branch on a reply or use /fork to branch from the latest one. The input field returns after the context, available attachments and eligible Office exports are copied."
         },
         "trace": {
           "title": "How the agent worked",

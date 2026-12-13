@@ -48,7 +48,8 @@ See [local delegation](../../../../scripts/README-local-delegation.md).
 ## Validation
 
 Send a managed message with fred-agents. Use the branch button or send
-`/fork`. Check the 202 response, then open the ready branch and send another
+`/fork`. Check the 202 response and the spinner in the chat during copying.
+Verify that the composer returns when the branch is ready and send another
 message. The source stays unchanged. With a queued message, check that the
 branch includes the last completed reply. A browser credential alone must
 receive 403 on the private copy route. For an Office export, verify that

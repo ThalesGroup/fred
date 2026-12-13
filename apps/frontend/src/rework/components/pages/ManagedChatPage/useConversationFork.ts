@@ -73,7 +73,8 @@ export function useConversationFork(
   const [create] = useCreateConversationForkMutation();
   const [retry, { isLoading: retrying }] = useRetryConversationForkMutation();
   const pending = useRef(false);
-  const [busy, setBusy] = useState(false);
+  const [creating, setCreating] = useState<{ sessionId: string; visit: string }>();
+  const busy = creating?.sessionId === sessionId && creating?.visit === location.key;
   const priorRequest = useRef<{ sessionId: string; exchangeId: string; key: string } | undefined>(undefined);
   const fork = useCallback(
     async (exchangeId: string) => {
@@ -88,7 +89,7 @@ export function useConversationFork(
         previous?.sessionId === sessionId && previous.exchangeId === exchangeId ? previous.key : crypto.randomUUID();
       priorRequest.current = { sessionId, exchangeId, key };
       pending.current = true;
-      setBusy(true);
+      setCreating({ sessionId, visit: before });
       try {
         const target = await create({
           teamId,
@@ -103,7 +104,7 @@ export function useConversationFork(
         if (isSameVisit()) showError({ summary: t("chatbot.fork.startFailed") });
       } finally {
         pending.current = false;
-        setBusy(false);
+        setCreating(undefined);
       }
     },
     [anchors, create, navigate, sessionId, showError, t, teamId],

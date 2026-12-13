@@ -6727,7 +6727,7 @@
         },
         "fork": {
           "title": "Repartir d'une réponse",
-          "body": "Utilisez Brancher sur la réponse de votre choix ou tapez /fork pour repartir de la dernière réponse. La branche reprend le contexte, les pièces jointes envoyées jusque-là et encore disponibles, ainsi que les exports Office éligibles."
+          "body": "Utilisez Brancher sur une réponse ou /fork pour repartir de la dernière. La saisie revient après la copie du contexte, des pièces jointes disponibles et des exports Office éligibles."
         },
         "trace": {
           "title": "Comment l'agent a travaillé",

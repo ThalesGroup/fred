@@ -39,8 +39,9 @@ Pour repartir de la dernière réponse, envoyez `/fork` seul dans le champ de sa
 Si la préparation échoue, ouvrez la branche et choisissez **Relancer la préparation**
 si cette option apparaît. Vous reprendrez la même branche.
 
-Pendant la préparation, une animation apparaît à côté de la branche et
-l'envoi reprend quand la branche est prête. Elle récupère les pièces jointes
+Pendant la copie, un indicateur apparaît au centre de la conversation et
+dans la liste à gauche. Le champ de saisie et les outils réapparaissent dès
+que la branche est prête. Elle récupère les pièces jointes
 envoyées avant la réponse choisie et encore disponibles, ainsi que les exports
 Office dont la version est identifiable. Vous pouvez reprendre l'édition dans
 le chat si la réponse a enregistré l'état du document Word, PowerPoint Builder

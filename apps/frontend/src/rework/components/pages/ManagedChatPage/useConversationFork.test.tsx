@@ -182,9 +182,11 @@ describe("useConversationFork navigation", () => {
       remaining = api.fork("checkpoint");
     });
     expect(mocks.create).toHaveBeenCalledWith(expect.objectContaining({ sessionId: "source" }));
+    expect(api.busy).toBe(true);
 
-    // The URL already changed while the chat still has the outgoing render.
     window.history.pushState(null, "", "/chat?session=other");
+    act(() => root.render(<SourceChat session="other" />));
+    expect(api.busy).toBe(false);
     await act(async () => {
       resolve({ session_id: "new-fork", agent_instance_id: "agent" });
       await remaining;

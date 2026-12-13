@@ -770,7 +770,7 @@ describe("ManagedChatPage new conversation action", () => {
     }
   });
 
-  it("waits for the branch silently and prevents additional sends until creation", () => {
+  it("keeps the queued fork silent, then blocks the chat from reservation through preparation", () => {
     chatValue = { ...baseChatValue([]), waitResponse: true };
     const container = document.createElement("div");
     const root = createRoot(container);
@@ -787,12 +787,42 @@ describe("ManagedChatPage new conversation action", () => {
       forkState.busy = true;
       chatValue.waitResponse = false;
       act(() => root.render(<ManagedChatPage />));
-      expect(composer().getAttribute("data-composer-disabled")).toBe("true");
+      const expectPreparing = () => {
+        expect(container.querySelector('[role="region"] [role="status"]')?.textContent).toBe("chatbot.fork.preparing");
+        expect(container.querySelector('[role="region"] svg')).not.toBeNull();
+        expect(
+          container.querySelector('[data-testid="composer"], [data-testid="thread"], [data-tour="chat-title"]'),
+        ).toBeNull();
+        expect(container.querySelector('button[aria-label="chatbot.newConversation"]')).toBeNull();
+      };
+      expectPreparing();
+      forkState.busy = false;
+      chatValue = { ...baseChatValue([]), sessionId: "fork-1", executionDisabled: true, threadMessages: [] };
+      act(() => root.render(<ManagedChatPage />));
+      expectPreparing();
+      chatValue.sessionData = { fork_status: "preparing" };
+      act(() => root.render(<ManagedChatPage />));
+      expectPreparing();
+      chatValue.sessionData = { fork_status: "failed", fork_retryable: true };
+      act(() => root.render(<ManagedChatPage />));
+      expect(container.textContent).toContain("chatbot.fork.retry");
+      expect(container.textContent).not.toContain("chatbot.fork.preparing");
+      chatValue = { ...baseChatValue([]), sessionId: "fork-1", sessionData: { fork_status: "ready" } };
+      act(() => root.render(<ManagedChatPage />));
+      expect(container.textContent).not.toContain("chatbot.fork.preparing");
+      expect(composer().getAttribute("data-composer-disabled")).toBe("false");
     } finally {
       forkState.queued = false;
       forkState.busy = false;
       act(() => root.unmount());
     }
+  });
+
+  it("shows a branch lookup error instead of leaving the preparation spinner running", () => {
+    chatValue = { ...baseChatValue([]), sessionId: "fork-1", sessionUnavailable: true, executionDisabled: true };
+    const html = renderToStaticMarkup(<ManagedChatPage />);
+    expect(html).toContain("chatbot.historyUnavailable");
+    expect(html).not.toContain("chatbot.fork.preparing");
   });
 
   it.each(["new", "clear"])("starts fresh on /%s and only deletes after confirmation", async (action) => {
