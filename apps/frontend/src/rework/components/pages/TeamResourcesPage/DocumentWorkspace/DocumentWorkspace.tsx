@@ -15,7 +15,6 @@
 import { useRefetchOnWindowFocus } from "@core/hooks/crossSessionRefresh";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { fromEvent } from "file-selector";
-import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import { useDispatch, useSelector } from "react-redux";
 import { Dialog } from "@shared/molecules/Dialog/Dialog";
@@ -77,7 +76,7 @@ import {
   useGetTeamQuery,
   useUsersByIdsQuery,
 } from "../../../../../slices/legacyControlPlane/legacyControlPlaneApiEnhancements";
-import { normalizeApiError } from "@core/errors/normalizeApiError";
+import { writeRefusal } from "@rework/features/writeFailure";
 import { userDisplayName } from "@core/utils/userDisplayName.ts";
 import { useTeamCapabilities } from "@hooks/useTeamCapabilities.ts";
 import { formatBytes } from "@shared/utils/formatBytes.ts";
@@ -86,11 +85,7 @@ import CreateFolderModal from "../CreateFolderModal/CreateFolderModal.tsx";
 import ManageLabelsModal from "../ManageLabelsModal/ManageLabelsModal.tsx";
 import RenameModal from "../RenameModal/RenameModal.tsx";
 import { DocumentVersionsDialog } from "../DocumentVersionsDialog/DocumentVersionsDialog";
-import {
-  FolderChoiceDialog,
-  copyRefusal,
-  type FolderDestination,
-} from "@shared/organisms/FolderChoiceDialog/FolderChoiceDialog";
+import { FolderChoiceDialog, type FolderDestination } from "@shared/organisms/FolderChoiceDialog/FolderChoiceDialog";
 import { StatusChip } from "@shared/molecules/StatusChip/StatusChip.tsx";
 import type { DocStatus } from "@shared/atoms/DocStatusBadge/DocStatusBadge.tsx";
 import BulkActionsBar from "../BulkActionsBar/BulkActionsBar.tsx";
@@ -192,42 +187,6 @@ const isUserAssetsTag = (name: string, path?: string | null) => name === "User A
 type Row = { kind: "folder"; node: TagNode } | { kind: "document"; doc: ResourceDocument };
 
 type DocumentPatch = { retrievable?: boolean; labels?: string[] };
-
-function managerDeletionDetail(error: unknown, t: TFunction): string | undefined {
-  const { kind, detail } = normalizeApiError(error);
-  if (kind === "conflict" && detail === "folder is not empty") {
-    return t("rework.resources.toast.deleteFolderNotEmpty");
-  }
-  return detail;
-}
-
-/** The rename refusals a person can act on, in their words; anything else stays generic. */
-function managerRenameDetail(error: unknown, t: TFunction): string {
-  const { code, status } = normalizeApiError(error);
-  if (code === "name_conflict") return t("rework.resources.renameModal.nameTaken");
-  if (code === "extension_changed") return t("rework.resources.renameModal.extensionKept");
-  if (code === "processing_active") return t("rework.resources.renameModal.processing");
-  if (code === "knowledge_base_managed") return t("rework.resources.renameModal.knowledgeBaseManaged");
-  if (status === 422) return t("rework.resources.renameModal.invalidName");
-  return t("rework.resources.renameModal.error");
-}
-
-/** The move refusals a person can act on, in their words; anything else stays generic. */
-function moveRefusal(error: unknown, t: TFunction): string {
-  const { code, status } = normalizeApiError(error);
-  const known = [
-    "name_conflict",
-    "processing_active",
-    "folder_cycle",
-    "move_too_large",
-    "knowledge_base_managed",
-    "corpus_reindex_running",
-  ];
-  if (code && known.includes(code)) return t(`rework.resources.moveDialog.refused.${code}`);
-  if (status === 403) return t("rework.resources.moveDialog.refused.forbidden");
-  if (status === 404) return t("rework.resources.copyDialog.gone");
-  return t("rework.resources.moveDialog.refused.error");
-}
 
 const pathIsWithinFolder = (path: string | null, folder: string) =>
   path !== null && (path === folder || path.startsWith(`${folder}/`));
@@ -990,7 +949,7 @@ function DocumentWorkspace({
               if (mounted.current && locationRef.current === location)
                 showError?.({
                   summary: t("validation.error"),
-                  detail: managerDeletionDetail(e, t) ?? t("rework.resources.toast.deleteFolderError"),
+                  detail: writeRefusal(e, t, { folder: true }),
                 });
             }
           },
@@ -1486,7 +1445,10 @@ function DocumentWorkspace({
           const failures = outcomes.filter((result) => result.status === "rejected").length;
           if (failures) {
             const outcome = outcomes.length === 1 ? outcomes[0] : undefined;
-            const detail = outcome?.status === "rejected" ? managerDeletionDetail(outcome.reason, t) : undefined;
+            const detail =
+              outcome?.status === "rejected"
+                ? writeRefusal(outcome.reason, t, { folder: !selectedDocs.length })
+                : undefined;
             showError?.({
               summary: t("validation.error"),
               detail:
@@ -1942,7 +1904,7 @@ function DocumentWorkspace({
       });
     } catch (e) {
       if (mounted.current && locationRef.current === location)
-        showError?.({ summary: t("validation.error"), detail: copyRefusal(e, t) });
+        showError?.({ summary: t("validation.error"), detail: writeRefusal(e, t) });
     } finally {
       if (mounted.current) setIsCopying(false);
     }
@@ -1967,7 +1929,10 @@ function DocumentWorkspace({
       showSuccess?.({ summary: t("rework.resources.moveDialog.moved", { folder: destination.folderName }) });
     } catch (e) {
       if (mounted.current && locationRef.current === location)
-        showError?.({ summary: t("validation.error"), detail: moveRefusal(e, t) });
+        showError?.({
+          summary: t("validation.error"),
+          detail: writeRefusal(e, t, { folder: moveTarget.kind === "folder" }),
+        });
     } finally {
       if (mounted.current) setIsMoving(false);
     }
@@ -2018,7 +1983,7 @@ function DocumentWorkspace({
             if (mounted.current && locationRef.current === location)
               showError?.({
                 summary: t("validation.error"),
-                detail: managerDeletionDetail(e, t) ?? t("validation.error"),
+                detail: writeRefusal(e, t),
               });
           }
         },
@@ -2830,11 +2795,7 @@ function DocumentWorkspace({
                   }).unwrap();
                 } catch (e) {
                   if (mounted.current && locationRef.current === location)
-                    showError?.({
-                      summary: t("validation.error"),
-                      detail:
-                        (e as { data?: { detail?: string } }).data?.detail ?? t("rework.resources.folderModal.error"),
-                    });
+                    showError?.({ summary: t("validation.error"), detail: writeRefusal(e, t, { folder: true }) });
                   throw e;
                 }
               } else {
@@ -2853,7 +2814,7 @@ function DocumentWorkspace({
                 }).unwrap();
               } catch (e) {
                 if (mounted.current && locationRef.current === location)
-                  showError?.({ summary: t("validation.error"), detail: managerRenameDetail(e, t) });
+                  showError?.({ summary: t("validation.error"), detail: writeRefusal(e, t) });
                 throw e;
               }
             } else {

@@ -779,7 +779,7 @@ it("attempts every selected manager document and reports a processing conflict a
 });
 
 it("explains why a single selected folder could not be deleted", async () => {
-  probe.folderDeleteError = { status: 409, data: { code: "conflict", detail: "folder is not empty" } };
+  probe.folderDeleteError = { status: 409, data: { code: "folder_not_empty", detail: "folder is not empty" } };
   await act(async () => {
     (container.querySelectorAll('input[type="checkbox"]')[0] as HTMLInputElement).click();
   });
@@ -790,18 +790,21 @@ it("explains why a single selected folder could not be deleted", async () => {
   expect(probe.deletes).toEqual(["root-id"]);
   expect(probe.showError).toHaveBeenCalledWith({
     summary: "validation.error",
-    detail: "rework.resources.toast.deleteFolderNotEmpty",
+    detail: "rework.writeFailure.folder_not_empty",
   });
 });
 
-it("shows the backend detail when a manager document deletion fails", async () => {
-  probe.deleteDocument.mockRejectedValueOnce({ status: 409, data: { detail: "processing_active" } });
+it("says why a manager document deletion failed, from its code", async () => {
+  probe.deleteDocument.mockRejectedValueOnce({ status: 409, data: { code: "processing_active", detail: "busy" } });
   await openDocuments();
   await menuAction("delete");
   await act(async () => {
     await probe.confirm!.onConfirm();
   });
-  expect(probe.showError).toHaveBeenCalledWith({ summary: "validation.error", detail: "processing_active" });
+  expect(probe.showError).toHaveBeenCalledWith({
+    summary: "validation.error",
+    detail: "rework.writeFailure.processing_active",
+  });
 });
 
 const saveRename = () =>
@@ -826,10 +829,10 @@ it("renames a manager document by id, keeping its extension, then closes the dia
 });
 
 it.each([
-  [{ status: 409, data: { code: "name_conflict", detail: "taken" } }, "rework.resources.renameModal.nameTaken"],
-  [{ status: 409, data: { code: "processing_active", detail: "busy" } }, "rework.resources.renameModal.processing"],
-  [{ status: 422, data: { code: "invalid_fields", detail: "bad" } }, "rework.resources.renameModal.invalidName"],
-  [{ status: 500, data: { detail: "internal error" } }, "rework.resources.renameModal.error"],
+  [{ status: 409, data: { code: "name_conflict", detail: "taken" } }, "rework.writeFailure.name_conflict"],
+  [{ status: 409, data: { code: "processing_active", detail: "busy" } }, "rework.writeFailure.processing_active"],
+  [{ status: 422, data: { code: "invalid_fields", detail: "bad" } }, "rework.writeFailure.invalid_fields"],
+  [{ status: 500, data: { detail: "internal error" } }, "rework.writeFailure.other"],
 ])("keeps the rename dialog open and explains a refusal (%o)", async (error, detail) => {
   probe.renameDocument.mockRejectedValueOnce(error);
   await openDocuments();
@@ -950,9 +953,9 @@ it("offers Copy to to a reader but refuses a folder they cannot write", async ()
 });
 
 it.each([
-  [{ status: 403, data: { detail: "forbidden" } }, "rework.resources.copyDialog.forbidden"],
-  [{ status: 422, data: { code: "quota_exceeded", detail: "full" } }, "rework.resources.copyDialog.quota"],
-  [{ status: 500, data: { detail: "internal error" } }, "rework.resources.copyDialog.error"],
+  [{ status: 403, data: { code: "forbidden", detail: "forbidden" } }, "rework.writeFailure.forbidden"],
+  [{ status: 422, data: { code: "quota_exceeded", detail: "full" } }, "rework.writeFailure.quota_exceeded"],
+  [{ status: 500, data: { detail: "internal error" } }, "rework.writeFailure.other"],
 ])("keeps the copy dialog open and explains a refusal (%o)", async (error, detail) => {
   copyListings();
   probe.copyDocument.mockRejectedValueOnce(error);
@@ -1015,15 +1018,9 @@ it("moves a manager document to a folder of its own space, keeping its id", asyn
 });
 
 it.each([
-  [
-    { status: 409, data: { code: "name_conflict", detail: "taken" } },
-    "rework.resources.moveDialog.refused.name_conflict",
-  ],
-  [
-    { status: 409, data: { code: "processing_active", detail: "busy" } },
-    "rework.resources.moveDialog.refused.processing_active",
-  ],
-  [{ status: 500, data: { detail: "internal error" } }, "rework.resources.moveDialog.refused.error"],
+  [{ status: 409, data: { code: "name_conflict", detail: "taken" } }, "rework.writeFailure.name_conflict"],
+  [{ status: 409, data: { code: "processing_active", detail: "busy" } }, "rework.writeFailure.processing_active"],
+  [{ status: 500, data: { detail: "internal error" } }, "rework.writeFailure.other"],
 ])("keeps the move dialog open and explains a refusal (%o)", async (error, detail) => {
   copyListings();
   probe.moveDocument.mockRejectedValueOnce(error);

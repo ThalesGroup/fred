@@ -4918,13 +4918,7 @@
       "renameModal": {
         "title": "Rename",
         "nameLabel": "Name",
-        "save": "Save",
-        "error": "Could not rename",
-        "nameTaken": "A document with this name already exists in this folder. Choose another name.",
-        "extensionKept": "The name must keep the file extension.",
-        "invalidName": "This name is not valid: avoid \"/\", \"\\\" and invisible characters.",
-        "processing": "This document is being processed. Try again once it is done.",
-        "knowledgeBaseManaged": "This document is kept in sync by a knowledge base: rename it in its source."
+        "save": "Save"
       },
       "labelsModal": {
         "title": "Manage labels",
@@ -5019,7 +5013,6 @@
         "bulkExcludeNothing": "The selected items are already excluded from search",
         "bulkExcludedFromSearch": "{{count}} document(s) excluded from search",
         "deleteFolderError": "Could not delete the folder",
-        "deleteFolderNotEmpty": "Documents remain in this folder or its subfolders. Remove them before trying again.",
         "deleteFolderSuccess": "Folder deleted",
         "downloadEmpty": "The selected folders contain no documents to download",
         "downloadError": "Could not download the selected files",
@@ -5049,30 +5042,14 @@
         "readOnly": "You cannot add documents here.",
         "confirm": "Copy",
         "copied": "Copied to {{folder}}",
-        "copiedAs": "Copied to {{folder}} as \"{{name}}\"",
-        "quota": "The destination space has no room left for this copy.",
-        "tooLarge": "This document is larger than the size allowed for a copy.",
-        "forbidden": "You cannot add documents to this folder.",
-        "gone": "The document or the folder no longer exists.",
-        "error": "The copy could not be made. Try again.",
-        "changed": "The file changed since you selected it. Select it again."
+        "copiedAs": "Copied to {{folder}} as \"{{name}}\""
       },
       "moveDialog": {
         "title": "Move “{{name}}”",
         "confirm": "Move",
         "chooseFolder": "Choose the folder that will receive it.",
         "here": "It is already here.",
-        "moved": "Moved to {{folder}}",
-        "refused": {
-          "name_conflict": "An item with this name is already in that folder. Rename it first.",
-          "processing_active": "A document is being processed, or entering or leaving search. Try again once it is done.",
-          "folder_cycle": "A folder cannot go inside itself or one of its subfolders.",
-          "move_too_large": "This folder holds too many searchable documents to move at once. Move its subfolders one by one.",
-          "knowledge_base_managed": "A knowledge base fills this folder: its content does not move.",
-          "corpus_reindex_running": "Search is being rebuilt for the organization. Try again once it is done.",
-          "forbidden": "You cannot change this space.",
-          "error": "The move could not be made. Try again."
-        }
+        "moved": "Moved to {{folder}}"
       },
       "versions": {
         "title": "Versions of “{{name}}”",
@@ -9053,12 +9030,13 @@
       "extension_changed": "The file type would change: nothing changed. Keep the document's file type.",
       "file_too_large": "This file is larger than allowed.",
       "folder_cycle": "A folder cannot go inside itself or one of its subfolders. Nothing changed.",
-      "folder_not_empty": "The folder holds documents: nothing was deleted.",
+      "folder_not_empty": "Documents remain in this folder or its subfolders: nothing was deleted. Remove them first.",
       "forbidden": "You cannot change the documents of this space. Nothing changed.",
       "idempotency_conflict": "This request was already used for another change. Nothing changed; start again.",
       "interrupted": "It was interrupted. Try again.",
       "invalid": "This request is not valid. Nothing changed.",
       "invalid_agent": "This request no longer holds: nothing changed. Ask the agent again.",
+      "invalid_fields": "This name is not valid: avoid \"/\", \"\\\" and invisible characters. Nothing changed.",
       "knowledge_base_managed": "This document is filled by a knowledge base: it is updated from its source. Nothing changed.",
       "knowledge_base_managed_folder": "This folder is filled by a knowledge base: its content changes only from its source. Nothing changed.",
       "move_too_large": "This folder holds too many searchable documents to move at once. Nothing changed.",

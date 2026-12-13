@@ -4918,13 +4918,7 @@
       "renameModal": {
         "title": "Renommer",
         "nameLabel": "Nom",
-        "save": "Enregistrer",
-        "error": "Impossible de renommer",
-        "nameTaken": "Un document porte déjà ce nom dans ce dossier. Choisissez un autre nom.",
-        "extensionKept": "Le nom doit garder l'extension du fichier.",
-        "invalidName": "Ce nom n'est pas valide : évitez « / », « \\ » et les caractères invisibles.",
-        "processing": "Ce document est en cours de traitement. Réessayez quand il sera terminé.",
-        "knowledgeBaseManaged": "Ce document est synchronisé par une base de connaissance : renommez-le dans sa source."
+        "save": "Enregistrer"
       },
       "labelsModal": {
         "title": "Gérer les labels",
@@ -5019,7 +5013,6 @@
         "bulkExcludeNothing": "Les éléments sélectionnés sont déjà exclus de la recherche",
         "bulkExcludedFromSearch": "{{count}} document(s) exclu(s) de la recherche",
         "deleteFolderError": "Impossible de supprimer le dossier",
-        "deleteFolderNotEmpty": "Ce dossier ou ses sous-dossiers contiennent encore des documents. Retirez-les avant de réessayer.",
         "deleteFolderSuccess": "Dossier supprimé",
         "downloadEmpty": "Les dossiers sélectionnés ne contiennent aucun document à télécharger",
         "downloadError": "Impossible de télécharger les fichiers sélectionnés",
@@ -5049,30 +5042,14 @@
         "readOnly": "Vous ne pouvez pas ajouter de documents ici.",
         "confirm": "Copier",
         "copied": "Copié dans {{folder}}",
-        "copiedAs": "Copié dans {{folder}} sous le nom « {{name}} »",
-        "quota": "L'espace de destination n'a plus assez de place pour cette copie.",
-        "tooLarge": "Ce document dépasse la taille autorisée pour une copie.",
-        "forbidden": "Vous ne pouvez pas ajouter de documents dans ce dossier.",
-        "gone": "Le document ou le dossier n'existe plus.",
-        "error": "La copie n'a pas pu être faite. Réessayez.",
-        "changed": "Le fichier a changé depuis votre sélection. Sélectionnez-le à nouveau."
+        "copiedAs": "Copié dans {{folder}} sous le nom « {{name}} »"
       },
       "moveDialog": {
         "title": "Déplacer « {{name}} »",
         "confirm": "Déplacer",
         "chooseFolder": "Choisissez le dossier qui le recevra.",
         "here": "Il est déjà ici.",
-        "moved": "Déplacé dans {{folder}}",
-        "refused": {
-          "name_conflict": "Ce dossier contient déjà un élément de ce nom. Renommez-le d'abord.",
-          "processing_active": "Un document est en cours de traitement, ou d'entrée ou de sortie de la recherche. Réessayez une fois terminé.",
-          "folder_cycle": "Un dossier ne peut pas aller dans lui-même ni dans un de ses sous-dossiers.",
-          "move_too_large": "Ce dossier contient trop de documents recherchables pour être déplacé d'un coup. Déplacez ses sous-dossiers un par un.",
-          "knowledge_base_managed": "Une base de connaissances remplit ce dossier : son contenu ne se déplace pas.",
-          "corpus_reindex_running": "La recherche de l'organisation est en cours de reconstruction. Réessayez une fois terminé.",
-          "forbidden": "Vous ne pouvez pas modifier cet espace.",
-          "error": "Le déplacement n'a pas pu être fait. Réessayez."
-        }
+        "moved": "Déplacé dans {{folder}}"
       },
       "versions": {
         "title": "Versions de « {{name}} »",
@@ -9053,12 +9030,13 @@
       "extension_changed": "Le type du fichier changerait : rien n'a changé. Gardez le type de fichier du document.",
       "file_too_large": "Ce fichier dépasse la taille autorisée.",
       "folder_cycle": "Un dossier ne peut pas aller dans lui-même ni dans un de ses sous-dossiers. Rien n'a changé.",
-      "folder_not_empty": "Le dossier contient des documents : rien n'a été supprimé.",
+      "folder_not_empty": "Ce dossier ou ses sous-dossiers contiennent encore des documents : rien n'a été supprimé. Retirez-les d'abord.",
       "forbidden": "Vous ne pouvez pas modifier les documents de cet espace. Rien n'a changé.",
       "idempotency_conflict": "Cette demande a déjà servi pour une autre modification. Rien n'a changé ; recommencez.",
       "interrupted": "L'opération a été interrompue. Réessayez.",
       "invalid": "Cette demande n'est pas valable. Rien n'a changé.",
       "invalid_agent": "Cette demande n'est plus valable : rien n'a changé. Redemandez à l'agent.",
+      "invalid_fields": "Ce nom n'est pas valide : évitez « / », « \\ » et les caractères invisibles. Rien n'a changé.",
       "knowledge_base_managed": "Ce document est alimenté par une base de connaissances : il se met à jour depuis sa source. Rien n'a changé.",
       "knowledge_base_managed_folder": "Ce dossier est alimenté par une base de connaissances : son contenu ne change que depuis sa source. Rien n'a changé.",
       "move_too_large": "Ce dossier contient trop de documents recherchables pour être déplacé d'un coup. Rien n'a changé.",

@@ -68,10 +68,11 @@ vi.mock("../../../../../slices/controlPlane/controlPlaneApiEnhancements", async 
   useCopyDocumentMutation: () => [saving.copy],
 }));
 vi.mock("@shared/organisms/FolderChoiceDialog/FolderChoiceDialog", () => ({
-  copyRefusal: () => "refused",
   FolderChoiceDialog: ({ onChoose }: { onChoose: (destination: unknown) => void }) => (
     <button
-      onClick={() => onChoose({ spaceId: "space", folderId: "folder", folderName: "Recettes", processingEnabled: true })}
+      onClick={() =>
+        onChoose({ spaceId: "space", folderId: "folder", folderName: "Recettes", processingEnabled: true })
+      }
     >
       choose-folder
     </button>

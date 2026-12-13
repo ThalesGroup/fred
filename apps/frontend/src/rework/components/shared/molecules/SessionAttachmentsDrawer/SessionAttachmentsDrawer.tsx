@@ -39,11 +39,8 @@ import {
   type CopyableConversationFile,
 } from "@rework/features/conversationFileSource";
 import { useCopyDocumentMutation } from "../../../../../slices/controlPlane/controlPlaneApiEnhancements";
-import {
-  FolderChoiceDialog,
-  copyRefusal,
-  type FolderDestination,
-} from "@shared/organisms/FolderChoiceDialog/FolderChoiceDialog";
+import { FolderChoiceDialog, type FolderDestination } from "@shared/organisms/FolderChoiceDialog/FolderChoiceDialog";
+import { writeRefusal } from "@rework/features/writeFailure";
 import { useToast } from "../Toast/ToastProvider";
 import { ConfirmationDialog } from "../ConfirmationDialog/ConfirmationDialog";
 import styles from "./SessionAttachmentsDrawer.module.css";
@@ -223,7 +220,7 @@ export function SessionAttachmentsDrawer({
           saved += 1;
         } catch (error) {
           failed.push(file);
-          showError?.({ summary: file.name, detail: copyRefusal(error, t) });
+          showError?.({ summary: file.name, detail: writeRefusal(error, t) });
         }
       }
     } finally {

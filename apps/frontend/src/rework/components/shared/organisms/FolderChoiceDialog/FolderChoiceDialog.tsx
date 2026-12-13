@@ -3,8 +3,6 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { TFunction } from "i18next";
-import { normalizeApiError } from "@core/errors/normalizeApiError";
 import { Dialog } from "@shared/molecules/Dialog/Dialog";
 import Select from "@shared/molecules/Select/Select.tsx";
 import { FolderTree } from "@shared/molecules/FolderTree/FolderTree";
@@ -18,17 +16,6 @@ export interface FolderDestination {
   folderName: string;
   /** Whether a copy there can be processed for search, as an upload is by default. */
   processingEnabled: boolean;
-}
-
-/** The copy refusals a person can act on, in their words; anything else stays generic. */
-export function copyRefusal(error: unknown, t: TFunction): string {
-  const { code, status } = normalizeApiError(error);
-  if (code === "quota_exceeded") return t("rework.resources.copyDialog.quota");
-  if (code === "file_too_large") return t("rework.resources.copyDialog.tooLarge");
-  if (code === "content_changed") return t("rework.resources.copyDialog.changed");
-  if (status === 403) return t("rework.resources.copyDialog.forbidden");
-  if (status === 404) return t("rework.resources.copyDialog.gone");
-  return t("rework.resources.copyDialog.error");
 }
 
 /** What the dialog chooses a folder for: a copy anywhere in the organization, or a move within the item's space. */

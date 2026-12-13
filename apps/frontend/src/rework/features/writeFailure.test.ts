@@ -31,6 +31,7 @@ const CODES = [
   "forbidden",
   "interrupted",
   "invalid",
+  "invalid_fields",
   "process_refused",
   "folder_cycle",
   "move_too_large",
