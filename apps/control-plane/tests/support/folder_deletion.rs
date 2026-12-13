@@ -43,7 +43,10 @@ async fn retired_documents_do_not_reserve_folder_names_or_change_cleanup_ownersh
     environment::insert_document(&e.pool, &doc).await.unwrap();
     assert!(matches!(
         l.accept_folder(&e.pool, "writer", old.id, false).await,
-        Err(AppError::Conflict(_))
+        Err(AppError::Problem {
+            code: "folder_not_empty",
+            ..
+        })
     ));
     let doc_receipt = l
         .accept_document(&e.pool, "writer", doc.id, None, false)
@@ -127,7 +130,10 @@ async fn parent_retirement_preserves_child_receipt_deadline_and_recreated_subtre
         .unwrap();
     assert!(matches!(
         l.accept_folder(&e.pool, "writer", parent.id, true).await,
-        Err(AppError::Conflict(_))
+        Err(AppError::Problem {
+            code: "folder_not_empty",
+            ..
+        })
     ));
     let child_receipt = l
         .accept_folder(&e.pool, "writer", child.id, false)
@@ -211,7 +217,10 @@ async fn folder_purge_waits_for_failed_upload_quiescence_and_cleanup() {
         .bind(upload).bind(org.id).bind(team.id).bind(folder.id).execute(&e.pool).await.unwrap();
     assert!(matches!(
         l.accept_folder(&e.pool, "writer", folder.id, false).await,
-        Err(AppError::Conflict(_))
+        Err(AppError::Problem {
+            code: "upload_pending",
+            ..
+        })
     ));
     sqlx::query("update document_upload set status='failed',completed_at=now(),error_code='fixture' where id=$1")
         .bind(upload).execute(&e.pool).await.unwrap();
