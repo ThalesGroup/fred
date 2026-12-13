@@ -134,8 +134,6 @@ pub(crate) struct Conversation {
     pub session: Uuid,
     /// The agent named by a delegated call, as the runtime asserted it.
     pub agent: Option<String>,
-    /// The authenticated caller, whose token must stay current during a write.
-    pub caller: CurrentUser,
 }
 
 /// Binds the person and the conversation before dispatch.
@@ -147,23 +145,16 @@ pub(crate) async fn bind_conversation(
     next: Next,
 ) -> Response {
     let agent = query.delegation.agent.clone();
-    bind_runtime(
-        &state,
-        &query.delegation,
-        request,
-        next,
-        |caller, person| {
-            Ok(Conversation {
-                space,
-                person,
-                session: query.session_id.ok_or_else(|| {
-                    AppError::Unprocessable("A bound conversation is required.".into())
-                })?,
-                agent,
-                caller,
-            })
-        },
-    )
+    bind_runtime(&state, &query.delegation, request, next, |_, person| {
+        Ok(Conversation {
+            space,
+            person,
+            session: query.session_id.ok_or_else(|| {
+                AppError::Unprocessable("A bound conversation is required.".into())
+            })?,
+            agent,
+        })
+    })
     .await
 }
 

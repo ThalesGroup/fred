@@ -27,7 +27,6 @@ from langchain.agents.middleware.types import (
 )
 
 READ_TOOL = "read_process_state"
-FILE_TOOL = "file_deliverable"
 LINK_TOOL = "propose_deliverable_link"
 
 _CONTRACT = """
@@ -46,11 +45,12 @@ activity works from or about its inputs, name that document and read it by its
 id before answering. An input whose available is false is not available yet:
 list it with the others, say it is not available yet and, when produced_by is
 given, which activity will produce it.
-file_deliverable puts a copy of a document into an activity's Livrables folder;
-it does not link it. propose_deliverable_link asks the person to link a project
-document to an expected deliverable; they confirm or refuse in the conversation.
-A file of this conversation is not a project document: file it first, then
-propose the copy that file_deliverable returns.
+To file a document as a deliverable, save a copy with save_to_folder into the
+activity's deliverables_folder.id, then propose_deliverable_link with the
+document id it returns. propose_deliverable_link asks the person to link a
+project document to an expected deliverable; they confirm or refuse in the
+conversation. A file of this conversation is not a project document: save it
+first, then propose the copy.
 Once a phase is decided, the links of its deliverables stay as they are until
 someone reopens it, and a finished process takes no link: read_process_state
 gives such a deliverable a link_refused reason, and propose_deliverable_link
@@ -142,11 +142,10 @@ def _document_name(request: HitlGateRequest, document_id: str) -> str | None:
                     return found
         return None
 
-    for name in (FILE_TOOL, READ_TOOL):
-        for result in reversed(request.tool_results(name)):
-            found = walk(result)
-            if found:
-                return found
+    for result in reversed(request.tool_results(READ_TOOL)):
+        found = walk(result)
+        if found:
+            return found
     return None
 
 

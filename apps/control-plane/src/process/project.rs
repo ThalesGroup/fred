@@ -425,7 +425,7 @@ pub(super) async fn associate_process(
     headers: HeaderMap,
     ApiJson(body): ApiJson<AssociateProcessRequest>,
 ) -> AppResult<(StatusCode, Json<ProjectProcess>)> {
-    require_human(&user)?;
+    crate::authorization::HumanActor::new(&user)?;
     let space = project(&s, &user, space_id, Permission::Write).await?;
     let (yaml, source) = match body.source {
         ProcessSource {
@@ -680,7 +680,7 @@ pub(super) async fn apply_project_process(
     headers: HeaderMap,
     ApiJson(body): ApiJson<ApplyProcessRequest>,
 ) -> AppResult<Json<ProjectProcess>> {
-    require_human(&user)?;
+    crate::authorization::HumanActor::new(&user)?;
     let space = project(&s, &user, space_id, Permission::Write).await?;
     let row = load(&mut *s.pool.acquire().await?, space.id, false).await?;
     if row.draft_revision != body.base_revision {
@@ -770,7 +770,7 @@ pub(super) async fn assign_project_process_roles(
     ApiPath(space_id): ApiPath<Uuid>,
     ApiJson(body): ApiJson<AssignProcessRolesRequest>,
 ) -> AppResult<Json<ProjectProcess>> {
-    require_human(&user)?;
+    crate::authorization::HumanActor::new(&user)?;
     let (mut tx, space) = mutation(&s, &user, space_id).await?;
     let row = load(&mut tx, space.id, true).await?;
     let def = applied(&row)?;
@@ -833,7 +833,7 @@ pub(super) async fn act_on_project_process(
     ApiPath(space_id): ApiPath<Uuid>,
     ApiJson(body): ApiJson<ProcessActionRequest>,
 ) -> AppResult<Json<ProjectProcess>> {
-    require_human(&user)?;
+    crate::authorization::HumanActor::new(&user)?;
     let comment = body
         .comment
         .as_deref()
@@ -993,7 +993,7 @@ pub(super) async fn open_activity_page(
     AdmittedUser(user): AdmittedUser,
     ApiPath((space_id, activity_key)): ApiPath<(Uuid, String)>,
 ) -> AppResult<Json<ProjectProcess>> {
-    require_human(&user)?;
+    crate::authorization::HumanActor::new(&user)?;
     let (mut tx, space) = mutation(&s, &user, space_id).await?;
     let row = load(&mut tx, space.id, true).await?;
     let def = applied(&row)?;

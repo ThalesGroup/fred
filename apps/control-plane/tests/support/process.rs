@@ -1437,23 +1437,41 @@ async fn process_project_tools_follow_the_conversation_and_the_person() {
         "{read:?}"
     );
 
-    // A read-only member reads, but neither files nor links.
+    // A read-only member reads, but does not link.
     let read = tool("reader", project, reading, "read_process_state", json!({})).await;
     assert_eq!(read["structuredContent"]["can_write"], false, "{read:?}");
-    for (name, arguments) in [
-        (
-            "file_deliverable",
-            json!({"activity": "1.1", "document_id": document}),
-        ),
-        (
-            "propose_deliverable_link",
-            json!({"activity": "1.1", "deliverable": "synthese_dce", "document_id": document}),
-        ),
-    ] {
-        let refused = tool("reader", project, reading, name, arguments).await;
-        assert_eq!(refused["isError"], true, "{refused:?}");
-        assert!(refused.to_string().contains("read-only"), "{refused:?}");
-    }
+    let refused = tool(
+        "reader",
+        project,
+        reading,
+        "propose_deliverable_link",
+        json!({"activity": "1.1", "deliverable": "synthese_dce", "document_id": document}),
+    )
+    .await;
+    assert_eq!(refused["isError"], true, "{refused:?}");
+    assert!(refused.to_string().contains("read-only"), "{refused:?}");
+    // Filing is a documents copy the person accepts: this service writes nothing.
+    let listed = request_with_headers(
+        &app,
+        &identity,
+        Some("editor"),
+        "POST",
+        &format!("/spaces/{project}/project-process/mcp?session_id={editing}"),
+        json!({"jsonrpc":"2.0","id":1,"method":"tools/list"}),
+        &transport,
+    )
+    .await;
+    let names: Vec<&str> = listed.1["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|tool| tool["name"].as_str())
+        .collect();
+    assert_eq!(
+        names,
+        ["read_process_state", "propose_deliverable_link"],
+        "{listed:?}"
+    );
     // Another person's conversation is not reachable.
     let foreign = tool("reader", project, editing, "read_process_state", json!({})).await;
     assert_eq!(foreign["isError"], true, "{foreign:?}");
@@ -1463,8 +1481,8 @@ async fn process_project_tools_follow_the_conversation_and_the_person() {
         "editor",
         project,
         editing,
-        "file_deliverable",
-        json!({"activity": "9.9", "document_id": document}),
+        "propose_deliverable_link",
+        json!({"activity": "9.9", "deliverable": "synthese_dce", "document_id": document}),
     )
     .await;
     assert_eq!(unknown["isError"], true, "{unknown:?}");

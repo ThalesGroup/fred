@@ -369,14 +369,6 @@ pub struct ProcessActionRequest {
     pub expected_state_revision: i32,
 }
 
-/// Publishing, applying and deciding stay with people, never a workload or agent.
-fn require_human(user: &CurrentUser) -> AppResult<()> {
-    if user.is_workload() {
-        return Err(AppError::Forbidden);
-    }
-    Ok(())
-}
-
 fn require_kind(space: &Space, kind: SpaceKind) -> AppResult<()> {
     if space.kind == kind {
         Ok(())

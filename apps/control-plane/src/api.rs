@@ -590,11 +590,12 @@ struct CreateFolder {
 )]
 async fn create_folder(
     State(s): State<AppState>,
-    AdmittedUser(CurrentUser { uid: user, .. }): AdmittedUser,
+    AdmittedUser(user): AdmittedUser,
     ApiJson(req): ApiJson<CreateFolder>,
 ) -> AppResult<(StatusCode, Json<Folder>)> {
+    let person = authorization::HumanActor::new(&user)?;
     let folder =
-        spaces::create_folder(&s.pool, &user, req.space_id, req.parent_id, req.name).await?;
+        spaces::create_folder(&s.pool, person.uid(), req.space_id, req.parent_id, req.name).await?;
     Ok((StatusCode::CREATED, Json(folder)))
 }
 

@@ -168,8 +168,7 @@ async fn copy_document(
 ) -> AppResult<Response> {
     let key = idempotency_key(&headers)?;
     let (fresh, mut receipt) = Box::pin(storage(&s)?.copy_to_folder(
-        &user.uid,
-        &user,
+        crate::authorization::HumanActor::new(&user)?,
         key,
         id,
         &request,
@@ -307,9 +306,10 @@ async fn delete_document(
     ApiPath(id): ApiPath<Uuid>,
     ApiQuery(query): ApiQuery<crate::lifecycle::DeleteQuery>,
 ) -> AppResult<(StatusCode, Json<crate::lifecycle::Receipt>)> {
+    let person = crate::authorization::HumanActor::new(&user)?;
     let receipt = s
         .lifecycle
-        .accept_document(&s.pool, &user.uid, id, None, query.immediate)
+        .accept_document(&s.pool, person.uid(), id, None, query.immediate)
         .await?;
     Ok(crate::lifecycle::deletion_response(&s.lifecycle.config, receipt, query.immediate).await)
 }
@@ -337,7 +337,8 @@ async fn rename_document(
     ApiPath(id): ApiPath<Uuid>,
     ApiJson(req): ApiJson<DocumentRename>,
 ) -> AppResult<StatusCode> {
-    super::rename::rename(&s.pool, &user.uid, id, &req.name).await?;
+    let person = crate::authorization::HumanActor::new(&user)?;
+    super::rename::rename(&s.pool, person.uid(), id, &req.name).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

@@ -1236,7 +1236,12 @@ def _build_runtime_services(
         business_process="business_process" in effective_capability_ids,
         process_authoring="process_authoring" in effective_capability_ids,
         project_process="project_process" in effective_capability_ids,
-        document_organization="document_organization" in effective_capability_ids,
+        # A process agent files deliverables with the documents service's
+        # save_to_folder; the manifest has no dependency field.
+        document_organization=any(
+            capability in effective_capability_ids
+            for capability in ("document_organization", "project_process")
+        ),
         control_plane_url=runtime_config.control_plane_url,
     )
     workspace_fs = FredWorkspaceFs(binding=binding, credentials=credential_provider)

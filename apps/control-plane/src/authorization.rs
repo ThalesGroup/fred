@@ -394,6 +394,31 @@ pub async fn set_agent_default_on(
         > 0)
 }
 
+/// A person acting with their own token. Only they write space content and take
+/// process decisions: a workload acting for them may read and propose an agent action,
+/// never carry it out (arc42 §3.7).
+#[derive(Clone, Copy)]
+pub struct HumanActor<'a>(&'a crate::auth::CurrentUser);
+impl<'a> HumanActor<'a> {
+    pub fn new(user: &'a crate::auth::CurrentUser) -> AppResult<Self> {
+        if user.is_workload() {
+            return Err(AppError::problem(
+                axum::http::StatusCode::FORBIDDEN,
+                "delegated_write_refused",
+                "Only the person, with their own token, can do this; an agent proposes it to them.",
+            ));
+        }
+        Ok(Self(user))
+    }
+    pub fn uid(&self) -> &'a str {
+        &self.0.uid
+    }
+    /// The person's token, which must stay current during a write.
+    pub fn token(&self) -> &'a crate::auth::CurrentUser {
+        self.0
+    }
+}
+
 /// Decision endpoints admit a workload assertion; ordinary user APIs retain their extractor.
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]

@@ -14,7 +14,8 @@ use super::{
 };
 use crate::{
     auth::CurrentUser,
-    authorization, db,
+    authorization::{self, HumanActor},
+    db,
     domain::{Permission, Space},
     error::{AppError, AppResult},
     sessions,
@@ -251,8 +252,7 @@ impl Storage {
     /// Copies a document's current bytes, or a conversation's draft, into `folder` as a
     /// new document for `actor`.
     ///
-    /// `token` authenticates the caller: the person, or a workload acting for them.
-    /// A drive source must be readable by `actor` in the destination's organization; an
+    /// Only the person writes, with their own token. A drive source must be readable by `actor` in the destination's organization; an
     /// attachment, produced file or draft is reached through `session_id`, a conversation
     /// of theirs. The destination needs Write. A name already taken gets the first free
     /// number, `name (2).ext`, also when a concurrent writer takes it first. With
@@ -265,8 +265,7 @@ impl Storage {
     /// source, reserve the name and quota, then transfer and publish like an upload.
     pub async fn copy_to_folder(
         &self,
-        actor: &str,
-        token: &CurrentUser,
+        person: HumanActor<'_>,
         key: Uuid,
         folder: Uuid,
         request: &DocumentCopy,
@@ -275,8 +274,8 @@ impl Storage {
         request.check(key)?;
         let name = request.name.as_deref().map(names::canonical).transpose()?;
         let copy = Copy {
-            actor,
-            token,
+            actor: person.uid(),
+            token: person.token(),
             key,
             folder,
             fingerprint: fingerprint(folder, request, name.as_deref()),

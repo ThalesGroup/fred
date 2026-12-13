@@ -4,10 +4,11 @@
 //! Tools of the `project_process` capability, served as native MCP to any agent
 //! that carries it. A call is bound to a conversation of the person it acts for,
 //! and the process is the one of the conversation's space: a team agent used in a
-//! project works on that project's process. Reading needs Read; filing a document
-//! needs Write now, as for the person. Linking stays a person's decision: the chat's
-//! approval card links with the person's own token through the process actions
-//! route, then `propose_deliverable_link` only reports what became of the link.
+//! project works on that project's process. Reading needs Read. Filing a document is
+//! a copy saved with the documents service's `save_to_folder` into the activity's
+//! deliverables folder. Linking stays a person's decision: the chat's approval card
+//! links with the person's own token through the process actions route, then
+//! `propose_deliverable_link` only reports what became of the link.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -80,21 +81,6 @@ struct ReadProcessState {}
 
 #[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
-struct FileDeliverable {
-    /// The activity by its number, e.g. "1.2", or its key.
-    #[schema(max_length = 128)]
-    activity: String,
-    /// A project document, an attachment of this conversation or a file produced in it.
-    #[serde(default)]
-    document_id: Option<Uuid>,
-    /// Or the path of a file produced in this conversation.
-    #[serde(default)]
-    #[schema(max_length = 4096)]
-    path: Option<String>,
-}
-
-#[derive(Deserialize, ToSchema)]
-#[serde(deny_unknown_fields)]
 struct ProposeDeliverableLink {
     /// The activity by its number, e.g. "1.2", or its key.
     #[schema(max_length = 128)]
@@ -102,7 +88,7 @@ struct ProposeDeliverableLink {
     /// The key of one of the activity's expected deliverables.
     #[schema(max_length = 128)]
     deliverable: String,
-    /// A document of the project, for example one filed with file_deliverable.
+    /// A document of the project, for example a copy saved with save_to_folder.
     document_id: Uuid,
 }
 
@@ -163,7 +149,7 @@ struct ActivityState {
     validated_by: Option<String>,
     inputs: Vec<InputState>,
     deliverables: Vec<DeliverableState>,
-    /// Where file_deliverable puts its documents.
+    /// Where the activity's deliverables are filed: save a copy here with save_to_folder.
     deliverables_folder: Option<FolderRef>,
 }
 
@@ -214,16 +200,8 @@ struct ProcessStateOut {
     phases: Vec<PhaseOut>,
     /// Documents the project brings, expected by the process.
     expected_documents: Vec<DeliverableState>,
-    /// Attachments and produced files of this conversation, that file_deliverable can file.
+    /// Attachments and produced files of this conversation, that save_to_folder can file.
     conversation_files: Vec<crate::documents::mcp::ConversationFile>,
-}
-
-#[derive(Serialize)]
-struct Filed {
-    activity: String,
-    document: DocumentRef,
-    folder: FolderRef,
-    note: String,
 }
 
 #[derive(Serialize)]
@@ -654,111 +632,6 @@ async fn read_state(state: &AppState, bound: &Conversation) -> AppResult<Process
     })
 }
 
-/// A produced file's path as the conversation stores it: relative, without the
-/// workspace's `outputs/<conversation>/` prefix the agent may have used.
-fn produced_path(path: &str, session: Uuid) -> String {
-    let path = path.trim().trim_start_matches('/');
-    let prefix = format!("outputs/{session}/");
-    path.strip_prefix(&prefix).unwrap_or(path).to_owned()
-}
-
-async fn file(state: &AppState, bound: &Conversation, input: FileDeliverable) -> AppResult<Filed> {
-    let opened = open(state, bound).await?;
-    let target = find_activity(&opened.def, &input.activity)?;
-    require_write(&opened)?;
-    let number = target.number.clone();
-    let key = target.activity.key.clone();
-    let mut folders = deliverables_folders(state, &opened).await?;
-    let folder = folders.remove(&key).ok_or_else(|| {
-        AppError::Unprocessable(format!(
-            "The Livrables folder of activity {number} no longer exists; a member can recreate it by applying the process again."
-        ))
-    })?;
-    let (document_id, path) = match (input.document_id, input.path) {
-        (Some(id), None) => (Some(id), None),
-        (None, Some(path)) => (None, Some(produced_path(&path, bound.session))),
-        _ => {
-            return Err(AppError::Unprocessable(
-                "Give either document_id or path.".into(),
-            ));
-        }
-    };
-    // A project document, or an attachment or produced file of this conversation.
-    let source: Option<Uuid> = sqlx::query_scalar(
-        "select d.id
-         from document d join document_content c on c.id = d.current_content_id
-         where d.space_id = $1 and d.deletion_id is null
-           and c.published_at is not null and c.cleaned_at is null
-           and ((d.session_id is null and d.purpose = 'source')
-             or (d.session_id = $2 and d.purpose in ('source', 'output')))
-           and ($3::uuid is null or d.id = $3)
-           and ($4::text is null or (d.purpose = 'output' and (case when d.parent_path = ''
-               then d.name else d.parent_path || '/' || d.name end) = $4))
-         limit 1",
-    )
-    .bind(opened.space.id)
-    .bind(bound.session)
-    .bind(document_id)
-    .bind(path)
-    .fetch_optional(&state.pool)
-    .await?;
-    let source = source.ok_or_else(|| {
-        AppError::Unprocessable(
-            "No such document here: give a project document, an attachment of this conversation or a file produced in it (read_process_state lists them).".into(),
-        )
-    })?;
-    let storage = state
-        .content
-        .as_deref()
-        .ok_or_else(crate::documents::unavailable)?;
-    let processing = state
-        .processing
-        .as_deref()
-        .filter(|processing| processing.config.enabled);
-    // The shared folder copy, recording this conversation and its agent.
-    let call = Uuid::new_v4().to_string();
-    let (_, receipt) = Box::pin(storage.copy_to_folder(
-        &bound.person,
-        &bound.caller,
-        crate::documents::copies::agent_action_key(bound.session, &call),
-        folder.id,
-        &crate::documents::models::DocumentCopy {
-            source_document_id: Some(source),
-            draft: None,
-            session_id: Some(bound.session),
-            name: None,
-            profile: processing.map(|_| crate::processing::models::Profile::Fast),
-            tool_call_id: Some(call),
-        },
-        crate::documents::copies::CopyServices {
-            processing,
-            platform: &state.agent_catalog,
-            bearer: None,
-        },
-    ))
-    .await?;
-    let copy = receipt
-        .document_id
-        .ok_or_else(crate::documents::unavailable)?;
-    Ok(Filed {
-        activity: number,
-        document: DocumentRef {
-            id: copy,
-            name: receipt.name,
-        },
-        folder: FolderRef {
-            documents: Vec::new(),
-            more: 0,
-            ..folder
-        },
-        note: format!(
-            "Filed as a copy; the source stays where it was. It is not linked to a deliverable: \
-             to link it, call propose_deliverable_link with document_id {copy} (this copy, \
-             never the source)."
-        ),
-    })
-}
-
 async fn propose(
     state: &AppState,
     bound: &Conversation,
@@ -795,7 +668,7 @@ async fn propose(
         id: input.document_id,
         name: names.get(&input.document_id).map(|n| name(n)).ok_or_else(|| {
             AppError::Unprocessable(
-                "This is not a document of the project: file it first with file_deliverable, then propose the document it returns.".into(),
+                "This is not a document of the project: save a copy into the activity's deliverables folder with save_to_folder first, then propose the document it returns.".into(),
             )
         })?,
     };
@@ -847,7 +720,6 @@ impl Server {
                 let _: ReadProcessState = decode(args)?;
                 json(read_state(&self.state, bound).await?)
             }
-            "file_deliverable" => json(file(&self.state, bound, decode(args)?).await?),
             "propose_deliverable_link" => json(propose(&self.state, bound, decode(args)?).await?),
             _ => Err(AppError::NotFound),
         }
@@ -869,10 +741,6 @@ impl ServerHandler for Server {
                 tool::<ReadProcessState>(
                     "read_process_state",
                     "Read the business process of this conversation's project: phases and activities with their numbers (activity 1.2 is the second activity of phase 1), statuses and gates, roles that validate, expected deliverables with their linked document or none, each activity's inputs (the documents it works from, whether each is available, the activity meant to produce it, and the project document linked to it, to read by its id), each activity's Livrables folder, and the files of this conversation. Designate activities by number.",
-                )?,
-                tool::<FileDeliverable>(
-                    "file_deliverable",
-                    "Put a copy of a document into the Livrables folder of an activity, designated by its number (e.g. \"1.2\") or key. The source is a project document, an attachment of this conversation or a file produced in it (document_id), or a produced file's path. Returns where the copy landed. It does not link the document to a deliverable.",
                 )?,
                 tool::<ProposeDeliverableLink>(
                     "propose_deliverable_link",
@@ -938,19 +806,9 @@ mod tests {
     }
 
     #[test]
-    fn produced_paths_drop_the_workspace_prefix() {
-        let session = Uuid::nil();
-        assert_eq!(
-            produced_path(&format!("/outputs/{session}/report/a.docx"), session),
-            "report/a.docx"
-        );
-        assert_eq!(produced_path("a.docx", session), "a.docx");
-    }
-
-    #[test]
     fn tools_publish_strict_argument_schemas() {
         let schema = serde_json::to_value(
-            tool::<FileDeliverable>("file_deliverable", "f")
+            tool::<ProposeDeliverableLink>("propose_deliverable_link", "f")
                 .unwrap()
                 .input_schema,
         )

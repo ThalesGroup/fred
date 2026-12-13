@@ -181,7 +181,7 @@ pub(super) async fn create_process(
     ApiPath(space_id): ApiPath<Uuid>,
     ApiJson(body): ApiJson<CreateProcessRequest>,
 ) -> AppResult<(StatusCode, Json<ProcessDetail>)> {
-    require_human(&user)?;
+    crate::authorization::HumanActor::new(&user)?;
     let yaml = body.yaml.unwrap_or_default();
     let report = parse(&yaml, ProcessScope::Team)?;
     let (key, name, description) = listed(&report);
@@ -236,7 +236,7 @@ pub(super) async fn archive_process(
     AdmittedUser(user): AdmittedUser,
     ApiPath((space_id, process_id)): ApiPath<(Uuid, Uuid)>,
 ) -> AppResult<StatusCode> {
-    require_human(&user)?;
+    crate::authorization::HumanActor::new(&user)?;
     let (mut tx, space) =
         spaces::authorized_mutation(&s.pool, &user.uid, space_id, Permission::Write).await?;
     require_kind(&space, SpaceKind::Team)?;
@@ -359,7 +359,7 @@ pub(super) async fn publish_process(
     ApiPath((space_id, process_id)): ApiPath<(Uuid, Uuid)>,
     ApiJson(body): ApiJson<PublishProcessRequest>,
 ) -> AppResult<Json<ProcessDetail>> {
-    require_human(&user)?;
+    crate::authorization::HumanActor::new(&user)?;
     let (mut tx, space) =
         spaces::authorized_mutation(&s.pool, &user.uid, space_id, Permission::Write).await?;
     require_kind(&space, SpaceKind::Team)?;

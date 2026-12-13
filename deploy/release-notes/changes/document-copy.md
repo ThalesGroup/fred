@@ -50,17 +50,20 @@ Behavior changes:
   `/spaces/{space}/documents/mcp`: `list_folder` reads freely; `create_folder` and
   `save_to_folder` stop on an approval card that writes with the person's token, in
   the conversation's space only (`422 outside_conversation_space`).
-- The business process tool that files a conversation file into an activity's
-  folder now uses the same copy: a taken name gets a number instead of a refusal,
-  and the agent is recorded.
+- The business process tool `file_deliverable` is removed: a process agent files a
+  deliverable with `save_to_folder` into the activity's deliverables folder, on the
+  same approval card. The agent is recorded only for an action the person accepted.
+- A folder destination refuses a workload token (`403 delegated_write_refused`), as
+  do folder creation, document rename and delete, and process decisions: an agent
+  acting for a person never writes space content itself.
 
 ## Validation
 
 - As a member of a team who edits one of its projects, copy a team document into a
   project folder: the copy appears there and is processed; the original stays.
 - Copy it again into the same folder: the copy is named `name (2).ext`.
-- File a conversation attachment through the process assistant: **Added by** shows
-  the person and the agent.
+- Ask a project agent to file a conversation attachment as an activity's
+  deliverable: after you accept its card, **Added by** shows you and the agent.
 - Turn on **Document folders** for an agent, ask it to save a draft in a folder:
   a card appears; refusing changes nothing, accepting files a processed copy.
 - Save a file from the conversation's Files panel: **Added by** shows only the person.
