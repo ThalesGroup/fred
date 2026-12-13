@@ -85,7 +85,8 @@ publishes, whatever its worker does later; its next claim or write is refused, i
 candidate content and generations are cleaned like any failed run's, and its growth
 reservation is released. A run that was ever dispatched gets `cancel_due_at`: the
 dispatcher asks Temporal to cancel its workflow, again later until Temporal answers,
-so the worker stops early. A run that published before the reservation took the lock
+so the worker stops early. The worker's child workflow ids are scoped to their
+submission, so the version's run never waits for the cancelled one to close. A run that published before the reservation took the lock
 simply left a newer current version, which the version then replaces as usual. Renames,
 moves and deletions still wait for processing (`document_busy`). A document without a
 published index and no run in flight takes a stored-only version in the publication
