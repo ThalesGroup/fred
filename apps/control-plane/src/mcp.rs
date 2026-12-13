@@ -118,11 +118,6 @@ pub(crate) struct ConversationQuery {
     #[serde(flatten)]
     delegation: Delegation,
     session_id: Option<Uuid>,
-    /// Sent by runtimes for every native service; only the business-process
-    /// workspace service reads it.
-    #[serde(default)]
-    #[allow(dead_code)]
-    can_update_workspace: bool,
 }
 
 /// A native tool call bound to a conversation of the person the runtime acts for.
