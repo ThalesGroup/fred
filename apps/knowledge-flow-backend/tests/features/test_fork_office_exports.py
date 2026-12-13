@@ -167,10 +167,12 @@ async def test_office_erasure_requires_a_fenced_session_and_uses_its_owner(monke
     app.dependency_overrides[controller._office_workload] = lambda: None
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         path = "/internal/conversation-fork/office/chat.1"
-        assert (await client.delete(path)).status_code == 409
+        response = await client.delete(path)
+        assert response.status_code == 409
         workspace.scoped_areas.erase_conversation_exports.assert_not_awaited()
         with db.begin() as conn:
             conn.execute(text("UPDATE session_metadata SET trace_erasing=true"))
-        assert (await client.delete(path)).status_code == 204
+        response = await client.delete(path)
+        assert response.status_code == 204
         user, team, agent, target = workspace.scoped_areas.erase_conversation_exports.await_args.args
         assert (user.uid, team, agent, target) == ("owner", "team", "agent", "chat.1")
