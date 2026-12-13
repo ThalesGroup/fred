@@ -28,14 +28,11 @@
   align-items: center;
   border-radius: var(--radius-s);
   padding-right: var(--spacing-xs);
-  /* A medium chevron button's height, so rows with and without one line up. */
-  min-height: 40px;
   color: var(--on-surface);
 }
 
 .chevronSpace {
-  flex-shrink: 0;
-  width: 40px;
+  visibility: hidden;
 }
 
 .folderButton {

@@ -52,7 +52,20 @@ export function FolderTree({
       className={`${styles.folderRow} ${current === id ? styles.selected : ""}`}
       style={depth ? { paddingLeft: `calc(${depth} * var(--spacing-s))` } : undefined}
     >
-      {chevron ?? <span className={styles.chevronSpace} aria-hidden />}
+      {chevron ?? (
+        // An unseen chevron keeps the room of a real one, so every row lines up.
+        <IconButton
+          type="button"
+          variant="icon"
+          size="medium"
+          color="on-surface-retreat"
+          icon={{ category: "outlined", type: "chevron_right" }}
+          className={styles.chevronSpace}
+          tabIndex={-1}
+          aria-hidden
+          disabled
+        />
+      )}
       <button type="button" className={styles.folderButton} aria-pressed={current === id} onClick={() => onSelect(id)}>
         <span className={styles.name}>{name}</span>
       </button>
