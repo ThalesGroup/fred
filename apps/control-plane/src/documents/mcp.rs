@@ -606,30 +606,16 @@ async fn source(
             },
         ));
     };
-    let found: Option<(Uuid, String, Option<Uuid>, String, i64)> = sqlx::query_as(
-        "select d.space_id, d.name, d.session_id, d.purpose, c.size from document d
-         join document_content c on c.id = d.current_content_id
-         where d.id = $1 and d.deletion_id is null
-            and ((d.session_id is null and d.purpose = 'source')
-              or (d.session_id = $2 and d.purpose in ('source', 'output')))",
-    )
-    .bind(document)
-    .bind(bound.session)
-    .fetch_optional(&state.pool)
-    .await?;
-    let (source_space, source_name, session, purpose, size) = found.ok_or_else(|| {
-        AppError::Unprocessable(format!(
-            "No document {document} here: give a document of this space, or an \
-             attachment or produced file of this conversation (list_folder lists them)."
-        ))
-    })?;
-    if source_space != space {
+    let found =
+        super::copies::source_document(&state.pool, document, None, Some(bound.session)).await?;
+    if found.space_id != space {
         return Err(AppError::Unprocessable(
             "This document is in another space. You act only in this conversation's \
              space: ask the person to copy it from the Documents page."
                 .into(),
         ));
     }
+    let source_name = found.file.name;
     let name = match wanted {
         Some(wanted) if !names::same_extension(&source_name, &wanted) => {
             return Err(names::extension_changed(what));
@@ -637,7 +623,7 @@ async fn source(
         Some(wanted) => wanted,
         None => source_name.clone(),
     };
-    let kind = match (session, purpose.as_str()) {
+    let kind = match (found.session_id, found.purpose.as_str()) {
         (None, _) => AgentActionSourceKind::Document,
         (Some(_), "output") => AgentActionSourceKind::Produced,
         (Some(_), _) => AgentActionSourceKind::Attachment,
@@ -647,7 +633,7 @@ async fn source(
         AgentActionSource {
             kind,
             name: source_name,
-            size: Some(size),
+            size: Some(found.file.size),
         },
     ))
 }

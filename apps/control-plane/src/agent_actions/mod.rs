@@ -48,7 +48,7 @@ const ANSWERED_META: &str = "fred/agent_action_id";
 /// The `_meta` key a proposing tool's definition carries.
 const PROPOSES_ACTION_META: &str = "fred/proposes_action";
 
-/// What an agent may propose.
+/// What an agent may propose: its stored request's `kind` tag, read back as stored.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, sqlx::Type, ToSchema)]
 #[sqlx(type_name = "text")]
 pub enum AgentActionKind {
@@ -158,21 +158,6 @@ pub(crate) enum ActionRequest {
 }
 
 impl ActionRequest {
-    fn kind(&self) -> AgentActionKind {
-        match self {
-            Self::FolderCreate { .. } => AgentActionKind::FolderCreate,
-            Self::DocumentCopy { .. } => AgentActionKind::DocumentCopy,
-            Self::DocumentVersion { .. } => AgentActionKind::DocumentVersion,
-            Self::LinkDeliverable { .. } => AgentActionKind::LinkDeliverable,
-            Self::DocumentRename { .. } => AgentActionKind::DocumentRename,
-            Self::FolderRename { .. } => AgentActionKind::FolderRename,
-            Self::DocumentMove { .. } => AgentActionKind::DocumentMove,
-            Self::FolderMove { .. } => AgentActionKind::FolderMove,
-            Self::DocumentDelete { .. } => AgentActionKind::DocumentDelete,
-            Self::FolderDelete { .. } => AgentActionKind::FolderDelete,
-        }
-    }
-
     /// Whether it runs under the organization's exclusive lock, as the people's renames,
     /// moves and deletions do.
     fn governs(&self) -> bool {
@@ -587,7 +572,7 @@ pub(crate) async fn propose(
             let inserted = sqlx::query_as::<_, Row>(
                 "insert into agent_action(id, session_id, space_id, actor, agent_instance_id,
                     agent_name, invocation, input_digest, kind, request, preview, expires_at)
-                 values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11,
+                 values ($1, $2, $3, $4, $5, $6, $7, $8, $9->>'kind', $9, $10,
                     clock_timestamp() + interval '7 days')
                  on conflict (session_id, invocation, input_digest) do nothing
                  returning *, false as expired",
@@ -600,7 +585,6 @@ pub(crate) async fn propose(
             .bind(&agent_name)
             .bind(&call.invocation)
             .bind(&call.digest)
-            .bind(request.kind())
             .bind(Json(&request))
             .bind(Json(&preview))
             .fetch_optional(&state.pool)
@@ -840,14 +824,16 @@ mod tests {
         let value = serde_json::to_value(&request).unwrap();
         assert_eq!(value["kind"], "document.copy");
         assert_eq!(value["copy"]["draft"]["kind"], "word_template");
-        let back: ActionRequest = serde_json::from_value(value).unwrap();
-        assert_eq!(back.kind(), AgentActionKind::DocumentCopy);
+        // The stored kind is the request's tag, read back as an agent action kind.
+        let kind: AgentActionKind = serde_json::from_value(value["kind"].clone()).unwrap();
+        assert_eq!(kind, AgentActionKind::DocumentCopy);
+        let back: ActionRequest = serde_json::from_value(value.clone()).unwrap();
+        assert_eq!(serde_json::to_value(&back).unwrap(), value);
         let unknown = json!({"kind": "folder.create", "name": "A", "parent_id": null, "x": 1});
         assert!(serde_json::from_value::<ActionRequest>(unknown).is_err());
         // A move to the top level keeps its null parent; it runs under the governance lock.
         let to_top = json!({"kind": "folder.move", "folder_id": Uuid::nil(), "parent_id": null});
         let back: ActionRequest = serde_json::from_value(to_top.clone()).unwrap();
-        assert_eq!(back.kind(), AgentActionKind::FolderMove);
         assert!(back.governs() && !back.transfers());
         assert_eq!(serde_json::to_value(&back).unwrap(), to_top);
     }

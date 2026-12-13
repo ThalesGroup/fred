@@ -60,14 +60,41 @@ impl Provenance {
     }
 }
 
-/// A copy source: a live document's current, published content.
+/// A copy source: a live document's current, published content, or a kept version.
 #[derive(sqlx::FromRow)]
-struct Source {
-    space_id: Uuid,
-    session_id: Option<Uuid>,
+pub(crate) struct Source {
+    pub space_id: Uuid,
+    pub session_id: Option<Uuid>,
+    /// `source`, or `output` for a file produced in a conversation.
+    pub purpose: String,
     object_key: String,
     #[sqlx(flatten)]
-    file: FileMetadata,
+    pub file: FileMetadata,
+}
+
+/// The document `document` a copy or a version may be made of, its current content or its
+/// kept `version`: a drive document, or an attachment or produced file of the
+/// conversation `session`. Access is the caller's to check.
+pub(crate) async fn source_document<'e>(
+    ex: impl sqlx::PgExecutor<'e>,
+    document: Uuid,
+    version: Option<Uuid>,
+    session: Option<Uuid>,
+) -> AppResult<Source> {
+    sqlx::query_as(
+        "select d.space_id, d.session_id, d.purpose, c.object_key, d.name, c.mime, c.size, c.sha256
+         from document d join document_version c
+            on c.document_id = d.id and c.id = coalesce($3, d.current_content_id)
+         where d.id = $1
+           and ((d.session_id is null and d.purpose = 'source')
+             or (d.session_id = $2 and d.purpose in ('source', 'output')))",
+    )
+    .bind(document)
+    .bind(session)
+    .bind(version)
+    .fetch_optional(ex)
+    .await?
+    .ok_or(AppError::NotFound)
 }
 
 /// A request's identity, from its versioned description: a copy's stored name may carry
@@ -668,20 +695,7 @@ impl Storage {
         version: Option<Uuid>,
         session: Option<Uuid>,
     ) -> AppResult<(Source, Uuid)> {
-        let source: Source = sqlx::query_as(
-            "select d.space_id, d.session_id, c.object_key, d.name, c.mime, c.size, c.sha256
-             from document d join document_version c
-                on c.document_id = d.id and c.id = coalesce($3, d.current_content_id)
-             where d.id = $1
-               and ((d.session_id is null and d.purpose = 'source')
-                 or (d.session_id = $2 and d.purpose in ('source', 'output')))",
-        )
-        .bind(document)
-        .bind(session)
-        .bind(version)
-        .fetch_optional(&self.pool)
-        .await?
-        .ok_or(AppError::NotFound)?;
+        let source = source_document(&self.pool, document, version, session).await?;
         let space = match source.session_id {
             Some(session) => {
                 sessions::require_owner(&self.pool, actor, source.space_id, session).await
