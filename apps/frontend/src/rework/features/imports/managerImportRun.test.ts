@@ -104,6 +104,14 @@ it("resolves a lost upload acknowledgement through its receipt without a second 
   expect(managerFileHeld(key)).toBe(false);
 });
 
+it("sends a file that replaces a document as a new version of it, tracked like an upload", async () => {
+  fetcher.mockImplementation(async (request) => reply(receipt(request.headers.get("idempotency-key")!), 201));
+  await runManagerImport(store.dispatch, "space", [{ ...selection()[0], documentId: "doc-1" }]);
+  const [[sent]] = fetcher.mock.calls;
+  expect([sent.method, new URL(sent.url).pathname]).toEqual(["POST", "/control-plane/v1/documents/doc-1/versions"]);
+  expect(managerImportsSnapshot()).toEqual([expect.objectContaining({ documentId: "doc-1", phase: "stored" })]);
+});
+
 it("retries a terminal failure with one successor and durably acknowledges dismissal", async () => {
   let predecessor = "";
   let successor = "";

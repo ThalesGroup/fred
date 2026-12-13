@@ -7271,6 +7271,8 @@
       "fileLimit": "Chaque original est limité à 100 Mio.",
       "unavailable": "Le stockage documentaire est temporairement indisponible.",
       "nameConflict": "Ces noms existent déjà : {{names}}. Retirez-les de la sélection ou renommez les fichiers locaux.",
+      "replaceAddsVersion": "Ces noms existent déjà : {{names}}. Remplacer ajoute votre fichier comme nouvelle version du document, qui garde son nom et ses liens ; la version précédente reste disponible un temps. Ignorer écarte le fichier.",
+      "nameArriving": "« {{name}} » est encore en cours d'import : attendez la fin pour le remplacer.",
       "noProcessing": "Le traitement est indisponible pour ces originaux.",
       "storedHint": "Les originaux sont stockés et téléchargeables. Ils ne sont pas indexés pour la recherche.",
       "queued": "En attente d'envoi",

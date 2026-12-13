@@ -7271,6 +7271,8 @@
       "fileLimit": "Each original is limited to 100 MiB.",
       "unavailable": "Document storage is temporarily unavailable.",
       "nameConflict": "These names already exist: {{names}}. Remove them from the selection or rename the local files.",
+      "replaceAddsVersion": "These names already exist: {{names}}. Replace adds your file as a new version of the document, which keeps its name and links; the previous version stays available for a while. Skip leaves the file out.",
+      "nameArriving": "“{{name}}” is still being imported: wait until it is done to replace it.",
       "noProcessing": "Processing is unavailable for these originals.",
       "storedHint": "Originals are stored and downloadable. They are not indexed for search.",
       "queued": "Waiting to send",

@@ -21,6 +21,8 @@ export interface ManagerImport {
   receipt?: UploadReceipt;
   retryOf?: string;
   profile?: Profile;
+  /** The document this file becomes a new version of, instead of a new document. */
+  documentId?: string;
 }
 const MAX_ENTRIES = 500;
 const TTL = 7 * 24 * 60 * 60 * 1000;
@@ -231,14 +233,24 @@ async function send(dispatch: ManagerDispatch, actor: string, entry: ManagerImpo
   active.add(entry.key);
   patch(actor, entry.key, { phase: "uploading", error: undefined });
   try {
-    const receipt = await dispatch(
-      api.endpoints.upload.initiate({
-        id: entry.folderId,
-        "Idempotency-Key": entry.key,
-        retryOf: entry.retryOf,
-        profile: entry.profile,
-        fileUpload: { file },
-      }),
+    const receipt = await (
+      entry.documentId
+        ? dispatch(
+            api.endpoints.addVersion.initiate({
+              id: entry.documentId,
+              "Idempotency-Key": entry.key,
+              fileUpload: { file },
+            }),
+          )
+        : dispatch(
+            api.endpoints.upload.initiate({
+              id: entry.folderId,
+              "Idempotency-Key": entry.key,
+              retryOf: entry.retryOf,
+              profile: entry.profile,
+              fileUpload: { file },
+            }),
+          )
     ).unwrap();
     record(actor, receipt);
   } catch (error) {
@@ -259,13 +271,13 @@ async function send(dispatch: ManagerDispatch, actor: string, entry: ManagerImpo
 export function runManagerImport(
   dispatch: ManagerDispatch,
   spaceId: string,
-  selected: { file: File; folderId: string }[],
+  selected: { file: File; folderId: string; documentId?: string }[],
   profile?: Profile,
 ) {
   current();
   const actor = owner;
   if (entries.length + selected.length > MAX_ENTRIES) throw new Error("import_capacity");
-  const batch = selected.map(({ file, folderId }): ManagerImport => {
+  const batch = selected.map(({ file, folderId, documentId }): ManagerImport => {
     const key = crypto.randomUUID();
     files.set(key, file);
     return {
@@ -277,6 +289,7 @@ export function runManagerImport(
       createdAt: Date.now(),
       phase: "queued",
       profile,
+      documentId,
     };
   });
   changed(actor, [...entries, ...batch]);

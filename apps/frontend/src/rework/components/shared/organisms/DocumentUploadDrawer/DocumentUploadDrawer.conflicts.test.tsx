@@ -40,6 +40,7 @@ const probe = vi.hoisted(() => ({
   dispatched: [] as { type: string; payload?: unknown }[],
   quotaPrecheck: vi.fn(),
   managerPreflight: vi.fn(),
+  managerEntries: vi.fn(),
   managerRun: vi.fn().mockResolvedValue(undefined),
 }));
 
@@ -50,7 +51,11 @@ vi.mock("react-redux", () => ({
   useDispatch: () => (action: { type: string; payload?: unknown }) =>
     action.type === "managerPreflight"
       ? { unwrap: () => probe.managerPreflight(action.payload) }
-      : probe.dispatched.push(action),
+      : action.type === "managerEntries"
+        ? Object.assign(Promise.resolve({ status: "fulfilled", data: probe.managerEntries(action.payload) }), {
+            unsubscribe: () => {},
+          })
+        : probe.dispatched.push(action),
 }));
 vi.mock("react-dropzone", () => ({
   useDropzone: () => ({ getRootProps: () => ({}), getInputProps: () => ({}), isDragActive: false }),
@@ -92,7 +97,10 @@ vi.mock("../../../../../slices/legacyControlPlane/legacyControlPlaneApiEnhanceme
 
 vi.mock("../../../../../slices/controlPlane/controlPlaneApiEnhancements", () => ({
   enhancedControlPlaneApi: {
-    endpoints: { preflight: { initiate: (payload: unknown) => ({ type: "managerPreflight", payload }) } },
+    endpoints: {
+      preflight: { initiate: (payload: unknown) => ({ type: "managerPreflight", payload }) },
+      entries: { initiate: (payload: unknown) => ({ type: "managerEntries", payload }) },
+    },
   },
 }));
 vi.mock("../../../../features/imports/managerImportRun", () => ({ runManagerImport: probe.managerRun }));
@@ -362,7 +370,7 @@ describe("DocumentUploadDrawer name conflicts", () => {
   });
 });
 
-it("manager sends clean originals once while conflicts stay visible with replacement disabled", async () => {
+it("manager sends clean originals at once, then a replaced name as a version of its document", async () => {
   probe.managerRun.mockClear();
   probe.managerPreflight.mockResolvedValue({
     conflicts: ["existing.txt"],
@@ -381,11 +389,29 @@ it("manager sends clean originals once while conflicts stay visible with replace
   await click(button("documentLibrary.importCount"));
   expect(probe.managerRun).toHaveBeenCalledTimes(1);
   expect(probe.managerRun.mock.calls[0][2].map((entry: { file: File }) => entry.file.name)).toEqual(["new.txt"]);
-  expect(button("documentLibrary.conflictReplaceAll").disabled).toBe(true);
+  expect(container.querySelector('[role="group"]')?.textContent).toContain("rework.documentStorage.replaceAddsVersion");
   expect(container.querySelector('[role="group"]')?.textContent).toContain("existing.txt");
-  await click(button("documentLibrary.conflictSkipAll"));
+  probe.managerEntries.mockReturnValue({
+    items: [
+      { kind: "document", data: { id: "doc-other", name: "existing.txt.bak" } },
+      { kind: "document", data: { id: "doc-existing", name: "existing.txt" } },
+    ],
+  });
+  await click(button("documentLibrary.conflictReplaceAll"));
   await click(button("documentLibrary.importCount"));
-  expect(probe.managerRun).toHaveBeenCalledTimes(1);
+  expect(probe.managerEntries).toHaveBeenCalledWith({
+    id: "space",
+    parentId: "folder",
+    search: "existing.txt",
+    limit: 100,
+  });
+  expect(probe.managerRun).toHaveBeenCalledTimes(2);
+  expect(
+    probe.managerRun.mock.calls[1][2].map((entry: { file: File; documentId?: string }) => [
+      entry.file.name,
+      entry.documentId,
+    ]),
+  ).toEqual([["existing.txt", "doc-existing"]]);
   expect(probe.nameCheck).not.toHaveBeenCalled();
   expect(probe.quotaPrecheck).not.toHaveBeenCalled();
   expect(probe.sent).toEqual([]);
