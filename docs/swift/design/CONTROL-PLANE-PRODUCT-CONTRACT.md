@@ -1439,17 +1439,20 @@ feedback. Frontend consumes the generated hooks via the friendly aliases
 `useDisableTeamCapabilityMutation` / `useSetCapabilityDefaultOnMutation` in
 `controlPlaneApiEnhancements.ts`; the dashboard lives at `/admin/capabilities`.
 
-`PUT /admin/capabilities/{capability_id}/agent-default` stores automatic
-inclusion for an eligible native tool under `capability#can_manage`. The
-`agent_default` catalog field reports this setting. Eligible pods declare
-`supports_default_activation` for tools that run with their built-in settings
-without agent assets or preparation. Runtime service availability can restrict
-inheritance by pod. Teams and personal spaces still need
-`can_use`. Agent saves store explicit selections, including tools with custom
-settings, in `capability_ids` and exclusions in
-`excluded_inherited_capability_ids`, which an omitted update field preserves.
-Template and agent list responses expose inherited tools in
-`inherited_capability_ids` separately.
+`PUT /admin/capabilities/{capability_id}/agent-default` requires an eligible
+native tool on every compatible managed agent in a space that has `can_use`.
+The setting requires `capability#can_manage` and is reported as `agent_default`
+in the catalog. Pods declare eligibility with `supports_default_activation`.
+Runtime service availability and the template's execution model narrow it.
+
+`capability_ids` stores manual selections. `inherited_capability_ids` reports
+which tools platform policy requires, including tools already selected manually.
+An agent save preserves the existing manual selection for a required tool and
+can update that tool's settings and assets. Turning off auto-add removes only
+the inherited activation. Retained configuration and files are available when
+the editor reactivates the tool. A retained preparation does not gate the agent
+while its capability is inactive. The legacy `excluded_inherited_capability_ids`
+field is accepted for compatibility and has no effect on activation.
 
 **2026-07-16 — personal-space class scope (CAPAB-01 / #1961 amendment).** The personal-space capability class
 is now pure FGA runtime state, admin-toggleable like `default_on` — replacing the

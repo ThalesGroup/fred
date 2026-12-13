@@ -8319,7 +8319,9 @@ def _build_agent_router(
             await filesystem.purge_namespace(".deep")
             if is_managed_fork_session_id(session_id):
                 await erase_office_copies(
-                    session_id, http_request.headers.get("Authorization", "")
+                    session_id,
+                    http_request.headers.get("Authorization", ""),
+                    workload=fork_workload,
                 )
             trace_client = container.conversation_trace_client
             trace_store = trace_client.artifacts if trace_client is not None else None
@@ -8436,6 +8438,7 @@ def _build_agent_router(
                     request.agent_instance_id,
                     receipt.final_rank,
                     http_request.headers.get("Authorization", ""),
+                    workload=fork_workload,
                     history_owner=_history_owner(request.owner_user_id),
                 )
                 if failure:

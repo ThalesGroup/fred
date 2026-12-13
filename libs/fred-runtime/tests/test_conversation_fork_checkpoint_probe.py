@@ -1293,3 +1293,47 @@ async def test_managed_stream_records_only_its_completed_checkpoint(
         assert final["id"] not in messages[-1].model_dump_json()
     finally:
         await engine.dispose()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("local", [False, True])
+async def test_office_proxy_policy_follows_workload_even_on_localhost(
+    monkeypatch, local
+):
+    from fred_runtime.runtime_support import conversation_exports as exports
+
+    monkeypatch.setattr(
+        exports,
+        "get_runtime_context",
+        lambda: SimpleNamespace(
+            get_knowledge_flow_base_url=lambda: (
+                "http://localhost:8111/knowledge-flow/v1"
+            )
+        ),
+    )
+    client = httpx.AsyncClient
+    policies = []
+
+    def make_client(*, timeout, trust_env):
+        policies.append(trust_env)
+        return client(
+            transport=httpx.MockTransport(lambda _: httpx.Response(200, json={})),
+            trust_env=trust_env,
+            timeout=timeout,
+        )
+
+    monkeypatch.setattr(exports.httpx, "AsyncClient", make_client)
+    workload = ForkWorkload(loopback_only=local)
+    history = AsyncMock(spec=PostgresHistoryStore)
+    history.office_export_paths.return_value = None
+    history.office_file_parts.return_value = [
+        {
+            "type": "spreadsheet_preview",
+            "xlsx_download_url": "/fs/download/teams/t/agents/a/users/u/spreadsheets/source/report-12345678.xlsx",
+        }
+    ]
+    await exports.prepare_office_copies(
+        history, "source", "branch", "u", "t", "a", 0, "Bearer test", workload=workload
+    )
+    await exports.erase_office_copies("branch", "Bearer test", workload=workload)
+    assert policies == [not local, not local]

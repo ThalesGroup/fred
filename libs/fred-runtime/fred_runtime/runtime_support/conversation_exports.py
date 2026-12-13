@@ -5,7 +5,7 @@ import httpx
 from fred_core.filesystem.office_files import office_workspace_path
 from fred_core.history.history_schema import ChatMessage
 from fred_core.history.postgres_history_store import PostgresHistoryStore
-from fred_core.security.fork_workload import loopback_service
+from fred_core.security.fork_workload import ForkWorkload
 from pydantic import TypeAdapter
 
 from fred_runtime.runtime_context import get_runtime_context
@@ -110,6 +110,7 @@ async def prepare_office_copies(
     final_rank: int,
     authorization: str,
     *,
+    workload: ForkWorkload,
     history_owner: str | None = None,
 ) -> str | None:
     history_owner = history_owner or owner
@@ -139,7 +140,7 @@ async def prepare_office_copies(
         return "office_copy_limit"
     url = get_runtime_context().get_knowledge_flow_base_url()
     async with httpx.AsyncClient(
-        timeout=18, trust_env=not loopback_service(url)
+        timeout=18, trust_env=not workload.loopback_only
     ) as client:
         response = await client.post(
             f"{url}/internal/conversation-fork/office",
@@ -172,10 +173,12 @@ async def prepare_office_copies(
     return None
 
 
-async def erase_office_copies(session_id: str, authorization: str) -> None:
+async def erase_office_copies(
+    session_id: str, authorization: str, *, workload: ForkWorkload
+) -> None:
     url = get_runtime_context().get_knowledge_flow_base_url()
     async with httpx.AsyncClient(
-        timeout=18, trust_env=not loopback_service(url)
+        timeout=18, trust_env=not workload.loopback_only
     ) as client:
         response = await client.delete(
             f"{url}/internal/conversation-fork/office/{session_id}",
