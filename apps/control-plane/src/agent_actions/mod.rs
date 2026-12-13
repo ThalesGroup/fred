@@ -674,10 +674,10 @@ const BUSY: &str = "Work is under way on this document: processing for search, a
     version being stored, or its entry into or exit from search. It usually takes a minute \
     or two, longer for a large document, and does not end while you answer: until then \
     renaming, moving or deleting it is refused the same way, and so is that change to a \
-    copy just saved, which is processed too. Processing does not hold a new version: \
-    add_version replaces the content being processed. Nothing changed. Tell the person, \
-    and propose the change again in a later message; list_folder shows each document's \
-    processing.";
+    copy just saved, which is processed too. Processing alone does not hold a new version: \
+    add_version replaces the content being processed, unless the document is entering or \
+    leaving search. Nothing changed. Tell the person, and propose the change again in a \
+    later message; list_folder shows each document's processing.";
 
 /// What the model reads when another version, being stored, refuses a new version.
 const VERSION_PENDING: &str = "Another new version of this document is being stored \
