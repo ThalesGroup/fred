@@ -8,8 +8,9 @@
 //! the same folder or page again to rename it. Nothing is ever deleted: a removed
 //! phase or activity leaves its folder and page, documents included.
 //!
-//! Folders cannot move (`forbid_folder_move`): an activity moved to another phase
-//! gets a new folder under that phase, the old one stays where it is. A mapped
+//! The platform never moves a folder: an activity moved to another phase gets a new
+//! folder under that phase, the old one stays where it is. A folder a person moved
+//! keeps its id, so the map still finds it. A mapped
 //! folder or page the person deleted is created again. A live sibling with the
 //! planned name is reused, never overwritten.
 //!

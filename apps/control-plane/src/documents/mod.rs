@@ -11,6 +11,7 @@ pub(crate) mod exports;
 pub mod http;
 pub(crate) mod mcp;
 pub mod models;
+pub mod moves;
 pub(crate) mod names;
 pub mod object_store;
 pub mod powerpoint;

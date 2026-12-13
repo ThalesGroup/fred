@@ -1,6 +1,10 @@
 // Copyright Thales 2026
 // SPDX-License-Identifier: Apache-2.0
 //! SQL owns inclusion; the existing KF worker confirms the published vector projection.
+//!
+//! An inclusion command projects a document's current search facts onto its chunks: its
+//! inclusion and the placement search narrows candidates with. A move starts one that
+//! keeps the inclusion, so the worker rewrites the placement (`reproject`).
 use super::{Processing, conflict, models::*, store};
 use crate::{
     db,
@@ -70,6 +74,10 @@ pub struct RetrievalWork {
     pub operation_id: Uuid,
     pub manifest: Manifest,
     pub retrievable: bool,
+    /// The document's current space and folder path (`/<id>/…/`, empty for an
+    /// attachment), which its chunks carry for search to narrow candidates.
+    pub space_id: Uuid,
+    pub folder_path: String,
     pub confirmed: bool,
     pub phase: ProjectionPhase,
 }
@@ -205,19 +213,18 @@ impl Processing {
             }
             // Publication and confirmation both record verified projection state.
             _ if document.retrievable == input.retrievable => return Ok(document),
-            _ => {
-                let c = Command {
-                    id: Uuid::new_v4(),
-                    actor: actor.to_owned(),
-                    target: input.retrievable,
-                    phase: ProjectionPhase::Ready,
-                    confirmed: false,
-                };
-                // The database runs local and organization used-byte accounting.
-                sqlx::query("update document set retrieval_id=$2,retrieval_actor=$3,retrieval_target=$4,retrieval_phase=$5,retrieval_confirmed=false where id=$1")
-                    .bind(id).bind(c.id).bind(&c.actor).bind(c.target).bind(c.phase).execute(&mut *tx).await?;
-                c
-            }
+            _ => Command {
+                id: start(&mut tx, &[id], actor, Some(input.retrievable))
+                    .await?
+                    .0
+                    .first()
+                    .map(|(_, operation)| *operation)
+                    .ok_or(AppError::NotFound)?,
+                actor: actor.to_owned(),
+                target: input.retrievable,
+                phase: ProjectionPhase::Ready,
+                confirmed: false,
+            },
         };
         tx.commit().await?;
         super::dispatch::deliver_retrieval(&self.config, self.installation, id, command.id)
@@ -263,8 +270,10 @@ impl Processing {
         .fetch_optional(&self.pool)
         .await?
         .ok_or(AppError::NotFound)?;
-        let organization_id: Uuid = sqlx::query_scalar(
-            "select s.organization_id from document d join space s on s.id=d.space_id where d.id=$1",
+        // A move waits for this command's confirmation: the placement read here holds.
+        let (organization_id, space_id, folder_path): (Uuid, Uuid, String) = sqlx::query_as(
+            "select s.organization_id, d.space_id, coalesce(f.path, '') from document d
+             join space s on s.id=d.space_id left join folder f on f.id=d.folder_id where d.id=$1",
         )
         .bind(id)
         .fetch_one(&self.pool)
@@ -282,6 +291,8 @@ impl Processing {
             operation_id: operation,
             manifest: store::manifest(&self.pool, &published).await?,
             retrievable: c.target,
+            space_id,
+            folder_path,
             confirmed: c.confirmed,
             phase: c.phase,
         })
@@ -330,6 +341,76 @@ impl Processing {
         Ok(())
     }
 }
+/// Inclusion commands to deliver once their transaction committed: `(document, operation)`.
+#[derive(Debug, Default)]
+#[must_use = "deliver the commands once their transaction committed"]
+pub struct Reprojection(Vec<(Uuid, Uuid)>);
+
+/// Starts a new inclusion command, by `actor`, on each of `documents` that has published
+/// vectors and no unconfirmed command, in the caller's transaction. `target` is the
+/// inclusion to apply; none keeps each document's own, and only those in search get one.
+async fn start(
+    conn: &mut sqlx::PgConnection,
+    documents: &[Uuid],
+    actor: &str,
+    target: Option<bool>,
+) -> AppResult<Reprojection> {
+    // The database runs local and organization used-byte accounting.
+    let started = sqlx::query_as(
+        "update document d set retrieval_id=gen_random_uuid(), retrieval_actor=$2,
+            retrieval_target=coalesce($3, d.retrievable), retrieval_phase='ready', retrieval_confirmed=false
+         from generation g
+         where d.id=any($1) and g.id=d.published_generation and cardinality(g.vector_ordinals)>0
+            and not d.retrievable_pending and ($3 is not null or d.retrievable)
+         returning d.id, d.retrieval_id",
+    )
+    .bind(documents)
+    .bind(actor)
+    .bind(target)
+    .fetch_all(conn)
+    .await?;
+    Ok(Reprojection(started))
+}
+
+/// After a move of `documents` by `actor`, in the move's transaction: each one in search
+/// leaves it until its chunks carry the new placement, then comes back.
+pub(crate) async fn reproject(
+    conn: &mut sqlx::PgConnection,
+    documents: &[Uuid],
+    actor: &str,
+) -> AppResult<Reprojection> {
+    start(conn, documents, actor, None).await
+}
+
+impl Reprojection {
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    /// Hands each command to the worker. One not delivered keeps its document out of
+    /// search until the same inclusion is requested again, which delivers it.
+    pub async fn deliver(self, processing: Option<&Processing>) {
+        for (document, operation) in self.0 {
+            let delivered = match processing {
+                Some(p) => {
+                    super::dispatch::deliver_retrieval(
+                        &p.config,
+                        p.installation,
+                        document,
+                        operation,
+                    )
+                    .await
+                }
+                None => Err(anyhow::anyhow!("document processing is not configured")),
+            };
+            if let Err(error) = delivered {
+                tracing::warn!(document_id=%document, operation_id=%operation, error=%error,
+                    "Search projection after a move not delivered");
+            }
+        }
+    }
+}
+
 /// Tabular inclusion requires descriptors pointing only to verified manifest objects.
 fn published_tabular(metadata: &serde_json::Value, manifest: &Manifest) -> AppResult<bool> {
     let extensions = &metadata["extensions"];

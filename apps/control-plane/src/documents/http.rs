@@ -338,6 +338,35 @@ async fn rename_document(
     Ok(StatusCode::NO_CONTENT)
 }
 
+#[derive(serde::Deserialize, utoipa::ToSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct DocumentFolder {
+    /// A folder of the document's space; its current folder changes nothing.
+    folder_id: Uuid,
+}
+
+/// Move a drive document into another folder of its space. Its identity, name, contents
+/// and links stay. A document in search leaves it until its index follows, a moment later.
+#[utoipa::path(put,path="/documents/{id}/folder",params(("id"=Uuid,Path)),request_body=DocumentFolder,responses(
+(status=204,description="Moved, or already there"),
+(status=401,body=crate::error::ErrorBody),
+(status=403,body=crate::error::ErrorBody),
+(status=404,description="Unknown document or folder",body=crate::error::ErrorBody),
+(status=409,description="`name_conflict`: a document of that folder, or a pending upload, has this name; `processing_active`: processing or a search inclusion change is under way; `knowledge_base_managed`; `corpus_reindex_running`",body=crate::error::ErrorBody),
+(status=422,description="`other_space`: the folder is in another space",body=crate::error::ErrorBody),
+(status=503,body=crate::error::ErrorBody)
+))]
+async fn move_document(
+    State(s): State<AppState>,
+    person: crate::authorization::HumanActor,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiJson(req): ApiJson<DocumentFolder>,
+) -> AppResult<StatusCode> {
+    let processing = s.processing.as_deref();
+    super::moves::move_document(&s.pool, processing, person.uid(), id, req.folder_id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
 /// Add an uploaded file as a new version of a drive document. The document keeps its
 /// identity, name and links; the file needs its extension. A document never processed
 /// takes the version at once; a processed one when the version's processing publishes it,
@@ -470,6 +499,7 @@ pub fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(acknowledge))
         .routes(routes!(content))
         .routes(routes!(delete_document, rename_document))
+        .routes(routes!(move_document))
         .routes(routes!(add_version, versions).layer(DefaultBodyLimit::max(
             super::config::MAX_FILE_BYTES as usize + 64 * 1024,
         )))

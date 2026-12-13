@@ -320,6 +320,11 @@ async fn verify_terminal_replay(d: &Documents, p: &Processing, work: &Work, done
     );
     let recovered = p.retrieval_work(work.document_id, operation).await.unwrap();
     assert!(!recovered.confirmed);
+    // The command carries the placement the worker writes on the chunks.
+    assert_eq!(
+        (recovered.space_id, recovered.folder_path.as_str()),
+        (d.folder.space_id, d.folder.path.as_str())
+    );
     let callback = |step| RetrievalConfirmation {
         operation_id: operation,
         retrievable: false,

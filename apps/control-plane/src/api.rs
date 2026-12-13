@@ -628,6 +628,42 @@ async fn rename_folder(
     Ok(StatusCode::NO_CONTENT)
 }
 
+#[derive(Deserialize, utoipa::ToSchema)]
+#[serde(deny_unknown_fields)]
+struct FolderParent {
+    /// A folder of the same space, or null for its top level; the current parent changes
+    /// nothing.
+    parent_id: Option<Uuid>,
+}
+
+/// Move a folder, with its subfolders and documents, under another folder of its space or
+/// to its top level. Documents in search leave it until their index follows.
+#[utoipa::path(
+    put, path = "/folders/{id}/parent",
+    params(("id" = Uuid, Path)),
+    request_body = FolderParent,
+    responses(
+        (status = 204, description = "Moved, or already there"),
+        (status = 401, description = "Request failed", body = crate::error::ErrorBody),
+        (status = 403, description = "Request failed", body = crate::error::ErrorBody),
+        (status = 404, description = "Unknown folder or parent", body = crate::error::ErrorBody),
+        (status = 409, description = "`name_conflict`: a folder beside the destination has this name; `processing_active`: a document of the folder is being processed or changing search inclusion; `knowledge_base_managed`; `move_too_large`; `corpus_reindex_running`", body = crate::error::ErrorBody),
+        (status = 422, description = "`other_space`, `folder_cycle`, or more than 15 levels", body = crate::error::ErrorBody),
+        (status = 500, description = "Request failed", body = crate::error::ErrorBody),
+    )
+)]
+async fn move_folder(
+    State(s): State<AppState>,
+    person: authorization::HumanActor,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiJson(req): ApiJson<FolderParent>,
+) -> AppResult<StatusCode> {
+    let processing = s.processing.as_deref();
+    crate::documents::moves::move_folder(&s.pool, processing, person.uid(), id, req.parent_id)
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct DeleteFolderQuery {
@@ -1295,6 +1331,7 @@ fn registrations() -> OpenApiRouter<AppState> {
         .merge(crate::lifecycle::conversation_retention::routes())
         .routes(routes!(grant, revoke))
         .routes(routes!(rename_folder, delete_folder))
+        .routes(routes!(move_folder))
         .routes(routes!(authorize_document))
         .routes(routes!(authorize_scope))
         .merge(crate::documents::http::routes())

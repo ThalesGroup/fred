@@ -35,6 +35,8 @@ mod business_process_workspace;
 mod content_bucket;
 #[path = "support/creation_assistant.rs"]
 mod creation_assistant;
+#[path = "support/document_moves.rs"]
+mod document_moves;
 #[path = "support/document_rename.rs"]
 mod document_rename;
 #[path = "support/document_storage.rs"]
@@ -537,14 +539,6 @@ async fn placement_is_immutable_and_folders_stay_in_their_space() {
             "update space set personal_owner = 'alice' where id = '{}'",
             team.id
         ),
-        format!(
-            "update folder set space_id = '{}' where id = '{}'",
-            org.id, folder.id
-        ),
-        format!(
-            "update document set folder_id = null where id = '{}'",
-            doc.id
-        ),
     ];
     for statement in moves {
         let refused = sqlx::query(AssertSqlSafe(statement.clone()))
@@ -555,6 +549,36 @@ async fn placement_is_immutable_and_folders_stay_in_their_space() {
             error.contains("placement is immutable"),
             "{statement}: {error}"
         );
+    }
+    // Folders and documents move inside their space only, a document between folders.
+    for (statement, expected) in [
+        (
+            format!(
+                "update folder set space_id = '{}' where id = '{}'",
+                org.id, folder.id
+            ),
+            "folder space is immutable",
+        ),
+        (
+            format!(
+                "update document set space_id = '{}' where id = '{}'",
+                org.id, doc.id
+            ),
+            "document space is immutable",
+        ),
+        (
+            format!(
+                "update document set folder_id = null where id = '{}'",
+                doc.id
+            ),
+            "between folders",
+        ),
+    ] {
+        let refused = sqlx::query(AssertSqlSafe(statement.clone()))
+            .execute(&e.pool)
+            .await;
+        let error = refused.expect_err(&statement).to_string();
+        assert!(error.contains(expected), "{statement}: {error}");
     }
     let elsewhere = document(org.id, Some(folder.id), "wrong-space.pdf");
     assert!(
