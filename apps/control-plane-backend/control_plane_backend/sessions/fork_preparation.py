@@ -17,11 +17,11 @@ from fred_core.common import TeamId
 from fred_core.scheduler import SchedulerBackend, resolve_scheduler_backend
 from fred_sdk.contracts.execution import MANAGED_FORK_SESSION_PREFIX
 from pydantic import BaseModel, Field, JsonValue, TypeAdapter, ValidationError
-from sqlalchemy import select, text, update
+from sqlalchemy import select, update
 from temporalio import activity
 from temporalio.exceptions import ApplicationError
 
-from control_plane_backend.models.base import utcnow
+from control_plane_backend.models.base import lock_sqlite_writer, utcnow
 from control_plane_backend.models.session_metadata_models import SessionMetadataRow
 from control_plane_backend.sessions.attachment_store import copy_fork_attachments
 from control_plane_backend.sessions.fork_state import (
@@ -346,13 +346,6 @@ def _check_existing_reservation(
     return record
 
 
-async def _lock_sqlite_writer(session: AsyncSession) -> None:
-    # SQLite ignores FOR UPDATE. Serialize the short read/modify/write
-    # transactions before reading the generation, never across Runtime I/O.
-    if session.get_bind().dialect.name == "sqlite":
-        await session.execute(text("BEGIN IMMEDIATE"))
-
-
 async def retry_conversation_fork(
     *, deps: ProductServiceDependencies, team_id: TeamId, user_id: str, session_id: str
 ) -> SessionMetadataRecord:
@@ -360,7 +353,7 @@ async def retry_conversation_fork(
     if provider is None or not _fork_enabled(deps):
         raise HTTPException(503, "fork_service_unavailable")
     async with provider()() as session, session.begin():
-        await _lock_sqlite_writer(session)
+        await lock_sqlite_writer(session)
         row = await session.scalar(
             select(SessionMetadataRow)
             .where(
@@ -426,7 +419,7 @@ async def finish_fork(
     if provider is None:
         raise RuntimeError("Fork preparation has no session store")
     async with provider()() as session, session.begin():
-        await _lock_sqlite_writer(session)
+        await lock_sqlite_writer(session)
         pending = await lock_pending_fork(session, work)
         if pending is None:
             return

@@ -58,7 +58,15 @@ storage:
     sqlite_path: "~/.fred/fred.sqlite3"
 
 scheduler:
-  enabled: false
+  enabled: true
+  backend: memory
+
+preparation:
+  enabled_capabilities:
+    - ppt_builder
+    - word_template
+  per_capability_concurrency:
+    word_template: 4
 
 platform:
   control_plane_url: "http://localhost:8222/control-plane/v1"

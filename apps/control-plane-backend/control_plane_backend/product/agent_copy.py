@@ -60,6 +60,7 @@ from control_plane_backend.agent_instances.store import (
     AgentNameAlreadyExistsError,
 )
 from control_plane_backend.capabilities.authz import usable_capability_ids
+from control_plane_backend.capability_preparations.delivery import schedule_preparations
 from control_plane_backend.capability_preparations.admission import (
     cleanup_staged_assets,
     persist_agent_preparations,
@@ -611,7 +612,7 @@ async def copy_agent_instance_to_team(
         async with deps.get_sql_session_factory()() as session:
             async with session.begin():
                 created_record = await store.create(copy, session=session)
-                await persist_agent_preparations(
+                new_preparations = await persist_agent_preparations(
                     session,
                     owner_id=new_instance_id,
                     team_id=str(target_team_id),
@@ -621,6 +622,7 @@ async def copy_agent_instance_to_team(
                     capability_config=kept,
                     staged=staged,
                 )
+        schedule_preparations(deps, new_preparations)
         return created_record
 
     try:

@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Awaitable, Callable
 
 import httpx
-from fastapi import Request
+from fastapi import BackgroundTasks, Request
 from fred_core.kpi.base_kpi_writer import BaseKPIWriter
 from fred_core.security.fork_workload import ForkWorkload, uses_loopback_credential
 from fred_core.sql import make_session_factory
@@ -143,6 +143,8 @@ class ProductServiceDependencies:
     get_content_store: Callable[[], ContentStore] | None = None
     get_service_bearer: Callable[[], Awaitable[str]] | None = None
     fork_workload: ForkWorkload = ForkWorkload()
+    background_tasks: BackgroundTasks | None = None
+    preparation_ids: list[str] | None = None
 
 
 def build_product_service_dependencies(
@@ -215,7 +217,9 @@ def build_product_service_dependencies(
     )
 
 
-def get_product_service_dependencies(request: Request) -> ProductServiceDependencies:
+def get_product_service_dependencies(
+    request: Request, background_tasks: BackgroundTasks
+) -> ProductServiceDependencies:
     """
     Resolve request-scoped product-service collaborators from FastAPI state.
 
@@ -230,4 +234,6 @@ def get_product_service_dependencies(request: Request) -> ProductServiceDependen
     Example:
     - `deps: ProductServiceDependencies = Depends(get_product_service_dependencies)`
     """
-    return build_product_service_dependencies(get_application_container(request))
+    deps = build_product_service_dependencies(get_application_container(request))
+    deps.background_tasks = background_tasks
+    return deps

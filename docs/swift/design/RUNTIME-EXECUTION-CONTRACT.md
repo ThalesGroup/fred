@@ -8003,3 +8003,21 @@ finishes the reply.
 Conversation forks copy the immutable revision payloads referenced by
 retained checkpoints and give the branch its own heads. The model
 receives diagram summaries, selected elements and edit results on demand.
+
+### 8.128 Local capability preparation delivery (2026-12-12)
+
+When the enabled scheduler resolves to `memory` and preparation capabilities
+are configured, the single-user Runtime mounts a private loopback route,
+`POST /internal/capability-preparations/{id}/run`. It is excluded from OpenAPI.
+The Control Plane calls it from a FastAPI background task after committing the
+asset references and sending the public response. It holds no SQL connection
+during that call. The Runtime validates the per-preparation token through the
+Control Plane before reading files or calling Knowledge Flow.
+
+The API uses the worker's installed preparation hooks, concurrency limits,
+artifact store and result callbacks. Word analyses run concurrently and combine
+in upload order. A failed combination can delete the attempt's files only after
+the Control Plane accepts the failure. A superseded or expired attempt cannot
+publish. Local retry creates a new preparation ID with the original inputs.
+The Temporal dispatcher and worker retain their existing delivery and retry
+policy. See the [local setup and recovery guide](../ops/migrations/local-template-preparation.md).

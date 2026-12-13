@@ -16,6 +16,8 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import DeclarativeBase
 
 
@@ -45,3 +47,15 @@ def utcnow() -> datetime:
     """
 
     return datetime.now(timezone.utc)
+
+
+def as_utc(value: datetime) -> datetime:
+    """SQLite reads UTC timestamps without the original offset."""
+    return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+
+
+async def lock_sqlite_writer(session: AsyncSession) -> None:
+    # SQLite ignores FOR UPDATE. Serialize the short read/modify/write
+    # transactions before reading mutable state, never across Runtime I/O.
+    if session.get_bind().dialect.name == "sqlite":
+        await session.execute(text("BEGIN IMMEDIATE"))

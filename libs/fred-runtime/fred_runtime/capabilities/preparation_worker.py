@@ -1,6 +1,6 @@
 # Copyright Thales 2026
 # SPDX-License-Identifier: Apache-2.0
-"""Generic Temporal worker for installed capability preparation hooks."""
+"""Shared capability preparation operations and their Temporal worker."""
 
 from __future__ import annotations
 
@@ -244,7 +244,9 @@ class CapabilityPreparationActivities:
                 activity.heartbeat()
                 await asyncio.sleep(30)
 
-        heartbeat_task = asyncio.create_task(heartbeat_loop())
+        heartbeat_task = (
+            asyncio.create_task(heartbeat_loop()) if activity.in_activity() else None
+        )
         try:
             async with self._semaphores[work.capability_id]:
                 result = await asyncio.wait_for(
@@ -264,8 +266,9 @@ class CapabilityPreparationActivities:
             await artifacts.cleanup_failed_attempt()
             raise
         finally:
-            heartbeat_task.cancel()
-            await asyncio.gather(heartbeat_task, return_exceptions=True)
+            if heartbeat_task is not None:
+                heartbeat_task.cancel()
+                await asyncio.gather(heartbeat_task, return_exceptions=True)
 
     @activity.defn(name="complete_parallel_preparation")
     async def complete_parallel_preparation(
@@ -329,6 +332,12 @@ class CapabilityPreparationActivities:
         work = await self._work(preparation_id, worker_token)
         if work is None or work.attempt != attempt:
             return
+        await self._publish_parallel_failure(work, attempt, worker_token)
+
+    async def _publish_parallel_failure(
+        self, work: PreparationWork, attempt: int, worker_token: str
+    ) -> httpx.Response:
+        preparation_id = str(work.preparation_id)
         response = await self._client.post(
             f"/internal/capability-preparations/{preparation_id}/result",
             json={
@@ -341,14 +350,62 @@ class CapabilityPreparationActivities:
         )
         response.raise_for_status()
         logger.warning(
-            "Parallel preparation failed: capability=%s preparation=%s attempt=%s",
+            "Parallel preparation failure reported: capability=%s preparation=%s attempt=%s",
             work.capability_id,
             preparation_id,
             attempt,
         )
+        return response
+
+    async def run_in_process(
+        self, preparation_id: str, worker_token: str, enabled: tuple[str, ...]
+    ) -> bool:
+        """Run one user-requested attempt. Only Temporal retries automatically."""
+        work = await self._work(preparation_id, worker_token)
+        if work is None or work.attempt or work.capability_id not in enabled:
+            return False
+        _, spec = self._capability(work)
+        async with asyncio.timeout(spec.timeout_seconds):
+            if not spec.parallel_assets:
+                await self.prepare_once(
+                    preparation_id, 1, worker_token, retry_on_failure=False
+                )
+            elif await self.begin_parallel_preparation(preparation_id, 1, worker_token):
+                # TaskGroup waits for sibling cancellation before cleanup. Keep
+                # input order when combining the individual Word analyses.
+                try:
+                    async with asyncio.TaskGroup() as group:
+                        tasks = [
+                            group.create_task(
+                                self.prepare_capability_asset(
+                                    preparation_id, 1, index, worker_token
+                                )
+                            )
+                            for index in range(len(work.assets))
+                        ]
+                    await self.complete_parallel_preparation(
+                        preparation_id,
+                        1,
+                        [task.result() for task in tasks],
+                        worker_token,
+                    )
+                except Exception:
+                    # An interrupted acknowledgement can hide a committed
+                    # success. Never delete a published library.
+                    failure = await self._publish_parallel_failure(
+                        work, 1, worker_token
+                    )
+                    if failure.json()["accepted"] is True:
+                        await self.cleanup_parallel_preparation(preparation_id, 1)
+        return True
 
     async def prepare_once(
-        self, preparation_id: str, attempt: int, worker_token: str
+        self,
+        preparation_id: str,
+        attempt: int,
+        worker_token: str,
+        *,
+        retry_on_failure: bool = True,
     ) -> None:
         headers = {"X-Preparation-Token": worker_token}
         response = await self._client.post(
@@ -400,7 +457,7 @@ class CapabilityPreparationActivities:
             }
         except Exception as exc:
             await artifacts.cleanup_failed_attempt()
-            if attempt < work.max_attempts:
+            if retry_on_failure and attempt < work.max_attempts:
                 logger.warning(
                     "Capability preparation attempt failed: capability=%s preparation=%s attempt=%s error_type=%s",
                     work.capability_id,
