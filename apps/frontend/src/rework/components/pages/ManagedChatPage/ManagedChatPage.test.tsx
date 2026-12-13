@@ -790,9 +790,10 @@ describe("ManagedChatPage new conversation action", () => {
       const expectPreparing = () => {
         expect(container.querySelector('[role="region"] [role="status"]')?.textContent).toBe("chatbot.fork.preparing");
         expect(container.querySelector('[role="region"] svg')).not.toBeNull();
-        expect(
-          container.querySelector('[data-testid="composer"], [data-testid="thread"], [data-tour="chat-title"]'),
-        ).toBeNull();
+        expect(container.querySelector('[data-testid="thread"]')).toBeNull();
+        expect(container.querySelector('[data-tour="chat-title"]:disabled')).not.toBeNull();
+        expect(composer().getAttribute("data-composer-disabled")).toBe("true");
+        expect(composer().closest("[inert]")).not.toBeNull();
         expect(container.querySelector('button[aria-label="chatbot.newConversation"]')).toBeNull();
       };
       expectPreparing();
@@ -807,7 +808,21 @@ describe("ManagedChatPage new conversation action", () => {
       act(() => root.render(<ManagedChatPage />));
       expect(container.textContent).toContain("chatbot.fork.retry");
       expect(container.textContent).not.toContain("chatbot.fork.preparing");
-      chatValue = { ...baseChatValue([]), sessionId: "fork-1", sessionData: { fork_status: "ready" } };
+      chatValue.sessionData = { fork_status: "ready" };
+      chatValue.isHistorySettled = false;
+      act(() => root.render(<ManagedChatPage />));
+      expectPreparing();
+      chatValue = {
+        ...baseChatValue([]),
+        sessionId: "fork-1",
+        sessionData: { fork_status: "ready" },
+        isHydratingAttachments: true,
+        hasAttachmentInventory: false,
+      };
+      act(() => root.render(<ManagedChatPage />));
+      expectPreparing();
+      chatValue.isHydratingAttachments = false;
+      chatValue.hasAttachmentInventory = true;
       act(() => root.render(<ManagedChatPage />));
       expect(container.textContent).not.toContain("chatbot.fork.preparing");
       expect(composer().getAttribute("data-composer-disabled")).toBe("false");

@@ -18,6 +18,7 @@ import { TOUR_ANCHORS } from "@rework/features/onboarding/tourAnchors";
 import styles from "./SessionTitleEditor.module.css";
 
 interface SessionTitleEditorProps {
+  disabled?: boolean;
   title: string;
   onCommit: (title: string) => void;
   maxLength?: number;
@@ -25,7 +26,7 @@ interface SessionTitleEditorProps {
 
 type TitleFocusReturn = "save" | "cancel" | null;
 
-export function SessionTitleEditor({ title, onCommit, maxLength = 120 }: SessionTitleEditorProps) {
+export function SessionTitleEditor({ title, onCommit, disabled, maxLength = 120 }: SessionTitleEditorProps) {
   const { t } = useTranslation();
   const untitled = t("chatbot.sessionTitleEditor.untitled");
   const singleLineTitle = title.replace(/[\r\n]+/g, " ").trim();
@@ -68,6 +69,7 @@ export function SessionTitleEditor({ title, onCommit, maxLength = 120 }: Session
       </span>
       <input
         ref={focusEditor}
+        disabled={disabled}
         type="text"
         className={`${styles.control} ${styles.field}`}
         data-tour={TOUR_ANCHORS.chatTitleEditor}
@@ -87,6 +89,7 @@ export function SessionTitleEditor({ title, onCommit, maxLength = 120 }: Session
   ) : (
     <button
       ref={focusTitle}
+      disabled={disabled}
       type="button"
       className={`${styles.control} ${styles.trigger}`}
       data-tour={TOUR_ANCHORS.chatTitle}

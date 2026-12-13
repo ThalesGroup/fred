@@ -122,6 +122,7 @@ export function useManagedChat({
   const sessionId = searchParams.get("session") || null;
   const [input, setInput] = useState("");
   const pendingStartRef = useRef<string | null>(null);
+  const [retryingSubmission, setRetryingSubmission] = useState<string | null>(null);
   const executionDisabledRef = useRef(false);
   const locallyCreatedSessionIdRef = useRef<string | null>(null);
   const sessionCreateFailedIdRef = useRef<Set<string>>(new Set());
@@ -1229,10 +1230,16 @@ export function useManagedChat({
       if (!text || !sessionId) return;
       pendingStartRef.current = messageId;
       if (pending?.metadata?.extras?.steering_submission) {
-        const submitted = await steerActiveTurn(sessionId, messageId, text);
-        if (submitted !== "accepted") {
-          if (submitted === "rejected") showWarn({ summary: t("chatbot.steering.unavailable") });
-          return;
+        // An uncertain row keeps its status while the retry is in flight.
+        setRetryingSubmission(sessionId);
+        try {
+          const submitted = await steerActiveTurn(sessionId, messageId, text);
+          if (submitted !== "accepted") {
+            if (submitted === "rejected") showWarn({ summary: t("chatbot.steering.unavailable") });
+            return;
+          }
+        } finally {
+          setRetryingSubmission((current) => (current === sessionId ? null : current));
         }
       }
       const accepted = await sendTurn(text, undefined, undefined, undefined, messageId);
@@ -1701,6 +1708,7 @@ export function useManagedChat({
     selectHitlTab,
     resumingAgentQuestionSessionId: resumingHitl?.payload.stage === "agent_question" ? resumingHitl.session_id : null,
     isResumingHitl: resumingHitl?.session_id === sessionId,
+    isRetryingSubmission: sessionId !== null && retryingSubmission === sessionId,
     hitlFreeText,
     setHitlFreeText: setSelectedHitlFreeText,
     selectedLibraryIds: composer.selectedLibraryIds,

@@ -245,7 +245,7 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
     chat.sessionId,
     chat.executionDisabled,
     chat.threadMessages,
-    chat.waitResponse || Boolean(chat.pendingHitl) || chat.isResumingHitl,
+    chat.waitResponse || Boolean(chat.pendingHitl) || chat.isResumingHitl || chat.isRetryingSubmission,
   );
   const forkBusy = fork.queued || fork.busy;
   const forkStatus = chat.sessionData?.fork_status;
@@ -253,8 +253,17 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
   // A queued command stays silent until the reservation actually starts.
   const loadingBranch =
     chat.sessionId?.startsWith("fork-") && !chat.sessionData && !chat.sessionUnavailable && !chat.sessionNotFound;
+  const openingBranch =
+    forkStatus === "ready" &&
+    !chat.historyUnavailable &&
+    ((!chat.isHistorySettled && !chat.threadMessages.length) ||
+      (chat.isHistorySettled && chat.isHydratingAttachments && !chat.hasAttachmentInventory));
   const preparingFork =
-    fork.busy || loadingBranch || forkStatus === "preparing" || (forkStatus === "failed" && fork.retrying);
+    fork.busy ||
+    loadingBranch ||
+    openingBranch ||
+    forkStatus === "preparing" ||
+    (forkStatus === "failed" && fork.retrying);
   const forkPending = preparingFork || forkStatus === "failed";
   const forkSourceId = chat.sessionData?.fork_source_session_id;
   const forkSourceStatus = chat.sessionData?.fork_source_status;
@@ -409,7 +418,7 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
     !chat.executionDisabled &&
     !chat.historyUnavailable;
 
-  const showThread = !chat.sessionNotFound && !isInitialState && !forkPending;
+  const showThread = !chat.sessionNotFound && !isInitialState;
   const attachmentsCount = chat.persistedAttachments.length + chat.pendingAttachmentCleanup.length;
 
   const conversationTokens = useMemo(() => conversationTokenTotals(chat.threadMessages), [chat.threadMessages]);
@@ -1042,10 +1051,11 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
                           <Chip size="large" leading={agentChipIcon} label={chat.agentDisplayName} />
                         </div>
                       )}
-                      {!forkPending && chat.sessionId && chat.sessionTitle != null && (
+                      {chat.sessionId && chat.sessionTitle != null && (
                         <SessionTitleEditor
                           key={chat.sessionId}
                           title={chat.sessionTitle}
+                          disabled={preparingFork}
                           onCommit={chat.commitTitle}
                         />
                       )}
@@ -1141,7 +1151,7 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
                       <div className={styles.forkNotice}>
                         {preparingFork ? (
                           <span role="status">
-                            <Spinner size={28} decorative />
+                            <Spinner size={18} decorative />
                             {t("chatbot.fork.preparing")}
                           </span>
                         ) : (
@@ -1200,7 +1210,7 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
                       />
                     )}
                   </div>
-                  {showThread && (
+                  {showThread && !forkPending && (
                     <ConversationOutlineRail
                       turnIds={outlineTurnIds}
                       activeId={activeTurnId}
@@ -1222,8 +1232,8 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
                 )}
 
                 {showThread && (
-                  <div className={styles.inputOverlay} data-tour={selectedPromptAnchor}>
-                    {(chat.historyUnavailable || chat.sessionUnavailable) && (
+                  <div className={styles.inputOverlay} data-tour={selectedPromptAnchor} inert={preparingFork}>
+                    {!forkPending && (chat.historyUnavailable || chat.sessionUnavailable) && (
                       <p className={styles.conversationNotice} role="status">
                         {t("chatbot.historyUnavailable")}
                       </p>
@@ -1364,12 +1374,13 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
         </div>
         {/* /pageBody */}
 
-        {!chat.sessionNotFound && !forkPending && (
+        {!chat.sessionNotFound && (
           <>
             {/* Launcher rail — page-root sibling of the body, outside the cards, at
             the far right. */}
             <ChatLauncherRail
-              capabilityIds={panelCapabilityIds}
+              inert={preparingFork}
+              capabilityIds={forkPending ? [] : panelCapabilityIds}
               activeKey={activeCapabilityKey}
               onActiveKeyChange={handleCapabilityPanelChange}
               launchers={railLaunchers}

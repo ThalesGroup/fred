@@ -4175,9 +4175,9 @@ Completed assistant replies with a durable checkpoint offer **Branch from this
 reply** in their action bar. The new session uses the source title. Its sidebar
 row shows a fork icon and an indeterminate spinner while the Control Plane
 reports preparation. The branch opens automatically if the user is still
-viewing the source when the reservation returns. A centered spinner replaces
-the conversation controls during reservation, the initial branch lookup and
-preparation. Other conversations remain accessible. A queued command shows
+viewing the source when the reservation returns. The same centered spinner and
+disabled composer appear for local and Temporal forks during reservation,
+preparation and the initial load of the transcript and attachments. Other conversations remain accessible. A queued command shows
 no spinner until reservation begins. The chat shows retryable failures inline
 and links to the source
 when it is available. Deleted or unavailable source labels are plain text.

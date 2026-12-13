@@ -40,7 +40,7 @@ Si la préparation échoue, ouvrez la branche et choisissez **Relancer la prépa
 si cette option apparaît. Vous reprendrez la même branche.
 
 Pendant la copie, un indicateur apparaît au centre de la conversation et
-dans la liste à gauche. Le champ de saisie et les outils réapparaissent dès
+dans la liste à gauche. Le champ de saisie et les outils se réactivent dès
 que la branche est prête. Elle récupère les pièces jointes
 envoyées avant la réponse choisie et encore disponibles, ainsi que les exports
 Office dont la version est identifiable. Vous pouvez reprendre l'édition dans

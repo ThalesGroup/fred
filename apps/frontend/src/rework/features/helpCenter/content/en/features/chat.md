@@ -38,7 +38,7 @@ If preparation fails, open the branch and choose **Retry preparation** when
 available. This retries the same branch.
 
 While the branch is being prepared, a spinner appears in the conversation
-and in the sidebar. The input field and tools return when the branch is
+and in the sidebar. The input field and tools become available again when the branch is
 ready. It inherits attachments sent by the selected reply
 that are still available, along with Office exports whose versions can be
 identified. You can resume editing in the chat when the reply captured the

@@ -48,6 +48,7 @@ export interface ChatLauncher {
 }
 
 export interface ChatLauncherRailProps {
+  inert?: boolean;
   /** The session's active capability ids (`selected_capability_ids`). */
   capabilityIds: readonly string[];
   /** Currently open capability panel key, or `null`. */
@@ -119,6 +120,7 @@ function PanelLauncher({
 }
 
 export function ChatLauncherRail({
+  inert,
   capabilityIds,
   activeKey,
   onActiveKeyChange,
@@ -133,7 +135,7 @@ export function ChatLauncherRail({
   if (entries.length === 0 && launchers.length === 0 && footerLaunchers.length === 0) return null;
 
   return (
-    <div className={styles.rail} data-shell-rail data-tour={TOUR_ANCHORS.chatPanels}>
+    <div className={styles.rail} inert={inert} data-shell-rail data-tour={TOUR_ANCHORS.chatPanels}>
       {launchers.map((launcher) => (
         <RailButton
           key={launcher.key}
