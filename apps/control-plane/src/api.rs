@@ -624,14 +624,7 @@ async fn rename_folder(
     ApiPath(id): ApiPath<Uuid>,
     ApiJson(req): ApiJson<Rename>,
 ) -> AppResult<StatusCode> {
-    let folder = db::folder(&s.pool, id).await?;
-    let (mut tx, _) =
-        spaces::governance_mutation(&s.pool, person.uid(), folder.space_id, Permission::Write)
-            .await?;
-    db::folder(&mut *tx, id).await?;
-    crate::knowledge_bases::documents::require_manual_folder(&mut *tx, id).await?;
-    db::rename_folder(&mut *tx, id, &spaces::folder_name(&req.name)?).await?;
-    tx.commit().await?;
+    spaces::rename_folder(&s.pool, person.uid(), id, &req.name).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

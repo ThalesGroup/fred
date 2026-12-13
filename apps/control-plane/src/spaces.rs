@@ -1103,3 +1103,44 @@ pub(crate) async fn create_folder_in_transaction(
     let folder = db::insert_folder(&mut *conn, &folder).await?;
     Ok(folder)
 }
+
+/// Renames a live folder for `caller`, who needs Write on its space; a folder that already
+/// has the name is left as it is.
+pub async fn rename_folder(pool: &PgPool, caller: &str, id: Uuid, name: &str) -> AppResult<()> {
+    let space_id = db::folder(pool, id).await?.space_id;
+    let (mut tx, _) = governance_mutation(pool, caller, space_id, Permission::Write).await?;
+    rename_folder_in(&mut tx, space_id, id, name).await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+/// Renames live folder `id` of `space_id`, in the caller's authorized transaction under
+/// the exclusive organization lock; false when it already had the name. Refuses a folder a
+/// knowledge base manages and a name another folder of the same parent has.
+pub(crate) async fn rename_folder_in(
+    conn: &mut PgConnection,
+    space_id: Uuid,
+    id: Uuid,
+    name: &str,
+) -> AppResult<bool> {
+    let name = folder_name(name)?;
+    let folder = db::folder(&mut *conn, id).await?;
+    if folder.space_id != space_id {
+        return Err(AppError::NotFound);
+    }
+    crate::knowledge_bases::documents::require_manual_folder(&mut *conn, id).await?;
+    if folder.name == name {
+        return Ok(false);
+    }
+    if db::folder_named(&mut *conn, space_id, folder.parent_id, &name)
+        .await?
+        .is_some()
+    {
+        return Err(crate::documents::conflict(
+            "name_conflict",
+            "A folder with this name already exists here",
+        ));
+    }
+    db::rename_folder(&mut *conn, id, &name).await?;
+    Ok(true)
+}
