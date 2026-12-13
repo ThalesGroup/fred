@@ -1074,7 +1074,7 @@
     },
     "document_organization": {
       "name": "Document folders",
-      "description": "Lets the assistant browse the space's folders, create a folder and save a document there, always after your approval."
+      "description": "Lets the assistant browse the space's folders, create a folder, and save, rename or delete a document there, always after your approval."
     }
   },
   "chatbot": {

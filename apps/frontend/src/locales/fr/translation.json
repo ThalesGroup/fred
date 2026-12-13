@@ -1074,7 +1074,7 @@
     },
     "document_organization": {
       "name": "Dossiers de documents",
-      "description": "Permet à l'assistant de parcourir les dossiers de l'espace, de créer un dossier et d'y enregistrer un document, toujours après votre accord."
+      "description": "Permet à l'assistant de parcourir les dossiers de l'espace, de créer un dossier, d'y enregistrer, renommer ou supprimer un document, toujours après votre accord."
     }
   },
   "chatbot": {
