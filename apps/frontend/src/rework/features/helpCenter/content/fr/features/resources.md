@@ -81,9 +81,11 @@ retirez ses pièces jointes les plus lourdes et enregistrez-le à nouveau.
 Si un document porte déjà le même nom dans la bibliothèque visée, la plateforme vous le
 dit **avant** d'envoyer quoi que ce soit, et vous laisse choisir :
 
+- **Remplacer** : votre fichier devient une nouvelle version du document déjà
+  présent, qui garde son nom, son dossier et ses liens ; la version précédente
+  reste disponible un temps (voir plus bas).
 - **Ignorer** : votre fichier est écarté de l'import, le document déjà présent
-  ne bouge pas. Pour mettre ce document à jour avec votre fichier, ajoutez-en
-  une nouvelle version (voir plus bas).
+  ne bouge pas.
 
 Vous pouvez répondre en une fois pour tous les fichiers concernés, ou fichier
 par fichier. Le même nom dans une **autre** bibliothèque n'est pas un doublon :

@@ -350,7 +350,7 @@ Companion to [what an assistant may write](03-security.md#37-what-an-assistant-m
 A delegated call writes no space content. Wiki routes refuse a delegated Write;
 a delegated proposal is a draft bound to the conversation of the admitted turn.
 The documents MCP reads folders with the person's rights. Its folder creation,
-saves and new versions, and the process MCP's deliverable link, are agent actions: the delegated
+saves, new versions, renames and deletions, and the process MCP's deliverable link, are agent actions: the delegated
 call validates the input with the person's rights and inserts a proposal bound to
 the live conversation of the asserted agent (`agent_action`), which is
 conversation state, not space content. Its identity is the invocation (the

@@ -205,11 +205,13 @@ deliverable "DCE summary".
 creates a folder and saves a document in it: an attachment, a file it produced,
 a document it is writing or a document of the space. It can also add a new
 version of a document of the space from one of these files: the document keeps
-its name, folder and links, and the previous version stays available.
+its name, folder and links, and the previous version stays available. It can
+also rename or delete a document or a folder.
 
-**Always with your approval** — before each creation, save or new version, a
-card shows you the action, the document's name, the folder and the space.
-**Save**, **Create** or **Add version** does it with your rights; **Refuse** changes nothing. One card covers
+**Always with your approval** — before each creation, save, new version, rename
+or deletion, a card shows you the action, the name of the document or folder,
+the folder it is in and the space. **Save**, **Create**, **Add version**,
+**Rename** or **Delete** does it with your rights; **Refuse** changes nothing. One card covers
 one action; if it fails, **Try again** runs it again.
 
 **Where drafts live** — a document the agent is writing stays in the
@@ -223,7 +225,10 @@ also save it yourself from that panel.
 you can add documents there. It saves a copy: if the name is taken, the copy
 gets a number, and the agent can then propose a new version of the existing
 document instead. If the document changed between its proposal and your
-approval, the new version is not added.
+approval, the new version is not added. It deletes only a folder with no
+document in it, its empty subfolders going with it; for a folder holding
+documents, it tells you and proposes nothing. A deleted document disappears as
+if you had deleted it yourself.
 
 **An example** — "File the minutes you just wrote in the Meetings folder." The
 agent shows you the card; you accept, and the document appears in the folder.

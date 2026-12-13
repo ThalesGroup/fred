@@ -196,13 +196,19 @@ conversation.
 
 ## Accepter ce que l'agent propose
 
-Un agent ne range rien dans l'espace sans vous. Quand il veut créer un dossier,
-enregistrer un document, ajouter une nouvelle version d'un document ou relier un
-document à un livrable du processus, une carte s'affiche dans la conversation.
-Elle nomme l'espace, le dossier, le nom que prendra le document ou le dossier,
-et l'agent qui le demande. Son bouton (**Créer**, **Enregistrer**, **Ajouter la
-version** ou **Relier**) le fait avec vos droits du moment ;
+Un agent ne range rien dans l'espace sans vous. Quand il veut créer, renommer
+ou supprimer un dossier, enregistrer, renommer ou supprimer un document, ajouter
+une nouvelle version d'un document ou relier un document à un livrable du
+processus, une carte s'affiche dans la conversation. Elle nomme l'espace, le
+dossier, le nom que prendra le document ou le dossier, et l'agent qui le
+demande. Son bouton (**Créer**, **Enregistrer**, **Renommer**, **Supprimer**,
+**Ajouter la version** ou **Relier**) le fait avec vos droits du moment ;
 **Refuser** ne change rien, et l'agent en est informé.
+
+Sur une carte de suppression, le bouton **Supprimer** est en rouge : vérifiez
+le nom avant d'accepter. Un
+document supprimé disparaît de l'espace et de la recherche, comme si vous
+l'aviez supprimé vous-même.
 
 Si l'action échoue, par exemple parce que l'espace est plein, la carte dit
 pourquoi et reste ouverte : **Réessayer** relance la même action. Une carte

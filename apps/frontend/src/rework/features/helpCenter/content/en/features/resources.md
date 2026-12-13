@@ -77,9 +77,11 @@ heaviest attachments and save it again.
 If the target library already holds a document of the same name, the platform says so
 **before** sending anything, and lets you choose:
 
+- **Replace**: your file becomes a new version of the document already there,
+  which keeps its name, folder and links; the previous version stays available
+  for a while (see below).
 - **Skip**: your file is left out of the import, and the document already there
-  is untouched. To update that document with your file, add a new version of it
-  (see below).
+  is untouched.
 
 You can answer once for every file concerned, or file by file. The same name in
 **another** library is not a duplicate: those are two independent documents.

@@ -33,8 +33,9 @@ Use the normal fresh-install deployment procedure. Migration `0008`:
   ones still kept;
 - lets a document never processed take a person's stored-only version at once
   (`protect_document_current`), keeps the replaced content for `keep_replaced`
-  (`retire_document_contents`) and makes `replaced_at` immutable;
-- adds `document.version` to the agent action kinds.
+  (`retire_document_contents`) and makes `replaced_at` immutable.
+
+The agent action kind `document.version` is part of `0007_agent_action`'s kind check.
 
 Behavior changes:
 
@@ -83,6 +84,5 @@ procedure; for a disposable fresh installation, recreate an empty database.
 ## Limitations
 
 A version keeps the document's file extension. Versions are added one at a time,
-never while the document is being processed. The upload drawer still skips a name
-conflict rather than adding a version. Previous versions are purged after the
+never while the document is being processed. Previous versions are purged after the
 retention; no version is kept longer.

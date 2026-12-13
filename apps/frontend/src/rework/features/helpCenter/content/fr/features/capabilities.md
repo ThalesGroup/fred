@@ -224,12 +224,14 @@ conversation, crée un dossier et y enregistre un document : une pièce jointe,
 un fichier qu'il a produit, un document qu'il est en train de rédiger ou un
 document de l'espace. Il peut aussi ajouter une nouvelle version d'un document
 de l'espace à partir de l'un de ces fichiers : le document garde son nom, son
-dossier et ses liens, et la version précédente reste disponible.
+dossier et ses liens, et la version précédente reste disponible. Il peut enfin
+renommer ou supprimer un document ou un dossier.
 
-**Toujours avec votre accord** — avant chaque création, enregistrement ou
-nouvelle version, une carte vous montre l'action, le nom du document, le dossier
-et l'espace. **Enregistrer**, **Créer** ou **Ajouter la version** le fait avec
-vos droits ; **Refuser** ne change
+**Toujours avec votre accord** — avant chaque création, enregistrement, nouvelle
+version, changement de nom ou suppression, une carte vous montre l'action, le
+nom du document ou du dossier, le dossier où il se trouve et l'espace.
+**Enregistrer**, **Créer**, **Ajouter la version**, **Renommer** ou **Supprimer**
+le fait avec vos droits ; **Refuser** ne change
 rien. Une carte correspond à une seule action ; si elle échoue, **Réessayer**
 la relance.
 
@@ -244,7 +246,10 @@ l'enregistre. Vous pouvez aussi l'enregistrer vous-même depuis ce panneau.
 seulement si vous pouvez y ajouter des documents. Il enregistre une copie : si
 le nom est déjà pris, la copie reçoit un numéro, et l'agent peut alors proposer
 une nouvelle version du document existant. Si le document a changé entre sa
-proposition et votre accord, la nouvelle version n'est pas ajoutée.
+proposition et votre accord, la nouvelle version n'est pas ajoutée. Il ne
+supprime qu'un dossier sans document, ses sous-dossiers vides partant avec lui ;
+pour un dossier qui contient des documents, il vous le dit et ne propose rien.
+Un document supprimé disparaît comme si vous l'aviez supprimé vous-même.
 
 **Un exemple** — « Range le compte rendu que tu viens d'écrire dans le
 dossier Réunions. » L'agent vous montre la carte ; vous acceptez, et le

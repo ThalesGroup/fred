@@ -101,8 +101,9 @@ Agents reach these operations through the native
 [documents MCP](../../apps/control-plane/src/documents/mcp.rs)
 (`/spaces/{space}/documents/mcp`, capability `document_organization`), bound to the
 admitted conversation like the other native services. `list_folder` reads with the
-person's rights and has no card. `create_folder`, `save_to_folder` and
-`add_version`, like the
+person's rights and has no card. `create_folder`, `save_to_folder`,
+`add_version`, `rename_document`, `rename_folder`, `delete_document` and
+`delete_folder`, like the
 process MCP's `propose_deliverable_link`, never write: they propose an
 [agent action](../../apps/control-plane/src/agent_actions/mod.rs), and the tool then
 reads what became of it.
@@ -110,7 +111,12 @@ reads what became of it.
 An agent action (`agent_action`) is validated by the domain that owns the tool, with
 the person's rights, then stored as a normalized request and a frozen preview: the
 space, the folder and its path, the source and the final name, a numbered name when
-the name is taken, the version a new version replaces, or the activity and deliverable of a link. It belongs to the live
+the name is taken, the version a new version replaces, the new name of a rename, the
+subfolders a folder deletion removes, or the activity and deliverable of a link. A
+rename or a deletion is validated by running the people's domain core in the person's
+governance transaction, rolled back: the same refusals (`name_conflict`,
+`processing_active`, `knowledge_base_managed`, `folder_not_empty`, `upload_pending`)
+reach the agent as a `422` it can read, and an unchanged name is answered done. It belongs to the live
 conversation of the asserted agent and is identified by the invocation (the
 runtime's graph task and tool call id, from the call's `_meta`) and a digest of the
 input, so a replayed call finds it again; the call answered after the run resumed
@@ -120,8 +126,11 @@ is answered done with no proposal. Its status moves forward only: `proposed`, th
 attempt starts `executing` and ends `done` or `failed`, and a failed action can be
 retried, at most 20 attempts (then `409 agent_action_attempts`). Accepting a done
 action answers it again. An undecided proposal reads as expired seven days after it was made.
-Acceptance runs under the organization lock then the row lock: a folder is created,
-or the link is journaled as the person's process decision with the proposal's id as
+Acceptance runs under the organization lock then the row lock: a folder is created;
+a rename or a deletion runs the people's core under the organization's exclusive
+lock, a deletion writing the same `deletion` receipt and retention as a person's
+(a folder only with no document and no pending upload in its subtree, its empty
+subfolders removed with it); or the link is journaled as the person's process decision with the proposal's id as
 request id, in the transaction that marks it done. A copy or a version never holds a
 transaction across its transfer: it is marked `executing`, stored under the upload key
 of that attempt, then finished; its source export is bounded by the transfer deadline, so a copy

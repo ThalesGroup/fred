@@ -39,8 +39,9 @@ quota. One version is added at a time, never while the document is being
 processed.
 
 An agent with the document folders capability can browse the folders of its
-conversation's space, create a folder, save a document there, or add a new
-version of one of its documents. Every write stops
+conversation's space, create a folder, save a document there, add a new
+version of one of its documents, or rename or delete a document or a folder.
+Every write stops
 on an approval card: the person reads the action, the name, the folder and the
 space, and the write runs only if they accept, with their own rights at that
 moment. A write that fails can be tried again from the card; an unanswered card
@@ -49,6 +50,9 @@ accepted agent actions record the conversation's agent, shown next to the person
 who added the document or version. An agent never writes outside its
 conversation's space. Its version replaces the version current when it proposed
 it: if the person changed the document meanwhile, accepting changes nothing.
+A deletion card shows the critical style; accepting it deletes as the person
+would, with the same retention, and a folder that still holds documents is
+refused before any card.
 
 ## 5.2. Process the content
 
