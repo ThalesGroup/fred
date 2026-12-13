@@ -150,10 +150,6 @@ run-control-plane: ## Run control-plane backend API only
 db-upgrade: ## Upgrade the three services and installed capability schemas in order
 	@set -e; for dir in $(ENV_APPS); do $(MAKE) -C $$dir db-upgrade; done
 
-.PHONY: db-merge-local
-db-merge-local: ## Copy legacy development databases into a new ~/.fred/fred.sqlite3 offline
-	python3 libs/fred-core/fred_core/sql/local_sqlite.py
-
 .PHONY: run
 run: db-upgrade ## Start control-plane, fred-agents, knowledge-flow, and frontend together in one terminal (Ctrl+C stops all four)
 	@set -e; \

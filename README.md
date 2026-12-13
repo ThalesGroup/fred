@@ -476,9 +476,10 @@ All backends rely on `.env` files for secrets and `configuration.yaml` / `models
 
 ### Start Fred components
 
-The three development APIs share `~/.fred/fred.sqlite3`. **Upgrading an existing
-checkout?** Stop the services, back up `~/.fred` and run `make db-merge-local`
-once before starting. Set `OPENSEARCH_PASSWORD` in the Knowledge Flow
+The three development APIs share `~/.fred/fred.sqlite3`. The first run creates
+a fresh database if it is missing. Existing shared databases are upgraded in
+place. The former per-service files stay untouched and their data is not
+imported. Set `OPENSEARCH_PASSWORD` in the Knowledge Flow
 `.env` file for its configured OpenSearch block. See the [SQLite upgrade guide](docs/swift/ops/migrations/shared-development-sqlite.md).
 
 ```bash
