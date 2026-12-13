@@ -2,8 +2,8 @@
 schema: 1
 title: "Copy, version, rename, move and delete documents; agents propose these actions on cards the person accepts"
 impact: minor
-configuration: none
-configuration_reason: "New Control Plane routes, a native documents MCP, a new agent capability, agent action kinds with their cards, schema migrations and a wider search inclusion command; no environment variable, secret, Helm value or default changes. Kept versions and deletions follow the existing space purge retention."
+configuration: local
+configuration_reason: "The Control Plane's local lifecycle policy catalogue keeps deleted and replaced content five minutes instead of one (PT5M), so a developer can restore a replaced version by hand; it is the local development file, not an operator setting. No environment variable, secret, Helm value or production default changes: kept versions and deletions follow the existing space purge retention."
 ---
 ## Applicability
 
@@ -19,9 +19,11 @@ migrations `0006_document_copy_provenance` to `0009_document_moves` after
 
 ## Configuration
 
-No configuration changes are required. A previous version and a deleted document
-stay retrievable for the space's deletion retention (`space_policies.purge` in the
-lifecycle policy catalogue, seven days in the chart's default).
+No operator configuration changes are required. A previous version and a deleted
+document stay retrievable for the space's deletion retention (`space_policies.purge`
+in the lifecycle policy catalogue, seven days in the chart's default). The local
+development catalogue (`apps/control-plane/config/lifecycle_policy_catalog.yaml`)
+now keeps them five minutes instead of one.
 
 ## Upgrade
 
