@@ -7,8 +7,6 @@
 
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { TFunction } from "i18next";
-import { normalizeApiError } from "@core/errors/normalizeApiError";
 import IconButton from "@shared/atoms/IconButton/IconButton";
 import { Spinner } from "@shared/atoms/Spinner/Spinner";
 import { Dialog } from "@shared/molecules/Dialog/Dialog";
@@ -17,6 +15,7 @@ import { useToast } from "@shared/molecules/Toast/ToastProvider";
 import { formatBytes } from "@shared/utils/formatBytes";
 import { formatDateTime } from "@rework/utils/formatDateTime";
 import { downloadManagerDocument } from "@rework/features/imports/managerDocuments";
+import { writeRefusal } from "@rework/features/writeFailure";
 import {
   useAddVersionMutation,
   useCopyVersionMutation,
@@ -27,28 +26,8 @@ import styles from "./DocumentVersionsDialog.module.css";
 
 const KEYS = "rework.resources.versions";
 
-/** Why a version was not added, in the person's words; anything else stays generic. */
-export function versionRefusal(error: unknown, t: TFunction): string {
-  const { code, status } = normalizeApiError(error);
-  switch (code) {
-    case "processing_active":
-    case "retrieval_pending":
-    case "upload_in_progress":
-      return t(`${KEYS}.busy`);
-    case "extension_changed":
-      return t(`${KEYS}.extension`);
-    case "content_changed":
-      return t(`${KEYS}.changed`);
-    case "knowledge_base_managed":
-      return t(`${KEYS}.managed`);
-    case "quota_exceeded":
-      return t(`${KEYS}.quota`);
-    case "file_too_large":
-      return t(`${KEYS}.tooLarge`);
-  }
-  if (status === 403) return t(`${KEYS}.forbidden`);
-  return t(`${KEYS}.error`);
-}
+/** The most versions Control Plane lists, newest first. */
+const LISTED = 50;
 
 export interface DocumentVersionsDialogProps {
   document: { id: string; name: string };
@@ -59,64 +38,58 @@ export interface DocumentVersionsDialogProps {
 
 export function DocumentVersionsDialog({ document, canWrite, onClose }: DocumentVersionsDialogProps) {
   const { t, i18n } = useTranslation();
-  const { showSuccess } = useToast();
+  const { showSuccess, showError } = useToast();
   const versions = useVersionsQuery({ id: document.id }, { refetchOnMountOrArgChange: true });
   const [addVersion, adding] = useAddVersionMutation();
   const [copyVersion, restoring] = useCopyVersionMutation();
   const [refusal, setRefusal] = useState<string>();
-  // One key per chosen file or restored version: retrying the same choice replays it.
-  const keys = useRef(new Map<File | string, string>());
-  const keyFor = (choice: File | string) => {
-    const key = keys.current.get(choice) ?? crypto.randomUUID();
-    keys.current.set(choice, key);
-    return key;
-  };
   const busy = adding.isLoading || restoring.isLoading;
   const extension = document.name.includes(".") ? document.name.slice(document.name.lastIndexOf(".")) : "";
 
-  const added = (receipt: UploadReceipt, restored: boolean) => {
+  // One key per intent, a chosen file or a restore over the current version: retrying a
+  // failed one replays it, and a later intent, even the same choice again, gets its own.
+  const keys = useRef(new Map<File | string, string>());
+  const attempt = async (intent: File | string, write: (key: string) => Promise<UploadReceipt>, restored: boolean) => {
     setRefusal(undefined);
-    const pending = receipt.processing?.status === "pending" || receipt.processing?.status === "running";
-    showSuccess({
-      summary: t(restored ? `${KEYS}.restored` : `${KEYS}.added`),
-      detail: pending ? t(`${KEYS}.processing`) : undefined,
-    });
-  };
-
-  const add = async (file: File) => {
-    if (busy) return;
-    setRefusal(undefined);
+    const key = keys.current.get(intent) ?? crypto.randomUUID();
+    keys.current.set(intent, key);
     try {
-      added(
-        await addVersion({ id: document.id, "Idempotency-Key": keyFor(file), fileUpload: { file } }).unwrap(),
-        false,
-      );
+      const receipt = await write(key);
+      keys.current.delete(intent);
+      const pending = receipt.processing?.status === "pending" || receipt.processing?.status === "running";
+      showSuccess({
+        summary: t(restored ? `${KEYS}.restored` : `${KEYS}.added`),
+        detail: pending ? t(`${KEYS}.processing`) : undefined,
+      });
     } catch (error) {
-      setRefusal(versionRefusal(error, t));
+      setRefusal(writeRefusal(error, t));
     }
   };
 
-  const restore = async (version: DocumentVersion) => {
-    if (busy) return;
-    setRefusal(undefined);
-    try {
-      const current = versions.currentData?.find((item) => item.current);
-      added(
-        await copyVersion({
+  const add = (file: File) =>
+    attempt(
+      file,
+      (key) => addVersion({ id: document.id, "Idempotency-Key": key, fileUpload: { file } }).unwrap(),
+      false,
+    );
+
+  const restore = (version: DocumentVersion) => {
+    const current = versions.currentData?.find((item) => item.current)?.id;
+    return attempt(
+      `${version.id}:${current}`,
+      (key) =>
+        copyVersion({
           id: document.id,
-          "Idempotency-Key": keyFor(version.id),
-          newVersion: { source_document_id: document.id, version_id: version.id, replaces: current?.id },
+          "Idempotency-Key": key,
+          newVersion: { source_document_id: document.id, version_id: version.id, replaces: current },
         }).unwrap(),
-        true,
-      );
-    } catch (error) {
-      setRefusal(versionRefusal(error, t));
-    }
+      true,
+    );
   };
 
   const download = (version: DocumentVersion) =>
     void downloadManagerDocument({ id: document.id, name: document.name, size: version.size }, version.id).catch(() =>
-      setRefusal(t("rework.resources.toast.downloadError")),
+      showError({ summary: t("rework.resources.toast.downloadError") }),
     );
 
   const author = (version: DocumentVersion) => {
@@ -144,10 +117,10 @@ export function DocumentVersionsDialog({ document, canWrite, onClose }: Document
             hint={t(`${KEYS}.drop`)}
             subHint={extension ? t(`${KEYS}.sameType`, { extension }) : undefined}
             onFile={(file) => void add(file)}
-            error={refusal}
+            disabled={busy}
           />
         )}
-        {!canWrite && refusal && (
+        {refusal && (
           <span role="alert" className={styles.refusal}>
             {refusal}
           </span>
@@ -202,6 +175,9 @@ export function DocumentVersionsDialog({ document, canWrite, onClose }: Document
             </li>
           ))}
         </ul>
+        {versions.currentData?.length === LISTED && (
+          <span className={styles.state}>{t(`${KEYS}.cap`, { count: LISTED })}</span>
+        )}
       </div>
     </Dialog>
   );

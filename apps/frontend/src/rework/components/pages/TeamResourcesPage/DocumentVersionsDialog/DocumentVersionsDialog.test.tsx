@@ -17,16 +17,20 @@ const h = vi.hoisted(() => ({
   copy: vi.fn(),
   download: vi.fn(),
   success: vi.fn(),
+  error: vi.fn(),
+  busy: false,
 }));
 
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({ t: (key: string) => key, i18n: { language: "en" } }),
 }));
-vi.mock("@shared/molecules/Toast/ToastProvider", () => ({ useToast: () => ({ showSuccess: h.success }) }));
+vi.mock("@shared/molecules/Toast/ToastProvider", () => ({
+  useToast: () => ({ showSuccess: h.success, showError: h.error }),
+}));
 vi.mock("@rework/features/imports/managerDocuments", () => ({ downloadManagerDocument: h.download }));
 vi.mock("../../../../../slices/controlPlane/controlPlaneApiEnhancements", () => ({
   useVersionsQuery: () => ({ currentData: h.versions, isError: false }),
-  useAddVersionMutation: () => [h.add, { isLoading: false }],
+  useAddVersionMutation: () => [h.add, { isLoading: h.busy }],
   useCopyVersionMutation: () => [h.copy, { isLoading: false }],
 }));
 
@@ -57,7 +61,8 @@ const labelled = (label: string) => [...document.querySelectorAll<HTMLButtonElem
 
 beforeEach(() => {
   h.versions = [version("v2", true), version("v1", false)];
-  for (const mock of [h.add, h.copy, h.download, h.success]) mock.mockReset();
+  for (const mock of [h.add, h.copy, h.download, h.success, h.error]) mock.mockReset();
+  h.busy = false;
   h.download.mockResolvedValue(undefined);
   host = document.createElement("div");
   document.body.append(host);
@@ -87,10 +92,12 @@ it("lists the current version and the kept ones, downloads any, restores only a 
   expect(h.success).toHaveBeenCalledWith(expect.objectContaining({ summary: "rework.resources.versions.restored" }));
 });
 
-it("adds a dropped file as a new version, and says why one is refused", async () => {
-  h.add.mockReturnValueOnce({ unwrap: async () => ({ processing: { status: "pending" } }) }).mockReturnValueOnce({
-    unwrap: () => Promise.reject({ status: 409, data: { code: "processing_active", detail: "busy" } }),
-  });
+const refused = (code: string) => ({ unwrap: () => Promise.reject({ status: 409, data: { code, detail: code } }) });
+const stored = (processing: unknown = null) => ({ unwrap: async () => ({ processing }) });
+const key = (mock: typeof h.add, call: number) => mock.mock.calls[call][0]["Idempotency-Key"];
+
+it("adds a chosen file as a new version, replays a refused one, and keys the next choice anew", async () => {
+  h.add.mockReturnValueOnce(refused("processing_active")).mockReturnValue(stored({ status: "pending" }));
   render(true);
   const input = document.querySelector<HTMLInputElement>('input[type="file"]')!;
   expect(input.accept).toBe(".pdf");
@@ -102,14 +109,45 @@ it("adds a dropped file as a new version, and says why one is refused", async ()
     });
   await choose();
   expect(h.add).toHaveBeenCalledWith(expect.objectContaining({ id: "doc-1", fileUpload: { file } }));
+  expect(document.querySelector('[role="alert"]')?.textContent).toBe("rework.writeFailure.processing_active");
+  await choose();
+  expect(key(h.add, 1)).toBe(key(h.add, 0));
   expect(h.success).toHaveBeenCalledWith({
     summary: "rework.resources.versions.added",
     detail: "rework.resources.versions.processing",
   });
+  expect(document.querySelector('[role="alert"]')).toBeNull();
   await choose();
-  // Retrying the same file replays its key.
-  expect(h.add.mock.calls[1][0]["Idempotency-Key"]).toBe(h.add.mock.calls[0][0]["Idempotency-Key"]);
-  expect(document.querySelector('[role="alert"]')?.textContent).toBe("rework.resources.versions.busy");
+  expect(key(h.add, 2)).not.toBe(key(h.add, 1));
+});
+
+it("restores the same version twice, each time as its own request", async () => {
+  h.copy.mockReturnValueOnce(refused("transfer_capacity")).mockReturnValue(stored());
+  render(true);
+  const restore = () => act(async () => labelled("rework.resources.versions.restore")[0].click());
+  await restore();
+  expect(document.querySelector('[role="alert"]')?.textContent).toBe("rework.writeFailure.transfer_capacity");
+  await restore();
+  await restore();
+  expect(key(h.copy, 1)).toBe(key(h.copy, 0));
+  expect(key(h.copy, 2)).not.toBe(key(h.copy, 1));
+  expect(h.success).toHaveBeenCalledTimes(2);
+});
+
+it("takes no file while a version is being added", () => {
+  h.busy = true;
+  render(true);
+  expect(document.querySelector('input[type="file"]')?.closest("button")?.disabled).toBe(true);
+});
+
+it("says a failed download in a notice, and that only the latest versions are listed", async () => {
+  h.download.mockRejectedValue(new Error("gone"));
+  h.versions = Array.from({ length: 50 }, (_, index) => version(`v${index}`, index === 0));
+  render(true);
+  await act(async () => labelled("rework.resources.versions.download")[1].click());
+  expect(h.error).toHaveBeenCalledWith({ summary: "rework.resources.toast.downloadError" });
+  expect(document.querySelector("[aria-invalid]")).toBeNull();
+  expect(document.body.textContent).toContain("rework.resources.versions.cap");
 });
 
 it("only lists and downloads for a reader", () => {

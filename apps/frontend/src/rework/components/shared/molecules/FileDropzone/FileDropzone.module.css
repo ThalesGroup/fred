@@ -37,11 +37,17 @@
   color: var(--on-surface-retreat);
 }
 
-.zone:hover,
+.zone:hover:not(:disabled),
 .zone[data-dragging="true"] {
   border-color: var(--primary);
   background: var(--primary-container);
   color: var(--on-primary-container);
+}
+
+.zone:disabled {
+  cursor: default;
+  border-color: var(--state-on-surface-disabled);
+  color: var(--state-text-disabled);
 }
 
 .zone:focus-visible {
