@@ -222,11 +222,14 @@ au livrable « Synthèse du DCE ».
 **Ce qu'elle fait** — l'agent parcourt les dossiers de l'espace de la
 conversation, crée un dossier et y enregistre un document : une pièce jointe,
 un fichier qu'il a produit, un document qu'il est en train de rédiger ou un
-document de l'espace.
+document de l'espace. Il peut aussi ajouter une nouvelle version d'un document
+de l'espace à partir de l'un de ces fichiers : le document garde son nom, son
+dossier et ses liens, et la version précédente reste disponible.
 
-**Toujours avec votre accord** — avant chaque création ou enregistrement, une
-carte vous montre l'action, le nom du document, le dossier et l'espace.
-**Enregistrer** ou **Créer** le fait avec vos droits ; **Refuser** ne change
+**Toujours avec votre accord** — avant chaque création, enregistrement ou
+nouvelle version, une carte vous montre l'action, le nom du document, le dossier
+et l'espace. **Enregistrer**, **Créer** ou **Ajouter la version** le fait avec
+vos droits ; **Refuser** ne change
 rien. Une carte correspond à une seule action ; si elle échoue, **Réessayer**
 la relance.
 
@@ -239,8 +242,9 @@ l'enregistre. Vous pouvez aussi l'enregistrer vous-même depuis ce panneau.
 
 **Ses limites** — l'agent n'agit que dans l'espace de la conversation, et
 seulement si vous pouvez y ajouter des documents. Il enregistre une copie : si
-le nom est déjà pris, la copie reçoit un numéro. Il ne remplace pas un
-document existant par une nouvelle version.
+le nom est déjà pris, la copie reçoit un numéro, et l'agent peut alors proposer
+une nouvelle version du document existant. Si le document a changé entre sa
+proposition et votre accord, la nouvelle version n'est pas ajoutée.
 
 **Un exemple** — « Range le compte rendu que tu viens d'écrire dans le
 dossier Réunions. » L'agent vous montre la carte ; vous acceptez, et le

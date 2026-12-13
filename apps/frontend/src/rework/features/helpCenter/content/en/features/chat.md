@@ -180,10 +180,11 @@ save it, a draft stays in the conversation.
 ## Accepting what the agent proposes
 
 An agent files nothing in the space without you. When it wants to create a
-folder, save a document or link a document to a deliverable of the process, a
-card appears in the conversation. It names the space, the folder and the name
-the document or folder will have, and the agent that asks. Its button
-(**Create**, **Save** or **Link**) does it with your rights at that moment;
+folder, save a document, add a new version of a document or link a document to
+a deliverable of the process, a card appears in the conversation. It names the
+space, the folder and the name the document or folder will have, and the agent
+that asks. Its button (**Create**, **Save**, **Add version** or **Link**) does it
+with your rights at that moment;
 **Refuse** changes nothing, and the agent is told.
 
 If the action fails, for example because the space is full, the card says why

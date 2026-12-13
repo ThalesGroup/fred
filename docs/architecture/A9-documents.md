@@ -63,6 +63,30 @@ the agent's name at that time (`origin_session_id`, `agent_instance_id`,
 stored proposal, never for a person's own copy; a document's ID is the ID of its first
 upload, so the listing reads that provenance directly.
 
+A new version of a drive document
+([`documents/versions.rs`](../../apps/control-plane/src/documents/versions.rs))
+reuses the copy steps: a file uploaded to `POST /documents/{id}/versions`, or a
+source given to `POST /documents/{id}/versions/copies` (another document, one of the
+document's kept versions, which restores it, or a conversation's file or draft) is
+admitted, verified, reserved, transferred and published like a copy, but as a
+replacement upload of the document (`target_document_id`, `expected_content_id`).
+It needs Write on the document's space, keeps the document's ID, name and folder,
+requires its extension, and refuses a document a knowledge base manages. Under the
+document's row lock, the reservation refuses a version while processing or another
+version is under way (`processing_active`), and, with `replaces`, when another
+version became current (`content_changed`). A document without a published index
+takes a stored-only version in the publication transaction; one with an index has
+the version processed with the profile of that index, as a candidate that becomes
+current only when its processing publishes, so search never mixes versions and the
+superseded generation is cleaned like any other. The replaced content gets
+`replaced_at` and stays until `cleanup_after`, set from the upload's
+`keep_replaced`, the space's deletion retention resolved when the version was
+reserved; the `document_version` view lists the current content and those kept.
+Only the current content counts in the space's quota; kept versions are bytes
+awaiting purge, like deleted documents. `GET /documents/{id}/versions` and
+`/versions/{version_id}/content` need Read. The `document.version_added` audit
+event names the actor and, for an accepted agent action, its agent.
+
 A conversation draft is a copy source too
 ([`documents/exports.rs`](../../apps/control-plane/src/documents/exports.rs)): an
 editable document (Markdown, or Word when the name ends in `.docx`), the Word template
@@ -77,7 +101,8 @@ Agents reach these operations through the native
 [documents MCP](../../apps/control-plane/src/documents/mcp.rs)
 (`/spaces/{space}/documents/mcp`, capability `document_organization`), bound to the
 admitted conversation like the other native services. `list_folder` reads with the
-person's rights and has no card. `create_folder` and `save_to_folder`, like the
+person's rights and has no card. `create_folder`, `save_to_folder` and
+`add_version`, like the
 process MCP's `propose_deliverable_link`, never write: they propose an
 [agent action](../../apps/control-plane/src/agent_actions/mod.rs), and the tool then
 reads what became of it.
@@ -85,7 +110,7 @@ reads what became of it.
 An agent action (`agent_action`) is validated by the domain that owns the tool, with
 the person's rights, then stored as a normalized request and a frozen preview: the
 space, the folder and its path, the source and the final name, a numbered name when
-the name is taken, or the activity and deliverable of a link. It belongs to the live
+the name is taken, the version a new version replaces, or the activity and deliverable of a link. It belongs to the live
 conversation of the asserted agent and is identified by the invocation (the
 runtime's graph task and tool call id, from the call's `_meta`) and a digest of the
 input, so a replayed call finds it again; the call answered after the run resumed
@@ -97,9 +122,9 @@ retried, at most 20 attempts (then `409 agent_action_attempts`). Accepting a don
 action answers it again. An undecided proposal reads as expired seven days after it was made.
 Acceptance runs under the organization lock then the row lock: a folder is created,
 or the link is journaled as the person's process decision with the proposal's id as
-request id, in the transaction that marks it done. A copy never holds a transaction
-across its transfer: it is marked `executing`, copied under the upload key of that
-attempt, then finished; its source export is bounded by the transfer deadline, so a copy
+request id, in the transaction that marks it done. A copy or a version never holds a
+transaction across its transfer: it is marked `executing`, stored under the upload key
+of that attempt, then finished; its source export is bounded by the transfer deadline, so a copy
 still running is never taken for interrupted, and an interrupted copy is reconciled
 from its upload journal. A
 refusal of the domain is a `failed` status with its code (`forbidden`, `not_found`,
@@ -178,7 +203,8 @@ An editor selects files in the existing drawer, including drop and nested-folder
 destinations. Each upload targets a named manager folder. The advisory preflight
 reports current conflicts and quota; the server makes the final decision under
 the organization lock. The drawer starts nonconflicting files and retains conflicts
-for explicit skipping. Replacement is visibly unavailable. Each file has an
+for explicit skipping. A conflict never replaces a document: a new version is
+added from the document itself (below). Each file has an
 independent outcome, so one failure does not undo another successful upload.
 
 The server accepts one multipart file per request, up to the configured ceiling
@@ -272,8 +298,8 @@ registry and reservations. Storage and processing have separate outcomes; neithe
 implies search/chat availability. With processing configured, existing row/bulk
 processing actions and the upload drawer's fast/medium/rich choices use manager.
 An editor deletes a document through `DELETE /documents/{id}`, which records a
-durable deletion receipt with a retention deadline before the purge. Replacement
-and bulk ZIP remain unavailable. The separate
+durable deletion receipt with a retention deadline before the purge. Bulk ZIP
+remains unavailable. The separate
 knowledge-base consumer retains its existing service bindings.
 
 Individual download checks current read permission and streams the original with
@@ -365,7 +391,7 @@ successor per failure prevent competing starts. Each attempt freezes its source
 content, publication snapshot, Python policy and profile settings. Original quota
 is charged once. Public admission still refuses a document with a successful
 attempt; the schema's ability to retain several successes does not expose
-reprocessing or replacement to users.
+reprocessing to users. A new version is the only replacement a person makes.
 
 The [processing schema](../../apps/control-plane/migrations/0001_schema.sql)
 prepares those internal transitions. `content_id` and `expected_content_id` are
@@ -379,7 +405,7 @@ positive growth reserved until processing becomes terminal. Successful publicati
 changes current content and generation atomically only if both expected values
 still match. Failure retains the previous publication, releases the reservation
 and schedules candidate cleanup. The managed-mirror boundary below consumes this
-foundation; human source-replacement admission remains unavailable.
+foundation, and so does a person's processed new version.
 
 The dispatcher, a background task of `control-plane serve`, is woken when an
 admission commits and otherwise polls. It leases due SQL intents, never-delivered

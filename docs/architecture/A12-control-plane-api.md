@@ -155,6 +155,10 @@ Operations: [`/admin`](#admin-routes) · [`/agent-actions`](#agent-actions-route
 | GET | `/documents/{id}/processing` | `history` | Required |
 | POST | `/documents/{id}/processing` | `start` | Required |
 | PUT | `/documents/{id}/retrievable` | `set_retrievable` | Required |
+| GET | `/documents/{id}/versions` | `versions` | Required |
+| POST | `/documents/{id}/versions` | `add_version` | Required |
+| POST | `/documents/{id}/versions/copies` | `copy_version` | Required |
+| GET | `/documents/{id}/versions/{version_id}/content` | `version_content` | Required |
 
 ## /folders routes
 

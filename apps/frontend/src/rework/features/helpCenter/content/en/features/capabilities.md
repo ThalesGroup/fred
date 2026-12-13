@@ -203,11 +203,13 @@ deliverable "DCE summary".
 
 **What it does** — the agent browses the folders of the conversation's space,
 creates a folder and saves a document in it: an attachment, a file it produced,
-a document it is writing or a document of the space.
+a document it is writing or a document of the space. It can also add a new
+version of a document of the space from one of these files: the document keeps
+its name, folder and links, and the previous version stays available.
 
-**Always with your approval** — before each creation or save, a card shows you
-the action, the document's name, the folder and the space. **Save** or
-**Create** does it with your rights; **Refuse** changes nothing. One card covers
+**Always with your approval** — before each creation, save or new version, a
+card shows you the action, the document's name, the folder and the space.
+**Save**, **Create** or **Add version** does it with your rights; **Refuse** changes nothing. One card covers
 one action; if it fails, **Try again** runs it again.
 
 **Where drafts live** — a document the agent is writing stays in the
@@ -219,7 +221,9 @@ also save it yourself from that panel.
 
 **Its limits** — the agent acts only in the conversation's space, and only if
 you can add documents there. It saves a copy: if the name is taken, the copy
-gets a number. It does not replace an existing document with a new version.
+gets a number, and the agent can then propose a new version of the existing
+document instead. If the document changed between its proposal and your
+approval, the new version is not added.
 
 **An example** — "File the minutes you just wrote in the Meetings folder." The
 agent shows you the card; you accept, and the document appears in the folder.

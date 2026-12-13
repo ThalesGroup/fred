@@ -121,7 +121,7 @@ application path writes it yet.
 | 1. Immutability | `business_process_workspace_decision` | `business_process_workspace_decision_immutable` / `protect_business_process_workspace` | BEFORE UPDATE / ROW | authenticated workspace decisions cannot be rewritten |
 | 1. Immutability | `document` | `document_copy_frozen` / `forbid_document_copy_change` | BEFORE UPDATE / ROW | published Wiki and marketplace copies keep their bytes until retirement |
 | 1. Immutability | `document` | `document_immutable` / `forbid_document_move` | BEFORE UPDATE / ROW | document placement |
-| 1. Immutability | `document_content` | `document_content_immutable` / `protect_document_content` | BEFORE UPDATE / ROW | content bytes and publication; no current-content cleanup |
+| 1. Immutability | `document_content` | `document_content_immutable` / `protect_document_content` | BEFORE UPDATE / ROW | content bytes, publication and replacement; no current-content cleanup |
 | 1. Immutability | `document_processing` | `document_processing_identity` / `protect_processing_identity` | BEFORE UPDATE / ROW | processing identity and terminal outcome |
 | 1. Immutability | `document_upload` | `document_upload_request_immutable` / `protect_upload_request_fingerprint` | BEFORE UPDATE / ROW | Wiki and marketplace copy request identity survives proposal deletion |
 | 1. Immutability | `folder` | `folder_immutable` / `forbid_folder_move` | BEFORE UPDATE / ROW | folder placement |
@@ -150,14 +150,14 @@ application path writes it yet.
 | 2. Cross-row consistency | `agent_template_policy` | `agent_template_policy_organization` / `require_organization_space` | BEFORE INSERT OR UPDATE / ROW | template policy belongs to an organization |
 | 2. Cross-row consistency | `application` | `application_organization` / `require_model_policy_organization` | BEFORE INSERT OR UPDATE / ROW | application owner is an organization |
 | 2. Cross-row consistency | `avatar` | `avatar_space_kind` / `require_team_avatar` | BEFORE INSERT OR UPDATE / ROW | collective avatars belong only to teams and projects; personal avatars belong to subjects |
-| 2. Cross-row consistency | `document` | `document_current_valid` / `protect_document_current` | BEFORE INSERT OR UPDATE / ROW | live owned content and atomic exact-content source publication |
+| 2. Cross-row consistency | `document` | `document_current_valid` / `protect_document_current` | BEFORE INSERT OR UPDATE / ROW | live owned content, atomic exact-content source publication or an unprocessed document's stored version |
 | 2. Cross-row consistency | `document` | `kb_source_placement` / `protect_kb_source_placement` | BEFORE UPDATE / ROW | managed source placement and name are immutable |
 | 2. Cross-row consistency | `document_content` | `document_preview_valid` / `protect_document_preview` | BEFORE INSERT / ROW | preview belongs to its primary content |
 | 2. Cross-row consistency | `document_move` | `document_move_identity` / `protect_document_move` | BEFORE INSERT OR UPDATE / ROW | live same-organization move endpoints, frozen request and valid transitions |
 | 2. Cross-row consistency | `document_move` | `kb_source_move` / `protect_kb_source_placement` | BEFORE INSERT / ROW | managed source cannot move or receive manual moves |
 | 2. Cross-row consistency | `document_processing` | `kb_processing_scope` / `protect_kb_document_scope` | BEFORE INSERT OR UPDATE / ROW | immutable processing run and source content |
 | 2. Cross-row consistency | `document_processing` | `processing_source` / `require_processing_source` | BEFORE INSERT OR UPDATE / ROW | ingestion only accepts source documents |
-| 2. Cross-row consistency | `document_upload` | `document_upload_source_reservation` / `require_source_reservation` | BEFORE INSERT OR UPDATE / ROW | source uploads reserve initial bytes or replacement growth |
+| 2. Cross-row consistency | `document_upload` | `document_upload_source_reservation` / `require_source_reservation` | BEFORE INSERT OR UPDATE / ROW | source uploads reserve initial bytes or replacement growth until it is published |
 | 2. Cross-row consistency | `document_upload` | `kb_upload_scope` / `protect_kb_document_scope` | BEFORE INSERT OR UPDATE / ROW | immutable source transfer bound to its run |
 | 2. Cross-row consistency | `document_upload` | `upload_placement` / `require_upload_placement` | BEFORE INSERT OR UPDATE / ROW | upload target matches its declared destination |
 | 2. Cross-row consistency | `folder` | `folder_pending_uploads` / `protect_pending_document_uploads` | BEFORE DELETE / ROW | no folder removal with pending uploads |
@@ -200,7 +200,7 @@ application path writes it yet.
 | 3. Effects | `agent_instance` | `powerpoint_agent_retirement` / `retire_powerpoint_owner` | BEFORE DELETE / ROW | retire the agent PowerPoint files and schedule cleanup |
 | 3. Effects | `conversation_trace` | `conversation_trace_erasure` / `retire_trace_objects` | BEFORE DELETE / ROW | deleting capture metadata preserves durable evidence cleanup inventory |
 | 3. Effects | `document` | `document_account` / `account_document` | BEFORE INSERT OR DELETE / ROW | adjust local and organization used storage bytes |
-| 3. Effects | `document` | `document_contents_retirement` / `retire_document_contents` | AFTER UPDATE / ROW | schedule retired contents and superseded generation cleanup |
+| 3. Effects | `document` | `document_contents_retirement` / `retire_document_contents` | AFTER UPDATE / ROW | keep replaced versions for their retention, schedule retired contents and superseded generation cleanup |
 | 3. Effects | `document` | `document_updates_account` / `account_document_updates` | AFTER UPDATE / STATEMENT | aggregate local and organization used storage byte changes |
 | 3. Effects | `document_processing` | `document_processing_content_finished` / `finish_processing_content` | AFTER UPDATE / ROW | release replacement growth reservation and schedule failed candidate cleanup |
 | 3. Effects | `document_upload` | `document_upload_account` / `account_document_upload` | AFTER INSERT OR UPDATE OR DELETE / ROW | adjust local and organization reserved storage bytes |

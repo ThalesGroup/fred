@@ -81,11 +81,9 @@ retirez ses pièces jointes les plus lourdes et enregistrez-le à nouveau.
 Si un document porte déjà le même nom dans la bibliothèque visée, la plateforme vous le
 dit **avant** d'envoyer quoi que ce soit, et vous laisse choisir :
 
-- **Remplacer** : le document existant garde sa place et ses liens, seul son
-  contenu change. Tout ce qui le citait continue de fonctionner et renvoie
-  désormais vers la nouvelle version.
 - **Ignorer** : votre fichier est écarté de l'import, le document déjà présent
-  ne bouge pas.
+  ne bouge pas. Pour mettre ce document à jour avec votre fichier, ajoutez-en
+  une nouvelle version (voir plus bas).
 
 Vous pouvez répondre en une fois pour tous les fichiers concernés, ou fichier
 par fichier. Le même nom dans une **autre** bibliothèque n'est pas un doublon :
@@ -199,6 +197,26 @@ copier un document de l'équipe dans son propre espace.
   réglage que l'original. Elle devient utilisable par un agent une fois
   l'analyse terminée.
 - Elle compte dans l'espace de stockage du dossier qui la reçoit.
+
+### Ajouter une nouvelle version d'un document
+
+Ouvrez les actions du document, puis **Versions**. Déposez le nouveau fichier :
+il remplace le contenu du document, qui reste le même document. Son nom, son
+dossier et ce qui le citait (un processus, une conversation, une page du wiki)
+ne changent pas.
+
+- La nouvelle version garde le type du fichier (**.pdf**, **.docx**…).
+- Elle est analysée comme un document que vous auriez déposé. Tant que
+  l'analyse n'est pas terminée, les agents utilisent la version précédente ; si
+  l'analyse échoue, rien ne change.
+- Les versions précédentes restent dans la liste pendant la durée de
+  conservation de l'espace (une semaine, sauf réglage différent) : vous pouvez
+  les **télécharger** ou les **rétablir**. Rétablir une version l'ajoute comme
+  nouvelle version : rien n'est effacé.
+- Seule la version actuelle compte dans l'espace de stockage.
+- On ajoute une version à la fois, et pas pendant l'analyse du document. Un
+  document alimenté par une base de connaissances se met à jour depuis sa
+  source.
 
 La colonne **Ajouté par** indique qui a ajouté chaque document. Quand un agent l'a
 rangé avec l'accord d'une personne, elle le précise : par exemple

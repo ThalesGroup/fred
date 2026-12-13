@@ -103,5 +103,4 @@ procedure; for a disposable fresh installation, recreate an empty database.
 
 A copy cannot leave its organization and keeps the source's file extension. Copies
 are independent: changing or deleting one leaves the other unchanged. Documents
-uploaded directly by a person record no agent. Agents cannot add a version to an
-existing document yet.
+uploaded directly by a person record no agent.

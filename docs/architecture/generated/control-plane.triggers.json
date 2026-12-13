@@ -91,7 +91,7 @@
     "when": "BEFORE INSERT OR DELETE / ROW"
   },
   {
-    "comment": "effect: schedule retired contents and superseded generation cleanup",
+    "comment": "effect: keep replaced versions for their retention, schedule retired contents and superseded generation cleanup",
     "function": "retire_document_contents",
     "table": "document",
     "trigger": "document_contents_retirement",
@@ -105,7 +105,7 @@
     "when": "BEFORE UPDATE / ROW"
   },
   {
-    "comment": "assertion: consistency - live owned content and atomic exact-content source publication",
+    "comment": "assertion: consistency - live owned content, atomic exact-content source publication or an unprocessed document's stored version",
     "function": "protect_document_current",
     "table": "document",
     "trigger": "document_current_valid",
@@ -133,7 +133,7 @@
     "when": "BEFORE UPDATE / ROW"
   },
   {
-    "comment": "assertion: immutability - content bytes and publication; no current-content cleanup",
+    "comment": "assertion: immutability - content bytes, publication and replacement; no current-content cleanup",
     "function": "protect_document_content",
     "table": "document_content",
     "trigger": "document_content_immutable",
@@ -203,7 +203,7 @@
     "when": "BEFORE UPDATE / ROW"
   },
   {
-    "comment": "assertion: consistency - source uploads reserve initial bytes or replacement growth",
+    "comment": "assertion: consistency - source uploads reserve initial bytes or replacement growth until it is published",
     "function": "require_source_reservation",
     "table": "document_upload",
     "trigger": "document_upload_source_reservation",

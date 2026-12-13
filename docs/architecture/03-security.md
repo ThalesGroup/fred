@@ -179,7 +179,8 @@ an editor. It may remember, edit or forget notes only in its own memory, bound t
 Bob's live conversation with it. By default, note changes after the turn read
 external content wait for Bob's approval. If Bob is not an editor, a note
 change only becomes a proposal that an editor approves or rejects. It may propose
-to create a folder or save a document in the conversation's space, or to link a
+to create a folder, save a document or add a new version of one in the
+conversation's space, or to link a
 project document to a deliverable of the project's process. Control Plane checks
 the proposal with Bob's rights and stores it; Bob's card carries it out with his
 own rights at that moment, or nothing happens. The

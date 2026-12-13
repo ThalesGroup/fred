@@ -263,6 +263,7 @@ erDiagram
   timestamp_with_time_zone published_at
   timestamp_with_time_zone cleanup_after
   timestamp_with_time_zone cleaned_at
+  timestamp_with_time_zone replaced_at
 }
 "control_plane.document_current" {
   uuid id
@@ -407,6 +408,7 @@ erDiagram
   uuid origin_session_id
   uuid agent_instance_id
   varchar_255_ agent_name
+  interval keep_replaced
 }
 "control_plane.document_processing" {
   uuid id
@@ -1439,4 +1441,19 @@ erDiagram
   text error_code
   text error_message
   jsonb denial
+}
+"control_plane.document_version" {
+  uuid id
+  uuid document_id
+  text kind
+  uuid source_content_id
+  text object_key
+  text mime
+  bigint size
+  text sha256
+  timestamp_with_time_zone published_at
+  timestamp_with_time_zone cleanup_after
+  timestamp_with_time_zone cleaned_at
+  timestamp_with_time_zone replaced_at
+  boolean current
 }

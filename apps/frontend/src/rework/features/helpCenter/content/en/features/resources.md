@@ -77,11 +77,9 @@ heaviest attachments and save it again.
 If the target library already holds a document of the same name, the platform says so
 **before** sending anything, and lets you choose:
 
-- **Replace**: the existing document keeps its place and its links, only its
-  content changes. Everything that cited it keeps working, and now points at the
-  new version.
 - **Skip**: your file is left out of the import, and the document already there
-  is untouched.
+  is untouched. To update that document with your file, add a new version of it
+  (see below).
 
 You can answer once for every file concerned, or file by file. The same name in
 **another** library is not a duplicate: those are two independent documents.
@@ -185,6 +183,22 @@ original is enough: a member can copy a team document into their own space.
 - The copy is analysed like a document you uploaded, with the same setting as the
   original. An agent can use it once the analysis is done.
 - It counts against the storage of the space that receives it.
+
+### Adding a new version of a document
+
+Open the document's actions, then **Versions**. Drop the new file: it replaces
+the document's content, and the document stays the same document. Its name, its
+folder and what cited it (a process, a conversation, a wiki page) do not change.
+
+- The new version keeps the file type (**.pdf**, **.docx**…).
+- It is analysed like a document you uploaded. Until the analysis is done, agents
+  use the previous version; if the analysis fails, nothing changes.
+- Previous versions stay in the list for the space's retention period (one week,
+  unless set otherwise): you can **download** or **restore** them. Restoring a
+  version adds it as the newest version: nothing is erased.
+- Only the current version counts against the space's storage.
+- Versions are added one at a time, and not while the document is being
+  analysed. A document filled by a knowledge base is updated from its source.
 
 The **Added by** column shows who added each document. When an agent filed it
 with a person's approval, it says so: for example **Alice via Legal

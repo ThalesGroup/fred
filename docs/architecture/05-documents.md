@@ -26,15 +26,29 @@ gets a number. From the conversation's Files panel, a person saves an attachment
 a produced file or a draft still being written into a folder the same way; drafts
 stay in the conversation until then.
 
+An editor can add a new version of a document, from a file, another document, or
+a conversation's file or draft. The document stays the same document: its name,
+folder and links from processes, conversations and the Wiki do not change, and the
+version keeps its file extension. The new version is stored, counted and processed
+like an upload. A document never processed takes it at once; a processed one keeps
+its current version, and search keeps its index, until the new version's
+processing succeeds, so a failed processing changes nothing. The version replaced
+stays listed and downloadable for the space's deletion retention period, and
+restoring it adds it again as the newest version. Previous versions count in no
+quota. One version is added at a time, never while the document is being
+processed.
+
 An agent with the document folders capability can browse the folders of its
-conversation's space, create a folder and save a document there. Every write stops
+conversation's space, create a folder, save a document there, or add a new
+version of one of its documents. Every write stops
 on an approval card: the person reads the action, the name, the folder and the
 space, and the write runs only if they accept, with their own rights at that
 moment. A write that fails can be tried again from the card; an unanswered card
 expires after seven days. Only these
 accepted agent actions record the conversation's agent, shown next to the person
-who added the document. An agent never writes outside its conversation's space,
-and it cannot add a version to an existing document yet.
+who added the document or version. An agent never writes outside its
+conversation's space. Its version replaces the version current when it proposed
+it: if the person changed the document meanwhile, accepting changes nothing.
 
 ## 5.2. Process the content
 
@@ -72,7 +86,7 @@ document: links from processes, conversations and the Wiki remain valid, and
 search results show its new name. Editors can delete a document: it leaves the
 drive at once and is purged after the retention period. A folder subtree can be
 deleted only when it contains neither documents nor pending uploads; space
-retirement has the same restriction. Document replacement is unavailable.
+retirement has the same restriction.
 
 Automatic cleanup removes abandoned upload data and obsolete processing outputs,
 while preserving stored originals and published results. Cancelling a queued
