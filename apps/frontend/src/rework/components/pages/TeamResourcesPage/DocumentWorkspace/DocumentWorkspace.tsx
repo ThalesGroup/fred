@@ -188,6 +188,12 @@ type Row = { kind: "folder"; node: TagNode } | { kind: "document"; doc: Resource
 
 type DocumentPatch = { retrievable?: boolean; labels?: string[] };
 
+/** Work in flight carries a drive document's content or placement: it cannot move or take a version yet. */
+const managerBusy = (doc: ResourceDocument) =>
+  doc.managerProcessing?.status === "pending" ||
+  doc.managerProcessing?.status === "running" ||
+  !!doc.managerDocument?.retrievable_pending;
+
 const pathIsWithinFolder = (path: string | null, folder: string) =>
   path !== null && (path === folder || path.startsWith(`${folder}/`));
 
@@ -1857,11 +1863,8 @@ function DocumentWorkspace({
                 ? {
                     ...option,
                     // Search follows a move once nothing else is changing it; the server refuses too.
-                    disabled: !!activeTask || doc.managerDocument!.retrievable_pending,
-                    tooltip:
-                      activeTask || doc.managerDocument!.retrievable_pending
-                        ? t("rework.resources.action.moveDisabledWhileProcessing")
-                        : undefined,
+                    disabled: managerBusy(doc),
+                    tooltip: managerBusy(doc) ? t("rework.resources.action.moveDisabledWhileProcessing") : undefined,
                   }
                 : {
                     ...option,
@@ -2774,7 +2777,7 @@ function DocumentWorkspace({
         <DocumentVersionsDialog
           key={location}
           document={versionsTarget.managerDocument}
-          canWrite={canCreateFolder}
+          canWrite={canCreateFolder && !managerBusy(versionsTarget)}
           onClose={() => setVersionsTarget(null)}
         />
       )}

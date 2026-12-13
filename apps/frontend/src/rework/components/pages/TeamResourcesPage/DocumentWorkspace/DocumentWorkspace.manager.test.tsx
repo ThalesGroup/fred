@@ -64,6 +64,7 @@ const probe = vi.hoisted(() => ({
   createResolve: undefined as (() => void) | undefined,
   confirm: undefined as undefined | { message: string; onConfirm: () => Promise<void> },
   legacyRequests: [] as string[],
+  versionsCanWrite: undefined as boolean | undefined,
 }));
 vi.mock("../../../../../slices/controlPlane/controlPlaneApiEnhancements", () => ({
   useSetRetrievableMutation: () => [(args: unknown) => ({ unwrap: () => probe.inclusion(args) })],
@@ -146,6 +147,12 @@ vi.mock("../../../../../slices/controlPlane/controlPlaneApiEnhancements", () => 
       },
     }),
   ],
+}));
+vi.mock("../DocumentVersionsDialog/DocumentVersionsDialog", () => ({
+  DocumentVersionsDialog: ({ canWrite }: { canWrite: boolean }) => {
+    probe.versionsCanWrite = canWrite;
+    return null;
+  },
 }));
 vi.mock("../../../../features/imports/managerImportRun", () => ({
   startManagerProcessing: (...args: unknown[]) => probe.starts(...args),
@@ -1042,6 +1049,16 @@ it("disables a document move while it enters or leaves search", async () => {
   )!;
   expect(item.getAttribute("aria-disabled")).toBe("true");
   expect(item.textContent).toContain("rework.resources.action.moveDisabledWhileProcessing");
+});
+
+it("lists a busy document's versions without offering to add one", async () => {
+  await openDocuments();
+  await menuAction("versions");
+  expect(probe.versionsCanWrite).toBe(true);
+  probe.documents[0].retrievable_pending = true;
+  await render();
+  await menuAction("versions");
+  expect(probe.versionsCanWrite).toBe(false);
 });
 
 it("moves a folder elsewhere in its space, never into itself, and not where it already is", async () => {

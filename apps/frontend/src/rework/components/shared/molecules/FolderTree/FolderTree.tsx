@@ -71,7 +71,8 @@ export function FolderTree({
             <IconButton
               type="button"
               variant="icon"
-              size="2xs"
+              size="medium"
+              color="on-surface-retreat"
               icon={{ category: "outlined", type: isExpanded ? "expand_more" : "chevron_right" }}
               aria-label={t(isExpanded ? "rework.resources.tree.collapse" : "rework.resources.tree.expand", {
                 name: folder.name,

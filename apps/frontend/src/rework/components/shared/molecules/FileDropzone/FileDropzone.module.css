@@ -46,7 +46,6 @@
 
 .zone:disabled {
   cursor: default;
-  border-color: var(--state-on-surface-disabled);
   color: var(--state-text-disabled);
 }
 

@@ -8994,8 +8994,8 @@
       },
       "source": {
         "document": "Une copie de « {{name}} », un document de cet espace.",
-        "attachment": "Une copie de « {{name}} », joint à cette conversation.",
-        "produced": "Une copie de « {{name}} », créé dans cette conversation.",
+        "attachment": "Une copie du fichier « {{name}} », joint à cette conversation.",
+        "produced": "Une copie du fichier « {{name}} », créé dans cette conversation.",
         "written": "Le document rédigé dans cette conversation.",
         "word_template": "Le document Word de cette conversation.",
         "workspace_file": "Une copie du fichier « {{name}} » de cette conversation."
