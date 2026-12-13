@@ -6,7 +6,6 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from itertools import batched
 from typing import TYPE_CHECKING
 
 from fred_core.scheduler import SchedulerBackend, resolve_scheduler_backend
@@ -50,18 +49,23 @@ def schedule_preparations(deps: ProductServiceDependencies, ids: list[str]) -> N
 
 
 async def _deliver_batch(deps: ProductServiceDependencies, ids: list[str]) -> None:
-    async def deliver_one(preparation_id: str) -> None:
-        try:
-            await _deliver(deps, preparation_id)
-        except Exception as exc:
-            # Even a failed SQL claim must not prevent unrelated deliveries.
-            logger.warning(
-                "Preparation interrupted: %s (%s)", preparation_id, type(exc).__name__
-            )
+    # Only this response's committed IDs are shared. Each free slot can
+    # immediately start the next delivery without waiting for a slow sibling.
+    pending = iter(ids)
 
-    # Bound simultaneous HTTP calls per request, including multi-team copies.
-    for batch in batched(ids, 4):
-        await asyncio.gather(*(deliver_one(job) for job in batch))
+    async def deliver_next() -> None:
+        for preparation_id in pending:
+            try:
+                await _deliver(deps, preparation_id)
+            except Exception as exc:
+                # A failed SQL claim must not prevent unrelated deliveries.
+                logger.warning(
+                    "Preparation interrupted: %s (%s)",
+                    preparation_id,
+                    type(exc).__name__,
+                )
+
+    await asyncio.gather(*(deliver_next() for _ in range(min(4, len(ids)))))
 
 
 async def _deliver(deps: ProductServiceDependencies, preparation_id: str) -> None:

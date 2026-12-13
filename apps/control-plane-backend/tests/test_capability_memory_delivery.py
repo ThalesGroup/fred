@@ -196,12 +196,18 @@ async def test_multiple_destinations_share_one_bounded_background_task(
     )
     active = peak = 0
     started = []
+    fifth_started = asyncio.Event()
 
     async def deliver(_deps, job):
         nonlocal active, peak
         started.append(job)
         active += 1
         peak = max(active, peak)
+        if job == "0":
+            # A slow job must not hold back the next destination when a slot is free.
+            await fifth_started.wait()
+        if job == "4":
+            fifth_started.set()
         await asyncio.sleep(0)
         active -= 1
         if job == "0":
@@ -213,6 +219,7 @@ async def test_multiple_destinations_share_one_bounded_background_task(
         schedule_preparations(deps, jobs[i : i + 2])
     assert len(deps.background_tasks.tasks) == 1
     assert not started
-    await deps.background_tasks()
+    async with asyncio.timeout(2):
+        await deps.background_tasks()
     assert sorted(started) == jobs
     assert 1 < peak <= 4
