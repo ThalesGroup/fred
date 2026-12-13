@@ -28,19 +28,19 @@ pub enum UploadStatus {
     Failed,
 }
 
-/// What an upload receipt's request was.
+/// Where an upload receipt's bytes come from.
 #[derive(
     Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, sqlx::Type, utoipa::ToSchema,
 )]
 #[serde(rename_all = "snake_case")]
 #[sqlx(type_name = "text", rename_all = "snake_case")]
 pub enum UploadKind {
-    /// A file sent as a new document: only it can be sent again from the device.
+    /// A file the person sent, as a new document or a new version: only they can send
+    /// it again.
     Upload,
-    /// A copy of a document or of a conversation's draft.
+    /// A copy of a document, a kept version or a conversation's draft, made again from
+    /// its source.
     Copy,
-    /// A new version of a document.
-    Version,
 }
 
 /// Durable outcome of one upload request, readable by its request key.

@@ -9,7 +9,7 @@ use crate::{
     db,
     documents::{
         self, SourceUpload, Spool,
-        models::{Destination, UploadRow, UploadStatus},
+        models::{Destination, UploadKind, UploadRow, UploadStatus},
     },
     domain::Space,
     error::{AppError, AppResult},
@@ -242,6 +242,7 @@ async fn reserve(
                 target: document,
                 source: Some((run.id, &source.source_key, &source.source_version)),
                 fingerprint: None,
+                kind: UploadKind::Upload,
                 provenance: None,
                 keep_replaced: None,
             },

@@ -311,13 +311,12 @@ export function managerCanRetryWithoutFile(key: string) {
     entries.some((e) => e.key === key && e.receipt?.status === "stored" && e.receipt.processing?.status === "failed")
   );
 }
-/** Whether only the person's device can send this file again: an upload whose file the browser
- * no longer holds. A copy or a version is made again from where it came from. */
+/** Whether only the person's device can send this file again: a file they sent, as a document
+ * or a version, that the browser no longer holds. A copy is made again from its source. */
 export function managerAwaitsFile(key: string) {
   current();
   const entry = entries.find((e) => e.key === key);
-  const kind = entry?.receipt?.kind ?? (entry?.documentId ? "version" : "upload");
-  return kind === "upload" && !managerCanRetryWithoutFile(key);
+  return (entry?.receipt?.kind ?? "upload") === "upload" && !managerCanRetryWithoutFile(key);
 }
 export function canCancelManagerImport(key: string) {
   current();

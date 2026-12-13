@@ -10,7 +10,9 @@ use uuid::Uuid;
 
 use super::{
     Storage, conflict, dependency_error, invalid,
-    models::{Destination, FileMetadata, UploadQuery, UploadReceipt, UploadRow, UploadStatus},
+    models::{
+        Destination, FileMetadata, UploadKind, UploadQuery, UploadReceipt, UploadRow, UploadStatus,
+    },
     names, unavailable,
 };
 use crate::{
@@ -54,6 +56,7 @@ pub(crate) struct SourceUpload<'a> {
     pub source: Option<(Uuid, &'a str, &'a str)>,
     /// Identifies a copy request whose stored name may differ from the requested one.
     pub fingerprint: Option<&'a str>,
+    pub kind: UploadKind,
     pub provenance: Option<&'a super::copies::Provenance>,
     /// How long a version keeps the content it replaces retrievable.
     pub keep_replaced: Option<std::time::Duration>,
@@ -513,6 +516,7 @@ impl Storage {
                     target: None,
                     source: None,
                     fingerprint: None,
+                    kind: UploadKind::Upload,
                     provenance: None,
                     keep_replaced: None,
                 },
@@ -544,6 +548,7 @@ impl Storage {
             target,
             source,
             fingerprint,
+            kind,
             provenance,
             keep_replaced,
         } = upload;
@@ -595,7 +600,7 @@ impl Storage {
                 "The encoded document path exceeds the object-store key limit",
             ));
         }
-        Ok(sqlx::query_as("insert into document_upload (id,request_key,actor,organization_id,space_id,folder_id,session_id,quota_owner,name,mime,size,sha256,object_key,status,expires_at,retry_of,processing_profile,put_pending,reserved_bytes,target_document_id,expected_content_id,kb_run_id,source_key,source_version,request_fingerprint,origin_session_id,agent_instance_id,agent_name,keep_replaced) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,'pending',clock_timestamp()+make_interval(secs=>$14),$15,$16,true,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,make_interval(secs=>$27)) returning *, null::uuid as document_id")
+        Ok(sqlx::query_as("insert into document_upload (id,request_key,actor,organization_id,space_id,folder_id,session_id,quota_owner,name,mime,size,sha256,object_key,status,expires_at,retry_of,processing_profile,put_pending,reserved_bytes,target_document_id,expected_content_id,kb_run_id,source_key,source_version,request_fingerprint,origin_session_id,agent_instance_id,agent_name,keep_replaced,kind) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,'pending',clock_timestamp()+make_interval(secs=>$14),$15,$16,true,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,make_interval(secs=>$27),$28) returning *, null::uuid as document_id")
             .bind(id).bind(key).bind(actor).bind(space.organization).bind(space.id).bind(folder_id).bind(session_id).bind(owner)
             .bind(&file.name).bind(&file.mime).bind(file.size).bind(&file.sha256).bind(object_key)
             .bind(self.config.limits.lease_seconds() as f64).bind(retry_of).bind(profile)
@@ -603,7 +608,7 @@ impl Storage {
             .bind(source.map(|s| s.0)).bind(source.map(|s| s.1)).bind(source.map(|s| s.2))
             .bind(fingerprint).bind(provenance.map(|p| p.session))
             .bind(provenance.map(|p| p.agent_instance_id)).bind(provenance.map(|p| &p.agent_name))
-            .bind(keep_replaced.map(|keep| keep.as_secs_f64()))
+            .bind(keep_replaced.map(|keep| keep.as_secs_f64())).bind(kind)
             .fetch_one(&mut **tx).await?)
     }
 

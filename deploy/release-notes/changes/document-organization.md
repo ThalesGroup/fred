@@ -30,7 +30,8 @@ Use the normal fresh-install deployment procedure. Schema changes:
 - `0006`: `document_upload` (state) gets `origin_session_id`, `agent_instance_id`
   and `agent_name`, filled only when a person accepts an agent's action; a drive
   copy carries a `request_fingerprint`, so a replayed request key finds its copy;
-  a generated `kind` (`upload`, `copy` or `version`) tells receipts apart.
+  `kind` says whether the person sent the file (`upload`, which only they can send
+  again) or it is a `copy`.
 - `0007`: `agent_action` (state), one row per write an agent proposes in a
   conversation, with its frozen request and preview, its decision and outcome.
   Kinds: `folder.create`, `document.copy`, `document.version`,

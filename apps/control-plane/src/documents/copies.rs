@@ -10,7 +10,9 @@
 //! (`versions`).
 use super::{
     Storage, conflict, dependency_error, exceeded, invalid,
-    models::{Destination, DocumentCopy, FileMetadata, UploadReceipt, UploadRow, UploadStatus},
+    models::{
+        Destination, DocumentCopy, FileMetadata, UploadKind, UploadReceipt, UploadRow, UploadStatus,
+    },
     names, unavailable,
     upload::SourceUpload,
 };
@@ -133,7 +135,7 @@ impl Storage {
                 "The encoded file name exceeds the object-store key limit.",
             ));
         }
-        let inserted = sqlx::query("insert into document_upload(id,request_key,actor,organization_id,space_id,quota_owner,name,mime,size,sha256,object_key,status,expires_at,put_pending,purpose,reserved_bytes,request_fingerprint) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'pending',clock_timestamp()+make_interval(secs=>$12),true,$13,$14,$15) on conflict (actor,request_key) do nothing")
+        let inserted = sqlx::query("insert into document_upload(id,request_key,actor,organization_id,space_id,quota_owner,name,mime,size,sha256,object_key,status,expires_at,put_pending,purpose,reserved_bytes,request_fingerprint,kind) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'pending',clock_timestamp()+make_interval(secs=>$12),true,$13,$14,$15,'copy') on conflict (actor,request_key) do nothing")
             .bind(id).bind(key).bind(actor).bind(space.organization).bind(space.id).bind(owner)
             .bind(&file.name).bind(&file.mime).bind(file.size).bind(&file.sha256).bind(&object_key)
             .bind(self.config.limits.lease_seconds() as f64).bind(purpose).bind(reserved_bytes).bind(fingerprint)
@@ -257,6 +259,8 @@ pub(super) struct Copy<'a> {
     /// asks for its document's name.
     pub name: Option<String>,
     pub fingerprint: String,
+    /// A file the person sent as a version is theirs to send again; any other is a copy.
+    pub kind: UploadKind,
     /// A new document's processing; a version's follows its document.
     pub profile: Option<crate::processing::models::Profile>,
     /// The agent action the person accepted, which the copy records.
@@ -323,6 +327,7 @@ impl Storage {
             token: person.token(),
             key,
             target: Target::Folder(folder),
+            kind: UploadKind::Copy,
             fingerprint: fingerprint(serde_json::json!([
                 "documents.folder_copy.v1",
                 folder,
@@ -571,6 +576,7 @@ impl Storage {
                     target,
                     source: None,
                     fingerprint: Some(&copy.fingerprint),
+                    kind: copy.kind,
                     provenance: copy.provenance,
                     keep_replaced,
                 },

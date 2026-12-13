@@ -5760,7 +5760,7 @@ export type WriteReceipt = {
   workspace?: boolean;
   write_id: string;
 };
-export type UploadKind = "upload" | "copy" | "version";
+export type UploadKind = "upload" | "copy";
 export type UploadStatus = "pending" | "stored" | "failed";
 export type UploadReceipt = {
   /** When the receipt was dismissed or superseded. */

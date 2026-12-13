@@ -20,7 +20,7 @@ use super::{
     Storage,
     copies::{Copy, CopyServices, Prior, Provenance, ResolvedSource, Target, fingerprint},
     dependency_error,
-    models::{DocumentVersion, NewVersion, UploadReceipt},
+    models::{DocumentVersion, NewVersion, UploadKind, UploadReceipt},
 };
 use crate::{
     authorization::{self, HumanActor},
@@ -144,6 +144,7 @@ impl Storage {
             target,
             name: Some(document.name),
             fingerprint: fingerprint(serde_json::json!(["documents.version.v1", id, source])),
+            kind: UploadKind::Copy,
             profile: document.profile,
             provenance,
         };
@@ -178,6 +179,7 @@ impl Storage {
             key,
             target,
             name: Some(document.name),
+            kind: UploadKind::Upload,
             fingerprint: fingerprint(serde_json::json!([
                 "documents.version_file.v1",
                 id,

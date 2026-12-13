@@ -106,15 +106,16 @@ it("resolves a lost upload acknowledgement through its receipt without a second 
   expect(managerFileHeld(key)).toBe(false);
 });
 
-it("asks the device again only for a failed upload, never for a copy or a version", async () => {
+it("asks the device again only for a file the person sent, never for a copy", async () => {
   const failed = (key: string, kind: UploadReceipt["kind"]) => ({ ...receipt(key, "failed"), kind });
-  const listed = [failed("upload", "upload"), failed("copy", "copy"), failed("version", "version")];
+  const version = { ...failed("version", "upload"), document_id: "document" };
+  const listed = [failed("upload", "upload"), failed("copy", "copy"), version];
   fetcher.mockImplementation(async (request) => {
     const path = new URL(request.url).pathname;
     return reply(path.endsWith("/document-uploads") ? listed : listed.find((r) => path.endsWith(r.request_key)));
   });
   await refreshManagerImports(store.dispatch, "space");
-  expect(listed.map(({ request_key }) => managerAwaitsFile(request_key))).toEqual([true, false, false]);
+  expect(listed.map(({ request_key }) => managerAwaitsFile(request_key))).toEqual([true, false, true]);
 });
 
 it("sends a file that replaces a document as a new version of it, tracked like an upload", async () => {
