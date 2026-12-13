@@ -402,22 +402,13 @@ async fn trial(
         })
 }
 
-/// A live document of the conversation's space, with its current version; another
-/// space's is not found.
-async fn document(
-    conn: &mut PgConnection,
-    space: Uuid,
-    id: Uuid,
-) -> AppResult<(Document, Option<Uuid>)> {
-    let document = db::document(&mut *conn, id).await?;
+/// A live document of the conversation's space; another space's is not found.
+async fn document(conn: &mut PgConnection, space: Uuid, id: Uuid) -> AppResult<Document> {
+    let document = db::document(conn, id).await?;
     if document.space_id != space {
         return Err(AppError::NotFound);
     }
-    let version = sqlx::query_scalar("select current_content_id from document where id = $1")
-        .bind(id)
-        .fetch_one(conn)
-        .await?;
-    Ok((document, version))
+    Ok(document)
 }
 
 /// A live folder of the conversation's space; another space's is not found.
@@ -632,19 +623,20 @@ async fn source(
 async fn save(state: &AppState, bound: &Conversation, input: SaveToFolder) -> AppResult<Proposal> {
     let mut copy = input.copy(bound.session)?;
     let wanted = copy.name.take();
-    let (mut tx, space) = trial(state, bound).await?;
-    live_folder(&mut tx, space.id, input.folder_id).await?;
-    crate::knowledge_bases::documents::require_manual_folder(&mut *tx, input.folder_id).await?;
+    // Read on the pool before the trial: the trial holds its connection to the end.
     let (name, preview) = source(
         state,
         bound,
-        space.id,
+        bound.space,
         copy.source_document_id,
         copy.draft.as_ref(),
         wanted,
         "A copy",
     )
     .await?;
+    let (mut tx, space) = trial(state, bound).await?;
+    live_folder(&mut tx, space.id, input.folder_id).await?;
+    crate::knowledge_bases::documents::require_manual_folder(&mut *tx, input.folder_id).await?;
     let free = names::free(
         &mut tx,
         space.id,
@@ -722,7 +714,7 @@ async fn rename_document(
 ) -> AppResult<Proposal> {
     let wanted = names::canonical(&input.name)?;
     let (mut tx, space) = trial(state, bound).await?;
-    let (current, version) = document(&mut tx, space.id, input.document_id).await?;
+    let current = document(&mut tx, space.id, input.document_id).await?;
     let renamed = super::rename::rename_in(&mut tx, space.id, current.id, wanted).await?;
     tx.rollback().await?;
     if !renamed.changed {
@@ -744,7 +736,6 @@ async fn rename_document(
         },
         AgentActionPreview {
             new_name: Some(renamed.name),
-            version,
             ..AgentActionPreview::new((&space).into(), folder, current.name)
         },
     ))))
@@ -793,7 +784,7 @@ async fn move_document(
     input: MoveDocument,
 ) -> AppResult<Proposal> {
     let (mut tx, space) = trial(state, bound).await?;
-    let (current, version) = document(&mut tx, space.id, input.document_id).await?;
+    let current = document(&mut tx, space.id, input.document_id).await?;
     live_folder(&mut tx, space.id, input.folder_id).await?;
     let moved =
         super::moves::move_document_in(&mut tx, &space, current.id, input.folder_id).await?;
@@ -822,7 +813,6 @@ async fn move_document(
         },
         AgentActionPreview {
             destination: Some(destination),
-            version,
             ..AgentActionPreview::new((&space).into(), folder, current.name)
         },
     ))))
@@ -873,7 +863,12 @@ async fn delete_document(
     input: DeleteDocument,
 ) -> AppResult<Proposal> {
     let (mut tx, space) = trial(state, bound).await?;
-    let (current, version) = document(&mut tx, space.id, input.document_id).await?;
+    let current = document(&mut tx, space.id, input.document_id).await?;
+    // A deletion is pinned to the version the card names; a rename or a move is not.
+    let version = sqlx::query_scalar("select current_content_id from document where id = $1")
+        .bind(current.id)
+        .fetch_one(&mut *tx)
+        .await?;
     let person = &bound.person;
     (state.lifecycle)
         .accept_document_in(&mut tx, person, &space, current.id, None, false)

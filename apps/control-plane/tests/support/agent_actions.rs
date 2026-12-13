@@ -1966,3 +1966,111 @@ async fn agent_actions_move_only_what_the_person_accepts() {
         None
     );
 }
+
+// What a card names is what the acceptance acts on: a person's change since the
+// proposal fails it, writing nothing. A rename or a move names a place and a name; a
+// deletion also the version it removes.
+#[tokio::test]
+#[ignore = "needs disposable PostgreSQL and SeaweedFS"]
+async fn agent_actions_fail_on_what_the_person_changed_since() {
+    let a = Box::pin(setup_agent()).await;
+    let writer = a.person("writer");
+    let pool = &a.d.e.pool;
+    let originals = a.d.folder.id;
+    let archives = folder(&a, None, "Archives").await;
+    let changed = |n: &str, (status, view): (u16, Value)| {
+        assert_eq!(
+            (status, &view["status"], &view["failure"]["code"]),
+            (200, &json!("failed"), &json!("content_changed")),
+            "{n}: {view}"
+        );
+    };
+
+    // A rename is not pinned to a version: a new one since does not stop it.
+    let document = put(&a.d, "writer", originals, "cr.txt").await;
+    let rename = awaiting(
+        &a.tool(
+            &a.call("s1", "c1"),
+            "rename_document",
+            json!({"document_id": document, "name": "Compte rendu.txt"}),
+        )
+        .await,
+    );
+    let (status, _) =
+        super::document_versions::add(&a.d, "writer", document, "cr.txt", b"v2").await;
+    assert_eq!(status, 201);
+    let (_, done) = a.card(&writer, &rename, Some("acceptance")).await;
+    assert_eq!(done["status"], "done", "{done}");
+
+    // A deletion is: the version it would remove was replaced.
+    let delete = awaiting(
+        &a.tool(
+            &a.call("s2", "c1"),
+            "delete_document",
+            json!({"document_id": document}),
+        )
+        .await,
+    );
+    let (status, _) =
+        super::document_versions::add(&a.d, "writer", document, "cr.txt", b"v3").await;
+    assert_eq!(status, 201);
+    changed("delete", a.card(&writer, &delete, Some("acceptance")).await);
+    assert!(
+        db::document(pool, document).await.is_ok(),
+        "nothing deleted"
+    );
+
+    // A move names the document's name: renamed since, it fails.
+    let moving = awaiting(
+        &a.tool(
+            &a.call("s3", "c1"),
+            "move_document",
+            json!({"document_id": document, "folder_id": archives}),
+        )
+        .await,
+    );
+    control_plane::documents::rename::rename(pool, "writer", document, "Bilan.txt", ())
+        .await
+        .unwrap();
+    changed("move", a.card(&writer, &moving, Some("acceptance")).await);
+    let placed = db::document(pool, document).await.unwrap().folder_id;
+    assert_eq!(placed, Some(originals), "nothing moved");
+
+    // A folder's rename names its parent: moved since, it fails.
+    let drafts = folder(&a, None, "Brouillons").await;
+    let renaming = awaiting(
+        &a.tool(
+            &a.call("s4", "c1"),
+            "rename_folder",
+            json!({"folder_id": drafts, "name": "Notes"}),
+        )
+        .await,
+    );
+    control_plane::documents::moves::move_folder(pool, "writer", drafts, Some(archives), ())
+        .await
+        .unwrap();
+    changed(
+        "folder rename",
+        a.card(&writer, &renaming, Some("acceptance")).await,
+    );
+    assert_eq!(db::folder(pool, drafts).await.unwrap().name, "Brouillons");
+
+    // A folder's move names its name: renamed since, it fails.
+    let moving = awaiting(
+        &a.tool(
+            &a.call("s5", "c1"),
+            "move_folder",
+            json!({"folder_id": drafts, "parent_id": null}),
+        )
+        .await,
+    );
+    control_plane::spaces::rename_folder(pool, "writer", drafts, "Notes", ())
+        .await
+        .unwrap();
+    changed(
+        "folder move",
+        a.card(&writer, &moving, Some("acceptance")).await,
+    );
+    let parent = db::folder(pool, drafts).await.unwrap().parent_id;
+    assert_eq!(parent, Some(archives), "nothing moved");
+}

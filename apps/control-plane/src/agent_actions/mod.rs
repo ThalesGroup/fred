@@ -207,7 +207,7 @@ pub struct AgentActionPreview {
     /// The new folder's name, the copy's, or the current name of the document or folder
     /// the action is about.
     pub name: String,
-    /// The current version of the document the action is about.
+    /// The current version of the document a deletion or a version replaces.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub version: Option<Uuid>,
     /// The name a rename gives.
