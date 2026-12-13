@@ -37,8 +37,9 @@ space, a suffix is added (`/summary-2`) so both stay reachable.
 
 ## Manage the conversation
 
-Type the command on its own and press **Enter**. If you select it from the
-menu, press **Enter** after inserting it.
+Type `/` and choose a row under **Commands** with a click, **Enter** or **Tab**.
+The command runs as soon as you select it. If you type the full command on
+its own, press **Enter** to run it.
 
 - `/new` opens a new conversation with the same agent. You can return to
   the previous one from the conversation list.
@@ -83,14 +84,11 @@ parts: pick the row you want, and that exact prompt is the one that runs. If
 you type the name without picking a row, the team's command comes first, then
 yours if the team has none.
 
-- **↓** and **↑** walk the list;
-- **Enter**, **Tab** or a click add the command to your message, without
-  sending anything;
-- once the command is added, **Enter** sends the message;
+- **↓** and **↑** move through the list.
+- A click, **Enter** or **Tab** immediately runs an action under **Commands**.
+- For a prompt or skill, the same gesture inserts it into your message.
+  You can add text before pressing **Enter** to send.
 - **Esc** closes the list and keeps what you typed.
-
-So it takes two presses of Enter to run a command picked from the list: the
-first adds it, the second sends. In between, you can complete your message.
 
 The added command shows as a small label in your message. Click it to read the
 prompt's text again before sending. The label holds as long as the command
@@ -133,7 +131,7 @@ add a request if you wish. For example:
 
 `/meeting-minutes Summarize these meeting notes: we chose option A; Alex will draft the proposal.`
 
-As with a command, choosing a skill adds it to your message without sending
+As with a prompt, choosing a skill adds it to your message without sending
 anything: press Enter again or use the send button. You can send
 `/meeting-minutes` alone: the agent uses what the conversation already
 contains or asks you for the missing notes. Some skills show, after their

@@ -6743,7 +6743,7 @@
         },
         "menu": {
           "title": "La liste des commandes",
-          "body": "Elle regroupe les prompts de l'équipe, les vôtres et, sous \"Skills plateforme\", les skills de l'agent. Avec /, la rubrique Commandes propose /new pour ouvrir une conversation, /fork pour créer une branche et /clear pour supprimer la conversation après confirmation."
+          "body": "Les prompts et les skills s'ajoutent à votre message. Avec /, la rubrique Commandes permet de lancer directement /new, /fork ou /clear. La suppression demande confirmation."
         },
         "skill": {
           "title": "Utiliser un skill",
@@ -6751,7 +6751,7 @@
         },
         "send": {
           "title": "Envoyer",
-          "body": "Le skill ou la commande choisis apparaissent comme une étiquette dans votre message ; cliquez dessus pour relire leur contenu. Ajoutez votre demande puis envoyez : l'agent suit la marche à suivre."
+          "body": "Cliquez sur l'étiquette du prompt ou du skill pour en relire le contenu. Ajoutez votre demande puis envoyez le message."
         }
       },
       "pending": {

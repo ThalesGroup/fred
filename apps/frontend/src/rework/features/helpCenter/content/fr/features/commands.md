@@ -39,8 +39,10 @@ joignables.
 
 ## Gérer la conversation
 
-Tapez la commande seule, puis appuyez sur **Entrée**. Si vous la choisissez
-dans le menu, appuyez sur **Entrée** après l'avoir insérée.
+Tapez `/` puis choisissez une ligne de la rubrique **Commandes** avec un clic,
+**Entrée** ou **Tab**. La commande se lance dès la sélection.
+Si vous tapez la commande en entier, seule dans le champ, appuyez sur **Entrée**
+pour la lancer.
 
 - `/new` ouvre une nouvelle conversation avec le même agent. Vous pouvez
   retrouver la précédente dans la liste des conversations.
@@ -90,15 +92,11 @@ parties : choisissez la ligne voulue, c'est ce prompt précis qui sera lancé. S
 vous tapez le nom sans choisir de ligne, la commande de l'équipe passe en
 premier, puis la vôtre si l'équipe n'en a pas.
 
-- **↓** et **↑** parcourent la liste ;
-- **Entrée**, **Tab** ou un clic ajoutent la commande à votre message, sans
-  rien envoyer ;
-- une fois la commande ajoutée, **Entrée** envoie le message ;
+- **↓** et **↑** parcourent la liste.
+- Un clic, **Entrée** ou **Tab** lance immédiatement une action de la rubrique **Commandes**.
+- Pour un prompt ou un skill, le même geste l'insère dans votre message.
+  Vous pouvez compléter le texte avant d'appuyer sur **Entrée** pour l'envoyer.
 - **Échap** referme la liste et garde ce que vous avez tapé.
-
-Il faut donc appuyer deux fois sur Entrée pour lancer une commande choisie dans
-la liste : la première fois l'ajoute, la seconde envoie. Entre les deux, vous
-pouvez compléter votre message.
 
 La commande ajoutée s'affiche comme une petite étiquette dans votre message.
 Cliquez dessus pour relire le texte du prompt avant d'envoyer. L'étiquette
@@ -145,7 +143,7 @@ souhaitez. Par exemple :
 
 `/meeting-minutes Résume ces notes : nous avons choisi l'option A ; Alex préparera la proposition.`
 
-Comme pour une commande, choisir un skill l'ajoute à votre message sans rien
+Comme pour un prompt, choisir un skill l'ajoute à votre message sans rien
 envoyer : appuyez à nouveau sur Entrée ou sur le bouton d'envoi. Vous pouvez
 envoyer `/meeting-minutes` seul : l'agent utilise ce que contient déjà la
 conversation ou vous demande les notes manquantes. Certains skills affichent
