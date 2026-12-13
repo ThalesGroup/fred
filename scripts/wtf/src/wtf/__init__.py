@@ -578,6 +578,8 @@ def apply_patch_pipeline(wt: Path, branch: str, ports: dict[str, int], autorun_t
         patched = content
         for svc, default_port in DEFAULT_PORTS.items():
             patched = patched.replace(f"localhost:{default_port}", f"localhost:{ports[svc]}")
+            if cfg_path.name == "configuration.yaml":
+                patched = patched.replace(f"127.0.0.1:{default_port}", f"127.0.0.1:{ports[svc]}")
         patched = disable_prometheus_exporter(patched)
         if patched != content:
             cfg_path.write_text(patched)

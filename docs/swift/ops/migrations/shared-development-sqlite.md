@@ -39,6 +39,12 @@ database is upgraded in place. If starting services separately, run
 `make db-upgrade` at the root first and export the same `CONFIG_FILE` in
 every terminal.
 
+In VS Code, **All Services** runs the root migrations with the development
+configuration even if an application's `.env` selects production. The task
+clears `DATABASE_URL` and `ALEMBIC_CONFIG_FILE` for this launch only. It
+starts the APIs and frontend on loopback without Temporal workers.
+**All Services PROD** keeps its existing configuration and workers.
+
 **The first startup with no shared database starts a fresh SQL workspace.**
 Previous conversations, agents and metadata in the following files are not
 imported. Startup leaves these files untouched even if they contain

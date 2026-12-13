@@ -3,20 +3,84 @@
   "tasks": [
     {
       "label": "All Services",
-      "dependsOn": [
-        "fred-agents",
-        "knowledge-flow-backend",
-        "frontend",
-        "kf-worker",
-        "fred-agents-worker",
-        "control-plane"
-      ],
-      "dependsOrder": "parallel",
+      "dependsOn": ["Local SQLite migrations", "Local services"],
+      "dependsOrder": "sequence",
+      "detail": "Migrate shared SQLite, then start the three APIs and frontend without Temporal workers.",
       "problemMatcher": [],
       "icon": {
         "id": "rocket",
         "color": "terminal.ansiRed"
       }
+    },
+    {
+      "label": "Local SQLite migrations",
+      "hide": true,
+      "type": "process",
+      "command": "make",
+      "args": ["db-upgrade", "CONFIG_FILE=./config/configuration.yaml", "ALEMBIC_CONFIG_FILE=", "DATABASE_URL="],
+      "problemMatcher": []
+    },
+    {
+      "label": "Local services",
+      "hide": true,
+      "dependsOn": ["Local Control Plane", "Local fred-agents", "Local Knowledge Flow", "Local frontend"],
+      "dependsOrder": "parallel",
+      "problemMatcher": []
+    },
+    {
+      "label": "Local Control Plane",
+      "hide": true,
+      "type": "process",
+      "command": "make",
+      "args": [
+        "-C", "apps/control-plane-backend", "-o", "db-upgrade", "run",
+        "CONFIG_FILE=./config/configuration.yaml", "ALEMBIC_CONFIG_FILE=", "DATABASE_URL=",
+        "HOST=127.0.0.1", "PORT=8222"
+      ],
+      "problemMatcher": [],
+      "presentation": { "panel": "dedicated" }
+    },
+    {
+      "label": "Local fred-agents",
+      "hide": true,
+      "type": "process",
+      "command": "make",
+      "args": [
+        "-C", "apps/fred-agents", "-o", "db-upgrade", "run",
+        "CONFIG_FILE=./config/configuration.yaml", "ALEMBIC_CONFIG_FILE=", "DATABASE_URL=",
+        "HOST=127.0.0.1", "PORT=8000"
+      ],
+      "problemMatcher": [],
+      "presentation": { "panel": "dedicated" }
+    },
+    {
+      "label": "Local Knowledge Flow",
+      "hide": true,
+      "type": "process",
+      "command": "make",
+      "args": [
+        "-C", "apps/knowledge-flow-backend", "-o", "db-upgrade", "run",
+        "CONFIG_FILE=./config/configuration.yaml", "ALEMBIC_CONFIG_FILE=", "DATABASE_URL=",
+        "HOST=127.0.0.1", "PORT=8111"
+      ],
+      "problemMatcher": [],
+      "presentation": { "panel": "dedicated" }
+    },
+    {
+      "label": "Local frontend",
+      "hide": true,
+      "type": "process",
+      "command": "bash",
+      "args": [
+        "-c",
+        "if [ -z \"$NVM_DIR\" ]; then export NVM_DIR=\"$HOME/.nvm\"; fi; if [ -s \"$NVM_DIR/nvm.sh\" ]; then . \"$NVM_DIR/nvm.sh\" --no-use && nvm use || exit $?; fi; exec env VITE_BACKEND_URL_FRED_AGENTS=http://127.0.0.1:8000 make run"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}/apps/frontend",
+        "env": { "FRED_LOCAL_VITE_HOST": "127.0.0.1" }
+      },
+      "problemMatcher": [],
+      "presentation": { "panel": "dedicated" }
     },
     {
       "label": "All Services PROD",
