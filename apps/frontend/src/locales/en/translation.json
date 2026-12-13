@@ -6727,7 +6727,7 @@
         },
         "fork": {
           "title": "Branch from a reply",
-          "body": "Choose Branch on any eligible reply or type /fork to branch from the latest reply. The branch keeps the context, available attachments sent by then, and eligible Office exports."
+          "body": "Choose Branch on a reply or use /fork to branch from the latest one. The input field returns after the context, available attachments and eligible Office exports are copied."
         },
         "trace": {
           "title": "How the agent worked",
@@ -6743,7 +6743,7 @@
         },
         "menu": {
           "title": "The command list",
-          "body": "It gathers the team's prompts, yours and, under \"Platform skills\", the agent's skills. With /, the Commands section offers /new to start a conversation, /fork to create a branch and /clear to delete the conversation after confirmation."
+          "body": "Prompts and skills are added to your message. With /, selecting /new, /fork or /clear under Commands runs it immediately. Deletion requires confirmation."
         },
         "skill": {
           "title": "Use a skill",
@@ -6751,7 +6751,7 @@
         },
         "send": {
           "title": "Send",
-          "body": "The chosen skill or command shows as a tag in your message; click it to review its content. Add your request and send: the agent follows the procedure."
+          "body": "Click the prompt or skill label to review its content. Add your request and send the message."
         }
       },
       "pending": {

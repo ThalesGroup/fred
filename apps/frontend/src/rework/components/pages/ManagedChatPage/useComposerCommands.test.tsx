@@ -258,25 +258,39 @@ describe("standalone chat actions", () => {
     act(() => textarea().focus());
   });
 
-  it("adds a separate section only on slash and completes without executing", () => {
+  it("shows a separate action section only on slash", () => {
     type("/");
     expect(sections().pop()).toEqual(["chatbot.commandMenu.sections.actions", ["/new", "/fork", "/clear"]]);
     type("$");
     expect(labels()).toEqual(["$search", "$summary"]);
-    type("/cl");
-    press("Tab");
-    expect(textarea().value).toBe("/clear ");
+  });
+
+  it.each(["new", "fork", "clear"])("runs /%s on click without submitting a message", (name) => {
+    type("/");
+    const row = options()[labels().indexOf("/" + name)];
+    act(() => row.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true })));
     expect(onChatAction).not.toHaveBeenCalled();
-    press("Enter");
-    expect(onChatAction).toHaveBeenCalledWith("clear");
+    act(() => row.click());
+    expect(onChatAction).toHaveBeenCalledExactlyOnceWith(name);
+    expect(onSend).not.toHaveBeenCalled();
+    expect(onRunCommand).not.toHaveBeenCalled();
+  });
+
+  it.each(["Tab", "Enter"])("runs the highlighted action with one %s", (key) => {
+    type("/cl");
+    expect(focusedLabel()).toBe("/clear");
+    press(key);
+    expect(onChatAction).toHaveBeenCalledExactlyOnceWith("clear");
     expect(onSend).not.toHaveBeenCalled();
   });
 
-  it.each(["new", "fork", "clear"])("runs /%s even when a longer prompt matches", (name) => {
+  it.each(["new", "fork", "clear"])("waits for Enter when /%s is typed in full", (name) => {
     listResult = { data: [{ ...PROMPTS[0], command: name + "-notes" }] };
-    type("/" + name);
+    for (let i = 0; i <= name.length; i++) type("/" + name.slice(0, i));
+    expect(panel()).toBeNull();
+    expect(onChatAction).not.toHaveBeenCalled();
     press("Enter");
-    expect(onChatAction).toHaveBeenCalledWith(name);
+    expect(onChatAction).toHaveBeenCalledExactlyOnceWith(name);
     expect(onSend).not.toHaveBeenCalled();
     expect(onRunCommand).not.toHaveBeenCalled();
   });
@@ -289,6 +303,24 @@ describe("standalone chat actions", () => {
       expect(onChatAction).not.toHaveBeenCalled();
     },
   );
+
+  it("does not start a conversation on Shift+Tab or during composition", () => {
+    type("/ne");
+    for (const modifiers of [{ shiftKey: true }, { isComposing: true }]) {
+      act(() => textarea().dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true, ...modifiers })));
+    }
+    expect(onChatAction).not.toHaveBeenCalled();
+  });
+
+  it("keeps a skill named new distinct from the conversation action", () => {
+    skillCatalog = { supported: true, skills: [{ name: "new", description: "New" }] };
+    type("/skill");
+    press("Tab");
+    expect(textarea().value).toBe("$new ");
+    press("Enter");
+    expect(onRunSkill).toHaveBeenCalledOnce();
+    expect(onChatAction).not.toHaveBeenCalled();
+  });
 
   it("allows a prompt named clear through its dollar shortcut", async () => {
     listResult = { data: [{ ...PROMPTS[0], command: "clear" }] };

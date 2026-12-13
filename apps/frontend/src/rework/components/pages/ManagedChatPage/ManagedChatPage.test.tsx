@@ -13,6 +13,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import type { CommandTriggerBinding } from "@shared/molecules/RichInputField/RichInputField";
 import { SkillBadge } from "@shared/molecules/SkillBadge/SkillBadge";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -45,6 +46,7 @@ const bootstrap = vi.hoisted(() => ({ activeTeamId: "team-1" }));
 const tour = vi.hoisted(() => ({ active: false }));
 // The composer's recall handler, captured so a test can press an arrow on it.
 const composerKeys = vi.hoisted(() => ({
+  trigger: undefined as CommandTriggerBinding | undefined,
   recall: undefined as undefined | ((event: unknown) => boolean),
   send: undefined as undefined | (() => void),
 }));
@@ -96,6 +98,7 @@ vi.mock("./useConversationFork", () => ({ useConversationFork: () => ({ ...forkS
 vi.mock("@shared/molecules/RichInputField/RichInputField", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@shared/molecules/RichInputField/RichInputField")>()),
   RichInputField: (props: {
+    commandTrigger?: CommandTriggerBinding;
     aboveTextSlot?: React.ReactNode;
     placeholder?: string;
     accessibleDescription?: string;
@@ -120,6 +123,7 @@ vi.mock("@shared/molecules/RichInputField/RichInputField", async (importOriginal
     onSend?: () => void;
     onRecallKeyDown?: (event: unknown) => boolean;
   }) => {
+    composerKeys.trigger = props.commandTrigger;
     composerKeys.recall = props.onRecallKeyDown;
     composerKeys.send = props.onSend;
     return (
@@ -710,6 +714,43 @@ describe("ManagedChatPage unavailable conversation", () => {
 const deleteSession = vi.fn();
 
 describe("ManagedChatPage new conversation action", () => {
+  it("applies the send restrictions to menu actions and queues a selected fork during streaming", () => {
+    forkLatest.mockClear();
+    const setInput = vi.fn();
+    const handleSend = vi.fn();
+    chatValue = { ...baseChatValue([]), input: "/fo", waitResponse: true, setInput, handleSend };
+    const root = createRoot(document.createElement("div"));
+    const select = () =>
+      act(() => {
+        composerKeys.trigger!.onKeyDown({
+          key: "Enter",
+          shiftKey: false,
+          nativeEvent: { isComposing: false },
+          preventDefault: vi.fn(),
+        });
+      });
+    try {
+      tour.active = true;
+      act(() => root.render(<ManagedChatPage />));
+      act(() => {
+        composerKeys.trigger!.onFocusChange(true);
+        composerKeys.trigger!.onQueryChange("fo", { start: 0, end: 3 });
+      });
+      select();
+      expect(forkLatest).not.toHaveBeenCalled();
+      expect(setInput).not.toHaveBeenCalled();
+      tour.active = false;
+      act(() => root.render(<ManagedChatPage />));
+      select();
+      expect(forkLatest).toHaveBeenCalledOnce();
+      expect(setInput).toHaveBeenCalledWith("");
+      expect(handleSend).not.toHaveBeenCalled();
+    } finally {
+      tour.active = false;
+      act(() => root.unmount());
+    }
+  });
+
   it.each([true, false])("handles /fork locally even when streaming is %s", (waitResponse) => {
     const handleSend = vi.fn();
     const startNewConversation = vi.fn();
@@ -729,7 +770,7 @@ describe("ManagedChatPage new conversation action", () => {
     }
   });
 
-  it("waits for the branch silently and prevents additional sends until creation", () => {
+  it("keeps the queued fork silent, then blocks the chat from reservation through preparation", () => {
     chatValue = { ...baseChatValue([]), waitResponse: true };
     const container = document.createElement("div");
     const root = createRoot(container);
@@ -746,12 +787,42 @@ describe("ManagedChatPage new conversation action", () => {
       forkState.busy = true;
       chatValue.waitResponse = false;
       act(() => root.render(<ManagedChatPage />));
-      expect(composer().getAttribute("data-composer-disabled")).toBe("true");
+      const expectPreparing = () => {
+        expect(container.querySelector('[role="region"] [role="status"]')?.textContent).toBe("chatbot.fork.preparing");
+        expect(container.querySelector('[role="region"] svg')).not.toBeNull();
+        expect(
+          container.querySelector('[data-testid="composer"], [data-testid="thread"], [data-tour="chat-title"]'),
+        ).toBeNull();
+        expect(container.querySelector('button[aria-label="chatbot.newConversation"]')).toBeNull();
+      };
+      expectPreparing();
+      forkState.busy = false;
+      chatValue = { ...baseChatValue([]), sessionId: "fork-1", executionDisabled: true, threadMessages: [] };
+      act(() => root.render(<ManagedChatPage />));
+      expectPreparing();
+      chatValue.sessionData = { fork_status: "preparing" };
+      act(() => root.render(<ManagedChatPage />));
+      expectPreparing();
+      chatValue.sessionData = { fork_status: "failed", fork_retryable: true };
+      act(() => root.render(<ManagedChatPage />));
+      expect(container.textContent).toContain("chatbot.fork.retry");
+      expect(container.textContent).not.toContain("chatbot.fork.preparing");
+      chatValue = { ...baseChatValue([]), sessionId: "fork-1", sessionData: { fork_status: "ready" } };
+      act(() => root.render(<ManagedChatPage />));
+      expect(container.textContent).not.toContain("chatbot.fork.preparing");
+      expect(composer().getAttribute("data-composer-disabled")).toBe("false");
     } finally {
       forkState.queued = false;
       forkState.busy = false;
       act(() => root.unmount());
     }
+  });
+
+  it("shows a branch lookup error instead of leaving the preparation spinner running", () => {
+    chatValue = { ...baseChatValue([]), sessionId: "fork-1", sessionUnavailable: true, executionDisabled: true };
+    const html = renderToStaticMarkup(<ManagedChatPage />);
+    expect(html).toContain("chatbot.historyUnavailable");
+    expect(html).not.toContain("chatbot.fork.preparing");
   });
 
   it.each(["new", "clear"])("starts fresh on /%s and only deletes after confirmation", async (action) => {

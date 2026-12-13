@@ -94,6 +94,13 @@ describe("useConversationFork navigation", () => {
     act(() => api.forkLatest());
     expect(api.queued).toBe(true);
     mocks.anchors = ["checkpoint", "middle"];
+    act(() =>
+      root.render(<SourceChat messages={[first, reply("middle"), { ...pending, steeringSubmitting: true }]} />),
+    );
+    act(() => {
+      vi.advanceTimersByTime(6000);
+    });
+    expect(api.queued).toBe(true);
     act(() => root.render(<SourceChat messages={[first, reply("middle"), pending]} />));
     act(() => root.render(<SourceChat running messages={[first, reply("middle"), reply("last", true)]} />));
     act(() => {
@@ -175,9 +182,11 @@ describe("useConversationFork navigation", () => {
       remaining = api.fork("checkpoint");
     });
     expect(mocks.create).toHaveBeenCalledWith(expect.objectContaining({ sessionId: "source" }));
+    expect(api.busy).toBe(true);
 
-    // The URL already changed while the chat still has the outgoing render.
     window.history.pushState(null, "", "/chat?session=other");
+    act(() => root.render(<SourceChat session="other" />));
+    expect(api.busy).toBe(false);
     await act(async () => {
       resolve({ session_id: "new-fork", agent_instance_id: "agent" });
       await remaining;

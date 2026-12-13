@@ -4175,8 +4175,11 @@ Completed assistant replies with a durable checkpoint offer **Branch from this
 reply** in their action bar. The new session uses the source title. Its sidebar
 row shows a fork icon and an indeterminate spinner while the Control Plane
 reports preparation. The branch opens automatically if the user is still
-viewing the source when the reservation returns. The chat blocks sending until
-the branch is ready, shows retryable failures inline, and links to the source
+viewing the source when the reservation returns. A centered spinner replaces
+the conversation controls during reservation, the initial branch lookup and
+preparation. Other conversations remain accessible. A queued command shows
+no spinner until reservation begins. The chat shows retryable failures inline
+and links to the source
 when it is available. Deleted or unavailable source labels are plain text.
 The copied transcript preserves prose and shared citations and hides file
 actions from the source session. While switching conversations, file cards
@@ -6087,8 +6090,9 @@ approval steps. It never enters the runtime message queue. Stopping the turn
 or leaving the conversation drops the command. If the last checkpoint remains unavailable,
 show an error without falling back to an older reply.
 
-Selecting an action completes its name. Submitting the exact line runs it
-locally, even when another command starts with the same letters. Inline text
+Clicking a conversation action or selecting it with `Enter` or `Tab` runs it
+immediately through the same handler as a typed command. Typing the complete
+name closes the menu and waits for submission, even when a longer prompt matches. Inline text
 and `$` can never run these actions. Use `$` for a prompt or skill with a
 conflicting name. Personal prompt commands are
 offered whatever the agent's kind. A section with no entry, or no match for the
@@ -6105,9 +6109,8 @@ section the names that start with the typed text come first, the others
 follow, each group in the order the server returned. Sections keep their
 order, so the flat list stays grouped by source. The focus always starts on
 the first row shown, even when a later section holds a name starting with the
-text: one rule, no jump between sections while typing. `Enter`, `Tab` and a
-click all do the same thing: they insert the focused command in the composer
-and send nothing.
+text: one rule, no jump between sections while typing. For prompts and skills,
+`Enter`, `Tab` and a click insert the selection without sending a message.
 
 Entries preserve their owning team and id; choosing either
 homonymous prompt runs that exact prompt after completion. A typed prompt
@@ -6248,7 +6251,7 @@ Complete loads and older history retain the existing skill-loaded label.
 
 ### Running a command, and the turn it leaves
 
-The menu never sends. `Enter` on a row inserts the command like `Tab` and a
+The menu never sends a message. `Enter` on a prompt row inserts it like `Tab` and a
 click; a second `Enter`, with the menu closed, sends the message. Resolution
 happens on that ordinary submit only, so every way of picking a row reaches the
 same send, with the same pinned prompt and the same turn descriptor. A token no
