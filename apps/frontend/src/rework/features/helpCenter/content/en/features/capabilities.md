@@ -212,7 +212,7 @@ folder.
 **Always with your approval** — before each creation, save, new version, rename,
 move or deletion, a card shows you the action, the name of the document or folder,
 the folder it is in and the space. **Save**, **Create**, **Add version**,
-**Rename** or **Delete** does it with your rights; **Refuse** changes nothing. One card covers
+**Rename**, **Move** or **Delete** does it with your rights; **Refuse** changes nothing. One card covers
 one action; if it fails, **Try again** runs it again.
 
 **Where drafts live** — a document the agent is writing stays in the

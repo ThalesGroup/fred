@@ -231,7 +231,8 @@ un dossier.
 **Toujours avec votre accord** — avant chaque création, enregistrement, nouvelle
 version, changement de nom, déplacement ou suppression, une carte vous montre l'action, le
 nom du document ou du dossier, le dossier où il se trouve et l'espace.
-**Enregistrer**, **Créer**, **Ajouter la version**, **Renommer** ou **Supprimer**
+**Enregistrer**, **Créer**, **Ajouter la version**, **Renommer**, **Déplacer** ou
+**Supprimer**
 le fait avec vos droits ; **Refuser** ne change
 rien. Une carte correspond à une seule action ; si elle échoue, **Réessayer**
 la relance.
