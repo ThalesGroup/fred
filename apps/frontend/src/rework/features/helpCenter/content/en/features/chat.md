@@ -192,8 +192,11 @@ accept. A deleted document disappears from the space and from search, as if you
 had deleted it yourself.
 
 If the action fails, for example because the space is full, the card says why
-and stays open: **Try again** runs the same action again. A card left
-unanswered expires after seven days, without changing anything.
+and stays open: **Try again** runs the same action again. If the document or
+folder changed since the agent proposed it, nothing is done: ask the agent
+again. A card left unanswered expires after seven days, without changing
+anything. A card that can no longer act, because it is done, refused, expired or
+failed for good, only offers **Close**.
 
 If something goes wrong, see
 [Common problems](/help/en/troubleshooting/common-problems).
