@@ -934,8 +934,12 @@ async fn project_attachment_counts_against_its_team_quota() {
 /// Real processor and manager serialization, real publication and authorized reader.
 /// Temporal scheduling, model calls and the worker HTTP transport are not exercised.
 #[tokio::test]
-#[ignore]
+#[ignore = "needs disposable PostgreSQL, SeaweedFS and the KF Python environment"]
 async fn email_metadata_publication_and_conversation_reader() {
+    // The real processor runs in the worker environment that only the processing opt-in prepares.
+    if std::env::var_os("CONTROL_PLANE_IT_PROCESSING").is_none() {
+        return;
+    }
     let (d, p) = Box::pin(setup_with_lifecycle(deletion())).await;
     let space = d.folder.space_id;
     let session = conversation(&d, "reader", space).await;
