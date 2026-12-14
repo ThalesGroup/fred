@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import mimetypes
+import os
 import time
 from collections.abc import Iterator
 from pathlib import Path
@@ -586,9 +587,15 @@ class FredSession:
         )
         started = time.monotonic()
         trace_path = directory / "events.jsonl"
+        # A throttled provider can leave the event stream quiet for a long time.
+        wait_for_capacity = os.getenv("FRED_EVAL_MODE", "").lower() == "true"
         with (
             self.client.stream(
-                "POST", endpoint, json=payload, timeout=900, follow_redirects=False
+                "POST",
+                endpoint,
+                json=payload,
+                timeout=httpx.Timeout(900, read=None if wait_for_capacity else 900),
+                follow_redirects=False,
             ) as response,
             trace_path.open("x") as trace,
         ):

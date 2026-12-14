@@ -62,7 +62,9 @@ def test_index_waits_for_task_and_searchable_document(tmp_path):
         "truncated",
     ],
 )
-def test_managed_turn(tmp_path, end):
+@pytest.mark.parametrize("eval_mode", [False, True])
+def test_managed_turn(tmp_path, end, monkeypatch, eval_mode):
+    monkeypatch.setenv("FRED_EVAL_MODE", str(eval_mode).lower())
     path = tmp_path / "policy.txt"
     path.write_text("private document contents")
     directory = tmp_path / "attempt"
@@ -139,6 +141,12 @@ def test_managed_turn(tmp_path, end):
                     404, json={"detail": f"No Word document for session {session}."}
                 )
             if url == "/pod/agents/execute/stream":
+                assert request.extensions["timeout"] == {
+                    "connect": 900,
+                    "pool": 900,
+                    "write": 900,
+                    "read": None if eval_mode else 900,
+                }
                 payload = json.loads(request.content)
                 assert (
                     payload["agent_instance_id"] == "instance"

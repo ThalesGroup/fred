@@ -39,6 +39,19 @@ from the saved campaigns described below. Use `make compare` for arbitrary runs.
 Tests need Python and Node. Set `FRED_TEST_PUBLIC_OFFICE=1` and
 `FRED_TEST_PUBLIC_RETRIEVAL=1` to include the optional public dataset imports.
 
+## Long provider cooldowns
+
+Set `FRED_EVAL_MODE=true` on both the dedicated local agent pod and the
+runner before starting them. On a pod with eval retry support, transient
+model HTTP 429s pause requests to the same provider and retry the rejected
+request. Workers can still run in parallel. Check the pod logs for
+`event=eval_model_throttled`.
+
+On the runner this disables the 900-second read timeout only for the managed
+chat event stream. A stalled stream can also wait indefinitely. Interrupt the
+runner to stop it. Connection, write, pool and artifact download deadlines
+remain in effect. Leave the variable unset for the usual timeouts.
+
 ## Where the code lives
 
 | Directory | Responsibility |
