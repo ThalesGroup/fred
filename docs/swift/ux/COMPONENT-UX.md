@@ -725,7 +725,9 @@ _(none)_
 The document reading row shows the file name next to the localized action. The
 detail drawer shows it under Request. Both can use the conversation's attachment
 inventory in chat and recorded sources or document search and tree results in
-chat and replay. Unresolved references use the generic action in the row.
+chat and replay. For a successful corpus read with no recorded file name, the
+owner's chat can resolve it via the document metadata API. Unresolved references
+use the generic action in the row.
 
 #### Open UX issues
 

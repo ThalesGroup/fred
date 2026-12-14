@@ -16,10 +16,13 @@ import type { ChatMessage } from "src/slices/runtime/runtimeOpenApi";
 import type { BuildNote, BuiltSlide } from "@rework/features/capabilities/ppt_filler/types";
 import { parseDocumentTreeTrace } from "./documentTreeTrace";
 import {
+  isToolCall,
   isToolResult,
   toolArgs,
+  toolCallId,
   toolName,
   toolResultContent,
+  toolResultId,
   toolResultOk,
   toolSlug,
   uiPartsOf,
@@ -109,6 +112,45 @@ function recordedPart(message: ChatMessage, type: string): unknown {
   );
 }
 
+const DOCUMENT_DISCOVERY_TOOLS = new Set([
+  "list_document_tree",
+  "search_documents",
+  "search_documents_using_vectorization",
+  "knowledge_search",
+  "knowledge_similarity_search",
+  "similarity_search",
+  "find_similar_passages",
+]);
+
+// Reuse names from immutable discovery results across streamed message updates.
+const discoveryResultNames = new WeakMap<ChatMessage, ReadonlyMap<string, string>>();
+
+function discoveredDocumentName(message: ChatMessage, uid: string, tool: string): string | undefined {
+  const cached = discoveryResultNames.get(message);
+  if (cached) return cached.get(uid);
+
+  const raw = toolResultContent(message);
+  if (raw.length > TOOL_PREVIEW_LIMIT || !raw.includes(uid)) return undefined;
+  const { content, payload } = decodeToolResult(raw);
+  const names = new Map<string, string>();
+  if (tool === "list_document_tree") {
+    for (const folder of parseDocumentTreeTrace(content)?.folders ?? []) {
+      for (const document of folder.documents) {
+        if (!names.has(document.uid)) names.set(document.uid, document.name);
+      }
+    }
+  } else {
+    const hits = Array.isArray(payload) ? payload : get(payload, "hits");
+    for (const hit of Array.isArray(hits) ? hits : []) {
+      const id = get(hit, "document_uid") ?? get(hit, "uid");
+      const name = get(hit, "file_name");
+      if (typeof id === "string" && typeof name === "string" && !names.has(id)) names.set(id, name);
+    }
+  }
+  discoveryResultNames.set(message, names);
+  return names.get(uid);
+}
+
 function sourceDocumentName(
   call: ChatMessage,
   messages: readonly ChatMessage[] | undefined,
@@ -127,6 +169,16 @@ function sourceDocumentName(
     else last = middle;
   }
   const start = Math.max(0, first - 250);
+  const discoveryCalls = new Map<string, Map<string, string>>();
+  for (let index = start; index < first; index++) {
+    const message = messages[index];
+    if (message.session_id !== call.session_id || !isToolCall(message)) continue;
+    const tool = detailToolName(toolName(message));
+    if (!DOCUMENT_DISCOVERY_TOOLS.has(tool)) continue;
+    const calls = discoveryCalls.get(message.exchange_id) ?? new Map<string, string>();
+    calls.set(toolCallId(message), tool);
+    discoveryCalls.set(message.exchange_id, calls);
+  }
   for (let index = first - 1; index >= start; index--) {
     const message = messages[index];
     if (message.session_id !== call.session_id) continue;
@@ -141,20 +193,10 @@ function sourceDocumentName(
     const source = message.metadata?.sources?.find((item) => item.uid === uid);
     if (source?.file_name) return source.file_name;
     if (!isToolResult(message) || !toolResultOk(message)) continue;
-    const raw = toolResultContent(message);
-    if (raw.length > TOOL_PREVIEW_LIMIT || !raw.includes(uid)) continue;
-    const { content, payload } = decodeToolResult(raw);
-    const hits = Array.isArray(payload) ? payload : get(payload, "hits");
-    const hit = Array.isArray(hits)
-      ? hits.find((item) => (get(item, "document_uid") ?? get(item, "uid")) === uid)
-      : null;
-    const name = get(hit, "file_name");
-    if (typeof name === "string") return name;
-    const tree = parseDocumentTreeTrace(content);
-    for (const folder of tree?.folders ?? []) {
-      const document = folder.documents.find((item) => item.uid === uid);
-      if (document) return document.name;
-    }
+    const tool = discoveryCalls.get(message.exchange_id)?.get(toolResultId(message));
+    if (!tool) continue;
+    const name = discoveredDocumentName(message, uid, tool);
+    if (name) return name;
   }
   for (let index = messages.length - 1; index >= Math.max(first, messages.length - 250); index--) {
     const message = messages[index];
@@ -165,16 +207,21 @@ function sourceDocumentName(
   return undefined;
 }
 
+export function readDocumentTraceUid(entry: Extract<TraceEntry, { kind: "combo" }>): string | undefined {
+  if (detailToolName(toolName(entry.call)) !== "read_document") return undefined;
+  const uid = toolArgs(entry.call).document_uid;
+  return typeof uid === "string" && uid ? uid : undefined;
+}
+
 /** Use the attachment inventory or recorded evidence to name a read even while it runs. */
 export function readDocumentTraceName(
   entry: TraceEntry,
   messages?: readonly ChatMessage[],
   attachmentNames?: ReadonlyMap<string, string>,
 ): string | undefined {
-  if (entry.kind !== "combo" || detailToolName(toolName(entry.call)) !== "read_document") return undefined;
-  const uid = toolArgs(entry.call).document_uid;
-  if (typeof uid !== "string" || !uid) return undefined;
-  return sourceDocumentName(entry.call, messages, uid, attachmentNames);
+  if (entry.kind !== "combo") return undefined;
+  const uid = readDocumentTraceUid(entry);
+  return uid ? sourceDocumentName(entry.call, messages, uid, attachmentNames) : undefined;
 }
 
 const TABLE_PREVIEW_ROWS = 10;

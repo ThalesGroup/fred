@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import { useRef } from "react";
 import { useTranslation } from "react-i18next";
 import type { TraceEntry, TraceStatus } from "../../../../../utils/traceUtils";
 import {
@@ -24,7 +25,7 @@ import {
   skillLoadOf,
   toolDiscriminator,
 } from "../../../../../utils/traceUtils";
-import { useTraceDrawer } from "../traceDrawerContext";
+import { useCorpusDocumentName, useTraceDrawer } from "../traceDrawerContext";
 import { HitlAnswerSummary } from "../../HitlAnswerSummary/HitlAnswerSummary";
 import type { HitlAnswerSummary as Summary } from "@rework/utils/hitlAnswerSummary";
 import { readDocumentTraceName } from "@rework/utils/toolDetailProjection";
@@ -54,9 +55,12 @@ export function TraceEntryRow({
 }: TraceEntryRowProps) {
   const { t } = useTranslation();
   const { openTrace, conversationMessages, attachmentNames } = useTraceDrawer();
+  const rowRef = useRef<HTMLDivElement>(null);
   const status = statusForEntry(entry, pendingToolCallIds);
   const label = entryLabel(entry, (key) => t(key));
-  const documentName = readDocumentTraceName(entry, conversationMessages, attachmentNames);
+  const recordedName = readDocumentTraceName(entry, conversationMessages, attachmentNames);
+  const corpusName = useCorpusDocumentName(entry, Boolean(recordedName), rowRef);
+  const documentName = recordedName || corpusName;
   const primary = primaryTextForEntry(entry);
   const secondary = secondaryTextForEntry(entry);
   const skill = entry.kind === "solo" ? skillLoadOf(entry.message) : null;
@@ -120,6 +124,7 @@ export function TraceEntryRow({
 
   return (
     <div
+      ref={rowRef}
       className={`${styles.row} ${hitlAnswerSummary ? styles.hasAnswer : ""}`}
       role="button"
       tabIndex={0}

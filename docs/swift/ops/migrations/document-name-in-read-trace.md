@@ -3,8 +3,8 @@ schema: 1
 title: "Show document names in reading steps"
 impact: none
 configuration: none
-configuration_reason: "The trace uses file names from the existing attachment inventory and recorded messages."
-no_action_reason: "The chat already loads the attachment inventory and the recorded tool calls contain document references."
+configuration_reason: "The trace uses the existing attachment inventory, recorded messages and document metadata API."
+no_action_reason: "The frontend uses the same conversation records and corpus metadata already available to authorized users."
 ---
 
 ## Applicability
@@ -28,6 +28,8 @@ Deploy the updated frontend through the normal procedure.
 Ask an agent with document reading enabled to read an attachment. Expand the
 trace and check the attachment name in the reading step. Open the step and
 check the same name under Request. Reopen the conversation and check both views.
+Repeat with an ingested corpus document selected directly in the chat and check
+the name after the read succeeds.
 
 ## Rollback
 
