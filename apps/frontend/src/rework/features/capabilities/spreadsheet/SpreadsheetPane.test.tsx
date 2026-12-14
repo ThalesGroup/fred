@@ -192,6 +192,67 @@ describe("SpreadsheetPane", () => {
     expect(focusable.map((el) => el.getAttribute("data-cell"))).toEqual(["4:0"]);
   });
 
+  it("renders workbook merges and static colors, with keyboard selection across merged cells", async () => {
+    state.load = {
+      status: "ready",
+      preview: {
+        version: 1,
+        sheets: [
+          {
+            name: "Budget",
+            columns: Array.from({ length: 3 }, () => ({ header: "", type: "text" as const })),
+            has_header: false,
+            rows: [["Budget"], [], ["Rent", 400, null]],
+            row_count: 3,
+            totals: null,
+            cell_formulas: { B3: "=200*2" },
+            layout: {
+              merges: [[1, 0, 2, 1]],
+              styles: {
+                "1:0": { fill: "#1C4465", font_color: "#FFFFFF", bold: true, align: "center" },
+                "3:1": { number_format: "EUR", fill: "#DCFCE7" },
+                "3:2": { fill: "#FFC000" },
+              },
+              column_widths: [16, 20, 10],
+              row_heights: { 1: 25 },
+            },
+          },
+        ],
+      },
+    };
+    await render();
+    const cell = (address: string) => container.querySelector<HTMLTableCellElement>(`[data-cell="${address}"]`);
+    const press = async (key: string) =>
+      act(async () => document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true })));
+    const title = cell("1:0")!;
+    expect(title.textContent).toBe("Budget");
+    expect([title.rowSpan, title.colSpan]).toEqual([2, 2]);
+    expect(title.style.backgroundColor).toMatch(/#1c4465|rgb\(28, 68, 101\)/i);
+    expect(title.style.color).toMatch(/#ffffff|rgb\(255, 255, 255\)/i);
+    expect(title.style.textAlign).toBe("center");
+    expect(title.parentElement?.style.height).toBe("25pt");
+    expect(cell("1:1")).toBeNull();
+    expect(cell("2:0")).toBeNull();
+    expect(cell("3:1")?.textContent).toBe("€400.00");
+    expect(cell("3:2")?.style.backgroundColor).toMatch(/#ffc000|rgb\(255, 192, 0\)/i);
+
+    title.focus();
+    await press("ArrowRight");
+    expect(cells("output")).toEqual(["C1"]);
+    await press("ArrowLeft");
+    expect(document.activeElement).toBe(title);
+    await press("ArrowDown");
+    expect(cells("output")).toEqual(["B3"]);
+    expect(barText()).toBe("=200*2");
+    await act(async () => cell("2:2")!.click());
+    await press("ArrowLeft");
+    await press("ArrowUp");
+    expect(document.activeElement).toBe(title);
+    await press("ArrowRight");
+    expect(cells("output")).toEqual(["C2"]);
+    expect(container.querySelectorAll('[data-cell][tabindex="0"]')).toHaveLength(1);
+  });
+
   it("scrolls the grid to keep the selected cell clear of the sticky headings", async () => {
     await render();
     const table = container.querySelector("table")!;

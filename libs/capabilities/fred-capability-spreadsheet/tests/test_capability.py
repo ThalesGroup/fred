@@ -101,8 +101,12 @@ def _ctx(
     )
 
 
-def _tool(workspace: WorkspaceFsPort | None, session_id: str | None = "s-1"):
-    (tool,) = SpreadsheetCapability().tools(_ctx(workspace, session_id))
+def _tool(
+    workspace: WorkspaceFsPort | None,
+    session_id: str | None = "s-1",
+    instance_id: str | None = None,
+):
+    (tool,) = SpreadsheetCapability().tools(_ctx(workspace, session_id, instance_id))
     assert isinstance(tool, StructuredTool) and tool.coroutine is not None
     return tool.coroutine
 
@@ -237,6 +241,99 @@ async def test_writes_xlsx_and_preview_and_returns_the_preview_card():
     assert "title" not in part.model_dump()
     assert part.xlsx_download_url == f"https://fred.test/download/{path}"
     assert part.preview_url == f"https://fred.test/download/{preview_path}"
+
+
+@pytest.mark.asyncio
+async def test_styled_workbook_publishes_the_same_layout_in_xlsx_and_preview(
+    monkeypatch,
+):
+    workspace = FakeWorkspace()
+    store = MemoryWorkbookSpecStore()
+    monkeypatch.setattr(capability, "get_workbook_spec_store", lambda: store)
+    invoke = _tool(workspace, instance_id="budget-agent")
+    _, created = await invoke(
+        file_name="Budget",
+        sheets=[
+            {
+                "name": "Budget",
+                "rows": [
+                    ["Budget"],
+                    [],
+                    [None, "Rent", 400],
+                    [None, "Total", {"formula": "=SUM(C3:C3)"}],
+                ],
+                "layout": {
+                    "merges": ["A1:C2"],
+                    "autofilter": "B3:C3",
+                    "column_widths": {"A": 16},
+                    "row_heights": {1: 25},
+                    "formats": [
+                        {
+                            "range": "A1",
+                            "style": {
+                                "fill": "#1C4465",
+                                "font_color": "#FFFFFF",
+                                "bold": True,
+                                "align": "center",
+                                "vertical_align": "center",
+                            },
+                        },
+                        {"range": "C3:C4", "style": {"number_format": "EUR"}},
+                        {
+                            "range": "B4:C4",
+                            "style": {"fill": "#DCFCE7", "border": "thin"},
+                        },
+                        {"range": "A5", "style": {"fill": "#FFC000", "wrap": True}},
+                    ],
+                },
+            }
+        ],
+    )
+    assert not created.is_error
+    assert isinstance(created.ui_parts[0], SpreadsheetPreviewPart)
+    saved = await store.get("s-1", "budget-agent")
+    assert saved is not None
+    spec = json.loads(saved.spec_json)
+    assert spec["version"] == 2 and "sheets" not in spec
+    _, revised = await _tool(workspace, instance_id="budget-agent")(
+        changes=[{"op": "edit_cell", "sheet": "Budget", "cell": "C3", "value": 500}]
+    )
+    assert not revised.is_error
+    assert isinstance(revised.ui_parts[0], SpreadsheetPreviewPart)
+    assert revised.ui_parts[0].version == 2
+
+    workbook = load_workbook(io.BytesIO(workspace.writes[2][1]), data_only=True)
+    sheet = workbook["Budget"]
+    preview = json.loads(workspace.writes[3][1])["sheets"][0]
+    assert preview["has_header"] is False
+    assert str(sheet.merged_cells) == "A1:C2"
+    assert preview["layout"]["merges"] == [[1, 0, 2, 2]]
+    assert sheet["A1"].value == preview["rows"][0][0] == "Budget"
+    assert (
+        sheet["A1"].fill.fgColor.rgb[2:]
+        == preview["layout"]["styles"]["1:0"]["fill"][1:]
+    )
+    assert (
+        sheet["A1"].font.color.rgb[2:]
+        == preview["layout"]["styles"]["1:0"]["font_color"][1:]
+    )
+    assert sheet["A1"].alignment.horizontal == "center"
+    assert sheet["A1"].alignment.vertical == "center"
+    assert sheet["A1"].font.bold is True
+    assert sheet["C4"].value == preview["rows"][3][2] == 500
+    assert preview["cell_formulas"]["C4"] == "=SUM(C3:C3)"
+    assert sheet["C4"].number_format == '#,##0.00 "€"'
+    assert sheet["C4"].border.bottom.style == "thin"
+    assert sheet["A5"].value is None and sheet["A5"].alignment.wrap_text is True
+    assert (
+        sheet["A5"].fill.fgColor.rgb[2:]
+        == preview["layout"]["styles"]["5:0"]["fill"][1:]
+    )
+    assert sheet.auto_filter.ref == "B3:C3"
+    assert (
+        sheet.row_dimensions[1].height == preview["layout"]["row_heights"]["1"] == 24.75
+    )
+    assert preview["layout"]["column_widths"][0] == 16
 
 
 @pytest.mark.asyncio

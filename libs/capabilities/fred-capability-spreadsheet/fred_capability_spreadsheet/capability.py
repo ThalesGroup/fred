@@ -103,9 +103,24 @@ _TOOL_DESCRIPTION = (
     "Charts are not supported yet: if the user asks for a chart, still create the "
     "workbook with its data, and tell the user plainly that charts are not "
     "available yet (they can insert one in Excel from the data).\n"
-    "Each sheet has typed columns (text, number, integer, percent, currency, date) "
-    "and rows holding exactly one value per column (null for an empty cell).\n"
-    "Never compute derived columns yourself: when a column is derived from other "
+    "Choose a clear layout even if the user gives no visual reference. Use "
+    "layout.formats for fills, text, alignment, borders and number formats; "
+    "layout.column_widths and row_heights set dimensions. Use readable foreground "
+    "and fill colors. Match any visible reference, including an attached image you "
+    "can see. Copy readable values and styles, estimate visible dimensions and say "
+    "which details are uncertain. Apply visible highlights as static fills.\n"
+    "For a free-form sheet, omit columns and send layout ({} if there are no formats). "
+    "Rows start at A1, so include title, header, and blank rows literally. Use "
+    "layout.merges such as ['A1:D1']; value and style go in A1 and covered cells "
+    "stay null. To keep the data filterable set layout.autofilter to its range, "
+    "excluding title and total rows. Example: {name: 'Budget', rows: [['Budget'], [], "
+    "['Item','Amount'], ['Rent',400]], layout: {merges: ['A1:B1'], "
+    "autofilter: 'A3:B4', formats: [{range: 'A1', style: {bold: true, "
+    "fill: '#1C4465', font_color: '#FFFFFF'}}]}}. For a standard table, use columns "
+    "and use layout to style the cells.\n"
+    "A standard table has typed columns (text, number, integer, percent, currency, "
+    "date) and one value per column (null for an empty cell).\n"
+    "Never compute derived columns yourself. In tables, when a column is derived from other "
     "columns (difference, ratio, rate, share of total, VAT...), set formula on the "
     "column so the file keeps a live formula: the formula of row 2, filled down "
     '(null for it in rows; $ on a cell every row reads). Use IFERROR(...,"") when a '
@@ -116,7 +131,8 @@ _TOOL_DESCRIPTION = (
     "Lookups, conditions, text, statistics, finance (PMT, IRR...), dates or a "
     "summary sheet reading other sheets work the same way, or as a cell "
     "{formula: '=...'}. Excel syntax, English names, "
-    "commas; another sheet is 'Sheet name'!B2:B20 (row 1 is the header). Never "
+    "commas; another sheet is 'Sheet name'!B2:B20. On a free-form sheet use "
+    "cell formulas with the actual worksheet coordinates, including in totals. Never "
     "send a formula as a plain string. Not available: RAND, INDIRECT, OFFSET, "
     "HYPERLINK, LAMBDA, links to other files.\n"
     "Send numbers and amounts as JSON "
@@ -124,7 +140,7 @@ _TOOL_DESCRIPTION = (
     "symbols. Percents go in a percent column as fractions (0.15) or '15%'. "
     "Dates are 'YYYY-MM-DD'. A currency column may set currency (EUR, USD, GBP, "
     "CHF, JPY, CNY, CAD, AUD).\n"
-    "When the user asks for a total, average, min or max of a column, set total "
+    "In a standard table, when the user asks for a total, average, min or max of a column, set total "
     "(sum, average, min, max, count) on that column; never add a column or a row "
     "for it: Excel adds the totals row. A total no column aggregate gives (e.g. "
     "the overall evolution %) is a {formula: '=...'} cell. Set language to the "
@@ -137,7 +153,9 @@ _TOOL_DESCRIPTION = (
     "again for the same file unless its result notes something to fix: answer "
     "the user. For a change the user asks to a "
     "file you created (add a column or rows, edit values, split a sheet...), send "
-    "only changes: everything else stays as delivered.\n"
+    "only changes. For cell edits on a free-form sheet, use edit_cell with the "
+    "actual address. For structural or formatting changes on a sheet with a layout, "
+    "send the complete sheets and reuse the original file name.\n"
     "If you are a sub-agent working for another agent, do not call this tool: "
     "return the data (as a compact table or JSON) to the agent that delegated to "
     "you; that agent creates one workbook for the user.\n"
@@ -583,7 +601,9 @@ def _resolve_request(
 
     row_report: list[str] = []
     if base_json is not None and changes:
-        spec = apply_changes(json.loads(base_json), changes, row_report)
+        stored = json.loads(base_json)
+        base = stored["workbook"] if stored.get("version") == 2 else stored
+        spec = apply_changes(base, changes, row_report)
         if file_name:
             spec["file_name"] = file_name
         if language:
@@ -607,7 +627,13 @@ def _resolve_request(
     key = hashlib.sha256(
         json.dumps(key_spec, sort_keys=True, ensure_ascii=False).encode()
     ).hexdigest()
-    return request, key, json.dumps(spec, ensure_ascii=False), row_report
+    # Older replicas must fail closed instead of rebuilding a styled workbook without its layout.
+    stored_spec = (
+        {"version": 2, "workbook": spec}
+        if any("layout" in sheet for sheet in spec["sheets"])
+        else spec
+    )
+    return request, key, json.dumps(stored_spec, ensure_ascii=False), row_report
 
 
 def request_spec(request: CreateSpreadsheetInput) -> dict[str, Any]:

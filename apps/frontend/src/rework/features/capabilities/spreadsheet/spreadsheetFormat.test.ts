@@ -61,6 +61,35 @@ describe("spreadsheetFormat", () => {
     expect(formatSheet(sheet, "fr").rows[0]).toEqual(["1,25"]);
   });
 
+  it("applies cell formats to native dates and preserves text that resembles a date", () => {
+    const sheet: SpreadsheetSheet = {
+      name: "Dated",
+      columns: [
+        { header: "Text", type: "text" },
+        { header: "Serial", type: "date" },
+        { header: "Date", type: "number" },
+        { header: "Amount", type: "number" },
+      ],
+      rows: [["2026-04-15", 46127, 46127, 1234.56]],
+      row_count: 1,
+      totals: null,
+      layout: {
+        styles: {
+          "2:0": { number_format: "date" },
+          "2:1": { number_format: "number" },
+          "2:2": { number_format: "date" },
+          "2:3": { number_format: "CNY" },
+        },
+        merges: [],
+        column_widths: [14, 14, 14, 14],
+        row_heights: {},
+      },
+    };
+    const [text, serial, date, amount] = formatSheet(sheet, "en-US").rows[0];
+    expect([text, serial, date]).toEqual(["2026-04-15", "46,127.00", "04/15/2026"]);
+    expect(amount).toContain("1,234.56");
+  });
+
   it("names columns with Excel letters", () => {
     expect([0, 25, 26, 51, 701, 702].map(columnLetter)).toEqual(["A", "Z", "AA", "AZ", "ZZ", "AAA"]);
   });

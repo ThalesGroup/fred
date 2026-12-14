@@ -6895,7 +6895,7 @@
         },
         "capabilities": {
           "title": "Capacités de base",
-          "body": "Activez seulement ce dont l'agent a besoin : Pièces jointes pour lire les fichiers de la conversation, Documents de l'équipe pour chercher dans ses ressources... Les capacités imposées par la plateforme restent actives. Vous pouvez modifier leurs réglages. Vous ne trouvez pas une capacité ? Le mode \"Avancé\" les liste toutes. Cliquez ensuite sur Suivant ou ouvrez l'onglet Engagement."
+          "body": "Activez seulement ce dont l'agent a besoin : Pièces jointes pour lire les fichiers de la conversation, Documents de l'équipe pour chercher dans ses ressources... Les capacités imposées par la plateforme restent actives. Vous pouvez modifier leurs réglages. Vous ne trouvez pas une capacité ? Le mode \"Avancé\" les liste toutes. Si Générer un fichier Excel est disponible, activez cette capacité pour essayer un classeur avec un titre fusionné et un en-tête coloré. Cliquez ensuite sur Suivant ou ouvrez l'onglet Engagement."
         },
         "goHome": {
           "title": "Direction l'accueil",

@@ -4478,6 +4478,17 @@ revisions they delivered. The read-only preview can be panned and exports the
 displayed revision as PNG or native `.drawio`. Its renderer and supported
 shapes are served locally.
 
+### Spreadsheet preview
+
+The spreadsheet card opens a read-only workbook beside the chat. The grid
+uses the workbook's static styles and merged ranges. Its column widths and row
+heights follow the workbook dimensions, with browser text and wrapping metrics.
+A merged cell
+shows its top-left address in the formula bar, and arrow keys move past the
+merged range. The preview shows the first 500 rows of each sheet and any
+computed totals row. Users download the Excel file to work with its native
+cells.
+
 ### `WritableDocumentPane` (writable_document capability)
 
 **Location:** `src/rework/features/capabilities/writable_document/WritableDocumentPane.tsx`

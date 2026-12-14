@@ -13,8 +13,7 @@
 // limitations under the License.
 
 // Read-only, Excel-like preview of a spreadsheet the agent created: column
-// letters and row numbers frozen around one scrolling grid, the workbook's own
-// header as row 1, and sheet tabs at the bottom. Data is the JSON preview.
+// letters and row numbers around one scrolling grid, with sheet tabs at the bottom.
 // Arrow keys move the selection; only the selected cell is focusable.
 
 import {
@@ -46,12 +45,13 @@ import {
   isRightAligned,
   mayClip,
 } from "./spreadsheetFormat";
-import type { SpreadsheetPreview, SpreadsheetSheet } from "./types";
+import { cellCss, indexMerges, type MergedColumns } from "./spreadsheetLayout";
+import type { SpreadsheetCell, SpreadsheetLayout, SpreadsheetPreview, SpreadsheetSheet } from "./types";
 import { useSessionSpreadsheet, useSpreadsheetPreview } from "./useSpreadsheetPreview";
 import styles from "./SpreadsheetPane.module.css";
 
 interface CellAddress {
-  /** Excel row number (1 is the header row). */
+  /** Excel row number. */
   row: number;
   column: number;
 }
@@ -105,6 +105,10 @@ interface GridRowProps {
   cells: string[];
   classes: (string | undefined)[];
   layouts: ColumnLayout[];
+  layout?: SpreadsheetLayout;
+  merged?: MergedColumns;
+  /** Raw values for type-based alignment on a free-form sheet. */
+  values?: SpreadsheetCell[];
   /** Selected column in this row, or -1: rows without the selection skip re-rendering. */
   selectedColumn: number;
   /** Columns of this row the selected formula references (visual only). */
@@ -118,6 +122,9 @@ const GridRow = memo(function GridRow({
   cells,
   classes,
   layouts,
+  layout,
+  merged,
+  values,
   selectedColumn,
   referenced,
   header = false,
@@ -125,26 +132,41 @@ const GridRow = memo(function GridRow({
 }: GridRowProps) {
   const Cell = header ? "th" : "td";
   return (
-    <tr className={className}>
+    <tr className={className} style={{ height: layout?.row_heights[row] ? `${layout.row_heights[row]}pt` : undefined }}>
       <th scope="row" className={cx(styles.rowHead, selectedColumn >= 0 && styles.headActive)}>
         {row}
       </th>
-      {cells.map((text, index) => (
-        <Cell
-          key={index}
-          scope={header ? "col" : undefined}
-          data-cell={`${row}:${index}`}
-          // Roving focus: only the selected cell is a tab stop.
-          tabIndex={selectedColumn === index ? 0 : undefined}
-          title={mayClip(text, layouts[index]) ? text : undefined}
-          className={cx(
-            classes[index],
-            selectedColumn === index ? styles.selected : referenced?.has(index) && styles.referenced,
-          )}
-        >
-          {text}
-        </Cell>
-      ))}
+      {cells.map((text, index) => {
+        const cell = `${row}:${index}`;
+        const merge = merged?.get(index);
+        if (merge && (merge[0] !== row || merge[1] !== index)) return null;
+        const style = layout?.styles[cell];
+        let column = layouts[index];
+        if (merge) {
+          const width = layouts.slice(merge[1], merge[3] + 1).reduce((sum, item) => sum + item.width, 0);
+          column = { width, wrap: column.wrap };
+        }
+        return (
+          <Cell
+            key={index}
+            scope={header ? "col" : undefined}
+            data-cell={cell}
+            // Roving focus: only the selected cell is a tab stop.
+            tabIndex={selectedColumn === index ? 0 : undefined}
+            rowSpan={merge ? merge[2] - merge[0] + 1 : undefined}
+            colSpan={merge ? merge[3] - merge[1] + 1 : undefined}
+            title={!style?.wrap && mayClip(text, column) ? text : undefined}
+            style={cellCss(style)}
+            className={cx(
+              classes[index],
+              (typeof values?.[index] === "number" || style?.number_format === "date") && styles.number,
+              selectedColumn === index ? styles.selected : referenced?.has(index) && styles.referenced,
+            )}
+          >
+            {text}
+          </Cell>
+        );
+      })}
     </tr>
   );
 });
@@ -162,11 +184,14 @@ function SheetGrid({
 }) {
   const { t } = useTranslation();
   const [selected, setSelected] = useState<CellAddress>({ row: 1, column: 0 });
+  const cursor = useRef(selected);
   const tableRef = useRef<HTMLTableElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const focusPending = useRef(false);
   const formatted = useMemo(() => formatSheet(sheet, locale), [sheet, locale]);
   const { rows, totals, layouts } = formatted;
+  const hasHeader = sheet.has_header !== false;
+  const first = hasHeader ? 2 : 1;
   const headers = useMemo(() => sheet.columns.map((column) => column.header), [sheet]);
   const classes = useMemo(
     () =>
@@ -175,20 +200,27 @@ function SheetGrid({
       ),
     [sheet, layouts],
   );
-  const totalsRow = sheet.row_count + 2;
-  const lastRow = totals ? totalsRow : sheet.row_count + 1;
+  const totalsRow = sheet.row_count + first;
+  const lastRow = totals ? totalsRow : totalsRow - 1;
   const rowHeadWidth = Math.max(String(lastRow).length + 2, 4);
   const tableWidth = rowHeadWidth + layouts.reduce((sum, layout) => sum + layout.width, 0);
   const selectedIn = (row: number) => (selected.row === row ? selected.column : -1);
 
-  // Rendered rows in order: header (1), preview rows (2..), then the totals row.
-  const rowAt = (position: number) => (position === 0 ? 1 : position <= rows.length ? position + 1 : totalsRow);
-  const positionOf = (row: number) => (row === totalsRow && totals ? rows.length + 1 : row - 1);
-  const lastPosition = totals ? rows.length + 1 : rows.length;
+  const shown = useMemo(
+    () => [...(hasHeader ? [1] : []), ...rows.map((_, index) => index + first), ...(totals ? [totalsRow] : [])],
+    [hasHeader, first, rows, totals, totalsRow],
+  );
+  const merged = useMemo(
+    () => indexMerges(sheet.layout?.merges ?? [], shown.length, sheet.columns.length),
+    [sheet.layout, shown.length, sheet.columns.length],
+  );
+  const positionOf = (row: number) => (row === totalsRow && totals ? shown.length - 1 : row - 1);
 
   const moveTo = (address: CellAddress) => {
     focusPending.current = true;
-    setSelected(address);
+    cursor.current = address;
+    const merge = merged.get(address.row)?.get(address.column);
+    setSelected(merge ? { row: merge[0], column: merge[1] } : address);
   };
   // One delegated handler: each cell carries its "row:column" address.
   const select = (event: MouseEvent<HTMLTableElement>) => {
@@ -201,9 +233,14 @@ function SheetGrid({
     const move = MOVES[event.key];
     if (!move) return;
     event.preventDefault();
-    const position = Math.min(Math.max(positionOf(selected.row) + move[0], 0), lastPosition);
-    const column = Math.min(Math.max(selected.column + move[1], 0), sheet.columns.length - 1);
-    moveTo({ row: rowAt(position), column });
+    const span = merged.get(selected.row)?.get(selected.column);
+    const startRow = span && move[0] !== 0 ? span[move[0] > 0 ? 2 : 0] : cursor.current.row;
+    const startCol = span && move[1] !== 0 ? span[move[1] > 0 ? 3 : 1] : cursor.current.column;
+    const position = Math.min(Math.max(positionOf(startRow) + move[0], 0), shown.length - 1);
+    const column = Math.min(Math.max(startCol + move[1], 0), sheet.columns.length - 1);
+    const row = shown[position];
+    if ((move[0] !== 0 && row === startRow) || (move[1] !== 0 && column === startCol)) return;
+    moveTo({ row, column });
   };
   useLayoutEffect(() => {
     if (!focusPending.current) return;
@@ -222,7 +259,6 @@ function SheetGrid({
   // Rendered row -> referenced columns; rows left out of the preview are not rendered.
   const referencedCells = useMemo(() => {
     const byRow = new Map<number, Set<number>>();
-    const shown = [1, ...rows.map((_, index) => index + 2), ...(totals ? [totalsRow] : [])];
     for (const ref of references) {
       if (ref.sheet !== null && ref.sheet !== sheet.name) continue;
       for (const row of shown) {
@@ -235,7 +271,7 @@ function SheetGrid({
       }
     }
     return byRow;
-  }, [references, rows, totals, totalsRow, sheet]);
+  }, [references, shown, sheet]);
   const hidden = sheet.row_count - sheet.rows.length;
 
   return (
@@ -254,7 +290,7 @@ function SheetGrid({
       <div ref={scrollRef} className={styles.gridScroll}>
         <table
           ref={tableRef}
-          className={styles.grid}
+          className={cx(styles.grid, !!sheet.layout && styles.formattedGrid)}
           style={{ width: `${tableWidth}ch` }}
           aria-label={sheet.name}
           onClick={select}
@@ -275,27 +311,33 @@ function SheetGrid({
                 </td>
               ))}
             </tr>
-            <GridRow
-              row={1}
-              cells={headers}
-              classes={classes}
-              layouts={layouts}
-              selectedColumn={selectedIn(1)}
-              referenced={referencedCells.get(1)}
-              header
-              className={styles.headerRow}
-            />
+            {hasHeader && (
+              <GridRow
+                row={1}
+                cells={headers}
+                classes={classes}
+                layouts={layouts}
+                layout={sheet.layout}
+                selectedColumn={selectedIn(1)}
+                referenced={referencedCells.get(1)}
+                header
+                className={styles.headerRow}
+              />
+            )}
           </thead>
           <tbody>
             {rows.map((cells, index) => (
               <GridRow
                 key={index}
-                row={index + 2}
+                row={index + first}
                 cells={cells}
                 classes={classes}
                 layouts={layouts}
-                selectedColumn={selectedIn(index + 2)}
-                referenced={referencedCells.get(index + 2)}
+                layout={sheet.layout}
+                merged={merged.get(index + first)}
+                values={hasHeader ? undefined : sheet.rows[index]}
+                selectedColumn={selectedIn(index + first)}
+                referenced={referencedCells.get(index + first)}
               />
             ))}
           </tbody>
@@ -306,6 +348,8 @@ function SheetGrid({
                 cells={totals}
                 classes={classes}
                 layouts={layouts}
+                layout={sheet.layout}
+                merged={merged.get(totalsRow)}
                 selectedColumn={selectedIn(totalsRow)}
                 referenced={referencedCells.get(totalsRow)}
                 className={styles.totals}

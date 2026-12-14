@@ -138,6 +138,11 @@
   white-space: nowrap;
 }
 
+.formattedGrid td,
+.formattedGrid th {
+  vertical-align: bottom;
+}
+
 .grid .number {
   text-align: right;
 }

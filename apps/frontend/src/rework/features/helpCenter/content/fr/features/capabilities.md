@@ -236,9 +236,9 @@ résultats trimestriels pour le comité de direction. »
 ### Générer un fichier Excel
 
 **Ce qu'elle fait** — l'agent transforme des données de la conversation en un
-fichier Excel que vous téléchargez depuis le chat. Chaque feuille a une ligne
-d'en-tête qui reste visible et sert de filtre ; les colonnes sont mises en
-forme en texte, nombres, pourcentages, montants avec leur devise ou dates au
+fichier Excel que vous téléchargez depuis le chat. Un tableau standard a une
+ligne d'en-tête figée et filtrable. Les colonnes peuvent afficher du texte, des
+nombres, des pourcentages, des montants avec leur devise ou des dates au
 format de votre ordinateur. L'agent peut ajouter une ligne de totaux calculée
 par Excel (somme, moyenne, minimum, maximum, nombre), ainsi que des colonnes
 calculées ligne par ligne à partir d'autres colonnes, avec de vraies formules
@@ -253,6 +253,13 @@ leurs résultats même dans une visionneuse qui ne recalcule pas. La date du
 jour est celle de la création du fichier, indiquée par **Calculé le** dans
 l'aperçu ; Excel la met à jour à l'ouverture.
 
+**Mise en page et formatage** - Une feuille peut contenir un titre fusionné,
+des en-têtes ou des totaux en couleur, des bordures et des dimensions ajustées.
+Décrivez la présentation souhaitée ou joignez une capture lisible si le modèle
+de l'agent accepte les images. L'agent peut aussi choisir la présentation selon
+le contenu. À partir d'une capture, il reprend les valeurs lisibles et le
+formatage visible et peut estimer les dimensions.
+
 **Modifier le dernier fichier** — demandez simplement le changement :
 « ajoute une colonne Écart », « ajoute une ligne avec ces valeurs », « sépare
 ce tableau en 2 onglets, avec le Nord dans le premier ». L'agent ne modifie
@@ -261,7 +268,8 @@ suivent les lignes et colonnes déplacées. Chaque modification produit une
 nouvelle version (« Budget-v2.xlsx », « Budget-v3.xlsx ») ; la carte de la plus
 récente porte la mention **Dernière version**, et les précédentes restent
 téléchargeables. Cela fonctionne même longtemps après la création du fichier,
-dans la même conversation.
+dans la même conversation. Pour changer la structure ou les styles d'une feuille
+mise en forme, l'agent peut régénérer le classeur avec la présentation demandée.
 
 **Ses limites** — l'agent écrit lui-même chaque valeur, le fichier reste donc
 de taille modeste : au plus 10 feuilles, 5 000 lignes par feuille et 50 000
@@ -276,13 +284,13 @@ formules ne sont pas disponibles, comme les nombres aléatoires, les liens vers 
 sites ou vers d'autres fichiers. Les classeurs et leurs aperçus sont
 supprimés avec la conversation selon les règles de conservation de votre espace.
 
-**L'aperçu** — le bouton **Aperçu** de la carte du fichier ouvre le classeur à
-côté de la conversation : une feuille par onglet, les montants et les dates au
-format de votre langue, la ligne de totaux en gras. L'aperçu montre les 500
-premières lignes de chaque feuille ; téléchargez le fichier pour voir le reste.
+**L'aperçu** - Le bouton **Aperçu** ouvre une vue en lecture seule à côté de
+la conversation. Il affiche les cellules fusionnées, les couleurs et les
+autres styles des 500 premières lignes de chaque feuille. Téléchargez le
+fichier pour modifier les cellules dans Excel ou voir le reste de la feuille.
 
-**Un exemple** — « Mets les dépenses que nous venons de lister dans un fichier
-Excel, une feuille par mois, avec les montants en euros et un total en bas. »
+**Un exemple** - « Mets ces dépenses dans un fichier Excel avec un titre
+fusionné, une ligne d'en-tête bleue, les montants en euros et le total surligné. »
 
 ### Générer une page web (HTML/CSS)
 

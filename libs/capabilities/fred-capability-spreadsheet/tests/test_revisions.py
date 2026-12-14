@@ -862,3 +862,28 @@ def test_edit_rows_with_row_objects_shows_the_expected_shape():
     )
     assert "`rows` holds row numbers, not row objects" in message
     assert "rows: [8], values:" in message
+
+
+def test_column_formula_reading_free_form_sheet_refuses_a_relative_row_shift():
+    base = {
+        "sheets": [
+            {
+                "name": "Table",
+                "columns": [
+                    {"header": "Item"},
+                    {"header": "Value", "formula": "=Grid!A2"},
+                ],
+                "rows": [["Original A", None], ["Original B", None]],
+            },
+            {
+                "name": "Grid",
+                "columns": [],
+                "rows": [[10], [20], [30], [40]],
+                "layout": {},
+            },
+        ]
+    }
+    with pytest.raises(ChangeError, match="relative reference to sheet 'Grid'"):
+        apply_changes(
+            base, [{"op": "add_rows", "sheet": "Table", "after": 1, "rows": [["New"]]}]
+        )

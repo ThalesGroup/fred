@@ -48,6 +48,47 @@ export interface SpreadsheetColumn {
   total_formula?: string;
 }
 
+export type SpreadsheetNumberFormat =
+  | "integer"
+  | "number"
+  | "percent"
+  | "date"
+  | "EUR"
+  | "USD"
+  | "GBP"
+  | "CHF"
+  | "JPY"
+  | "CNY"
+  | "CAD"
+  | "AUD";
+
+export interface SpreadsheetCellStyle {
+  fill?: string;
+  font_color?: string;
+  font_name?: string;
+  font_size?: number;
+  bold?: boolean;
+  italic?: boolean;
+  underline?: boolean;
+  align?: "left" | "center" | "right";
+  vertical_align?: "top" | "center" | "bottom";
+  wrap?: boolean;
+  border?: "thin" | "medium" | "thick" | "dashed" | "dotted";
+  border_color?: string;
+  number_format?: SpreadsheetNumberFormat;
+}
+
+/** Excel row numbers (1-based), column indexes (0-based), inclusive. */
+export type SpreadsheetMerge = [top: number, left: number, bottom: number, right: number];
+
+export interface SpreadsheetLayout {
+  merges: SpreadsheetMerge[];
+  /** Resolved static styles by "row:column". */
+  styles: Record<string, SpreadsheetCellStyle>;
+  column_widths: number[];
+  row_heights: Record<number, number>;
+}
+
 export interface SpreadsheetSheet {
   name: string;
   columns: SpreadsheetColumn[];
@@ -59,6 +100,9 @@ export interface SpreadsheetSheet {
   totals: SpreadsheetCell[] | null;
   /** Formulas of single cells (and of columns reading other rows), by A1 address. */
   cell_formulas?: Record<string, string>;
+  /** False for free-form grids whose first data row is A1. Older previews have a header. */
+  has_header?: false;
+  layout?: SpreadsheetLayout;
 }
 
 export interface SpreadsheetPreview {

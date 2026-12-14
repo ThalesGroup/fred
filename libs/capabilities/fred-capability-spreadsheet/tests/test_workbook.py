@@ -1204,3 +1204,109 @@ def test_a_sheet_level_total_map_is_applied_to_its_columns():
 def test_a_sheet_level_total_that_cannot_apply_is_refused(total, fragment):
     message = _error(_with_sheet_total(total))
     assert fragment in message and "Set total on each column instead" in message
+
+
+@pytest.mark.parametrize(
+    ("rows", "layout", "reason"),
+    [
+        ([["Title", "Other value"]], {"merges": ["A1:B1"]}, "discard this value"),
+        (
+            [["Title", {"formula": "=1+2"}]],
+            {"merges": ["A1:B1"]},
+            "discard this value or formula",
+        ),
+        ([["Title"]], {"merges": ["A1:B2", "B2:C2"]}, "overlaps another merge at B2"),
+        (
+            [["Title"]],
+            {"merges": ["A1:B1"], "autofilter": "A1:B5"},
+            "intersects a filterable table",
+        ),
+        ([["Title"]], {"merges": ["A1:XFD9999"]}, "layout spans"),
+        ([[{"formula": "=SEQUENCE(2,2)"}]], {"merges": ["B2:C2"]}, "B2 is not empty"),
+    ],
+)
+def test_invalid_layout_refuses_the_file(rows, layout, reason):
+    assert reason in _error({"name": "Budget", "rows": rows, "layout": layout})
+
+
+def test_formats_a_typed_table_without_losing_its_totals_or_filter():
+    sheet = _sheet(
+        columns=[
+            {"header": "Item"},
+            {"header": "Amount", "type": "number", "total": "sum"},
+        ],
+        rows=[["Rent", 400], ["Supplies", None]],
+    )
+    sheet["layout"] = {
+        "formats": [
+            {"range": "A1:B1", "style": {"fill": "#1C4465"}},
+            {"range": "A3:B4", "style": {"fill": "#FFC000"}},
+            {"range": "A4:B4", "style": {"fill": "#DCFCE7"}},
+        ]
+    }
+    worksheet = _ws(sheet)
+    assert worksheet.auto_filter.ref == "A1:B3"
+    assert worksheet.freeze_panes == "A2"
+    assert worksheet["A1"].fill.fgColor.rgb == "FF1C4465"
+    assert worksheet["B3"].fill.fgColor.rgb == "FFFFC000"
+    assert worksheet["B4"].fill.fgColor.rgb == "FFDCFCE7"
+    assert worksheet["B4"].value == "=SUM(B2:B3)"
+
+
+def test_preview_clips_a_merge_at_its_last_visible_row():
+    prepared = prepare(
+        _request(
+            {
+                "name": "Budget",
+                "rows": [["Budget"]],
+                "layout": {"merges": [f"A1:B{MAX_PREVIEW_ROWS + 5}"]},
+            }
+        )
+    )
+    sheet = json.loads(build_preview(prepared))["sheets"][0]
+    assert sheet["row_count"] == MAX_PREVIEW_ROWS + 5
+    assert len(sheet["rows"]) == MAX_PREVIEW_ROWS
+    assert sheet["layout"]["merges"] == [[1, 0, MAX_PREVIEW_ROWS, 1]]
+
+
+def test_date_and_percent_ranges_can_include_text_headers():
+    sheet = {
+        "name": "Report",
+        "rows": [["Due date", "Growth"], ["2026-12-14", "15%"]],
+        "layout": {
+            "formats": [
+                {"range": "A1:A2", "style": {"number_format": "date"}},
+                {"range": "B1:B2", "style": {"number_format": "percent"}},
+            ]
+        },
+    }
+    worksheet = _ws(sheet)
+    assert worksheet["A1"].value == "Due date"
+    assert worksheet["B1"].value == "Growth"
+    assert worksheet["A2"].value == datetime(2026, 12, 14)
+    assert worksheet["B2"].value == 0.15
+
+
+def test_preview_preserves_excel_value_types_under_a_cell_format_override():
+    sheet = _sheet(
+        columns=[
+            {"header": "Text"},
+            {"header": "Serial", "type": "date"},
+            {"header": "Date", "type": "number"},
+        ],
+        rows=[["2026-04-15", "2026-04-15", 46127]],
+    )
+    sheet["layout"] = {
+        "formats": [
+            {"range": "A2", "style": {"number_format": "date"}},
+            {"range": "B2", "style": {"number_format": "number"}},
+            {"range": "C2", "style": {"number_format": "date"}},
+        ]
+    }
+    prepared = prepare(_request(sheet))
+    preview = json.loads(build_preview(prepared))["sheets"][0]
+    worksheet = _ws(sheet)
+    assert worksheet["A2"].value == "2026-04-15"
+    assert worksheet["B2"].value == 46127
+    assert worksheet["C2"].value == datetime(2026, 4, 15)
+    assert preview["rows"][0] == ["2026-04-15", 46127, 46127]

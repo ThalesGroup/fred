@@ -17,6 +17,18 @@ Design discussion: [issue #3208](https://github.com/ThalesGroup/fred/issues/3208
   Nombre/Count.
   A data row labelled like a total ("Total", "Sous-total"...) that repeats
   or leaves empty the totals is kept, and the success result names it.
+- Add a sheet `layout` to style a typed table. Omit `columns` and send a
+  `layout` (including `{}`) to place values from A1, with room for titles,
+  multiple blocks and blank rows. Use `merges` and `formats` with A1 ranges and
+  `row_heights` (points) and `column_widths` (characters) for dimensions.
+  A merge takes its value and style from the top-left cell. `autofilter` on the
+  free-form sheet keeps an explicit data range filterable. Merges cannot cover
+  values, overlap another merge or intersect an autofilter.
+  Static formats include fills, font color and emphasis, alignment, wrapping,
+  borders and common number formats. Later formatting rules override the fields
+  they set. The file and read-only preview use the same validated layout.
+- For a styled sheet, `edit_cell` preserves the layout. To change its structure
+  or formatting, send the full `sheets` request with the original file name.
 - Derived columns use a column `formula` (row 2, filled down). A literal column
   whose values match a difference, ratio or share of total of earlier columns is
   kept, and the success result names the `formula` to use next time.

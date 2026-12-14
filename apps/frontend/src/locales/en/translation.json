@@ -6895,7 +6895,7 @@
         },
         "capabilities": {
           "title": "Basic capabilities",
-          "body": "Turn on only what the agent needs: Attachments to read the conversation's files, Team documents to search its resources... Capabilities required by the platform stay active. You can edit their settings. Can't find a capability? \"Advanced\" lists them all. Then click Next or open the Commitments tab."
+          "body": "Turn on only what the agent needs: Attachments to read the conversation's files, Team documents to search its resources... Capabilities required by the platform stay active. You can edit their settings. Can't find a capability? \"Advanced\" lists them all. If Generate an Excel file is available, enable it to try a workbook with a merged title and a colored header. Then click Next or open the Commitments tab."
         },
         "goHome": {
           "title": "Head home",
