@@ -56,7 +56,7 @@ export function McpOAuthMenu({ connections, disabled, pending, onOpen, onConnect
         <Tooltip text={actionLabel} dismissOnClick>
           <IconButton
             size="small"
-            icon={{ type: connection.connected ? "logout" : "login" }}
+            icon={{ type: connection.connected ? "power_off" : "power" }}
             color={connection.connected ? "on-surface-retreat" : "primary"}
             variant={connection.connected ? "icon" : "tonal"}
             disabled={pending}
@@ -70,7 +70,7 @@ export function McpOAuthMenu({ connections, disabled, pending, onOpen, onConnect
 
   return (
     <ComposerActionsMenu
-      icon={{ category: "outlined", type: "power" }}
+      icon={{ category: "outlined", type: "extension" }}
       openAriaLabel={title}
       dialogAriaLabel={title}
       tourAnchor={TOUR_ANCHORS.chatMcpOAuth}

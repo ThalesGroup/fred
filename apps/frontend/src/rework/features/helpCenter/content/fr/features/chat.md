@@ -54,10 +54,11 @@ sinon le trombone n'apparaît pas.
 
 ## Connecter un outil externe
 
-Quand un outil externe demande votre autorisation, ouvrez **Connexions aux
-outils externes**, le menu de la prise près du champ de saisie. Cliquez sur
-l'icône de connexion à droite du serveur et terminez l'autorisation dans la
-fenêtre qui s'ouvre. L'outil devient alors disponible dans la conversation.
+Quand un outil externe demande votre autorisation, utilisez l'icône de puzzle
+près du champ de saisie pour ouvrir **Connexions aux outils externes**. Cliquez
+sur la prise à droite du serveur et terminez l'autorisation dans la fenêtre
+qui s'ouvre. L'outil devient alors disponible dans la conversation. La prise
+barrée coupe la connexion à l'outil externe.
 
 ## Choisir les sources de la réponse
 
