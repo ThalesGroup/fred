@@ -25,6 +25,7 @@ import yaml
 from pydantic import ValidationError
 
 from fred_pod.security.delegation import DelegationConfig
+from fred_pod.security.structure import SecurityConfiguration
 
 from .config_files import ConfigFiles
 from .structures import PostgresStoreConfig, default_postgres_store_config
@@ -84,6 +85,16 @@ def _load_local_delegation(configuration: object) -> None:
     """Only local make targets opt in; production YAML remains authoritative."""
     path = os.getenv("FRED_LOCAL_DELEGATION_FILE")
     security = getattr(configuration, "security", None)
+    # A generated Keycloak policy may remain on disk between profiles. Only
+    # skip automatic discovery for a fully unauthenticated local stack.
+    if path is None and isinstance(security, SecurityConfiguration):
+        if (
+            security.profile
+            or security.user.enabled
+            or security.m2m.enabled
+            or (security.rebac and security.rebac.enabled)
+        ):
+            path = os.getenv("FRED_MAKE_DELEGATION_FILE")
     if not path or security is None:
         return
     try:

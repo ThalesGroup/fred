@@ -3724,7 +3724,7 @@ use `upgrade_sqlite_database`.
 
 Note for test authors: a suite that boots a pod against a **persistent** SQLite
 file (`apps/fred-agents/config/configuration.yaml` points at
-`~/.fred/fred-agents/runtime.sqlite3`) must migrate it itself. Such a file left
+`~/.fred/fred.sqlite3`) must migrate it itself. Such a file left
 over from before this change already contains `session_history`, so the guard
 stays quiet locally and fires only on a clean runner — which is exactly how this
 was missed locally and caught by CI.
@@ -7935,6 +7935,13 @@ The Runtime returns the copied terminal rank and composer choices. A private
 target receipt committed with the transcript and checkpoint supports retry
 after a successful copy even if the source disappears. A receipt-only request
 never creates the copy. One timeout includes cold SQL initialization.
+
+In the [single-user SQLite stack](../ops/migrations/local-conversation-forks.md)
+(2026-12-12), the private endpoints require a loopback peer, a loopback
+host and the local service credential. Only the local `admin` workspace
+can fork the anonymous Runtime history stored as `unknown`. Team, agent,
+session and checkpoint checks still apply. Before erasing a fork, the
+Runtime checks with Control Plane that this Runtime owns the pending erasure.
 
 The private `POST /agents/internal/conversation-fork-anchors` returns the
 eligible exchange IDs on a scoped source without exposing checkpoint IDs.

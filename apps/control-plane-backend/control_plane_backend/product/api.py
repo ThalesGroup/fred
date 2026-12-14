@@ -20,6 +20,7 @@ from urllib.parse import unquote
 
 from fastapi import (
     APIRouter,
+    BackgroundTasks,
     Body,
     Depends,
     File,
@@ -56,7 +57,6 @@ from fred_core.history.history_schema import (
 from fred_core.kpi import runtime_stage_timer
 from fred_core.security.oidc import (
     decode_jwt,
-    is_conversation_fork_workload,
     require_own_credential_or_service,
 )
 from fred_core.security.structure import LOCAL_DEV_CLIENT_ID, PrincipalContext
@@ -182,6 +182,7 @@ from control_plane_backend.sessions.fork_preparation import (
     list_conversation_fork_anchors,
     reserve_conversation_fork,
     retry_conversation_fork,
+    schedule_fork,
 )
 from control_plane_backend.teams.service import require_team_access
 
@@ -2068,11 +2069,10 @@ async def authorize_fork_erasure(
     session_id: Annotated[str, Path(min_length=1, max_length=255)],
     runtime_id: Annotated[str, Query(min_length=1, max_length=255)],
     deps: ProductDependencies,
+    request: Request,
     caller: KeycloakUser = Depends(require_own_credential_or_service),
 ) -> Response:
-    if not is_conversation_fork_workload(
-        caller, deps.configuration.security.m2m.client_id
-    ):
+    if not await deps.fork_workload.accepts(request, caller):
         raise HTTPException(403, "fork_service_required")
     session = await deps.get_session_metadata_store().get(session_id)
     if (
@@ -2141,6 +2141,20 @@ async def get_team_session(
     return item
 
 
+def _fork_dependencies(
+    request: Request, deps: ProductDependencies
+) -> ProductServiceDependencies:
+    # The ASGI server may bind a wider address than the configured app host.
+    if deps.fork_workload.loopback_only and not is_local_trace_request(
+        request.client.host if request.client else None, request.url.hostname
+    ):
+        raise HTTPException(403, "local_fork_requires_loopback")
+    return deps
+
+
+ForkDependencies = Annotated[ProductServiceDependencies, Depends(_fork_dependencies)]
+
+
 @router.get(
     "/teams/{team_id}/sessions/{session_id}/fork-anchors",
     operation_id="list_conversation_fork_anchors",
@@ -2148,7 +2162,7 @@ async def get_team_session(
 async def get_conversation_fork_anchors(
     team_id: Annotated[TeamId, Path()],
     session_id: Annotated[str, Path(min_length=1, max_length=255)],
-    deps: ProductDependencies,
+    deps: ForkDependencies,
     user: KeycloakUser = Depends(require_own_credential),
 ) -> list[str]:
     """List eligible completed exchange IDs without exposing checkpoints."""
@@ -2177,7 +2191,8 @@ async def post_conversation_fork(
     team_id: Annotated[TeamId, Path()],
     session_id: Annotated[str, Path(min_length=1, max_length=255)],
     body: CreateConversationForkRequest,
-    deps: ProductDependencies,
+    deps: ForkDependencies,
+    background_tasks: BackgroundTasks,
     user: KeycloakUser = Depends(require_own_credential),
 ) -> SessionListItem:
     """Reserve a branch and return immediately while it is being prepared."""
@@ -2197,6 +2212,7 @@ async def post_conversation_fork(
         source_session_id=session_id,
         request=body,
     )
+    schedule_fork(background_tasks, deps, record)
     return SessionListItem.model_validate(record, from_attributes=True)
 
 
@@ -2210,7 +2226,8 @@ async def post_conversation_fork(
 async def post_retry_conversation_fork(
     team_id: Annotated[TeamId, Path()],
     session_id: Annotated[str, Path(min_length=1, max_length=255)],
-    deps: ProductDependencies,
+    deps: ForkDependencies,
+    background_tasks: BackgroundTasks,
     user: KeycloakUser = Depends(require_own_credential),
 ) -> SessionListItem:
     """Restart preparation of a failed branch with the same identity."""
@@ -2226,6 +2243,7 @@ async def post_retry_conversation_fork(
     record = await retry_conversation_fork(
         deps=deps, team_id=team_id, user_id=user.uid, session_id=session_id
     )
+    schedule_fork(background_tasks, deps, record)
     return SessionListItem.model_validate(record, from_attributes=True)
 
 

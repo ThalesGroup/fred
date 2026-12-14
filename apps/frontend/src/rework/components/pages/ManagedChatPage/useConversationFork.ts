@@ -71,13 +71,16 @@ export function useConversationFork(
   }, [refetch, running, sessionId, skip, queued]);
 
   const [create] = useCreateConversationForkMutation();
-  const [retry, { isLoading: retrying }] = useRetryConversationForkMutation();
-  const pending = useRef(false);
-  const [busy, setBusy] = useState(false);
+  const [retry, retryState] = useRetryConversationForkMutation();
+  const retrying = retryState.isLoading && retryState.originalArgs?.sessionId === sessionId;
+  // A single mounted page can have requests in flight for different conversations.
+  const pending = useRef(new Set<string>());
+  const [creating, setCreating] = useState<ReadonlySet<string>>(new Set());
+  const busy = !!sessionId && creating.has(sessionId);
   const priorRequest = useRef<{ sessionId: string; exchangeId: string; key: string } | undefined>(undefined);
   const fork = useCallback(
     async (exchangeId: string) => {
-      if (!sessionId || !anchors?.has(exchangeId) || pending.current) return;
+      if (!sessionId || !anchors?.has(exchangeId) || pending.current.has(sessionId)) return;
       // The address bar can change before React commits the next conversation.
       const sourceUrl = new URL(window.location.href);
       if (sourceUrl.searchParams.get("session") !== sessionId) return;
@@ -87,30 +90,30 @@ export function useConversationFork(
       const key =
         previous?.sessionId === sessionId && previous.exchangeId === exchangeId ? previous.key : crypto.randomUUID();
       priorRequest.current = { sessionId, exchangeId, key };
-      pending.current = true;
-      setBusy(true);
+      pending.current.add(sessionId);
+      setCreating(new Set(pending.current));
       try {
         const target = await create({
           teamId,
           sessionId,
           createConversationForkRequest: { exchange_id: exchangeId, creation_key: key },
         }).unwrap();
-        priorRequest.current = undefined;
+        if (priorRequest.current?.key === key) priorRequest.current = undefined;
         if (isSameVisit() && target.agent_instance_id) {
           navigate(conversationHref(teamId, target.agent_instance_id, target.session_id));
         }
       } catch {
         if (isSameVisit()) showError({ summary: t("chatbot.fork.startFailed") });
       } finally {
-        pending.current = false;
-        setBusy(false);
+        pending.current.delete(sessionId);
+        setCreating(new Set(pending.current));
       }
     },
     [anchors, create, navigate, sessionId, showError, t, teamId],
   );
 
   const forkLatest = () => {
-    if (pending.current || queued) return;
+    if (queued || (sessionId && pending.current.has(sessionId))) return;
     if (!sessionId || disabled || (!waiting && !latest)) {
       showError({ summary: t("chatbot.fork.noReply") });
       return;

@@ -249,9 +249,22 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
   );
   const forkBusy = fork.queued || fork.busy;
   const forkStatus = chat.sessionData?.fork_status;
-  const forkPending = forkStatus === "preparing" || forkStatus === "failed";
-  // File panels query the branch's contents after the worker finishes the copy.
-  const forkPanelsPending = forkPending || (chat.sessionId?.startsWith("fork-") && !chat.sessionData);
+  // The reservation can reach the sidebar before the first session read returns.
+  // A queued command stays silent until the reservation actually starts.
+  const loadingBranch =
+    chat.sessionId?.startsWith("fork-") && !chat.sessionData && !chat.sessionUnavailable && !chat.sessionNotFound;
+  const openingBranch =
+    forkStatus === "ready" &&
+    !chat.historyUnavailable &&
+    ((!chat.isHistorySettled && !chat.threadMessages.length) ||
+      (chat.isHistorySettled && chat.isHydratingAttachments && !chat.hasAttachmentInventory));
+  const preparingFork =
+    fork.busy ||
+    loadingBranch ||
+    openingBranch ||
+    forkStatus === "preparing" ||
+    (forkStatus === "failed" && fork.retrying);
+  const forkPending = preparingFork || forkStatus === "failed";
   const forkSourceId = chat.sessionData?.fork_source_session_id;
   const forkSourceStatus = chat.sessionData?.fork_source_status;
   const diagramDispatch = useDispatch();
@@ -263,8 +276,7 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
   const initializedDiagramSession = useRef<string | null>(null);
   useEffect(() => {
     const sessionId = chat.sessionId;
-    if (!sessionId || initializedDiagramSession.current === sessionId || forkPanelsPending || !chat.isHistorySettled)
-      return;
+    if (!sessionId || initializedDiagramSession.current === sessionId || forkPending || !chat.isHistorySettled) return;
     initializedDiagramSession.current = sessionId;
     if (selectedDiagram) return;
     const remembered = rememberedDiagram(sessionId);
@@ -286,7 +298,7 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
     chat.isHistorySettled,
     chat.threadMessages,
     diagramDispatch,
-    forkPanelsPending,
+    forkPending,
     forkStatus,
     selectedDiagram,
   ]);
@@ -398,6 +410,7 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
     activePushDrawer?.kind === "skill-file" ? findTraceEntry(chat.messages, activePushDrawer.entryKey) : null;
   const previewFile = fileTraceEntry ? skillFileReadOf(fileTraceEntry) : null;
   const isInitialState =
+    !forkPending &&
     chat.threadMessages.length === 0 &&
     !chat.waitResponse &&
     !conversationUnresolved &&
@@ -483,7 +496,7 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
   // (ExecutionPreparation.chat_controls) include an `attach_files` descriptor —
   // supersedes the retired `EffectiveChatOptions.attach_files`.
   const allowChatAttachments =
-    !chat.executionDisabled && chat.chatControls.some((control) => control.widget === "attach_files");
+    !forkPending && !chat.executionDisabled && chat.chatControls.some((control) => control.widget === "attach_files");
   const awaitingHumanAnswer =
     hitlHoldsComposer(chat.pendingHitl, chat.sessionId) ||
     (chat.sessionId !== null && chat.resumingAgentQuestionSessionId === chat.sessionId);
@@ -698,6 +711,7 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
     (control) => control.widget !== "attach_files" && !COMPOSER_CHIP_WIDGETS.has(control.widget),
   );
   const composerInputDisabled =
+    forkPending ||
     forkBusy ||
     chat.executionDisabled ||
     chat.isLoadingHistory ||
@@ -1041,6 +1055,7 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
                         <SessionTitleEditor
                           key={chat.sessionId}
                           title={chat.sessionTitle}
+                          disabled={preparingFork}
                           onCommit={chat.commitTitle}
                         />
                       )}
@@ -1066,7 +1081,7 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
                           {t("chatbot.conversationTokenUsage.total", { count: conversationTokens.total_tokens })}
                         </span>
                       )}
-                      {chat.sessionId && !chat.executionDisabled && (
+                      {!forkPending && chat.sessionId && !chat.executionDisabled && (
                         <Tooltip text={t("chatbot.newConversation")}>
                           <IconButton
                             variant="icon"
@@ -1134,7 +1149,7 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
                       </div>
                     ) : forkPending ? (
                       <div className={styles.forkNotice}>
-                        {forkStatus === "preparing" ? (
+                        {preparingFork ? (
                           <span role="status">
                             <Spinner size={18} decorative />
                             {t("chatbot.fork.preparing")}
@@ -1195,7 +1210,7 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
                       />
                     )}
                   </div>
-                  {showThread && (
+                  {showThread && !forkPending && (
                     <ConversationOutlineRail
                       turnIds={outlineTurnIds}
                       activeId={activeTurnId}
@@ -1210,14 +1225,14 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
                   {todoAnnouncement}
                 </span>
 
-                {todoPanelSessionId && todoSnapshot && hasRemainingTodos && (
+                {!forkPending && todoPanelSessionId && todoSnapshot && hasRemainingTodos && (
                   <div className={styles.todoPanelSlot}>
                     <AgentTodoPanel sessionId={todoPanelSessionId} todos={presentedTodos} />
                   </div>
                 )}
 
                 {showThread && (
-                  <div className={styles.inputOverlay} data-tour={selectedPromptAnchor}>
+                  <div className={styles.inputOverlay} data-tour={selectedPromptAnchor} inert={preparingFork}>
                     {!forkPending && (chat.historyUnavailable || chat.sessionUnavailable) && (
                       <p className={styles.conversationNotice} role="status">
                         {t("chatbot.historyUnavailable")}
@@ -1231,7 +1246,7 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
             </div>
           </div>
 
-          {!chat.sessionNotFound && (
+          {!chat.sessionNotFound && !forkPending && (
             <>
               {/* Capability side-panel slot — sibling of the left stack: its push
             drawer reflows the chat card, header included. */}
@@ -1239,7 +1254,7 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
                 value={chat.sessionData ? (chat.sessionData.messages_url ?? null) : undefined}
               >
                 <CapabilitySidePanelHost
-                  capabilityIds={forkPanelsPending ? [] : panelCapabilityIds}
+                  capabilityIds={panelCapabilityIds}
                   activeKey={activeCapabilityKey}
                   onActiveKeyChange={handleCapabilityPanelChange}
                 />
@@ -1364,7 +1379,8 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
             {/* Launcher rail — page-root sibling of the body, outside the cards, at
             the far right. */}
             <ChatLauncherRail
-              capabilityIds={forkPanelsPending ? [] : panelCapabilityIds}
+              inert={preparingFork}
+              capabilityIds={forkPending ? [] : panelCapabilityIds}
               activeKey={activeCapabilityKey}
               onActiveKeyChange={handleCapabilityPanelChange}
               launchers={railLaunchers}
