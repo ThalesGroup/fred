@@ -94,9 +94,9 @@ class LayoutSpec(BaseModel):
         default_factory=list,
         max_length=MAX_CELLS // 2,
         description=(
-            "Native merged cells as A1 ranges (for example A1:H1). For a visual reference, "
-            "list every rectangle that spans grid cells without internal dividers, including "
-            "empty merged fields. Put the value and style at the top-left cell. "
+            "Non-overlapping merged rectangles of at least two cells (for example A1:H1), "
+            "including blank merged fields. Only the top-left cell holds a value or formula. "
+            "Keep the other cells empty. "
             "An omitted or empty list represents an unmerged grid."
         ),
     )
