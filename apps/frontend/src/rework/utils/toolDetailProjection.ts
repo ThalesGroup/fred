@@ -109,14 +109,27 @@ function recordedPart(message: ChatMessage, type: string): unknown {
   );
 }
 
-function sourceDocumentName(call: ChatMessage, messages: ChatMessage[], uid: string): string | undefined {
-  for (let index = messages.length - 1; index >= Math.max(0, messages.length - 250); index--) {
+function sourceDocumentName(
+  call: ChatMessage,
+  messages: readonly ChatMessage[] | undefined,
+  uid: string,
+  attachmentNames?: ReadonlyMap<string, string>,
+): string | undefined {
+  const attachmentName = attachmentNames?.get(uid);
+  if (attachmentName || !messages) return attachmentName;
+
+  // Both stream and replay supply rank-ordered history. Start the window at the call.
+  let first = 0;
+  let last = messages.length;
+  while (first < last) {
+    const middle = Math.floor((first + last) / 2);
+    if (messages[middle].rank < call.rank) first = middle + 1;
+    else last = middle;
+  }
+  const start = Math.max(0, first - 250);
+  for (let index = first - 1; index >= start; index--) {
     const message = messages[index];
-    if (
-      message.session_id !== call.session_id ||
-      (message.exchange_id === call.exchange_id && message.rank >= call.rank)
-    )
-      continue;
+    if (message.session_id !== call.session_id) continue;
     if (message.role === "user") {
       const attachments: unknown = message.metadata?.extras?.attachments;
       const attachment = Array.isArray(attachments)
@@ -127,7 +140,7 @@ function sourceDocumentName(call: ChatMessage, messages: ChatMessage[], uid: str
     }
     const source = message.metadata?.sources?.find((item) => item.uid === uid);
     if (source?.file_name) return source.file_name;
-    if (!isToolResult(message) || !toolResultOk(message) || message.exchange_id !== call.exchange_id) continue;
+    if (!isToolResult(message) || !toolResultOk(message)) continue;
     const raw = toolResultContent(message);
     if (raw.length > TOOL_PREVIEW_LIMIT || !raw.includes(uid)) continue;
     const { content, payload } = decodeToolResult(raw);
@@ -143,7 +156,24 @@ function sourceDocumentName(call: ChatMessage, messages: ChatMessage[], uid: str
       if (document) return document.name;
     }
   }
+  for (let index = messages.length - 1; index >= Math.max(first, messages.length - 250); index--) {
+    const message = messages[index];
+    if (message.session_id !== call.session_id) continue;
+    const source = message.metadata?.sources?.find((item) => item.uid === uid);
+    if (source?.file_name) return source.file_name;
+  }
   return undefined;
+}
+
+/** Use the attachment inventory or recorded evidence to name a read even while it runs. */
+export function readDocumentTraceName(
+  entry: TraceEntry,
+  messages?: readonly ChatMessage[],
+  attachmentNames?: ReadonlyMap<string, string>,
+): string | undefined {
+  if (entry.kind !== "combo" || detailToolName(toolName(entry.call)) !== "read_document") return undefined;
+  const uid = toolArgs(entry.call).document_uid;
+  return typeof uid === "string" && uid ? sourceDocumentName(entry.call, messages, uid, attachmentNames) : undefined;
 }
 
 const TABLE_PREVIEW_ROWS = 10;
@@ -507,6 +537,7 @@ export function projectToolDetail(
   entry: Extract<TraceEntry, { kind: "combo" }>,
   decoded: ReturnType<typeof decodeToolResult>,
   messages?: ChatMessage[],
+  attachmentNames?: ReadonlyMap<string, string>,
 ): ResultDetails & { request: DetailFact[] } {
   const name = detailToolName(toolName(entry.call));
   const args = toolArgs(entry.call);
@@ -516,7 +547,7 @@ export function projectToolDetail(
     ["read_document", "summarize_document", "extract_from_document", "read_image"].includes(name)
   ) {
     const index = request.findIndex(({ label }) => label === "document_uid");
-    const file = messages && sourceDocumentName(entry.call, messages, args.document_uid);
+    const file = sourceDocumentName(entry.call, messages, args.document_uid, attachmentNames);
     if (index >= 0) request.splice(index, 1, ...(file ? [{ label: "file_name", value: file }] : []));
   }
   if (!entry.result || !toolResultOk(entry.result)) return { request, result: [] };

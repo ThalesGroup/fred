@@ -13,6 +13,7 @@
 // limitations under the License.
 
 import { createContext, useContext } from "react";
+import type { ChatMessage } from "src/slices/runtime/runtimeOpenApi";
 import type { TraceEntry } from "../../../../utils/traceUtils";
 
 /**
@@ -25,6 +26,8 @@ import type { TraceEntry } from "../../../../utils/traceUtils";
  */
 export interface TraceDrawerApi {
   openTrace: (entry: TraceEntry) => void;
+  conversationMessages?: readonly ChatMessage[];
+  attachmentNames?: ReadonlyMap<string, string>;
 }
 
 const TraceDrawerContext = createContext<TraceDrawerApi>({ openTrace: () => {} });

@@ -722,6 +722,11 @@ _(none)_
 **Spec:** [`CHAT-COMPONENT-SPECS.md §1`](../design/CHAT-COMPONENT-SPECS.md)
 **Status:** `Functional`
 
+The document reading row shows the file name next to the localized action. It
+uses the conversation's attachment inventory in chat and recorded sources or
+document search and tree results in chat and replay. Unresolved references use
+the generic action.
+
 #### Open UX issues
 
 - **Column width** — `ThoughtTrace` is now in a fixed 210px left column alongside the agent

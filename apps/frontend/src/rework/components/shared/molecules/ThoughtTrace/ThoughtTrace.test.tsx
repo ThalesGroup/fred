@@ -20,10 +20,15 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import type { ChatMessage } from "../../../../../slices/runtime/runtimeOpenApi";
 import { ThoughtTrace } from "./ThoughtTrace";
+import { TraceDrawerProvider } from "./traceDrawerContext";
 
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({
-    t: (key: string) => (key === "rework.chatTrace.toolLabels.mcp.tabular.readQuery" ? "Reading data" : key),
+    t: (key: string) => {
+      if (key === "rework.chatTrace.toolLabels.mcp.tabular.readQuery") return "Reading data";
+      if (key === "rework.chatTrace.toolLabels.capabilities.documents.read_document") return "Reading a document";
+      return key;
+    },
   }),
 }));
 
@@ -166,6 +171,46 @@ describe("ThoughtTrace", () => {
     const html = render(TRACE, false);
     expect(html).toContain("258ms");
     expect(html).toContain("310ms");
+  });
+
+  it("shows the document name alongside approval and cancellation states", () => {
+    const call = msg({
+      rank: 1,
+      channel: "tool_call",
+      parts: [
+        { type: "tool_call", call_id: "read", name: "read_document", args: { document_uid: "private-document-id" } },
+      ],
+    });
+    const cancelled = msg({
+      channel: "tool_result",
+      role: "tool",
+      rank: 2,
+      parts: [{ type: "tool_result", call_id: "read", ok: false, content: "", latency_ms: 52 }],
+      metadata: { extras: { cancelled_by_user: true } },
+    });
+    const renderRead = (messages: ChatMessage[], pendingToolCallIds?: string[]) =>
+      renderToStaticMarkup(
+        <TraceDrawerProvider
+          value={{ openTrace: () => {}, attachmentNames: new Map([["private-document-id", "Service charter.pdf"]]) }}
+        >
+          <ThoughtTrace messages={messages} pendingToolCallIds={pendingToolCallIds} />
+        </TraceDrawerProvider>,
+      );
+
+    const awaiting = renderRead([call], ["read"]);
+    expect(awaiting).toContain('aria-label="1. Reading a document: Service charter.pdf.');
+    expect(awaiting).toContain(">Service charter.pdf</span>");
+    expect(awaiting).toContain(">rework.chatTrace.awaitingConfirmation</span>");
+    expect(awaiting).not.toContain("private-document-id");
+
+    const stopped = renderRead([call, cancelled]);
+    expect(stopped).toContain(">Service charter.pdf</span>");
+    expect(stopped).toContain(">rework.chatTrace.cancelledByUser</span>");
+    expect(stopped).not.toContain(">52ms</span>");
+
+    const unknown = render([call], false);
+    expect(unknown).toContain('aria-label="1. Reading a document"');
+    expect(unknown).not.toContain("private-document-id");
   });
 
   it.each([
