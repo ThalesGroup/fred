@@ -89,6 +89,15 @@ finish its answer: it cannot join an answer in progress. An agent set to
 **On request** can only be asked when you mention it. See
 [Capabilities](/help/en/features/capabilities#asking-other-agents).
 
+## Understanding a tool step
+
+Open a step in the execution trace to see what the tool inspected or produced:
+for example a document, a search, a table or a generated file. Available details
+depend on what the tool recorded. Pending, empty and failed results are identified;
+an empty result does not mean the tool failed. These details also remain available
+when you reopen a conversation. An unfamiliar tool may show only its name and
+status. Opening a step does not run it again.
+
 ## Rereading an exchange with another agent
 
 When the agent asked another one, the execution trace shows an **Asked** step

@@ -225,7 +225,8 @@ function SavedThread({
         <TraceDetailDrawer
           localLinksAsText
           entry={drawerEntry}
-          messages={allTraceMessages}
+          messages={history}
+          entries={groupTraceEntries(allTraceMessages)}
           onClose={() => setDetailKey(undefined)}
         />
       )}

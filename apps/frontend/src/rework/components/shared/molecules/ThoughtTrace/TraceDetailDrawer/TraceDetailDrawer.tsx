@@ -39,13 +39,11 @@ import {
   displayedFilePath,
   entryLabel,
   formatLatencyMs,
-  genericToolPayload,
   inactiveHitlStatus,
   isCancelledByUser,
   isDocumentTreeTool,
   isReadDocumentTool,
   isSummarizeDocumentTool,
-  parseToolResultContent,
   phaseKeyForEntry,
   readDocumentTarget,
   resolveTraceDocument,
@@ -66,6 +64,7 @@ import {
   isTabularQueryTool,
 } from "../../../../../utils/tabularTrace";
 import { parseWebResearchResult, webResearchTarget, webResearchToolKind } from "../../../../../utils/webResearchTrace";
+import { decodeToolDetail, projectToolDetail, type ToolFact } from "../../../../../utils/toolDetailProjection";
 import phaseStyles from "../phaseBadge.module.css";
 import { formatSqlForDisplay } from "./formatSqlForDisplay";
 import { executionFailureText, toolFailureDetail, type ToolFailureDetail } from "../../../../../utils/toolFailureTrace";
@@ -222,7 +221,11 @@ function RagToolDetail({ data, localLinksAsText }: { data: RagSearchResult; loca
   return (
     <div className={styles.detail}>
       <p className={styles.detailTitle}>{data.query}</p>
-      <SourcesPanel sources={data.hits} readOnly={localLinksAsText} />
+      {data.hits.length ? (
+        <SourcesPanel sources={data.hits} readOnly={localLinksAsText} />
+      ) : (
+        <ToolNotice message="emptyResult" />
+      )}
     </div>
   );
 }
@@ -280,13 +283,70 @@ function ConversationFileDetail({ facts }: { facts: ConversationFileFact[] }) {
   );
 }
 
-/** Fallback: redacted {action, status, latency} view for unrecognized tools. */
-function GenericToolDetail({ entry }: { entry: Extract<TraceEntry, { kind: "combo" }> }) {
+const DETAILS_KEY = "rework.chatTrace.toolDetail";
+
+function ToolFacts({ section, facts }: { section: "request" | "result"; facts: ToolFact[] }) {
   const { t } = useTranslation();
-  const payload = genericToolPayload(entry, (key) => t(key));
+  if (!facts.length) return null;
+  return (
+    <section className={styles.toolSection}>
+      <h3 className={styles.sectionLabel}>{t(`${DETAILS_KEY}.${section}`)}</h3>
+      <dl className={styles.toolFacts}>
+        {facts.map(({ label, value }) => (
+          <div className={styles.toolFact} key={label}>
+            <dt>{t(`${DETAILS_KEY}.fields.${label}`)}</dt>
+            <dd>
+              {value === null
+                ? t(`${DETAILS_KEY}.noValue`)
+                : typeof value === "boolean"
+                  ? t(`${DETAILS_KEY}.${value ? "yes" : "no"}`)
+                  : value}
+            </dd>
+          </div>
+        ))}
+      </dl>
+    </section>
+  );
+}
+
+function ToolNotice({ message }: { message: string }) {
+  const { t } = useTranslation();
+  return <p className={styles.metaInfo}>{t(`${DETAILS_KEY}.messages.${message}`)}</p>;
+}
+
+/** Recorded business facts for tools without a richer result view. */
+function RecordedToolDetail({
+  entry,
+  entries,
+  messages,
+}: {
+  entry: Extract<TraceEntry, { kind: "combo" }>;
+  entries: TraceEntry[];
+  messages?: ChatMessage[];
+}) {
+  const { t } = useTranslation();
+  const projection = projectToolDetail(entry, entries, messages);
   return (
     <div className={styles.detail}>
-      <CodeBlock code={JSON.stringify(payload, null, 2)} language="json" />
+      <ToolFacts
+        section="request"
+        facts={
+          isReadDocumentTool(toolName(entry.call)) && readDocumentTarget(entry, entries)
+            ? projection.request.filter(({ label }) => label !== "file_name" && label !== "folder")
+            : projection.request
+        }
+      />
+      <ToolFacts section="result" facts={projection.result} />
+      {projection.notice && <ToolNotice message={projection.notice} />}
+      {projection.excerpt && (
+        <section className={styles.toolSection}>
+          <h3 className={styles.sectionLabel}>{t(`${DETAILS_KEY}.preview`)}</h3>
+          <p className={styles.toolExcerpt}>{projection.excerpt}</p>
+        </section>
+      )}
+      {!projection.result.length && !projection.excerpt && !projection.notice && (
+        <ToolNotice message="noResultDetails" />
+      )}
     </div>
   );
 }
@@ -295,16 +355,13 @@ function FailedToolDetail({ detail }: { detail: ToolFailureDetail }) {
   const { t } = useTranslation();
   const { copied, confirmCopied } = useCopyConfirmation();
   const { sql, ...argumentsWithoutSql } = detail.arguments ?? {};
-  const argumentsToDisplay = typeof sql === "string" ? argumentsWithoutSql : detail.arguments;
+  const argumentsToDisplay = Object.entries(
+    typeof sql === "string" ? argumentsWithoutSql : (detail.arguments ?? {}),
+  ).map(([label, value]) => ({ label, value }));
   return (
     <div className={styles.detail}>
       {typeof sql === "string" && <SqlQueryBlock sql={sql} />}
-      {detail.arguments && (typeof sql !== "string" || Object.keys(argumentsWithoutSql).length > 0) && (
-        <div className={styles.toolSection}>
-          <p className={styles.sectionLabel}>{t("rework.chatTrace.failure.arguments")}</p>
-          <CodeBlock code={JSON.stringify(argumentsToDisplay, null, 2)} language="json" />
-        </div>
-      )}
+      <ToolFacts section="request" facts={argumentsToDisplay} />
       <div className={styles.toolSection}>
         <p className={styles.sectionLabel}>
           {t(detail.declined ? "rework.hitlPrompt.refused" : "rework.chatTrace.failure.error")}
@@ -359,11 +416,17 @@ function ToolDetail({
   messages?: ChatMessage[];
   localLinksAsText: boolean;
 }) {
-  const data = useMemo(() => (entry.result ? parseToolResultContent(entry.result) : null), [entry.result]);
+  const decoded = useMemo(() => decodeToolDetail(entry.result ? toolResultContent(entry.result) : ""), [entry.result]);
+  const data = decoded.data;
   const sqlResult = useMemo(() => asSqlQueryResult(data), [data]);
   const failure = toolFailureDetail(entry);
   const webKind = webResearchToolKind(toolName(entry.call));
-  const webResult = webKind && entry.result ? parseWebResearchResult(toolResultContent(entry.result)) : null;
+  const webResult = webKind && entry.result ? parseWebResearchResult(decoded.content) : null;
+  if (toolName(entry.call) === "ask_user") {
+    const summary = messages ? hitlAnswerSummaryForTool(messages, entry.call) : null;
+    if (summary) return <HitlChoiceRecap summary={summary} />;
+  }
+  if (!entry.result) return <ToolNotice message={inactiveHitlStatus(entry) ?? "pending"} />;
   // A bare-named MCP `web_search` with another payload shape keeps the generic view.
   if (webKind && (webResult?.kind === "error" || (!failure && (webResult || !entry.result)))) {
     return (
@@ -376,14 +439,10 @@ function ToolDetail({
     );
   }
   if (failure) return <FailedToolDetail detail={failure} />;
-  if (toolName(entry.call) === "ask_user") {
-    const summary = messages ? hitlAnswerSummaryForTool(messages, entry.call) : null;
-    if (summary) return <HitlChoiceRecap summary={summary} />;
-  }
   if (tabularToolKind(toolName(entry.call))) {
     const tabular =
       entry.result && toolResultOk(entry.result)
-        ? parseTabularTraceResult(toolName(entry.call), toolResultContent(entry.result))
+        ? parseTabularTraceResult(toolName(entry.call), decoded.content)
         : null;
     return tabular ? (
       <TabularToolDetail
@@ -397,7 +456,7 @@ function ToolDetail({
         }
       />
     ) : (
-      <GenericToolDetail entry={entry} />
+      <RecordedToolDetail entry={entry} entries={entries} messages={messages} />
     );
   }
   const fileFacts = conversationFileFacts(entry);
@@ -407,20 +466,26 @@ function ToolDetail({
       <SqlToolDetail
         key={JSON.stringify([entry.call.session_id, entry.call.exchange_id, toolCallId(entry.call)])}
         data={sqlResult}
-        content={isTabularQueryTool(toolName(entry.call)) ? toolResultContent(entry.result) : undefined}
+        content={isTabularQueryTool(toolName(entry.call)) ? decoded.content : undefined}
       />
     );
   const ragResult = asRagSearchResult(data);
   if (ragResult) return <RagToolDetail data={ragResult} localLinksAsText={localLinksAsText} />;
   const name = toolName(entry.call);
-  if (isReadDocumentTool(name)) return <ReadDocumentDetail target={readDocumentTarget(entry, entries)} />;
+  if (isReadDocumentTool(name))
+    return (
+      <div className={styles.detail}>
+        <ReadDocumentDetail target={readDocumentTarget(entry, entries)} />
+        <RecordedToolDetail entry={entry} entries={entries} messages={messages} />
+      </div>
+    );
   if (entry.result && isSummarizeDocumentTool(name)) {
-    return <SummarizeDocumentDetail text={toolResultContent(entry.result)} localLinksAsText={localLinksAsText} />;
+    return <SummarizeDocumentDetail text={decoded.content} localLinksAsText={localLinksAsText} />;
   }
   if (entry.result && isDocumentTreeTool(name) && toolResultOk(entry.result)) {
-    const tree = parseDocumentTreeTrace(toolResultContent(entry.result));
+    const tree = parseDocumentTreeTrace(decoded.content);
     if (tree) return <DocumentTreeDetail key={toolCallId(entry.call)} data={tree} />;
-    const historical = historicalDocumentTreeText(toolResultContent(entry.result));
+    const historical = historicalDocumentTreeText(decoded.content);
     if (historical)
       return (
         <div className={styles.detail}>
@@ -428,7 +493,7 @@ function ToolDetail({
         </div>
       );
   }
-  return <GenericToolDetail entry={entry} />;
+  return <RecordedToolDetail entry={entry} entries={entries} messages={messages} />;
 }
 
 /** The platform's sentence for the person, preserved in history. */

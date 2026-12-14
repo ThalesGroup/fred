@@ -483,6 +483,16 @@ own card. Folder paths and attachment labels come from the search contract; stor
 references are not display locations. Saved citations without these fields retain
 their available metadata rather than guessing their origin.
 
+### Recorded tool details
+
+The execution drawer reads recorded calls and results, including saved conversations
+and admin replay. Known tools expose bounded, localized business facts through
+`toolDetailProjection`; successful and failed calls share the same input allowlist.
+Existing source, document, SQL, web and artifact views keep their own renderers.
+Calls awaiting approval expose no input details. Unknown tools show a readable
+status fallback rather than arbitrary arguments or raw provider responses. Opening
+the drawer never runs the tool again.
+
 ### SSE transport
 
 `rework/core/hooks/useChatSse.ts` handles the full SSE lifecycle:

@@ -528,20 +528,6 @@ export function isDocumentTreeTool(name: string): boolean {
   return name === "list_document_tree";
 }
 
-/** Curated {action, status, latency} payload for tool results with no recognized richer shape. */
-export function genericToolPayload(
-  entry: Extract<TraceEntry, { kind: "combo" }>,
-  translate?: (key: string) => string,
-): Record<string, unknown> {
-  const action = entryLabel(entry, translate);
-  if (!entry.result) return { action, status: inactiveHitlStatus(entry) ?? "running" };
-  return {
-    action,
-    status: toolResultOk(entry.result) ? "completed" : "failed",
-    latency: formatLatencyMs(toolResultLatencyMs(entry.result)),
-  };
-}
-
 /** A document or folder as an authorized result earlier in the trace named it. */
 export type TraceDocumentRef = {
   kind: "document" | "folder";
@@ -762,6 +748,11 @@ export function findTraceEntry(messages: ChatMessage[], key: string): TraceEntry
 
 export type TraceTranslate = (key: string, values?: Record<string, unknown>) => string;
 
+/** A recorded result establishes that the proposed inputs left approval. */
+export function toolInputsVisible(entry: TraceEntry): boolean {
+  return entry.kind === "combo" && !!entry.result && toolResultFailure(entry.result)?.code !== "not_approved";
+}
+
 // Primary label shown in the row (channel-based). `entries` lets a document
 // read name its target from earlier results in the conversation.
 export function entryLabel(entry: TraceEntry, translate?: TraceTranslate, entries?: TraceEntry[]): string {
@@ -802,11 +793,12 @@ export function entryLabel(entry: TraceEntry, translate?: TraceTranslate, entrie
       if (webKind && translate) return translate(`rework.chatTrace.toolLabels.capabilities.webResearch.${webKind}`);
       const tabularKind = tabularToolKind(toolName(entry.call));
       if (tabularKind && translate) return translate(`rework.chatTrace.toolLabels.mcp.tabular.${tabularKind}`);
-      const target = translate && entries ? readDocumentTarget(entry, entries) : null;
+      const canShowInputs = toolInputsVisible(entry);
+      const target = canShowInputs && translate && entries ? readDocumentTarget(entry, entries) : null;
       if (target && translate) {
         return translate(`rework.chatTrace.readDocument.${target.kind}Label`, { name: target.name });
       }
-      const file = translate ? conversationFileSubject(entry, translate) : null;
+      const file = canShowInputs && translate ? conversationFileSubject(entry, translate) : null;
       if (file && translate) {
         return translate(`rework.chatTrace.conversationFile.labels.${toolName(entry.call)}`, { name: file });
       }
@@ -837,6 +829,7 @@ export function delegationOf(entry: TraceEntry): DelegationResult | null {
 
 // Short preview text shown inline in the row
 export function primaryTextForEntry(entry: TraceEntry): string {
+  if (entry.kind === "combo" && !toolInputsVisible(entry)) return "";
   const skillFile = skillFilePathOf(entry);
   if (skillFile) {
     return skillFile.path;
