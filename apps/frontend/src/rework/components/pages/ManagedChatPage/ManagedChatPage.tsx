@@ -177,22 +177,24 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
   // against the live message list below, so reasoning streams into the open drawer
   // as deltas arrive. Trace rows open it through TraceDrawerProvider.
   const [selectedTraceKey, setSelectedTraceKey] = useState<string | null>(null);
-  const openTrace = useCallback(
-    (entry: TraceEntry) => {
-      const skill = entry.kind === "solo" ? skillLoadOf(entry.message) : null;
-      if (skillFileReadOf(entry)) {
-        setSelectedTraceKey(null);
-        const entryKey = traceEntryKey(entry);
-        setActivePushDrawer((drawer) =>
-          drawer?.kind === "skill-file" && drawer.entryKey === entryKey ? null : { kind: "skill-file", entryKey },
-        );
-      } else if (skill) {
-        setSelectedTraceKey(null);
-        openSkill(skill.name);
-      } else {
-        setSelectedTraceKey(traceEntryKey(entry));
-      }
-    },
+  const traceDrawerActions = useMemo(
+    () => ({
+      openTrace: (entry: TraceEntry) => {
+        const skill = entry.kind === "solo" ? skillLoadOf(entry.message) : null;
+        if (skillFileReadOf(entry)) {
+          setSelectedTraceKey(null);
+          const entryKey = traceEntryKey(entry);
+          setActivePushDrawer((drawer) =>
+            drawer?.kind === "skill-file" && drawer.entryKey === entryKey ? null : { kind: "skill-file", entryKey },
+          );
+        } else if (skill) {
+          setSelectedTraceKey(null);
+          openSkill(skill.name);
+        } else {
+          setSelectedTraceKey(traceEntryKey(entry));
+        }
+      },
+    }),
     [openSkill],
   );
 
@@ -246,8 +248,8 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
     return names;
   }, [chat.persistedAttachments]);
   const traceDrawerApi = useMemo(
-    () => ({ openTrace, conversationMessages: chat.messages, attachmentNames }),
-    [openTrace, chat.messages, attachmentNames],
+    () => ({ ...traceDrawerActions, conversationMessages: chat.messages, attachmentNames }),
+    [traceDrawerActions, chat.messages, attachmentNames],
   );
   const fork = useConversationFork(
     teamId,

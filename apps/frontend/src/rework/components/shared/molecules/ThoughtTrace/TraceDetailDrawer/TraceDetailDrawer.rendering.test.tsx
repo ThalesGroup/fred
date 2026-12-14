@@ -463,22 +463,9 @@ it("shows a known document name and the recorded excerpt without model instructi
     parts: [],
     metadata: { extras: { attachments: [{ attachment_id: "internal-id", name: "Service charter.pdf" }] } },
   };
-  const laterMessages = Array.from(
-    { length: 250 },
-    (_, rank): ChatMessage => ({
-      ...userMessage,
-      exchange_id: `later-${rank}`,
-      rank: rank + 5,
-      metadata: {},
-    }),
-  );
   act(() =>
     root.render(
-      <TraceDetailDrawer
-        entry={entry}
-        messages={[userMessage, entry.call, entry.result!, ...laterMessages]}
-        onClose={() => {}}
-      />,
+      <TraceDetailDrawer entry={entry} messages={[userMessage, entry.call, entry.result!]} onClose={() => {}} />,
     ),
   );
   expect(container.textContent).toContain("Service charter.pdf");
@@ -500,8 +487,6 @@ it("resolves a document name from an earlier Graph search result", () => {
     },
     "search",
   );
-  search.call.exchange_id = "previous";
-  search.result!.exchange_id = "previous";
   const entry = toolEntry(
     "read_document",
     { document_uid: "doc-1" },

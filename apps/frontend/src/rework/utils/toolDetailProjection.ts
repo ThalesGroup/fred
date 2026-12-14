@@ -109,15 +109,7 @@ function recordedPart(message: ChatMessage, type: string): unknown {
   );
 }
 
-function sourceDocumentName(
-  call: ChatMessage,
-  messages: readonly ChatMessage[] | undefined,
-  uid: string,
-  attachmentNames?: ReadonlyMap<string, string>,
-): string | undefined {
-  const attachmentName = attachmentNames?.get(uid);
-  if (attachmentName || !messages) return attachmentName;
-
+function sourceDocumentName(call: ChatMessage, messages: readonly ChatMessage[], uid: string): string | undefined {
   // Both stream and replay supply rank-ordered history. Start the window at the call.
   let first = 0;
   let last = messages.length;
@@ -173,7 +165,8 @@ export function readDocumentTraceName(
 ): string | undefined {
   if (entry.kind !== "combo" || detailToolName(toolName(entry.call)) !== "read_document") return undefined;
   const uid = toolArgs(entry.call).document_uid;
-  return typeof uid === "string" && uid ? sourceDocumentName(entry.call, messages, uid, attachmentNames) : undefined;
+  if (typeof uid !== "string" || !uid) return undefined;
+  return attachmentNames?.get(uid) ?? (messages && sourceDocumentName(entry.call, messages, uid));
 }
 
 const TABLE_PREVIEW_ROWS = 10;
@@ -537,7 +530,6 @@ export function projectToolDetail(
   entry: Extract<TraceEntry, { kind: "combo" }>,
   decoded: ReturnType<typeof decodeToolResult>,
   messages?: ChatMessage[],
-  attachmentNames?: ReadonlyMap<string, string>,
 ): ResultDetails & { request: DetailFact[] } {
   const name = detailToolName(toolName(entry.call));
   const args = toolArgs(entry.call);
@@ -547,7 +539,7 @@ export function projectToolDetail(
     ["read_document", "summarize_document", "extract_from_document", "read_image"].includes(name)
   ) {
     const index = request.findIndex(({ label }) => label === "document_uid");
-    const file = sourceDocumentName(entry.call, messages, args.document_uid, attachmentNames);
+    const file = messages && sourceDocumentName(entry.call, messages, args.document_uid);
     if (index >= 0) request.splice(index, 1, ...(file ? [{ label: "file_name", value: file }] : []));
   }
   if (!entry.result || !toolResultOk(entry.result)) return { request, result: [] };

@@ -25,8 +25,7 @@ An answer can carry several things:
 - **The sources**: when the agent draws on your documents, it points at the
   passages it used. Click them.
 - **The execution trace**: the steps taken — a document search, a function call,
-  a computation. Useful to understand _how_ the answer was built. A document
-  reading step shows the file name when available.
+  a computation. Useful to understand _how_ the answer was built.
 - **Produced documents**: some agents generate a file, which you download.
 
 ## Checking

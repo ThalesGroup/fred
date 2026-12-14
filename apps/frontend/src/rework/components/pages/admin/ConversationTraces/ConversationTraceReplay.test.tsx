@@ -52,34 +52,13 @@ const history: ChatMessage[] = [
     ...exchange,
     rank: 2,
     role: "assistant",
-    channel: "tool_call",
-    parts: [{ type: "tool_call", call_id: "search", name: "find_similar_passages", args: { anchor: "Report" } }],
-  },
-  {
-    ...exchange,
-    rank: 3,
-    role: "tool",
-    channel: "tool_result",
-    parts: [
-      {
-        type: "tool_result",
-        call_id: "search",
-        ok: true,
-        content: JSON.stringify({ hits: [{ document_uid: "report-doc", file_name: "Report.pdf" }] }),
-      },
-    ],
-  },
-  {
-    ...exchange,
-    rank: 4,
-    role: "assistant",
     channel: "thought",
     parts: [{ type: "text", text: "I need to read the document first." }],
     metadata: { extras: { thought_id: "thinking", source: "model_native" } },
   },
   {
     ...exchange,
-    rank: 5,
+    rank: 3,
     role: "assistant",
     channel: "thought",
     parts: [{ type: "text", text: "I'll open the document now." }],
@@ -87,35 +66,35 @@ const history: ChatMessage[] = [
   },
   {
     ...exchange,
-    rank: 6,
+    rank: 4,
     role: "assistant",
     channel: "tool_call",
-    parts: [{ type: "tool_call", call_id: "tool-id", name: "read_document", args: { document_uid: "report-doc" } }],
+    parts: [{ type: "tool_call", call_id: "tool-id", name: "read_document", args: {} }],
   },
   {
     ...exchange,
-    rank: 7,
+    rank: 5,
     role: "tool",
     channel: "tool_result",
     parts: [{ type: "tool_result", call_id: "tool-id", ok: true, latency_ms: 20, content: "Recorded result" }],
   },
   {
     ...exchange,
-    rank: 8,
+    rank: 6,
     role: "assistant",
     channel: "tool_call",
     parts: [{ type: "tool_call", call_id: "second-tool", name: "build_presentation", args: {} }],
   },
   {
     ...exchange,
-    rank: 9,
+    rank: 7,
     role: "tool",
     channel: "tool_result",
     parts: [{ type: "tool_result", call_id: "second-tool", ok: true, content: "Delivered: 'Budget.pptx', 1 slides." }],
   },
   {
     ...exchange,
-    rank: 10,
+    rank: 8,
     role: "assistant",
     channel: "final",
     parts: [{ type: "text", text: "A **recorded answer**." }],
@@ -164,9 +143,9 @@ it("combines cursor pages to highlight saved activity and the answer and hides r
   let shared = true;
   request.mockImplementation(async ({ params }) => {
     if (!shared) return { error: { status: 403 } };
-    if (params.after_rank === 6) return { data: { available: true, messages: history.slice(6, 9), next_rank: 9 } };
-    if (params.after_rank === 9) return { data: { available: true, messages: history.slice(9) } };
-    return { data: { available: true, messages: history.slice(0, 6), next_rank: 6 } };
+    if (params.after_rank === 4) return { data: { available: true, messages: history.slice(4, 7), next_rank: 7 } };
+    if (params.after_rank === 7) return { data: { available: true, messages: history.slice(7) } };
+    return { data: { available: true, messages: history.slice(0, 4), next_rank: 4 } };
   });
   const repaint = async (selection: Parameters<typeof ConversationTraceReplay>[0]["selection"]) =>
     await act(async () => {
@@ -200,9 +179,7 @@ it("combines cursor pages to highlight saved activity and the answer and hides r
       expect(container.textContent).toContain("Recorded question");
       expect(container.querySelector("[aria-current=true]")?.textContent).toContain("20ms");
     });
-    const readStep = container.querySelector("[aria-current=true]");
-    expect(readStep?.textContent).toContain("read_document");
-    expect(readStep?.textContent).toContain("Report.pdf");
+    expect(container.querySelector("[aria-current=true]")?.textContent).toContain("read_document");
 
     await repaint({ kind: "llm", ref: "requestor", requestedToolCallIds: ["tool-id"] });
     expect(container.querySelector("[aria-current=true]")?.textContent).toContain("read the document first");
