@@ -468,29 +468,43 @@ function documentReadPage(content: string) {
   return { body, start, end, total, nextOffset: page ? Number(page[4]) : undefined };
 }
 
-export function readDocumentTraceProgress(
-  entry: TraceEntry,
-): { part: "start" | "middle" | "end"; startPercent: number; endPercent: number } | undefined {
-  if (
-    entry.kind !== "combo" ||
-    !entry.result ||
-    !toolResultOk(entry.result) ||
-    detailToolName(toolName(entry.call)) !== "read_document"
-  ) {
-    return undefined;
-  }
-  const content = toolResultContent(entry.result);
-  if (content.length > TOOL_PREVIEW_LIMIT) return undefined;
-  const page = documentReadPage(decodeToolResult(content).content);
-  if (!page) return undefined;
-  const { start, end, total } = page;
-  if (start >= end || (start === 0 && end === total)) return undefined;
+export type DocumentReadTraceStep = "start" | "otherPassage" | "readAgain";
 
-  return {
-    part: start === 0 ? "start" : end === total ? "end" : "middle",
-    startPercent: (100 * start) / total,
-    endPercent: (100 * end) / total,
-  };
+export function documentReadTraceSteps(entries: readonly TraceEntry[]): Map<TraceEntry, DocumentReadTraceStep> {
+  const steps = new Map<TraceEntry, DocumentReadTraceStep>();
+  const seenDocuments = new Set<string>();
+  const resultRanksByPassage = new Map<string, Map<string, number>>();
+
+  for (const entry of entries) {
+    if (entry.kind !== "combo" || !entry.result || !toolResultOk(entry.result)) continue;
+    const uid = readDocumentTraceUid(entry);
+    if (!uid) continue;
+    const content = toolResultContent(entry.result);
+    if (content.length > TOOL_PREVIEW_LIMIT) continue;
+    const page = documentReadPage(decodeToolResult(content).content);
+    if (!page || page.start >= page.end) continue;
+
+    const { body, start, end, total } = page;
+    const documentKey = JSON.stringify([entry.call.session_id, entry.call.exchange_id, uid]);
+    const passageKey = `${documentKey}:${start}-${end}/${total}`;
+    const resultRanks = resultRanksByPassage.get(passageKey) ?? new Map<string, number>();
+    const previousRank = resultRanks.get(body);
+
+    if (start > 0 || end < total) {
+      // Parallel calls may return the same passage before either result is available to the agent.
+      if (previousRank !== undefined && previousRank < entry.call.rank) {
+        steps.set(entry, "readAgain");
+      } else if (previousRank === undefined) {
+        steps.set(entry, start === 0 && !seenDocuments.has(documentKey) ? "start" : "otherPassage");
+      }
+    }
+
+    resultRanks.set(body, Math.min(previousRank ?? entry.result.rank, entry.result.rank));
+    resultRanksByPassage.set(passageKey, resultRanks);
+    seenDocuments.add(documentKey);
+  }
+
+  return steps;
 }
 
 function documentRead(content: string): ResultDetails | undefined {

@@ -20,13 +20,11 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import type { ChatMessage } from "../../../../../slices/runtime/runtimeOpenApi";
 import { ThoughtTrace } from "./ThoughtTrace";
+import { TraceDrawerProvider } from "./traceDrawerContext";
 
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({
-    t: (key: string, values?: { position?: number }) => {
-      if (key === "rework.chatTrace.documentReadProgress.position") return `Passage at about ${values?.position}%`;
-      return key === "rework.chatTrace.toolLabels.mcp.tabular.readQuery" ? "Reading data" : key;
-    },
+    t: (key: string) => (key === "rework.chatTrace.toolLabels.mcp.tabular.readQuery" ? "Reading data" : key),
   }),
 }));
 
@@ -91,42 +89,87 @@ function render(messages: ChatMessage[], done: boolean, pendingToolCallIds?: rea
 }
 
 describe("ThoughtTrace", () => {
-  it("locates successive document reads without displaying character offsets", () => {
+  it("distinguishes paginated reads using the passages already returned in the turn", () => {
     const more = (start: number, end: number) =>
       `\n\n[More text remains \u2014 chars ${start}\u2013${end} of 10 read. You have NOT seen the ` +
       `whole document yet; do not present this page as the complete document. You may call this tool again with offset=${end} to continue reading.]`;
-    const read = (callId: string, offset: number, content: string, ok = true) => [
+    const read = (
+      callId: string,
+      rank: number,
+      content: string,
+      { offset = 0, documentUid = "doc-1", resultRank = rank + 1, ok = true } = {},
+    ) => [
       msg({
+        rank,
         channel: "tool_call",
-        parts: [{ type: "tool_call", call_id: callId, name: "read_document", args: { document_uid: "doc-1", offset } }],
+        parts: [
+          { type: "tool_call", call_id: callId, name: "read_document", args: { document_uid: documentUid, offset } },
+        ],
       }),
-      msg({ channel: "tool_result", role: "tool", parts: [{ type: "tool_result", call_id: callId, ok, content }] }),
+      msg({
+        rank: resultRank,
+        channel: "tool_result",
+        role: "tool",
+        parts: [{ type: "tool_result", call_id: callId, ok, content }],
+      }),
     ];
+    const beginning = "ABC" + more(0, 3);
     const middle = JSON.stringify({
       tool_ref: "read_document",
       is_error: false,
       blocks: [{ kind: "text", text: "DEF" + more(3, 6) }],
     });
-    const html = render(
-      [
-        ...read("first", 0, "ABC" + more(0, 3)),
-        ...read("middle", 3, middle),
-        ...read("following", 6, "GH" + more(6, 8)),
-        ...read("repeated", 3, middle),
-        ...read("last", 8, "A\u{1F44D}\n\n[End of document (10 chars total).]"),
-        ...read("whole", 0, "ABCD\n\n[End of document (4 chars total).]"),
-        ...read("failed", 0, "ABCD" + more(0, 4), false),
-      ],
-      false,
+    const whole = "ABCD\n\n[End of document (4 chars total).]";
+    const [firstCall, firstResult] = read("parallel-first", 21, beginning, { documentUid: "doc-4", resultRank: 23 });
+    const [secondCall, secondResult] = read("parallel-second", 22, beginning, { documentUid: "doc-4", resultRank: 24 });
+    const messages = [
+      ...read("first", 1, beginning),
+      ...read("middle", 3, middle, { offset: 3 }),
+      ...read("another-file", 5, middle, { offset: 3, documentUid: "doc-2" }),
+      ...read("repeated", 7, middle, { offset: 3 }),
+      ...read("changed-text", 9, "XYZ" + more(3, 6), { offset: 3 }),
+      ...read("last", 11, "A\u{1F44D}\n\n[End of document (10 chars total).]", { offset: 8 }),
+      ...read("whole", 13, whole, { documentUid: "doc-3" }),
+      ...read("whole-again", 15, whole, { documentUid: "doc-3" }),
+      ...read("failed", 17, beginning, { ok: false }),
+      firstCall,
+      secondCall,
+      firstResult,
+      secondResult,
+      ...read("after-parallel", 25, beginning, { documentUid: "doc-4" }),
+    ];
+    const attachmentNames = new Map([
+      ["doc-1", "Service charter.pdf"],
+      ["doc-3", "Short memo.pdf"],
+    ]);
+    const html = renderToStaticMarkup(
+      <TraceDrawerProvider value={{ openTrace: () => {}, attachmentNames }}>
+        <ThoughtTrace messages={messages} />
+      </TraceDrawerProvider>,
     );
 
-    expect(html.match(/<line /g)).toHaveLength(5);
-    expect(html).toMatch(/x1="0" x2="30".*documentReadProgress.start/);
-    expect(html.match(/x1="30" x2="60"/g)).toHaveLength(2);
-    expect(html).toMatch(/x1="60" x2="80".*documentReadProgress.middle/);
-    expect(html).toMatch(/x1="80" x2="100".*documentReadProgress.end/);
-    expect(html).toMatch(/aria-label="[^"]*Passage at about 70%/);
-    expect(html).not.toMatch(/More text remains|offset=|doc-1/);
+    const readSteps = [...html.matchAll(/role="button"[^>]*aria-label="([^"]+)"/g)].map(
+      ([, label]) => label.match(/documentReadStep\.(\w+)/)?.[1],
+    );
+    expect(readSteps).toEqual([
+      "start",
+      "otherPassage",
+      "otherPassage",
+      "readAgain",
+      "otherPassage",
+      "otherPassage",
+      undefined,
+      undefined,
+      undefined,
+      "start",
+      undefined,
+      "readAgain",
+    ]);
+    expect(html).toMatch(
+      /read_document<\/span><span[^>]*>rework\.chatTrace\.documentReadStep\.start<\/span><\/span><span[^>]*>Service charter\.pdf<\/span>/,
+    );
+    expect(html).toMatch(/read_document<\/span><span[^>]*>Short memo\.pdf<\/span>/);
+    expect(html).not.toMatch(/More text remains|offset=|doc-1|<line /);
   });
 
   it("reveals the targeted saved reply in a previously collapsed trace", () => {

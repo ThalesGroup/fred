@@ -1,10 +1,10 @@
 ---
 schema: 1
-title: "Show document reading progress in the conversation trace"
+title: "Distinguish document reading steps in the conversation trace"
 impact: none
 configuration: none
-configuration_reason: "The frontend derives the passage position from the recorded document reading result."
-no_action_reason: "A normal frontend deployment adds the indicator to chat and replay using the existing result format."
+configuration_reason: "The frontend reads the existing document tool results to label paginated calls."
+no_action_reason: "A normal frontend deployment adds the labels to chat and replay using the existing result format."
 ---
 
 ## Applicability
@@ -25,9 +25,10 @@ Deploy the updated frontend through the normal upgrade procedure.
 
 ## Validation
 
-Ask the agent to read the entire document. Open the execution trace and verify
-that each completed reading step shows where its passage sits in the text.
-Reopen the conversation to verify the marker can be reconstructed from history.
+Ask the agent to read the entire document. Check the reading labels next to the
+tool action and the file name on the line below. Reopen the conversation to
+verify that the labels can be reconstructed from history. Read a shorter
+document in one call to verify the usual trace row.
 
 ## Rollback
 
@@ -35,4 +36,4 @@ Deploy the previous frontend bundle through the normal rollback procedure.
 
 ## Limitations
 
-The indicator requires a saved result with document reading pagination details.
+The labels require saved results with document reading pagination details.

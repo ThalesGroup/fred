@@ -729,9 +729,11 @@ chat and replay. For a successful corpus read with no recorded file name, the
 owner's chat can resolve it via the document metadata API. Unresolved references
 use the generic action in the row.
 
-For a document read in parts, each completed step labels the beginning,
-continuation or end of the available text. A short track highlights where the
-returned passage sits, using the recorded read result in chat and replay.
+For a document read in parts, the tool action and a short reading label share
+the first line in chat and replay. The file name appears below when available.
+A passage is marked as already read when an earlier completed call in the same
+turn returned the same text at the same position in that file. A complete single
+read uses the usual row.
 
 #### Open UX issues
 

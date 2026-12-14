@@ -17,6 +17,7 @@ import { useTranslation } from "react-i18next";
 import Icon from "@shared/atoms/Icon/Icon";
 import type { ChatMessage } from "../../../../../slices/runtime/runtimeOpenApi";
 import type { HitlAnswerSummary } from "@rework/utils/hitlAnswerSummary";
+import { documentReadTraceSteps } from "@rework/utils/toolDetailProjection";
 import type { TraceRow, TraceSummary } from "../../../../utils/traceUtils";
 import {
   formatLatencyMs,
@@ -106,6 +107,7 @@ export function ThoughtTrace({
     () => (expanded ? traceRows(entries).slice(initialSkillCount) : EMPTY_ROWS),
     [entries, expanded, initialSkillCount],
   );
+  const readSteps = useMemo(() => (expanded ? documentReadTraceSteps(entries) : undefined), [entries, expanded]);
   const hasActivities = entries.length > initialSkillCount;
 
   if (entries.length === 0) return null;
@@ -169,6 +171,7 @@ export function ThoughtTrace({
                 key={traceEntryKey(entry)}
                 entry={entry}
                 index={index}
+                documentReadStep={readSteps?.get(entry)}
                 selected={traceEntryKey(entry) === selectedEntryKey}
                 pendingToolCallIds={pendingToolCallIds}
                 searchMatch={entry.kind === "combo" && toolCallId(entry.call) === searchMatchCall?.callId}
