@@ -21,7 +21,7 @@ macro_rules! summary_from {
 }
 macro_rules! row {
     () => {
-        "select p.*, p.submission->'files'->0 as file, c.sha256 as original_sha256, c.object_key, c.mime, c.size, d.name, d.folder_id, d.space_id, d.session_id, s.organization_id, d.published_generation, d.deletion_id is not null as retired, coalesce(cardinality(g.vector_ordinals), 0)::bigint as chunks, coalesce(cardinality(g.vector_ordinals), 0)::bigint as vectors, g.rows from document_processing p join document d on d.id = p.document_id join document_content c on c.id = p.content_id and c.document_id = d.id join space s on s.id = d.space_id left join generation g on g.processing_id = p.id and g.stage = 'indexing' and g.committed_at is not null"
+        "select p.*, p.submission->'files'->0 as file, c.sha256 as original_sha256, c.object_key, c.mime, c.size, d.name, d.folder_id, d.space_id, d.session_id,d.draft_id, s.organization_id, d.published_generation, d.deletion_id is not null as retired, coalesce(cardinality(g.vector_ordinals), 0)::bigint as chunks, coalesce(cardinality(g.vector_ordinals), 0)::bigint as vectors, g.rows from document_processing p join document d on d.id = p.document_id join document_content c on c.id = p.content_id and c.document_id = d.id join space s on s.id = d.space_id left join generation g on g.processing_id = p.id and g.stage = 'indexing' and g.committed_at is not null"
     };
 }
 
@@ -64,6 +64,7 @@ pub struct Row {
     pub expected_generation_id: Option<Uuid>,
     pub space_id: Uuid,
     pub session_id: Option<Uuid>,
+    pub draft_id: Option<Uuid>,
     pub organization_id: Uuid,
     pub workflow_id: String,
     pub run_id: Option<String>,
@@ -418,10 +419,14 @@ impl Processing {
             )
             .await;
         }
-        let mut tx =
+        let mut tx = if let Some(draft) = r.draft_id {
+            crate::sessions::draft::processing_writer(&self.pool, &r.actor, r.space_id, draft)
+                .await?
+        } else {
             crate::documents::authorized_mutation(&self.pool, &r.actor, r.space_id, r.session_id)
                 .await
-                .map_err(crate::documents::dependency_error)?;
+                .map_err(crate::documents::dependency_error)?
+        };
         onboarding::require_accepted(&mut *tx, self.terms.as_deref(), &r.actor).await?;
         Ok(tx)
     }
@@ -564,6 +569,7 @@ impl Processing {
         let folder = match (r.folder_id, r.session_id) {
             (Some(id), None) => Some(db::folder(&self.pool, id).await?),
             (None, Some(_)) => None,
+            (None, None) if r.draft_id.is_some() => None,
             _ => return Err(invalid()),
         };
         let predecessor = match generations
@@ -588,6 +594,7 @@ impl Processing {
             folder_id: r.folder_id,
             folder_path: folder.map(|f| f.path),
             session_id: r.session_id,
+            draft_id: r.draft_id,
             name: r.name.clone(),
             mime: r.mime.clone(),
             size: r.size,

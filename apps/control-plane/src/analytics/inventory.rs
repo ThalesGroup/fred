@@ -33,7 +33,7 @@ pub(super) async fn read(
             "(select count(*)::text from agents where created_at >= $3 and created_at < $4 ",
             "and (created_at at time zone 'UTC')::date <> all($5::date[])), ",
             "(select count(*)::text from document_upload where space_id in (select * from scoped) ",
-            "and session_id is null and purpose='source' and status='stored' and completed_at >= $3 and completed_at < $4 ",
+            "and session_id is null and draft_id is null and purpose='source' and status='stored' and completed_at >= $3 and completed_at < $4 ",
             "and (completed_at at time zone 'UTC')::date <> all($5::date[]))"
         ))
         .bind(id)

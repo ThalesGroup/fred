@@ -27,7 +27,7 @@ async fn embedded_log_is_atomic_across_handles_and_checks_expected_length() {
     let e = env().await;
     let (id, _) = conversation(&e.pool).await;
     let name = id.to_string();
-    let a = ConversationStore(e.pool.clone());
+    let a = ConversationStore(e.pool.clone(), None);
     let b = a.clone();
     assert_eq!(
         a.read_log_async(&name).await.unwrap_err().kind(),
@@ -101,7 +101,7 @@ async fn embedded_log_retains_retired_content_until_metadata_purge() {
     let pool = environment::database::database().await;
     let (id, space) = conversation(&pool).await;
     db::require_initialized(&pool).await.unwrap();
-    let store = ConversationStore(pool.clone());
+    let store = ConversationStore(pool.clone(), None);
     let name = id.to_string();
     store.append_log_async(&name, 0, b"opaque").await.unwrap();
     let mut lifecycle = control_plane::lifecycle::Lifecycle::default();
@@ -180,7 +180,7 @@ async fn embedded_history_hides_foreign_retired_and_unreadable_spaces() {
     assert_eq!(foreign, missing);
     assert_eq!(foreign.0, 404);
     // A format-incompatible log is refused without repair or loss of the bytes.
-    let store = ConversationStore(e.pool.clone());
+    let store = ConversationStore(e.pool.clone(), None);
     store
         .append_log_async(&id.to_string(), 0, b"{\"format\":\"rig-session/999\"}\n")
         .await

@@ -53,7 +53,7 @@ async fn setup_with_content_limits(
     d.app = api::router(
         api::AppState {
             history: None,
-            agent_catalog: Default::default(),
+            agent_catalog: d.platform.clone(),
             pool: d.e.pool.clone(),
             auth: Arc::new(d.identity.auth().await),
             content: Some(d.storage.clone()),

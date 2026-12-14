@@ -17,11 +17,11 @@ from knowledge_flow_worker.features.manager_processing.contracts import Descript
 
 
 def _placement(descriptor: Descriptor) -> dict[str, str]:
-    """Placement is immutable in Control Plane SQL, so values written here stay true."""
+    """Keep private vectors out of Drive candidates. SQL resolves sent placement."""
     placement = {
         "organization_id": str(descriptor.organization_id),
         "space_id": str(descriptor.space_id),
-        "session_id": str(descriptor.session_id) if descriptor.session_id is not None else "",
+        "session_id": str(descriptor.session_id or descriptor.draft_id or ""),
     }
     if descriptor.folder_path is not None:
         placement["folder_path"] = descriptor.folder_path
@@ -58,7 +58,7 @@ class ScopedVectors:
         identifiers = []
         for document, logical_id in zip(documents, ids, strict=True):
             # Descriptor placement wins over extractor metadata of the same name.
-            if d.session_id is not None:
+            if d.folder_id is None:
                 document.metadata.pop("folder_path", None)
             document.metadata.update(placement)
             if logical_id not in self.aliases:
@@ -120,7 +120,7 @@ class ScopedVectors:
                     or metadata.get("document_uid") != str(d.work.document_id)
                     or metadata.get("chunk_uid") != identifier
                     or any(metadata.get(key) != value for key, value in placement.items())
-                    or (d.session_id is not None and "folder_path" in metadata)
+                    or (d.folder_id is None and "folder_path" in metadata)
                 ):
                     raise ManagerError("indexing_failed")
                 records.append(to_json({"id": identifier, "text": document.page_content, "metadata": document.metadata}).decode("utf-8"))
@@ -213,7 +213,7 @@ def scoped_pipeline(context, descriptor: Descriptor, output: Path, artifacts: Ar
     scoped._inject_processor_context = True
     # Only the Control Plane's admission for this stage decides its models.
     scoped.admit_models(descriptor.models)
-    if descriptor.session_id is not None:
+    if descriptor.folder_id is None:
         scoped.configuration.storage.tabular_store.pointer_chunks_enabled = False
     settings = scoped.configuration.manager_processing
     if settings is None:

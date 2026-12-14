@@ -63,7 +63,14 @@ retry and cleanup contracts, and implementation references.
 
 ## 5.5. Documents authored in a conversation
 
-Files belong to the conversation, not to everyone in its space. Its owner can
+Before Send, the person has a private draft for each conversation and a separate
+new-chat draft for each agent. Reopening the same team agent in a project restores
+that person's new-chat draft. A file can finish processing while still private.
+Only an accepted message creates a new conversation and shares the selected files
+with its agent. The accepting conversation owns those files, including when a
+team agent runs in a project. A rejection leaves the draft available for editing.
+
+The conversation owner can
 find attachments, working files and published deliverables in the file panel.
 
 **Legend:** 🟦 Fred · 🟨 COTS · ⬜ Concepts

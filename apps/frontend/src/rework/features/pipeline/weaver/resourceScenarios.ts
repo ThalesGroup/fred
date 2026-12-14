@@ -17,6 +17,7 @@ import {
   checkAgentRuntime,
   checkConversationRuntime,
   runRuntimeProbe,
+  runRuntimeTurn,
 } from "./runtime";
 import {
   assert,
@@ -28,7 +29,6 @@ import {
   requireWrite,
   requireCapabilities,
   waitForDeletion,
-  registerTestConversation,
   deleteTestConversation,
   pause,
   folderListed,
@@ -335,16 +335,11 @@ export const conversations: Scenario<WeaverChecks> = async (checks, report, sign
       "Enable authorized attachment access on the diagnostic agent",
       async () => ({ value: await enableDocumentAccess(checks, agent, signal) }),
     );
-    await runStep(report, "conversations.create", "Prepare and register two isolated conversations", async () => {
+    await runStep(report, "conversations.create", "Send the first message in two isolated conversations", async () => {
       signal.throwIfAborted();
-      const preparation = await checks
-        .dispatch(cp.prepareExecution.initiate({ spaceId, agentInstanceId: agent.agent_instance_id }))
-        .unwrap();
       for (let index = 0; index < 2; index++) {
-        signal.throwIfAborted();
-        sessions.push(
-          await registerTestConversation(checks, agent.agent_instance_id, preparation.agent_configuration_revision),
-        );
+        const turn = await runRuntimeTurn(checks, agent.agent_instance_id, signal, "Hello", { keepSession: true });
+        sessions.push(turn.sessionId);
       }
       return { value: true };
     });

@@ -32,6 +32,7 @@ export interface ChatAttachment {
 }
 
 export interface SessionAttachment {
+  exchangeId?: string;
   sessionId?: string;
   attachmentId: string;
   name: string;

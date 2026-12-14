@@ -44,29 +44,15 @@ function isUserMessage(m: ChatMessage): boolean {
   return m.role === "user" && (m.channel as string) !== "hitl_response";
 }
 
-/** The displayed user messages' timestamps as one string: streamed frames leave it equal, so a memo on it holds. */
-export function userMessageTimes(messages: ChatMessage[]): string {
-  return messages
-    .filter(isUserMessage)
-    .map((m) => m.timestamp)
-    .join("\n");
-}
-
-// The backend links no document to a turn. A ready file goes on the first user
-// message at or after its creation: the comparison that takes it out of the composer.
-export function attachmentsByMessageTime(
-  userTimes: string,
-  attachments: SessionAttachment[],
-): Map<string, SessionAttachment[]> {
-  const times = userTimes.split("\n");
-  const placed = new Map<string, SessionAttachment[]>();
-  for (const attachment of attachments) {
-    if (attachment.status !== "ready") continue;
-    const created = Date.parse(attachment.createdAt ?? "");
-    const time = times.find((candidate) => Date.parse(candidate) >= created);
-    if (time) placed.set(time, [...(placed.get(time) ?? []), attachment]);
+export function attachmentsByExchange(attachments: SessionAttachment[]): Map<string, SessionAttachment[]> {
+  const result = new Map<string, SessionAttachment[]>();
+  for (const file of attachments) {
+    if (!file.exchangeId) continue;
+    const group = result.get(file.exchangeId) ?? [];
+    group.push(file);
+    result.set(file.exchangeId, group);
   }
-  return placed;
+  return result;
 }
 
 function isPauseMetadata(m: ChatMessage): boolean {
@@ -286,7 +272,7 @@ export function conversationTokenTotals(messages: ThreadMessage[]): TokenUsage {
 export function toThreadMessages(
   messages: ChatMessage[],
   isStreaming: boolean,
-  attachmentsByTime?: ReadonlyMap<string, SessionAttachment[]>,
+  attachmentsByExchangeId?: ReadonlyMap<string, SessionAttachment[]>,
 ): ThreadMessage[] {
   const pending = messages
     .filter((message) => message.metadata?.extras?.steering_state === "pending")
@@ -393,7 +379,7 @@ export function toThreadMessages(
           const load = skillLoadOf(message);
           return load?.origin === "user" && !load.child && load.builtin ? [load.skill_id] : [];
         }),
-        attachments: attachmentsByTime?.get(userMsg.timestamp),
+        attachments: attachmentsByExchangeId?.get(userMsg.exchange_id),
       });
     }
 

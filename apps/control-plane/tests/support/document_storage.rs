@@ -124,6 +124,7 @@ struct Documents {
     folder: Folder,
     _spool: tempfile::TempDir,
     _pod: PreparationPod,
+    platform: control_plane::agents::PlatformConfig,
 }
 struct PreparationPod {
     base: String,
@@ -152,9 +153,12 @@ impl PreparationPod {
                 }
             }),
         );
+        let app=app.route("/agents/capabilities/chat-controls", axum::routing::post(|| async {
+            axum::Json(json!({"results":[{"capability_id":"document_access","controls":[{"widget":"attach_files","params":{}}]}]}))
+        }));
         let app=app.route("/agents/templates",axum::routing::get(|| async {axum::Json(json!([{
             "template_agent_id":"assistant","title":"Assistant","description":"Test","kind":"react","supports_capabilities":true,
-            "default_capability_ids":["ppt_builder"],"available_capabilities":[{"id":"ppt_builder","kind":"tool","config_fields":[]}],
+            "default_capability_ids":["ppt_builder"],"available_capabilities":[{"id":"ppt_builder","kind":"tool","config_fields":[]},{"id":"document_access","kind":"tool","config_fields":[]}],
             "default_tuning":{"role":"Assistant","description":"Test","usage_statement":"Test","tags":[],"values":{},"fields":[]}
         }]))}));
         let app=app.route("/agents/templates/assistant/export-tuning",axum::routing::post(|| async {axum::Json(json!({"values":{}}))}))
@@ -295,7 +299,7 @@ impl Documents {
         let app = api::router(
             api::AppState {
                 history: None,
-                agent_catalog: platform,
+                agent_catalog: platform.clone(),
                 pool: e.pool.clone(),
                 auth: Arc::new(identity.auth().await),
                 content: Some(storage.clone()),
@@ -317,6 +321,7 @@ impl Documents {
             folder,
             _spool: spool,
             _pod: pod,
+            platform,
         }
     }
     async fn request(

@@ -683,34 +683,6 @@ async fn deleting_a_parent_retires_its_children_and_keeps_late_usage_in_the_proj
     assert_eq!(recorded, (project.id, "alice".into(), f.callee));
 }
 
-impl Fixture {
-    async fn user_post(&self, path: &str, person: &str, body: &Value) -> (u16, Value) {
-        let response = self
-            .app
-            .clone()
-            .oneshot(
-                Request::builder()
-                    .method("POST")
-                    .uri(path)
-                    .header(
-                        "authorization",
-                        format!("Bearer {}", self._identity.token(person)),
-                    )
-                    .header("content-type", "application/json")
-                    .body(Body::from(body.to_string()))
-                    .unwrap(),
-            )
-            .await
-            .unwrap();
-        let status = response.status().as_u16();
-        let bytes = to_bytes(response.into_body(), 65536).await.unwrap();
-        (
-            status,
-            serde_json::from_slice(&bytes).unwrap_or(Value::Null),
-        )
-    }
-}
-
 // A person opens a project conversation with a team agent: the conversation is the
 // project's and the agent runs there, with the project's context and corpus. Someone
 // without a role on the team cannot use its agent from the project (404, as unknown).
@@ -732,12 +704,27 @@ async fn a_team_agent_opened_in_a_project_runs_in_the_project() {
     .unwrap();
     let counsel = f.agent(team, "counsel").await;
     let session = Uuid::new_v4();
-    let open = json!({"session_id": session, "agent_instance_id": counsel,
-        "agent_configuration_revision": 1, "title": "Ask legal"});
+    let draft = format!("/spaces/{}/agent-instances/{counsel}/draft", project.id);
+    assert_eq!(f.get(&draft, "alice").await.0, 200);
+    let team_draft = format!("/spaces/{team}/agent-instances/{counsel}/draft");
+    assert_eq!(f.get(&team_draft, "alice").await.0, 200);
+    let count: i64 = sqlx::query_scalar(
+        "select count(*) from composer_draft where user_id='alice' and agent_instance_id=$1",
+    )
+    .bind(counsel)
+    .fetch_one(&f.pool)
+    .await
+    .unwrap();
+    assert_eq!(count, 1);
+    sqlx::query("insert into session_metadata(session_id,user_id,space_id,agent_instance_id,template_id,runtime_id,agent_display_name,agent_configuration_revision) select $1,'alice',$2,agent_instance_id,template_id,source_runtime_id,display_name,1 from agent_instance where agent_instance_id=$3")
+        .bind(session).bind(project.id).bind(counsel).execute(&f.pool).await.unwrap();
     let (status, body) = f
-        .user_post(&format!("/spaces/{}/sessions", project.id), "alice", &open)
+        .get(
+            &format!("/spaces/{}/sessions/{session}", project.id),
+            "alice",
+        )
         .await;
-    assert_eq!(status, 201, "{body}");
+    assert_eq!(status, 200, "{body}");
     assert_eq!(
         (body["space_id"].clone(), body["agent_space_id"].clone()),
         (json!(project.id), json!(team))
@@ -803,11 +790,7 @@ async fn a_team_agent_opened_in_a_project_runs_in_the_project() {
         .execute(&f.pool)
         .await
         .unwrap();
-    let mut other = open.clone();
-    other["session_id"] = json!(Uuid::new_v4());
-    let (status, _) = f
-        .user_post(&format!("/spaces/{}/sessions", project.id), "bob", &other)
-        .await;
+    let (status, _) = f.get(&draft, "bob").await;
     // Refused as an unknown agent: its existence stays hidden too.
     assert_eq!(status, 404);
     let (status, _) = f
@@ -823,10 +806,7 @@ async fn a_team_agent_opened_in_a_project_runs_in_the_project() {
         .execute(&f.pool)
         .await
         .unwrap();
-    other["session_id"] = json!(Uuid::new_v4());
-    let (status, body) = f
-        .user_post(&format!("/spaces/{}/sessions", project.id), "alice", &other)
-        .await;
+    let (status, body) = f.get(&draft, "alice").await;
     assert_eq!(status, 409);
     assert_eq!(body["code"], "agent_instance_disabled");
     // SQL keeps a sibling project's agent out of this project's conversations.

@@ -23,7 +23,9 @@ const api = vi.hoisted(() =>
   Object.fromEntries(
     [
       "prepareExecution",
-      "createSession",
+      "getAgentDraft",
+      "getSessionDraft",
+      "receipt",
       "deleteSession",
       "getSession",
       "listSessions",
@@ -50,9 +52,10 @@ describe("bound runtime diagnostic", () => {
   beforeEach(() => {
     vi.restoreAllMocks();
     dispatch.mockReset().mockImplementation(async ({ name, args }) => {
+      if (name === "getAgentDraft" || name === "getSessionDraft") return { text: "", files: [], generation: 0 };
       if (name === "prepareExecution")
         return { execute_stream_url: "/control-plane/v1/agents/execute/stream", agent_configuration_revision: 3 };
-      if (name === "createSession") return { ...args.createSessionRequest, space_id: args.spaceId };
+
       if (name === "deleteSession")
         return {
           id: "deletion",
@@ -68,12 +71,12 @@ describe("bound runtime diagnostic", () => {
       throw new Error("Unexpected operation");
     });
   });
-  it("registers the conversation before execution and removes it after the turn", async () => {
+  it("creates the conversation on acceptance and removes it after the turn", async () => {
     const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async (_url, options) => {
-      const creation = dispatch.mock.calls.find(([call]) => call.name === "createSession")![0].args;
-      expect(creation.createSessionRequest.agent_configuration_revision).toBe(3);
-      expect(creation.createSessionRequest.agent_instance_id).toBe("agent");
-      expect(JSON.parse(options!.body as string).session_id).toBe(creation.createSessionRequest.session_id);
+      const body = JSON.parse(options!.body as string);
+      expect(body.agent_instance_id).toBe("agent");
+      expect(body.composer).toMatchObject({ first_message: true, generation: 0, revision: 3 });
+      expect(body.session_id).toBeTruthy();
       expect(dispatch.mock.calls.some(([call]) => call.name === "deleteSession")).toBe(false);
       return response("Echo: diagnostic");
     });
@@ -85,21 +88,21 @@ describe("bound runtime diagnostic", () => {
     });
     expect(dispatch.mock.calls.map(([call]) => call.name)).toEqual([
       "prepareExecution",
-      "createSession",
+      "getAgentDraft",
       "deleteSession",
       "getSession",
       "listSessions",
     ]);
   });
-  it("does not execute when registration fails", async () => {
+  it("does not execute when reading the draft fails", async () => {
     const original = dispatch.getMockImplementation()!;
     dispatch.mockImplementation((call) => {
-      if (call.name === "createSession") throw new Error("Registration failed");
+      if (call.name === "getAgentDraft") throw new Error("Draft unavailable");
       return original(call);
     });
     const fetch = vi.spyOn(globalThis, "fetch");
     await expect(runRuntimeTurn(checks, "agent", new AbortController().signal, "echo diagnostic")).rejects.toThrow(
-      "Registration failed",
+      "Draft unavailable",
     );
     expect(fetch).not.toHaveBeenCalled();
   });
@@ -111,13 +114,13 @@ describe("bound runtime diagnostic", () => {
       return new Response('data: {"kind":"execution_error"}\n\n');
     });
     await expect(runRuntimeTurn(checks, "agent", controller.signal, "echo diagnostic")).rejects.toThrow();
-    expect(dispatch.mock.calls.some(([call]) => call.name === "deleteSession")).toBe(true);
+    expect(dispatch.mock.calls.some(([call]) => call.name === "deleteSession")).toBe(failure !== "rejected");
   });
   it("reuses a caller-owned conversation without creating or deleting it", async () => {
     const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(response("Echo: diagnostic"));
     await runRuntimeTurn(checks, "agent", new AbortController().signal, "echo diagnostic", { sessionId: "existing" });
     expect(JSON.parse(fetch.mock.calls[0][1]!.body as string).session_id).toBe("existing");
-    expect(dispatch.mock.calls.map(([call]) => call.name)).toEqual(["prepareExecution"]);
+    expect(dispatch.mock.calls.map(([call]) => call.name)).toEqual(["prepareExecution", "getSessionDraft"]);
   });
   it("reports unsuccessful conversation cleanup", async () => {
     const original = dispatch.getMockImplementation()!;
@@ -160,11 +163,13 @@ describe("conversation attachment diagnostic", () => {
   let deletionRefused: boolean;
   beforeEach(() => {
     vi.restoreAllMocks();
-    attached = true;
+    attached = false;
     deletionRefused = false;
     dispatch.mockReset().mockImplementation(async ({ name, args }) => {
+      if (name === "getAgentDraft" || name === "getSessionDraft") return { text: "", files: [], generation: 0 };
       if (name === "prepareExecution")
         return { execute_stream_url: "/control-plane/v1/agents/execute/stream", agent_configuration_revision: 3 };
+      if (name === "receipt") return { document_id: "doc", ready: true };
       if (name === "listAttachments") return attached ? [{ document_id: "doc", ready: true }] : [];
       if (name === "deleteAttachment") {
         expect(args).toEqual({ spaceId: "space", sessionId: "own", documentId: "doc" });
@@ -175,6 +180,7 @@ describe("conversation attachment diagnostic", () => {
     });
     vi.spyOn(globalThis, "fetch").mockImplementation(async (_url, options) => {
       const own = JSON.parse(options!.body as string).session_id === "own";
+      if (own) attached = true;
       return response(`RUNTIME-PROBE {"mode":"retrieval","before":${own}}`);
     });
   });

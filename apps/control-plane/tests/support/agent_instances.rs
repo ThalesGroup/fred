@@ -1427,7 +1427,7 @@ async fn preparation_combines_pod_controls_and_reasoning_after_capability_govern
 
 #[tokio::test]
 #[ignore = "needs Postgres: make test-integration"]
-async fn session_creation_rechecks_agent_after_concurrent_deletion() {
+async fn draft_rechecks_agent_after_concurrent_deletion() {
     let e = env().await;
     let (org, team) = org_and_team(&e).await;
     grant(&e, team.id, Role::Editor, "alice").await;
@@ -1447,16 +1447,8 @@ async fn session_creation_rechecks_agent_after_concurrent_deletion() {
         .execute(&mut *deleting)
         .await
         .unwrap();
-    let sid = Uuid::new_v4();
-    let path = format!("/spaces/{}/sessions", team.id);
-    let creation = request(
-        &app,
-        &identity,
-        Some("alice"),
-        "POST",
-        &path,
-        json!({"session_id":sid,"agent_instance_id":agent,"agent_configuration_revision":1}),
-    );
+    let path = format!("{}/draft", item(team.id, &instance));
+    let creation = request(&app, &identity, Some("alice"), "GET", &path, Value::Null);
     let release = async {
         // Wait for the application's explicit source lock, not the trigger's late lock.
         tokio::time::timeout(std::time::Duration::from_secs(3), async {
@@ -1476,13 +1468,30 @@ async fn session_creation_rechecks_agent_after_concurrent_deletion() {
     assert_eq!(body["code"], "not_found");
     assert!(
         !sqlx::query_scalar::<_, bool>(
-            "select exists(select 1 from session_metadata where session_id=$1)"
+            "select exists(select from composer_draft where agent_instance_id=$1)"
         )
-        .bind(sid)
+        .bind(agent)
         .fetch_one(&e.pool)
         .await
         .unwrap()
     );
+}
+
+// Existing conversation fixture for history and configuration tests. First
+// admission itself is exercised through Ralph's execute stream below.
+async fn saved_chat(e: &Env, space: Uuid, agent: Uuid, session: Uuid) {
+    sqlx::query(
+        "insert into session_metadata(session_id,user_id,space_id,agent_instance_id,
+        template_id,runtime_id,agent_display_name,agent_configuration_revision,title,title_pending)
+        select $1,'alice',$2,agent_instance_id,template_id,source_runtime_id,display_name,
+        configuration_revision,'Initial',true from agent_instance where agent_instance_id=$3",
+    )
+    .bind(session)
+    .bind(space)
+    .bind(agent)
+    .execute(&e.pool)
+    .await
+    .unwrap();
 }
 
 #[tokio::test]
@@ -1500,12 +1509,7 @@ async fn conversations_pin_configuration_and_keep_history_after_agent_edits() {
     let sessions = format!("/spaces/{}/sessions", team.id);
     let sid = Uuid::new_v4();
     let session = format!("{sessions}/{sid}");
-    let creation = |id, revision| {
-        json!({
-            "session_id": id, "agent_instance_id": instance["agent_instance_id"],
-            "agent_configuration_revision": revision
-        })
-    };
+    let agent = serde_json::from_value(instance["agent_instance_id"].clone()).unwrap();
     let prepared = request(
         &app,
         &identity,
@@ -1517,18 +1521,29 @@ async fn conversations_pin_configuration_and_keep_history_after_agent_edits() {
     .await;
     assert_eq!(prepared.0, 200, "{prepared:?}");
     assert_eq!(prepared.1["agent_configuration_revision"], 1);
+    saved_chat(&e, team.id, agent, sid).await;
+    let draft = format!("{session}/draft");
+    let edit = json!({"generation":0,"text":"  unfinished\nquestion  ","document_ids":[]});
     assert_eq!(
+        request(&app, &identity, Some("alice"), "PUT", &draft, edit.clone())
+            .await
+            .0,
+        204
+    );
+    let restored = request(&app, &identity, Some("alice"), "GET", &draft, Value::Null).await;
+    assert_eq!(restored.1["text"], edit["text"]);
+    assert_ne!(
         request(
             &app,
             &identity,
-            Some("alice"),
-            "POST",
-            &sessions,
-            creation(sid, 1)
+            Some("stranger"),
+            "GET",
+            &draft,
+            Value::Null
         )
         .await
         .0,
-        201
+        200
     );
     let resolve = format!("{base}/runtime?conversation={sid}");
     let admitted = request(&app, &identity, Some("alice"), "GET", &resolve, Value::Null).await;
@@ -1585,9 +1600,8 @@ async fn conversations_pin_configuration_and_keep_history_after_agent_edits() {
             format!("{base}/prepare-execution?session_id={sid}"),
             Value::Null,
         ),
-        ("POST", sessions.clone(), creation(Uuid::new_v4(), 1)),
-        ("POST", sessions.clone(), creation(sid, 1)),
-        ("POST", sessions.clone(), creation(sid, 2)),
+        ("GET", draft.clone(), Value::Null),
+        ("PUT", draft, edit),
     ] {
         let refused = request(&app, &identity, Some("alice"), method, &path, body).await;
         assert_eq!(refused.0, 409, "{refused:?}");
@@ -1626,19 +1640,7 @@ async fn conversations_pin_configuration_and_keep_history_after_agent_edits() {
         200
     );
     let fresh = Uuid::new_v4();
-    assert_eq!(
-        request(
-            &app,
-            &identity,
-            Some("alice"),
-            "POST",
-            &sessions,
-            creation(fresh, 2)
-        )
-        .await
-        .0,
-        201
-    );
+    saved_chat(&e, team.id, agent, fresh).await;
     let accepted = request(
         &app,
         &identity,
@@ -1739,10 +1741,13 @@ async fn runtime_binding_lists_all_eligible_conversation_attachments() {
     let session = Uuid::new_v4();
     let other = Uuid::new_v4();
     for id in [session, other] {
-        let response = request(&app, &identity, Some("alice"), "POST",
-            &format!("/spaces/{}/sessions", team.id),
-            json!({"session_id":id,"agent_instance_id":instance["agent_instance_id"],"agent_configuration_revision":1})).await;
-        assert_eq!(response.0, 201, "{response:?}");
+        saved_chat(
+            &e,
+            team.id,
+            serde_json::from_value(instance["agent_instance_id"].clone()).unwrap(),
+            id,
+        )
+        .await;
     }
     let ids: Vec<Uuid> = sqlx::query_scalar(
         "select fixture_document(p_id=>gen_random_uuid(),p_space_id=>$1,p_session_id=>case n when 5 then null::uuid when 6 then $3 else $2 end,p_name=>'file-' || n || case n % 3 when 0 then '.csv' when 1 then '.xlsx' else '.txt' end,p_mime=>case n % 3 when 0 then 'text/csv' when 1 then 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' else 'text/plain' end,p_size=>1,p_sha256=>repeat('a',64),p_created_by=>'alice',p_object_key=>gen_random_uuid()::text,p_quota_owner=>$1,p_retrievable=>true) from generate_series(1,110) n",
@@ -2240,9 +2245,13 @@ async fn manual_session_title_write_cancels_attempt_even_when_text_is_identical(
     let instance = create(&app, &identity, team.id, creation(template, "Title")).await;
     let sid = Uuid::new_v4();
     let path = format!("/spaces/{}/sessions", team.id);
-    let (status, _) = request(&app, &identity, Some("alice"), "POST", &path,
-        json!({"session_id":sid,"agent_instance_id":instance["agent_instance_id"],"agent_configuration_revision":1,"title":"Initial"})).await;
-    assert_eq!(status, 201);
+    saved_chat(
+        &e,
+        team.id,
+        serde_json::from_value(instance["agent_instance_id"].clone()).unwrap(),
+        sid,
+    )
+    .await;
     sqlx::query(
         "update session_metadata set title_pending=false,title_attempt=$2 where session_id=$1",
     )

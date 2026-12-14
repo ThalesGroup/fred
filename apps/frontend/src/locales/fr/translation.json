@@ -1299,6 +1299,7 @@
     "dropFilesHere": "Déposez les fichiers ici",
     "errors": {
       "missingContext": "Contexte d'équipe ou d'agent manquant dans l'URL.",
+      "draftUnavailable": "Impossible de charger ou d’enregistrer votre brouillon. Gardez cette page ouverte et vérifiez votre connexion.",
       "sessionSaveFailedSummary": "Conversation non enregistrée",
       "sessionSaveFailedDetail": "Impossible d'enregistrer cette conversation. Veuillez réessayer.",
       "contextPromptSaveFailedSummary": "Sélection de prompts non enregistrée",

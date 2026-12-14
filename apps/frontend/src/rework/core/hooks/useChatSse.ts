@@ -1146,6 +1146,7 @@ export function useChatSse(
       turnOptions?: RuntimeExecuteRequest["turn_options"],
       interrupted?: InterruptedRunChoice,
       pendingMessageId?: string,
+      composer?: { snapshot: NonNullable<RuntimeExecuteRequest["composer"]>; accepted: () => void },
     ): Promise<boolean> => {
       const sendId = Math.random().toString(36).slice(2, 8);
       const stopped = stoppedSessionsRef.current.has(sessionId ?? "draft");
@@ -1270,7 +1271,7 @@ export function useChatSse(
         prep = await prepareExecution({
           spaceId,
           agentInstanceId,
-          ...(sessionId ? { sessionId } : {}),
+          ...(sessionId && !composer?.snapshot.first_message ? { sessionId } : {}),
           modelSourceId: runtimeContext?.model_choice?.source_id,
           modelUpstreamId: runtimeContext?.model_choice?.upstream_model_id,
           reasoning: runtimeContext?.reasoning === true,
@@ -1311,7 +1312,7 @@ export function useChatSse(
           space_id: spaceId,
           language: i18n.language?.split("-")[0] || undefined,
         };
-        exchangeId = localExchangeId(uuidv4());
+        exchangeId = composer?.snapshot.submission_id ?? localExchangeId(uuidv4());
         effectiveSessionId = sessionId ?? "draft";
       } catch (err) {
         // Was previously unguarded: a rejection here (e.g. an unknown/foreign
@@ -1363,7 +1364,6 @@ export function useChatSse(
       turnSessionRef.current = effectiveSessionId;
       const turn = startTurn(effectiveSessionId, ac);
       // A continue sends no message: the composer keeps the user's draft.
-      if (!continuing && !pendingMessageId) onTurnStarted?.();
 
       // Optimistic user message for immediate UI feedback before the first SSE frame.
       const userMsg: ChatMessage = {
@@ -1412,6 +1412,7 @@ export function useChatSse(
             agent_instance_id: agentInstanceId,
             input,
             session_id: sessionId,
+            ...(composer ? { composer: composer.snapshot } : {}),
             ...(pendingMessageId ? { pending_message_id: pendingMessageId } : {}),
             runtime_context: effectiveContext,
             ...(turnOptions ? { turn_options: turnOptions } : {}),
@@ -1423,6 +1424,10 @@ export function useChatSse(
           turn,
           () => {
             accepted = true;
+            if (!continuing && !pendingMessageId) {
+              composer?.accepted();
+              onTurnStarted?.();
+            }
             stoppedSessionsRef.current.delete(effectiveSessionId);
           },
         );
@@ -1447,7 +1452,7 @@ export function useChatSse(
                 }),
           );
         } else {
-          if (err instanceof RuntimeHttpError && !accepted) {
+          if (!accepted) {
             dropOptimisticTurn(exchangeId);
             if (!continuing) onTurnRejected?.(input, effectiveSessionId);
           }

@@ -42,7 +42,7 @@ pub(super) async fn source_documents(
     let docs: Vec<EvidenceDocument> = sqlx::query_as("select c.id::text as id,c.space_id,c.name,c.sha256 as version
         from document_current c join document d on d.id=c.id join space s on s.id=c.space_id
         where c.id=any($1) and c.space_id=any($2) and c.deletion_id is null and s.deletion_id is null
-          and c.session_id is null and c.purpose='source' for share of d,s")
+          and c.session_id is null and c.draft_id is null and c.purpose='source' for share of d,s")
         .bind(ids).bind(&sources).fetch_all(&mut *a.tx).await?;
     Ok(docs)
 }

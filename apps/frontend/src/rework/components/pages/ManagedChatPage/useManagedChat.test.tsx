@@ -16,7 +16,7 @@
 // Weaver session creation, admission and stale-response boundaries. Shared
 // interaction tests also exercise HITL mechanics without claiming Weaver enables it.
 
-import { act, useEffect, useState } from "react";
+import { act, useEffect, useMemo, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { assemblePromptTurn } from "@rework/utils/skillInvocation";
@@ -97,7 +97,11 @@ vi.mock("@core/hooks/useApiErrorToast.ts", () => ({
 // a fresh `vi.fn()` per render would make those deps look "changed" every
 // render, re-firing the sessionId-change reset effect forever (observed as
 // an OOM from an actual infinite render loop while writing this test).
-const sendMock = vi.fn(async (..._args: unknown[]) => true);
+type Submission = { snapshot: { submission_id: string; title?: string }; accepted: () => void };
+const sendMock = vi.fn(async (...args: unknown[]) => {
+  (args[6] as Submission | undefined)?.accepted();
+  return true;
+});
 const steerActiveTurnMock = vi.fn(async (..._args: unknown[]) => "accepted");
 let chatSseWaitResponse = false;
 const prepareChatControlsMock = vi.fn(() => Object.assign(Promise.resolve({}), { abort: vi.fn() }));
@@ -238,14 +242,29 @@ const chatAttachmentsValue = {
   listError: undefined,
 };
 vi.mock("./useChatAttachments", () => ({
-  useChatAttachments: () => chatAttachmentsValue,
+  useChatAttachments: ({ canUpload }: { canUpload: boolean }) =>
+    canUpload ? chatAttachmentsValue : { ...chatAttachmentsValue, addFiles: () => {} },
+}));
+vi.mock("./useComposerDraft", () => ({
+  useComposerDraft: (_space: string, _instance: string, sessionId: string | null, enabled: boolean) => {
+    const [input, setInput] = useState("");
+    const visit = useMemo(
+      () => ({
+        loaded: true,
+        scope: { generation: 2, entries: [] },
+        changed: vi.fn(),
+        accepted: () => setInput(""),
+      }),
+      [sessionId],
+    );
+    useEffect(() => setInput(""), [visit]);
+    return { visit, input: enabled ? input : "", setInput };
+  },
 }));
 
 // Controllable per-test mutation behavior — mirrors PromptsPage.test.tsx's
 // pattern of mutable module-scoped state read inside the mock factory.
-let registerSessionImpl: (args: unknown) => Promise<unknown> = async () => ({});
 let patchSessionImpl: (args: unknown) => Promise<unknown> = async () => ({});
-const registerSessionCalls: unknown[] = [];
 const patchSessionCalls: unknown[] = [];
 let sessionData:
   | {
@@ -322,13 +341,6 @@ vi.mock("../../../../slices/controlPlane/controlPlaneApiEnhancements", () => ({
     },
     { isLoading: false },
   ],
-  useCreateSessionMutation: () => [
-    (args: unknown) => {
-      registerSessionCalls.push(args);
-      return mockMutationResult(registerSessionImpl(args));
-    },
-    { isLoading: false },
-  ],
 }));
 
 import { useManagedChat } from "./useManagedChat";
@@ -374,18 +386,19 @@ describe("useManagedChat — session write reliability", () => {
   };
 
   it("sends the pinned draft revision and permits a clean restart after a configuration refusal", async () => {
-    registerSessionImpl = async () => {
-      throw { status: 409, data: { code: "agent_configuration_changed" } };
-    };
+    sendMock.mockImplementationOnce(async () => {
+      capturedOnError?.("Agent changed", "agent_configuration_changed");
+      return false;
+    });
     mount();
     act(() => latest.setInput("old draft"));
     await act(async () => {
       await latest.handleSend();
     });
-    expect(registerSessionCalls[0]).toMatchObject({ createSessionRequest: { agent_configuration_revision: 7 } });
+    expect(sendMock.mock.calls[0][6]).toMatchObject({ snapshot: { first_message: true, revision: 7, generation: 2 } });
     expect(latest.agentConfigurationChanged).toBe(true);
     expect(latest.executionDisabled).toBe(true);
-    expect(sendMock).not.toHaveBeenCalled();
+    expect(latest.sessionId).toBeNull();
     act(() => latest.startNewConversation());
     expect(latest.sessionId).toBeNull();
     expect(latest.input).toBe("");
@@ -427,9 +440,7 @@ describe("useManagedChat — session write reliability", () => {
     chatSseMessages = [];
     chatSseWaitResponse = false;
     chatSseMaxChatInputChars = undefined;
-    registerSessionImpl = async () => ({});
     patchSessionImpl = async () => ({});
-    registerSessionCalls.length = 0;
     patchSessionCalls.length = 0;
     sessionData = undefined;
     sessionQueryUnresolved = false;
@@ -507,72 +518,16 @@ describe("useManagedChat — session write reliability", () => {
     identity.mockRestore();
   });
 
-  it("waits for one confirmed session before two rapid attachment additions", async () => {
+  it("adds two files to the private composer without creating a conversation", async () => {
     chatSseChatControls = [{ widget: "attach_files", key: "attachments" }];
-    let confirm!: (value: unknown) => void;
-    registerSessionImpl = () =>
-      new Promise((resolve) => {
-        confirm = resolve;
-      });
-    mount();
-    let first!: Promise<void>;
-    let second!: Promise<void>;
-    const a = new File(["a"], "a.csv");
-    const b = new File(["b"], "b.xlsx");
-    act(() => {
-      first = latest.handleAddAttachments([a], "picker");
-      second = latest.handleAddAttachments([b], "drop");
-    });
-    await tick();
-    expect(registerSessionCalls).toHaveLength(1);
-    expect(chatAttachmentsValue.addFiles).not.toHaveBeenCalled();
-    expect(latest.attachmentsUploading).toBe(true);
-    expect(composerBindSessionMock).toHaveBeenCalledTimes(1);
-    await act(async () => {
-      confirm({});
-      await Promise.all([first, second]);
-    });
-    expect(chatAttachmentsValue.addFiles).toHaveBeenCalledTimes(2);
-    expect(chatAttachmentsValue.addFiles.mock.calls[0][2]).toBe(chatAttachmentsValue.addFiles.mock.calls[1][2]);
-    expect(registerSessionCalls[0]).toMatchObject({ spaceId: "space-1" });
-  });
-
-  it("does not upload after failed session creation and retains composer choices", async () => {
-    chatSseChatControls = [{ widget: "attach_files", key: "attachments" }];
-    registerSessionImpl = async () => {
-      throw new Error("create failed");
-    };
     mount();
     await act(async () => {
       await latest.handleAddAttachments([new File(["a"], "a.csv")], "picker");
+      await latest.handleAddAttachments([new File(["b"], "b.csv")], "drop");
     });
-    expect(chatAttachmentsValue.addFiles).not.toHaveBeenCalled();
-    expect(notifyApiErrorMock).toHaveBeenCalled();
-    expect(composerBindSessionMock).toHaveBeenCalledTimes(1);
-    expect(latest.attachmentsUploading).toBe(false);
-  });
-
-  it("does not upload after navigating away while session creation is pending", async () => {
-    chatSseChatControls = [{ widget: "attach_files", key: "attachments" }];
-    let confirm!: (value: unknown) => void;
-    registerSessionImpl = () =>
-      new Promise((resolve) => {
-        confirm = resolve;
-      });
-    mount();
-    let adding!: Promise<void>;
-    act(() => {
-      adding = latest.handleAddAttachments([new File(["a"], "a.csv")], "picker");
-    });
-    await tick();
-    act(() => {
-      capturedSetSearchParams?.(new URLSearchParams("session=other"));
-    });
-    await act(async () => {
-      confirm({});
-      await adding;
-    });
-    expect(chatAttachmentsValue.addFiles).not.toHaveBeenCalled();
+    expect(latest.sessionId).toBeNull();
+    expect(sendMock).not.toHaveBeenCalled();
+    expect(chatAttachmentsValue.addFiles).toHaveBeenCalledTimes(2);
   });
 
   it("does not create or upload without the attach_files control (attachments=false)", async () => {
@@ -581,7 +536,6 @@ describe("useManagedChat — session write reliability", () => {
     await act(async () => {
       await latest.handleAddAttachments([new File(["a"], "a.csv")], "paste");
     });
-    expect(registerSessionCalls).toEqual([]);
     expect(chatAttachmentsValue.addFiles).not.toHaveBeenCalled();
   });
 
@@ -650,40 +604,18 @@ describe("useManagedChat — session write reliability", () => {
     });
 
     expect(sendMock).not.toHaveBeenCalled();
-    expect(registerSessionCalls).toHaveLength(0);
     expect(latest.input).toBe("  🙂🙂🙂🙂🙂🙂  ");
   });
 
-  it("starts the first send after an intermediate render before router binding", async () => {
-    sessionQueryUnresolved = true;
-    mount();
-    act(() => latest.setInput("hello"));
-    const create = deferred<unknown>();
-    registerSessionImpl = () => create.promise;
-    postponeNavigation = true;
-    const first = latest.handleSend();
-    await tick();
-    expect(registerSessionCalls).toHaveLength(1);
-    // Mutation updates can render before the router commits its new search params.
-    rerender();
-    act(() => commitNavigation?.());
-    expect(latest.executionDisabled).toBe(false);
-    await act(async () => {
-      create.resolve({});
-      await first;
-    });
-    expect(sendMock).toHaveBeenCalledOnce();
-    expect(capturedIsTurnCurrent?.(latest.sessionId!)).toBe(true);
-  });
-
-  it("keeps the effective first-turn identity when preparation precedes router binding", async () => {
-    sessionQueryUnresolved = true;
+  it("keeps the proposed id current through preparation and binds only on acceptance", async () => {
     mount();
     act(() => latest.setInput("first draft"));
     postponeNavigation = true;
-    sendMock.mockImplementationOnce(async (_text, sid) => {
-      expect(capturedIsTurnCurrent?.(sid as string)).toBe(true);
-      capturedOnTurnStarted?.();
+    sendMock.mockImplementationOnce(async (...args) => {
+      expect(capturedIsTurnCurrent?.(args[1] as string)).toBe(true);
+      expect(latest.sessionId).toBeNull();
+      expect(latest.input).toBe("first draft");
+      (args[6] as Submission).accepted();
       return true;
     });
     await act(async () => {
@@ -692,89 +624,35 @@ describe("useManagedChat — session write reliability", () => {
     expect(latest.sessionId).toBeNull();
     expect(latest.input).toBe("");
     act(() => commitNavigation?.());
-    expect(latest.executionDisabled).toBe(false);
+    expect(latest.sessionId).toBe(sendMock.mock.calls[0][1]);
     expect(sendMock).toHaveBeenCalledOnce();
   });
 
-  it.each([false, true])(
-    "revokes a pending first send on navigation, including return to its sid (%s)",
-    async (returnToOrigin) => {
-      sessionQueryUnresolved = true;
-      mount();
-      act(() => latest.setInput("first draft"));
-      const create = deferred<unknown>();
-      registerSessionImpl = () => create.promise;
-      const first = latest.handleSend();
-      await tick();
-      const sid = latest.sessionId!;
-      sessionQueryUnresolved = false;
-      act(() => capturedSetSearchParams?.(new URLSearchParams("session=other")));
-      if (returnToOrigin) act(() => capturedSetSearchParams?.(new URLSearchParams(`session=${sid}`)));
-      act(() => capturedOnAwaitingHuman?.(awaitingHumanEvent));
-      const question = latest.pendingHitl;
+  it.each(["navigate", "restart", "double click"])("protects a delayed acceptance after %s", async (action) => {
+    mount();
+    act(() => latest.setInput("first"));
+    const gate = deferred<boolean>();
+    sendMock.mockImplementationOnce(async (...args) => {
+      await gate.promise;
+      (args[6] as Submission).accepted();
+      return true;
+    });
+    const first = latest.handleSend();
+    await tick();
+    if (action === "navigate") bindSession("other");
+    if (action === "restart") act(() => latest.startNewConversation());
+    if (action === "double click")
       await act(async () => {
-        create.resolve({});
-        await first;
+        await latest.handleSend();
       });
-      expect(sendMock).not.toHaveBeenCalled();
-      expect(latest.pendingHitl).toBe(question);
-    },
-  );
-
-  it("revokes a deferred draft handoff when starting another new conversation", async () => {
-    sessionQueryUnresolved = true;
-    mount();
-    act(() => latest.setInput("first draft"));
-    postponeNavigation = true;
-    const create = deferred<unknown>();
-    registerSessionImpl = () => create.promise;
-    const first = latest.handleSend();
-    await tick();
-    act(() => latest.startNewConversation());
     await act(async () => {
-      create.resolve({});
+      gate.resolve(true);
       await first;
     });
-    expect(sendMock).not.toHaveBeenCalled();
-    expect(latest.sessionId).toBeNull();
-    expect(latest.input).toBe("");
-  });
-
-  it("does not mark a new draft incompatible when an abandoned creation fails late", async () => {
-    sessionQueryUnresolved = true;
-    const creation = deferred<unknown>();
-    registerSessionImpl = () => creation.promise;
-    mount();
-    act(() => latest.setInput("old draft"));
-    let first!: Promise<void>;
-    await act(async () => {
-      first = latest.handleSend();
-      await Promise.resolve();
-    });
-    act(() => latest.startNewConversation());
-    await act(async () => {
-      creation.reject({ status: 409, data: { code: "agent_configuration_changed" } });
-      await first;
-    });
-    expect(latest.sessionId).toBeNull();
-    expect(latest.agentConfigurationChanged).toBe(false);
-    expect(sendMock).not.toHaveBeenCalled();
-  });
-
-  it("does not start a first turn when session creation finishes after unmount", async () => {
-    sessionQueryUnresolved = true;
-    mount();
-    act(() => latest.setInput("first draft"));
-    const create = deferred<unknown>();
-    registerSessionImpl = () => create.promise;
-    const first = latest.handleSend();
-    await tick();
-    act(() => root.unmount());
-    await act(async () => {
-      create.resolve({});
-      await first;
-    });
-    expect(sendMock).not.toHaveBeenCalled();
+    expect(sendMock).toHaveBeenCalledOnce();
+    expect(latest.sessionId).toBe(
+      action === "navigate" ? "other" : action === "restart" ? null : sendMock.mock.calls[0][1],
+    );
   });
 
   it("warns when the composer drops a model that is no longer offered", () => {
@@ -966,7 +844,14 @@ describe("useManagedChat — session write reliability", () => {
 
   it("keeps a message's attachments array across streamed frames, so UserTurn's memo holds (#2221)", () => {
     const persisted = [
-      { attachmentId: "a-1", name: "brief.pdf", summaryMd: "", status: "ready", createdAt: "2026-10-09T00:00:00Z" },
+      {
+        attachmentId: "a-1",
+        exchangeId: "exch-1",
+        name: "brief.pdf",
+        summaryMd: "",
+        status: "ready",
+        createdAt: "2026-10-09T00:00:00Z",
+      },
     ];
     const frame = (text: string) => [
       {
@@ -1054,7 +939,6 @@ describe("useManagedChat — session write reliability", () => {
     act(() => latest.setInput("preserved question"));
     await act(async () => latest.handleSend());
     expect(latest.modelPreparationPending).toBe(true);
-    expect(registerSessionCalls).toEqual([]);
     expect(sendMock).not.toHaveBeenCalled();
     expect(latest.input).toBe("preserved question");
     preparedModelChoice = key;
@@ -1081,7 +965,6 @@ describe("useManagedChat — session write reliability", () => {
     act(() => latest.setInput("preserved question"));
     await act(async () => latest.handleSend());
     expect(latest.modelPreparationError).toBe("chatbot.savedModelChoiceInvalid");
-    expect(registerSessionCalls).toEqual([]);
     expect(sendMock).not.toHaveBeenCalled();
     expect(prepareChatControlsMock).toHaveBeenCalledWith(null, undefined, false);
   });
@@ -1137,8 +1020,7 @@ describe("useManagedChat — session write reliability", () => {
     });
     rerender();
 
-    const sid = (registerSessionCalls[0] as { createSessionRequest: { session_id: string } }).createSessionRequest
-      .session_id;
+    const sid = sendMock.mock.calls[0][1];
     expect(composerBindSessionMock).toHaveBeenCalledWith(sid);
     expect(composerResetMock.mock.calls.length).toBe(resetsBeforeSend);
   });
@@ -1165,8 +1047,7 @@ describe("useManagedChat — session write reliability", () => {
       });
     });
 
-    const created = registerSessionCalls[0] as { createSessionRequest: { title: string } };
-    expect(created.createSessionRequest.title).toBe("Lister la racine — 33 lignes");
+    expect((sendMock.mock.calls[0][6] as Submission).snapshot.title).toBe("Lister la racine — 33 lignes");
     // The prompt's body is what actually goes on the wire.
     expect(sendMock.mock.calls[0][0]).toBe("Liste la racine :\n\n33 lignes");
   });
@@ -1185,8 +1066,7 @@ describe("useManagedChat — session write reliability", () => {
       });
     });
 
-    const created = registerSessionCalls[0] as { createSessionRequest: { title: string } };
-    expect(created.createSessionRequest.title).toBe("/root-ls");
+    expect((sendMock.mock.calls[0][6] as Submission).snapshot.title).toBe("/root-ls");
   });
 
   it("refuses a command whose assembled text is over the limit, without a round trip", async () => {
@@ -1205,7 +1085,6 @@ describe("useManagedChat — session write reliability", () => {
     });
 
     expect(sendMock).not.toHaveBeenCalled();
-    expect(registerSessionCalls).toHaveLength(0);
     expect(showErrorMock).toHaveBeenCalledTimes(1);
   });
 
@@ -1229,7 +1108,6 @@ describe("useManagedChat — session write reliability", () => {
     });
 
     expect(sendMock).not.toHaveBeenCalled();
-    expect(registerSessionCalls).toHaveLength(0);
     expect(showErrorMock).toHaveBeenCalledTimes(1);
   });
 
@@ -1250,254 +1128,50 @@ describe("useManagedChat — session write reliability", () => {
       );
     });
 
-    const created = registerSessionCalls[0] as { createSessionRequest: { title: string } };
-    expect(created.createSessionRequest.title).toBe("Weekly review — the Q3 report");
+    expect((sendMock.mock.calls[0][6] as Submission).snapshot.title).toBe("Weekly review — the Q3 report");
     expect(sendMock.mock.calls[0][0]).toBe("Summarise.\n\nBe formal.\n\nthe Q3 report");
   });
 
-  it("restores the complete ordinary draft after a backend length rejection", async () => {
+  it.each([true, false])(
+    "retains the exact draft after rejection and retries an unchanged snapshot (%s)",
+    async (unchanged) => {
+      mount();
+      const text = "  full draft 🙂  ";
+      act(() => latest.setInput(text));
+      sendMock.mockResolvedValueOnce(false);
+      await act(async () => {
+        await latest.handleSend();
+      });
+      expect(latest.sessionId).toBeNull();
+      expect(latest.input).toBe(text);
+      if (!unchanged) act(() => latest.setInput("revised"));
+      await act(async () => {
+        await latest.handleSend();
+      });
+      const [first, retry] = sendMock.mock.calls;
+      expect(first[0]).toBe(text.trim());
+      expect(first[1] === retry[1]).toBe(unchanged);
+      expect((first[6] as Submission).snapshot.submission_id === (retry[6] as Submission).snapshot.submission_id).toBe(
+        unchanged,
+      );
+      expect(latest.sessionId).toBe(retry[1]);
+      expect(latest.input).toBe("");
+    },
+  );
+
+  it("clears the composer only on acceptance after failed preparation", async () => {
     mount();
-    const draft = "  full draft 🙂  ";
-
-    act(() => {
-      latest.setInput(draft);
-    });
-    rerender();
+    act(() => latest.setInput("typed text"));
+    sendMock.mockResolvedValueOnce(false);
     await act(async () => {
       await latest.handleSend();
     });
-    act(() => capturedOnTurnStarted?.());
-    rerender();
-    expect(latest.input).toBe("");
-
-    const sentSessionId = sendMock.mock.calls[0][1] as string;
-    expect(capturedIsTurnCurrent?.(sentSessionId)).toBe(true);
-    expect(capturedIsTurnCurrent?.("another-session")).toBe(false);
-    act(() => capturedOnTurnRejected?.(draft.trim(), "another-session"));
-    rerender();
-    expect(latest.input).toBe("");
-
-    act(() => capturedOnTurnRejected?.(draft.trim(), sentSessionId));
-    rerender();
-    expect(latest.input).toBe(draft);
-  });
-
-  it("blocks send when session creation fails, with no send and the message preserved", async () => {
-    mount();
-    registerSessionImpl = async () => {
-      throw new Error("could not create session");
-    };
-    act(() => {
-      latest.setInput("first message");
-    });
-    rerender();
-
-    await act(async () => {
-      await latest.handleSend();
-    });
-
-    expect(sendMock).not.toHaveBeenCalled();
-    expect(notifyApiErrorMock).toHaveBeenCalledTimes(1);
-    rerender();
-    expect(latest.input).toBe("first message"); // not cleared — retry keeps the text
-  });
-
-  it("retries session creation for the same bound sid after a prior failure, without double-sending", async () => {
-    mount();
-    sessionQueryUnresolved = true;
-    registerSessionImpl = async () => {
-      throw new Error("transient failure");
-    };
-    act(() => {
-      latest.setInput("hello");
-    });
-    rerender();
-
-    await act(async () => {
-      await latest.handleSend();
-    });
-    expect(sendMock).not.toHaveBeenCalled();
-    expect(registerSessionCalls).toHaveLength(1);
-
-    // Retry: the sid stayed bound to the URL from the failed attempt above —
-    // creation must fire again for that same sid, not be silently skipped.
-    registerSessionImpl = async () => ({});
-    rerender();
-    await act(async () => {
-      await latest.handleSend();
-    });
-
-    expect(registerSessionCalls).toHaveLength(2);
-    expect(sendMock).toHaveBeenCalledTimes(1);
-  });
-
-  it("two concurrently-failing new sessions can each be retried independently", async () => {
-    // Regression test: sessionCreateFailedIdRef used to be a single scalar
-    // shared across ALL sessions — session B's failure silently overwrote
-    // session A's, so returning to A skipped retrying its creation
-    // (needsCreate false) while A's write tail stayed permanently failed,
-    // making it unsendable forever. Fixed by keying it per sid, like
-    // writeTailsRef.
-    mount();
-    sessionQueryUnresolved = true;
-    registerSessionImpl = async () => {
-      throw new Error("transient failure");
-    };
-
-    // Session A: creation fails.
-    act(() => {
-      latest.setInput("message for A");
-    });
-    rerender();
-    await act(async () => {
-      await latest.handleSend();
-    });
-    expect(sendMock).not.toHaveBeenCalled();
-    const sidA = latest.sessionId;
-    expect(sidA).not.toBeNull();
-    expect(registerSessionCalls).toHaveLength(1);
-
-    // Navigate away and start session B — its creation ALSO fails, while the
-    // impl is still throwing.
-    act(() => {
-      latest.startNewConversation();
-    });
-    expect(latest.sessionId).toBeNull();
-    expect(registerSessionCalls).toHaveLength(1);
-
-    act(() => {
-      latest.setInput("message for B");
-    });
-    rerender();
-    await act(async () => {
-      await latest.handleSend();
-    });
-    expect(sendMock).not.toHaveBeenCalled();
-    const sidB = latest.sessionId;
-    expect(sidB).not.toBeNull();
-    expect(sidB).not.toBe(sidA);
-    expect(registerSessionCalls).toHaveLength(2);
-
-    // The transient failure has cleared — creation succeeds going forward.
-    registerSessionImpl = async () => ({});
-
-    // Navigate directly back to session A (e.g. clicking it in a sidebar) —
-    // not via startNewConversation, which would mint an unrelated third sid.
-    act(() => {
-      capturedSetSearchParams?.(new URLSearchParams({ session: sidA! }));
-    });
-    rerender();
-    expect(latest.sessionId).toBe(sidA);
-
-    act(() => {
-      latest.setInput("retry for A");
-    });
-    rerender();
-    await act(async () => {
-      await latest.handleSend();
-    });
-
-    // A's earlier failure must still be remembered independently of B's:
-    // creation is retried (a 3rd registerSession call, for sid A again), and
-    // the retried send actually goes through.
-    expect(registerSessionCalls).toHaveLength(3);
-    expect(sendMock).toHaveBeenCalledTimes(1);
-  });
-
-  it("échec de préparation: onTurnStarted clears input only when the turn actually starts", async () => {
-    mount();
-    act(() => {
-      latest.setInput("typed text");
-    });
-    rerender();
     expect(latest.input).toBe("typed text");
-
-    // Simulates useChatSse aborting BEFORE the turn starts (flush or
-    // prepare-execution failure) — onTurnStarted is simply never called;
-    // nothing here should have touched input or attachments.
-    expect(latest.input).toBe("typed text");
-
-    // Only once the turn genuinely starts does the composer clear.
-    act(() => {
-      capturedOnTurnStarted?.();
+    await act(async () => {
+      await latest.handleSend();
     });
-    rerender();
-
     expect(latest.input).toBe("");
     expect(chatAttachmentsValue.deletePersistedAttachment).not.toHaveBeenCalled();
-  });
-
-  it("does not let a failed session-creation from a previous session contaminate a newly navigated-to session", async () => {
-    mount();
-    registerSessionImpl = async () => {
-      throw new Error("create failed for session A");
-    };
-    act(() => {
-      latest.setInput("first");
-    });
-    rerender();
-    await act(async () => {
-      await latest.handleSend();
-    });
-    expect(sendMock).not.toHaveBeenCalled();
-    const sidA = latest.sessionId;
-    expect(sidA).not.toBeNull();
-
-    // Navigate away — this unbinds the session id (e.g. "New conversation").
-    act(() => {
-      latest.startNewConversation();
-    });
-    expect(latest.sessionId).toBeNull();
-
-    // A brand-new session is created for the new conversation (a different
-    // sid) and this time creation succeeds — it must not be blocked or
-    // affected by session A's earlier rejected write tail.
-    registerSessionImpl = async () => ({});
-    act(() => {
-      latest.setInput("second");
-    });
-    rerender();
-    await act(async () => {
-      await latest.handleSend();
-    });
-
-    const sidB = latest.sessionId;
-    expect(sidB).not.toBeNull();
-    expect(sidB).not.toBe(sidA);
-    expect(sendMock).toHaveBeenCalledTimes(1);
-  });
-
-  it("handleSend() called twice while session creation is suspended: one sid, one creation, one bind, one send", async () => {
-    mount();
-    const create = deferred<unknown>();
-    registerSessionImpl = () => create.promise;
-    act(() => {
-      latest.setInput("hello");
-    });
-    rerender();
-
-    // Two rapid handleSend() calls, back to back, before the first has any
-    // chance to resolve its own await — mirrors a double Enter. Deliberately
-    // NOT each wrapped in their own act(): keeping an async act() scope open
-    // while a second, separate act() call runs before the first is awaited
-    // is an unsupported, overlapping-scope pattern (see the note on this
-    // elsewhere in this file and in useChatSse.test.tsx).
-    const first = latest.handleSend();
-    const second = latest.handleSend();
-
-    await act(async () => {
-      create.resolve({});
-      await Promise.all([first, second]);
-    });
-
-    // The second call was dropped outright by handleSend's own reentrancy
-    // guard, acquired synchronously before flushSessionWrites is ever
-    // awaited — it never generated its own session id, never called
-    // bindSessionId, and never created a session row of its own.
-    expect(registerSessionCalls).toHaveLength(1);
-    expect(sendMock).toHaveBeenCalledTimes(1);
-    rerender();
-    expect(latest.sessionId).not.toBeNull();
   });
 
   it("does not promote a displayed thread into an authorized history snapshot on departure", () => {
@@ -1657,7 +1331,15 @@ describe("useManagedChat — session write reliability", () => {
     mount();
     bindSession("session-1");
     await act(async () => rerender());
-    expect(sendMock).toHaveBeenCalledWith("continue here", "session-1", expect.anything(), undefined, undefined, "m1");
+    expect(sendMock).toHaveBeenCalledWith(
+      "continue here",
+      "session-1",
+      expect.anything(),
+      undefined,
+      undefined,
+      "m1",
+      undefined,
+    );
     expect(sendMock).toHaveBeenCalledTimes(1);
     act(() => latest.setInput("unsent draft"));
     await act(async () => latest.retryPendingMessage("m1"));
@@ -1673,7 +1355,7 @@ describe("useManagedChat — session write reliability", () => {
     bindSession("session-1");
     act(() => latest.setInput("first"));
     await act(async () => latest.handleSend());
-    const firstTurn = structuredClone(sendMock.mock.calls[0]);
+    const firstTurn = [...sendMock.mock.calls[0]];
     act(() => capturedOnTurnStarted?.());
     chatSseWaitResponse = true;
     rerender();
@@ -2902,7 +2584,7 @@ describe("useManagedChat — session write reliability", () => {
     expect(chatAttachmentsValue.addFiles).not.toHaveBeenCalled();
     expect(patchSessionCalls).toHaveLength(writes);
     expect(latest.sessionId).toBe("saved");
-    expect(latest.input).toBe("draft to preserve");
+    expect(latest.input).toBe("");
     expect(prepareChatControlsMock).toHaveBeenCalledTimes(prepCalls);
     await act(async () => latest.commitTitle("Readable title"));
     expect(patchSessionCalls[patchSessionCalls.length - 1]).toMatchObject({
@@ -2958,70 +2640,16 @@ describe("useManagedChat — session write reliability", () => {
     },
   );
 
-  it("still permits retrying a known failed local creation after leaving and returning", async () => {
+  it("requires verified metadata when revisiting an accepted session", async () => {
     mount();
-    sessionQueryUnresolved = true;
-    registerSessionImpl = async () => {
-      throw new Error("creation failed");
-    };
-    act(() => latest.setInput("preserved draft"));
-    await act(async () => {
-      await latest.handleSend();
-    });
-    const failed = latest.sessionId!;
-    act(() => capturedSetSearchParams?.(new URLSearchParams("session=other")));
-    act(() => capturedSetSearchParams?.(new URLSearchParams(`session=${failed}`)));
-    expect(latest.executionDisabled).toBe(false);
-    registerSessionImpl = async () => ({});
-    act(() => latest.setInput("retry after creation failure"));
-    await act(async () => {
-      await latest.handleSend();
-    });
-    expect(sendMock).toHaveBeenCalledOnce();
-  });
-
-  it("ends the local exemption after an idempotent creation retry confirms the saved session", async () => {
-    mount();
-    sessionQueryUnresolved = true;
-    registerSessionImpl = async () => {
-      throw new Error("POST response lost after commit");
-    };
-    act(() => latest.setInput("preserved draft"));
+    act(() => latest.setInput("first"));
     await act(async () => {
       await latest.handleSend();
     });
     const created = latest.sessionId!;
-    registerSessionImpl = async () => ({});
-    sessionQueryUnresolved = false;
-    rerender();
-    await act(async () => {
-      await latest.handleSend();
-    });
-    expect(registerSessionCalls).toHaveLength(2);
-    expect(registerSessionCalls[1]).toEqual(registerSessionCalls[0]);
-    expect(sendMock).toHaveBeenCalledOnce();
-    act(() => capturedSetSearchParams?.(new URLSearchParams("session=other")));
+    bindSession("other");
     sessionQueryUnresolved = true;
-    act(() => capturedSetSearchParams?.(new URLSearchParams(`session=${created}`)));
-    expect(latest.executionDisabled).toBe(true);
-    await act(async () => {
-      await latest.handleSend();
-    });
-    expect(sendMock).toHaveBeenCalledOnce();
-  });
-
-  it("limits the local creation exemption to its first handoff and blocks a later unresolved visit", async () => {
-    mount();
-    sessionQueryUnresolved = true;
-    act(() => latest.setInput("first question"));
-    await act(async () => latest.handleSend());
-    const created = latest.sessionId!;
-    expect(latest.executionDisabled).toBe(false);
-    sessionQueryUnresolved = false;
-    rerender();
-    act(() => capturedSetSearchParams?.(new URLSearchParams("session=other")));
-    sessionQueryUnresolved = true;
-    act(() => capturedSetSearchParams?.(new URLSearchParams(`session=${created}`)));
+    bindSession(created);
     expect(latest.executionDisabled).toBe(true);
     expect(latest.isReadOnly).toBe(false);
   });
@@ -3034,7 +2662,6 @@ describe("useManagedChat — session write reliability", () => {
     act(() => latest.setContextPrompts(["new"]));
     await tick();
     expect(latest.contextPromptIds).toEqual([]);
-    expect(registerSessionCalls).toEqual([]);
     expect(patchSessionCalls).toEqual([]);
     expect(sendMock).not.toHaveBeenCalled();
   });

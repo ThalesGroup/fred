@@ -54,6 +54,7 @@ from __future__ import annotations
 
 from enum import Enum
 from typing import Any
+from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -214,6 +215,17 @@ def _advertise_runtime_execution_modes(schema: dict[str, Any]) -> None:
     ]
 
 
+class ComposerSubmission(FrozenModel):
+    """Snapshot identity. Only an authenticated ordinary user turn may consume it."""
+
+    submission_id: UUID
+    first_message: bool
+    title: str | None = Field(default=None, max_length=120)
+    generation: int = Field(ge=0)
+    revision: int = Field(gt=0)
+    document_ids: tuple[UUID, ...] = ()
+
+
 class RuntimeExecuteRequest(BaseModel):
     """
     Frontend-facing execution request for fred-runtime endpoints.
@@ -258,6 +270,8 @@ class RuntimeExecuteRequest(BaseModel):
         min_length=1,
         description="Direct template agent_id. For internal/dev use only.",
     )
+
+    composer: ComposerSubmission | None = None
 
     # Turn input
     input: str = Field(

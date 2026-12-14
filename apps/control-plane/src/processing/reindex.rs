@@ -244,6 +244,7 @@ pub struct ReindexDocument {
     #[sqlx(flatten)]
     pub artifact: Artifact,
     pub space_id: Uuid,
+    // Private index partition while processing a draft, or its conversation after Send.
     pub session_id: Option<Uuid>,
     pub retrievable: bool,
     pub folder_path: Option<String>,
@@ -256,7 +257,8 @@ async fn next_document(
     sqlx::query_as(concat!(
         "select d.id as document_id,d.published_generation as generation,
          (select g.prefix from generation g where g.id=d.published_generation) as prefix,
-         a.path,a.size,a.sha256,d.space_id,d.session_id,d.retrievable,f.path as folder_path ",
+         a.path,a.size,a.sha256,d.space_id,coalesce(d.session_id,d.draft_id) as session_id,
+         d.retrievable,f.path as folder_path ",
         reindex_documents!(),
         " and ($2::uuid is null or d.id>$2) order by d.id limit 1"
     ))

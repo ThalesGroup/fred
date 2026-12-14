@@ -22,12 +22,11 @@ import type { ChatMessage } from "../../../../slices/runtime/runtimeOpenApi";
 import { groupTraceEntries, isCancelledByUser, statusForEntry, traceSummary } from "../../../utils/traceUtils";
 import type { SessionAttachment } from "@rework/types/attachments";
 import {
-  attachmentsByMessageTime,
+  attachmentsByExchange,
   hitlResponseKey,
   reconstructPendingHitl,
   reconstructPendingHitls,
   toThreadMessages,
-  userMessageTimes,
 } from "./toThreadMessages";
 
 function msg(overrides: Partial<ChatMessage>): ChatMessage {
@@ -1011,45 +1010,26 @@ describe("attachments on user messages", () => {
       parts: [{ type: "text", text: exchange }],
       ...overrides,
     });
-  const file = (attachmentId: string, createdAt: string, status: SessionAttachment["status"] = "ready") =>
-    ({ attachmentId, name: `${attachmentId}.pdf`, summaryMd: "", createdAt, status }) as SessionAttachment;
-  const placed = (messages: ChatMessage[], attachments: SessionAttachment[]) =>
-    toThreadMessages(messages, false, attachmentsByMessageTime(userMessageTimes(messages), attachments))
-      .filter((row) => row.role === "user")
-      .map((row) => row.attachments?.map((attachment) => attachment.attachmentId));
-  const twoTurns = [turn("e1", 0, "2026-10-09T10:00:00Z"), turn("e2", 1, "2026-10-09T11:00:00Z")];
-
-  it("puts a file on the first user message at or after its creation", () => {
-    expect(placed(twoTurns, [file("early", "2026-10-09T09:00:00Z")])).toEqual([["early"], undefined]);
-    expect(placed(twoTurns, [file("same", "2026-10-09T10:00:00Z")])).toEqual([["same"], undefined]);
+  const file = (attachmentId: string, exchangeId?: string): SessionAttachment => ({
+    attachmentId,
+    exchangeId,
+    name: attachmentId + ".pdf",
+    summaryMd: "",
+    status: "ready",
+    createdAt: "2026-10-09T08:00:00Z",
   });
-
-  it("puts the next file on the next turn", () => {
-    expect(placed(twoTurns, [file("first", "2026-10-09T09:00:00Z"), file("next", "2026-10-09T10:30:00Z")])).toEqual([
+  const messages = [turn("e1", 0, "2026-10-09T10:00:00Z"), turn("e2", 1, "2026-10-09T10:00:00Z")];
+  const placed = (files: SessionAttachment[]) =>
+    toThreadMessages(messages, false, attachmentsByExchange(files))
+      .filter((row) => row.role === "user")
+      .map((row) => row.attachments?.map((a) => a.attachmentId));
+  it("uses the accepting exchange even when both turns have the same timestamp", () => {
+    expect(placed([file("early", "e2"), file("second", "e2"), file("first", "e1")])).toEqual([
       ["first"],
-      ["next"],
+      ["early", "second"],
     ]);
   });
-
-  it.each(["ingesting", "uploading", "error"] as const)("leaves out a %s file", (status) => {
-    expect(placed(twoTurns, [file("busy", "2026-10-09T09:00:00Z", status)])).toEqual([undefined, undefined]);
-  });
-
-  it("drops a deleted file, which the list no longer holds", () => {
-    const kept = file("kept", "2026-10-09T09:00:00Z");
-    expect(placed(twoTurns, [kept, file("deleted", "2026-10-09T09:30:00Z")])).toEqual([["kept", "deleted"], undefined]);
-    expect(placed(twoTurns, [kept])).toEqual([["kept"], undefined]);
-  });
-
-  it("puts a file newer than the last message on no turn", () => {
-    expect(placed(twoTurns, [file("pending", "2026-10-09T12:00:00Z")])).toEqual([undefined, undefined]);
-  });
-
-  it("counts an answer to the agent as no user message", () => {
-    const messages = [
-      turn("e1", 0, "2026-10-09T10:00:00Z"),
-      turn("e1", 1, "2026-10-09T10:30:00Z", { channel: "hitl_response" }),
-    ];
-    expect(placed(messages, [file("late", "2026-10-09T10:10:00Z")])).toEqual([undefined]);
+  it("never guesses a message for missing or unknown associations", () => {
+    expect(placed([file("unknown"), file("other", "e3")])).toEqual([undefined, undefined]);
   });
 });

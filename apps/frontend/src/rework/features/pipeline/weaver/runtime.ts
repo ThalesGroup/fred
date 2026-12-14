@@ -27,7 +27,6 @@ import {
   provisionDisposableAgent,
   requireSpace,
   pause,
-  registerTestConversation,
   deleteTestConversation,
 } from "./resourceSupport";
 
@@ -55,6 +54,8 @@ export async function runRuntimeTurn(
   question: string | ((secondsLeft: number) => string),
   context: {
     sessionId?: string;
+    keepSession?: boolean;
+    documentIds?: string[];
     runtimeContext?: Record<string, unknown>;
     admission?: { credential: CapturedCredential; expiresAt: number };
     onStatus?: (status: string) => void;
@@ -70,8 +71,16 @@ export async function runRuntimeTurn(
       }),
     )
     .unwrap();
-  const sessionId =
-    context.sessionId ?? (await registerTestConversation(checks, agentInstanceId, prep.agent_configuration_revision));
+  const sessionId = context.sessionId ?? crypto.randomUUID();
+  const spaceId = checks.spaceId;
+  const draft = context.sessionId
+    ? await readOnce((options) => checks.dispatch(cp.getSessionDraft.initiate({ spaceId, sessionId }, options)))
+    : await readOnce((options) => checks.dispatch(cp.getAgentDraft.initiate({ spaceId, agentInstanceId }, options)));
+  assert(
+    !draft.text && draft.files.every((file) => context.documentIds?.includes(file.upload_id)),
+    "The diagnostic composer already has a draft.",
+  );
+  let accepted = false;
   let executionFailed = false;
   try {
     signal.throwIfAborted();
@@ -93,11 +102,19 @@ export async function runRuntimeTurn(
         agent_instance_id: agentInstanceId,
         input,
         session_id: sessionId,
+        composer: {
+          submission_id: crypto.randomUUID(),
+          first_message: !context.sessionId,
+          revision: prep.agent_configuration_revision,
+          generation: draft.generation,
+          document_ids: context.documentIds ?? [],
+        },
         runtime_context: { ...context.runtimeContext, space_id: checks.spaceId },
       }),
     });
     if (!response.ok)
       throw Object.assign(new Error("The protected turn was not admitted."), { status: response.status });
+    accepted = true;
     assert(response.body, "The protected turn did not open a stream.");
     let answer: string | null = null;
     for await (const event of parseSseFrames(response.body)) {
@@ -109,12 +126,12 @@ export async function runRuntimeTurn(
       if (event.kind === "final" && typeof event.content === "string") answer = event.content;
     }
     assert(answer !== null, "The runtime did not return a terminal answer.");
-    return { answer, expiresAt };
+    return { answer, expiresAt, sessionId };
   } catch (error) {
     executionFailed = true;
     throw error;
   } finally {
-    if (!context.sessionId) {
+    if (accepted && !context.sessionId && (!context.keepSession || executionFailed)) {
       try {
         await deleteTestConversation(checks, sessionId);
       } catch (error) {
@@ -396,6 +413,10 @@ export async function checkConversationRuntime(
     async () => {
       const marker = `violet lantern ${crypto.randomUUID()}`;
       const scope = attachmentUploadScope(managerActor(), checks.spaceId, sessions[0]);
+      const draft = await readOnce((options) =>
+        checks.dispatch(cp.getSessionDraft.initiate({ spaceId: checks.spaceId, sessionId: sessions[0] }, options)),
+      );
+      scope.generation = draft.generation;
       await uploadAttachments(checks.dispatch as Parameters<typeof uploadAttachments>[0], scope, [
         new File([marker], "attachment.txt", { type: "text/plain" }),
       ]);
@@ -406,16 +427,23 @@ export async function checkConversationRuntime(
       const bounded = AbortSignal.any([signal, AbortSignal.timeout(120_000)]);
       while (true) {
         bounded.throwIfAborted();
-        const items = await readOnce((options) => checks.dispatch(cp.listAttachments.initiate(attachments, options)));
-        const item = items.find((entry) => entry.document_id === documentId);
+        const item = await readOnce((options) => checks.dispatch(cp.receipt.initiate({ id: upload.key }, options)));
         assert(item?.processing?.status !== "failed", "Attachment ingestion failed.");
         if (item?.ready) break;
         await pause(bounded);
       }
+      const privateList = await readOnce((options) =>
+        checks.dispatch(cp.listAttachments.initiate(attachments, options)),
+      );
+      assert(
+        !privateList.some((item) => item.document_id === documentId),
+        "A draft file appeared in the conversation.",
+      );
       forgetAttachmentUpload(scope, upload.key);
       const options: RuntimeProbeOptions = { mode: "retrieval", query: marker, marker };
       const own = await runRuntimeProbe(checks, id, signal, options, {
         sessionId: sessions[0],
+        documentIds: [documentId],
         runtimeContext: { search_rag_scope: "hybrid" },
       });
       assert(own.report.before === true, "The owning conversation could not retrieve its attachment.");

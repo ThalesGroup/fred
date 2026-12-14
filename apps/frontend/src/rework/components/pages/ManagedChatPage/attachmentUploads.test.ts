@@ -7,6 +7,7 @@ import type { UploadReceipt } from "../../../../slices/controlPlane/controlPlane
 import { enhancedControlPlaneApi as api } from "../../../../slices/controlPlane/controlPlaneApiEnhancements";
 import {
   attachmentUploadScope,
+  restoreUploads,
   uploadAttachments,
   refreshAttachmentUploads,
   retryAttachmentUpload,
@@ -31,14 +32,19 @@ let fetcher: ReturnType<typeof vi.fn<(request: Request) => Promise<Response>>>;
 const reply = (value: unknown, status = 200, headers = {}) =>
   new Response(JSON.stringify(value), { status, headers: { "Content-Type": "application/json", ...headers } });
 const file = () => new File(["bytes"], "a.csv", { type: "text/csv" });
-const scope = () => attachmentUploadScope(identity.actor, "personal", "session");
+let current: ReturnType<typeof attachmentUploadScope>;
+const scope = () => current;
 function receipt(key: string, status: UploadReceipt["status"] = "stored"): UploadReceipt {
   return {
     request_key: key,
     status,
     document_id: status === "stored" ? "doc" : null,
     space_id: "personal",
-    session_id: "session",
+    session_id: null,
+    draft_id: "private",
+    draft_generation: 0,
+    upload_id: "doc",
+    ready: status === "stored",
     folder_id: null,
     name: "a.csv",
     mime: "text/csv",
@@ -49,6 +55,7 @@ function receipt(key: string, status: UploadReceipt["status"] = "stored"): Uploa
 }
 beforeEach(() => {
   identity.actor = crypto.randomUUID();
+  current = attachmentUploadScope(identity.actor, "personal", "session");
   localStorage.clear();
   vi.stubGlobal(
     "Request",
@@ -168,20 +175,12 @@ it("follows retry_superseded to its successor without sending new bytes", async 
   expect(scope().entries[0].phase).toBe("stored");
   expect(fetcher.mock.calls.filter(([r]) => r.method === "POST")).toHaveLength(1);
 });
-it("rehydrates only the actor, space and conversation hints, without File bytes", async () => {
-  const saved = [{ key: "lost", name: "a.csv", size: 5, mime: "text/csv", phase: "uploading" }];
-  localStorage.setItem(
-    `fred.conversation.uploads:${JSON.stringify([identity.actor, "personal", "session"])}`,
-    JSON.stringify(saved),
-  );
+it("restores receipt progress from the server with empty local storage", async () => {
+  restoreUploads(scope(), 0, [receipt("lost", "pending")]);
   expect(scope().entries[0].phase).toBe("uncertain");
-  expect(attachmentUploadScope(identity.actor, "other", "session").entries).toEqual([]);
-  expect(attachmentUploadScope("other-actor", "personal", "session").entries).toEqual([]);
-  expect(attachmentUploadScope(identity.actor, "personal", "other").entries).toEqual([]);
   fetcher.mockResolvedValue(reply(receipt("lost")));
   await refreshAttachmentUploads(store.dispatch, scope());
   expect(scope().entries[0].phase).toBe("stored");
-  expect(fetcher.mock.calls.every(([r]) => r.method === "GET")).toBe(true);
 });
 it("never routes a processing retry through drive", async () => {
   fetcher.mockImplementation(async (r) => reply(receipt(r.headers.get("Idempotency-Key") ?? scope().entries[0].key)));

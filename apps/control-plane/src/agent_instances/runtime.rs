@@ -37,6 +37,7 @@ struct RuntimeQuery {
     run: Option<String>,
     agent: Option<String>,
     conversation: Option<String>,
+    proposed: Option<Uuid>,
     model_source_id: Option<String>,
     model_upstream_id: Option<String>,
     #[serde(default)]
@@ -410,15 +411,22 @@ async fn resolve_runtime(
     Ok(([(header::CACHE_CONTROL, "no-store")], Json(binding)))
 }
 
+#[derive(Serialize, ToSchema)]
+#[serde(untagged)]
+enum AdmissionResponse {
+    Binding(Box<RuntimeBinding>),
+    Accepted(crate::sessions::draft::Acceptance),
+}
+
 /// A trusted runtime admits an actual execution; read-only resolution never claims a title.
 #[utoipa::path(post, path = "/spaces/{space_id}/agent-instances/{agent_instance_id}/runtime",
     params(("space_id" = Uuid, Path), ("agent_instance_id" = Uuid, Path),
         ("person" = String, Query), ("run" = String, Query), ("agent" = String, Query),
-        ("conversation" = Option<String>, Query), ("model_source_id" = Option<String>, Query),
+        ("conversation" = Option<String>, Query), ("proposed" = Option<Uuid>, Query), ("model_source_id" = Option<String>, Query),
         ("model_upstream_id" = Option<String>, Query), ("reasoning" = Option<bool>, Query),
         ("reasoning_effort" = Option<RequestedReasoningEffort>, Query, description = "Explicit effort supported by the admitted offer, or none to disable reasoning. Exclusive with reasoning; unsupported effort returns 409."),
         ("resume" = Option<bool>, Query)),
-    responses((status = 200, body = RuntimeBinding),
+    request_body=Option<crate::sessions::draft::Submission>,responses((status = 200, body = AdmissionResponse),
         (status = 400, body = crate::error::ErrorBody), (status = 401, body = crate::error::ErrorBody),
         (status = 403, body = crate::error::ErrorBody), (status = 404, body = crate::error::ErrorBody),
         (status = 409, body = crate::error::ErrorBody), (status = 422, body = crate::error::ErrorBody),
@@ -428,9 +436,28 @@ async fn admit_runtime(
     RuntimeCaller(caller): RuntimeCaller,
     ApiPath((space_id, instance_id)): ApiPath<(Uuid, Uuid)>,
     ApiQuery(query): ApiQuery<RuntimeQuery>,
+    submission: Option<Json<crate::sessions::draft::Submission>>,
 ) -> AppResult<impl IntoResponse> {
     if query.person.is_none() || !state.auth.accepts_runtime_delegation(&caller) {
         return Err(AppError::Forbidden);
+    }
+    if let Some(Json(send)) = submission {
+        if query.resume || send.turn_token.as_ref().is_none_or(|t| t.len() != 32) {
+            return Err(AppError::Forbidden);
+        }
+        let subject = query.subject(&state, &caller, instance_id)?;
+        let session = query
+            .conversation
+            .as_deref()
+            .and_then(|v| Uuid::parse_str(v).ok())
+            .ok_or_else(invalid_grant)?;
+        let accepted =
+            crate::sessions::draft::accept(&state, subject, space_id, instance_id, session, &send)
+                .await?;
+        return Ok((
+            [(header::CACHE_CONTROL, "no-store")],
+            Json(AdmissionResponse::Accepted(accepted)),
+        ));
     }
     let binding = resolve_runtime_binding(
         &state,
@@ -442,7 +469,10 @@ async fn admit_runtime(
         Some(!query.resume),
     )
     .await?;
-    Ok(([(header::CACHE_CONTROL, "no-store")], Json(binding)))
+    Ok((
+        [(header::CACHE_CONTROL, "no-store")],
+        Json(AdmissionResponse::Binding(Box::new(binding))),
+    ))
 }
 
 /// In-process admission for the authenticated person, without HTTP delegation.
@@ -451,7 +481,7 @@ pub(crate) async fn resolve_person_runtime_binding(
     caller: &CurrentUser,
     space_id: Uuid,
     instance_id: Uuid,
-    session_id: Option<Uuid>,
+    session: (Uuid, bool),
     choice: Option<&models::ModelOfferKey>,
     reasoning: bool,
 ) -> AppResult<RuntimeBinding> {
@@ -459,7 +489,8 @@ pub(crate) async fn resolve_person_runtime_binding(
         person: None,
         run: None,
         agent: None,
-        conversation: session_id.map(|id| id.to_string()),
+        conversation: (!session.1).then(|| session.0.to_string()),
+        proposed: session.1.then_some(session.0),
         model_source_id: choice.map(|k| k.source_id.clone()),
         model_upstream_id: choice.map(|k| k.upstream_model_id.clone()),
         reasoning: Some(reasoning),
@@ -490,6 +521,9 @@ async fn resolve_runtime_binding(
     title_attempt: Option<bool>,
 ) -> AppResult<RuntimeBinding> {
     query.validate_reasoning()?;
+    if query.proposed.is_some() && (title_attempt != Some(true) || query.conversation.is_some()) {
+        return Err(invalid_grant());
+    }
     let subject = query.subject(state, caller, instance_id)?;
     if query
         .conversation
@@ -688,7 +722,14 @@ async fn resolve_runtime_binding(
     if !authorization::can_use_agent(&state.pool, record.template_id, &agent_space).await? {
         return Err(AppError::NotFound);
     }
-    let title = if title_attempt.is_some() {
+    // A proposed conversation has no history or title claim yet. Persist
+    // this attempt only if acceptance creates its session.
+    let title = if query.proposed.is_some() {
+        title_inference.map(|inference| TitleAdmission {
+            attempt_id: Uuid::new_v4(),
+            inference,
+        })
+    } else if title_attempt.is_some() {
         if let Some(session) = query
             .conversation
             .as_deref()
@@ -742,7 +783,10 @@ async fn resolve_runtime_binding(
         can_update_workspace,
         subject_id: subject.to_owned(),
         run_id: query.run.clone(),
-        conversation_id: query.conversation.clone(),
+        conversation_id: query
+            .conversation
+            .clone()
+            .or_else(|| query.proposed.map(|id| id.to_string())),
         agent_space_id: (agent_space.id != space.id).then_some(agent_space.id),
         space: RuntimeSpace {
             id: space.id,

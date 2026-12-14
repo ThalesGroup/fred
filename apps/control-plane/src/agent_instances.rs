@@ -22,14 +22,15 @@ use crate::{
     model_catalog::instance::{self as models, ModelOfferKey, ModelOptions},
 };
 
-mod chat_controls;
+pub(crate) mod chat_controls;
 mod dictation;
 pub mod http;
 pub mod memory;
 pub(crate) mod preparation;
 mod runtime;
 pub(crate) use runtime::{
-    RuntimeSpace, TitleAdmission, require_executable, resolve_person_runtime_binding,
+    RuntimeAttachment, RuntimeSpace, TitleAdmission, require_executable,
+    resolve_person_runtime_binding,
 };
 pub(crate) mod tuning;
 
