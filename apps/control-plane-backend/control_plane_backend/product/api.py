@@ -78,7 +78,10 @@ from control_plane_backend.product.agent_copy import (
     copy_agent_instance,
     list_agent_copy_targets,
 )
-from control_plane_backend.product.conversation_search import search_conversations
+from control_plane_backend.product.conversation_search import (
+    SEARCH_TIMEOUT_SECONDS,
+    search_conversations,
+)
 from control_plane_backend.product.creation_assistant import (
     creation_assistant_runtime_settings,
     draft_agent,
@@ -2017,6 +2020,12 @@ async def post_team_conversation_search(
         user, team_id, deps.team_dependencies, [TeamPermission.CAN_READ_CONVERSATIONS]
     )
     response.headers["Cache-Control"] = "no-store"
+    progress: ConversationSearchResponse | None = None
+
+    def record_progress(page: ConversationSearchResponse) -> None:
+        nonlocal progress
+        progress = page
+
     try:
         return await container.conversation_search_work.run(
             partial(
@@ -2026,11 +2035,19 @@ async def post_team_conversation_search(
                 authorization=request.headers.get("Authorization"),
                 request=search,
                 deps=deps,
+                is_disconnected=request.is_disconnected
+                if search.limit is not None
+                else None,
+                on_progress=record_progress if search.limit is not None else None,
             ),
-            timeout=60,
+            timeout=SEARCH_TIMEOUT_SECONDS,
             queue_timeout=0.25,
         )
     except TimeoutError as exc:
+        # A canceled SQL operation can still be releasing its connection at
+        # the outer deadline. Return the last completed group progress.
+        if progress is not None:
+            return progress.model_copy(update={"timed_out": True})
         raise HTTPException(503, "conversation_search_unavailable") from exc
 
 

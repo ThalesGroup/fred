@@ -28,17 +28,24 @@ from fred_core.history.history_models import SessionHistoryRow
 from fred_core.history.history_schema import Channel, Role
 
 CONVERSATION_SEARCH_BATCH = 50
+CONVERSATION_SEARCH_GROUP_SIZE = 5
 SearchText = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=2, max_length=200)
 ]
 SearchSessionIds = Annotated[
     list[str], Field(min_length=1, max_length=CONVERSATION_SEARCH_BATCH)
 ]
+SearchResultLimit = Annotated[int, Field(ge=1, le=CONVERSATION_SEARCH_GROUP_SIZE)]
 
 
 class RuntimeConversationSearch(BaseModel):
     query: SearchText
     session_ids: SearchSessionIds
+
+
+class AuthorizedConversationSearch(RuntimeConversationSearch):
+    owner_user_id: str = Field(min_length=1)
+    limit: SearchResultLimit
 
 
 class ConversationSearchMatch(BaseModel):
@@ -73,6 +80,7 @@ async def select_message_matches(
     user_id: str,
     team_id: str,
     query: str,
+    limit: int | None = None,
 ) -> list[ConversationSearchMatch]:
     row = SessionHistoryRow
     postgres = session.get_bind().dialect.name == "postgresql"
@@ -175,14 +183,20 @@ async def select_message_matches(
         )
         .subquery()
     )
-    result = await session.execute(
-        select(
-            matches.c.session_id,
-            matches.c.role,
-            matches.c.message_rank,
-            matches.c.message_timestamp,
-            matches.c.excerpt,
-            matches.c.matching_messages,
-        ).where(matches.c.choice == 1)
-    )
+    statement = select(
+        matches.c.session_id,
+        matches.c.role,
+        matches.c.message_rank,
+        matches.c.message_timestamp,
+        matches.c.excerpt,
+        matches.c.matching_messages,
+    ).where(matches.c.choice == 1)
+    if limit is not None:
+        # The control plane sends IDs in conversation order. Apply the limit
+        # after selecting one message and counting matches per conversation.
+        order = {session_id: index for index, session_id in enumerate(session_ids)}
+        statement = statement.order_by(case(order, value=matches.c.session_id)).limit(
+            limit
+        )
+    result = await session.execute(statement)
     return [ConversationSearchMatch.model_validate(row._mapping) for row in result]

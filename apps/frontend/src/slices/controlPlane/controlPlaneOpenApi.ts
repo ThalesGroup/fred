@@ -6567,10 +6567,12 @@ export type ConversationSearchResponse = {
   results: ConversationSearchResult[];
   next_page?: ConversationSearchCursor | null;
   history_unavailable?: boolean;
+  timed_out?: boolean;
 };
 export type ConversationSearchRequest = {
   query: string;
   before?: ConversationSearchCursor | null;
+  limit?: number | null;
 };
 export type HomeAgentsResponse = {
   agents: ManagedAgentInstanceSummary[];

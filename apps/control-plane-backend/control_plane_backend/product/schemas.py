@@ -19,7 +19,11 @@ from typing import Any, Literal
 from uuid import UUID
 
 from fred_core.common import TeamId
-from fred_core.history.conversation_search import ConversationSearchMatch, SearchText
+from fred_core.history.conversation_search import (
+    ConversationSearchMatch,
+    SearchResultLimit,
+    SearchText,
+)
 from fred_sdk.contracts.capability import CapabilityCatalogEntry, ChatControlDescriptor
 from fred_sdk.contracts.context import ModelBinding
 from fred_sdk.contracts.execution import (
@@ -620,6 +624,7 @@ class ConversationSearchCursor(BaseModel):
 class ConversationSearchRequest(BaseModel):
     query: SearchText
     before: ConversationSearchCursor | None = None
+    limit: SearchResultLimit | None = None
 
 
 class ConversationSearchResult(ConversationSearchMatch):
@@ -632,6 +637,7 @@ class ConversationSearchResponse(BaseModel):
     results: list[ConversationSearchResult]
     next_page: ConversationSearchCursor | None = None
     history_unavailable: bool = False
+    timed_out: bool = False
 
 
 class SessionDetails(SessionListItem):

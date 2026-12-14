@@ -746,7 +746,13 @@ class PostgresHistoryStore(BaseHistoryStore):
         return out
 
     async def search_conversations(
-        self, session_ids: list[str], user_id: str, team_id: str, query: str
+        self,
+        session_ids: list[str],
+        user_id: str,
+        team_id: str,
+        query: str,
+        *,
+        limit: int | None = None,
     ) -> list[ConversationSearchMatch]:
         """Return one visible text match per product-authorized conversation."""
 
@@ -757,6 +763,7 @@ class PostgresHistoryStore(BaseHistoryStore):
                 user_id=user_id,
                 team_id=team_id,
                 query=query,
+                limit=limit,
             )
 
     @staticmethod

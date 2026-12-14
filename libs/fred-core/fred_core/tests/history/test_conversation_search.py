@@ -172,6 +172,17 @@ async def test_search_reads_only_visible_message_parts_from_the_requested_scope(
         assert "needle served by a reply" in result["answer"].excerpt
         assert result["answer"].excerpt.endswith("...")
 
+        limited = await store.search_conversations(
+            ["pending", "answer", "question"],
+            "alice",
+            "personal-alice",
+            "needle",
+            limit=1,
+        )
+        assert [(match.session_id, match.matching_messages) for match in limited] == [
+            ("answer", 2)
+        ]
+
         literal = await store.search_conversations(
             ["literal", "question"], "alice", "personal-alice", "_%"
         )

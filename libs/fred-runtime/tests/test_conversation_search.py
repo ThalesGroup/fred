@@ -24,6 +24,7 @@ from fred_core import KeycloakUser, require_own_credential
 from fred_core.history.conversation_search import ConversationSearchMatch
 from fred_core.history.history_schema import Role
 from fred_core.history.postgres_history_store import PostgresHistoryStore
+from fred_core.security.oidc import require_own_credential_or_service
 from fred_core.security.structure import LOCAL_DEV_CLIENT_ID, SecurityConfiguration
 from fred_core.sql.bounded_work import BoundedSqlWork
 from fred_runtime.app.conversation_search import router
@@ -129,9 +130,57 @@ async def test_runtime_search_rechecks_exact_candidate_ids_with_the_caller(
                 "unknown" if local_fork else caller_uid,
                 "team-a",
                 "keyword",
+                limit=None,
             )
 
             decision = httpx.Response(403)
             refused = await search()
             assert refused.status_code == 403
             history.search_conversations.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_authorized_search_accepts_only_the_configured_workload() -> None:
+    history = Mock(spec=PostgresHistoryStore)
+    history.search_conversations = AsyncMock(return_value=[])
+    backplane = Mock()
+    container = SimpleNamespace(
+        configuration=SimpleNamespace(
+            ai=SimpleNamespace(knowledge_flow_url="http://knowledge-flow"),
+            storage=SimpleNamespace(postgres=SimpleNamespace(sqlite_path=None)),
+            security=SimpleNamespace(conversation_fork_client_id="control-plane"),
+        ),
+        get_control_plane_http_client=backplane,
+        get_history_store=lambda: history,
+        conversation_search_work=BoundedSqlWork(2, queued=4),
+    )
+    app = FastAPI()
+    app.include_router(router)
+    caller = KeycloakUser(
+        uid="alice", username="alice", roles=[], client_id="control-plane"
+    )
+    app.dependency_overrides[require_own_credential_or_service] = lambda: caller
+    app.dependency_overrides[get_pod_container] = lambda: container
+    body = {
+        "query": "keyword",
+        "session_ids": ["s2", "s1"],
+        "owner_user_id": "alice",
+        "limit": 2,
+    }
+    path = "/agents/internal/teams/team-a/conversation-search/authorized"
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://runtime"
+    ) as client:
+        assert (await client.post(path, json=body)).status_code == 403
+        caller = caller.model_copy(
+            update={"service_account": True, "client_id": "another-service"}
+        )
+        assert (await client.post(path, json=body)).status_code == 403
+        history.search_conversations.assert_not_awaited()
+
+        caller = caller.model_copy(update={"client_id": "control-plane"})
+        assert (await client.post(path, json=body)).status_code == 200
+    history.search_conversations.assert_awaited_once_with(
+        ["s2", "s1"], "alice", "team-a", "keyword", limit=2
+    )
+    backplane.assert_not_called()
