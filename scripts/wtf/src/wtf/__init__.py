@@ -728,7 +728,7 @@ def cli():
     type=str,
     default=None,
     shell_complete=complete_vscode_task,
-    help="VSCode task label to run automatically when the worktree folder is opened (e.g. 'All Services PROD')",
+    help="VSCode task label to run automatically when the worktree folder is opened (e.g. 'All Services [env local]')",
 )
 @click.option(
     "-f",
@@ -867,7 +867,7 @@ def create(
     click.echo(f"  {click.style('CP:', bold=True)}        " + click.style(f"http://localhost:{ports['control-plane-backend']}/control-plane/v1/docs", fg="cyan"))
     click.echo(f"  {click.style('Frontend:', bold=True)} " + click.style(f"http://localhost:{ports['frontend']}", fg="cyan"))
     click.echo()
-    click.echo(f"  {click.style('▶', fg='yellow')} Ctrl+Shift+P › Tasks: Run Task › " + click.style(f"All Services (wt: {branch})", fg="yellow"))
+    click.echo(f"  {click.style('▶', fg='yellow')} Ctrl+Shift+P › Tasks: Run Task › " + click.style("All Services [env local]", fg="yellow"))
     click.echo(bar)
 
 
