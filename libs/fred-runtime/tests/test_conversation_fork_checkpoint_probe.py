@@ -680,7 +680,8 @@ async def test_internal_fork_copy_requires_an_authorized_service(
         assert (await client.post(path, json=body)).status_code == 403
         caller = caller.model_copy(update={"client_id": "local-cp"})
         if local:
-            assert (await client.post(path, json=body)).status_code == 403
+            response = await client.post(path, json=body)
+            assert response.status_code == 403
             client.headers["authorization"] = await ForkWorkload(
                 loopback_only=True
             ).bearer("http://localhost", None)
@@ -775,9 +776,8 @@ async def test_fork_erasure_workload_requires_control_plane_confirmation(
             transport=httpx.ASGITransport(app=app), base_url="http://localhost"
         ) as client:
             if local:
-                assert (
-                    await client.delete(f"/agents/sessions/{session_id}")
-                ).status_code == 403
+                response = await client.delete(f"/agents/sessions/{session_id}")
+                assert response.status_code == 403
                 client.headers["authorization"] = await ForkWorkload(
                     loopback_only=True
                 ).bearer("http://localhost", None)
@@ -839,9 +839,11 @@ async def test_inherited_editing_download_uses_the_local_history_owner(
         transport=httpx.ASGITransport(app=app), base_url="http://localhost"
     ) as client:
         path = f"/agents/sessions/{target}/edition/v1"
-        assert (await client.get(path)).content == b"document"
+        response = await client.get(path)
+        assert response.content == b"document"
         caller = caller.model_copy(update={"uid": "other"})
-        assert (await client.get(path)).status_code == 403
+        response = await client.get(path)
+        assert response.status_code == 403
     render.assert_awaited_once_with(target, {"revision": 1})
 
 
