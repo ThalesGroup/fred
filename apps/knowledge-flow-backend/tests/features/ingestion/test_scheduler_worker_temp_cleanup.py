@@ -19,8 +19,11 @@ from types import SimpleNamespace
 
 import pytest
 from fred_core import KeycloakUser
+from fred_core.documents.document_structures import ProcessingStage
 
 from knowledge_flow_backend.common.structures import IngestionProcessingProfile
+from knowledge_flow_backend.core.stores.content.filesystem_content_store import FileSystemContentStore
+from knowledge_flow_backend.features.ingestion.ingestion_service import IngestionService
 from knowledge_flow_backend.features.scheduler.activities import output_process
 from knowledge_flow_backend.features.scheduler.push_files_activities import push_input_process
 from knowledge_flow_backend.features.scheduler.scheduler_structures import FileToProcess
@@ -163,72 +166,83 @@ async def test_push_input_process_cleans_worker_tempdir(tmp_path, monkeypatch):
     assert not tracked_dir.path.exists()
 
 
+@pytest.mark.parametrize(
+    ("document_name", "stored_files", "expected_files", "processing_name"),
+    [
+        ("report.pdf", {"input/report.pdf", "output/output.md"}, {"output/output.md"}, "output.md"),
+        ("report.pdf", {"output/output.md"}, {"output/output.md"}, "output.md"),
+        ("renamed.csv", {"input/sample.csv", "output/table.csv"}, {"input/sample.csv"}, "renamed.csv"),
+        ("sample.csv", {"input/sample.csv", "input/older.csv"}, {"input/sample.csv"}, "sample.csv"),
+        ("missing.csv", {"output/table.csv"}, None, "missing.csv"),
+        (
+            "workbook.xlsx",
+            {"input/workbook.xlsx", "output/output.md", "output/tables.json"},
+            {"output/output.md", "output/tables.json"},
+            "workbook.xlsx",
+        ),
+        (
+            "deck.pptx",
+            {"input/deck.pptx", "output/output.md", "output/pptx_slide_assets.json"},
+            {"output/output.md", "output/pptx_slide_assets.json"},
+            "output.md",
+        ),
+    ],
+)
 @pytest.mark.asyncio
-async def test_output_process_cleans_worker_tempdir(tmp_path, monkeypatch):
-    """
-    Ensure output workers remove their temporary workdir after tabular processing.
-
-    Why this exists:
-    - Output workers restore persisted document content into a temporary local
-      folder before running processors.
-    - That restored worker folder should disappear once the activity finishes.
-
-    How to use:
-    - Patch the worker tempdir factory, run `output_process(...)`, then assert
-      the tracked folder no longer exists.
-    """
+async def test_output_process_copies_only_indexing_inputs_and_cleans_worker_tempdir(tmp_path, monkeypatch, document_name, stored_files, expected_files, processing_name):
+    """Run indexing with a fresh workdir against content written before the activity."""
     tracked_dir = _TrackedTemporaryDirectory(tmp_path / "worker-output-temp")
-    metadata = _FakeMetadata(document_uid="doc-output", document_name="sample.csv")
-    user = _user()
-    file = FileToProcess(
-        source_tag="fred",
-        tags=[],
-        display_name="sample.csv",
-        document_uid="doc-output",
-        profile=IngestionProcessingProfile.medium,
-        processed_by=user,
-    )
+    metadata = _FakeMetadata(document_uid="doc-output", document_name=document_name)
+    store = FileSystemContentStore(tmp_path / "documents", tmp_path / "objects")
+    persisted_dir = store.document_root / metadata.document_uid
+    for filename in stored_files | {"output/media/image.png", "output/preview.pdf"}:
+        persisted_file = persisted_dir / filename
+        persisted_file.parent.mkdir(parents=True, exist_ok=True)
+        persisted_file.write_text(filename, encoding="utf-8")
 
-    class _FakeService:
+    class _Service:
+        content_store = store
+        copy_indexing_inputs = IngestionService.copy_indexing_inputs
+        get_preview_file = IngestionService.get_preview_file
+
         async def persist_progress(self, user, metadata) -> bool:
             return True
 
-        def get_local_copy(self, user, metadata, working_dir) -> pathlib.Path:
-            input_dir = working_dir / "input"
-            input_dir.mkdir(parents=True, exist_ok=True)
-            (input_dir / metadata.document_name).write_text("city,amount\nParis,10\n", encoding="utf-8")
-            return working_dir
-
         def process_output(self, user, file_name_for_processing, output_dir, metadata, profile):
+            assert file_name_for_processing == processing_name
+            working_dir = output_dir.parent
+            copied_files = {file.relative_to(working_dir).as_posix(): file.read_text(encoding="utf-8") for file in working_dir.rglob("*") if file.is_file()}
+            assert copied_files == {filename: filename for filename in expected_files}
             return metadata
 
-    fake_app_context = SimpleNamespace(is_tabular_file=lambda _: True, is_spreadsheet_file=lambda _: False)
+    fake_app_context = SimpleNamespace(
+        is_tabular_file=lambda name: name.endswith(".csv"),
+        is_spreadsheet_file=lambda name: name.endswith(".xlsx"),
+        get_config=lambda: SimpleNamespace(storage=SimpleNamespace(vector_store=None)),
+    )
+    monkeypatch.setattr("knowledge_flow_backend.features.ingestion.ingestion_service.get_ingestion_service", _Service)
+    monkeypatch.setattr("knowledge_flow_backend.application_context.ApplicationContext.get_instance", lambda: fake_app_context)
+    monkeypatch.setattr("knowledge_flow_backend.features.scheduler.activities.emit_temporal_activity_result_kpis", lambda **kwargs: None)
+    monkeypatch.setattr("knowledge_flow_backend.features.scheduler.activities.activity.logger", logging.getLogger("test-output-process"))
+    monkeypatch.setattr("knowledge_flow_backend.features.scheduler.activities.tempfile.TemporaryDirectory", lambda prefix="": tracked_dir)
 
-    monkeypatch.setattr(
-        "knowledge_flow_backend.features.ingestion.ingestion_service.get_ingestion_service",
-        lambda: _FakeService(),
+    file = FileToProcess(
+        source_tag="fred",
+        tags=[],
+        display_name=document_name,
+        document_uid=metadata.document_uid,
+        profile=IngestionProcessingProfile.medium,
+        processed_by=_user(),
     )
-    monkeypatch.setattr(
-        "knowledge_flow_backend.application_context.ApplicationContext.get_instance",
-        lambda: fake_app_context,
-    )
-    monkeypatch.setattr(
-        "knowledge_flow_backend.features.scheduler.activities.emit_temporal_activity_result_kpis",
-        lambda **kwargs: None,
-    )
-    monkeypatch.setattr(
-        "knowledge_flow_backend.features.scheduler.activities.activity.logger",
-        logging.getLogger("test-output-process"),
-    )
-    monkeypatch.setattr(
-        "knowledge_flow_backend.features.scheduler.activities.tempfile.TemporaryDirectory",
-        lambda prefix="": tracked_dir,
-    )
+    if expected_files is None:
+        with pytest.raises(FileNotFoundError, match="Tabular output requires the original source file"):
+            await output_process(file=file, metadata=metadata, accept_memory_storage=True)
+        assert [stage for stage, _ in metadata.errors] == [ProcessingStage.SQL_INDEXED]
+    else:
+        result = await output_process(file=file, metadata=metadata, accept_memory_storage=True)
+        assert result is metadata
 
-    result = await output_process(file=file, metadata=metadata, accept_memory_storage=True)
-
-    assert result is metadata
-    assert tracked_dir.exited is True
+    assert tracked_dir.exited
     assert not tracked_dir.path.exists()
 
 
@@ -254,11 +268,10 @@ async def test_output_process_uses_permission_checked_metadata_writer(tmp_path, 
             self.checked_calls += 1
             return True
 
-        def get_local_copy(self, user, metadata, working_dir) -> pathlib.Path:
+        def copy_indexing_inputs(self, metadata, working_dir, *, is_tabular, is_spreadsheet) -> None:
             input_dir = working_dir / "input"
             input_dir.mkdir(parents=True, exist_ok=True)
             (input_dir / metadata.document_name).write_text("city,amount\nParis,10\n", encoding="utf-8")
-            return working_dir
 
         def process_output(self, user, file_name_for_processing, output_dir, metadata, profile):
             return metadata
