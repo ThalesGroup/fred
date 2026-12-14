@@ -16,10 +16,13 @@ import type { ChatMessage } from "src/slices/runtime/runtimeOpenApi";
 import type { BuildNote, BuiltSlide } from "@rework/features/capabilities/ppt_filler/types";
 import { parseDocumentTreeTrace } from "./documentTreeTrace";
 import {
+  isToolCall,
   isToolResult,
   toolArgs,
+  toolCallId,
   toolName,
   toolResultContent,
+  toolResultId,
   toolResultOk,
   toolSlug,
   uiPartsOf,
@@ -109,14 +112,80 @@ function recordedPart(message: ChatMessage, type: string): unknown {
   );
 }
 
-function sourceDocumentName(call: ChatMessage, messages: ChatMessage[], uid: string): string | undefined {
-  for (let index = messages.length - 1; index >= Math.max(0, messages.length - 250); index--) {
+const DOCUMENT_DISCOVERY_TOOLS = new Set([
+  "list_document_tree",
+  "search_documents",
+  "search_documents_using_vectorization",
+  "knowledge_search",
+  "knowledge_similarity_search",
+  "similarity_search",
+  "find_similar_passages",
+]);
+const DISCOVERY_TOOL_REFS = new Set(["document_access", "document_similarity"]);
+
+// Reuse names from immutable discovery results across streamed message updates.
+const discoveryResultNames = new WeakMap<ChatMessage, ReadonlyMap<string, string>>();
+
+function discoveredDocumentName(message: ChatMessage, uid: string, tool?: string): string | undefined {
+  if (tool !== undefined && !DOCUMENT_DISCOVERY_TOOLS.has(tool)) return undefined;
+  const cached = discoveryResultNames.get(message);
+  if (cached) return cached.get(uid);
+
+  const raw = toolResultContent(message);
+  if (raw.length > TOOL_PREVIEW_LIMIT || !raw.includes(uid)) return undefined;
+  // A replay window may retain a Graph result after losing its paired call.
+  const producer = tool ?? detailToolName(/^\s*\{\s*"tool_ref"\s*:\s*"([\w.]+)"/.exec(raw.slice(0, 160))?.[1] ?? "");
+  if (!DOCUMENT_DISCOVERY_TOOLS.has(producer) && !DISCOVERY_TOOL_REFS.has(producer)) return undefined;
+  const { content, payload, toolRef } = decodeToolResult(raw);
+  if (tool === undefined && detailToolName(toolRef ?? "") !== producer) return undefined;
+  const names = new Map<string, string>();
+  if (producer === "list_document_tree") {
+    for (const folder of parseDocumentTreeTrace(content)?.folders ?? []) {
+      for (const document of folder.documents) {
+        if (!names.has(document.uid)) names.set(document.uid, document.name);
+      }
+    }
+  } else {
+    const hits = Array.isArray(payload) ? payload : get(payload, "hits");
+    for (const hit of Array.isArray(hits) ? hits : []) {
+      const id = get(hit, "document_uid") ?? get(hit, "uid");
+      const name = get(hit, "file_name");
+      if (typeof id === "string" && typeof name === "string" && !names.has(id)) names.set(id, name);
+    }
+  }
+  discoveryResultNames.set(message, names);
+  return names.get(uid);
+}
+
+function sourceDocumentName(
+  call: ChatMessage,
+  messages: readonly ChatMessage[] | undefined,
+  uid: string,
+  attachmentNames?: ReadonlyMap<string, string>,
+): string | undefined {
+  const attachmentName = attachmentNames?.get(uid);
+  if (attachmentName || !messages) return attachmentName;
+
+  // Both stream and replay supply rank-ordered history. Start the window at the call.
+  let first = 0;
+  let last = messages.length;
+  while (first < last) {
+    const middle = Math.floor((first + last) / 2);
+    if (messages[middle].rank < call.rank) first = middle + 1;
+    else last = middle;
+  }
+  const start = Math.max(0, first - 250);
+  const recordedCalls = new Map<string, Map<string, string>>();
+  for (let index = start; index < first; index++) {
     const message = messages[index];
-    if (
-      message.session_id !== call.session_id ||
-      (message.exchange_id === call.exchange_id && message.rank >= call.rank)
-    )
-      continue;
+    if (message.session_id !== call.session_id || !isToolCall(message)) continue;
+    const calls = recordedCalls.get(message.exchange_id) ?? new Map<string, string>();
+    calls.set(toolCallId(message), detailToolName(toolName(message)));
+    recordedCalls.set(message.exchange_id, calls);
+  }
+  for (let index = first - 1; index >= start; index--) {
+    const message = messages[index];
+    if (message.session_id !== call.session_id) continue;
     if (message.role === "user") {
       const attachments: unknown = message.metadata?.extras?.attachments;
       const attachment = Array.isArray(attachments)
@@ -127,23 +196,35 @@ function sourceDocumentName(call: ChatMessage, messages: ChatMessage[], uid: str
     }
     const source = message.metadata?.sources?.find((item) => item.uid === uid);
     if (source?.file_name) return source.file_name;
-    if (!isToolResult(message) || !toolResultOk(message) || message.exchange_id !== call.exchange_id) continue;
-    const raw = toolResultContent(message);
-    if (raw.length > TOOL_PREVIEW_LIMIT || !raw.includes(uid)) continue;
-    const { content, payload } = decodeToolResult(raw);
-    const hits = Array.isArray(payload) ? payload : get(payload, "hits");
-    const hit = Array.isArray(hits)
-      ? hits.find((item) => (get(item, "document_uid") ?? get(item, "uid")) === uid)
-      : null;
-    const name = get(hit, "file_name");
-    if (typeof name === "string") return name;
-    const tree = parseDocumentTreeTrace(content);
-    for (const folder of tree?.folders ?? []) {
-      const document = folder.documents.find((item) => item.uid === uid);
-      if (document) return document.name;
-    }
+    if (!isToolResult(message) || !toolResultOk(message)) continue;
+    const tool = recordedCalls.get(message.exchange_id)?.get(toolResultId(message));
+    const name = discoveredDocumentName(message, uid, tool);
+    if (name) return name;
+  }
+  for (let index = messages.length - 1; index >= Math.max(first, messages.length - 250); index--) {
+    const message = messages[index];
+    if (message.session_id !== call.session_id) continue;
+    const source = message.metadata?.sources?.find((item) => item.uid === uid);
+    if (source?.file_name) return source.file_name;
   }
   return undefined;
+}
+
+export function readDocumentTraceUid(entry: Extract<TraceEntry, { kind: "combo" }>): string | undefined {
+  if (detailToolName(toolName(entry.call)) !== "read_document") return undefined;
+  const uid = toolArgs(entry.call).document_uid;
+  return typeof uid === "string" && uid ? uid : undefined;
+}
+
+/** Use the attachment inventory or recorded evidence to name a read even while it runs. */
+export function readDocumentTraceName(
+  entry: TraceEntry,
+  messages?: readonly ChatMessage[],
+  attachmentNames?: ReadonlyMap<string, string>,
+): string | undefined {
+  if (entry.kind !== "combo") return undefined;
+  const uid = readDocumentTraceUid(entry);
+  return uid ? sourceDocumentName(entry.call, messages, uid, attachmentNames) : undefined;
 }
 
 const TABLE_PREVIEW_ROWS = 10;
@@ -177,14 +258,11 @@ function parseToolPayload(content: string): unknown {
   }
 }
 
-export function decodeToolResult(content: string): { content: string; payload: unknown } {
+export function decodeToolResult(content: string): { content: string; payload: unknown; toolRef?: string } {
   const payload = parseToolPayload(content);
   const blocks = get(payload, "blocks");
-  if (
-    typeof get(payload, "tool_ref") !== "string" ||
-    !Array.isArray(blocks) ||
-    typeof get(payload, "is_error") !== "boolean"
-  )
+  const toolRef = get(payload, "tool_ref");
+  if (typeof toolRef !== "string" || !Array.isArray(blocks) || typeof get(payload, "is_error") !== "boolean")
     return { content, payload };
   if (get(payload, "is_error")) return { content: "", payload: undefined };
 
@@ -200,6 +278,7 @@ export function decodeToolResult(content: string): { content: string; payload: u
   return {
     content: outputs.length === 1 ? (outputs[0].text ?? content) : content,
     payload: values.length > 1 ? values : values[0],
+    toolRef,
   };
 }
 
@@ -507,6 +586,7 @@ export function projectToolDetail(
   entry: Extract<TraceEntry, { kind: "combo" }>,
   decoded: ReturnType<typeof decodeToolResult>,
   messages?: ChatMessage[],
+  attachmentNames?: ReadonlyMap<string, string>,
 ): ResultDetails & { request: DetailFact[] } {
   const name = detailToolName(toolName(entry.call));
   const args = toolArgs(entry.call);
@@ -516,7 +596,7 @@ export function projectToolDetail(
     ["read_document", "summarize_document", "extract_from_document", "read_image"].includes(name)
   ) {
     const index = request.findIndex(({ label }) => label === "document_uid");
-    const file = messages && sourceDocumentName(entry.call, messages, args.document_uid);
+    const file = sourceDocumentName(entry.call, messages, args.document_uid, attachmentNames);
     if (index >= 0) request.splice(index, 1, ...(file ? [{ label: "file_name", value: file }] : []));
   }
   if (!entry.result || !toolResultOk(entry.result)) return { request, result: [] };

@@ -73,6 +73,7 @@ import type { CommandDescriptor } from "../../../../slices/runtime/runtimeOpenAp
 import { conversationTokenTotals } from "./toThreadMessages";
 import { useChatAutoScroll } from "../../../core/hooks/useChatAutoScroll";
 import { useRefetchOnWindowFocus } from "../../../core/hooks/crossSessionRefresh";
+import { readOnce } from "@rework/core/utils/readOnce";
 import { useConversationJump } from "../../../core/hooks/useConversationJump";
 import { useOutlineScrollSpy } from "../../../core/hooks/useOutlineScrollSpy";
 import { ChatNavPanelToggle } from "./ChatNavPanelToggle";
@@ -108,7 +109,11 @@ import IconButton from "@shared/atoms/IconButton/IconButton";
 import { resolveAgentIcon } from "@shared/utils/agentIcon";
 import { useFrontendProperties } from "../../../../hooks/useFrontendProperties";
 import { Tooltip } from "@shared/atoms/Tooltip/Tooltip";
-import { useTranscribeAudioKnowledgeFlowV1AudioTranscriptionsPostMutation } from "../../../../slices/knowledgeFlow/knowledgeFlowOpenApi";
+import {
+  knowledgeFlowApi,
+  useTranscribeAudioKnowledgeFlowV1AudioTranscriptionsPostMutation,
+} from "../../../../slices/knowledgeFlow/knowledgeFlowOpenApi";
+import type { store } from "../../../../common/store";
 import { transcribeAudioClip } from "./knowledgeFlowTranscription";
 import styles from "./ManagedChatPage.module.scss";
 
@@ -178,7 +183,7 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
   // against the live message list below, so reasoning streams into the open drawer
   // as deltas arrive. Trace rows open it through TraceDrawerProvider.
   const [selectedTraceKey, setSelectedTraceKey] = useState<string | null>(null);
-  const traceDrawerApi = useMemo(
+  const traceDrawerActions = useMemo(
     () => ({
       openTrace: (entry: TraceEntry) => {
         const skill = entry.kind === "solo" ? skillLoadOf(entry.message) : null;
@@ -241,6 +246,31 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
     modelReadFailed,
     diagramSelection: selectedDiagram,
   });
+  const attachmentNames = useMemo(() => {
+    const names = new Map<string, string>();
+    for (const { documentUid, name } of chat.persistedAttachments) {
+      if (documentUid) names.set(documentUid, name);
+    }
+    return names;
+  }, [chat.persistedAttachments]);
+  const dispatch = useDispatch<typeof store.dispatch>();
+  const loadCorpusDocumentName = useCallback(
+    (uid: string) =>
+      dispatch(async (dispatch, getState) => {
+        const endpoint = knowledgeFlowApi.endpoints.getDocumentMetadataKnowledgeFlowV1DocumentsMetadataDocumentUidGet;
+        const args = { documentUid: encodeURIComponent(uid) };
+        const cached = endpoint.select(args)(getState()).data;
+        const { identity } =
+          cached ??
+          (await readOnce((options) => dispatch(endpoint.initiate(args, options)), AbortSignal.timeout(15_000)));
+        return identity.document_uid === uid ? identity.document_name : undefined;
+      }),
+    [dispatch],
+  );
+  const traceDrawerApi = useMemo(
+    () => ({ ...traceDrawerActions, conversationMessages: chat.messages, attachmentNames, loadCorpusDocumentName }),
+    [traceDrawerActions, chat.messages, attachmentNames, loadCorpusDocumentName],
+  );
   const fork = useConversationFork(
     teamId,
     chat.sessionId,
@@ -268,7 +298,6 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
   const forkPending = preparingFork || forkStatus === "failed";
   const forkSourceId = chat.sessionData?.fork_source_session_id;
   const forkSourceStatus = chat.sessionData?.fork_source_status;
-  const diagramDispatch = useDispatch();
   const knownDiagram = diagramSession?.known;
   const panelCapabilityIds =
     knownDiagram && !chat.capabilityIds.includes(DIAGRAM_CAPABILITY)
@@ -282,7 +311,7 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
     if (selectedDiagram) return;
     const remembered = rememberedDiagram(sessionId);
     if (remembered) {
-      diagramDispatch(selectDiagram({ sessionId, ...remembered }));
+      dispatch(selectDiagram({ sessionId, ...remembered }));
     } else if (forkStatus === "ready") {
       const inherited = chat.threadMessages
         .flatMap((message) => message.uiParts)
@@ -290,19 +319,11 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
         .reverse()
         .find((ref) => !!ref);
       if (inherited) {
-        diagramDispatch(selectDiagram({ sessionId, ref: inherited }));
-        diagramDispatch(requestSidePanelOpen({ capabilityId: DIAGRAM_CAPABILITY, widget: DIAGRAM_CAPABILITY }));
+        dispatch(selectDiagram({ sessionId, ref: inherited }));
+        dispatch(requestSidePanelOpen({ capabilityId: DIAGRAM_CAPABILITY, widget: DIAGRAM_CAPABILITY }));
       }
     }
-  }, [
-    chat.sessionId,
-    chat.isHistorySettled,
-    chat.threadMessages,
-    diagramDispatch,
-    forkPending,
-    forkStatus,
-    selectedDiagram,
-  ]);
+  }, [chat.sessionId, chat.isHistorySettled, chat.threadMessages, dispatch, forkPending, forkStatus, selectedDiagram]);
   useEffect(() => {
     if (chat.sessionId && diagramSelection) rememberDiagram(chat.sessionId, diagramSelection);
   }, [chat.sessionId, diagramSelection]);

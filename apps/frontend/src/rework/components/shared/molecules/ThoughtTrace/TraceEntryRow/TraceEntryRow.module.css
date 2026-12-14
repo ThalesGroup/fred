@@ -176,7 +176,7 @@
   content: "·";
 }
 
-/* Primary text — only notes/errors carry one; tool rows leave it empty. */
+/* Primary text */
 .primary {
   flex: 1;
   min-width: 0;
@@ -185,6 +185,10 @@
   font: var(--font-label-medium);
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.documentName {
+  min-width: min(10ch, 30%);
 }
 
 .primaryPending {
@@ -212,6 +216,12 @@
   font: var(--font-label-medium);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+
+.documentStatus {
+  flex-shrink: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .dot_unavailable {

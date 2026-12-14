@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import { useRef } from "react";
 import { useTranslation } from "react-i18next";
 import type { TraceEntry, TraceStatus } from "../../../../../utils/traceUtils";
 import {
@@ -24,9 +25,10 @@ import {
   skillLoadOf,
   toolDiscriminator,
 } from "../../../../../utils/traceUtils";
-import { useTraceDrawer } from "../traceDrawerContext";
+import { useCorpusDocumentName, useTraceDrawer } from "../traceDrawerContext";
 import { HitlAnswerSummary } from "../../HitlAnswerSummary/HitlAnswerSummary";
 import type { HitlAnswerSummary as Summary } from "@rework/utils/hitlAnswerSummary";
+import { readDocumentTraceName } from "@rework/utils/toolDetailProjection";
 import styles from "./TraceEntryRow.module.css";
 import { skillPresentation } from "@rework/utils/skillPresentation";
 
@@ -54,9 +56,13 @@ export function TraceEntryRow({
   selected,
 }: TraceEntryRowProps) {
   const { t } = useTranslation();
-  const { openTrace } = useTraceDrawer();
+  const { openTrace, conversationMessages, attachmentNames } = useTraceDrawer();
+  const rowRef = useRef<HTMLDivElement>(null);
   const status = statusForEntry(entry, pendingToolCallIds);
   const label = entryLabel(entry, (key) => t(key));
+  const recordedName = readDocumentTraceName(entry, conversationMessages, attachmentNames);
+  const corpusName = useCorpusDocumentName(entry, Boolean(recordedName), rowRef);
+  const documentName = recordedName || corpusName;
   const primary = primaryTextForEntry(entry);
   const secondary = secondaryTextForEntry(entry);
   const skill = entry.kind === "solo" ? skillLoadOf(entry.message) : null;
@@ -97,6 +103,20 @@ export function TraceEntryRow({
   // keep the red status dot but their own label/text, not the crash wording.
   const isCrashLine = entry.kind === "solo" && status === "error";
   const isCancelled = isCancelledByUser(entry);
+  const inactive = inactiveHitlStatus(entry);
+  const rowText = inactive
+    ? t(`rework.hitlPrompt.${inactive}`)
+    : primary ||
+      (isCancelled
+        ? t("rework.chatTrace.cancelledByUser")
+        : isAwaitingConfirmation
+          ? t("rework.chatTrace.awaitingConfirmation")
+          : isPending
+            ? t("rework.chatTrace.running")
+            : isCrashLine
+              ? t("rework.chatTrace.turnFailed")
+              : "");
+  const accessibleText = documentName ? [documentName, rowText].filter(Boolean).join(". ") : primary;
 
   // Safe result metadata distinguishes repeated calls with the same label.
   const discriminator = toolDiscriminator(entry);
@@ -106,11 +126,12 @@ export function TraceEntryRow({
 
   return (
     <div
+      ref={rowRef}
       className={`${styles.row} ${hitlAnswerSummary ? styles.hasAnswer : ""}`}
       role="button"
       tabIndex={0}
       aria-current={selected || undefined}
-      aria-label={`${index !== null ? `${index}. ` : ""}${label}${primary ? `: ${primary}` : ""}${hitlAnswerSummary ? `. ${hitlAnswerSummary.question}: ${hitlAnswerSummary.skipped ? t("rework.hitlPrompt.skipped") : (hitlAnswerSummary.answer ?? "")}` : ""}`}
+      aria-label={`${index !== null ? `${index}. ` : ""}${label}${accessibleText ? `: ${accessibleText}` : ""}${hitlAnswerSummary ? `. ${hitlAnswerSummary.question}: ${hitlAnswerSummary.skipped ? t("rework.hitlPrompt.skipped") : (hitlAnswerSummary.answer ?? "")}` : ""}`}
       onClick={() => openTrace(entry)}
       onKeyDown={(e) => {
         if (e.key === "Enter" || e.key === " ") {
@@ -136,22 +157,17 @@ export function TraceEntryRow({
       {discriminatorText && <span className={styles.discriminator}>{discriminatorText}</span>}
 
       <span
-        className={`${styles.primary} ${isPending || isAwaitingConfirmation ? styles.primaryPending : ""} ${isPending ? styles.primaryRunning : ""} ${isCrashLine ? styles.errorText : ""}`}
+        className={`${styles.primary} ${documentName ? styles.documentName : ""} ${isPending || isAwaitingConfirmation ? styles.primaryPending : ""} ${isPending ? styles.primaryRunning : ""} ${isCrashLine ? styles.errorText : ""}`}
+        title={documentName || undefined}
       >
-        {inactiveHitlStatus(entry)
-          ? t(`rework.hitlPrompt.${inactiveHitlStatus(entry)}`)
-          : primary ||
-            (isCancelled
-              ? t("rework.chatTrace.cancelledByUser")
-              : isAwaitingConfirmation
-                ? t("rework.chatTrace.awaitingConfirmation")
-                : isPending
-                  ? t("rework.chatTrace.running")
-                  : isCrashLine
-                    ? t("rework.chatTrace.turnFailed")
-                    : "")}
+        {documentName || rowText}
       </span>
 
+      {documentName && rowText && (
+        <span className={`${styles.secondary} ${styles.documentStatus}`} title={rowText}>
+          {rowText}
+        </span>
+      )}
       {/* A cancelled tool never ran — its latency is meaningless, so drop it. */}
       {secondary && !isCancelled && <span className={styles.secondary}>{secondary}</span>}
       {hitlAnswerSummary && (

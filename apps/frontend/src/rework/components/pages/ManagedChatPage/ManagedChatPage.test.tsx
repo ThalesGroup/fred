@@ -503,6 +503,39 @@ describe("ManagedChatPage conversation files", () => {
     expect(rail.launchers.find((launcher) => launcher.key === "attachments")?.badgeCount).toBe(1);
     expect(attachmentDrawer.attachments).toEqual([draft]);
   });
+
+  it("names a direct document read using the attachment's ingested document UID", () => {
+    const user: ChatMessage = {
+      session_id: "session-1",
+      exchange_id: "exchange-1",
+      rank: 0,
+      timestamp: "2026-12-14T08:30:00Z",
+      role: "user",
+      channel: "final",
+      parts: [{ type: "text", text: "Read the attachment" }],
+      metadata: { extras: { attachments: [{ attachment_id: "upload-id", name: "Service charter.pdf" }] } },
+    };
+    const read: ChatMessage = {
+      ...user,
+      rank: 1,
+      role: "assistant",
+      channel: "tool_call",
+      parts: [{ type: "tool_call", call_id: "read", name: "read_document", args: { document_uid: "ingested-doc" } }],
+      metadata: {},
+    };
+    const messages = [user, read];
+    chatValue = {
+      ...baseChatValue(messages),
+      persistedAttachments: [{ attachmentId: "upload-id", documentUid: "ingested-doc", name: "Service charter.pdf" }],
+      threadMessages: toThreadMessages(messages, true),
+      waitResponse: true,
+    };
+
+    const html = renderToStaticMarkup(<ManagedChatPage />);
+    expect(html).toContain("rework.chatTrace.toolLabels.capabilities.documents.read_document: Service charter.pdf.");
+    expect(html).toContain(">Service charter.pdf</span>");
+    expect(html).not.toContain("ingested-doc");
+  });
 });
 
 describe("ManagedChatPage conversation title", () => {

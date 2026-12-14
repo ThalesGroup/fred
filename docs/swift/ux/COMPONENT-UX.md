@@ -722,6 +722,13 @@ _(none)_
 **Spec:** [`CHAT-COMPONENT-SPECS.md §1`](../design/CHAT-COMPONENT-SPECS.md)
 **Status:** `Functional`
 
+The document reading row shows the file name next to the localized action. The
+detail drawer shows it under Request. Both can use the conversation's attachment
+inventory in chat and recorded sources or document search and tree results in
+chat and replay. For a successful corpus read with no recorded file name, the
+owner's chat can resolve it via the document metadata API. Unresolved references
+use the generic action in the row.
+
 #### Open UX issues
 
 - **Column width** — `ThoughtTrace` is now in a fixed 210px left column alongside the agent

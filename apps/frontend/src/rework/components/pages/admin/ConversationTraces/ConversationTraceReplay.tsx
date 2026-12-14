@@ -131,7 +131,9 @@ function SavedThread({
       : -1;
 
   return (
-    <TraceDrawerProvider value={{ openTrace: (entry: TraceEntry) => setDetailKey(traceEntryKey(entry)) }}>
+    <TraceDrawerProvider
+      value={{ openTrace: (entry: TraceEntry) => setDetailKey(traceEntryKey(entry)), conversationMessages: history }}
+    >
       {rows.map((row, index) => {
         if (row.role === "hitl_response" && row.hitlAnswerSummary) {
           return <HitlAnswerSummary key={row.id} summary={row.hitlAnswerSummary} />;

@@ -56,6 +56,7 @@ import {
 } from "../../../../../utils/tabularTrace";
 import { parseWebResearchResult, webResearchTarget, webResearchToolKind } from "../../../../../utils/webResearchTrace";
 import phaseStyles from "../phaseBadge.module.css";
+import { useCorpusDocumentName, useTraceDrawer } from "../traceDrawerContext";
 import { formatSqlForDisplay } from "./formatSqlForDisplay";
 import { toolFailureDetail } from "../../../../../utils/toolFailureTrace";
 import {
@@ -331,8 +332,16 @@ function RecordedToolDetail({
   messages?: ChatMessage[];
 }) {
   const { t } = useTranslation();
+  const { attachmentNames } = useTraceDrawer();
   const [showAllSlides, setShowAllSlides] = useState(false);
-  const projection = useMemo(() => projectToolDetail(entry, decoded, messages), [entry, decoded, messages]);
+  const projection = useMemo(
+    () => projectToolDetail(entry, decoded, messages, attachmentNames),
+    [entry, decoded, messages, attachmentNames],
+  );
+  const corpusName = useCorpusDocumentName(
+    entry,
+    projection.request.some(({ label }) => label === "file_name"),
+  );
   const { slides } = projection;
   const remainingSlides = Math.max(0, (slides?.length ?? 0) - INITIAL_SLIDE_COUNT);
   const failure = toolFailureDetail(entry);
@@ -348,6 +357,7 @@ function RecordedToolDetail({
     (fact) =>
       isComplementary(fact) && (sql == null || fact.label !== "sql") && shownResult.get(fact.label) !== fact.value,
   );
+  if (corpusName) request.unshift({ label: "file_name", value: corpusName });
   const failed = entry.result && !toolResultOk(entry.result);
   const isSummary = entry.result && !failed && isSummarizeDocumentTool(toolName(entry.call));
 

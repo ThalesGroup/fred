@@ -19,6 +19,8 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { ChatMessage } from "src/slices/runtime/runtimeOpenApi";
 import type { TraceEntry } from "@rework/utils/traceUtils";
 import { TraceDetailDrawer } from "./TraceDetailDrawer";
+import { ThoughtTrace } from "../ThoughtTrace";
+import { TraceDrawerProvider } from "../traceDrawerContext";
 import i18next from "i18next";
 import en from "src/locales/en/translation.json";
 import fr from "src/locales/fr/translation.json";
@@ -476,12 +478,94 @@ it("shows a known document name and the recorded excerpt without model instructi
   expect(container.textContent).not.toMatch(/internal-id|call this tool again/);
 });
 
-it("resolves a document name from an earlier Graph search result", () => {
+it("shows the file name in the request when the attachment ID differs from the read UID", () => {
+  const entry = toolEntry("read_document", { document_uid: "ingested-doc", max_chars: 100 }, "Notes", "read");
+  const userMessage: ChatMessage = {
+    ...entry.call,
+    rank: 0,
+    role: "user",
+    channel: "final",
+    parts: [],
+    metadata: { extras: { attachments: [{ attachment_id: "upload-id", name: "Notes.txt" }] } },
+  };
+  const attachmentNames = new Map([["ingested-doc", "Notes.txt"]]);
+
+  act(() =>
+    root.render(
+      <TraceDrawerProvider value={{ openTrace: () => {}, attachmentNames }}>
+        <TraceDetailDrawer entry={entry} messages={[userMessage, entry.call, entry.result!]} onClose={() => {}} />
+      </TraceDrawerProvider>,
+    ),
+  );
+
+  const request = container.querySelector('section[aria-label="Request"]');
+  expect(request?.textContent).toContain("file_nameNotes.txt");
+  expect(container.textContent).not.toContain("ingested-doc");
+});
+
+it("resolves a visible corpus read with no recorded file name in the trace and request", async () => {
+  const other = toolEntry(
+    "custom_report",
+    {},
+    { hits: [{ document_uid: "corpus-doc", file_name: "Unrelated.txt" }] },
+    "report",
+  );
+  const entry = toolEntry("read_document", { document_uid: "corpus-doc" }, "Notes", "read");
+  entry.call.rank = 3;
+  entry.result!.rank = 4;
+  const history = [other.call, other.result!, entry.call, entry.result!];
+  const loadCorpusDocumentName = vi.fn().mockResolvedValue("Corpus notes.pdf");
+  const traceContext = { openTrace: () => {}, conversationMessages: history, loadCorpusDocumentName };
+  let makeRowVisible: (() => void) | undefined;
+  vi.stubGlobal(
+    "IntersectionObserver",
+    class {
+      constructor(notify: (records: { isIntersecting: boolean }[]) => void) {
+        makeRowVisible = () => notify([{ isIntersecting: true }]);
+      }
+      observe() {}
+      disconnect() {}
+    },
+  );
+
+  const render = (messages: ChatMessage[], showDrawer = false) =>
+    root.render(
+      <TraceDrawerProvider value={traceContext}>
+        <ThoughtTrace messages={messages} alwaysExpanded />
+        {showDrawer && <TraceDetailDrawer entry={entry} messages={history} onClose={() => {}} />}
+      </TraceDrawerProvider>,
+    );
+  const messages = [entry.call, entry.result!];
+
+  try {
+    act(() => render([entry.call]));
+    expect(makeRowVisible).toBeUndefined();
+    act(() => render(messages));
+    expect(loadCorpusDocumentName).not.toHaveBeenCalled();
+    await act(async () => makeRowVisible!());
+    expect(loadCorpusDocumentName).toHaveBeenCalledExactlyOnceWith("corpus-doc");
+    expect(container.querySelector('[aria-label*="Reading a document: Corpus notes.pdf"]')).not.toBeNull();
+
+    await act(async () => render(messages, true));
+    expect(container.querySelector('section[aria-label="Request"]')?.textContent).toContain(
+      "file_nameCorpus notes.pdf",
+    );
+    expect(container.textContent).not.toContain("corpus-doc");
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it.each([
+  { origin: "with its call", ref: "document_similarity", withCall: true },
+  { origin: "from an orphan similarity result", ref: "document_similarity", withCall: false },
+  { origin: "from an orphan document access result", ref: "document_access", withCall: false },
+])("resolves a document name $origin", ({ ref, withCall }) => {
   const search = toolEntry(
     "find_similar_passages",
     {},
     {
-      tool_ref: "find_similar_passages",
+      tool_ref: ref,
       is_error: false,
       blocks: [{ kind: "json", data: { hits: [{ uid: "doc-1", file_name: "Reporting.pdf" }] } }],
     },
@@ -499,7 +583,7 @@ it("resolves a document name from an earlier Graph search result", () => {
     root.render(
       <TraceDetailDrawer
         entry={entry}
-        messages={[search.call, search.result!, entry.call, entry.result!]}
+        messages={[...(withCall ? [search.call] : []), search.result!, entry.call, entry.result!]}
         onClose={() => {}}
       />,
     ),
