@@ -29,7 +29,7 @@ import {
 import styles from "./ConversationSearchDialog.module.css";
 
 const MAX_QUERY_LENGTH = 200;
-const SEARCH_DEBOUNCE_MS = 350;
+const SEARCH_DEBOUNCE_MS = 700;
 const RESULTS_PER_GROUP = 5;
 const label = "rework.sidebar.chatList.search";
 
