@@ -489,10 +489,12 @@ export CONFIG_FILE=./config/configuration.yaml
 make run HOST=127.0.0.1
 ```
 
-In VS Code, run the **All Services** task for the same local setup. It pins
-`configuration.yaml`, runs the migrations in order, then starts the three APIs
-and Vite on loopback in separate terminals. It skips Temporal workers. Use
-**All Services PROD** for the separate production-like setup.
+In VS Code, both **All Services [env local]** and **All Services [env server]**
+use the backend profiles selected by their `config/.env` files. Use a shared
+PostgreSQL database with Temporal for these profiles. Both tasks start the APIs,
+workers and Vite without migrations. The local task binds the APIs and Vite to
+loopback. For a database that needs a schema upgrade, run `make db-upgrade`
+separately with the intended backend profiles.
 
 Before starting services individually, run `make db-upgrade` at the root.
 Keep the same `CONFIG_FILE` export in each terminal for SQLite.

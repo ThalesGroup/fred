@@ -900,6 +900,29 @@ See `docs/swift/design/FILESYSTEM.md`.
 **Session metadata:**
 
 - `GET /teams/{team_id}/sessions`, `POST`, `PATCH`, `DELETE`
+- `POST /teams/{team_id}/conversation-search` (2026-12-10) takes a text query and
+  optional continuation cursor and result limit (1 to 5). It requires
+  `can_read_conversations` and uses the authenticated owner's visible managed
+  sessions in the canonical space. The control plane scans batches of up to
+  50 sessions, newest-created first, until the requested group is ready or
+  history is exhausted. An omitted limit keeps the single-batch response for
+  older clients. Each group has up to 60 seconds after the access check. A
+  `timed_out` response includes any completed results and a cursor to resume
+  from the last completed work. Runtime calls have their own deadlines, and
+  unreachable history is reported with `history_unavailable`. The frontend
+  proxy allows 75 seconds for authentication and the search response.
+  The workload-only runtime route trusts the exact batch authorized by the
+  configured control-plane identity and filters by history owner and space.
+  The compatibility route rechecks candidate IDs against product visibility
+  for calls using a user credential. Persisted user messages, free-text user
+  answers to an approval or clarification, and final assistant replies are eligible.
+  For user turns launched with a prompt command, search uses the command and
+  text shown in the message bubble. The expanded prompt is kept for replay.
+- Search results (2026-12-11) include the agent's current or retained display
+  name. A runtime returns the newest matching message's history rank and
+  timestamp and counts distinct matching message rows per conversation.
+  The rank is scoped to the session. Older runtime responses can omit these
+  fields during rollout, in which case a result opens the conversation normally.
 
 **Bootstrap:**
 

@@ -2,10 +2,19 @@
   "version": "2.0.0",
   "tasks": [
     {
-      "label": "All Services",
-      "dependsOn": ["Local SQLite migrations", "Local services"],
-      "dependsOrder": "sequence",
-      "detail": "Migrate shared SQLite, then start the three APIs and frontend without Temporal workers.",
+      "label": "All Services [env local]",
+      "dependsOn": [
+        "Local Control Plane",
+        "Local fred-agents",
+        "Local Knowledge Flow",
+        "Local frontend",
+        "Local Control Plane worker",
+        "Local fred-agents worker",
+        "Local Knowledge Flow worker"
+      ],
+      "dependsOrder": "parallel",
+      "detail": "Start the APIs, workers and frontend with the local .env profiles and skip database migrations.",
+      "group": { "kind": "build", "isDefault": true },
       "problemMatcher": [],
       "icon": {
         "id": "rocket",
@@ -13,30 +22,15 @@
       }
     },
     {
-      "label": "Local SQLite migrations",
-      "hide": true,
-      "type": "process",
-      "command": "make",
-      "args": ["db-upgrade", "CONFIG_FILE=./config/configuration.yaml", "ALEMBIC_CONFIG_FILE=", "DATABASE_URL="],
-      "problemMatcher": []
-    },
-    {
-      "label": "Local services",
-      "hide": true,
-      "dependsOn": ["Local Control Plane", "Local fred-agents", "Local Knowledge Flow", "Local frontend"],
-      "dependsOrder": "parallel",
-      "problemMatcher": []
-    },
-    {
       "label": "Local Control Plane",
       "hide": true,
       "type": "process",
-      "command": "make",
+      "command": "/bin/bash",
       "args": [
-        "-C", "apps/control-plane-backend", "-o", "db-upgrade", "run",
-        "CONFIG_FILE=./config/configuration.yaml", "ALEMBIC_CONFIG_FILE=", "DATABASE_URL=",
+        "${workspaceFolder}/scripts/vscode-run-service.sh", ":8222", "make", "-o", "db-upgrade", "rrun",
         "HOST=127.0.0.1", "PORT=8222"
       ],
+      "options": { "cwd": "${workspaceFolder}/apps/control-plane-backend" },
       "problemMatcher": [],
       "presentation": { "panel": "dedicated" }
     },
@@ -44,12 +38,12 @@
       "label": "Local fred-agents",
       "hide": true,
       "type": "process",
-      "command": "make",
+      "command": "/bin/bash",
       "args": [
-        "-C", "apps/fred-agents", "-o", "db-upgrade", "run",
-        "CONFIG_FILE=./config/configuration.yaml", "ALEMBIC_CONFIG_FILE=", "DATABASE_URL=",
+        "${workspaceFolder}/scripts/vscode-run-service.sh", ":8000", "make", "-o", "db-upgrade", "rrun",
         "HOST=127.0.0.1", "PORT=8000"
       ],
+      "options": { "cwd": "${workspaceFolder}/apps/fred-agents" },
       "problemMatcher": [],
       "presentation": { "panel": "dedicated" }
     },
@@ -57,12 +51,12 @@
       "label": "Local Knowledge Flow",
       "hide": true,
       "type": "process",
-      "command": "make",
+      "command": "/bin/bash",
       "args": [
-        "-C", "apps/knowledge-flow-backend", "-o", "db-upgrade", "run",
-        "CONFIG_FILE=./config/configuration.yaml", "ALEMBIC_CONFIG_FILE=", "DATABASE_URL=",
+        "${workspaceFolder}/scripts/vscode-run-service.sh", ":8111", "make", "-o", "db-upgrade", "rrun",
         "HOST=127.0.0.1", "PORT=8111"
       ],
+      "options": { "cwd": "${workspaceFolder}/apps/knowledge-flow-backend" },
       "problemMatcher": [],
       "presentation": { "panel": "dedicated" }
     },
@@ -70,10 +64,10 @@
       "label": "Local frontend",
       "hide": true,
       "type": "process",
-      "command": "bash",
+      "command": "/bin/bash",
       "args": [
         "-c",
-        "if [ -z \"$NVM_DIR\" ]; then export NVM_DIR=\"$HOME/.nvm\"; fi; if [ -s \"$NVM_DIR/nvm.sh\" ]; then . \"$NVM_DIR/nvm.sh\" --no-use && nvm use || exit $?; fi; exec env VITE_BACKEND_URL_FRED_AGENTS=http://127.0.0.1:8000 make run"
+        "if [ -z \"$NVM_DIR\" ]; then export NVM_DIR=\"$HOME/.nvm\"; fi; if [ -s \"$NVM_DIR/nvm.sh\" ]; then . \"$NVM_DIR/nvm.sh\" --no-use && nvm use || exit $?; fi; exec /bin/bash ../../scripts/vscode-run-service.sh :5173 env VITE_BACKEND_URL_FRED_AGENTS=http://127.0.0.1:8000 make run"
       ],
       "options": {
         "cwd": "${workspaceFolder}/apps/frontend",
@@ -83,15 +77,49 @@
       "presentation": { "panel": "dedicated" }
     },
     {
-      "label": "All Services PROD",
+      "label": "Local Control Plane worker",
+      "hide": true,
+      "type": "process",
+      "command": "/bin/bash",
+      "args": [
+        "-c",
+        "unset CONFIG_FILE DATABASE_URL ALEMBIC_CONFIG_FILE; exec make run-worker WORKER_CONFIG_FILE="
+      ],
+      "options": { "cwd": "${workspaceFolder}/apps/control-plane-backend" },
+      "problemMatcher": [],
+      "presentation": { "panel": "dedicated" }
+    },
+    {
+      "label": "Local fred-agents worker",
+      "hide": true,
+      "type": "process",
+      "command": "/bin/bash",
+      "args": ["-c", "unset CONFIG_FILE DATABASE_URL ALEMBIC_CONFIG_FILE; exec make run-worker"],
+      "options": { "cwd": "${workspaceFolder}/apps/fred-agents" },
+      "problemMatcher": [],
+      "presentation": { "panel": "dedicated" }
+    },
+    {
+      "label": "Local Knowledge Flow worker",
+      "hide": true,
+      "type": "process",
+      "command": "/bin/bash",
+      "args": ["${workspaceFolder}/scripts/vscode-run-service.sh", ":9112", "make", "run-worker"],
+      "options": { "cwd": "${workspaceFolder}/apps/knowledge-flow-backend" },
+      "problemMatcher": [],
+      "presentation": { "panel": "dedicated" }
+    },
+    {
+      "label": "All Services [env server]",
+      "detail": "Start the APIs, workers and frontend with the backend .env profiles and skip database migrations.",
       "dependsOn": [
-        "fred-agents-prod",
-        "knowledge-flow-backend-prod",
-        "frontend",
-        "kf-worker",
-        "fred-agents-worker-prod",
-        "control-plane-prod",
-        "control-plane-worker-prod"
+        "Server Control Plane",
+        "Server fred-agents",
+        "Server Knowledge Flow",
+        "Server frontend",
+        "Server Control Plane worker",
+        "Server fred-agents worker",
+        "Server Knowledge Flow worker"
       ],
       "dependsOrder": "parallel",
       "problemMatcher": [],
@@ -122,12 +150,13 @@
       }
     },
     {
-      "label": "fred-agents-prod",
-      "type": "shell",
-      "command": "bash",
+      "label": "Server fred-agents",
+      "hide": true,
+      "type": "process",
+      "command": "/bin/bash",
       "args": [
-        "-lc",
-        "set -m; _cleanup(){ kill -- -$$ 2>/dev/null; }; trap _cleanup EXIT INT TERM EXIT INT TERM; pids=$(lsof -tiTCP:8000 -sTCP:LISTEN 2>/dev/null); [ -n \"$pids\" ] && kill $pids; make rrun-prod"
+        "${workspaceFolder}/scripts/vscode-run-service.sh", ":8000", "make", "-o", "db-upgrade", "rrun",
+        "PORT=8000"
       ],
       "options": {
         "cwd": "${workspaceFolder}/apps/fred-agents"
@@ -164,12 +193,13 @@
       }
     },
     {
-      "label": "knowledge-flow-backend-prod",
-      "type": "shell",
-      "command": "bash",
+      "label": "Server Knowledge Flow",
+      "hide": true,
+      "type": "process",
+      "command": "/bin/bash",
       "args": [
-        "-lc",
-        "set -m; _cleanup(){ kill -- -$$ 2>/dev/null; }; trap _cleanup EXIT INT TERM EXIT INT TERM; pids=$(lsof -tiTCP:8111 -sTCP:LISTEN 2>/dev/null); [ -n \"$pids\" ] && kill $pids; make rrun-prod PORT=8111"
+        "${workspaceFolder}/scripts/vscode-run-service.sh", ":8111", "make", "-o", "db-upgrade", "rrun",
+        "PORT=8111"
       ],
       "options": {
         "cwd": "${workspaceFolder}/apps/knowledge-flow-backend"
@@ -206,12 +236,13 @@
       }
     },
     {
-      "label": "control-plane-prod",
-      "type": "shell",
-      "command": "bash",
+      "label": "Server Control Plane",
+      "hide": true,
+      "type": "process",
+      "command": "/bin/bash",
       "args": [
-        "-lc",
-        "set -m; _cleanup(){ kill -- -$$ 2>/dev/null; }; trap _cleanup EXIT INT TERM EXIT INT TERM; pids=$(lsof -tiTCP:8222 -sTCP:LISTEN 2>/dev/null); [ -n \"$pids\" ] && kill $pids; make rrun-prod PORT=8222"
+        "${workspaceFolder}/scripts/vscode-run-service.sh", ":8222", "make", "-o", "db-upgrade", "rrun",
+        "PORT=8222"
       ],
       "options": {
         "cwd": "${workspaceFolder}/apps/control-plane-backend"
@@ -227,12 +258,13 @@
       }
     },
     {
-      "label": "control-plane-worker-prod",
-      "type": "shell",
-      "command": "bash",
+      "label": "Server Control Plane worker",
+      "hide": true,
+      "type": "process",
+      "command": "/bin/bash",
       "args": [
-        "-lc",
-        "set -m; _cleanup(){ kill -- -$$ 2>/dev/null; }; trap _cleanup EXIT INT TERM; make run-worker-prod"
+        "-c",
+        "unset CONFIG_FILE DATABASE_URL ALEMBIC_CONFIG_FILE; exec make run-worker WORKER_CONFIG_FILE="
       ],
       "options": {
         "cwd": "${workspaceFolder}/apps/control-plane-backend"
@@ -248,12 +280,12 @@
       }
     },
     {
-      "label": "kf-worker",
-      "type": "shell",
-      "command": "bash",
+      "label": "Server Knowledge Flow worker",
+      "hide": true,
+      "type": "process",
+      "command": "/bin/bash",
       "args": [
-        "-lc",
-        "set -m; _cleanup(){ kill -- -$$ 2>/dev/null; }; trap _cleanup EXIT INT TERM EXIT INT TERM; pids=$(lsof -tiTCP:9112 -sTCP:LISTEN 2>/dev/null); [ -n \"$pids\" ] && kill $pids; make run-worker"
+        "${workspaceFolder}/scripts/vscode-run-service.sh", ":9112", "make", "run-worker"
       ],
       "options": {
         "cwd": "${workspaceFolder}/apps/knowledge-flow-backend"
@@ -269,12 +301,13 @@
       }
     },
     {
-      "label": "fred-agents-worker",
-      "type": "shell",
-      "command": "bash",
+      "label": "Server fred-agents worker",
+      "hide": true,
+      "type": "process",
+      "command": "/bin/bash",
       "args": [
-        "-lc",
-        "set -m; _cleanup(){ kill -- -$$ 2>/dev/null; }; trap _cleanup EXIT INT TERM; make run-worker"
+        "-c",
+        "unset CONFIG_FILE DATABASE_URL ALEMBIC_CONFIG_FILE; exec make run-worker"
       ],
       "options": {
         "cwd": "${workspaceFolder}/apps/fred-agents"
@@ -290,33 +323,13 @@
       }
     },
     {
-      "label": "fred-agents-worker-prod",
-      "type": "shell",
-      "command": "bash",
+      "label": "Server frontend",
+      "hide": true,
+      "type": "process",
+      "command": "/bin/bash",
       "args": [
         "-lc",
-        "set -m; _cleanup(){ kill -- -$$ 2>/dev/null; }; trap _cleanup EXIT INT TERM; make run-worker-prod"
-      ],
-      "options": {
-        "cwd": "${workspaceFolder}/apps/fred-agents"
-      },
-      "problemMatcher": [],
-      "presentation": {
-        "panel": "new",
-        "reveal": "always"
-      },
-      "icon": {
-        "id": "filter",
-        "color": "terminal.ansiMagenta"
-      }
-    },
-    {
-      "label": "frontend",
-      "type": "shell",
-      "command": "bash",
-      "args": [
-        "-lc",
-        "set -m; export NVM_DIR=\"${NVM_DIR:-$HOME/.nvm}\"; if [ -s \"$NVM_DIR/nvm.sh\" ]; then . \"$NVM_DIR/nvm.sh\" --no-use && nvm use || exit $?; fi; _cleanup(){ kill -- -$$ 2>/dev/null; }; trap _cleanup EXIT INT TERM EXIT INT TERM; pids=$(lsof -tiTCP:5173 -sTCP:LISTEN 2>/dev/null); [ -n \"$pids\" ] && kill $pids; make run"
+        "export NVM_DIR=\"${NVM_DIR:-$HOME/.nvm}\"; if [ -s \"$NVM_DIR/nvm.sh\" ]; then . \"$NVM_DIR/nvm.sh\" --no-use && nvm use || exit $?; fi; exec /bin/bash ../../scripts/vscode-run-service.sh :5173 env make run"
       ],
       "options": {
         "cwd": "${workspaceFolder}/apps/frontend"

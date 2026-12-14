@@ -29,7 +29,8 @@ in the existing inline `path = "..."` source format so Make can discover them.
 `rrun-prod` selects the production-like configuration for local development;
 deployed services and `make run-prod` do not enable the reloader.
 
-VS Code's **All Services PROD** tasks use these same Make targets. The Python
+VS Code's **All Services [env local]** and **All Services [env server]** tasks
+use these same Make targets. The Python
 launch configurations run a single worker without reload for stable breakpoints;
 restart the debug session after edits. Use the tasks when hot reload is needed.
 Debugger ports are unchanged.

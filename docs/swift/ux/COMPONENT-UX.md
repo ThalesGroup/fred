@@ -2524,6 +2524,22 @@ _(none yet)_
 
 ---
 
+### Conversation search in `ChatList`
+
+In the personal or team sidebar, the search icon sits to the right of the
+group-by-agent control. It opens a focused search dialog. Each result shows the
+agent icon and bold name, the conversation title, the message date, and an
+excerpt with the matching text in bold. Selecting it opens the matching message
+with a brief highlight. Search includes the current owner's text and code in
+delivered user messages and final replies. The dialog shows up to five results
+at a time and requests the next group in the background. The control plane
+scans the underlying history batches in that request. **Show more results**
+reveals the prepared group immediately, including a shorter final group.
+Changing the query or closing the dialog cancels the request. A timed-out
+request can resume from its last cursor. After showing the final result and
+counting all accessible history, the dialog displays the total number of
+matching messages. It reports when some history is unavailable.
+
 ### Delete confirmation in `ChatList` (2026-07-26)
 
 **Location:**

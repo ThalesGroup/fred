@@ -320,19 +320,25 @@ def complete_provider(_ctx, _param, incomplete: str) -> list[CompletionItem]:
     return [CompletionItem(p) for p in providers if p.startswith(incomplete)]
 
 
-def complete_vscode_task(_ctx, _param, incomplete: str) -> list[CompletionItem]:
+def read_worktree_vscode_tasks(wt: Path) -> dict:
+    # Task commands depend on scripts and Make targets from the same revision.
+    return json.loads(run_quiet(["git", "show", "HEAD:.vscode/tasks.json"], cwd=wt).stdout)
+
+
+def complete_vscode_task(ctx, _param, incomplete: str) -> list[CompletionItem]:
     """Autocomplete VSCode task labels from .vscode/tasks.json."""
-    tasks_file = FRED_ROOT / ".vscode" / "tasks.json"
-    if not tasks_file.exists():
-        return []
     try:
-        tasks = json.loads(tasks_file.read_text())
+        tasks = (
+            read_worktree_vscode_tasks(Path.cwd())
+            if ctx.info_name == "patch-wt"
+            else json.loads((FRED_ROOT / ".vscode" / "tasks.json").read_text())
+        )
         return [
             CompletionItem(t["label"])
             for t in tasks.get("tasks", [])
             if "label" in t and t["label"].startswith(incomplete)
         ]
-    except (json.JSONDecodeError, KeyError):
+    except (OSError, subprocess.CalledProcessError, json.JSONDecodeError, KeyError):
         return []
 
 
@@ -399,13 +405,13 @@ def patch_launch_json(wt: Path, ports: dict[str, int]) -> None:
 
 
 def patch_vscode_tasks(wt: Path, ports: dict[str, int], autorun_task: str | None = None) -> None:
-    """Patch the existing .vscode/tasks.json: replace default ports with worktree ports,
+    """Use the worktree's committed VS Code tasks: replace default ports with worktree ports,
     inject VITE_PORT for the frontend task, and optionally mark a task to run on folder open."""
     tasks_file = wt / ".vscode" / "tasks.json"
-    if not tasks_file.exists():
-        raise click.ClickException(f"tasks.json not found at {tasks_file}")
-
-    tasks = json.loads(tasks_file.read_text())
+    try:
+        tasks = read_worktree_vscode_tasks(wt)
+    except (subprocess.CalledProcessError, json.JSONDecodeError) as error:
+        raise click.ClickException(f"Cannot read the committed .vscode/tasks.json in {wt}") from error
 
     # Port replacement map: default port -> worktree port
     port_map = {str(DEFAULT_PORTS[svc]): str(ports[svc]) for svc in ALL_SERVICES}
@@ -585,16 +591,15 @@ def apply_patch_pipeline(wt: Path, branch: str, ports: dict[str, int], autorun_t
             cfg_path.write_text(patched)
             info(f"Patched {cfg_path.relative_to(wt)}")
 
-    # Copy .vscode from main repo (ensures latest tasks.json) then patch
     vscode_dir = wt / ".vscode"
     vscode_dir.mkdir(exist_ok=True)
+    patch_vscode_tasks(wt, ports, autorun_task)
     for f in (FRED_ROOT / ".vscode").iterdir():
-        if f.is_file():
+        if f.is_file() and f.name != "tasks.json":
             shutil.copy2(f, vscode_dir / f.name)
 
     color = pick_color()
     patch_workspace_file(wt, color, branch)
-    patch_vscode_tasks(wt, ports, autorun_task)
     patch_launch_json(wt, ports)
     ok("VSCode config patched")
 
@@ -728,7 +733,7 @@ def cli():
     type=str,
     default=None,
     shell_complete=complete_vscode_task,
-    help="VSCode task label to run automatically when the worktree folder is opened (e.g. 'All Services PROD')",
+    help="VSCode task label from the selected branch to run when the worktree is opened",
 )
 @click.option(
     "-f",
@@ -867,7 +872,7 @@ def create(
     click.echo(f"  {click.style('CP:', bold=True)}        " + click.style(f"http://localhost:{ports['control-plane-backend']}/control-plane/v1/docs", fg="cyan"))
     click.echo(f"  {click.style('Frontend:', bold=True)} " + click.style(f"http://localhost:{ports['frontend']}", fg="cyan"))
     click.echo()
-    click.echo(f"  {click.style('▶', fg='yellow')} Ctrl+Shift+P › Tasks: Run Task › " + click.style(f"All Services (wt: {branch})", fg="yellow"))
+    click.echo(f"  {click.style('▶', fg='yellow')} Ctrl+Shift+P › Tasks: Run Task")
     click.echo(bar)
 
 

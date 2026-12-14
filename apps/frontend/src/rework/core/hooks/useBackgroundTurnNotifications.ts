@@ -23,8 +23,14 @@ import { controlPlaneApi } from "../../../slices/controlPlane/controlPlaneOpenAp
 import type { AppState } from "../../../common/store";
 import { subscribeBackgroundSettled } from "./backgroundTurns";
 
-export function conversationHref(teamId: string | undefined, agentInstanceId: string, sessionId: string): string {
-  return `/team/${teamId}/managed-chat/${agentInstanceId}?session=${encodeURIComponent(sessionId)}`;
+export function conversationHref(
+  teamId: string | undefined,
+  agentInstanceId: string,
+  sessionId: string,
+  messageRank?: number | null,
+): string {
+  const message = messageRank == null ? "" : `&message=${messageRank}`;
+  return `/team/${teamId}/managed-chat/${agentInstanceId}?session=${encodeURIComponent(sessionId)}${message}`;
 }
 
 // Read the list already cached by the sidebar without delaying the toast on a network request.

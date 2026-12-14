@@ -40,6 +40,7 @@ interface ConversationThreadProps {
   onRetryHitlAvailability?: () => void;
   onRetryPendingMessage?: (messageId: string) => void;
   messages: ThreadMessage[];
+  searchMatch?: { rank: number; key: string };
   sessionId?: string | null;
   sessionAttachments?: readonly SessionAttachment[];
   hasAttachmentInventory?: boolean;
@@ -86,6 +87,7 @@ export const ConversationThread = memo(function ConversationThread({
   onRetryHitlAvailability,
   onRetryPendingMessage,
   messages,
+  searchMatch,
   sessionId,
   sessionAttachments,
   hasAttachmentInventory = false,
@@ -139,8 +141,9 @@ export const ConversationThread = memo(function ConversationThread({
   return (
     <ChatMessagesArea isEmpty={messages.length === 0 && !isStreaming} isLoading={isLoading} emptyState={emptyState}>
       {messages.map((msg) => {
+        const matched = searchMatch != null && msg.historyRanks?.includes(searchMatch.rank);
         if (msg.role === "hitl_response" && msg.hitlAnswerSummary) {
-          return <HitlAnswerSummary key={msg.id} summary={msg.hitlAnswerSummary} />;
+          return <HitlAnswerSummary key={msg.id} summary={msg.hitlAnswerSummary} searchMatch={matched} />;
         }
         if (msg.role === "user" || msg.role === "hitl_response") {
           // hitl_response's `text` is the raw persisted choice_id ("proceed" /
@@ -160,6 +163,7 @@ export const ConversationThread = memo(function ConversationThread({
             <UserTurn
               key={`${sessionId ?? ""}/${msg.id}`}
               turnId={msg.role === "user" ? msg.id : undefined}
+              searchMatch={matched}
               text={key ? t(key) : msg.text}
               steeringState={msg.steeringState}
               onRetryPending={
@@ -201,9 +205,16 @@ export const ConversationThread = memo(function ConversationThread({
         const { policyError, terminalError } = chatFailureMessages(msg.traceMessages);
         const errorRef = terminalError?.metadata?.support_error_ref;
         const contentNotice = policyError?.metadata?.content_notice;
+        const matchedCall =
+          searchMatch &&
+          Object.entries(msg.hitlAnswerSummariesByCallId ?? {}).find(
+            ([, answer]) => answer.historyRank === searchMatch.rank,
+          );
         return (
           <Fragment key={msg.id}>
             <AssistantTurn
+              searchMatch={matched}
+              searchMatchCall={searchMatch && matchedCall && { callId: matchedCall[0], key: searchMatch.key }}
               inheritedLocalDocuments={msg.inheritedLocalDocuments}
               forkExchangeId={
                 !readOnly && msg.forkExchangeId && forkAnchors?.has(msg.forkExchangeId) ? msg.forkExchangeId : undefined
