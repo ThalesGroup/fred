@@ -26,8 +26,8 @@ Deploy the updated frontend through the normal procedure.
 ## Validation
 
 Ask an agent with document reading enabled to read an attachment. Expand the
-trace and check that the reading step shows the attachment name. Reopen the
-conversation and check the same step again.
+trace and check the attachment name in the reading step. Open the step and
+check the same name under Request. Reopen the conversation and check both views.
 
 ## Rollback
 

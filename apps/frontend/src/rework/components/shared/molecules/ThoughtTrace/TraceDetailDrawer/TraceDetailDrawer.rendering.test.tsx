@@ -19,6 +19,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { ChatMessage } from "src/slices/runtime/runtimeOpenApi";
 import type { TraceEntry } from "@rework/utils/traceUtils";
 import { TraceDetailDrawer } from "./TraceDetailDrawer";
+import { TraceDrawerProvider } from "../traceDrawerContext";
 import i18next from "i18next";
 import en from "src/locales/en/translation.json";
 import fr from "src/locales/fr/translation.json";
@@ -474,6 +475,31 @@ it("shows a known document name and the recorded excerpt without model instructi
   expect(container.textContent).toContain("total_chars200");
   expect(container.textContent).toContain("next_offset61");
   expect(container.textContent).not.toMatch(/internal-id|call this tool again/);
+});
+
+it("shows the file name in the request when the attachment ID differs from the read UID", () => {
+  const entry = toolEntry("read_document", { document_uid: "ingested-doc", max_chars: 100 }, "Notes", "read");
+  const userMessage: ChatMessage = {
+    ...entry.call,
+    rank: 0,
+    role: "user",
+    channel: "final",
+    parts: [],
+    metadata: { extras: { attachments: [{ attachment_id: "upload-id", name: "Notes.txt" }] } },
+  };
+  const attachmentNames = new Map([["ingested-doc", "Notes.txt"]]);
+
+  act(() =>
+    root.render(
+      <TraceDrawerProvider value={{ openTrace: () => {}, attachmentNames }}>
+        <TraceDetailDrawer entry={entry} messages={[userMessage, entry.call, entry.result!]} onClose={() => {}} />
+      </TraceDrawerProvider>,
+    ),
+  );
+
+  const request = container.querySelector('section[aria-label="Request"]');
+  expect(request?.textContent).toContain("file_nameNotes.txt");
+  expect(container.textContent).not.toContain("ingested-doc");
 });
 
 it("resolves a document name from an earlier Graph search result", () => {
