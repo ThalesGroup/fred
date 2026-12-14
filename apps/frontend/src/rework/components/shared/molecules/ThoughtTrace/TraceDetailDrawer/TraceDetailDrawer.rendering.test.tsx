@@ -556,12 +556,16 @@ it("resolves a visible corpus read with no recorded file name in the trace and r
   }
 });
 
-it("resolves a document name from an earlier Graph search result", () => {
+it.each([
+  { origin: "with its call", ref: "document_similarity", withCall: true },
+  { origin: "from an orphan similarity result", ref: "document_similarity", withCall: false },
+  { origin: "from an orphan document access result", ref: "document_access", withCall: false },
+])("resolves a document name $origin", ({ ref, withCall }) => {
   const search = toolEntry(
     "find_similar_passages",
     {},
     {
-      tool_ref: "find_similar_passages",
+      tool_ref: ref,
       is_error: false,
       blocks: [{ kind: "json", data: { hits: [{ uid: "doc-1", file_name: "Reporting.pdf" }] } }],
     },
@@ -579,7 +583,7 @@ it("resolves a document name from an earlier Graph search result", () => {
     root.render(
       <TraceDetailDrawer
         entry={entry}
-        messages={[search.call, search.result!, entry.call, entry.result!]}
+        messages={[...(withCall ? [search.call] : []), search.result!, entry.call, entry.result!]}
         onClose={() => {}}
       />,
     ),

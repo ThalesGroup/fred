@@ -121,19 +121,25 @@ const DOCUMENT_DISCOVERY_TOOLS = new Set([
   "similarity_search",
   "find_similar_passages",
 ]);
+const DISCOVERY_TOOL_REFS = new Set(["document_access", "document_similarity"]);
 
 // Reuse names from immutable discovery results across streamed message updates.
 const discoveryResultNames = new WeakMap<ChatMessage, ReadonlyMap<string, string>>();
 
-function discoveredDocumentName(message: ChatMessage, uid: string, tool: string): string | undefined {
+function discoveredDocumentName(message: ChatMessage, uid: string, tool?: string): string | undefined {
+  if (tool !== undefined && !DOCUMENT_DISCOVERY_TOOLS.has(tool)) return undefined;
   const cached = discoveryResultNames.get(message);
   if (cached) return cached.get(uid);
 
   const raw = toolResultContent(message);
   if (raw.length > TOOL_PREVIEW_LIMIT || !raw.includes(uid)) return undefined;
-  const { content, payload } = decodeToolResult(raw);
+  // A replay window may retain a Graph result after losing its paired call.
+  const producer = tool ?? detailToolName(/^\s*\{\s*"tool_ref"\s*:\s*"([\w.]+)"/.exec(raw.slice(0, 160))?.[1] ?? "");
+  if (!DOCUMENT_DISCOVERY_TOOLS.has(producer) && !DISCOVERY_TOOL_REFS.has(producer)) return undefined;
+  const { content, payload, toolRef } = decodeToolResult(raw);
+  if (tool === undefined && detailToolName(toolRef ?? "") !== producer) return undefined;
   const names = new Map<string, string>();
-  if (tool === "list_document_tree") {
+  if (producer === "list_document_tree") {
     for (const folder of parseDocumentTreeTrace(content)?.folders ?? []) {
       for (const document of folder.documents) {
         if (!names.has(document.uid)) names.set(document.uid, document.name);
@@ -169,15 +175,13 @@ function sourceDocumentName(
     else last = middle;
   }
   const start = Math.max(0, first - 250);
-  const discoveryCalls = new Map<string, Map<string, string>>();
+  const recordedCalls = new Map<string, Map<string, string>>();
   for (let index = start; index < first; index++) {
     const message = messages[index];
     if (message.session_id !== call.session_id || !isToolCall(message)) continue;
-    const tool = detailToolName(toolName(message));
-    if (!DOCUMENT_DISCOVERY_TOOLS.has(tool)) continue;
-    const calls = discoveryCalls.get(message.exchange_id) ?? new Map<string, string>();
-    calls.set(toolCallId(message), tool);
-    discoveryCalls.set(message.exchange_id, calls);
+    const calls = recordedCalls.get(message.exchange_id) ?? new Map<string, string>();
+    calls.set(toolCallId(message), detailToolName(toolName(message)));
+    recordedCalls.set(message.exchange_id, calls);
   }
   for (let index = first - 1; index >= start; index--) {
     const message = messages[index];
@@ -193,8 +197,7 @@ function sourceDocumentName(
     const source = message.metadata?.sources?.find((item) => item.uid === uid);
     if (source?.file_name) return source.file_name;
     if (!isToolResult(message) || !toolResultOk(message)) continue;
-    const tool = discoveryCalls.get(message.exchange_id)?.get(toolResultId(message));
-    if (!tool) continue;
+    const tool = recordedCalls.get(message.exchange_id)?.get(toolResultId(message));
     const name = discoveredDocumentName(message, uid, tool);
     if (name) return name;
   }
@@ -255,14 +258,11 @@ function parseToolPayload(content: string): unknown {
   }
 }
 
-export function decodeToolResult(content: string): { content: string; payload: unknown } {
+export function decodeToolResult(content: string): { content: string; payload: unknown; toolRef?: string } {
   const payload = parseToolPayload(content);
   const blocks = get(payload, "blocks");
-  if (
-    typeof get(payload, "tool_ref") !== "string" ||
-    !Array.isArray(blocks) ||
-    typeof get(payload, "is_error") !== "boolean"
-  )
+  const toolRef = get(payload, "tool_ref");
+  if (typeof toolRef !== "string" || !Array.isArray(blocks) || typeof get(payload, "is_error") !== "boolean")
     return { content, payload };
   if (get(payload, "is_error")) return { content: "", payload: undefined };
 
@@ -278,6 +278,7 @@ export function decodeToolResult(content: string): { content: string; payload: u
   return {
     content: outputs.length === 1 ? (outputs[0].text ?? content) : content,
     payload: values.length > 1 ? values : values[0],
+    toolRef,
   };
 }
 
