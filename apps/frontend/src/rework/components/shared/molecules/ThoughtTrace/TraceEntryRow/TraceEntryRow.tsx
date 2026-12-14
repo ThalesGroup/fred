@@ -150,13 +150,17 @@ export function TraceEntryRow({
       {discriminatorText && <span className={styles.discriminator}>{discriminatorText}</span>}
 
       <span
-        className={`${styles.primary} ${isPending || isAwaitingConfirmation ? styles.primaryPending : ""} ${isPending ? styles.primaryRunning : ""} ${isCrashLine ? styles.errorText : ""}`}
+        className={`${styles.primary} ${documentName ? styles.documentName : ""} ${isPending || isAwaitingConfirmation ? styles.primaryPending : ""} ${isPending ? styles.primaryRunning : ""} ${isCrashLine ? styles.errorText : ""}`}
         title={documentName || undefined}
       >
         {documentName || rowText}
       </span>
 
-      {documentName && rowText && <span className={styles.secondary}>{rowText}</span>}
+      {documentName && rowText && (
+        <span className={`${styles.secondary} ${styles.documentStatus}`} title={rowText}>
+          {rowText}
+        </span>
+      )}
       {/* A cancelled tool never ran — its latency is meaningless, so drop it. */}
       {secondary && !isCancelled && <span className={styles.secondary}>{secondary}</span>}
       {hitlAnswerSummary && (
