@@ -4323,8 +4323,8 @@ The bubble shows attachment chips for other file types.
 
 ### `SessionAttachmentsDrawer`
 
-Upload notices distinguish missing stored text from a shortened preview, using
-existing toast feedback and a leading note in the persisted preview. See
+Successful uploads show the ready status. The drawer renders the stored
+preview, which may be abbreviated. See
 [Reading conversation attachments](../design/DESIGN.md#reading-conversation-attachments)
 for agent behavior and conversion limits.
 

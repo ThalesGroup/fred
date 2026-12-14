@@ -26,7 +26,7 @@ import type { CreateSessionAttachmentRequest } from "../../../../slices/controlP
 
 const { showWarn, translate } = vi.hoisted(() => ({
   showWarn: vi.fn(),
-  translate: vi.fn((key: string) => key),
+  translate: (key: string) => key,
 }));
 vi.mock("@shared/molecules/Toast/ToastProvider", () => ({
   useToast: () => ({ showWarn }),
@@ -40,9 +40,6 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({ t: translate, i18n: { language: "en" } }),
-}));
-vi.mock("../../../../hooks/useFrontendProperties.ts", () => ({
-  useFrontendProperties: () => ({ agentsNicknameSingular: "Assistant X" }),
 }));
 vi.mock("react-redux", () => ({ useDispatch: () => vi.fn(), useStore: () => ({ getState: () => ({}) }) }));
 // No capability is active unless a test sets one; keep the plugin index (and
@@ -112,7 +109,6 @@ beforeEach(() => {
   inventories.clear();
   inventories.set("session-1", persisted);
   showWarn.mockClear();
-  translate.mockClear();
 });
 
 vi.mock("../../../../slices/controlPlane/controlPlaneOpenApi", () => ({
@@ -289,43 +285,32 @@ describe("useChatAttachments.addFiles — multi-file batch", () => {
   });
 
   it.each([
-    ["truncated text", true, true, false, "documentTruncated"],
-    ["short preview", false, true, false, "previewTruncated"],
-    ["CSV preview clipped during conversion", true, false, true, "previewTruncated"],
-    ["Excel roadmap preview", false, true, true, "previewTruncated"],
-    ["complete text", false, false, false, null],
-    ["legacy response without flags", undefined, undefined, undefined, null],
+    ["truncated text", true, true, false],
+    ["short preview", false, true, false],
+    ["CSV preview clipped during conversion", true, false, true],
+    ["Excel roadmap preview", false, true, true],
+    ["complete text", false, false, false],
+    ["legacy response without flags", undefined, undefined, undefined],
   ])(
-    "preserves the correct notice after reload: %s",
-    async (_, truncated, summary_truncated, tabular_available, key) => {
+    "keeps the preview without warning after a successful upload (%s)",
+    async (_, truncated, summary_truncated, tabular_available) => {
+      const preview = truncated || summary_truncated ? "Preview text\n..." : "Preview text";
       await act(async () => {
         void latest.addFiles([pdf("a.pdf")], "paste", "session-1");
       });
       await act(async () => {
         pendingIngests[0].resolve({
           document_uid: "doc-a",
-          summary_md: "Preview text",
+          summary_md: preview,
           truncated,
           summary_truncated,
           tabular_available,
         });
       });
 
-      const preview = key ? `> chatbot.attachments.${key}\n\nPreview text` : "Preview text";
+      expect(latest.attachments[0].status).toBe("ready");
       expect(persisted[0].summary_md).toBe(preview);
-      if (key === "documentTruncated") {
-        expect(translate).toHaveBeenCalledWith("chatbot.attachments.documentTruncated", {
-          agentsNicknameSingular: "Assistant X",
-        });
-      }
-      if (key) {
-        expect(showWarn).toHaveBeenCalledWith({
-          summary: "chatbot.attachments.notice",
-          detail: `chatbot.attachments.${key}`,
-        });
-      } else {
-        expect(showWarn).not.toHaveBeenCalled();
-      }
+      expect(showWarn).not.toHaveBeenCalled();
 
       // Re-mount from the persisted API response, without the transient ingestion result.
       act(() => root.unmount());
