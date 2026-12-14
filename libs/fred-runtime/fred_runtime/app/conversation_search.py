@@ -13,6 +13,7 @@
 # limitations under the License.
 
 import asyncio
+from collections import defaultdict
 from typing import Annotated
 from urllib.parse import quote
 
@@ -25,6 +26,8 @@ from fred_core.history.conversation_search import (
     RuntimeConversationSearch,
 )
 from fred_core.history.postgres_history_store import PostgresHistoryStore
+from fred_core.security.fork_workload import loopback_service, uses_loopback_credential
+from fred_sdk.contracts.execution import is_managed_fork_session_id
 from pydantic import TypeAdapter, ValidationError
 from sqlalchemy.exc import DBAPIError
 
@@ -47,7 +50,8 @@ async def search_owned_history(
     """Authorize candidate IDs in the control plane and search with the caller's identity."""
     response.headers["Cache-Control"] = "no-store"
     history = container.get_history_store()
-    base_url = container.configuration.platform.control_plane_url
+    config = container.configuration
+    base_url = config.platform.control_plane_url
     if not isinstance(history, PostgresHistoryStore) or base_url is None:
         raise HTTPException(503, "conversation_search_unavailable")
 
@@ -70,11 +74,31 @@ async def search_owned_history(
                     _ALLOWED_IDS.validate_json(permission.content)
                 )
             )
-        if not ids:
-            return []
-        return await history.search_conversations(
-            ids, caller.uid, str(team_id), search.query
+        local_forks = (
+            caller.uid == "admin"
+            and loopback_service(config.ai.knowledge_flow_url)
+            and uses_loopback_credential(
+                config.security, config.storage.postgres.sqlite_path
+            )
         )
+        # Local fork copies belong to the runtime's anonymous history owner.
+        by_history_owner: defaultdict[str, list[str]] = defaultdict(list)
+        for session_id in ids:
+            owner = (
+                "unknown"
+                if local_forks and is_managed_fork_session_id(session_id)
+                else caller.uid
+            )
+            by_history_owner[owner].append(session_id)
+
+        matches: list[ConversationSearchMatch] = []
+        for owner, session_ids in by_history_owner.items():
+            matches.extend(
+                await history.search_conversations(
+                    session_ids, owner, str(team_id), search.query
+                )
+            )
+        return matches
 
     try:
         return await container.conversation_search_work.run(

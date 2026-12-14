@@ -24,18 +24,25 @@ from fred_core import KeycloakUser, require_own_credential
 from fred_core.history.conversation_search import ConversationSearchMatch
 from fred_core.history.history_schema import Role
 from fred_core.history.postgres_history_store import PostgresHistoryStore
+from fred_core.security.structure import LOCAL_DEV_CLIENT_ID, SecurityConfiguration
 from fred_core.sql.bounded_work import BoundedSqlWork
 from fred_runtime.app.conversation_search import router
 from fred_runtime.app.dependencies import get_pod_container
 
 
 @pytest.mark.asyncio
-async def test_runtime_search_rechecks_exact_candidate_ids_with_the_caller() -> None:
+@pytest.mark.parametrize("local_fork", [False, True])
+async def test_runtime_search_rechecks_exact_candidate_ids_with_the_caller(
+    local_fork: bool,
+) -> None:
+    caller_uid = "admin" if local_fork else "alice"
+    session_id = "fork-886313e1-3b8a-5372-9b90-0c9aee199e5d" if local_fork else "owned"
+    headers = {} if local_fork else {"Authorization": "Bearer alice-token"}
     history = Mock(spec=PostgresHistoryStore)
     history.search_conversations = AsyncMock(
         return_value=[
             ConversationSearchMatch(
-                session_id="owned",
+                session_id=session_id,
                 role=Role.user,
                 excerpt="Found",
                 message_rank=0,
@@ -44,28 +51,47 @@ async def test_runtime_search_rechecks_exact_candidate_ids_with_the_caller() -> 
             ),
         ]
     )
-    decision = httpx.Response(200, json=["owned", "unrequested"])
+    decision = httpx.Response(200, json=[session_id, "unrequested"])
 
     async def authorize(req: httpx.Request) -> httpx.Response:
         assert (
             req.url.path
             == "/control-plane/v1/internal/teams/team-a/searchable-conversations"
         )
-        assert req.headers["Authorization"] == "Bearer alice-token"
-        assert json.loads(req.content) == ["owned", "another-user"]
+        assert req.headers.get("Authorization") == headers.get("Authorization")
+        assert json.loads(req.content) == [session_id, "another-user"]
         return decision
 
     app = FastAPI()
     app.include_router(router, prefix="/runtime")
     app.dependency_overrides[require_own_credential] = lambda: KeycloakUser(
-        uid="alice", username="alice", email="alice@example.test", roles=[]
+        uid=caller_uid, username=caller_uid, email="alice@example.test", roles=[]
     )
     async with httpx.AsyncClient(transport=httpx.MockTransport(authorize)) as backplane:
         container = SimpleNamespace(
             configuration=SimpleNamespace(
                 platform=SimpleNamespace(
                     control_plane_url="http://control/control-plane/v1"
-                )
+                ),
+                ai=SimpleNamespace(knowledge_flow_url="http://127.0.0.1:8111"),
+                storage=SimpleNamespace(
+                    postgres=SimpleNamespace(sqlite_path="history.db")
+                ),
+                security=SecurityConfiguration.model_validate(
+                    {
+                        "conversation_fork_client_id": LOCAL_DEV_CLIENT_ID,
+                        "user": {
+                            "enabled": False,
+                            "realm_url": "http://localhost",
+                            "client_id": "user",
+                        },
+                        "m2m": {
+                            "enabled": False,
+                            "realm_url": "http://localhost",
+                            "client_id": "runtime",
+                        },
+                    }
+                ),
             ),
             get_control_plane_http_client=lambda: backplane,
             get_history_store=lambda: history,
@@ -79,15 +105,18 @@ async def test_runtime_search_rechecks_exact_candidate_ids_with_the_caller() -> 
             async def search() -> httpx.Response:
                 return await client.post(
                     "/runtime/agents/internal/teams/team-a/conversation-search",
-                    headers={"Authorization": "Bearer alice-token"},
-                    json={"query": "keyword", "session_ids": ["owned", "another-user"]},
+                    headers=headers,
+                    json={
+                        "query": "keyword",
+                        "session_ids": [session_id, "another-user"],
+                    },
                 )
 
             permitted = await search()
             assert permitted.status_code == 200
             assert permitted.json() == [
                 {
-                    "session_id": "owned",
+                    "session_id": session_id,
                     "role": "user",
                     "excerpt": "Found",
                     "message_rank": 0,
@@ -96,7 +125,10 @@ async def test_runtime_search_rechecks_exact_candidate_ids_with_the_caller() -> 
                 }
             ]
             history.search_conversations.assert_awaited_once_with(
-                ["owned"], "alice", "team-a", "keyword"
+                [session_id],
+                "unknown" if local_fork else caller_uid,
+                "team-a",
+                "keyword",
             )
 
             decision = httpx.Response(403)
