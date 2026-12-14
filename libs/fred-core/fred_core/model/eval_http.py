@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import math
 import random
 import time
 from typing import Any
@@ -15,6 +16,20 @@ import httpx
 from .rate_limit import retry_after_seconds
 
 logger = logging.getLogger(__name__)
+
+
+def _retry_delay(headers: httpx.Headers, backoff: float) -> float:
+    # Preserve the OpenAI SDK's precedence for millisecond hints.
+    try:
+        milliseconds = float(headers.get("retry-after-ms", "0"))
+    except ValueError:
+        milliseconds = 0.0
+    if math.isfinite(milliseconds) and milliseconds > 0:
+        return milliseconds / 1000
+    hint = retry_after_seconds(headers.get("retry-after"))
+    if hint is not None and hint > 0:
+        return hint
+    return random.uniform(backoff / 2, backoff)  # nosec B311
 
 
 async def _permanent_rejection(response: httpx.Response) -> bool:
@@ -72,8 +87,8 @@ class EvalModelClient(httpx.AsyncClient):
             if response.status_code != 429 or await _permanent_rejection(response):
                 return response
 
-            hint = retry_after_seconds(response.headers.get("retry-after"))
-            delay = hint if hint and hint > 0 else random.uniform(backoff / 2, backoff)  # nosec B311
+            request.extensions["fred.eval_retry"] = True
+            delay = _retry_delay(response.headers, backoff)
             backoff = min(60.0, backoff * 2)
             retries += 1
             self._resume_at[origin] = max(

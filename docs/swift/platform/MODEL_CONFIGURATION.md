@@ -423,15 +423,18 @@ Fred first builds its shared HTTP clients. Restart the pod to change it.
 On the shared async client, buffered POST requests to Chat Completions,
 Responses and Messages wait through transient HTTP 429 responses. This covers
 the parent, workers and Deep's context summaries when using the OpenAI-compatible
-profiles. The client closes the rejected response before sleeping, honors
-`Retry-After` or uses exponential backoff up to 60 seconds, and adds jitter.
+profiles. The client closes the rejected response before sleeping. It honors
+`retry-after-ms` and then `Retry-After` in order of preference. Without a usable
+hint it backs off exponentially up to 60 seconds. Each wait includes jitter.
 Parallel calls to the same origin on this pod share the cooldown. Other pods
 have independent cooldowns. There is no fixed worker limit.
 
 Retries have no attempt or elapsed-time limit. Cancel the run to stop waiting.
 Look for `event=eval_model_throttled` in the pod logs for retry counts and wait
-times. These HTTP retries occur inside one logical model call. Normal per-request
-network deadlines still apply. Explicit quota or billing failures, provider
+times. These HTTP retries occur inside one logical model call. Optional HTTP
+tracing stops retaining further eval retries after 64 attempts per call and
+marks the trace incomplete. Normal per-request network deadlines still apply.
+Explicit quota or billing failures, provider
 instructions against retrying and failures after a successful stream starts
 remain subject to the existing SDK and runtime error handling. Sync calls,
 SDK-owned clients and non-model requests do not use this policy.

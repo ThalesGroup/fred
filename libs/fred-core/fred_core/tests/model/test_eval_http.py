@@ -32,7 +32,10 @@ async def test_throttled_stream_retries_only_rejected_request(
     def reply(request: httpx.Request) -> httpx.Response:
         calls.append(request.content)
         if len(calls) <= 10:
-            headers = {"Retry-After": "125"} if len(calls) == 1 else {}
+            headers = {
+                1: {"Retry-After": "125", "retry-after-ms": "invalid"},
+                2: {"Retry-After": "1", "retry-after-ms": "60000"},
+            }.get(len(calls), {})
             rejected.append(
                 httpx.Response(429, headers=headers, stream=httpx.ByteStream(b"busy"))
             )
@@ -45,6 +48,7 @@ async def test_throttled_stream_retries_only_rejected_request(
             assert await response.aread() == b"data: done\n\n"
     assert len(calls) == 11 and len(set(calls)) == 1
     assert delays[0] >= 125
+    assert 60 <= delays[1] <= 61
     assert 30 <= delays[-1] <= 61
 
 
