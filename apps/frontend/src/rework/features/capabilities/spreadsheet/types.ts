@@ -76,6 +76,8 @@ export interface SpreadsheetCellStyle {
   border?: "thin" | "medium" | "thick" | "dashed" | "dotted";
   border_color?: string;
   number_format?: SpreadsheetNumberFormat;
+  number_decimals?: number;
+  text_format?: boolean;
 }
 
 /** Excel row numbers (1-based), column indexes (0-based), inclusive. */

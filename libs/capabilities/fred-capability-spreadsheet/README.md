@@ -17,15 +17,20 @@ Design discussion: [issue #3208](https://github.com/ThalesGroup/fred/issues/3208
   Nombre/Count.
   A data row labelled like a total ("Total", "Sous-total"...) that repeats
   or leaves empty the totals is kept, and the success result names it.
-- Add a sheet `layout` to style a typed table. Omit `columns` and send a
-  `layout` (including `{}`) to place values from A1, with room for titles,
-  multiple blocks and blank rows. Use `merges` and `formats` with A1 ranges and
+- Add a sheet `layout` to style a typed table. Omit `columns` to place values
+  from A1, with room for multiple blocks and blank rows. A plain grid can also
+  omit `layout`. Use `merges` and `formats` with A1 ranges and
   `row_heights` (points) and `column_widths` (characters) for dimensions.
   A merge takes its value and style from the top-left cell. `autofilter` on the
-  free-form sheet keeps an explicit data range filterable. Merges cannot cover
-  values, overlap another merge or intersect an autofilter.
+  free-form sheet keeps an explicit data range filterable. Merges must be
+  disjoint and outside the filter range. When a full `sheets` request includes
+  a free-form merge that covers a value or formula or spans a single cell, the
+  tool leaves those cells separate and reports the skipped range. The resulting
+  layout is saved for later edits.
   Static formats include fills, font color and emphasis, alignment, wrapping,
-  borders and common number formats. Later formatting rules override the fields
+  borders and common number formats. Percentage formats such as `0.0%` set the
+  number of displayed decimals. Send identifiers with leading zeros as strings
+  and apply `text` to format their cells as Excel text. Later rules override the fields
   they set. The file and read-only preview use the same validated layout.
   The tool accepts an omitted or empty merge list and reports the grid size,
   merge count and first few ranges so the agent can verify a visual reference.

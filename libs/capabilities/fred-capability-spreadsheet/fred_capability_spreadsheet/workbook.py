@@ -25,11 +25,11 @@ import io
 import json
 import math
 import re
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from functools import cached_property
-from typing import Any, Literal, cast, get_args
+from typing import Any, Literal, Self, cast, get_args
 
 import xlsxwriter
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -65,12 +65,14 @@ from fred_capability_spreadsheet.layout import (
     MAX_CELLS,
     MAX_COLUMNS,
     MAX_ROWS,
+    PERCENT_FORMAT,
     TABLE_HEADER_FILL,
     LayoutSpec,
     PreparedLayout,
     SpreadsheetInputError,
     Style,
     cell_name,
+    parse_rectangle,
     prepare_layout,
 )
 
@@ -104,6 +106,7 @@ NUMBER_FORMATS: dict[str, str] = {
     "number": "#,##0.00",
     "integer": "#,##0",
     "currency": "#,##0.00",
+    "percent": "0.00%",
     # Built-in numFmtId 14: Excel shows it as the reader's system short date.
     "date": "mm-dd-yy",
 }
@@ -278,11 +281,11 @@ class SheetSpec(BaseModel):
     name: str = Field(description="Sheet tab name, at most 31 characters.")
     columns: list[ColumnSpec] = Field(
         default_factory=list,
-        description="Columns of a filterable table (headers in row 1). Omit columns and send layout for a free-form sheet.",
+        description="Columns of a filterable table (headers in row 1). Omit columns for a free-form sheet.",
     )
     layout: LayoutSpec | None = Field(
         default=None,
-        description="Dimensions, static cell formats and native merge ranges.",
+        description="Optional dimensions, static cell formats and native merge ranges.",
     )
     rows: list[list[CellValue | FormulaValue]] = Field(
         default_factory=list,
@@ -298,6 +301,25 @@ class SheetSpec(BaseModel):
     # A sheet-level `total` map the model sent, applied to its columns; what could
     # not be applied is refused by `_check_structure`. Hidden and never stored.
     total_errors: SkipJsonSchema[list[str]] = Field(default_factory=list, exclude=True)
+
+    @model_validator(mode="after")
+    def _normalize_layout(self) -> Self:
+        if self.layout is None:
+            if not self.columns and any(self.rows):
+                self.layout = LayoutSpec()
+        elif self.columns and self.layout.autofilter is not None:
+            try:
+                declared_filter = parse_rectangle(self.layout.autofilter)
+            except SpreadsheetInputError:
+                return self
+            if declared_filter.bounds() == (
+                0,
+                0,
+                len(self.rows),
+                len(self.columns) - 1,
+            ):
+                self.layout = self.layout.model_copy(update={"autofilter": None})
+        return self
 
     @model_validator(mode="before")
     @classmethod
@@ -353,8 +375,8 @@ class CreateSpreadsheetInput(BaseModel):
     sheets: list[SheetSpec] = Field(
         default_factory=list,
         description=(
-            "The whole workbook: one or more sheets (at most 10). Leave it out when "
-            "sending changes."
+            "The whole workbook as an array of sheet objects (at most 10). Set "
+            "file_name and language alongside sheets. Omit sheets when sending changes."
         ),
     )
     changes: list[dict[str, Any]] | None = Field(
@@ -366,7 +388,7 @@ class CreateSpreadsheetInput(BaseModel):
             "edit_column {column, header?, type?, total?, formula?}, "
             "add_rows {rows, after?}, remove_rows {rows|where}, edit_rows "
             "{rows|where, values: {header: value}}, edit_cell {cell: 'C5', value}, "
-            "rename_sheet {name}, add_sheet {sheet: {name, columns, rows}}, "
+            "rename_sheet {name}, add_sheet {sheet: {name, rows, columns?, layout?}}, "
             "remove_sheet, move_rows {rows|where, to_sheet} (a new to_sheet is "
             "created with the same columns). column is a header; rows are row "
             "numbers as in the file (first data row = 2); where is {column, "
@@ -478,11 +500,14 @@ def normalize_language(raw: str | None) -> Language:
 
 
 def prepare(
-    request: CreateSpreadsheetInput, now: datetime | None = None
+    request: CreateSpreadsheetInput,
+    now: datetime | None = None,
+    *,
+    repair_merges: bool = False,
 ) -> PreparedWorkbook:
     """Validate the request and convert each value once; `now` feeds TODAY/NOW."""
 
-    layouts = _check_structure(request)
+    layouts = _check_structure(request, repair_merges=repair_merges)
     language = normalize_language(request.language)
     drafts = [
         _prepare_sheet(sheet, layout)
@@ -968,8 +993,10 @@ def _grid_type(value: CellValue, number_format: str | int | bool | None) -> str:
             r"[0-9]{4}-[0-9]{2}-[0-9]{2}", text
         ):
             return "date"
-        if number_format == "percent" and re.fullmatch(
-            r"[+-]?[0-9]+(?:[.,][0-9]+)?\s*%", text
+        if (
+            isinstance(number_format, str)
+            and (number_format == "percent" or PERCENT_FORMAT.fullmatch(number_format))
+            and re.fullmatch(r"[+-]?[0-9]+(?:[.,][0-9]+)?\s*%", text)
         ):
             return "percent"
     return "text"
@@ -1260,7 +1287,9 @@ def _totals_label(columns: list[ColumnSpec], language: Language) -> str:
     return " / ".join(seen)
 
 
-def _check_structure(request: CreateSpreadsheetInput) -> list[PreparedLayout | None]:
+def _check_structure(
+    request: CreateSpreadsheetInput, *, repair_merges: bool
+) -> list[PreparedLayout | None]:
     sheets = request.sheets
     if not sheets:
         raise SpreadsheetInputError("Provide at least one sheet.")
@@ -1312,6 +1341,7 @@ def _check_structure(request: CreateSpreadsheetInput) -> list[PreparedLayout | N
                 max(map(len, sheet.rows), default=0),
                 0,
                 MAX_CELLS - total_cells,
+                rows_for_merge_repair=sheet.rows if repair_merges else None,
             )
             layouts.append(layout)
             total_cells += layout.height * layout.width
@@ -1349,7 +1379,13 @@ def _check_structure(request: CreateSpreadsheetInput) -> list[PreparedLayout | N
 
 
 def _checked_layout(
-    sheet: SheetSpec, height: int, width: int, table_rows: int, budget: int
+    sheet: SheetSpec,
+    height: int,
+    width: int,
+    table_rows: int,
+    budget: int,
+    *,
+    rows_for_merge_repair: Sequence[Sequence[object]] | None = None,
 ) -> PreparedLayout:
     assert sheet.layout is not None
     try:
@@ -1359,6 +1395,7 @@ def _checked_layout(
             width=width,
             table_rows=table_rows,
             cell_budget=budget,
+            rows_for_merge_repair=rows_for_merge_repair,
         )
     except SpreadsheetInputError as exc:
         raise SpreadsheetInputError(f"Sheet '{sheet.name}': {exc}") from None
@@ -1423,9 +1460,12 @@ class _Formats:
             if style:
                 props.update(_xlsx_style(style))
                 explicit_format = style.get("number_format")
-                if isinstance(explicit_format, str):
+                if explicit_format == "text":
+                    number_format = "@"
+                elif isinstance(explicit_format, str):
                     number_format = CURRENCY_FORMATS.get(
-                        explicit_format, NUMBER_FORMATS.get(explicit_format, "0.00%")
+                        explicit_format,
+                        NUMBER_FORMATS.get(explicit_format, explicit_format),
                     )
             if number_format:
                 props["num_format"] = (
@@ -1471,7 +1511,7 @@ def _column_widths(sheet: PreparedSheet) -> list[float]:
     for r, row in enumerate(sheet.rows, start=sheet.first_data_row - 1):
         for c, value in enumerate(row):
             if value is not None and (r, c) not in merged_titles:
-                widths[c] = max(widths[c], _display_length(value))
+                widths[c] = max(widths[c], _display_length(value, sheet.style_at(r, c)))
     overrides = sheet.layout.column_widths if sheet.layout else {}
     for index, column in enumerate(sheet.columns):
         if index in overrides:
@@ -1666,12 +1706,15 @@ def _is_trigger(value: str) -> bool:
     return value.startswith(_FORMULA_TRIGGERS)
 
 
-def _display_length(value: object) -> int:
+def _display_length(value: object, style: Style | None) -> int:
     if isinstance(value, bool):
         return 5
     if isinstance(value, XLError):
         return len(value.code)
     if isinstance(value, int | float):
+        code = style.get("number_format") if style else None
+        if isinstance(code, str) and (percent := PERCENT_FORMAT.fullmatch(code)):
+            return len(f"{value:.{len(percent[1] or '')}%}")
         # Two decimals plus room for a currency symbol or a percent sign.
         return len(f"{value:,.2f}") + 3
     if isinstance(value, date):

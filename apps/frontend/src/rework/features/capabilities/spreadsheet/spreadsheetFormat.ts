@@ -99,14 +99,15 @@ export interface FormattedSheet {
   layouts: ColumnLayout[];
 }
 
-function formatColumn(style: SpreadsheetNumberFormat): SpreadsheetColumn {
+function formatColumn(style: SpreadsheetNumberFormat, decimals?: number): SpreadsheetColumn {
   switch (style) {
     case "integer":
     case "date":
       return { header: "", type: style, decimals: 0 };
     case "number":
-    case "percent":
       return { header: "", type: style, decimals: 2 };
+    case "percent":
+      return { header: "", type: style, decimals: decimals ?? 2 };
     default:
       return { header: "", type: "currency", currency: style, decimals: style === "JPY" ? 0 : 2 };
   }
@@ -115,14 +116,28 @@ function formatColumn(style: SpreadsheetNumberFormat): SpreadsheetColumn {
 /** Formats every cell once and uses the workbook's widths when it carries a layout. */
 export function formatSheet(sheet: SpreadsheetSheet, locale: string): FormattedSheet {
   const formatters = sheet.columns.map((column) => columnFormatter(column, locale));
-  const overrides = new Map<SpreadsheetNumberFormat, ColumnFormatter>();
+  const overrides = new Map<string, ColumnFormatter>();
+  const text = (value: SpreadsheetCell) => (value === null ? "" : String(value));
+  const literal = { cell: text, total: text };
   const custom = (row: number, column: number) => {
-    const style = sheet.layout?.styles[`${row}:${column}`]?.number_format;
-    if (!style) return undefined;
-    let format = overrides.get(style);
+    const style = sheet.layout?.styles[`${row}:${column}`];
+    if (style?.text_format) return literal;
+    const numberFormat = style?.number_format;
+    if (!numberFormat) return undefined;
+    const precision = style.number_decimals;
+    const decimals =
+      numberFormat === "percent" &&
+      typeof precision === "number" &&
+      Number.isInteger(precision) &&
+      precision >= 0 &&
+      precision <= 15
+        ? precision
+        : undefined;
+    const key = decimals === undefined ? numberFormat : `${numberFormat}:${decimals}`;
+    let format = overrides.get(key);
     if (!format) {
-      format = columnFormatter(formatColumn(style), locale, false);
-      overrides.set(style, format);
+      format = columnFormatter(formatColumn(numberFormat, decimals), locale, false);
+      overrides.set(key, format);
     }
     return format;
   };

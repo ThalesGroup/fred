@@ -270,6 +270,8 @@ récente porte la mention **Dernière version**, et les précédentes restent
 téléchargeables. Cela fonctionne même longtemps après la création du fichier,
 dans la même conversation. Pour changer la structure ou les styles d'une feuille
 mise en forme, l'agent peut régénérer le classeur avec la présentation demandée.
+Lorsqu'une fusion masquerait une valeur ou une formule pendant la génération
+d'une feuille, le classeur garde les cellules concernées séparées.
 
 **Ses limites** — l'agent écrit lui-même chaque valeur, le fichier reste donc
 de taille modeste : au plus 10 feuilles, 5 000 lignes par feuille et 50 000

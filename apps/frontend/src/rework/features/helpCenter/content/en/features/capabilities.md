@@ -248,6 +248,8 @@ newest one shows **Latest version**, and earlier ones can still be downloaded.
 This works long after the file was created, in the same conversation. When you
 ask to change the structure or formatting of a styled sheet, the agent can
 regenerate the workbook with the requested layout.
+If a merge would hide a value or formula while generating a sheet, the workbook
+keeps those cells separate so that every value remains available.
 
 **Its limits** — the agent writes every value itself, so the file stays modest
 in size: at most 10 sheets, 5,000 rows per sheet and 50,000 cells in all;

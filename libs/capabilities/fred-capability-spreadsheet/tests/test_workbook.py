@@ -1229,7 +1229,8 @@ def test_invalid_layout_refuses_the_file(rows, layout, reason):
     assert reason in _error({"name": "Budget", "rows": rows, "layout": layout})
 
 
-def test_formats_a_typed_table_without_losing_its_totals_or_filter():
+@pytest.mark.parametrize("autofilter", [None, "A1:B3", "$a$1:$b$3", " A1 : B3 "])
+def test_formats_a_typed_table_without_losing_its_totals_or_filter(autofilter):
     sheet = _sheet(
         columns=[
             {"header": "Item"},
@@ -1238,19 +1239,84 @@ def test_formats_a_typed_table_without_losing_its_totals_or_filter():
         rows=[["Rent", 400], ["Supplies", None]],
     )
     sheet["layout"] = {
+        "autofilter": autofilter,
         "formats": [
             {"range": "A1:B1", "style": {"fill": "#1C4465"}},
             {"range": "A3:B4", "style": {"fill": "#FFC000"}},
             {"range": "A4:B4", "style": {"fill": "#DCFCE7"}},
-        ]
+        ],
     }
-    worksheet = _ws(sheet)
+    request = _request(sheet)
+    assert request.sheets[0].layout is not None
+    assert request.sheets[0].layout.autofilter is None
+    worksheet = load_workbook(io.BytesIO(build_workbook(prepare(request))))["Data"]
     assert worksheet.auto_filter.ref == "A1:B3"
     assert worksheet.freeze_panes == "A2"
     assert worksheet["A1"].fill.fgColor.rgb == "FF1C4465"
     assert worksheet["B3"].fill.fgColor.rgb == "FFFFC000"
     assert worksheet["B4"].fill.fgColor.rgb == "FFDCFCE7"
     assert worksheet["B4"].value == "=SUM(B2:B3)"
+
+
+def test_percentage_precision_matches_workbook_and_preview():
+    prepared = prepare(
+        _request(
+            {
+                "name": "Rates",
+                "rows": [["12.54%", {"formula": "=A1"}, 0.1254]],
+                "layout": {
+                    "formats": [
+                        {"range": "A1", "style": {"number_format": "0.0%"}},
+                        {"range": "B1", "style": {"number_format": "0%"}},
+                        {
+                            "range": "C1",
+                            "style": {"number_format": "0.000000000000000%"},
+                        },
+                    ]
+                },
+            }
+        )
+    )
+    worksheet = load_workbook(io.BytesIO(build_workbook(prepared)))["Rates"]
+    assert worksheet["A1"].value == pytest.approx(0.1254)
+    assert worksheet["A1"].number_format == "0.0%"
+    assert worksheet["B1"].value == "=A1"
+    assert worksheet["B1"].number_format == "0%"
+    assert worksheet.column_dimensions["C"].width >= 21
+    preview = json.loads(build_preview(prepared))["sheets"][0]
+    assert preview["rows"][0] == pytest.approx([0.1254, 0.1254, 0.1254])
+    assert preview["layout"]["styles"] == {
+        "1:0": {"number_format": "percent", "number_decimals": 1},
+        "1:1": {"number_format": "percent", "number_decimals": 0},
+        "1:2": {"number_format": "percent", "number_decimals": 15},
+    }
+
+
+@pytest.mark.parametrize("number_format", ["text", "@"])
+def test_text_format_preserves_zero_padded_codes(number_format):
+    prepared = prepare(
+        _request(
+            {
+                "name": "Codes",
+                "rows": [["00123", 1234]],
+                "layout": {
+                    "formats": [
+                        {"range": "A1:B1", "style": {"number_format": number_format}}
+                    ]
+                },
+            }
+        )
+    )
+    worksheet = load_workbook(io.BytesIO(build_workbook(prepared)))["Codes"]
+    assert worksheet["A1"].value == "00123"
+    assert worksheet["B1"].value == 1234
+    assert worksheet["A1"].number_format == worksheet["B1"].number_format == "@"
+    preview = json.loads(build_preview(prepared))["sheets"][0]
+    assert preview["rows"] == [["00123", 1234]]
+    assert preview["layout"]["styles"] == {
+        "1:0": {"text_format": True},
+        "1:1": {"text_format": True},
+    }
 
 
 def test_preview_clips_a_merge_at_its_last_visible_row():

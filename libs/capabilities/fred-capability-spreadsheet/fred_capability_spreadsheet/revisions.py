@@ -439,11 +439,15 @@ def _resolve(
                 for k in ("name", "columns", "rows", "layout")
                 if k in change
             }
+        rows = spec.get("rows")
         if not spec.get("name") or not (
-            spec.get("columns") or isinstance(spec.get("layout"), dict)
+            spec.get("columns")
+            or isinstance(spec.get("layout"), dict)
+            or (isinstance(rows, list) and any(rows))
         ):
             raise ChangeError(
-                "give the new sheet as `sheet`: {name, columns, rows} or {name, rows, layout}"
+                "give the new sheet as `sheet` with name and rows. "
+                "Add columns for a typed table or layout for formatting."
             )
         name = str(spec["name"])
         if name.strip().casefold() in by_name:

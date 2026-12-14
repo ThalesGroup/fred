@@ -94,6 +94,30 @@ describe("spreadsheetFormat", () => {
     expect([0, 25, 26, 51, 701, 702].map(columnLetter)).toEqual(["A", "Z", "AA", "AZ", "ZZ", "AAA"]);
   });
 
+  it("keeps percentage precision and literal text per cell", () => {
+    const sheet: SpreadsheetSheet = {
+      name: "Rates",
+      columns: [{ header: "", type: "number" }],
+      has_header: false,
+      rows: [[0.1254], [0.1254], [0.1254], [1234], ["00123"]],
+      row_count: 5,
+      totals: null,
+      layout: {
+        styles: {
+          "1:0": { number_format: "percent", number_decimals: 1 },
+          "2:0": { number_format: "percent", number_decimals: 0 },
+          "3:0": { number_format: "percent" },
+          "4:0": { text_format: true },
+          "5:0": { text_format: true },
+        },
+        merges: [],
+        column_widths: [14],
+        row_heights: {},
+      },
+    };
+    expect(formatSheet(sheet, "en-US").rows).toEqual([["12.5%"], ["13%"], ["12.54%"], ["1234"], ["00123"]]);
+  });
+
   it("builds one Intl formatter per column, not per cell", () => {
     const original = Intl.NumberFormat;
     let built = 0;

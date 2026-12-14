@@ -305,6 +305,76 @@ async def test_visual_layout_can_be_corrected_after_reporting_no_merges():
 
 
 @pytest.mark.asyncio
+async def test_created_grid_keeps_values_and_formulas_when_merges_are_skipped(
+    monkeypatch,
+):
+    workspace = FakeWorkspace()
+    store = MemoryWorkbookSpecStore()
+    monkeypatch.setattr(capability, "get_workbook_spec_store", lambda: store)
+    invoke = _tool(workspace, instance_id="grid-agent")
+    text, created = await invoke(
+        file_name="Example",
+        sheets=[
+            {
+                "name": "Grid",
+                "rows": [
+                    ["Label", "Keep", None, "Merged"],
+                    [],
+                    ["Calculation", {"formula": "=1+2"}],
+                ],
+                "layout": {
+                    "merges": ["A1:B1", "A3:B3", "D1:E1", "AX5000"],
+                    "formats": [{"range": "B1", "style": {"fill": "#DCE6F1"}}],
+                },
+            },
+            {"name": "Values", "rows": [["First", None, 19.5], ["Second", 0]]},
+        ],
+    )
+    assert not created.is_error
+    assert "Skipped merge 'A1:B1' to preserve the value or formula in B1." in text
+    assert "Skipped merge 'A3:B3' to preserve the value or formula in B3." in text
+    assert "Skipped merge 'AX5000:AX5000' because it spans one cell." in text
+
+    with io.BytesIO(workspace.writes[0][1]) as content:
+        book = load_workbook(content)
+        assert set(map(str, book["Grid"].merged_cells.ranges)) == {"D1:E1"}
+        assert book["Grid"]["B1"].value == "Keep"
+        assert book["Grid"]["B1"].fill.fgColor.rgb == "FFDCE6F1"
+        assert book["Grid"]["B3"].value == "=1+2"
+        assert book["Values"]["A1"].value == "First"
+        assert book["Values"]["C1"].value == 19.5
+        assert book["Values"]["B2"].value == 0
+        book.close()
+    grid, values = json.loads(workspace.writes[1][1])["sheets"]
+    assert grid["layout"]["merges"] == [[1, 3, 1, 4]]
+    assert grid["rows"][2][1] == 3
+    assert values["layout"]["merges"] == []
+
+    base = await store.get("s-1", "grid-agent")
+    assert base is not None
+    spec = json.loads(base.spec_json)["workbook"]["sheets"]
+    assert spec[0]["layout"]["merges"] == ["D1:E1"]
+    assert spec[1]["layout"] == {}
+
+    revise = _tool(workspace, instance_id="grid-agent")
+    _, updated = await revise(
+        changes=[
+            {"op": "edit_cell", "sheet": "Grid", "cell": "B1", "value": None},
+            {"op": "add_sheet", "sheet": {"name": "New grid", "rows": [[4, 5]]}},
+        ]
+    )
+    assert not updated.is_error
+    grid, _, added = json.loads(workspace.writes[3][1])["sheets"]
+    assert grid["layout"]["merges"] == [[1, 3, 1, 4]]
+    assert added["rows"] == [[4, 5]]
+    error, rejected = await revise(
+        changes=[{"op": "edit_cell", "sheet": "Grid", "cell": "E1", "value": "New"}]
+    )
+    assert rejected.is_error and "would discard this value or formula" in error
+    assert len(workspace.writes) == 4
+
+
+@pytest.mark.asyncio
 async def test_styled_workbook_publishes_the_same_layout_in_xlsx_and_preview(
     monkeypatch,
 ):
@@ -607,12 +677,12 @@ async def test_cancelled_builds_hold_capacity_until_workers_finish(
     old_handler = loop.get_exception_handler()
     loop.set_exception_handler(lambda loop, context: unhandled.append(context))
 
-    def blocking_build(request, author):
+    def blocking_build(request, author, *, repair_merges):
         entered.release()
         assert release.wait(timeout=5)
         if worker_fails:
             raise RuntimeError("worker failed after cancellation")
-        return original(request, author)
+        return original(request, author, repair_merges=repair_merges)
 
     monkeypatch.setattr(capability, "_build_outputs", blocking_build)
     workspace = FakeWorkspace()

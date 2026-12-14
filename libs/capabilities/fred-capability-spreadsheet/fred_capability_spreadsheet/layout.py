@@ -18,11 +18,11 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from fred_capability_spreadsheet.formulas import column_letters, column_number
 
@@ -37,6 +37,7 @@ Color = Annotated[str, Field(pattern=r"^#[0-9A-Fa-f]{6}$")]
 Style = dict[str, str | int | bool]
 Coordinate = tuple[int, int]
 _ADDRESS = re.compile(r"\$?([A-Za-z]{1,3})\$?([1-9][0-9]{0,3})")
+PERCENT_FORMAT = re.compile(r"^0(?:\.(0{1,15}))?%$")
 BORDER_STYLES = {"thin": 1, "medium": 2, "dashed": 3, "dotted": 4, "thick": 5}
 
 
@@ -67,6 +68,8 @@ class CellFormat(BaseModel):
             "number",
             "percent",
             "date",
+            "text",
+            "@",
             "EUR",
             "USD",
             "GBP",
@@ -75,6 +78,9 @@ class CellFormat(BaseModel):
             "CNY",
             "CAD",
             "AUD",
+        ]
+        | Annotated[
+            str, StringConstraints(strip_whitespace=True, pattern=PERCENT_FORMAT)
         ]
         | None
     ) = None
@@ -185,6 +191,7 @@ class PreparedLayout:
     merges: list[Rectangle]
     covered: set[Coordinate]
     autofilter: Rectangle | None
+    merge_notes: tuple[str, ...] = ()
 
     def preview(
         self, shown: int, totals: int | None, widths: list[float]
@@ -204,7 +211,7 @@ class PreparedLayout:
                 if rect.top < shown or rect.top == totals
             ],
             "styles": {
-                f"{r + 1}:{c}": style
+                f"{r + 1}:{c}": _preview_style(style)
                 for (r, c), style in self.styles.items()
                 if (r < shown or r == totals) and (r, c) not in self.covered
             },
@@ -217,7 +224,22 @@ class PreparedLayout:
         }
 
 
-def _rectangle(raw: str) -> Rectangle:
+def _preview_style(style: Style) -> Style:
+    code = style.get("number_format")
+    if code in ("text", "@"):
+        return {
+            key: value for key, value in style.items() if key != "number_format"
+        } | {"text_format": True}
+    if isinstance(code, str) and (percent := PERCENT_FORMAT.fullmatch(code)):
+        return {
+            **style,
+            "number_format": "percent",
+            "number_decimals": len(percent[1] or ""),
+        }
+    return style
+
+
+def parse_rectangle(raw: str) -> Rectangle:
     first, sep, last = raw.partition(":")
     top, left = address(first)
     bottom, right = address(last) if sep else (top, left)
@@ -233,11 +255,25 @@ def prepare_layout(
     width: int,
     table_rows: int = 0,
     cell_budget: int,
+    rows_for_merge_repair: Sequence[Sequence[object]] | None = None,
 ) -> PreparedLayout:
     """Resolve A1 geometry and bound work before expanding any range."""
-    merges = [_rectangle(raw) for raw in spec.merges]
+    merges: list[Rectangle] = []
+    merge_notes: list[str] = []
+    for raw in spec.merges:
+        rect = parse_rectangle(raw)
+        if rect.area == 1:
+            if rows_for_merge_repair is None:
+                raise SpreadsheetInputError(
+                    f"Merge '{rect.a1()}' needs at least two cells."
+                )
+            merge_notes.append(
+                f"Skipped merge '{rect.a1()}' because it spans one cell."
+            )
+        else:
+            merges.append(rect)
     rules = [
-        (_rectangle(rule.range), rule.style.model_dump(exclude_none=True))
+        (parse_rectangle(rule.range), rule.style.model_dump(exclude_none=True))
         for rule in spec.formats
     ]
     widths = {
@@ -248,28 +284,37 @@ def prepare_layout(
     heights = {
         r - 1: round(value * 4 / 3) * 0.75 for r, value in spec.row_heights.items()
     }
-    autofilter = _rectangle(spec.autofilter) if spec.autofilter is not None else None
+    autofilter = (
+        parse_rectangle(spec.autofilter) if spec.autofilter is not None else None
+    )
     if autofilter is not None and table_rows:
         raise SpreadsheetInputError(
             "Columns already define the table's filter. Use layout.autofilter on a free-form sheet."
         )
     rectangles = [
-        *merges,
         *(rect for rect, _ in rules),
         *([autofilter] if autofilter else []),
     ]
-    end_row = max(
-        max(heights, default=-1), max((rect.bottom for rect in rectangles), default=-1)
+    base_height = max(
+        height,
+        max(heights, default=-1) + 1,
+        max((rect.bottom + 1 for rect in rectangles), default=1),
     )
-    end_col = max(
-        max(widths, default=-1), max((rect.right for rect in rectangles), default=-1)
+    base_width = max(
+        width,
+        max(widths, default=-1) + 1,
+        max((rect.right + 1 for rect in rectangles), default=1),
     )
-    if table_rows and (end_row >= height or end_col >= width):
+    layout_height = max(
+        base_height, max((rect.bottom + 1 for rect in merges), default=1)
+    )
+    layout_width = max(base_width, max((rect.right + 1 for rect in merges), default=1))
+    if table_rows and (layout_height > height or layout_width > width):
         raise SpreadsheetInputError(
             "Layout ranges must fit inside the table and optional totals row. Use a free-form sheet for a larger layout."
         )
     if not table_rows:
-        height, width = max(height, end_row + 1, 1), max(width, end_col + 1, 1)
+        height, width = layout_height, layout_width
     if (
         width > MAX_COLUMNS
         or (not table_rows and height > MAX_ROWS)
@@ -279,29 +324,50 @@ def prepare_layout(
             f"The layout spans {height} rows by {width} columns. "
             f"Keep it within {MAX_ROWS} rows, {MAX_COLUMNS} columns and {MAX_CELLS} cells per workbook."
         )
-    if sum(rect.area for rect, _ in rules) > max(100, 4 * height * width):
-        raise SpreadsheetInputError(
-            "Too many overlapping formats. Combine adjacent ranges or remove repeated formatting rules."
-        )
-
     filter_area = (
         Rectangle(0, 0, table_rows - 1, width - 1) if table_rows else autofilter
     )
     merged: set[Coordinate] = set()
+    retained: list[Rectangle] = []
+    skipped: list[Rectangle] = []
     for rect in merges:
         label = rect.a1()
-        if rect.area == 1:
-            raise SpreadsheetInputError(f"Merge '{label}' needs at least two cells.")
         if filter_area and rect.intersects(filter_area):
             raise SpreadsheetInputError(
                 f"Merge '{label}' intersects a filterable table. Put merged titles outside the filter range."
             )
+        occupied: Coordinate | None = None
         for cell in rect.coordinates():
             if cell in merged:
                 raise SpreadsheetInputError(
                     f"Merge '{label}' overlaps another merge at {cell_name(cell)}."
                 )
             merged.add(cell)
+            if (
+                rows_for_merge_repair is not None
+                and occupied is None
+                and cell != rect.anchor
+                and _has_value(rows_for_merge_repair, cell)
+            ):
+                occupied = cell
+        if occupied is None:
+            retained.append(rect)
+        else:
+            skipped.append(rect)
+            merge_notes.append(
+                f"Skipped merge '{label}' to preserve the value or formula in {cell_name(occupied)}."
+            )
+    for rect in skipped:
+        merged.difference_update(rect.coordinates())
+    if skipped:
+        height = max(
+            base_height, max((rect.bottom + 1 for rect in retained), default=1)
+        )
+        width = max(base_width, max((rect.right + 1 for rect in retained), default=1))
+    if sum(rect.area for rect, _ in rules) > max(100, 4 * height * width):
+        raise SpreadsheetInputError(
+            "Too many overlapping formats. Combine adjacent ranges or remove repeated formatting rules."
+        )
 
     styles: dict[Coordinate, Style] = {}
     for rect, style in rules:
@@ -323,7 +389,16 @@ def prepare_layout(
         widths,
         heights,
         styles,
-        merges,
-        merged - {rect.anchor for rect in merges},
+        retained,
+        merged - {rect.anchor for rect in retained},
         autofilter,
+        tuple(merge_notes),
     )
+
+
+def _has_value(rows: Sequence[Sequence[object]], cell: Coordinate) -> bool:
+    row, col = cell
+    if row >= len(rows) or col >= len(rows[row]):
+        return False
+    value = rows[row][col]
+    return value is not None and (not isinstance(value, str) or bool(value.strip()))

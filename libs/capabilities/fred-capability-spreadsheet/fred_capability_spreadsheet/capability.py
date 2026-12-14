@@ -102,11 +102,11 @@ _TOOL_DESCRIPTION = (
     "an .xlsx, or a table to download; never paste a Markdown table instead. "
     "Preserve the full cell grid and use native merge ranges for visual layouts.\n\n"
     "Choose the structure that fits each sheet. In a standard table, the columns "
-    "field defines the header and data rows start at row 2. Use one position per "
-    "column and null for empty cells. To place cells or blocks anywhere on the "
-    "sheet, use a free-form grid: omit columns, send layout, and place rows "
-    "starting at A1. Use [] for a blank row. Include titles and headers only "
-    "where the requested layout calls for them.\n"
+    "field defines the header and filter, and data rows start at row 2. Use one "
+    "position per column and null for empty cells. For placement anywhere on the sheet, omit "
+    "columns for a free-form grid and start rows at A1. "
+    "Add layout for formatting, dimensions or merges. Use [] for a blank row. "
+    "Include titles and headers only where the requested layout calls for them.\n"
     "Build a merged layout in this order. First, reserve non-overlapping "
     "rectangles of at least two cells in layout.merges, including empty merged "
     "fields. Second, fill rows from left to right. In each merge, put its value "
@@ -115,8 +115,8 @@ _TOOL_DESCRIPTION = (
     "the range. Omit layout.merges for an unmerged grid. Finally, apply "
     "layout.formats and set dimensions. For a merged cell, apply its style to "
     "the top-left cell.\n"
-    'Example: {"name":"Sheet1","rows":[[],[null,"Note",null,42],'
-    '[null,null,null,43]],"layout":{"merges":["B2:C3"]}}. B2 holds the note, '
+    'With {"name":"Sheet1","rows":[[],[null,"Note",null,42],'
+    '[null,null,null,43]],"layout":{"merges":["B2:C3"]}}, B2 holds the note, '
     "B3, C2 and C3 are empty, and D2 and D3 hold separate values. When filtering "
     "data on a free-form sheet, set layout.autofilter to the header and data "
     "range. Keep merges and totals outside it.\n"
@@ -145,8 +145,9 @@ _TOOL_DESCRIPTION = (
     "[50, null, null]].\n"
     "Lookups, conditions, text, statistics, finance (PMT, IRR...), dates or a "
     "summary sheet reading other sheets work the same way, or as a cell "
-    "{formula: '=...'}. Excel syntax, English names, "
-    "commas; another sheet is 'Sheet name'!B2:B20. On a free-form sheet use "
+    "{formula: '=...'}. Use English Excel function names such as SUMIF and IF, "
+    "with commas between arguments in every language. Reference the actual rows "
+    "of the referenced sheet, such as 'Rates'!B2:B3 for two data rows. On a free-form sheet use "
     "cell formulas with the actual worksheet coordinates, including in totals. Never "
     "send a formula as a plain string. Not available: RAND, INDIRECT, OFFSET, "
     "HYPERLINK, LAMBDA, links to other files.\n"
@@ -158,8 +159,8 @@ _TOOL_DESCRIPTION = (
     "In a standard table, when the user asks for a total, average, min or max of a column, set total "
     "(sum, average, min, max, count) on that column; never add a column or a row "
     "for it: Excel adds the totals row. A total no column aggregate gives (e.g. "
-    "the overall evolution %) is a {formula: '=...'} cell. Set language to the "
-    "conversation's language ('fr' or 'en') for the totals label.\n"
+    "the overall evolution %) is a {formula: '=...'} cell. Set language ('fr' or "
+    "'en') next to file_name and sheets in the call for the totals label.\n"
     "Limits: 10 sheets, 50 columns, 5000 rows per sheet, 50000 cells. If the data "
     "exceeds a limit, tell the user plainly what the limit is and suggest "
     "splitting the data; never drop rows silently. If the tool returns an error, "
@@ -206,6 +207,7 @@ class _Outputs:
     summary: str
     computed_at: str | None = None
     merge_summary: str = ""
+    repaired_spec_json: str | None = None
 
 
 def _build_finished(task: asyncio.Task[_Outputs]) -> None:
@@ -216,8 +218,10 @@ def _build_finished(task: asyncio.Task[_Outputs]) -> None:
         task.exception()
 
 
-def _build_outputs(request: CreateSpreadsheetInput, author: str) -> _Outputs:
-    prepared = prepare(request)
+def _build_outputs(
+    request: CreateSpreadsheetInput, author: str, *, repair_merges: bool
+) -> _Outputs:
+    prepared = prepare(request, repair_merges=repair_merges)
     content = build_workbook(prepared, author=author)
     summary = describe(
         [
@@ -246,10 +250,24 @@ def _build_outputs(request: CreateSpreadsheetInput, author: str) -> _Outputs:
         prepared.computed_at.date().isoformat() if prepared.computed_at else None
     )
     merges = []
-    for sheet in prepared.sheets:
+    repaired_spec = None
+    for index, sheet in enumerate(prepared.sheets):
         if sheet.layout is None:
             continue
         ranges = sheet.layout.merges
+        merge_notes = sheet.layout.merge_notes
+        if merge_notes:
+            if repaired_spec is None:
+                repaired_spec = request_spec(request)
+            layout = repaired_spec["sheets"][index]["layout"]
+            if ranges:
+                layout["merges"] = [rect.a1() for rect in ranges]
+            else:
+                layout.pop("merges", None)
+            details = " ".join(merge_notes[:8])
+            if len(merge_notes) > 8:
+                details += f" {len(merge_notes) - 8} more merges were skipped."
+            notes.append(f"Sheet '{sheet.name}': {details}")
         sample = ", ".join(rect.a1() for rect in ranges[:8])
         if len(ranges) > 8:
             sample += ", ..."
@@ -261,8 +279,22 @@ def _build_outputs(request: CreateSpreadsheetInput, author: str) -> _Outputs:
             f"Sheet '{sheet.name}' is {row_count} rows by {len(sheet.columns)} "
             f"columns and has {len(ranges)} merged ranges{detail}."
         )
+    if repaired_spec is not None:
+        notes.append(
+            "If you keep this version, tell the user which cells were left separate."
+        )
     return _Outputs(
-        content, preview, hints, totals, notes, summary, computed_at, " ".join(merges)
+        content=content,
+        preview=preview,
+        hints=hints,
+        totals=totals,
+        notes=notes,
+        summary=summary,
+        computed_at=computed_at,
+        merge_summary=" ".join(merges),
+        repaired_spec_json=(
+            _serialize_spec(repaired_spec) if repaired_spec is not None else None
+        ),
     )
 
 
@@ -494,7 +526,11 @@ def _build_tool(ctx: CapabilityContext[EmptyModel, EmptyModel]) -> BaseTool:
             )
         _active_builds += 1
         author = user_display_name(ctx.author, ctx.identity.user_id)
-        build = asyncio.create_task(asyncio.to_thread(_build_outputs, request, author))
+        build = asyncio.create_task(
+            asyncio.to_thread(
+                _build_outputs, request, author, repair_merges=not changes
+            )
+        )
         build.add_done_callback(_build_finished)
         try:
             # Cancellation cannot stop a running thread: keep its slot until done.
@@ -510,6 +546,7 @@ def _build_tool(ctx: CapabilityContext[EmptyModel, EmptyModel]) -> BaseTool:
         output_file_name = f"{visible_name}.xlsx"
         folder = f"spreadsheets/{session_id}" if session_id else "spreadsheets"
         path = f"{folder}/{visible_name}-{uuid.uuid4().hex[:8]}.xlsx"
+        spec_json = outputs.repaired_spec_json or spec_json
         stored = StoredWorkbook(workbook_id, version, base_name, spec_json)
         too_large = len(spec_json.encode()) > MAX_STORED_SPEC_BYTES
         kept = None if too_large else stored
@@ -678,13 +715,17 @@ def _resolve_request(
     key = hashlib.sha256(
         json.dumps(key_spec, sort_keys=True, ensure_ascii=False).encode()
     ).hexdigest()
+    return request, key, _serialize_spec(spec), row_report
+
+
+def _serialize_spec(spec: dict[str, Any]) -> str:
     # Older replicas must fail closed instead of rebuilding a styled workbook without its layout.
     stored_spec = (
         {"version": 2, "workbook": spec}
         if any("layout" in sheet for sheet in spec["sheets"])
         else spec
     )
-    return request, key, json.dumps(stored_spec, ensure_ascii=False), row_report
+    return json.dumps(stored_spec, ensure_ascii=False)
 
 
 def request_spec(request: CreateSpreadsheetInput) -> dict[str, Any]:
