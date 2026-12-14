@@ -93,14 +93,12 @@ async def test_memory_claim_retry_and_lost_response(tmp_path) -> None:
                 session, preparation_id=preparation_id, attempt=1
             )
             assert work is not None
-            assert (
-                await begin_worker_attempt(
-                    session, preparation_id=preparation_id, attempt=1
-                )
-                is None
+            duplicate = await begin_worker_attempt(
+                session, preparation_id=preparation_id, attempt=1
             )
+            assert duplicate is None
             if preparation_id != job:
-                assert await publish_worker_result(
+                published = await publish_worker_result(
                     session,
                     preparation_id=preparation_id,
                     completion=WorkerPreparationResult.model_validate(
@@ -114,6 +112,7 @@ async def test_memory_claim_retry_and_lost_response(tmp_path) -> None:
                         }
                     ),
                 )
+                assert published
         raise httpx.ReadError("lost reply")
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:

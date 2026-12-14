@@ -150,11 +150,15 @@ async def test_memory_library_preserves_order_and_cleans_only_failed_attempts(
             LocalFilesystem(root=str(tmp_path)),
             config,
         )
-        assert not await run_in_process(service, job, "wrong", ("example",))
-        assert not await run_in_process(service, job, "secret", ())
+        invalid_token = await run_in_process(service, job, "wrong", ("example",))
+        assert not invalid_token
+        no_capabilities = await run_in_process(service, job, "secret", ())
+        assert not no_capabilities
         assert not attempt
-        assert await run_in_process(service, job, "secret", ("example",))
-        assert not await run_in_process(service, job, "secret", ("example",))
+        accepted = await run_in_process(service, job, "secret", ("example",))
+        assert accepted
+        duplicate = await run_in_process(service, job, "secret", ("example",))
+        assert not duplicate
     folder = tmp_path / "capability-results" / job / "1"
     assert len(published) == 1
     assert rejected_failure == (failure == "ack")
@@ -209,14 +213,16 @@ async def test_preparation_run_route_is_private_and_memory_only() -> None:
             transport=httpx.ASGITransport(app=app), base_url="http://localhost"
         ) as client:
             if backend == "temporal":
-                assert (await client.post(path, headers=headers)).status_code == 404
+                response = await client.post(path, headers=headers)
+                assert response.status_code == 404
                 continue
-            assert (await client.post(path)).status_code == 422
-            assert (
-                await client.post("http://remote" + path, headers=headers)
-            ).status_code == 403
+            response = await client.post(path)
+            assert response.status_code == 422
+            response = await client.post("http://remote" + path, headers=headers)
+            assert response.status_code == 403
             service.get_work.assert_not_awaited()
-            assert (await client.post(path, headers=headers)).status_code == 204
+            response = await client.post(path, headers=headers)
+            assert response.status_code == 204
             service.get_work.assert_awaited_once_with(job, token)
             service.prepare_once.assert_awaited_once_with(
                 job, 1, token, retry_on_failure=False
