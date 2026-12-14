@@ -42,6 +42,10 @@ from control_plane_backend.capability_preparations.admission import (
     cleanup_staged_assets,
     stage_assets,
 )
+from control_plane_backend.capability_preparations.delivery import (
+    expire_interrupted,
+    schedule_preparations,
+)
 from control_plane_backend.capability_preparations.platform import (
     StalePlatformSelectionError,
     platform_selection_status,
@@ -71,6 +75,7 @@ from control_plane_backend.capability_preparations.service import (
     publish_worker_result,
     retry_agent_preparation,
 )
+from control_plane_backend.models.base import lock_sqlite_writer
 from control_plane_backend.models.capability_preparation_models import (
     CapabilityPreparationRow,
 )
@@ -158,6 +163,7 @@ async def get_platform_capability_preparation(
     user: KeycloakUser = Depends(require_own_credential),
 ) -> PlatformPreparationSelection:
     del user
+    await expire_interrupted(deps, platform=(runtime_id, capability_id, slot_key))
     return await _platform_view(deps, runtime_id, capability_id, slot_key)
 
 
@@ -245,7 +251,7 @@ async def put_platform_capability_candidate(
         )
         async with _sessions(deps)() as session:
             async with session.begin():
-                await start_platform_candidate(
+                row = await start_platform_candidate(
                     session,
                     runtime_id=runtime_id,
                     capability_id=capability_id,
@@ -266,6 +272,7 @@ async def put_platform_capability_candidate(
     except Exception:
         await cleanup_staged_assets(content_store, staged)
         raise
+    schedule_preparations(deps, [row.id])
     return await _platform_view(deps, runtime_id, capability_id, slot_key)
 
 
@@ -281,6 +288,7 @@ async def post_platform_capability_candidate_retry(
     user: KeycloakUser = Depends(require_own_credential),
 ) -> PlatformPreparationSelection:
     await require_manage_capabilities(deps.team_dependencies.rebac, user)
+    await expire_interrupted(deps, platform=(runtime_id, capability_id, slot_key))
     async with _sessions(deps)() as session:
         async with session.begin():
             try:
@@ -294,6 +302,7 @@ async def post_platform_capability_candidate_retry(
                 raise HTTPException(status_code=409, detail=str(exc)) from exc
     if row is None:
         raise HTTPException(status_code=404, detail="Candidate not found")
+    schedule_preparations(deps, [row.id])
     return await _platform_view(deps, runtime_id, capability_id, slot_key)
 
 
@@ -315,6 +324,7 @@ async def post_platform_capability_candidate_refresh(
     assert spec is not None
     if slot_key not in spec.asset_slots:
         raise HTTPException(status_code=422, detail="Undeclared preparation asset slot")
+    await expire_interrupted(deps, platform=(runtime_id, capability_id, slot_key))
     async with _sessions(deps)() as session:
         async with session.begin():
             try:
@@ -330,6 +340,7 @@ async def post_platform_capability_candidate_refresh(
                 raise HTTPException(status_code=409, detail=str(exc)) from exc
     if row is None:
         raise HTTPException(status_code=404, detail="No platform template")
+    schedule_preparations(deps, [row.id])
     return await _platform_view(deps, runtime_id, capability_id, slot_key)
 
 
@@ -463,6 +474,7 @@ async def claim_capability_cleanup(
     _require_runtime_worker(deps, principals, runtime_id)
     async with _sessions(deps)() as session:
         async with session.begin():
+            await lock_sqlite_writer(session)
             items = await claim_cleanup(session, runtime_id=runtime_id, limit=limit)
     return CleanupBatch(items=items)
 
@@ -486,6 +498,7 @@ async def get_team_agent_preparations(
         required_permissions=[TeamPermission.CAN_UPDATE_AGENTS],
     )
     await _require_agent(deps, team_id, agent_instance_id)
+    await expire_interrupted(deps, agent=(str(team_id), agent_instance_id))
     async with _sessions(deps)() as session:
         return await list_agent_preparations(
             session,
@@ -514,8 +527,10 @@ async def post_team_agent_preparation_retry(
         required_permissions=[TeamPermission.CAN_UPDATE_AGENTS],
     )
     await _require_agent(deps, team_id, agent_instance_id)
+    await expire_interrupted(deps, agent=(str(team_id), agent_instance_id))
     async with _sessions(deps)() as session:
         async with session.begin():
+            await lock_sqlite_writer(session)
             try:
                 status = await retry_agent_preparation(
                     session,
@@ -527,6 +542,7 @@ async def post_team_agent_preparation_retry(
                 raise HTTPException(status_code=409, detail=str(exc)) from exc
     if status is None:
         raise HTTPException(status_code=404, detail="Preparation not found")
+    schedule_preparations(deps, [status.preparation_id])
     return status
 
 
@@ -561,6 +577,7 @@ async def post_capability_preparation_attempt(
 ) -> WorkerAttemptResponse:
     async with _sessions(deps)() as session:
         async with session.begin():
+            await lock_sqlite_writer(session)
             await _require_job(
                 session, deps, principals, str(preparation_id), worker_token
             )
@@ -615,6 +632,7 @@ async def post_capability_preparation_result(
 ) -> WorkerResultAck:
     async with _sessions(deps)() as session:
         async with session.begin():
+            await lock_sqlite_writer(session)
             await _require_job(
                 session, deps, principals, str(preparation_id), worker_token
             )

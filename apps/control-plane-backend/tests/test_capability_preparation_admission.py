@@ -131,7 +131,7 @@ async def test_dormant_capability_keeps_its_prepared_asset(control_plane_sql_eng
     )
     sessions = async_sessionmaker(control_plane_sql_engine, expire_on_commit=False)
     async with sessions() as session, session.begin():
-        await persist_agent_preparations(
+        created = await persist_agent_preparations(
             session,
             owner_id="a1",
             team_id="t1",
@@ -142,9 +142,10 @@ async def test_dormant_capability_keeps_its_prepared_asset(control_plane_sql_eng
             staged=[upload],
         )
         preparation_id = await session.scalar(select(CapabilityPreparationRow.id))
+        assert created == [preparation_id]
 
     async with sessions() as session, session.begin():
-        await persist_agent_preparations(
+        created = await persist_agent_preparations(
             session,
             owner_id="a1",
             team_id="t1",
@@ -155,6 +156,7 @@ async def test_dormant_capability_keeps_its_prepared_asset(control_plane_sql_eng
             staged=[],
             retained_ids={entry.id},
         )
+        assert created == []
         assert not await agent_preparation_readiness(
             session,
             team_id="t1",
@@ -163,7 +165,7 @@ async def test_dormant_capability_keeps_its_prepared_asset(control_plane_sql_eng
         )
 
     async with sessions() as session, session.begin():
-        await persist_agent_preparations(
+        created = await persist_agent_preparations(
             session,
             owner_id="a1",
             team_id="t1",
@@ -178,6 +180,7 @@ async def test_dormant_capability_keeps_its_prepared_asset(control_plane_sql_eng
                 CapabilityPreparationRow.is_current.is_(True)
             )
         )
+        assert created == []
         assert active == preparation_id
         link = await session.scalar(
             select(CapabilityPreparationAssetRow.asset_id).where(

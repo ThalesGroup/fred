@@ -57,3 +57,18 @@ async def test_runtime_http_client_is_reused_and_closed(
     await context.shutdown()
 
     assert created[0].closed is True
+
+
+@pytest.mark.asyncio
+async def test_local_preparation_token_bypasses_proxies_without_fork_credentials(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    config_path = Path(__file__).parents[1] / "config" / "configuration.yaml"
+    monkeypatch.setenv("CONFIG_FILE", str(config_path))
+    config = load_configuration()
+    config.security.conversation_fork_client_id = None
+    context = ApplicationContext(config)
+    try:
+        assert not context.get_runtime_http_client().trust_env
+    finally:
+        await context.shutdown()
