@@ -127,8 +127,7 @@ async def test_ended_run_cannot_send_another_mcp_request(monkeypatch) -> None:
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("status", [401, 403])
-async def test_receiver_refusal_loses_authority(monkeypatch, status: int) -> None:
+async def test_receiver_401_loses_authority(monkeypatch) -> None:
     provider = admitted_provider(StaticWorkloadTokens())
     adapters, _ = await _discover(monkeypatch, _server("delegated"), provider)
     client = adapters[0].client
@@ -140,14 +139,14 @@ async def test_receiver_refusal_loses_authority(monkeypatch, status: int) -> Non
     async def receive(request: httpx2.Request) -> httpx2.Response:
         nonlocal calls
         calls += 1
-        return httpx2.Response(status, text="private receiver body")
+        return httpx2.Response(401, text="private receiver body")
 
     async with httpx2.AsyncClient(
         transport=httpx2.MockTransport(receive), auth=transport.auth
     ) as client:
         with pytest.raises(AuthorityLostError) as raised:
             await client.post(transport.url, json={"method": "tools/call"})
-    assert calls == (2 if status == 401 else 1)
+    assert calls == 2
     assert "private receiver body" not in str(raised.value)
 
 

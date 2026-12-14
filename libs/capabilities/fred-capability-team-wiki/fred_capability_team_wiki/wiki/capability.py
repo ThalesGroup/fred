@@ -1067,6 +1067,13 @@ class _TeamWikiPromptMiddleware(AgentMiddleware):
             rules, pages, *other = await asyncio.gather(*reads)
         except Exception as exc:
             run_stop = unwrap_run_stop_error(exc)
+            if run_stop is None:
+                outcomes = await asyncio.gather(*reads, return_exceptions=True)
+                for outcome in outcomes:
+                    if isinstance(outcome, BaseException):
+                        run_stop = unwrap_run_stop_error(outcome)
+                        if run_stop is not None:
+                            break
             if run_stop is not None:
                 # The run ends here, so its other reads must not outlive it.
                 for read in reads:

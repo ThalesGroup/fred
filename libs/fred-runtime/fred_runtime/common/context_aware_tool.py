@@ -124,6 +124,8 @@ def _build_tool_error_message(
                 return scrub_grant_text(f"Error: {detail}")
         return scrub_grant_text(f"Error: {exc}")
     code = inner.response.status_code if inner.response is not None else "?"
+    if code == 403:
+        return "Error: HTTP 403: Access to the requested resource was refused."
     detail = _http_error_detail(inner)
     if tool_name in _CURATED_400_TOOL_NAMES and code == 400:
         return scrub_grant_text(f"Error: {detail}")

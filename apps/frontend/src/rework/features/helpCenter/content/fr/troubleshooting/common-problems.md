@@ -76,6 +76,11 @@ réponse. Si la demande est très large, découpez-la. Une interruption qui se
 répète sur **tous** les agents relève d'un incident côté plateforme ; réessayez
 plus tard.
 
+Si un outil signale **Accès refusé**, cette opération reste bloquée, mais
+l'agent peut continuer avec les informations ou les autres outils disponibles.
+Adressez-vous au responsable de la ressource pour l'accès manquant ; répéter
+l'appel refusé ne donne pas de droits supplémentaires.
+
 ## Ma pièce jointe est refusée
 
 Vérifiez le format. Vérifiez aussi que l'agent dispose bien du pack **Pièces

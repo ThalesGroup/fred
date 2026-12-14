@@ -262,6 +262,13 @@ HTTP clients that connect agent tools to the Fred platform services:
 | `mcp_runtime` / `mcp_toolkit` | MCP server lifecycle and tool injection                                 |
 | `context_aware_tool`          | Tool base class that propagates the runtime context (user, team, token) |
 
+During tool execution, an HTTP 403 is a refused tool result, not a loss of the
+admitted turn. The operation remains blocked; another call can run with the same
+credentials and its existing resource checks. REST, outer MCP transport and native
+adapters use this rule regardless of denial headers, without exposing response
+bodies or retrying the refused operation. Admission, MCP discovery, HTTP 401,
+credential renewal and independent runtime stops retain their existing behavior.
+
 ---
 
 ### `fred_runtime.integrations` — v2 runtime adapters

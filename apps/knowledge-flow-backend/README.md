@@ -17,6 +17,10 @@ make run
 
 The API retains `/knowledge-flow/v2`, its JWT/delegation boundary, and tabular MCP under `/knowledge-flow/v2/mcp/tabular`. PostgreSQL publication/access reads use `cp_read`; the configured search projection is OpenSearch or pgvector.
 
+An inner HTTP 403 becomes a sanitized MCP tool failure, so an admitted agent turn
+can continue while the requested operation remains denied. Authentication failures
+retain the existing transport behavior; no authorization decision is bypassed.
+
 `POST /knowledge-flow/v2/documents/search` also serves targeted document similarity.
 Optional `rerank` retrieves `min(top_k * 5, 100)` candidates, applies publication
 and scope checks, then uses the organization's selected reranker or the local

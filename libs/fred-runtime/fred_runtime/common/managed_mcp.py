@@ -46,6 +46,7 @@ from .outbound_credentials import (
     OutboundCredentialProvider,
     grant_query_url,
 )
+from .token_expiry import unwrap_httpx_status_error
 
 
 class ManagedMcpError(UserFacingExecutionError, ValueError):
@@ -169,6 +170,7 @@ def _guard_call(
     preserve_tool_errors: bool = False,
 ):
     async def guarded(**arguments):
+        refused = False
         try:
             result = await call(**arguments)
             serialized = json.dumps(result, default=str) if secrets else ""
@@ -177,14 +179,16 @@ def _guard_call(
                 for secret in secrets
             )
         except Exception as exc:
+            stop = unwrap_run_stop_error(exc)
+            if stop is not None:
+                raise stop from None
+            http_error = unwrap_httpx_status_error(exc)
+            refused = http_error is not None and http_error.response.status_code == 403
             if trusted_tool is not None:
                 from fred_runtime.runtime_support.authority import AuthorityLostError
 
                 from .context_aware_tool import _parse_fastapi_mcp_http_error
 
-                stop = unwrap_run_stop_error(exc)
-                if stop is not None:
-                    raise stop from None
                 if preserve_tool_errors and isinstance(exc, ToolException):
                     # Native CP tools return bounded, recoverable domain diagnostics.
                     raise
@@ -201,6 +205,13 @@ def _guard_call(
             return result
         # Raise outside the handler: legacy error unwrappers inspect __context__
         # even when Python suppresses its display with `from None`.
+        if refused:
+            request = httpx2.Request("POST", "https://mcp.invalid")
+            raise httpx2.HTTPStatusError(
+                "Access to the requested resource was refused.",
+                request=request,
+                response=httpx2.Response(403, request=request),
+            )
         raise ManagedMcpError("mcp_tool_unavailable")
 
     return guarded

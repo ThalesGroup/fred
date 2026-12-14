@@ -88,7 +88,7 @@ class MCPHTTPAuth(httpx2.Auth):
 
 
 def _authority_refused(response: httpx2.Response) -> bool:
-    return response.status_code in (401, 403) or (
+    return response.status_code == 401 or (
         response.status_code == 503
         and response.headers.get(DENIAL_CAUSE_HEADER)
         == ACCOUNT_STATUS_UNAVAILABLE_CAUSE

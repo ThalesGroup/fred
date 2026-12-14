@@ -234,6 +234,10 @@ class KfWorkspaceClient(KfBaseClient):
             )
         except httpx.HTTPStatusError as e:
             status = e.response.status_code
+            if status == 403:
+                raise WorkspaceUploadError(
+                    "Upload of the requested asset was refused.", status_code=403
+                ) from None
             detail = (
                 e.response.json().get("detail", "No detail provided")
                 if e.response.content

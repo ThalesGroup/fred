@@ -29,17 +29,22 @@ from fred_sdk.contracts.context import (
     ToolInvocationResult,
 )
 from fred_sdk.contracts.prompt_utils import escape_reserved_prompt_tags
-from fred_sdk.contracts.runtime import TracerPort
+from fred_sdk.contracts.runtime import TracerPort, unwrap_run_stop_error
 from fred_sdk.contracts.skills import SkillsPort
 from langchain.agents.middleware import AgentMiddleware
 from langchain_core.messages.tool import ToolMessage
 from langgraph.prebuilt.tool_node import ToolCallRequest
 from langgraph.types import Command
 
-from fred_runtime.common.context_aware_tool import ContextAwareTool
+from fred_runtime.common.context_aware_tool import (
+    ContextAwareTool,
+    _build_tool_error_artifact,
+)
+from fred_runtime.common.token_expiry import unwrap_httpx_status_error
 from fred_runtime.runtime_support.tool_execution import ToolExecution, capability_id_of
 
 from ..react_tool_binding import SELF_TRACED_TOOL_METADATA_KEY
+from ..react_tool_rendering import render_tool_result
 from ..react_tracing import RUNTIME_TOOL_SPAN_NAME, tool_span
 
 logger = logging.getLogger(__name__)
@@ -130,7 +135,28 @@ class ToolObservabilityMiddleware(AgentMiddleware):
             tool_name = self._tool_name(request)
 
             async def invoke() -> ToolMessage | Command[Any]:
-                return _typed_call_rejection(request, await handler(request), tool_name)
+                try:
+                    result = await handler(request)
+                except Exception as exc:
+                    # Native capability tools may let an HTTP refusal escape.
+                    # Recover it here so execution records a failed call, not a stopped turn.
+                    stop = unwrap_run_stop_error(exc)
+                    if stop is not None:
+                        raise stop from None
+                    http_error = unwrap_httpx_status_error(exc)
+                    if http_error is None or http_error.response.status_code != 403:
+                        raise
+                    artifact = _build_tool_error_artifact(
+                        tool_name, tool_call.get("args", {}), exc, http_error
+                    )
+                    return ToolMessage(
+                        content=render_tool_result(artifact),
+                        artifact=artifact,
+                        status="error",
+                        name=tool_name,
+                        tool_call_id=tool_call["id"],
+                    )
+                return _typed_call_rejection(request, result, tool_name)
 
             result = await self._execution.run(
                 invoke,

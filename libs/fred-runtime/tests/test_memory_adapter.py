@@ -252,8 +252,10 @@ async def test_a_conversation_is_required() -> None:
         await _run(binding=_binding(session_id=None))
 
 
-async def test_a_delegated_call_carries_its_grant_and_ends_the_run_when_refused(
+@pytest.mark.parametrize("status", [401, 403])
+async def test_a_delegated_call_carries_its_grant_and_classifies_refusals(
     monkeypatch: pytest.MonkeyPatch,
+    status: int,
 ) -> None:
     monkeypatch.setenv("FRED_TEST_MEMORY_WORKLOAD_SECRET", "synthetic")
     tokens = M2MTokenProvider(
@@ -276,7 +278,9 @@ async def test_a_delegated_call_carries_its_grant_and_ends_the_run_when_refused(
 
     def refuse(request: httpx.Request) -> httpx.Response:
         seen.append(request)
-        return httpx.Response(403)
+        if status == 403 and len(seen) > 1:
+            return httpx.Response(200, json=_NOTE)
+        return httpx.Response(status)
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(refuse)) as client:
         adapter = MemoryAdapter(
@@ -285,10 +289,18 @@ async def test_a_delegated_call_carries_its_grant_and_ends_the_run_when_refused(
             http_client=client,
             credentials=runtime.provider_for(run_id="run-1", agent_id="inst-1"),
         )
-        with pytest.raises(AuthorityLostError):
+        with pytest.raises(
+            AuthorityLostError if status == 401 else MemoryPortError
+        ) as failure:
             await adapter.remember("A note.")
+        if status == 403:
+            assert isinstance(failure.value, MemoryPortError)
+            assert failure.value.status_code == 403
+            assert (await adapter.remember("A note.")).note_id == "n-1"
+            assert seen[0].headers["authorization"] == seen[1].headers["authorization"]
 
-    (request,) = seen
+    assert len(seen) == 2
+    request = seen[0]
     assert dict(request.url.params) == {
         "session_id": "s-1",
         "person": "p-1",
