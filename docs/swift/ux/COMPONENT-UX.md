@@ -729,6 +729,10 @@ chat and replay. For a successful corpus read with no recorded file name, the
 owner's chat can resolve it via the document metadata API. Unresolved references
 use the generic action in the row.
 
+For a document read in parts, each completed step labels the beginning,
+continuation or end of the available text. A short track highlights where the
+returned passage sits, using the recorded read result in chat and replay.
+
 #### Open UX issues
 
 - **Column width** — `ThoughtTrace` is now in a fixed 210px left column alongside the agent

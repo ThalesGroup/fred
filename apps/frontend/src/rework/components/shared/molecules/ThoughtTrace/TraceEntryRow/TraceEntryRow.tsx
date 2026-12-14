@@ -28,7 +28,7 @@ import {
 import { useCorpusDocumentName, useTraceDrawer } from "../traceDrawerContext";
 import { HitlAnswerSummary } from "../../HitlAnswerSummary/HitlAnswerSummary";
 import type { HitlAnswerSummary as Summary } from "@rework/utils/hitlAnswerSummary";
-import { readDocumentTraceName } from "@rework/utils/toolDetailProjection";
+import { readDocumentTraceName, readDocumentTraceProgress } from "@rework/utils/toolDetailProjection";
 import styles from "./TraceEntryRow.module.css";
 import { skillPresentation } from "@rework/utils/skillPresentation";
 
@@ -116,13 +116,22 @@ export function TraceEntryRow({
             : isCrashLine
               ? t("rework.chatTrace.turnFailed")
               : "");
-  const accessibleText = documentName ? [documentName, rowText].filter(Boolean).join(". ") : primary;
+  const readProgress = readDocumentTraceProgress(entry);
+  const readProgressText = readProgress ? t(`rework.chatTrace.documentReadProgress.${readProgress.part}`) : "";
+  const readPositionText = readProgress
+    ? t("rework.chatTrace.documentReadProgress.position", {
+        position: Math.round((readProgress.startPercent + readProgress.endPercent) / 2),
+      })
+    : "";
+  const accessibleText = [documentName || primary, documentName ? rowText : "", readProgressText, readPositionText]
+    .filter(Boolean)
+    .join(". ");
 
   // Safe result metadata distinguishes repeated calls with the same label.
-  const discriminator = toolDiscriminator(entry);
+  const discriminator = readProgress ? null : toolDiscriminator(entry);
   const discriminatorText = discriminator
     ? `${t(`rework.chatTrace.${discriminator.kind}`, { count: discriminator.count })}${discriminator.partial ? ` · ${t("rework.chatTrace.tabular.partialResult")}` : ""}`
-    : "";
+    : readProgressText;
 
   return (
     <div
@@ -154,7 +163,28 @@ export function TraceEntryRow({
 
       <span className={`${styles.label} ${isCrashLine ? styles.errorText : ""}`}>{label}</span>
 
-      {discriminatorText && <span className={styles.discriminator}>{discriminatorText}</span>}
+      {discriminatorText && (
+        <span
+          className={`${styles.discriminator} ${readProgress ? styles.documentDetail : ""}`}
+          title={readProgress ? readProgressText : undefined}
+        >
+          {readProgress && (
+            <svg className={styles.documentReadTrack} viewBox="0 0 100 4" preserveAspectRatio="none" aria-hidden="true">
+              <rect className={styles.documentTrackBase} width="100" height="4" rx="2" />
+              <line
+                className={styles.documentTrackPassage}
+                x1={readProgress.startPercent}
+                x2={readProgress.endPercent}
+                y1="2"
+                y2="2"
+                strokeWidth="4"
+                strokeLinecap="round"
+              />
+            </svg>
+          )}
+          {discriminatorText}
+        </span>
+      )}
 
       <span
         className={`${styles.primary} ${documentName ? styles.documentName : ""} ${isPending || isAwaitingConfirmation ? styles.primaryPending : ""} ${isPending ? styles.primaryRunning : ""} ${isCrashLine ? styles.errorText : ""}`}
@@ -164,7 +194,7 @@ export function TraceEntryRow({
       </span>
 
       {documentName && rowText && (
-        <span className={`${styles.secondary} ${styles.documentStatus}`} title={rowText}>
+        <span className={`${styles.secondary} ${styles.documentDetail}`} title={rowText}>
           {rowText}
         </span>
       )}

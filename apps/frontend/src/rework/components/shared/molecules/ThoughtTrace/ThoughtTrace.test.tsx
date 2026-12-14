@@ -23,7 +23,10 @@ import { ThoughtTrace } from "./ThoughtTrace";
 
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({
-    t: (key: string) => (key === "rework.chatTrace.toolLabels.mcp.tabular.readQuery" ? "Reading data" : key),
+    t: (key: string, values?: { position?: number }) => {
+      if (key === "rework.chatTrace.documentReadProgress.position") return `Passage at about ${values?.position}%`;
+      return key === "rework.chatTrace.toolLabels.mcp.tabular.readQuery" ? "Reading data" : key;
+    },
   }),
 }));
 
@@ -88,6 +91,44 @@ function render(messages: ChatMessage[], done: boolean, pendingToolCallIds?: rea
 }
 
 describe("ThoughtTrace", () => {
+  it("locates successive document reads without displaying character offsets", () => {
+    const more = (start: number, end: number) =>
+      `\n\n[More text remains \u2014 chars ${start}\u2013${end} of 10 read. You have NOT seen the ` +
+      `whole document yet; do not present this page as the complete document. You may call this tool again with offset=${end} to continue reading.]`;
+    const read = (callId: string, offset: number, content: string, ok = true) => [
+      msg({
+        channel: "tool_call",
+        parts: [{ type: "tool_call", call_id: callId, name: "read_document", args: { document_uid: "doc-1", offset } }],
+      }),
+      msg({ channel: "tool_result", role: "tool", parts: [{ type: "tool_result", call_id: callId, ok, content }] }),
+    ];
+    const middle = JSON.stringify({
+      tool_ref: "read_document",
+      is_error: false,
+      blocks: [{ kind: "text", text: "DEF" + more(3, 6) }],
+    });
+    const html = render(
+      [
+        ...read("first", 0, "ABC" + more(0, 3)),
+        ...read("middle", 3, middle),
+        ...read("following", 6, "GH" + more(6, 8)),
+        ...read("repeated", 3, middle),
+        ...read("last", 8, "A\u{1F44D}\n\n[End of document (10 chars total).]"),
+        ...read("whole", 0, "ABCD\n\n[End of document (4 chars total).]"),
+        ...read("failed", 0, "ABCD" + more(0, 4), false),
+      ],
+      false,
+    );
+
+    expect(html.match(/<line /g)).toHaveLength(5);
+    expect(html).toMatch(/x1="0" x2="30".*documentReadProgress.start/);
+    expect(html.match(/x1="30" x2="60"/g)).toHaveLength(2);
+    expect(html).toMatch(/x1="60" x2="80".*documentReadProgress.middle/);
+    expect(html).toMatch(/x1="80" x2="100".*documentReadProgress.end/);
+    expect(html).toMatch(/aria-label="[^"]*Passage at about 70%/);
+    expect(html).not.toMatch(/More text remains|offset=|doc-1/);
+  });
+
   it("reveals the targeted saved reply in a previously collapsed trace", () => {
     const replies = {
       c2: {

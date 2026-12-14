@@ -218,10 +218,25 @@
   white-space: nowrap;
 }
 
-.documentStatus {
+.documentDetail {
   flex-shrink: 1;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.documentReadTrack {
+  vertical-align: middle;
+  margin-inline-end: var(--spacing-2xs);
+  inline-size: var(--spacing-2xl);
+  block-size: var(--spacing-2xs);
+}
+
+.documentTrackBase {
+  fill: var(--outline-muted);
+}
+
+.documentTrackPassage {
+  stroke: var(--primary);
 }
 
 .dot_unavailable {

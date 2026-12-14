@@ -3743,6 +3743,12 @@
       "awaitingConfirmation": "awaiting confirmation…",
       "cancelledByUser": "cancelled by the user",
       "details": "Details",
+      "documentReadProgress": {
+        "start": "Beginning of the text",
+        "middle": "Further in the text",
+        "end": "End of the text",
+        "position": "Passage at about {{position, number}}% of the text"
+      },
       "documents_one": "{{count}} document",
       "documents_other": "{{count}} documents",
       "executionTime": "Execution time: {{duration}}",
@@ -6758,7 +6764,7 @@
         },
         "trace": {
           "title": "How the agent worked",
-          "body": "Under each answer, expand this summary to see the reasoning and the tools called. Select a tool call to see what the tool was asked to do and what it returned."
+          "body": "Under each answer, expand this summary to see the reasoning and the tools called. When a document is read in parts, a marker shows where each passage sits in the text. Select a tool call to see what the tool was asked to do and what it returned."
         },
         "title": {
           "title": "Rename the conversation",
