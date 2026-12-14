@@ -1084,8 +1084,6 @@
       "insertErrorDetail": "The prompt content could not be loaded. Please try again."
     },
     "attachments": {
-      "notice": "Attachment notice: {{name}}",
-      "documentTruncated": "Document partially available: some text was not stored when attached. {{agentsNicknameSingular}} cannot read the missing part or guarantee a complete answer.",
       "processingDone": "Done",
       "processingFailed": "Failed",
       "processingFast": "Fast processing",

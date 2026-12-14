@@ -1,10 +1,10 @@
 ---
 schema: 1
-title: "Remove shortened attachment preview warnings"
+title: "Keep attachment previews without upload truncation alerts"
 impact: none
 configuration: none
-configuration_reason: "The frontend uses the existing ingestion result to decide when to show a warning."
-no_action_reason: "Normal frontend deployment applies the updated warning behavior to future uploads."
+configuration_reason: "The frontend displays the preview supplied by the existing attachment ingestion API."
+no_action_reason: "Normal frontend deployment applies the updated upload feedback to future attachments."
 ---
 
 ## Applicability
@@ -25,9 +25,9 @@ Deploy the updated frontend through the normal upgrade procedure.
 
 ## Validation
 
-Attach a PDF with a shortened preview and verify that the upload completes
-without an alert about its preview length. Attach a PDF exceeding the text
-ingestion limit and verify that the missing-text warning appears.
+Attach a PDF with a shortened preview and a PDF exceeding the text ingestion
+limit. Verify that both uploads reach the ready state without a truncation
+alert and that their shortened previews open in the attachment drawer.
 
 ## Rollback
 

@@ -4316,8 +4316,8 @@ The bubble shows attachment chips for other file types.
 
 ### `SessionAttachmentsDrawer`
 
-When ingestion discards document text, the chat shows a warning at upload and
-at the top of the stored preview. See
+Successful uploads show the ready status. The drawer renders the stored
+preview, which may be abbreviated. See
 [Reading conversation attachments](../design/DESIGN.md#reading-conversation-attachments)
 for agent behavior and conversion limits.
 

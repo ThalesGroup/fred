@@ -402,10 +402,9 @@ read on every turn.
 Fast text ingestion still defaults to 60,000 characters. Conversion may lose
 original-file details; direct reading cannot recover discarded content. When
 stored metadata reports truncation, the read starts with an incomplete-document
-notice. Upload feedback and the persisted attachment preview disclose the same
-limit. Existing attachments without a truncation flag cannot be diagnosed
-retrospectively. No full-file prompt injection, new storage or configuration
-is involved.
+notice. Existing attachments without a truncation flag cannot be diagnosed
+retrospectively. No full-file prompt injection, new storage or configuration is
+involved.
 
 ### Session-Scoped Attachment Datasets (ATTACH-TAB-01)
 
