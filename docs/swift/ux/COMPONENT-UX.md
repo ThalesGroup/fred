@@ -732,8 +732,10 @@ use the generic action in the row.
 For a document read in parts, the tool action and a short reading label share
 the first line in chat and replay. The file name appears below when available.
 A passage is marked as already read when an earlier completed call in the same
-turn returned the same text at the same position in that file. A complete single
-read uses the usual row.
+turn returned the same text at the same position in that file. The generic
+reading label covers calls launched in parallel and replay windows that lack
+enough history to distinguish the step. A complete single read uses the usual
+row.
 
 #### Open UX issues
 

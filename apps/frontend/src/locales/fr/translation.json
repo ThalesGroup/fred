@@ -3745,6 +3745,7 @@
       "details": "Détails",
       "documentReadStep": {
         "start": "Commence la lecture",
+        "passage": "Lit un passage",
         "otherPassage": "Lit un autre passage",
         "readAgain": "Passage déjà lu"
       },

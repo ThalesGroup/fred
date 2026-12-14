@@ -105,10 +105,12 @@ function SavedThread({
   history,
   selection,
   highlightQuestion,
+  partialHistory,
 }: {
   history: ChatMessage[];
   selection?: ReplaySelection;
   highlightQuestion: boolean;
+  partialHistory: boolean;
 }) {
   const { t } = useTranslation();
   const rows = useMemo(() => toThreadMessages(history, false), [history]);
@@ -187,6 +189,7 @@ function SavedThread({
               done
               selectedEntryKey={activeEntry}
               alwaysExpanded
+              partialHistory={partialHistory}
               hitlAnswerSummariesByCallId={row.hitlAnswerSummariesByCallId}
             />
             <div className={styles.answer} aria-current={index === activeAnswerIndex || undefined}>
@@ -432,6 +435,7 @@ const ReplayTurn = memo(function ReplayTurn({
           history={replay.history}
           selection={replaySelection}
           highlightQuestion={current && !replaySelection && !selectedCallRef && afterRank == null}
+          partialHistory={afterRank != null}
         />
       )}
       {replay.tailError && <p className={styles.state}>{t("historyUnavailable")}</p>}

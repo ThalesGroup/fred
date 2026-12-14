@@ -44,6 +44,7 @@ interface ThoughtTraceProps {
   searchMatchCall?: { callId: string; key: string };
   selectedEntryKey?: string;
   alwaysExpanded?: boolean;
+  partialHistory?: boolean;
 }
 
 /**
@@ -82,6 +83,7 @@ export function ThoughtTrace({
   searchMatchCall,
   selectedEntryKey,
   alwaysExpanded = false,
+  partialHistory = false,
 }: ThoughtTraceProps) {
   const { t } = useTranslation();
   // Memoized: this fold runs on every streamed delta, and the page re-renders
@@ -107,7 +109,10 @@ export function ThoughtTrace({
     () => (expanded ? traceRows(entries).slice(initialSkillCount) : EMPTY_ROWS),
     [entries, expanded, initialSkillCount],
   );
-  const readSteps = useMemo(() => (expanded ? documentReadTraceSteps(entries) : undefined), [entries, expanded]);
+  const readSteps = useMemo(
+    () => (expanded ? documentReadTraceSteps(entries, partialHistory) : undefined),
+    [entries, expanded, partialHistory],
+  );
   const hasActivities = entries.length > initialSkillCount;
 
   if (entries.length === 0) return null;

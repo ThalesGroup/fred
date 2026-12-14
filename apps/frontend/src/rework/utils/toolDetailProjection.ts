@@ -468,40 +468,62 @@ function documentReadPage(content: string) {
   return { body, start, end, total, nextOffset: page ? Number(page[4]) : undefined };
 }
 
-export type DocumentReadTraceStep = "start" | "otherPassage" | "readAgain";
+// Reuse the parsed page as streamed updates rebuild the trace around saved results.
+const readPagesByResult = new WeakMap<ChatMessage, ReturnType<typeof documentReadPage>>();
 
-export function documentReadTraceSteps(entries: readonly TraceEntry[]): Map<TraceEntry, DocumentReadTraceStep> {
+function readPageForResult(result: ChatMessage) {
+  if (readPagesByResult.has(result)) return readPagesByResult.get(result);
+  const content = toolResultContent(result);
+  const page =
+    toolResultOk(result) && content.length <= TOOL_PREVIEW_LIMIT
+      ? (documentReadPage(content) ?? documentReadPage(decodeToolResult(content).content))
+      : undefined;
+  readPagesByResult.set(result, page);
+  return page;
+}
+
+export type DocumentReadTraceStep = "start" | "passage" | "otherPassage" | "readAgain";
+
+export function documentReadTraceSteps(
+  entries: readonly TraceEntry[],
+  partialHistory = false,
+): Map<TraceEntry, DocumentReadTraceStep> {
   const steps = new Map<TraceEntry, DocumentReadTraceStep>();
-  const seenDocuments = new Set<string>();
+  const firstResultRanks = new Map<string, number>();
   const resultRanksByPassage = new Map<string, Map<string, number>>();
 
   for (const entry of entries) {
-    if (entry.kind !== "combo" || !entry.result || !toolResultOk(entry.result)) continue;
+    if (entry.kind !== "combo") continue;
     const uid = readDocumentTraceUid(entry);
     if (!uid) continue;
-    const content = toolResultContent(entry.result);
-    if (content.length > TOOL_PREVIEW_LIMIT) continue;
-    const page = documentReadPage(decodeToolResult(content).content);
+    const documentKey = JSON.stringify([entry.call.session_id, entry.call.exchange_id, uid]);
+    const firstResultRank = firstResultRanks.get(documentKey);
+    if (!entry.result) {
+      // Reserve an in-flight call's position when a parallel call finishes first.
+      if (firstResultRank === undefined) firstResultRanks.set(documentKey, Infinity);
+      continue;
+    }
+    const page = readPageForResult(entry.result);
     if (!page || page.start >= page.end) continue;
 
     const { body, start, end, total } = page;
-    const documentKey = JSON.stringify([entry.call.session_id, entry.call.exchange_id, uid]);
-    const passageKey = `${documentKey}:${start}-${end}/${total}`;
+    const passageKey = `${documentKey}:${start}-${end}`;
     const resultRanks = resultRanksByPassage.get(passageKey) ?? new Map<string, number>();
     const previousRank = resultRanks.get(body);
 
     if (start > 0 || end < total) {
-      // Parallel calls may return the same passage before either result is available to the agent.
-      if (previousRank !== undefined && previousRank < entry.call.rank) {
-        steps.set(entry, "readAgain");
-      } else if (previousRank === undefined) {
-        steps.set(entry, start === 0 && !seenDocuments.has(documentKey) ? "start" : "otherPassage");
+      let step: DocumentReadTraceStep = "passage";
+      if (previousRank !== undefined && previousRank < entry.call.rank) step = "readAgain";
+      else if (!partialHistory) {
+        if (firstResultRank === undefined && start === 0) step = "start";
+        else if ((firstResultRank ?? Infinity) < entry.call.rank) step = "otherPassage";
       }
+      steps.set(entry, step);
     }
 
     resultRanks.set(body, Math.min(previousRank ?? entry.result.rank, entry.result.rank));
     resultRanksByPassage.set(passageKey, resultRanks);
-    seenDocuments.add(documentKey);
+    firstResultRanks.set(documentKey, Math.min(firstResultRank ?? entry.result.rank, entry.result.rank));
   }
 
   return steps;
