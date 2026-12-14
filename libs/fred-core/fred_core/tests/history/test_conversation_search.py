@@ -43,6 +43,7 @@ async def test_search_reads_only_visible_message_parts_from_the_requested_scope(
             team: str | None = "personal-alice",
             rank: int = 0,
             delivery: str | None = None,
+            command: dict[str, str] | None = None,
         ) -> SessionHistoryRow:
             return SessionHistoryRow(
                 session_id=session_id,
@@ -53,7 +54,7 @@ async def test_search_reads_only_visible_message_parts_from_the_requested_scope(
                 channel=channel,
                 timestamp=timestamp,
                 parts_json=parts,
-                metadata_json={"text": "needle"},
+                metadata_json={"command": command, "text": "needle"},
                 delivery_state=delivery,
             )
 
@@ -139,6 +140,32 @@ async def test_search_reads_only_visible_message_parts_from_the_requested_scope(
                 "final",
                 [{"type": "text", "text": "Échéance vendredi"}],
             ),
+            row(
+                "command-draft",
+                "user",
+                "final",
+                [{"type": "text", "text": "Only in the prompt: needle\n\nthe report"}],
+                command={"command": "summary", "draft_text": "/summary the report"},
+            ),
+            row(
+                "legacy-command",
+                "user",
+                "final",
+                [
+                    {
+                        "type": "text",
+                        "text": "Only in the prompt: needle\n\nfocus on risks",
+                    }
+                ],
+                command={"command": "summary", "appended_text": " focus on risks "},
+            ),
+            row(
+                "command-empty-draft",
+                "user",
+                "final",
+                [{"type": "text", "text": "Only in the prompt: needle"}],
+                command={"command": "summary", "draft_text": ""},
+            ),
             *(
                 row(session_id, role, channel, text)
                 for session_id, role, channel in excluded_channels
@@ -191,5 +218,14 @@ async def test_search_reads_only_visible_message_parts_from_the_requested_scope(
             ["accented"], "alice", "personal-alice", "échéance"
         )
         assert [match.excerpt for match in accented] == ["Échéance vendredi"]
+
+        commands = await store.search_conversations(
+            candidate_ids, "alice", "personal-alice", "/summary"
+        )
+        assert {match.session_id: match.excerpt for match in commands} == {
+            "command-draft": "/summary the report",
+            "legacy-command": "/summary focus on risks",
+            "command-empty-draft": "/summary",
+        }
     finally:
         await engine.dispose()

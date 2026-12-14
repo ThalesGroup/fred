@@ -20,7 +20,7 @@ from typing import Annotated, Literal, cast
 
 import aiosqlite
 from pydantic import AwareDatetime, BaseModel, Field, StringConstraints, field_validator
-from sqlalchemy import case, column, func, or_, select, text
+from sqlalchemy import case, column, func, literal, or_, select, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -113,6 +113,17 @@ async def select_message_matches(
                 parts.c.value["code"].astext,
             )
         )
+        command = row.metadata_json["command"]
+        has_command = func.jsonb_typeof(command) == "object"
+        command_name, command_draft, command_suffix = (
+            case(
+                (
+                    func.jsonb_typeof(command[field]) == "string",
+                    command[field].as_string(),
+                )
+            )
+            for field in ("command", "draft_text", "appended_text")
+        )
         part_order = parts.c.ordinality
     else:
         connection = await session.connection()
@@ -133,13 +144,38 @@ async def select_message_matches(
         code = case(
             (func.json_type(obj, "$.code") == "text", func.json_extract(obj, "$.code"))
         )
+        has_command = func.json_type(row.metadata_json, "$.command") == "object"
+        command_name, command_draft, command_suffix = (
+            case(
+                (
+                    func.json_type(row.metadata_json, path) == "text",
+                    func.json_extract(row.metadata_json, path),
+                )
+            )
+            for path in (
+                "$.command.command",
+                "$.command.draft_text",
+                "$.command.appended_text",
+            )
+        )
         part_order = parts.c.key
 
     final = row.channel == Channel.final.value
     user_reply = (row.channel == Channel.hitl_response.value) & (
         row.role == Role.user.value
     )
+    # Prompt-command history stores the expanded prompt for replay. Search the
+    # saved draft seen in the chat or reconstruct the label of a legacy turn.
+    suffix = func.nullif(func.trim(command_suffix, " \t\r\n\f\v"), "")
+    command_text = func.coalesce(
+        func.nullif(command_draft, ""),
+        literal("/") + command_name + func.coalesce(literal(" ") + suffix, ""),
+    )
     content = case(
+        (
+            final & (row.role == Role.user.value) & has_command,
+            case((kind == "text", command_text)),
+        ),
         (final & (kind == "text"), message_text),
         (final & (kind == "code"), code),
         (user_reply & (kind == "hitl_response") & skipped.is_not(True), message_text),

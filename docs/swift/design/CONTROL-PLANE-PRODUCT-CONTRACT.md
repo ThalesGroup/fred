@@ -916,6 +916,8 @@ See `docs/swift/design/FILESYSTEM.md`.
   The compatibility route rechecks candidate IDs against product visibility
   for calls using a user credential. Persisted user messages, free-text user
   answers to an approval or clarification, and final assistant replies are eligible.
+  For user turns launched with a prompt command, search uses the command and
+  text shown in the message bubble. The expanded prompt is kept for replay.
 - Search results (2026-12-11) include the agent's current or retained display
   name. A runtime returns the newest matching message's history rank and
   timestamp and counts distinct matching message rows per conversation.
