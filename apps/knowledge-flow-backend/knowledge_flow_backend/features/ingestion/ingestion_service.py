@@ -16,14 +16,16 @@ import asyncio
 import logging
 import pathlib
 import threading
+from collections.abc import Collection
 from typing import Optional
 
 from fred_core import KeycloakUser
 from fred_core.documents.document_structures import DocumentMetadata, ProcessingStage, SourceType
 
-from knowledge_flow_backend.application_context import ApplicationContext
+from knowledge_flow_backend.application_context import EXTENSION_CATEGORY, ApplicationContext
 from knowledge_flow_backend.common.processing_profile_context import coerce_processing_profile, processing_profile_scope
 from knowledge_flow_backend.common.structures import IngestionProcessingProfile
+from knowledge_flow_backend.core.processing_pipeline import PREVIEW_FILENAMES, select_extracted_index_file, select_tabular_index_file
 from knowledge_flow_backend.core.processing_pipeline_manager import ProcessingPipelineManager
 from knowledge_flow_backend.features.metadata.service import MetadataNotFound, MetadataService
 
@@ -176,6 +178,44 @@ class IngestionService:
         """
         return self.content_store.get_local_copy(metadata.document_uid, target_dir)
 
+    def restore_indexing_files(
+        self,
+        metadata: DocumentMetadata,
+        target_dir: pathlib.Path,
+        *,
+        is_tabular: bool,
+        is_spreadsheet: bool,
+    ) -> None:
+        """Restore only the source and sidecars used by the indexing pipeline."""
+        input_dir = pathlib.Path("input")
+        output_dir = pathlib.Path("output")
+
+        def select_files(paths: Collection[pathlib.Path]) -> Collection[pathlib.Path]:
+            outputs = {path.name: path for path in paths if path.parent == output_dir}
+            selected: set[pathlib.Path] = set()
+            processing_name = metadata.document_name
+            if not (is_tabular or is_spreadsheet):
+                preview = next((outputs[name] for name in PREVIEW_FILENAMES if name in outputs), None)
+                if preview is None:
+                    return selected
+                selected.add(preview)
+                processing_name = preview.name
+
+            if EXTENSION_CATEGORY.get(pathlib.Path(processing_name).suffix.lower()) == "tabular":
+                original = select_tabular_index_file(processing_name, target_dir / input_dir, (path for path in paths if path.parent == input_dir))
+                selected.add(original)
+                return selected
+
+            source = select_extracted_index_file(outputs.values())
+            if source is not None:
+                selected.add(source)
+            sidecar = outputs.get("tables.json" if is_spreadsheet else "pptx_slide_assets.json")
+            if sidecar is not None:
+                selected.add(sidecar)
+            return selected
+
+        self.content_store.get_local_copy(metadata.document_uid, target_dir, select_files=select_files)
+
     async def extract_metadata(
         self,
         user: KeycloakUser,
@@ -267,7 +307,7 @@ class IngestionService:
         Returns the preview file (output.md or table.csv) for a document.
         Raises if not found.
         """
-        for name in ["output.md", "table.csv", "output.txt"]:
+        for name in PREVIEW_FILENAMES:
             candidate = output_dir / name
             if candidate.exists() and candidate.is_file():
                 return candidate

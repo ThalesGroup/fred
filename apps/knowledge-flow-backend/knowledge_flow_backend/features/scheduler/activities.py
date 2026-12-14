@@ -73,39 +73,26 @@ async def _output_process_impl(
             output_dir = working_dir / "output"
             document_name = metadata.document_name
 
-            # For both push and pull, restore what was saved (input/output).
-            # to_thread_with_heartbeat, not bare to_thread, here and for
-            # process_output below — and not only for progress reporting: the
-            # heartbeat responses are ALSO the channel Temporal uses to tell a
-            # running activity it was cancelled. A bare to_thread never
-            # heartbeats, so this activity sailed through a user's cancel and
-            # vectorized 4038 chunks for a document already deleted (#2315).
-            # The wrapper additionally scopes a cancellation signal the worker
-            # thread checks between batches (`common/cancellation.py`).
+            app_context = ApplicationContext.get_instance()
+            is_tabular_document = app_context.is_tabular_file(document_name)
+            is_spreadsheet_document = app_context.is_spreadsheet_file(document_name)
+            # Original-file selection can already fail during SQL input restoration.
+            if is_tabular_document or is_spreadsheet_document:
+                output_stage = ProcessingStage.SQL_INDEXED
+
+            # Heartbeats deliver Temporal cancellation during blocking storage I/O.
             await to_thread_with_heartbeat(
-                ingestion_service.get_local_copy,
-                file.processed_by,
+                ingestion_service.restore_indexing_files,
                 metadata,
                 working_dir,
+                is_tabular=is_tabular_document,
+                is_spreadsheet=is_spreadsheet_document,
                 heartbeat_details={"stage": "output_restore", "document_uid": metadata.document_uid},
             )
             output_dir.mkdir(parents=True, exist_ok=True)
 
-            app_context = ApplicationContext.get_instance()
-            is_tabular_document = app_context.is_tabular_file(document_name)
-            is_spreadsheet_document = app_context.is_spreadsheet_file(document_name)
-            if is_tabular_document:
-                output_stage = ProcessingStage.SQL_INDEXED
-                file_name_for_processing = document_name
-            elif is_spreadsheet_document:
-                # Spreadsheets already produced their markdown preview at input
-                # time; the output stage only registers the per-table Parquet
-                # artifacts listed in the sidecar next to output.md. Keeping the
-                # original document name routes the pipeline to the spreadsheet
-                # output processors (the pipeline itself resolves output.md).
-                output_stage = ProcessingStage.SQL_INDEXED
-                file_name_for_processing = document_name
-            else:
+            file_name_for_processing = document_name
+            if output_stage is None:
                 preview_file = await asyncio.to_thread(ingestion_service.get_preview_file, file.processed_by, metadata, output_dir)
                 output_stage = ProcessingStage.VECTORIZED
                 file_name_for_processing = preview_file.name
