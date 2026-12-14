@@ -97,9 +97,9 @@ describe("spreadsheetFormat", () => {
   it("keeps percentage precision and literal text per cell", () => {
     const sheet: SpreadsheetSheet = {
       name: "Rates",
-      columns: [{ header: "", type: "number" }],
+      columns: [{ header: "", type: "percent" }],
       has_header: false,
-      rows: [[0.1254], [0.1254], [0.1254], [1234], ["00123"]],
+      rows: [[0.1254], [0.1254], [0.1254], [0.125], ["00123"]],
       row_count: 5,
       totals: null,
       layout: {
@@ -115,7 +115,9 @@ describe("spreadsheetFormat", () => {
         row_heights: {},
       },
     };
-    expect(formatSheet(sheet, "en-US").rows).toEqual([["12.5%"], ["13%"], ["12.54%"], ["1234"], ["00123"]]);
+    const formatted = formatSheet(sheet, "en-US");
+    expect(formatted.rows).toEqual([["12.5%"], ["13%"], ["12.54%"], ["0.125"], ["00123"]]);
+    expect(formulaBarText(sheet, formatted, 4, 0, "en-US")).toBe("0.125");
   });
 
   it("builds one Intl formatter per column, not per cell", () => {

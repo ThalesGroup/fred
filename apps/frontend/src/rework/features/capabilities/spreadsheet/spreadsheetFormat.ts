@@ -202,7 +202,8 @@ export function formulaBarText(
   const value = sheet.rows[row - first]?.[column] ?? null;
   if (typeof value !== "number") return formatted.rows[row - first]?.[column] ?? "";
   const raw = new Intl.NumberFormat(locale, { useGrouping: false, maximumSignificantDigits: 15 });
-  const numberType = sheet.layout?.styles[`${row}:${column}`]?.number_format ?? spec.type;
+  const style = sheet.layout?.styles[`${row}:${column}`];
+  const numberType = style?.text_format ? "text" : (style?.number_format ?? spec.type);
   if (numberType === "date") return formatted.rows[row - first]?.[column] ?? "";
   return numberType === "percent" ? `${raw.format(value * 100)}%` : raw.format(value);
 }
