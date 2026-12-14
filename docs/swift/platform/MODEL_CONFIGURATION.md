@@ -413,3 +413,25 @@ utility unchanged. Recheck the equivalence/stream tests on dependency upgrades
 and remove the guard when upstream resolves this cost. Object-prefixed malformed
 fragments and large valid JSON still use upstream parsing and can consume CPU;
 this is not a general event-loop latency bound.
+
+### Waiting for provider capacity in local evaluations
+
+Set `FRED_EVAL_MODE=true` before starting a dedicated evaluation agent pod.
+Leave it unset on interactive pods. The mode applies to the whole process when
+Fred first builds its shared HTTP clients. Restart the pod to change it.
+
+On the shared async client, buffered POST requests to Chat Completions,
+Responses and Messages wait through transient HTTP 429 responses. This covers
+the parent, workers and Deep's context summaries when using the OpenAI-compatible
+profiles. The client closes the rejected response before sleeping, honors
+`Retry-After` or uses exponential backoff up to 60 seconds, and adds jitter.
+Parallel calls to the same origin on this pod share the cooldown. Other pods
+have independent cooldowns. There is no fixed worker limit.
+
+Retries have no attempt or elapsed-time limit. Cancel the run to stop waiting.
+Look for `event=eval_model_throttled` in the pod logs for retry counts and wait
+times. These HTTP retries occur inside one logical model call. Normal per-request
+network deadlines still apply. Explicit quota or billing failures, provider
+instructions against retrying and failures after a successful stream starts
+remain subject to the existing SDK and runtime error handling. Sync calls,
+SDK-owned clients and non-model requests do not use this policy.
