@@ -5,7 +5,8 @@ import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { useDispatch } from "react-redux";
 import { MCP_OAUTH_COMPLETION_CHANNEL, MCP_OAUTH_COMPLETION_HASH } from "src/common/mcpOAuthCompletion";
-import Button from "@shared/atoms/Button/Button";
+import IconButton from "@shared/atoms/IconButton/IconButton";
+import { Tooltip } from "@shared/atoms/Tooltip/Tooltip";
 import { ComposerActionsMenu } from "@shared/molecules/ComposerActionsMenu/ComposerActionsMenu";
 import MenuPopover from "@shared/molecules/MenuPopover/MenuPopover";
 import { useToast } from "@shared/molecules/Toast/ToastProvider";
@@ -45,23 +46,24 @@ export function McpOAuthMenu({ connections, disabled, pending, onOpen, onConnect
 
   function row(connection: McpoAuthConnection, name: string, context: string) {
     const action = t(connection.connected ? "chatbot.mcpOAuth.disconnect" : "chatbot.mcpOAuth.connect");
+    const actionLabel = t("chatbot.mcpOAuth.action", { action, name });
     return (
       <div key={connection.server_id} className={styles.mcpOAuthConnection}>
         <div>
           <div className={styles.mcpOAuthService}>{name}</div>
           <div className={styles.mcpOAuthStatus}>{context}</div>
         </div>
-        <Button
-          type="button"
-          size="small"
-          color="primary"
-          variant={connection.connected ? "text" : "tonal"}
-          disabled={pending}
-          aria-label={t("chatbot.mcpOAuth.action", { action, name })}
-          onClick={() => onConnection(connection)}
-        >
-          {action}
-        </Button>
+        <Tooltip text={actionLabel} dismissOnClick>
+          <IconButton
+            size="small"
+            icon={{ type: connection.connected ? "logout" : "link" }}
+            color={connection.connected ? "on-surface-retreat" : "primary"}
+            variant={connection.connected ? "icon" : "tonal"}
+            disabled={pending}
+            aria-label={actionLabel}
+            onClick={() => onConnection(connection)}
+          />
+        </Tooltip>
       </div>
     );
   }

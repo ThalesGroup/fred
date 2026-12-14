@@ -6648,7 +6648,7 @@
       "advanced-chat": {
         "mcpOAuth": {
           "title": "Connect an external tool",
-          "body": "Select Connect to authorize the external tool in a separate window. Once your account is connected, the tool becomes available in this conversation."
+          "body": "Open the plug menu and select the link icon beside the server. Authorize the connection in the separate window to make the tool available in this conversation."
         },
         "label": "Advanced chat",
         "summary": "Use a skill with /, files, tool settings, reasoning and the agent's trace.",

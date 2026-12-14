@@ -49,6 +49,13 @@ team's [resources](/help/en/features/resources).
 Attaching a file assumes the agent has the **Attachments** pack; without it the
 paperclip does not appear.
 
+## Connecting an external tool
+
+When an external tool needs your authorization, open **External tool
+connections**, the plug menu next to the input field. Select the link icon
+beside the server and authorize the connection in the separate window. The tool
+then becomes available in the conversation.
+
 ## Choosing the answer sources
 
 **Documents only** asks the agent to answer from documents, without filling gaps
