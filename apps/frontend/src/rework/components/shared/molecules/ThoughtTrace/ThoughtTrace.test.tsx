@@ -20,6 +20,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import type { ChatMessage } from "../../../../../slices/runtime/runtimeOpenApi";
 import { ThoughtTrace } from "./ThoughtTrace";
+import { TraceDrawerProvider } from "./traceDrawerContext";
 
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({
@@ -88,6 +89,97 @@ function render(messages: ChatMessage[], done: boolean, pendingToolCallIds?: rea
 }
 
 describe("ThoughtTrace", () => {
+  it("distinguishes paginated reads using the passages already returned in the turn", () => {
+    const more = (start: number, end: number, total = 10) =>
+      `\n\n[More text remains \u2014 chars ${start}\u2013${end} of ${total} read. You have NOT seen the ` +
+      `whole document yet; do not present this page as the complete document. You may call this tool again with offset=${end} to continue reading.]`;
+    const read = (
+      callId: string,
+      rank: number,
+      content: string,
+      { offset = 0, documentUid = "doc-1", resultRank = rank + 1, ok = true } = {},
+    ) => [
+      msg({
+        rank,
+        channel: "tool_call",
+        parts: [
+          { type: "tool_call", call_id: callId, name: "read_document", args: { document_uid: documentUid, offset } },
+        ],
+      }),
+      msg({
+        rank: resultRank,
+        channel: "tool_result",
+        role: "tool",
+        parts: [{ type: "tool_result", call_id: callId, ok, content }],
+      }),
+    ];
+    const beginning = "ABC" + more(0, 3);
+    const middle = JSON.stringify({
+      tool_ref: "read_document",
+      is_error: false,
+      blocks: [{ kind: "text", text: "DEF" + more(3, 6) }],
+    });
+    const whole = "ABCD\n\n[End of document (4 chars total).]";
+    const [firstCall, firstResult] = read("parallel-first", 21, beginning, { documentUid: "doc-4", resultRank: 24 });
+    const [secondCall, secondResult] = read("parallel-second", 22, beginning, { documentUid: "doc-4", resultRank: 23 });
+    const messages = [
+      ...read("first", 1, beginning),
+      ...read("middle", 3, middle, { offset: 3 }),
+      ...read("another-file", 5, middle, { offset: 3, documentUid: "doc-2" }),
+      ...read("repeated", 7, "DEF" + more(3, 6, 11), { offset: 3 }),
+      ...read("changed-text", 9, "XYZ" + more(3, 6), { offset: 3 }),
+      ...read("last", 11, "A\u{1F44D}\n\n[End of document (10 chars total).]", { offset: 8 }),
+      ...read("whole", 13, whole, { documentUid: "doc-3" }),
+      ...read("whole-again", 15, whole, { documentUid: "doc-3" }),
+      ...read("failed", 17, beginning, { ok: false }),
+      firstCall,
+      secondCall,
+      secondResult,
+      firstResult,
+      ...read("after-parallel", 25, beginning, { documentUid: "doc-4" }),
+      ...read("before-retry", 27, beginning, { documentUid: "doc-5", ok: false }),
+      ...read("retry", 29, beginning, { documentUid: "doc-5" }),
+    ];
+    const attachmentNames = new Map([
+      ["doc-1", "Service charter.pdf"],
+      ["doc-3", "Short memo.pdf"],
+    ]);
+    const renderReads = (messages: ChatMessage[], partialHistory = false) =>
+      renderToStaticMarkup(
+        <TraceDrawerProvider value={{ openTrace: () => {}, attachmentNames }}>
+          <ThoughtTrace messages={messages} partialHistory={partialHistory} />
+        </TraceDrawerProvider>,
+      );
+    const readSteps = (html: string) =>
+      [...html.matchAll(/role="button"[^>]*aria-label="([^"]+)"/g)].map(
+        ([, label]) => label.match(/documentReadStep\.(\w+)/)?.[1],
+      );
+    const html = renderReads(messages);
+    expect(readSteps(html)).toEqual([
+      "start",
+      "otherPassage",
+      "passage",
+      "readAgain",
+      "otherPassage",
+      "otherPassage",
+      undefined,
+      undefined,
+      undefined,
+      "start",
+      "passage",
+      "readAgain",
+      undefined,
+      "start",
+    ]);
+    expect(readSteps(renderReads([firstCall, secondCall, secondResult]))).toEqual([undefined, "passage"]);
+    expect(readSteps(renderReads(messages.slice(0, 8), true))).toEqual(["passage", "passage", "passage", "readAgain"]);
+    expect(html).toMatch(
+      /read_document<\/span><span[^>]*>rework\.chatTrace\.documentReadStep\.start<\/span><\/span><span[^>]*>Service charter\.pdf<\/span>/,
+    );
+    expect(html).toMatch(/read_document<\/span><span[^>]*>Short memo\.pdf<\/span>/);
+    expect(html).not.toMatch(/More text remains|offset=|doc-1|<line /);
+  });
+
   it("reveals the targeted saved reply in a previously collapsed trace", () => {
     const replies = {
       c2: {

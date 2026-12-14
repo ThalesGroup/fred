@@ -3740,6 +3740,12 @@
       "awaitingConfirmation": "awaiting confirmation…",
       "cancelledByUser": "cancelled by the user",
       "details": "Details",
+      "documentReadStep": {
+        "start": "Starts reading",
+        "passage": "Reads a passage",
+        "otherPassage": "Reads another passage",
+        "readAgain": "Passage already read"
+      },
       "documents_one": "{{count}} document",
       "documents_other": "{{count}} documents",
       "executionTime": "Execution time: {{duration}}",
@@ -6755,7 +6761,7 @@
         },
         "trace": {
           "title": "How the agent worked",
-          "body": "Under each answer, expand this summary to see the reasoning and the tools called. Select a tool call to see what the tool was asked to do and what it returned."
+          "body": "Under each answer, expand this summary to see the reasoning and the tools called. When a document is read in parts, each reading step shows whether it starts the read, visits another passage, or reads the same passage again. Select a tool call to see what the tool was asked to do and what it returned."
         },
         "title": {
           "title": "Rename the conversation",

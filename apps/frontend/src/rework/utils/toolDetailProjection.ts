@@ -454,11 +454,7 @@ const EXTRACTION_FOOTER = /\n\n\[Document extraction: (\d+) matching items in (\
 const EXTRACTION_LIMIT =
   "\n\n[Note: the document exceeded the processing cap and was read head+tail; some middle content may be omitted.]";
 
-function documentRead(content: string): ResultDetails | undefined {
-  if (content.length > TOOL_PREVIEW_LIMIT) return undefined;
-  if (content.trim() === EMPTY_DOCUMENT) {
-    return { result: [{ label: "total_chars", value: 0 }], summary: "emptyDocument" };
-  }
+function documentReadPage(content: string) {
   const footer = content.slice(-500);
   const page = READ_PAGE_FOOTER.exec(footer);
   const last = page ? null : READ_END_FOOTER.exec(footer);
@@ -468,14 +464,87 @@ function documentRead(content: string): ResultDetails | undefined {
   const body = content.slice(0, -footerLength);
   const start = page ? Number(page[1]) : Math.max(0, total - [...body].length);
   const end = page ? Number(page[2]) : total;
+  if (end > total || ![start, end, total].every(Number.isSafeInteger)) return undefined;
+  return { body, start, end, total, nextOffset: page ? Number(page[4]) : undefined };
+}
+
+// Reuse the parsed page as streamed updates rebuild the trace around saved results.
+const readPagesByResult = new WeakMap<ChatMessage, ReturnType<typeof documentReadPage>>();
+
+function readPageForResult(result: ChatMessage) {
+  if (readPagesByResult.has(result)) return readPagesByResult.get(result);
+  const content = toolResultContent(result);
+  const page =
+    toolResultOk(result) && content.length <= TOOL_PREVIEW_LIMIT
+      ? (documentReadPage(content) ?? documentReadPage(decodeToolResult(content).content))
+      : undefined;
+  readPagesByResult.set(result, page);
+  return page;
+}
+
+export type DocumentReadTraceStep = "start" | "passage" | "otherPassage" | "readAgain";
+
+export function documentReadTraceSteps(
+  entries: readonly TraceEntry[],
+  partialHistory = false,
+): Map<TraceEntry, DocumentReadTraceStep> {
+  const steps = new Map<TraceEntry, DocumentReadTraceStep>();
+  const firstResultRanks = new Map<string, number>();
+  const resultRanksByPassage = new Map<string, Map<string, number>>();
+
+  for (const entry of entries) {
+    if (entry.kind !== "combo") continue;
+    const uid = readDocumentTraceUid(entry);
+    if (!uid) continue;
+    const documentKey = JSON.stringify([entry.call.session_id, entry.call.exchange_id, uid]);
+    const firstResultRank = firstResultRanks.get(documentKey);
+    if (!entry.result) {
+      // Reserve an in-flight call's position when a parallel call finishes first.
+      if (firstResultRank === undefined) firstResultRanks.set(documentKey, Infinity);
+      continue;
+    }
+    const page = readPageForResult(entry.result);
+    if (!page || page.start >= page.end) continue;
+
+    const { body, start, end, total } = page;
+    const passageKey = `${documentKey}:${start}-${end}`;
+    const resultRanks = resultRanksByPassage.get(passageKey) ?? new Map<string, number>();
+    const previousRank = resultRanks.get(body);
+
+    if (start > 0 || end < total) {
+      let step: DocumentReadTraceStep = "passage";
+      if (previousRank !== undefined && previousRank < entry.call.rank) step = "readAgain";
+      else if (!partialHistory) {
+        if (firstResultRank === undefined && start === 0) step = "start";
+        else if ((firstResultRank ?? Infinity) < entry.call.rank) step = "otherPassage";
+      }
+      steps.set(entry, step);
+    }
+
+    resultRanks.set(body, Math.min(previousRank ?? entry.result.rank, entry.result.rank));
+    resultRanksByPassage.set(passageKey, resultRanks);
+    firstResultRanks.set(documentKey, Math.min(firstResultRank ?? entry.result.rank, entry.result.rank));
+  }
+
+  return steps;
+}
+
+function documentRead(content: string): ResultDetails | undefined {
+  if (content.length > TOOL_PREVIEW_LIMIT) return undefined;
+  if (content.trim() === EMPTY_DOCUMENT) {
+    return { result: [{ label: "total_chars", value: 0 }], summary: "emptyDocument" };
+  }
+  const page = documentReadPage(content);
+  if (!page) return undefined;
+  const { body, start, end, total, nextOffset } = page;
   return {
     result: [
       ...(start < end ? [{ label: "read_range", value: `${start}-${end}` }] : []),
       { label: "total_chars", value: total },
-      ...(page ? [{ label: "next_offset", value: Number(page[4]) }] : []),
+      ...(nextOffset !== undefined ? [{ label: "next_offset", value: nextOffset }] : []),
     ],
     excerpt: previewText(body, 1200),
-    summary: page ? undefined : "endOfDocument",
+    summary: nextOffset === undefined ? "endOfDocument" : undefined,
   };
 }
 

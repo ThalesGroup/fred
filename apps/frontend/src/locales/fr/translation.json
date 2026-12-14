@@ -3740,6 +3740,12 @@
       "awaitingConfirmation": "en attente de confirmation…",
       "cancelledByUser": "annulé par l'utilisateur",
       "details": "Détails",
+      "documentReadStep": {
+        "start": "Commence la lecture",
+        "passage": "Lit un passage",
+        "otherPassage": "Lit un autre passage",
+        "readAgain": "Passage déjà lu"
+      },
       "documents_one": "{{count}} document",
       "documents_other": "{{count}} documents",
       "executionTime": "Temps d'exécution : {{duration}}",
@@ -6755,7 +6761,7 @@
         },
         "trace": {
           "title": "Comment l'agent a travaillé",
-          "body": "Sous chaque réponse, déployez ce résumé pour voir le raisonnement et les outils appelés. Sélectionnez un appel d'outil pour voir ce qui lui a été demandé et ce qu'il a renvoyé."
+          "body": "Sous chaque réponse, déployez ce résumé pour voir le raisonnement et les outils appelés. Lorsqu'un document est lu en plusieurs fois, les étapes distinguent le début de la lecture, les autres passages et les relectures. Sélectionnez un appel d'outil pour voir ce qui lui a été demandé et ce qu'il a renvoyé."
         },
         "title": {
           "title": "Renommer la conversation",

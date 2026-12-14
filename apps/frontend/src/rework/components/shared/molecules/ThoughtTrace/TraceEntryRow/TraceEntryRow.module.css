@@ -49,6 +49,31 @@
   min-height: 32px;
 }
 
+.documentReadRow {
+  --trace-marker-y: calc(var(--spacing-2xs) + var(--trace-line-h, 1.125rem) / 2);
+
+  align-items: flex-start;
+  height: auto;
+}
+
+.documentReadRow > .marker {
+  min-height: var(--trace-line-h, 1.125rem);
+}
+
+.documentReadLines {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.documentReadLine {
+  display: flex;
+  align-items: baseline;
+  gap: var(--spacing-xs);
+  min-height: var(--trace-line-h, 1.125rem);
+}
+
 .answerWrap {
   flex-basis: calc(100% - var(--trace-rail-x, 16.5px) - 1.5rem);
   margin-left: calc(var(--trace-rail-x, 16.5px) + 1.5rem);
@@ -176,6 +201,10 @@
   content: "·";
 }
 
+.documentReadCue::before {
+  content: none;
+}
+
 /* Primary text */
 .primary {
   flex: 1;
@@ -218,7 +247,7 @@
   white-space: nowrap;
 }
 
-.documentStatus {
+.documentDetail {
   flex-shrink: 1;
   overflow: hidden;
   text-overflow: ellipsis;

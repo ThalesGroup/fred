@@ -17,6 +17,7 @@ import { useTranslation } from "react-i18next";
 import Icon from "@shared/atoms/Icon/Icon";
 import type { ChatMessage } from "../../../../../slices/runtime/runtimeOpenApi";
 import type { HitlAnswerSummary } from "@rework/utils/hitlAnswerSummary";
+import { documentReadTraceSteps } from "@rework/utils/toolDetailProjection";
 import type { TraceRow, TraceSummary } from "../../../../utils/traceUtils";
 import {
   formatLatencyMs,
@@ -43,6 +44,7 @@ interface ThoughtTraceProps {
   searchMatchCall?: { callId: string; key: string };
   selectedEntryKey?: string;
   alwaysExpanded?: boolean;
+  partialHistory?: boolean;
 }
 
 /**
@@ -81,6 +83,7 @@ export function ThoughtTrace({
   searchMatchCall,
   selectedEntryKey,
   alwaysExpanded = false,
+  partialHistory = false,
 }: ThoughtTraceProps) {
   const { t } = useTranslation();
   // Memoized: this fold runs on every streamed delta, and the page re-renders
@@ -105,6 +108,10 @@ export function ThoughtTrace({
   const rows = useMemo(
     () => (expanded ? traceRows(entries).slice(initialSkillCount) : EMPTY_ROWS),
     [entries, expanded, initialSkillCount],
+  );
+  const readSteps = useMemo(
+    () => (expanded ? documentReadTraceSteps(entries, partialHistory) : undefined),
+    [entries, expanded, partialHistory],
   );
   const hasActivities = entries.length > initialSkillCount;
 
@@ -169,6 +176,7 @@ export function ThoughtTrace({
                 key={traceEntryKey(entry)}
                 entry={entry}
                 index={index}
+                documentReadStep={readSteps?.get(entry)}
                 selected={traceEntryKey(entry) === selectedEntryKey}
                 pendingToolCallIds={pendingToolCallIds}
                 searchMatch={entry.kind === "combo" && toolCallId(entry.call) === searchMatchCall?.callId}

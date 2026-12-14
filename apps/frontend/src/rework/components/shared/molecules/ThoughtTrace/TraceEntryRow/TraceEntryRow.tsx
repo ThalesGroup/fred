@@ -28,7 +28,7 @@ import {
 import { useCorpusDocumentName, useTraceDrawer } from "../traceDrawerContext";
 import { HitlAnswerSummary } from "../../HitlAnswerSummary/HitlAnswerSummary";
 import type { HitlAnswerSummary as Summary } from "@rework/utils/hitlAnswerSummary";
-import { readDocumentTraceName } from "@rework/utils/toolDetailProjection";
+import { readDocumentTraceName, type DocumentReadTraceStep } from "@rework/utils/toolDetailProjection";
 import styles from "./TraceEntryRow.module.css";
 import { skillPresentation } from "@rework/utils/skillPresentation";
 
@@ -36,6 +36,7 @@ interface TraceEntryRowProps {
   entry: TraceEntry;
   /** 1-based activity step number. Null for ordinary notes/errors. */
   index?: number | null;
+  documentReadStep?: DocumentReadTraceStep;
   /** call_ids of every tool call currently gated behind an unanswered HITL prompt, if any — see statusForEntry(). */
   pendingToolCallIds?: readonly string[] | null;
   hitlAnswerSummary?: Summary;
@@ -50,6 +51,7 @@ function DotStatus({ status }: { status: TraceStatus }) {
 export function TraceEntryRow({
   entry,
   index = null,
+  documentReadStep,
   pendingToolCallIds,
   hitlAnswerSummary,
   searchMatch,
@@ -116,18 +118,39 @@ export function TraceEntryRow({
             : isCrashLine
               ? t("rework.chatTrace.turnFailed")
               : "");
-  const accessibleText = documentName ? [documentName, rowText].filter(Boolean).join(". ") : primary;
+  const readStepText = documentReadStep ? t(`rework.chatTrace.documentReadStep.${documentReadStep}`) : "";
+  const accessibleText = [readStepText, documentName || primary, documentName ? rowText : ""]
+    .filter(Boolean)
+    .join(". ");
 
   // Safe result metadata distinguishes repeated calls with the same label.
-  const discriminator = toolDiscriminator(entry);
+  const discriminator = documentReadStep ? null : toolDiscriminator(entry);
   const discriminatorText = discriminator
     ? `${t(`rework.chatTrace.${discriminator.kind}`, { count: discriminator.count })}${discriminator.partial ? ` · ${t("rework.chatTrace.tabular.partialResult")}` : ""}`
-    : "";
+    : readStepText;
+  const showDocumentNameBelow = Boolean(documentReadStep && documentName);
+  const toolLabel = <span className={`${styles.label} ${isCrashLine ? styles.errorText : ""}`}>{label}</span>;
+  const toolDetail = discriminatorText && (
+    <span
+      className={`${styles.discriminator}${documentReadStep ? ` ${styles.documentDetail} ${styles.documentReadCue}` : ""}`}
+      title={readStepText || undefined}
+    >
+      {discriminatorText}
+    </span>
+  );
+  const primaryContent = (
+    <span
+      className={`${styles.primary} ${documentName ? styles.documentName : ""} ${isPending || isAwaitingConfirmation ? styles.primaryPending : ""} ${isPending ? styles.primaryRunning : ""} ${isCrashLine ? styles.errorText : ""}`}
+      title={documentName || undefined}
+    >
+      {documentName || rowText}
+    </span>
+  );
 
   return (
     <div
       ref={rowRef}
-      className={`${styles.row} ${hitlAnswerSummary ? styles.hasAnswer : ""}`}
+      className={`${styles.row} ${hitlAnswerSummary ? styles.hasAnswer : ""} ${showDocumentNameBelow ? styles.documentReadRow : ""}`}
       role="button"
       tabIndex={0}
       aria-current={selected || undefined}
@@ -152,19 +175,24 @@ export function TraceEntryRow({
         </span>
       </div>
 
-      <span className={`${styles.label} ${isCrashLine ? styles.errorText : ""}`}>{label}</span>
-
-      {discriminatorText && <span className={styles.discriminator}>{discriminatorText}</span>}
-
-      <span
-        className={`${styles.primary} ${documentName ? styles.documentName : ""} ${isPending || isAwaitingConfirmation ? styles.primaryPending : ""} ${isPending ? styles.primaryRunning : ""} ${isCrashLine ? styles.errorText : ""}`}
-        title={documentName || undefined}
-      >
-        {documentName || rowText}
-      </span>
+      {showDocumentNameBelow ? (
+        <span className={styles.documentReadLines}>
+          <span className={styles.documentReadLine}>
+            {toolLabel}
+            {toolDetail}
+          </span>
+          {primaryContent}
+        </span>
+      ) : (
+        <>
+          {toolLabel}
+          {toolDetail}
+          {primaryContent}
+        </>
+      )}
 
       {documentName && rowText && (
-        <span className={`${styles.secondary} ${styles.documentStatus}`} title={rowText}>
+        <span className={`${styles.secondary} ${styles.documentDetail}`} title={rowText}>
           {rowText}
         </span>
       )}
