@@ -4,14 +4,34 @@ use super::*;
 
 /// Association integrity requires a real agent even when only attachments are exercised.
 async fn conversation(d: &Documents, owner: &str, space: Uuid) -> Uuid {
-    conversation_in_runtime(d, owner, space, "native").await
+    conversation_in_runtime(d, owner, space, "fixture").await
 }
 
 async fn conversation_in_runtime(d: &Documents, owner: &str, space: Uuid, runtime: &str) -> Uuid {
     let id = Uuid::new_v4();
     let agent = Uuid::new_v4();
-    let template = Uuid::new_v4();
-    sqlx::query("insert into agent_instance(agent_instance_id,space_id,template_id,source_runtime_id,source_agent_id,display_name,tuning,created_by,logical_name) values($1,$2,$3,$5,'assistant',$1::text,'{}',$4,$1::text)")
+    let org: Uuid = sqlx::query_scalar("select organization_id from space where id=$1")
+        .bind(space)
+        .fetch_one(&d.e.pool)
+        .await
+        .unwrap();
+    let template = control_plane::agents::template_id(org, runtime, "assistant");
+    sqlx::query(
+        "insert into capability_offer(source_id,capability_id,version,descriptor,advertised)
+        values('fixture','document_access','1','{}',true) on conflict do nothing",
+    )
+    .execute(&d.e.pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "insert into organization_capability(organization_id,source_id,capability_id,enabled_by)
+        values($1,'fixture','document_access','writer') on conflict do nothing",
+    )
+    .bind(org)
+    .execute(&d.e.pool)
+    .await
+    .unwrap();
+    sqlx::query("insert into agent_instance(agent_instance_id,space_id,template_id,source_runtime_id,source_agent_id,display_name,tuning,created_by,logical_name) values($1,$2,$3,$5,'assistant',$1::text,'{\"selected_capability_ids\":[\"document_access\"]}',$4,$1::text)")
         .bind(agent).bind(space).bind(template).bind(owner).bind(runtime)
         .execute(&d.e.pool).await.unwrap();
     sqlx::query("insert into session_metadata (session_id,user_id,space_id,agent_instance_id,template_id,runtime_id,agent_display_name,agent_configuration_revision) values ($1,$2,$3,$4,$5,$6,'Assistant',1)")
@@ -22,6 +42,39 @@ async fn conversation_in_runtime(d: &Documents, owner: &str, space: Uuid, runtim
 
 fn attachments(space: Uuid, session: Uuid) -> String {
     format!("/spaces/{space}/sessions/{session}/attachments")
+}
+
+// Set up an already sent attachment for downstream download, deletion and
+// processing tests. These fixtures have no Python runtime or model server.
+// The admission and retry path itself is covered in model_catalog.
+async fn sent_fixture(d: &Documents, document: Uuid) {
+    let mut tx = d.e.pool.begin().await.unwrap();
+    let exchange:Uuid=sqlx::query_scalar(
+      "insert into composer_submission(id,session_id,user_id,agent_instance_id,space_id,body,
+          file_ids,generation,first_message,runtime_id,template_id,revision)
+       select gen_random_uuid(),s.session_id,s.user_id,s.agent_instance_id,s.space_id,'question',
+          array[d.id],c.generation,false,s.runtime_id,s.template_id,s.agent_configuration_revision
+       from document d join composer_draft c on d.draft_id=c.id join session_metadata s on s.session_id=c.session_id
+       where d.id=$1 returning id"
+    ).bind(document).fetch_one(&mut *tx).await.unwrap();
+    sqlx::query(
+        "update document set draft_id=null,session_id=m.session_id,exchange_id=m.id
+        from composer_submission m where document.id=$1 and m.id=$2",
+    )
+    .bind(document)
+    .bind(exchange)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query(
+        "update composer_draft set file_ids=array_remove(file_ids,$1)
+        where id=(select draft_id from document_upload where id=$1)",
+    )
+    .bind(document)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
 }
 
 async fn attach(
@@ -51,6 +104,9 @@ async fn attach_request(
     bytes: &[u8],
     key: Uuid,
 ) -> (u16, Value) {
+    let path = path.replacen("/attachments", "/draft/attachments", 1);
+    let separator = if path.contains('?') { '&' } else { '?' };
+    let path = format!("{path}{separator}generation=0");
     let mut body=format!("--fixture\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{name}\"\r\nContent-Type: text/plain\r\n\r\n").into_bytes();
     body.extend_from_slice(bytes);
     body.extend_from_slice(b"\r\n--fixture--\r\n");
@@ -58,7 +114,7 @@ async fn attach_request(
         d.request(
             user,
             "POST",
-            path,
+            &path,
             Body::from(body),
             "multipart/form-data; boundary=fixture",
             Some(key),
@@ -122,7 +178,7 @@ async fn conversation_limits_include_concurrent_pending_reservations() {
         assert_eq!(second.0, 422, "{second:?}");
         assert_eq!(second.1["code"], code);
         let count: i64 =
-            sqlx::query_scalar("select count(*) from document_upload where session_id=$1")
+            sqlx::query_scalar("select count(*) from document_upload u join composer_draft c on c.id=u.draft_id where c.session_id=$1")
                 .bind(session)
                 .fetch_one(&d.e.pool)
                 .await
@@ -188,6 +244,7 @@ async fn conversation_limit_counts_stored_once_replays_full_and_releases_retired
     assert_eq!(misplaced.0, 409);
     assert_eq!(misplaced.1["code"], "idempotency_conflict");
     let document: Uuid = first.1["document_id"].as_str().unwrap().parse().unwrap();
+    sent_fixture(&d, document).await;
     finish_processing(&d, document).await;
     assert_eq!(
         status(&d, "reader", "DELETE", &format!("{path}/{document}")).await,
@@ -243,7 +300,7 @@ async fn failed_attachment_retry_reserves_once_and_keeps_idempotency() {
     )
     .await;
     assert_eq!(superseded.1["code"], "retry_superseded");
-    let count: i64 = sqlx::query_scalar("select count(*) from document where session_id=$1")
+    let count: i64 = sqlx::query_scalar("select count(*) from document d join composer_draft c on c.id=d.draft_id where c.session_id=$1")
         .bind(session)
         .fetch_one(&d.e.pool)
         .await
@@ -324,6 +381,7 @@ async fn tabular_attachments_publish_without_vectors_and_purge_all_artifacts() {
             .await
             .unwrap();
         assert!(retrievable);
+        sent_fixture(&d, work.document_id).await;
         let (_, listed) = d
             .json("reader", "GET", &attachments(space, session), Value::Null)
             .await;
@@ -460,12 +518,14 @@ async fn reader_attachment_is_processed_and_published_in_its_conversation() {
             .await
             .unwrap();
         assert_eq!(descriptor.space_id, space);
-        assert_eq!(descriptor.session_id, Some(session));
+        assert_eq!(descriptor.session_id, None);
+        assert_eq!(json!(descriptor.draft_id), receipt["draft_id"]);
         assert_eq!(descriptor.folder_id, None);
         assert_eq!(descriptor.folder_path, None);
         assert_eq!(descriptor.actor, "reader");
         let wire = serde_json::to_value(&descriptor).unwrap();
-        assert_eq!(wire["session_id"], session.to_string());
+        assert!(wire["session_id"].is_null());
+        assert_eq!(wire["draft_id"], receipt["draft_id"]);
         assert!(wire["folder_id"].is_null() && wire["folder_path"].is_null());
         match stage {
             Stage::Preparation => {
@@ -574,7 +634,7 @@ async fn reader_attaches_privately_to_own_conversation() {
         .request(
             "reader",
             "POST",
-            &attachments(team, bob),
+            &format!("/spaces/{team}/sessions/{bob}/draft/attachments?generation=0"),
             Body::from("--fixture\r\nContent-Disposition: form-data; name=\"file\"; filename=\"notes.txt\"\r\n\r\nprivate\r\n--fixture--\r\n"),
             "multipart/form-data; boundary=fixture",
             Some(Uuid::new_v4()),
@@ -583,11 +643,12 @@ async fn reader_attaches_privately_to_own_conversation() {
     let location = response.headers()["location"].to_str().unwrap().to_owned();
     let (code, receipt) = json_response(response).await;
     assert_eq!(code, 201, "{receipt}");
-    assert_eq!(receipt["session_id"], bob.to_string());
+    assert!(receipt["session_id"].is_null());
+    assert!(receipt["draft_id"].is_string());
     assert!(receipt["folder_id"].is_null());
     assert_eq!(receipt["processing_profile"], "fast");
     let key = receipt["request_key"].as_str().unwrap();
-    assert_eq!(location, format!("../../../../document-uploads/{key}"));
+    assert_eq!(location, format!("../../../../../document-uploads/{key}"));
     let document: Uuid = receipt["document_id"].as_str().unwrap().parse().unwrap();
     let mut used = receipt["size"].as_i64().unwrap();
     let (code, tracked) = d
@@ -601,6 +662,22 @@ async fn reader_attaches_privately_to_own_conversation() {
     assert_eq!(code, 200, "{tracked}");
     assert_eq!(tracked["document_id"], document.to_string());
 
+    let private = d
+        .json("reader", "GET", &attachments(team, bob), Value::Null)
+        .await;
+    assert_eq!(private, (200, json!([])));
+    let restored = d
+        .json(
+            "reader",
+            "GET",
+            &format!("/spaces/{team}/sessions/{bob}/draft"),
+            Value::Null,
+        )
+        .await;
+    assert_eq!(restored.1["files"][0]["document_id"], document.to_string());
+    let download = format!("{}/{document}/content", attachments(team, bob));
+    assert_eq!(status(&d, "reader", "GET", &download).await, 404);
+    sent_fixture(&d, document).await;
     let (code, listed) = d
         .json("reader", "GET", &attachments(team, bob), Value::Null)
         .await;
@@ -739,6 +816,8 @@ async fn conversation_deletion_retires_and_purges_its_attachments() {
     assert_eq!(code, 201, "{removed}");
     let removed: Uuid = removed["document_id"].as_str().unwrap().parse().unwrap();
 
+    sent_fixture(&d, kept).await;
+    sent_fixture(&d, removed).await;
     // The owner deletes one attachment through the conversation route.
     let path = format!("{}/{removed}", attachments(team, bob));
     assert_eq!(status(&d, "reader", "DELETE", &path).await, 409);
@@ -840,6 +919,7 @@ async fn purged_attachment_receipt_answers_its_deleter_only() {
     let (code, attached) = attach(&d, "reader", team, bob, "gone.txt", b"gone").await;
     assert_eq!(code, 201, "{attached}");
     let document: Uuid = attached["document_id"].as_str().unwrap().parse().unwrap();
+    sent_fixture(&d, document).await;
     finish_processing(&d, document).await;
     let path = format!("{}/{document}", attachments(team, bob));
     let (code, accepted) = json_response(
@@ -1085,6 +1165,9 @@ async fn email_metadata_publication_and_conversation_reader() {
             .await;
         assert_eq!(before.status(), 404);
         let done = commit(&p, &indexed, &files, 0).await;
+        if attachment {
+            sent_fixture(&d, work.document_id).await;
+        }
         let preview = d
             .request("reader", "GET", &path, Body::empty(), "", None)
             .await;
@@ -1194,19 +1277,7 @@ async fn session_purge_waits_for_admitted_original_and_derived_writers() {
     let (d, p) = Box::pin(setup_with_lifecycle(lifecycle.clone())).await;
     let d = Arc::new(d);
     let team = d.folder.space_id;
-    let org: Uuid = sqlx::query_scalar("select organization_id from space where id=$1")
-        .bind(team)
-        .fetch_one(&d.e.pool)
-        .await
-        .unwrap();
-    let runtime = fred_rust_agent::DEFINITION.provider;
-    let template = control_plane::agents::template_id(org, runtime, fred_rust_agent::AGENT_ID);
-    let session = Uuid::new_v4();
-    let agent = Uuid::new_v4();
-    sqlx::query("insert into agent_instance(agent_instance_id,space_id,template_id,source_runtime_id,source_agent_id,display_name,tuning,created_by,logical_name) values($1,$2,$3,$4,$5,$1::text,'{}','reader',$1::text)")
-        .bind(agent).bind(team).bind(template).bind(runtime).bind(fred_rust_agent::AGENT_ID).execute(&d.e.pool).await.unwrap();
-    sqlx::query("insert into session_metadata(session_id,user_id,space_id,agent_instance_id,template_id,runtime_id,agent_display_name,agent_configuration_revision) values($1,'reader',$2,$3,$4,$5,'Ralph',1)")
-        .bind(session).bind(team).bind(agent).bind(template).bind(runtime).execute(&d.e.pool).await.unwrap();
+    let session = conversation(&d, "reader", team).await;
     let witness = conversation(&d, "reader", team).await;
     let (status, kept) = attach(&d, "reader", team, witness, "kept.txt", b"kept").await;
     assert_eq!(status, 201, "{kept}");
@@ -1214,6 +1285,7 @@ async fn session_purge_waits_for_admitted_original_and_derived_writers() {
     let (status, original) = attach(&d, "reader", team, session, "ready.txt", b"ready").await;
     assert_eq!(status, 201, "{original}");
     let document: Uuid = original["document_id"].as_str().unwrap().parse().unwrap();
+    sent_fixture(&d, document).await;
     let processing: Uuid =
         sqlx::query_scalar("select id from document_processing where document_id=$1")
             .bind(document)
@@ -1392,7 +1464,7 @@ async fn delegated_outputs(
             directory: None,
             onboarding: Default::default(),
             lifecycle: deletion(),
-            agent_catalog: Default::default(),
+            agent_catalog: d.platform.clone(),
         },
         "/v1",
         &[],
@@ -1647,6 +1719,11 @@ async fn conversation_outputs_are_private_conditional_and_retired_with_the_sessi
     );
     assert_eq!(output.0, 200, "{output:?}");
     assert_eq!(source.0, 201, "{source:?}");
+    sent_fixture(
+        &d,
+        source.1["document_id"].as_str().unwrap().parse().unwrap(),
+    )
+    .await;
     let attachments = json_response(
         d.request(
             "reader",
@@ -3666,6 +3743,7 @@ async fn wiki_attachment_copy_preserves_source_bytes_after_conversation_retireme
     let attached = attach(&d, "reader", space, session, "input.csv", bytes).await;
     assert_eq!(attached.0, 201, "{attached:?}");
     let document = attached.1["document_id"].as_str().unwrap().parse().unwrap();
+    sent_fixture(&d, document).await;
     finish_processing(&d, document).await;
     let body = json!({"document_id": document, "parent_slug": parent["slug"]});
     let copy = share_writable(&d, "reader", space, session, body.clone(), Uuid::new_v4()).await;

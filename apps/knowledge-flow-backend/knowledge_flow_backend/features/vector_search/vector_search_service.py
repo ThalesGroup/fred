@@ -545,7 +545,7 @@ class VectorSearchService:
         if scope.attachment_ids:
             sources.append(
                 (
-                    {"space_id": [str(context.space_id)], "session_id": [str(scope.conversation_id)], "document_uid": [str(value) for value in scope.attachment_ids]},
+                    {"document_uid": [str(value) for value in scope.attachment_ids]},
                     (),
                 )
             )

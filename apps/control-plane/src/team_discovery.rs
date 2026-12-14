@@ -419,13 +419,13 @@ pub async fn projects(pool: &PgPool, caller: &str, team: Uuid) -> AppResult<Vec<
         card!(),
         ",s.created_at,(select count(*) from agent_instance a where a.space_id=s.id) as agent_count,
         (select count(*) from document d where d.space_id=s.id and d.purpose='source'
-            and d.session_id is null and d.deletion_id is null) as document_count,
+            and d.session_id is null and d.draft_id is null and d.deletion_id is null) as document_count,
         (select count(*) from wiki_page w where w.space_id=s.id and w.kind='page') as wiki_page_count,
         greatest(
             (select max(m.updated_at) from session_metadata m where m.space_id=s.id and m.deletion_id is null),
             (select max(w.updated_at) from wiki_page w where w.space_id=s.id),
             (select max(d.updated_at) from document d where d.space_id=s.id and d.purpose='source'
-                and d.session_id is null and d.deletion_id is null)) as last_activity_at",
+                and d.session_id is null and d.draft_id is null and d.deletion_id is null)) as last_activity_at",
         " from space s where s.parent_id=$1 and ",
         discoverable!(),
         " order by lower(s.name),s.id limit $3"

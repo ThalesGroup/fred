@@ -1344,6 +1344,32 @@ const injectedRtkApi = api.injectEndpoints({
         body: queryArg.updateAgentInstanceRequest,
       }),
     }),
+    getAgentDraft: build.query<GetAgentDraftApiResponse, GetAgentDraftApiArg>({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/spaces/${queryArg.spaceId}/agent-instances/${queryArg.agentInstanceId}/draft`,
+      }),
+    }),
+    saveAgentDraft: build.mutation<SaveAgentDraftApiResponse, SaveAgentDraftApiArg>({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/spaces/${queryArg.spaceId}/agent-instances/${queryArg.agentInstanceId}/draft`,
+        method: "PUT",
+        body: queryArg.saveDraft,
+      }),
+    }),
+    uploadAgentDraft: build.mutation<UploadAgentDraftApiResponse, UploadAgentDraftApiArg>({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/spaces/${queryArg.spaceId}/agent-instances/${queryArg.agentInstanceId}/draft/attachments`,
+        method: "POST",
+        body: queryArg.fileUpload,
+        headers: {
+          "Idempotency-Key": queryArg["Idempotency-Key"],
+        },
+        params: {
+          generation: queryArg.generation,
+          retry_of: queryArg.retryOf,
+        },
+      }),
+    }),
     agentMemory: build.query<AgentMemoryApiResponse, AgentMemoryApiArg>({
       query: (queryArg) => ({
         url: `/control-plane/v1/spaces/${queryArg.spaceId}/agent-instances/${queryArg.agentInstanceId}/memory`,
@@ -1432,11 +1458,13 @@ const injectedRtkApi = api.injectEndpoints({
       query: (queryArg) => ({
         url: `/control-plane/v1/spaces/${queryArg.spaceId}/agent-instances/${queryArg.agentInstanceId}/runtime`,
         method: "POST",
+        body: queryArg.body,
         params: {
           person: queryArg.person,
           run: queryArg.run,
           agent: queryArg.agent,
           conversation: queryArg.conversation,
+          proposed: queryArg.proposed,
           model_source_id: queryArg.modelSourceId,
           model_upstream_id: queryArg.modelUpstreamId,
           reasoning: queryArg.reasoning,
@@ -1771,13 +1799,6 @@ const injectedRtkApi = api.injectEndpoints({
     listSessions: build.query<ListSessionsApiResponse, ListSessionsApiArg>({
       query: (queryArg) => ({ url: `/control-plane/v1/spaces/${queryArg.spaceId}/sessions` }),
     }),
-    createSession: build.mutation<CreateSessionApiResponse, CreateSessionApiArg>({
-      query: (queryArg) => ({
-        url: `/control-plane/v1/spaces/${queryArg.spaceId}/sessions`,
-        method: "POST",
-        body: queryArg.createSessionRequest,
-      }),
-    }),
     getSession: build.query<GetSessionApiResponse, GetSessionApiArg>({
       query: (queryArg) => ({ url: `/control-plane/v1/spaces/${queryArg.spaceId}/sessions/${queryArg.sessionId}` }),
     }),
@@ -1802,19 +1823,6 @@ const injectedRtkApi = api.injectEndpoints({
         url: `/control-plane/v1/spaces/${queryArg.spaceId}/sessions/${queryArg.sessionId}/attachments`,
       }),
     }),
-    uploadAttachment: build.mutation<UploadAttachmentApiResponse, UploadAttachmentApiArg>({
-      query: (queryArg) => ({
-        url: `/control-plane/v1/spaces/${queryArg.spaceId}/sessions/${queryArg.sessionId}/attachments`,
-        method: "POST",
-        body: queryArg.fileUpload,
-        headers: {
-          "Idempotency-Key": queryArg["Idempotency-Key"],
-        },
-        params: {
-          retry_of: queryArg.retryOf,
-        },
-      }),
-    }),
     deleteAttachment: build.mutation<DeleteAttachmentApiResponse, DeleteAttachmentApiArg>({
       query: (queryArg) => ({
         url: `/control-plane/v1/spaces/${queryArg.spaceId}/sessions/${queryArg.sessionId}/attachments/${queryArg.documentId}`,
@@ -1835,6 +1843,32 @@ const injectedRtkApi = api.injectEndpoints({
           person: queryArg.person,
           run: queryArg.run,
           agent: queryArg.agent,
+        },
+      }),
+    }),
+    getSessionDraft: build.query<GetSessionDraftApiResponse, GetSessionDraftApiArg>({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/spaces/${queryArg.spaceId}/sessions/${queryArg.sessionId}/draft`,
+      }),
+    }),
+    saveSessionDraft: build.mutation<SaveSessionDraftApiResponse, SaveSessionDraftApiArg>({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/spaces/${queryArg.spaceId}/sessions/${queryArg.sessionId}/draft`,
+        method: "PUT",
+        body: queryArg.saveDraft,
+      }),
+    }),
+    uploadSessionDraft: build.mutation<UploadSessionDraftApiResponse, UploadSessionDraftApiArg>({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/spaces/${queryArg.spaceId}/sessions/${queryArg.sessionId}/draft/attachments`,
+        method: "POST",
+        body: queryArg.fileUpload,
+        headers: {
+          "Idempotency-Key": queryArg["Idempotency-Key"],
+        },
+        params: {
+          generation: queryArg.generation,
+          retry_of: queryArg.retryOf,
         },
       }),
     }),
@@ -3311,6 +3345,28 @@ export type UpdateAgentInstanceApiArg = {
   agentInstanceId: string;
   updateAgentInstanceRequest: UpdateAgentInstanceRequest;
 };
+export type GetAgentDraftApiResponse = /** status 200 undefined */ ComposerDraft;
+export type GetAgentDraftApiArg = {
+  spaceId: string;
+  agentInstanceId: string;
+};
+export type SaveAgentDraftApiResponse = unknown;
+export type SaveAgentDraftApiArg = {
+  spaceId: string;
+  agentInstanceId: string;
+  saveDraft: SaveDraft;
+};
+export type UploadAgentDraftApiResponse = /** status 200 undefined */
+  | UploadReceipt
+  | /** status 201 undefined */ UploadReceipt;
+export type UploadAgentDraftApiArg = {
+  spaceId: string;
+  agentInstanceId: string;
+  generation: number;
+  retryOf?: string;
+  "Idempotency-Key": string;
+  fileUpload: FileUpload;
+};
 export type AgentMemoryApiResponse = /** status 200 undefined */ AgentMemory;
 export type AgentMemoryApiArg = {
   spaceId: string;
@@ -3402,7 +3458,7 @@ export type ResolveRuntimeApiArg = {
   /** Explicit effort supported by the admitted offer, or none to disable reasoning. Exclusive with reasoning; unsupported effort returns 409. */
   reasoningEffort?: RequestedReasoningEffort;
 };
-export type AdmitRuntimeApiResponse = /** status 200 undefined */ RuntimeBinding;
+export type AdmitRuntimeApiResponse = /** status 200 undefined */ AdmissionResponse;
 export type AdmitRuntimeApiArg = {
   spaceId: string;
   agentInstanceId: string;
@@ -3410,12 +3466,14 @@ export type AdmitRuntimeApiArg = {
   run: string;
   agent: string;
   conversation?: string;
+  proposed?: string;
   modelSourceId?: string;
   modelUpstreamId?: string;
   reasoning?: boolean;
   /** Explicit effort supported by the admitted offer, or none to disable reasoning. Exclusive with reasoning; unsupported effort returns 409. */
   reasoningEffort?: RequestedReasoningEffort;
   resume?: boolean;
+  body: Submission | null;
 };
 export type TranscribeAgentAudioApiResponse = /** status 200 undefined */ DictationTranscript;
 export type TranscribeAgentAudioApiArg = {
@@ -3682,13 +3740,6 @@ export type ListSessionsApiResponse = /** status 200 undefined */ SessionDetails
 export type ListSessionsApiArg = {
   spaceId: string;
 };
-export type CreateSessionApiResponse = /** status 200 undefined */
-  | SessionDetails
-  | /** status 201 undefined */ SessionDetails;
-export type CreateSessionApiArg = {
-  spaceId: string;
-  createSessionRequest: CreateSessionRequest;
-};
 export type GetSessionApiResponse = /** status 200 undefined */ SessionDetails;
 export type GetSessionApiArg = {
   spaceId: string;
@@ -3711,19 +3762,6 @@ export type ListAttachmentsApiResponse = /** status 200 undefined */ Attachment[
 export type ListAttachmentsApiArg = {
   spaceId: string;
   sessionId: string;
-};
-export type UploadAttachmentApiResponse = /** status 200 Replay of a stored request key */
-  | UploadReceipt
-  | /** status 201 Stored */ UploadReceipt;
-export type UploadAttachmentApiArg = {
-  spaceId: string;
-  /** The caller's conversation */
-  sessionId: string;
-  /** Caller-chosen request UUID; replaying it is safe */
-  "Idempotency-Key": string;
-  /** Request key of a failed upload of the same file to the same conversation */
-  retryOf?: string;
-  fileUpload: FileUpload;
 };
 export type DeleteAttachmentApiResponse = /** status 200 undefined */ Receipt | /** status 202 undefined */ Receipt;
 export type DeleteAttachmentApiArg = {
@@ -3749,6 +3787,28 @@ export type CreateChildSessionApiArg = {
   /** Caller agent instance UUID */
   agent: string;
   createChildSessionRequest: CreateChildSessionRequest;
+};
+export type GetSessionDraftApiResponse = /** status 200 undefined */ ComposerDraft;
+export type GetSessionDraftApiArg = {
+  spaceId: string;
+  sessionId: string;
+};
+export type SaveSessionDraftApiResponse = unknown;
+export type SaveSessionDraftApiArg = {
+  spaceId: string;
+  sessionId: string;
+  saveDraft: SaveDraft;
+};
+export type UploadSessionDraftApiResponse = /** status 200 undefined */
+  | UploadReceipt
+  | /** status 201 undefined */ UploadReceipt;
+export type UploadSessionDraftApiArg = {
+  spaceId: string;
+  sessionId: string;
+  generation: number;
+  retryOf?: string;
+  "Idempotency-Key": string;
+  fileUpload: FileUpload;
 };
 export type RecordUsageApiResponse = unknown;
 export type RecordUsageApiArg = {
@@ -4326,6 +4386,7 @@ export type RuntimeEvent =
 export type ExecuteRequest = {
   agent_id?: string | null;
   agent_instance_id?: string | null;
+  composer?: any;
   input?: string;
   runtime_context?:
     | {
@@ -4851,6 +4912,7 @@ export type Predecessor = {
 export type Descriptor = {
   actor: string;
   committed?: Manifest | null;
+  draft_id?: string | null;
   expires_at: string;
   file: any;
   folder_id: string | null;
@@ -4907,6 +4969,9 @@ export type UploadReceipt = {
   created_at: string;
   /** Set once `stored`. */
   document_id?: string | null;
+  draft_generation?: number | null;
+  /** Immutable private upload destination, even after Send. */
+  draft_id?: string | null;
   /** Failure code when `failed`. */
   error_code?: string | null;
   /** Destination folder; null for a conversation attachment. */
@@ -4917,6 +4982,7 @@ export type UploadReceipt = {
   name: string;
   processing?: Summary | null;
   processing_profile?: Profile | null;
+  ready: boolean;
   /** The `Idempotency-Key` that identifies this receipt. */
   request_key: string;
   /** Destination conversation; null for a drive upload. */
@@ -4929,6 +4995,7 @@ export type UploadReceipt = {
   status: UploadStatus;
   /** Request key of the retry that replaced this failed upload. */
   successor_key?: string | null;
+  upload_id: string;
 };
 export type EmailHeaders = {
   cc: string[];
@@ -6753,6 +6820,16 @@ export type UpdateAgentInstanceRequest = {
   usage_statement?: string | null;
   word_template?: LibraryChange | null;
 };
+export type ComposerDraft = {
+  files: UploadReceipt[];
+  generation: number;
+  text: string;
+};
+export type SaveDraft = {
+  document_ids?: string[] | null;
+  generation: number;
+  text: string;
+};
 export type AgentMemoryNote = {
   content: string;
   created_at: string;
@@ -7015,6 +7092,19 @@ export type RuntimeBinding = {
   user_context?: string | null;
 };
 export type RequestedReasoningEffort = "none" | "low" | "medium" | "high";
+export type AdmissionResponse = RuntimeBinding | Acceptance;
+export type Submission = {
+  document_ids: string[];
+  first_message: boolean;
+  generation: number;
+  input: string;
+  revision: number;
+  submission_id: string;
+  title?: string | null;
+  title_attempt?: string | null;
+  /** Runtime-generated active-turn owner. Never copied from the browser. */
+  turn_token?: string | null;
+};
 export type DictationTranscript = {
   text: string;
 };
@@ -7611,13 +7701,6 @@ export type SessionDetails = {
   title: string | null;
   updated_at: string;
 };
-export type CreateSessionRequest = {
-  agent_configuration_revision: number;
-  agent_instance_id: string;
-  /** Frontend-generated identifier, retained verbatim. */
-  session_id: string;
-  title?: string | null;
-};
 export type UpdateSessionRequest = {
   /** Omitted/null keeps the current title; an empty string explicitly clears it. */
   title?: string | null;
@@ -7627,10 +7710,12 @@ export type UpdateSessionRequest = {
 export type Attachment = {
   created_at: string;
   document_id: string;
+  exchange_id?: string | null;
   /** MIME type reported by the client; metadata, not verified. */
   mime: string;
   /** NFC-normalized filename, unique within the conversation. */
   name: string;
+  position?: number | null;
   processing: Summary | null;
   /** Documentary eligibility at read time, independent of capability enablement or a running turn. */
   ready: boolean;
@@ -8313,6 +8398,10 @@ export const {
   useLazyGetAgentInstanceQuery,
   useDeleteAgentInstanceMutation,
   useUpdateAgentInstanceMutation,
+  useGetAgentDraftQuery,
+  useLazyGetAgentDraftQuery,
+  useSaveAgentDraftMutation,
+  useUploadAgentDraftMutation,
   useAgentMemoryQuery,
   useLazyAgentMemoryQuery,
   useRememberAgentMemoryNoteMutation,
@@ -8393,18 +8482,20 @@ export const {
   useRemovePromptFavoriteMutation,
   useListSessionsQuery,
   useLazyListSessionsQuery,
-  useCreateSessionMutation,
   useGetSessionQuery,
   useLazyGetSessionQuery,
   useDeleteSessionMutation,
   useUpdateSessionMutation,
   useListAttachmentsQuery,
   useLazyListAttachmentsQuery,
-  useUploadAttachmentMutation,
   useDeleteAttachmentMutation,
   useDownloadAttachmentQuery,
   useLazyDownloadAttachmentQuery,
   useCreateChildSessionMutation,
+  useGetSessionDraftQuery,
+  useLazyGetSessionDraftQuery,
+  useSaveSessionDraftMutation,
+  useUploadSessionDraftMutation,
   useRecordUsageMutation,
   useListConversationFilesQuery,
   useLazyListConversationFilesQuery,

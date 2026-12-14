@@ -67,6 +67,7 @@ class Descriptor(Contract):
     folder_id: UUID | None
     folder_path: str | None
     session_id: UUID | None
+    draft_id: UUID | None = None
     name: str
     mime: str
     size: int
@@ -86,8 +87,8 @@ class Descriptor(Contract):
 
     @model_validator(mode="after")
     def validate_placement(self) -> Self:
-        if (self.folder_id is None) == (self.session_id is None):
-            raise ValueError("Exactly one folder or conversation is required")
+        if sum(value is not None for value in (self.folder_id, self.session_id, self.draft_id)) != 1:
+            raise ValueError("Exactly one folder, draft or conversation is required")
         if (self.folder_path is None) != (self.folder_id is None):
             raise ValueError("A folder path is required only for a drive document")
         if self.organization_id != self.work.organization_id:

@@ -1362,6 +1362,8 @@ class _AgentExecuteRequest(BaseModel):
 
     _turn_authority: TurnAuthority | None = PrivateAttr(default=None)
     _active_turn: ActiveTurn | None = PrivateAttr(default=None)
+    _composer_rank: int | None = PrivateAttr(default=None)
+    _first_message: bool = PrivateAttr(default=False)
     _title_task: asyncio.Task[str | None] | None = PrivateAttr(default=None)
     # Stamp only after the resume claim starts; HTTP admission alone is not an answer.
     _hitl_resume_started: bool = PrivateAttr(default=False)
@@ -1793,7 +1795,7 @@ async def _resolve_agent_instance(
         )
     conversation = ctx.get("session_id")
     if conversation:
-        params["conversation"] = conversation
+        params["proposed" if request._first_message else "conversation"] = conversation
     try:
         choice = (
             ModelOfferKey.model_validate(ctx["model_choice"])
@@ -1946,7 +1948,7 @@ async def _resolve_agent_instance(
     # ancestor (a project's team). Control Plane decides its own space; a
     # client-supplied value never survives this point.
     # Check conversation provenance before any history/checkpoint content is loaded.
-    if conversation:
+    if conversation and not request._first_message:
         checkpointer, history = runtime.checkpointer, runtime.history_store
         if checkpointer is None or history is None:
             raise HTTPException(
@@ -2427,6 +2429,7 @@ async def _authorize_and_resolve(
     registry: Mapping[str, ReActAgentDefinition | GraphAgentDefinition],
     access_token: str | None,
     trace_binding: bool = False,
+    allow_composer: bool = False,
 ) -> tuple["_AgentExecuteRequest", _ResolvedExecutionTarget]:
     """
     Shared pre-execution gate for execute / execute-stream / evaluate (and HITL
@@ -2439,6 +2442,10 @@ async def _authorize_and_resolve(
 
     Returns the internal request plus the resolved execution target.
     """
+    if request.composer is not None and not allow_composer:
+        raise HTTPException(
+            status_code=422, detail="Composer submissions require streaming"
+        )
     # F-B: identity is the validated Keycloak JWT, never the request body. Stamp
     # user_id from the token and neutralize any body-supplied credentials — the pod
     # uses the header bearer for downstream (knowledge-flow) calls and trusts no
@@ -2478,6 +2485,9 @@ async def _authorize_and_resolve(
     except ValueError:
         raise HTTPException(status_code=409, detail="run_already_admitted") from None
     internal_req = _to_internal_request(request)
+    internal_req._first_message = bool(
+        request.composer and request.composer.first_message
+    )
     internal_req._verified_user = _verified_keycloak_user(authenticated_user)
     try:
         ctx = dict(internal_req.context or {})
@@ -4347,6 +4357,80 @@ def _emit_turn_completed(
             logger.exception("Failed to emit agent.turn_completed")
 
 
+async def _accept_composer(
+    request: RuntimeExecuteRequest,
+    internal: _AgentExecuteRequest,
+    target: _ResolvedExecutionTarget,
+    container: PodApplicationContext,
+) -> bool:
+    """Finish the checked admission. SQL claims the lease and writes the opening."""
+    snapshot = request.composer
+    session = request.effective_session_id()
+    authority = internal._turn_authority
+    provider = target.credential_provider
+    runtime = get_runtime_context().config
+    engine = container.get_sql_engine()
+    if (
+        not snapshot
+        or not session
+        or not authority
+        or not runtime.control_plane_url
+        or not isinstance(provider, DelegatedCredentialProvider)
+        or runtime.checkpointer is None
+        or runtime.history_store is None
+        or engine is None
+    ):
+        raise HTTPException(status_code=503, detail="Composer storage is unavailable")
+    binding = authority.binding
+    if snapshot.revision != binding.agent.configuration_revision:
+        raise HTTPException(status_code=409, detail="agent_configuration_changed")
+    call = await provider.credentials()
+    params = dict(call.parameters or {})
+    params["conversation"] = session
+    token = uuid4().hex
+    lease = await provider.get_token_lease()
+    client = container.get_control_plane_http_client()
+    response = await client.post(
+        f"{runtime.control_plane_url.rstrip('/')}/spaces/{binding.space.id}/agent-instances/{binding.agent.instance_id}/runtime",
+        params=params,
+        json={
+            **snapshot.model_dump(mode="json"),
+            "turn_token": token,
+            "title_attempt": str(binding.title.attempt_id) if binding.title else None,
+            "input": request.input,
+        },
+        headers={
+            **outbound_context_headers(),
+            "Authorization": f"Bearer {lease.token}",
+        },
+        auth=httpx.Auth(),
+        follow_redirects=False,
+    )
+    if response.status_code != 200:
+        raise HTTPException(
+            status_code=response.status_code
+            if response.status_code in (403, 404, 409, 422)
+            else 503,
+            detail=response.json()
+            if response.status_code == 409
+            else "Composer submission refused",
+        )
+    accepted = response.json()
+    if accepted["replay"]:
+        return False
+    internal._active_turn = ActiveTurn(ActiveTurnStore(engine), session, token)
+    internal._active_turn.start()
+    internal._composer_rank = int(accepted["opening_rank"])
+    authority.binding = WeaverRuntimeBinding.model_validate(
+        {
+            **binding.model_dump(),
+            "conversation_id": session,
+            "attachments": accepted["attachments"],
+        }
+    )
+    return True
+
+
 async def _take_active_turn(
     request: _AgentExecuteRequest,
     definition: ReActAgentDefinition | GraphAgentDefinition,
@@ -4525,7 +4609,10 @@ async def _stream(
         )
         history_store = get_runtime_context().config.history_store
         base_rank, ranker = await _initial_history_ranker(
-            history_store, session_id, request, 0 if prewritten_initial else None
+            history_store,
+            session_id,
+            request,
+            0 if prewritten_initial else request._composer_rank,
         )
         turn_start = time.monotonic()
         capture = await _admit_managed_turn_capture(
@@ -4988,6 +5075,28 @@ def _enforce_turn_options(
     same style as capability `validate-config`) instead of a mid-stream error
     event. A capability's middleware later receives only its own typed slice.
     """
+
+    if request.composer and request.composer.document_ids:
+        if (
+            capability_registry is None
+            or "document_access"
+            not in _effective_capability_ids(
+                target.tuning, target.definition, capability_registry
+            )
+        ):
+            raise HTTPException(status_code=422, detail="Attachments are unavailable")
+        capability = capability_registry.capability("document_access")
+        stored = (
+            target.tuning.capability_config.get("document_access")
+            if target.tuning
+            else None
+        )
+        config = capability.ConfigModel.model_validate(stored.config if stored else {})
+        if not any(
+            control.widget == "attach_files"
+            for control in capability.chat_controls(config)
+        ):
+            raise HTTPException(status_code=422, detail="Attachments are disabled")
 
     if not request.turn_options:
         return
@@ -7978,6 +8087,17 @@ def _build_agent_router(
         - This endpoint does not implement pod discovery or routing.
           Those concerns belong to Kubernetes Service, Ingress, and Argo CD.
         """
+        if request.composer and (
+            not isinstance(authenticated_user, KeycloakUser)
+            or not request.agent_instance_id
+            or not request.effective_session_id()
+            or request.pending_message_id
+            or request.resume_payload is not None
+            or request.interrupted_action == "continue"
+        ):
+            raise HTTPException(
+                status_code=422, detail="An ordinary managed message is required"
+            )
         _enforce_chat_input_limit(request)
         auth = http_request.headers.get("Authorization", "")
         access_token = auth.removeprefix("Bearer ").strip() or None
@@ -7988,10 +8108,12 @@ def _build_agent_router(
             container=container,
             registry=registry,
             access_token=access_token,
+            allow_composer=True,
             trace_binding=True,
         )
         try:
-            await _take_active_turn(internal_req, target.definition, container)
+            if request.composer is None:
+                await _take_active_turn(internal_req, target.definition, container)
             _enforce_turn_options(
                 request, target, _capability_registry_of(http_request)
             )
@@ -8008,7 +8130,18 @@ def _build_agent_router(
                 history_store=get_runtime_context().config.history_store,
             )
             prewritten_initial = False
-            if internal_req.agent_instance_id:
+            if request.composer is not None:
+                exchange_id = str(request.composer.submission_id)
+                if not await _accept_composer(request, internal_req, target, container):
+                    if internal_req._turn_authority is not None:
+                        internal_req._turn_authority.close()
+                    _discard_run_record(target.credential_provider)
+                    return StreamingResponse(
+                        iter([": accepted\n\n"]),
+                        media_type="text/event-stream",
+                        headers={EXCHANGE_ID_HEADER: exchange_id},
+                    )
+            elif internal_req.agent_instance_id:
                 prewritten_initial = await _claim_initial_opening(
                     get_runtime_context().config.history_store,
                     internal_req,

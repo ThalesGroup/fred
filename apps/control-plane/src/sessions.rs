@@ -7,6 +7,7 @@
 
 mod attachments;
 mod children;
+pub(crate) mod draft;
 pub(crate) mod title;
 pub(crate) mod usage;
 
@@ -34,17 +35,6 @@ use crate::{
     onboarding::{self, AdmittedUser},
     spaces,
 };
-
-#[derive(Deserialize, ToSchema)]
-#[serde(deny_unknown_fields)]
-pub struct CreateSessionRequest {
-    /// Frontend-generated identifier, retained verbatim.
-    pub session_id: Uuid,
-    pub agent_instance_id: Uuid,
-    pub agent_configuration_revision: i64,
-    #[schema(max_length = 500)]
-    pub title: Option<String>,
-}
 
 #[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
@@ -245,7 +235,7 @@ fn details(state: &AppState, record: SessionRecord, base: &str) -> SessionDetail
 
 pub fn routes() -> utoipa_axum::router::OpenApiRouter<AppState> {
     utoipa_axum::router::OpenApiRouter::new()
-        .routes(utoipa_axum::routes!(create_session))
+        .merge(draft::routes())
         .routes(utoipa_axum::routes!(list_sessions))
         .routes(utoipa_axum::routes!(get_session))
         .routes(utoipa_axum::routes!(update_session))
@@ -254,88 +244,6 @@ pub fn routes() -> utoipa_axum::router::OpenApiRouter<AppState> {
         .merge(children::routes())
         .merge(title::routes())
         .merge(usage::routes())
-}
-
-#[utoipa::path(post, path = "/spaces/{space_id}/sessions",
-    params(("space_id" = Uuid, Path)), request_body = CreateSessionRequest,
-    responses((status = 201, body = SessionDetails), (status = 200, body = SessionDetails),
-        (status = 400, body = crate::error::ErrorBody), (status = 401, body = crate::error::ErrorBody),
-        (status = 403, body = crate::error::ErrorBody), (status = 404, body = crate::error::ErrorBody),
-        (status = 409, body = crate::error::ErrorBody), (status = 422, body = crate::error::ErrorBody),
-        (status = 500, body = crate::error::ErrorBody), (status = 503, body = crate::error::ErrorBody))) ]
-async fn create_session(
-    State(s): State<AppState>,
-    AdmittedUser(user): AdmittedUser,
-    nesting: Result<NestedPath, axum::extract::rejection::NestedPathRejection>,
-    ApiPath(space_id): ApiPath<Uuid>,
-    ApiJson(body): ApiJson<CreateSessionRequest>,
-) -> AppResult<impl IntoResponse> {
-    validate_title(body.title.as_deref())?;
-    let (mut tx, space) =
-        spaces::authorized_mutation(&s.pool, &user.uid, space_id, Permission::Read).await?;
-    agent_instances::require_instance_space(space.kind)?;
-    onboarding::require_accepted(&mut *tx, s.onboarding.gcu_version.as_deref(), &user.uid).await?;
-    let existing: bool =
-        sqlx::query_scalar("select exists(select 1 from session_metadata where session_id = $1)")
-            .bind(body.session_id)
-            .fetch_one(&mut *tx)
-            .await?;
-    let mut status = StatusCode::OK;
-    if !existing {
-        let retired: bool = sqlx::query_scalar(
-            "select exists(select 1 from deletion where target_kind='session' and target_id=$1)",
-        )
-        .bind(body.session_id)
-        .fetch_one(&mut *tx)
-        .await?;
-        if retired {
-            return Err(AppError::NotFound);
-        }
-        // An agent of this space or of a readable ancestor (a project's team): the
-        // conversation stays here and the agent runs here. The share lock keeps the
-        // checked source through commit against a concurrent agent deletion.
-        let (_, instance) =
-            agent_instances::callable_instance(&mut tx, &user.uid, &space, body.agent_instance_id)
-                .await?;
-        agent_instances::require_revision(
-            body.agent_configuration_revision,
-            instance.configuration_revision,
-        )?;
-        agent_instances::require_executable(&s, &space, &instance)?;
-
-        let inserted = sqlx::query("insert into session_metadata
-            (session_id, user_id, space_id, agent_instance_id, template_id, runtime_id, agent_display_name, title, agent_configuration_revision, title_pending)
-            values ($1,$2,$3,$4,$5,$6,$7,$8,$9,true) on conflict (session_id) do nothing")
-            .bind(body.session_id).bind(&user.uid).bind(space_id).bind(instance.agent_instance_id)
-            .bind(instance.template_id).bind(&instance.source_runtime_id).bind(&instance.display_name)
-            .bind(&body.title).bind(instance.configuration_revision).execute(&mut *tx).await?;
-        if inserted.rows_affected() == 1 {
-            status = StatusCode::CREATED;
-        }
-    }
-    // A retry returns the original row, including its title/activity. It cannot
-    // seize another owner's ID, move a session or revive a deleted one.
-    let record = owned(&mut *tx, space_id, &user.uid, body.session_id).await?;
-    if record.agent_instance_id != body.agent_instance_id {
-        return Err(association_conflict());
-    }
-    agent_instances::require_revision(
-        body.agent_configuration_revision,
-        record.agent_configuration_revision,
-    )?;
-    if let Some(current) = record.current_agent_configuration_revision {
-        agent_instances::require_revision(record.agent_configuration_revision, current)?;
-    }
-    tx.commit().await?;
-    Ok((
-        status,
-        [(header::CACHE_CONTROL, "no-store")],
-        Json(details(
-            &s,
-            record,
-            nesting.as_ref().map_or("", |path| path.as_str()),
-        )),
-    ))
 }
 
 #[utoipa::path(get, path = "/spaces/{space_id}/sessions", params(("space_id" = Uuid, Path)),

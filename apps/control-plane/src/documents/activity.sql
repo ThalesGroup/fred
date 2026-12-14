@@ -7,12 +7,12 @@ with activity as (
         u.processing_profile as profile, u.error_code, u.created_at,
         null::timestamptz as due_at, u.completed_at, u.retry_of
     from document_upload u
-    where u.space_id=$1 and u.organization_id=$2 and u.session_id is null and u.purpose='source'
+    where u.space_id=$1 and u.organization_id=$2 and u.session_id is null and u.draft_id is null and u.purpose='source'
     union all
     select p.id, 'processing', p.status, d.id, d.name, p.stage, p.profile,
         p.error_code, p.created_at, null::timestamptz, p.completed_at, p.retry_of
     from document_processing p join document d on d.id=p.document_id
-    where d.space_id=$1 and d.session_id is null
+    where d.space_id=$1 and d.session_id is null and d.draft_id is null
     union all
     select r.id, case r.target_kind when 'document' then 'document_deletion' else 'folder_deletion' end,
         case r.status when 'queued' then 'pending' when 'completed' then 'succeeded' else r.status end,
@@ -20,7 +20,7 @@ with activity as (
         r.requested_at, r.due_at, r.completed_at, null::uuid
     from deletion r
     where r.target_parent_id=$1 and r.organization_id=$2
-        and r.target_kind in ('document','folder') and r.document_session_id is null
+        and r.target_kind in ('document','folder') and r.document_session_id is null and not r.private_draft
 )
 select * from activity
 where created_at <= $3

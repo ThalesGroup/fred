@@ -1130,23 +1130,26 @@ async fn common_admission_drives_managed_rig_and_delegated_python_contract() {
     let created = create(&app, &identity, team.id, body).await;
     let instance = Uuid::parse_str(created["agent_instance_id"].as_str().unwrap()).unwrap();
     let session = Uuid::new_v4();
-    let (status, registered) = request(
-        &app,
-        &identity,
-        Some("alice"),
-        "POST",
-        &format!("/spaces/{}/sessions", team.id),
-        json!({"session_id":session,"agent_instance_id":instance,"agent_configuration_revision":1}),
-    )
-    .await;
-    assert_eq!(status, 201, "{registered}");
+    let draft = format!("{}/draft", item(team.id, &created));
+    let edit = json!({"generation":0,"text":"unfinished","document_ids":[]});
     assert_eq!(
-        registered["messages_url"],
-        format!("/agents/sessions/{session}/messages")
+        request(&app, &identity, Some("alice"), "PUT", &draft, edit.clone())
+            .await
+            .0,
+        204
+    );
+    assert!(
+        !sqlx::query_scalar::<_, bool>(
+            "select exists(select from session_metadata where agent_instance_id=$1)"
+        )
+        .bind(instance)
+        .fetch_one(&e.pool)
+        .await
+        .unwrap()
     );
     let nested = Router::new().nest("/custom/control-plane", app.clone());
     let preparation_path = format!(
-        "/custom/control-plane{}/prepare-execution?session_id={session}",
+        "/custom/control-plane{}/prepare-execution",
         item(team.id, &created)
     );
     let (status, prepared) = request(
@@ -1209,9 +1212,8 @@ async fn common_admission_drives_managed_rig_and_delegated_python_contract() {
     let workload = identity.sign(json!({"sub":"service-account-pod","preferred_username":"service-account-pod",
         "azp":"pod","client_id":"pod","iss":identity.realm,"aud":"fred-delegation","iat":now,"exp":now+300,
         "resource_access":{"fred-delegation":{"roles":["delegation_caller"]}}}));
-    let delegated_path = format!(
-        "{runtime_path}?person=alice&run=run&agent={instance}&reasoning=true&conversation={session}"
-    );
+    let delegated_path =
+        format!("{runtime_path}?person=alice&run=run&agent={instance}&reasoning=true");
     let resolve = || {
         app.clone().oneshot(
             Request::builder()
@@ -1277,8 +1279,7 @@ async fn common_admission_drives_managed_rig_and_delegated_python_contract() {
     );
     for resume in [false, true] {
         let python_session = Uuid::new_v4();
-        assert_eq!(request(&app, &identity, Some("alice"), "POST", &format!("/spaces/{}/sessions", team.id),
-            json!({"session_id":python_session,"agent_instance_id":instance,"agent_configuration_revision":1})).await.0, 201);
+        saved_chat(&e, team.id, instance, python_session).await;
         for attempt in 0..2 {
             let path = format!(
                 "{runtime_path}?person=alice&run=run&agent={instance}&conversation={python_session}&resume={}",
@@ -1337,7 +1338,11 @@ async fn common_admission_drives_managed_rig_and_delegated_python_contract() {
     let error = to_bytes(response.into_body(), 1024 * 1024).await.unwrap();
     assert!(String::from_utf8_lossy(&error).contains("session_id"));
     assert!(provider.inference.lock().await.is_empty());
-    let response = send(app.clone(), execute.clone()).await.unwrap();
+    let mut first = execute.clone();
+    let submission = Uuid::new_v4();
+    first["composer"] = json!({"first_message":true,"submission_id":submission,
+        "revision":1,"generation":0,"document_ids":[]});
+    let response = send(app.clone(), first.clone()).await.unwrap();
     assert_eq!(response.status(), 200);
     let stream = String::from_utf8(
         to_bytes(response.into_body(), 1024 * 1024)
@@ -1352,6 +1357,18 @@ async fn common_admission_drives_managed_rig_and_delegated_python_contract() {
     );
     assert!(!stream.contains("synthetic-inference-key"));
     assert!(!stream.contains("tokens") && !stream.contains("usage"));
+    let restored = request(&app, &identity, Some("alice"), "GET", &draft, Value::Null).await;
+    assert_eq!(restored.1, json!({"generation":1,"text":"","files":[]}));
+    assert_eq!(
+        request(&app, &identity, Some("alice"), "PUT", &draft, edit)
+            .await
+            .0,
+        409
+    );
+    let replay = send(app.clone(), first.clone()).await.unwrap();
+    assert_eq!(replay.status(), 200);
+    first["input"] = json!("changed");
+    assert_eq!(send(app.clone(), first).await.unwrap().status(), 409);
     let history_path = format!("/agents/sessions/{session}/messages");
     let (status, history) = request(
         &app,
@@ -1364,6 +1381,7 @@ async fn common_admission_drives_managed_rig_and_delegated_python_contract() {
     .await;
     assert_eq!(status, 200, "{history}");
     assert_eq!(history.as_array().unwrap().len(), 2);
+    assert_eq!(history[0]["exchange_id"], submission.to_string());
     assert_eq!(history[0]["role"], "user");
     assert_eq!(history[0]["parts"][0]["text"], "fixture question");
     assert_eq!(history[1]["role"], "assistant");

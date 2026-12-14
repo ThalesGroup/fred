@@ -96,28 +96,6 @@ export async function waitForDeletion(checks: WeaverChecks, receipt: Receipt) {
   };
 }
 
-export async function registerTestConversation(checks: WeaverChecks, agentInstanceId: string, revision: number) {
-  const sessionId = crypto.randomUUID();
-  const saved = await checks
-    .dispatch(
-      cp.createSession.initiate({
-        spaceId: checks.spaceId,
-        createSessionRequest: {
-          session_id: sessionId,
-          agent_instance_id: agentInstanceId,
-          agent_configuration_revision: revision,
-          title: "Disposable conversation",
-        },
-      }),
-    )
-    .unwrap();
-  assert(
-    saved.session_id === sessionId && saved.space_id === checks.spaceId && saved.agent_instance_id === agentInstanceId,
-    "Conversation registration changed its identity or space.",
-  );
-  return sessionId;
-}
-
 export async function deleteTestConversation(checks: WeaverChecks, sessionId: string) {
   const args = { spaceId: checks.spaceId, sessionId };
   const receipt = await checks.dispatch(cp.deleteSession.initiate({ ...args, immediate: true })).unwrap();

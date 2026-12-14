@@ -83,12 +83,29 @@ async fn execute_stream(
             AppError::Unprocessable("session_id is required for managed Ralph execution.".into())
         })?)
         .map_err(|_| AppError::Unprocessable("Invalid session_id.".into()))?;
+        let composer = request
+            .composer
+            .as_ref()
+            .map(|value| {
+                let mut snapshot = value.as_object().cloned().ok_or_else(|| {
+                    AppError::Unprocessable("Invalid composer submission.".into())
+                })?;
+                snapshot.insert("input".into(), request.input.clone().into());
+                snapshot.insert("turn_token".into(), serde_json::Value::Null);
+                snapshot.insert("title_attempt".into(), serde_json::Value::Null);
+                serde_json::from_value::<crate::sessions::draft::Submission>(snapshot.into())
+                    .map_err(|_| AppError::Unprocessable("Invalid composer submission.".into()))
+            })
+            .transpose()?;
         let binding = agent_instances::resolve_person_runtime_binding(
             &state,
             &user,
             space_id,
             instance_id,
-            Some(session_id),
+            (
+                session_id,
+                composer.as_ref().is_some_and(|c| c.first_message),
+            ),
             choice.as_ref(),
             reasoning,
         )
@@ -130,6 +147,7 @@ async fn execute_stream(
             })?;
         // The agent runs in the conversation's space, even when it belongs to an ancestor.
         let conversation_space = binding.space.id;
+        let title_attempt = binding.title.as_ref().map(|t| t.attempt_id);
         let title = binding.title.map(|attempt| {
             title::generate(
                 &state,
@@ -161,6 +179,29 @@ async fn execute_stream(
                     "Local inference provisioning is unavailable or inconsistent.",
                 )
             })?;
+        let submission = composer.as_ref().map(|send| send.submission_id);
+        if let Some(mut send) = composer {
+            send.title_attempt = title_attempt;
+            let result = crate::sessions::draft::accept(
+                &state,
+                &binding.subject_id,
+                space_id,
+                instance_id,
+                session_id,
+                &send,
+            )
+            .await?;
+            if result.replay {
+                return Ok((
+                    [
+                        (header::CONTENT_TYPE, "text/event-stream"),
+                        (header::CACHE_CONTROL, "no-store"),
+                    ],
+                    ": accepted\n\n",
+                )
+                    .into_response());
+            }
+        }
         let pool = state.pool.clone();
         let provenance = crate::sessions::UsageProvenance {
             session_id,
@@ -173,14 +214,37 @@ async fn execute_stream(
             request.input,
             binding.platform_prompt,
             Some((
-                store::ConversationStore(state.pool.clone()),
+                store::ConversationStore(state.pool.clone(), submission),
                 session_id.to_string(),
             )),
             search.map(|search| move |query| async move { search.run(query).await }),
             move |tokens| usage::report(pool, span, provenance, offer, tokens),
         )
         .boxed();
+        let db = state.pool.clone();
         title::stream(events, title)
+            .then(move |event| {
+                let db = db.clone();
+                async move {
+                    if let Some(id) = submission
+                        && matches!(event, RuntimeEvent::Error { .. })
+                    {
+                        // A disconnected stream is covered by the same expiry fence.
+                        if sqlx::query(
+                            "update composer_submission set embedded_until=null where id=$1",
+                        )
+                        .bind(id)
+                        .execute(&db)
+                        .await
+                        .is_err()
+                        {
+                            tracing::warn!("Failed to release embedded turn");
+                        }
+                    }
+                    event
+                }
+            })
+            .boxed()
     } else {
         fred_rust_agent::demo::execute().boxed()
     };
@@ -239,13 +303,60 @@ async fn messages(
         other => other,
     })?;
     let name = session_id.to_string();
-    let conversation = rig_memory::load_async(&store::ConversationStore(state.pool), &name)
-        .await
-        .map_err(|error| AppError::Internal(error.into()))?;
-    Ok((
-        [(header::CACHE_CONTROL, "no-store")],
-        Json(fred_rust_agent::history::messages(&conversation, &name)),
-    ))
+    let conversation =
+        rig_memory::load_async(&store::ConversationStore(state.pool.clone(), None), &name)
+            .await
+            .map_err(|error| AppError::Internal(error.into()))?;
+    let saved = fred_rust_agent::history::messages(&conversation, &name);
+    // Rig commits complete answers only. Interleave durable user openings
+    // for failed or interrupted turns by ordinal, never by text or time.
+    let openings = sqlx::query_as::<_, (Uuid, i32, bool, String, chrono::DateTime<chrono::Utc>)>(
+        "select id,opening_rank,embedded_saved,body,accepted_at from composer_submission
+         where session_id=$1 and turn_token is null order by opening_rank,accepted_at,id",
+    )
+    .bind(session_id)
+    .fetch_all(&state.pool)
+    .await?;
+    let mut openings = openings.into_iter().peekable();
+    let mut messages = Vec::new();
+    let mut index = 0;
+    let mut exchange = None;
+    for message in saved.into_iter().map(Some).chain([None]) {
+        if message.as_ref().is_none_or(|m| m.role == "user") {
+            exchange = None;
+            while openings
+                .peek()
+                .is_some_and(|o| message.is_none() || o.1 == index)
+            {
+                let Some((id, _, complete, text, at)) = openings.next() else {
+                    break;
+                };
+                if complete && message.is_some() {
+                    exchange = Some(id.to_string());
+                    break;
+                }
+                messages.push(fred_rust_agent::history::ChatMessage {
+                    session_id: name.clone(),
+                    exchange_id: id.to_string(),
+                    rank: messages.len(),
+                    timestamp: at.to_rfc3339(),
+                    role: "user",
+                    channel: "final",
+                    parts: vec![fred_rust_agent::history::MessagePart::Text { text }],
+                    metadata: Default::default(),
+                });
+            }
+            index += 1;
+        }
+        if let Some(mut message) = message {
+            if let Some(id) = &exchange {
+                message.exchange_id.clone_from(id);
+            }
+            message.rank = messages.len();
+            messages.push(message);
+        }
+    }
+    Ok(([(header::CACHE_CONTROL, "no-store")], Json(messages)))
 }
 pub(crate) fn admit_inference(
     admission: fred_rust_sdk::inference::InferenceAdmission,

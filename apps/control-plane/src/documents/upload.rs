@@ -187,10 +187,10 @@ impl Storage {
                 )
                 .await
             }
-            Destination::Conversation {
-                space_id,
-                session_id,
-            } => crate::sessions::require_owner(&self.pool, &user.uid, space_id, session_id).await,
+            Destination::Draft { space_id, .. } => {
+                crate::authorization::authorize(&self.pool, &user.uid, space_id, Permission::Read)
+                    .await
+            }
         }
         .map_err(dependency_error)?;
         if profile.is_some() {
@@ -375,10 +375,28 @@ impl Storage {
         space: Uuid,
     ) -> AppResult<Transaction<'static, Postgres>> {
         token_current(user)?;
-        let mut tx =
-            super::authorized_mutation(&self.pool, &user.uid, space, destination.columns().1)
-                .await
-                .map_err(super::dependency_error)?;
+        let mut tx = match destination {
+            Destination::Folder(_) => {
+                super::authorized_mutation(&self.pool, &user.uid, space, None).await?
+            }
+            Destination::Draft {
+                draft_id,
+                generation,
+                revision,
+                running_space,
+                ..
+            } => {
+                crate::sessions::draft::lock_upload(
+                    &self.pool,
+                    &user.uid,
+                    running_space,
+                    draft_id,
+                    generation,
+                    revision,
+                )
+                .await?
+            }
+        };
         onboarding::require_accepted(&mut *tx, self.terms.as_deref(), &user.uid).await?;
         token_current(user)?;
         Ok(tx)
@@ -403,9 +421,12 @@ impl Storage {
         if let Destination::Folder(id) = destination {
             crate::knowledge_bases::documents::require_manual_folder(&mut *tx, id).await?;
         }
-        let (folder_id, session_id) = destination.columns();
+        let (folder_id, draft_id) = destination.columns();
         let placed = |r: &UploadReceipt| {
-            r.space_id == space.id && r.folder_id == folder_id && r.session_id == session_id
+            r.space_id == space.id
+                && r.folder_id == folder_id
+                && r.draft_id == draft_id
+                && r.draft_generation == destination.generation()
         };
         let digest = file.sha256();
         let existing: Option<UploadRow> =
@@ -465,9 +486,11 @@ impl Storage {
                 "select exists(select 1 from document where purpose='source' and deletion_id is null and space_id=$1 and folder_id=$2 and session_id is null and name=$3) or exists(select 1 from document_upload where purpose='source' and space_id=$1 and folder_id=$2 and session_id is null and name=$3 and status='pending')",
                 id,
             ),
-            Destination::Conversation { session_id, .. } => (
-                "select exists(select 1 from document where purpose='source' and deletion_id is null and space_id=$1 and folder_id is null and session_id=$2 and name=$3) or exists(select 1 from document_upload where purpose='source' and space_id=$1 and folder_id is null and session_id=$2 and name=$3 and status='pending')",
-                session_id,
+            Destination::Draft { draft_id, .. } => (
+                "select exists(select 1 from document where purpose='source' and deletion_id is null and space_id=$1 and folder_id is null
+                    and (draft_id=$2 or session_id=(select session_id from composer_draft where id=$2)) and name=$3)
+                 or exists(select 1 from document_upload where purpose='source' and space_id=$1 and folder_id is null and draft_id=$2 and name=$3 and status='pending')",
+                draft_id,
             ),
         };
         let name_taken: bool = sqlx::query_scalar(scope)
@@ -482,20 +505,8 @@ impl Storage {
                 "A document with this name already exists or is being uploaded",
             ));
         }
-        if let Some(session) = session_id {
-            // The existing session lock serializes admissions. Stored receipts are represented
-            // by their document; only pending uploads add a separate reservation.
-            let (files, bytes): (i64, i64) = sqlx::query_as(
-                "select count(*), coalesce(sum(size), 0)::bigint from (
-                    select size from document_current where purpose='source' and space_id=$1 and session_id=$2 and deletion_id is null
-                    union all
-                    select size from document_upload where purpose='source' and space_id=$1 and folder_id is null and session_id=$2 and status='pending'
-                ) as occupied",
-            )
-            .bind(space.id)
-            .bind(session)
-            .fetch_one(&mut *tx)
-            .await?;
+        if let Some(draft) = draft_id {
+            let (files, bytes) = crate::sessions::draft::usage(&mut tx, draft, None).await?;
             if files >= i64::from(self.config.limits.conversation_files) {
                 return Err(AppError::problem(
                     StatusCode::UNPROCESSABLE_ENTITY,
@@ -528,6 +539,18 @@ impl Storage {
             )
             .await?;
         let id = row.id;
+        if let Some(draft) = draft_id {
+            sqlx::query(
+                "update composer_draft set file_ids=case when $2::uuid=any(file_ids)
+                then array_replace(file_ids,$2,$3) else array_append(file_ids,$3) end,
+                updated_at=now() where id=$1",
+            )
+            .bind(draft)
+            .bind(predecessor.as_ref().map(|r| r.id))
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+        }
         if let Some(previous) = predecessor {
             // The database runs local and organization reservation accounting.
             sqlx::query("update document_upload set successor_key=$2, acknowledged_at=clock_timestamp() where id=$1").bind(previous.id).bind(key).execute(&mut *tx).await?;
@@ -554,14 +577,14 @@ impl Storage {
             target,
             source,
         } = upload;
-        let (folder_id, session_id) = destination.columns();
+        let (folder_id, draft_id) = destination.columns();
         let (owner, _) = self.quota(space)?;
         self.ensure_budgets(tx, space).await?;
         self.require_cleanup_capacity(&mut **tx).await?;
         let (expected, previous_size) = match target {
             Some(document) => {
-                let (content, size): (Uuid, i64) = sqlx::query_as("select d.current_content_id,c.size from document d join document_content c on c.id=d.current_content_id where d.id=$1 and d.deletion_id is null and d.space_id=$2 and d.folder_id is not distinct from $3 and d.session_id is not distinct from $4 for update of d")
-                    .bind(document).bind(space.id).bind(folder_id).bind(session_id).fetch_one(&mut **tx).await?;
+                let (content, size): (Uuid, i64) = sqlx::query_as("select d.current_content_id,c.size from document d join document_content c on c.id=d.current_content_id where d.id=$1 and d.deletion_id is null and d.space_id=$2 and d.folder_id is not distinct from $3 and d.session_id is null and d.draft_id is not distinct from $4 for update of d")
+                    .bind(document).bind(space.id).bind(folder_id).bind(draft_id).fetch_one(&mut **tx).await?;
                 (Some(content), size)
             }
             None => (None, 0),
@@ -573,12 +596,12 @@ impl Storage {
                 "The encoded document path exceeds the object-store key limit",
             ));
         }
-        Ok(sqlx::query_as("insert into document_upload (id,request_key,actor,organization_id,space_id,folder_id,session_id,quota_owner,name,mime,size,sha256,object_key,status,expires_at,retry_of,processing_profile,put_pending,reserved_bytes,target_document_id,expected_content_id,kb_run_id,source_key,source_version) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,'pending',clock_timestamp()+make_interval(secs=>$14),$15,$16,true,$17,$18,$19,$20,$21,$22) returning *, null::uuid as document_id")
-            .bind(id).bind(key).bind(actor).bind(space.organization).bind(space.id).bind(folder_id).bind(session_id).bind(owner)
+        Ok(sqlx::query_as("insert into document_upload (id,request_key,actor,organization_id,space_id,folder_id,draft_id,quota_owner,name,mime,size,sha256,object_key,status,expires_at,retry_of,processing_profile,put_pending,reserved_bytes,target_document_id,expected_content_id,kb_run_id,source_key,source_version,draft_generation,draft_revision) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,'pending',clock_timestamp()+make_interval(secs=>$14),$15,$16,true,$17,$18,$19,$20,$21,$22,$23,$24) returning *, null::uuid as document_id")
+            .bind(id).bind(key).bind(actor).bind(space.organization).bind(space.id).bind(folder_id).bind(draft_id).bind(owner)
             .bind(&file.name).bind(&file.mime).bind(file.size).bind(file.sha256()).bind(object_key)
             .bind(self.config.limits.lease_seconds() as f64).bind(retry_of).bind(profile)
             .bind((file.size-previous_size).max(0)).bind(target).bind(expected)
-            .bind(source.map(|s| s.0)).bind(source.map(|s| s.1)).bind(source.map(|s| s.2))
+            .bind(source.map(|s| s.0)).bind(source.map(|s| s.1)).bind(source.map(|s| s.2)).bind(destination.generation()).bind(match destination{Destination::Draft{revision,..}=>Some(revision),_=>None})
             .fetch_one(&mut **tx).await?)
     }
 
@@ -643,8 +666,8 @@ impl Storage {
         let receipt = sqlx::query_as("update document_upload set status='stored',completed_at=clock_timestamp() where id=$1 and status='pending' and not put_pending and expires_at>clock_timestamp() returning *, $2::uuid as document_id")
             .bind(row.id).bind(document).fetch_one(&mut **tx).await?;
         if row.target_document_id.is_none() {
-            sqlx::query("insert into document (id,space_id,folder_id,session_id,name,created_by,quota_owner) values ($1,$2,$3,$4,$5,$6,$7)")
-                .bind(document).bind(row.receipt.space_id).bind(row.receipt.folder_id).bind(row.receipt.session_id).bind(&row.receipt.name).bind(&row.actor).bind(row.quota_owner).execute(&mut **tx).await?;
+            sqlx::query("insert into document (id,space_id,folder_id,draft_id,name,created_by,quota_owner) values ($1,$2,$3,$4,$5,$6,$7)")
+                .bind(document).bind(row.receipt.space_id).bind(row.receipt.folder_id).bind(row.receipt.draft_id).bind(&row.receipt.name).bind(&row.actor).bind(row.quota_owner).execute(&mut **tx).await?;
         }
         sqlx::query("insert into document_content (id,document_id,kind,mime,size,sha256,object_key,published_at) values ($1,$2,'primary',$3,$4,$5,$6,clock_timestamp())")
             .bind(row.id).bind(document).bind(&row.receipt.mime).bind(row.receipt.size).bind(&row.receipt.sha256).bind(&row.object_key).execute(&mut **tx).await?;

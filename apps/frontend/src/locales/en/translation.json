@@ -1299,6 +1299,7 @@
     "dropFilesHere": "Drop files here",
     "errors": {
       "missingContext": "Missing team or agent context in URL.",
+      "draftUnavailable": "Could not load or save your draft. Keep this page open and check your connection.",
       "sessionSaveFailedSummary": "Conversation not saved",
       "sessionSaveFailedDetail": "Could not save this conversation. Please try again.",
       "contextPromptSaveFailedSummary": "Prompt selection not saved",

@@ -46,7 +46,7 @@ struct Response {
     results: Vec<ResultItem>,
 }
 
-pub(super) async fn resolve(
+pub(crate) async fn resolve(
     platform: &PlatformConfig,
     template: &AgentTemplateSummary,
     saved: &Value,

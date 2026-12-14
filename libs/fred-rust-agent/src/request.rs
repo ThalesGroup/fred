@@ -14,6 +14,7 @@ use crate::AGENT_ID;
 // Subset of fred-sdk/contracts/execution.py::RuntimeExecuteRequest accepted by Ralph.
 #[derive(Deserialize, utoipa::ToSchema)]
 pub struct ExecuteRequest {
+    pub composer: Option<Value>,
     agent_id: Option<String>,
     agent_instance_id: Option<String>,
     #[serde(default)]

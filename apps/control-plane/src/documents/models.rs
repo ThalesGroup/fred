@@ -40,6 +40,13 @@ pub struct UploadReceipt {
     /// Destination conversation; null for a drive upload.
     #[schema(required = true)]
     pub session_id: Option<Uuid>,
+    /// Immutable private upload destination, even after Send.
+    pub draft_id: Option<Uuid>,
+    pub draft_generation: Option<i64>,
+    #[sqlx(rename = "id")]
+    pub upload_id: Uuid,
+    #[sqlx(default)]
+    pub ready: bool,
     /// NFC-normalized filename.
     pub name: String,
     /// MIME type reported by the client; metadata, not verified.
@@ -67,18 +74,30 @@ pub struct UploadReceipt {
     pub processing: Option<crate::processing::models::Summary>,
 }
 
-/// Where an upload lands: a drive folder, or a conversation of its owner.
+/// Where an upload lands: a drive folder, or a private composer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Destination {
     Folder(Uuid),
-    Conversation { space_id: Uuid, session_id: Uuid },
+    Draft {
+        space_id: Uuid,
+        draft_id: Uuid,
+        generation: i64,
+        revision: i64,
+        running_space: Uuid,
+    },
 }
 impl Destination {
-    /// The `(folder_id, session_id)` columns of a document or upload placed here.
+    pub(super) fn generation(self) -> Option<i64> {
+        match self {
+            Self::Draft { generation, .. } => Some(generation),
+            Self::Folder(_) => None,
+        }
+    }
+    /// The `(folder_id, draft_id)` columns of a document or upload placed here.
     pub(super) fn columns(self) -> (Option<Uuid>, Option<Uuid>) {
         match self {
             Self::Folder(id) => (Some(id), None),
-            Self::Conversation { session_id, .. } => (None, Some(session_id)),
+            Self::Draft { draft_id, .. } => (None, Some(draft_id)),
         }
     }
 }

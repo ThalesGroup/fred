@@ -10,7 +10,7 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 #[derive(Clone)]
-pub struct ConversationStore(pub PgPool);
+pub struct ConversationStore(pub PgPool, pub Option<Uuid>);
 
 fn session_id(name: &str) -> io::Result<Uuid> {
     Uuid::parse_str(name).map_err(|error| io::Error::new(io::ErrorKind::InvalidInput, error))
@@ -27,35 +27,53 @@ impl ConversationStore {
         let id = session_id(name)?;
         let len = i64::try_from(len)
             .map_err(|error| io::Error::new(io::ErrorKind::InvalidInput, error))?;
+        let mut tx = self.0.begin().await.map_err(io::Error::other)?;
+        if let Some(submission) = self.1 {
+            let saved = sqlx::query(
+                "update composer_submission set embedded_saved=true, embedded_until=null
+                 where id=$1 and session_id=$2 and embedded_until>clock_timestamp()
+                   and opening_rank=coalesce((select turn_count from embedded_agent_conversation
+                       where session_id=$2),0)",
+            )
+            .bind(submission)
+            .bind(id)
+            .execute(&mut *tx)
+            .await
+            .map_err(io::Error::other)?;
+            if saved.rows_affected() != 1 {
+                return Err(LogWriteError::Changed);
+            }
+        }
         // The first writer may create a log only at length zero. ON CONFLICT checks
         // the latest row under its write lock, including concurrent first writers.
         let result = if len == 0 {
             sqlx::query(
-                "insert into embedded_agent_conversation(session_id,log) values($1,$2)
-                 on conflict(session_id) do update set log=excluded.log
+                "insert into embedded_agent_conversation(session_id,log,turn_count) values($1,$2,1)
+                 on conflict(session_id) do update set log=excluded.log, turn_count=1
                  where octet_length(embedded_agent_conversation.log)=0",
             )
             .bind(id)
             .bind(bytes)
-            .execute(&self.0)
+            .execute(&mut *tx)
             .await
         } else {
             sqlx::query(
                 "update embedded_agent_conversation
-                 set log=case when $4 then log || $2 else $2 end
+                 set turn_count=turn_count+1, log=case when $4 then log || $2 else $2 end
                  where session_id=$1 and octet_length(log)=$3",
             )
             .bind(id)
             .bind(bytes)
             .bind(len)
             .bind(append)
-            .execute(&self.0)
+            .execute(&mut *tx)
             .await
         }
         .map_err(io::Error::other)?;
         if result.rows_affected() == 0 {
             return Err(LogWriteError::Changed);
         }
+        tx.commit().await.map_err(io::Error::other)?;
         Ok(())
     }
 }

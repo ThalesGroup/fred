@@ -777,7 +777,21 @@ export const enhancedControlPlaneApi = controlPlaneApi.enhanceEndpoints({
         return { ...(typeof request === "string" ? { url: request } : request), body, timeout: 120_000 };
       };
     },
-    uploadAttachment(endpoint) {
+    uploadAgentDraft(endpoint) {
+      endpoint.extraOptions = { retryUnauthorized: false };
+      const query = endpoint.query!;
+      endpoint.query = (args) => {
+        const request = query(args);
+        const body = new FormData();
+        body.append("file", args.fileUpload.file);
+        return { ...(typeof request === "string" ? { url: request } : request), body, timeout: 2_000_000 };
+      };
+      endpoint.transformErrorResponse = (error, meta) => ({
+        ...error,
+        retryAfter: (meta as FetchBaseQueryMeta | undefined)?.response?.headers.get("Retry-After"),
+      });
+    },
+    uploadSessionDraft(endpoint) {
       endpoint.extraOptions = { retryUnauthorized: false };
       const query = endpoint.query!;
       endpoint.query = (args) => {
@@ -803,10 +817,6 @@ export const enhancedControlPlaneApi = controlPlaneApi.enhanceEndpoints({
     getSession: {
       keepUnusedDataFor: 0,
       providesTags: (_result, _error, { spaceId, sessionId }) => [{ type: "Sessions", id: `${spaceId}:${sessionId}` }],
-    },
-    createSession: {
-      extraOptions: { retryUnauthorized: false },
-      invalidatesTags: (_result, error, { spaceId }) => (error ? [] : [{ type: "Sessions", id: spaceId }]),
     },
     updateSession: {
       extraOptions: { retryUnauthorized: false },
@@ -1188,7 +1198,7 @@ export const {
   useLazyListAgentInstancesQuery,
   useListSessionsQuery,
   useGetSessionQuery,
-  useCreateSessionMutation,
+
   useUpdateSessionMutation,
   useDeleteSessionMutation,
   usePrepareExecutionMutation,

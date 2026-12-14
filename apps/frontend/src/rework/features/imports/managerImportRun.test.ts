@@ -36,6 +36,8 @@ const reply = (value: unknown, status = 200) =>
 function receipt(key: string, status: UploadReceipt["status"] = "stored"): UploadReceipt {
   return {
     request_key: key,
+    ready: false,
+    upload_id: key,
     space_id: "space",
     folder_id: "folder",
     session_id: null,

@@ -14,11 +14,13 @@ vi.mock("../sessionCredential", () => ({
 vi.mock("./resourceSupport", async (original) => ({
   ...(await original<typeof import("./resourceSupport")>()),
   cp: Object.fromEntries(
-    ["prepareExecution", "deleteAgentInstance", "getAgentInstance"].map((name) => [name, { initiate: () => name }]),
+    ["getAgentDraft", "prepareExecution", "deleteAgentInstance", "getAgentInstance"].map((name) => [
+      name,
+      { initiate: () => name },
+    ]),
   ),
   provisionDisposableAgent: async () => ({ agent_instance_id: "agent" }),
   ingestKnowledgeFixture: async () => ({ documentId: "fixture", text: "marker", cleanup: mock.cleanup }),
-  registerTestConversation: async () => "conversation",
   deleteTestConversation: mock.deleteConversation,
 }));
 const dispatch = vi.fn();
@@ -33,6 +35,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   mock.refresh.mockResolvedValue(true);
   dispatch.mockImplementation(async (name) => {
+    if (name === "getAgentDraft") return { text: "", files: [], generation: 0 };
     if (name === "prepareExecution") return { execute_stream_url: "/control-plane/v1/agents/execute/stream" };
     if (name === "getAgentInstance") throw { status: 404 };
   });

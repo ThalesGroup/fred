@@ -997,6 +997,14 @@ export type EvalTrace = {
   } | null;
   tools_called?: string[];
 };
+export type ComposerSubmission = {
+  document_ids?: string[];
+  first_message: boolean;
+  generation: number;
+  revision: number;
+  submission_id: string;
+  title?: string | null;
+};
 export type ConversationTurn = {
   agent_name?: string | null;
   agent_response: string;
@@ -1091,6 +1099,7 @@ export type RuntimeExecuteRequest =
       agent_id?: string | null;
       /** Managed agent instance ID (preferred). The pod resolves its authorized binding in runtime_context.space_id from the Control Plane. */
       agent_instance_id: string | null;
+      composer?: ComposerSubmission | null;
       /** Optional tuning value overrides for direct template execution (agent_id mode). Ignored when agent_instance_id is set. Intended for CLI and dev tooling — not for production frontend calls. */
       inline_tuning?: {
         [key: string]:
@@ -1135,6 +1144,7 @@ export type RuntimeExecuteRequest =
       agent_id: string | null;
       /** Managed agent instance ID (preferred). The pod resolves its authorized binding in runtime_context.space_id from the Control Plane. */
       agent_instance_id?: string | null;
+      composer?: ComposerSubmission | null;
       /** Optional tuning value overrides for direct template execution (agent_id mode). Ignored when agent_instance_id is set. Intended for CLI and dev tooling — not for production frontend calls. */
       inline_tuning?: {
         [key: string]:

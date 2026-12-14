@@ -131,9 +131,15 @@ async fn runtime_payload_cascade_requires_no_cross_component_content_access() {
         content: None,
         processing: None,
     });
-    let response = support::request(&app, &identity, Some("alice"), "POST",
-        &format!("/spaces/{}/sessions", team.id),
-        serde_json::json!({"session_id":id,"agent_instance_id":agent,"agent_configuration_revision":1})).await;
+    let response = support::request(
+        &app,
+        &identity,
+        Some("alice"),
+        "GET",
+        &format!("/spaces/{}/sessions/{id}/draft", team.id),
+        serde_json::Value::Null,
+    )
+    .await;
     assert_eq!(response.0, 404, "{:?}", response.1);
     runtime.close().await;
 }

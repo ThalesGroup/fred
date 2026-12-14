@@ -214,7 +214,11 @@ async fn receipt(
     AdmittedUser(user): AdmittedUser,
     ApiPath(id): ApiPath<Uuid>,
 ) -> AppResult<Json<UploadReceipt>> {
-    Ok(Json(storage(&s)?.receipt(&user.uid, id).await?))
+    let receipt = storage(&s)?.receipt(&user.uid, id).await?;
+    if let Some(draft) = receipt.draft_id {
+        crate::sessions::draft::check_receipt(&s, &user.uid, receipt.space_id, draft).await?;
+    }
+    Ok(Json(receipt))
 }
 
 /// Dismiss a terminal receipt from the caller's list; repeating it is harmless.

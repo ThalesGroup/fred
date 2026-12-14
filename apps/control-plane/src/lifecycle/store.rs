@@ -250,7 +250,7 @@ impl Lifecycle {
         }
         let session = conversation.map(|(_, session)| session);
         if let Some(receipt) = sqlx::query_as::<_, Receipt>(
-            "select * from deletion where target_id = $1 and target_kind = 'document'",
+            "select * from deletion where target_id = $1 and target_kind = 'document' and not private_draft",
         )
         .bind(document_id)
         .fetch_optional(pool)
@@ -302,7 +302,7 @@ impl Lifecycle {
             ));
         }
         let space_id: Uuid = sqlx::query_scalar(
-            "select space_id from document where id = $1 and deletion_id is null and session_id is not distinct from $2 and purpose in ('source','output')",
+            "select space_id from document where id = $1 and deletion_id is null and draft_id is null and session_id is not distinct from $2 and purpose in ('source','output')",
         )
         .bind(document_id)
         .bind(session)
@@ -337,7 +337,7 @@ impl Lifecycle {
         .await?;
         // A concurrent acceptance may have retired the row while we waited for the lock.
         if let Some(receipt) = sqlx::query_as::<_, Receipt>(
-            "select * from deletion where target_id = $1 and target_kind = 'document'",
+            "select * from deletion where target_id = $1 and target_kind = 'document' and not private_draft",
         )
         .bind(document_id)
         .fetch_optional(&mut *tx)
@@ -638,7 +638,7 @@ impl Lifecycle {
 async fn mark(tx: &mut Transaction<'_, Postgres>, id: Uuid, operation: Uuid) -> AppResult<()> {
     require_active(&mut **tx, id).await?;
     let has_documents: bool =
-        sqlx::query_scalar("select exists(select 1 from document where space_id = $1 and session_id is null and purpose = 'source') or exists(select 1 from document_upload where space_id = $1 and session_id is null and purpose = 'source' and status = 'pending')")
+        sqlx::query_scalar("select exists(select 1 from document where space_id = $1 and session_id is null and draft_id is null and purpose = 'source') or exists(select 1 from document_upload where space_id = $1 and session_id is null and draft_id is null and purpose = 'source' and status = 'pending')")
             .bind(id)
             .fetch_one(&mut **tx)
             .await?;
@@ -655,10 +655,10 @@ async fn mark(tx: &mut Transaction<'_, Postgres>, id: Uuid, operation: Uuid) -> 
     // Attachments and domain copies retire with the space and release quota immediately.
     // Existing document/session receipts keep their own retention and cleanup ownership.
     // The database adjusts used storage bytes and schedules obsolete content cleanup.
-    sqlx::query("update document set deletion_id = $1, purge_after = clock_timestamp() where space_id = $2 and (session_id is not null or purpose in ('wiki','marketplace')) and deletion_id is null")
+    sqlx::query("update document set deletion_id = $1, purge_after = clock_timestamp() where space_id = $2 and (draft_id is not null or session_id is not null or purpose in ('wiki','marketplace')) and deletion_id is null")
         .bind(operation).bind(id).execute(&mut **tx).await?;
     // An in-flight domain copy can no longer be published: release its reservation now.
-    sqlx::query("update document_upload set status = 'failed', error_code = 'destination_deleted', completed_at = clock_timestamp() where space_id = $1 and session_id is null and purpose in ('wiki', 'marketplace', 'preview') and status = 'pending'")
+    sqlx::query("update document_upload set status = 'failed', error_code = 'destination_deleted', completed_at = clock_timestamp() where space_id = $1 and (draft_id is not null or (session_id is null and purpose in ('wiki', 'marketplace', 'preview'))) and status = 'pending'")
         .bind(id).execute(&mut **tx).await?;
     sqlx::query("update space set deletion_id = $1 where id = $2")
         .bind(operation)

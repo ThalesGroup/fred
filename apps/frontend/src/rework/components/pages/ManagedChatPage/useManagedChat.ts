@@ -34,25 +34,19 @@ import {
   useListInheritedAgentInstancesQuery,
   useListCallableAgentsQuery,
   useUpdateSessionMutation,
-  useCreateSessionMutation,
 } from "../../../../slices/controlPlane/controlPlaneApiEnhancements";
 
 import { useConversationAvailability } from "./useConversationAvailability";
 import { useSessionHistory } from "./useSessionHistory";
 import { useChatAttachments } from "./useChatAttachments";
 import { modelChoiceKey, offersReasoning, parseModelChoice } from "../../../features/capabilities/modelChoice";
-import {
-  attachmentsByMessageTime,
-  reconstructPendingHitls,
-  toThreadMessages,
-  userMessageTimes,
-} from "./toThreadMessages";
+import { attachmentsByExchange, reconstructPendingHitls, toThreadMessages } from "./toThreadMessages";
 import type { ChatMessage, Mention, SkillInvocation, TurnCommand } from "../../../../slices/runtime/runtimeOpenApi";
 import { countUnicodeCodePoints } from "@core/utils/chatInput";
 import { markSessionRead, setSessionAwaitingInput } from "@core/hooks/backgroundTurns";
 import { hasToolApprovalGrants, rememberToolApprovalGrants } from "@core/utils/toolApprovalGrants";
 import { KeyCloakService } from "../../../../security/KeycloakService";
-import type { AttachmentSource } from "@rework/types/attachments";
+import { useComposerDraft } from "./useComposerDraft";
 import { mentionableAgents, shiftMentions } from "@rework/utils/agentMentions";
 import type { HitlQuestionState } from "@shared/molecules/HitlPrompt/HitlPrompt";
 
@@ -119,7 +113,6 @@ export function useManagedChat({ teamId, agentInstanceId, spaceId = "" }: UseMan
     () => mountedRef.current && actorRef.current === KeyCloakService.GetSessionIdentity(),
     [],
   );
-  const [persistedSessionId, setPersistedSessionId] = useState<string | null>(null);
   const visibleSessionRef = useRef(sessionId);
   const sameSession = visibleSessionRef.current === sessionId;
   const [configurationRefused, setConfigurationRefused] = useState(false);
@@ -132,19 +125,10 @@ export function useManagedChat({ teamId, agentInstanceId, spaceId = "" }: UseMan
     },
     [dispatch],
   );
-  const [input, setInput] = useState("");
   const pendingStartRef = useRef<string | null>(null);
   const executionDisabledRef = useRef(false);
-  const locallyCreatedSessionIdRef = useRef<string | null>(null);
-  const sessionCreatingIdsRef = useRef<Set<string>>(new Set());
-  const sessionCreateFailedIdRef = useRef<Set<string>>(new Set());
-  const confirmedSessionIdsRef = useRef<Set<string>>(new Set());
-  const failedContextWriteIdsRef = useRef<Set<string>>(new Set());
   // `text`/`command`/`mentions` are what went on the wire, so a Restart re-sends the same turn.
   const submittedDraftRef = useRef<{
-    sessionId: string;
-    draft: string;
-    pendingMessageId?: string;
     text: string;
     command?: TurnCommand;
     skills?: SkillInvocation[];
@@ -238,7 +222,7 @@ export function useManagedChat({ teamId, agentInstanceId, spaceId = "" }: UseMan
   const [renamedTitle, setRenamedTitle] = useState<string | null>(null);
   const contextPromptIds: string[] = [];
   const activeSessionIdRef = useRef(sessionId);
-  activeSessionIdRef.current = sessionId ?? locallyCreatedSessionIdRef.current;
+  activeSessionIdRef.current = sessionId;
   // Live mirror of the rendered thread. `handleHitlAnswer`'s continuation
   // settles after arbitrary delay and must read the CURRENT thread, not the one
   // captured when the user answered.
@@ -285,13 +269,7 @@ export function useManagedChat({ teamId, agentInstanceId, spaceId = "" }: UseMan
   useEffect(() => {
     const attempt = sendAttemptRef.current;
     if (attempt && sessionId !== attempt.sessionId && sessionId !== attempt.originSessionId) attempt.cancelled = true;
-    // A mutation can render the draft route before its new session binding commits.
-    if (locallyCreatedSessionIdRef.current !== sessionId) locallyCreatedSessionIdRef.current = null;
   }, [sessionId]);
-  const locallyCreatingSession =
-    sessionId !== null &&
-    sessionId !== persistedSessionId &&
-    (locallyCreatedSessionIdRef.current === sessionId || sessionCreateFailedIdRef.current.has(sessionId));
   const {
     sessionData,
     isReadOnly,
@@ -300,24 +278,18 @@ export function useManagedChat({ teamId, agentInstanceId, spaceId = "" }: UseMan
     historyRevision,
     sessionErrorKey,
     refetchSession,
-  } = useConversationAvailability(spaceId, agentInstanceId, sessionId, locallyCreatingSession);
+  } = useConversationAvailability(spaceId, agentInstanceId, sessionId, false);
   const agentConfigurationChanged = configurationRefused || sessionData?.agent_configuration_changed === true;
   const executionDisabled = availabilityDisabled || agentConfigurationChanged;
   const agentDisplayName =
     (isReadOnly ? sessionData?.agent_display_name : (agentInstance?.display_name ?? sessionData?.agent_display_name)) ??
     t("rework.sidebar.chatList.unknownAgent", { agentsNicknameSingular });
   executionDisabledRef.current = executionDisabled;
-  if (sessionData) {
-    locallyCreatedSessionIdRef.current = null;
-    if (sessionId) {
-      confirmedSessionIdsRef.current.add(sessionId);
-      sessionCreateFailedIdRef.current.delete(sessionId);
-    }
-  }
+  const { visit, input, setInput } = useComposerDraft(spaceId, agentInstanceId, sessionId, !executionDisabled);
+  const retryRef = useRef<{ fingerprint: string; id: string; session: string } | null>(null);
   const refetchSessionRef = useRef(refetchSession);
   refetchSessionRef.current = refetchSession;
 
-  const [registerSession] = useCreateSessionMutation();
   const [refreshSession] = useUpdateSessionMutation();
   const refreshSessionTitle = useCallback(
     (sid: string) => {
@@ -361,56 +333,6 @@ export function useManagedChat({ teamId, agentInstanceId, spaceId = "" }: UseMan
     [setSearchParams],
   );
 
-  // Serialize creation and context writes per session so older requests cannot
-  // overwrite newer intent. Failed writes settle normally so retries can run.
-  const writeTailsRef = useRef<Map<string, Promise<{ ok: boolean; sessionCreation?: boolean }>>>(new Map());
-
-  const enqueueSessionWrite = useCallback(
-    (
-      sid: string,
-      action: () => Promise<unknown>,
-      onError: (error: unknown) => void,
-      sessionCreation = false,
-    ): Promise<{ ok: boolean; sessionCreation?: boolean }> => {
-      const previousTail = writeTailsRef.current.get(sid) ?? Promise.resolve({ ok: true });
-      const nextTail: Promise<{ ok: boolean; sessionCreation?: boolean }> = previousTail
-        .then(() => {
-          if (!isScopeCurrent()) throw new Error("Conversation closed");
-          return action();
-        })
-        .then(() => {
-          if (!sessionCreation) failedContextWriteIdsRef.current.delete(sid);
-          return { ok: true, sessionCreation };
-        })
-        .catch((error: unknown) => {
-          if (!sessionCreation) failedContextWriteIdsRef.current.add(sid);
-          onError(error);
-          return { ok: false, sessionCreation };
-        });
-      writeTailsRef.current.set(sid, nextTail);
-      return nextTail;
-    },
-    [isScopeCurrent],
-  );
-
-  // Re-read after each await so writes queued during a flush also settle before
-  // sending. Creation confirmation cannot clear an unresolved context failure.
-  const flushSessionWrites = useCallback(async (sid: string | null): Promise<boolean> => {
-    if (!sid) return true;
-    let ok = true;
-    let observedTail: Promise<{ ok: boolean; sessionCreation?: boolean }> | undefined;
-    for (;;) {
-      const currentTail = writeTailsRef.current.get(sid);
-      if (!currentTail || currentTail === observedTail) return ok;
-      observedTail = currentTail;
-      const result = await currentTail;
-      // A confirmed row recovers a lost creation response, not failed context writes.
-      ok =
-        !failedContextWriteIdsRef.current.has(sid) &&
-        (result.ok || Boolean(result.sessionCreation && confirmedSessionIdsRef.current.has(sid)));
-    }
-  }, []);
-
   // Stabilized (not inlined at the useChatSse call site below): useChatSse's
   // own send()/sendHitlResume() memoize around these callbacks, so an inline
   // arrow here — recreated on every useManagedChat render, including every
@@ -450,25 +372,13 @@ export function useManagedChat({ teamId, agentInstanceId, spaceId = "" }: UseMan
     },
     [showError, t],
   );
-  // Fires only once prepare-execution has actually succeeded and the turn is
-  // really starting — clearing the composer any earlier would lose the
-  // user's text/attachments on a prepare-execution failure (404/503/network).
-  const handleTurnStarted = useCallback(() => {
-    if (submittedDraftRef.current?.pendingMessageId) return;
-    setInput("");
-  }, []);
-  const handleTurnRejected = useCallback((_wireDraft: string, rejectedSessionId: string) => {
-    if (activeSessionIdRef.current !== rejectedSessionId) return;
-    const submitted = submittedDraftRef.current;
-    if (activeSessionIdRef.current !== rejectedSessionId || submitted?.sessionId !== rejectedSessionId) return;
-    if (!submitted.pendingMessageId) setInput(submitted.draft);
-  }, []);
   const isTurnCurrent = useCallback(
     (turnSessionId: string) => {
       const attempt = sendAttemptRef.current;
       return (
         isScopeCurrent() &&
-        activeSessionIdRef.current === turnSessionId &&
+        (activeSessionIdRef.current === turnSessionId ||
+          (attempt?.sessionId === turnSessionId && activeSessionIdRef.current === attempt.originSessionId)) &&
         !(attempt?.sessionId === turnSessionId && attempt.cancelled)
       );
     },
@@ -502,13 +412,12 @@ export function useManagedChat({ teamId, agentInstanceId, spaceId = "" }: UseMan
     agentInstanceId,
     teamId,
     spaceId,
-    flushPendingWrites: flushSessionWrites,
+
     onBindDraftAgentToSessionId: bindSessionId,
     onSessionTitle: refreshSessionTitle,
     onTurnPersisted: useCallback(
       (sid: string) => {
         touchSessionActivity(sid);
-        if (activeSessionIdRef.current === sid) setPersistedSessionId(sid);
       },
       [touchSessionActivity],
     ),
@@ -516,8 +425,7 @@ export function useManagedChat({ teamId, agentInstanceId, spaceId = "" }: UseMan
     onHitlUnavailable: handleHitlUnavailable,
     onError: handleChatError,
     onPreparation: acceptPreparation,
-    onTurnStarted: handleTurnStarted,
-    onTurnRejected: handleTurnRejected,
+
     isTurnCurrent,
     isExecutionAllowed,
   });
@@ -588,7 +496,6 @@ export function useManagedChat({ teamId, agentInstanceId, spaceId = "" }: UseMan
     setSelectedHitlKey(null);
     hitlDraftOwnerRef.current += 1;
     setHitlFreeText("");
-    setInput("");
     pendingStartRef.current = null;
     setRenamedTitle(null);
     // A genuine entry into a (new or different) session — normal
@@ -615,19 +522,11 @@ export function useManagedChat({ teamId, agentInstanceId, spaceId = "" }: UseMan
     (!sessionId && composer.agentConfigurationRevision === null) ||
     (!preparationUnavailable && !modelPreparationCurrent);
   useEffect(() => {
-    if (executionDisabled || !sameSession || (sessionId && locallyCreatingSession)) return;
+    if (executionDisabled || !sameSession) return;
     const request = prepareChatControls(sessionId, requestedModel.choice, composer.reasoning);
     void request.catch(() => refetchSessionRef.current());
     return () => request.abort();
-  }, [
-    sessionId,
-    executionDisabled,
-    prepareChatControls,
-    sameSession,
-    locallyCreatingSession,
-    requestedModel,
-    composer.reasoning,
-  ]);
+  }, [sessionId, executionDisabled, prepareChatControls, sameSession, requestedModel, composer.reasoning]);
 
   // Read from the session, not copied: a reset has no way to lose it. A rename
   // only shows until the session comes back carrying it.
@@ -669,7 +568,7 @@ export function useManagedChat({ teamId, agentInstanceId, spaceId = "" }: UseMan
     errorKey: historyErrorKey,
     reload: retryHitlAvailability,
   } = useSessionHistory({
-    sessionId: locallyCreatingSession && !sessionData ? null : sessionId,
+    sessionId,
     spaceId,
     revision: historyRevision,
     messagesUrl: sessionData ? (sessionData.messages_url ?? null) : sessionUnavailable ? null : undefined,
@@ -692,32 +591,23 @@ export function useManagedChat({ teamId, agentInstanceId, spaceId = "" }: UseMan
 
   const mayShowMessages = sameSession && !sessionUnavailable && (!historyUnavailable || waitResponse);
   executionDisabledRef.current = executionDisabled;
-  // The backend links no document to a turn, so timestamps tell sent files from pending ones.
-  const sentBefore = useMemo(
-    () =>
-      isHistorySettled
-        ? Math.max(0, ...messages.filter((m) => m.role === "user").map((m) => Date.parse(m.timestamp)))
-        : Infinity,
-    [isHistorySettled, messages],
-  );
   const attachments = useChatAttachments({
     capabilityIds,
     spaceId,
     sessionId,
-    enabled: !executionDisabled,
-    canUpload: chatControls.some((control) => control.widget === "attach_files"),
-    sentBefore,
+    scope: visit.scope,
+    onRemove: visit.changed,
+    enabled: !sessionUnavailable,
+    showDraft: !executionDisabled,
+    canUpload: visit.loaded && !executionDisabled && chatControls.some((control) => control.widget === "attach_files"),
   });
-  // Keyed on the timestamps, not on `messages`: a streamed frame keeps these arrays
-  // and therefore UserTurn's memo (#2221).
-  const userTimes = userMessageTimes(messages);
-  const attachmentsByTime = useMemo(
-    () => attachmentsByMessageTime(userTimes, attachments.persistedAttachments),
-    [userTimes, attachments.persistedAttachments],
+  const sentByExchange = useMemo(
+    () => attachmentsByExchange(attachments.persistedAttachments),
+    [attachments.persistedAttachments],
   );
   const threadMessages = useMemo(
-    () => toThreadMessages(mayShowMessages ? messages : [], waitResponse, attachmentsByTime),
-    [mayShowMessages, messages, waitResponse, attachmentsByTime],
+    () => toThreadMessages(mayShowMessages ? messages : [], waitResponse, sentByExchange),
+    [mayShowMessages, messages, waitResponse, sentByExchange],
   );
   reloadHitlHistoryRef.current = retryHitlAvailability;
 
@@ -735,102 +625,7 @@ export function useManagedChat({ teamId, agentInstanceId, spaceId = "" }: UseMan
     [notifyApiError, t, handleChatError],
   );
 
-  // Enqueues the session-row creation POST onto this sid's write tail, so it
-  // always precedes any context-prompt PATCH for the same sid (both go
-  // through `enqueueSessionWrite` keyed on `sid`). Marks/clears `sid` in
-  // `sessionCreateFailedIdRef` so a retry against the same (already
-  // URL-bound) sid re-attempts creation instead of silently skipping it.
-  const createSessionRow = useCallback(
-    (sid: string, title: string) => {
-      const revision = composer.agentConfigurationRevision;
-      if (revision === null || sessionCreatingIdsRef.current.has(sid)) return;
-      sessionCreatingIdsRef.current.add(sid);
-      locallyCreatedSessionIdRef.current = sid;
-      void enqueueSessionWrite(
-        sid,
-        () =>
-          registerSession({
-            spaceId,
-            createSessionRequest: {
-              session_id: sid,
-              agent_instance_id: agentInstanceId,
-              agent_configuration_revision: revision,
-              title,
-            },
-          }).unwrap(),
-        (error) => {
-          if (!confirmedSessionIdsRef.current.has(sid)) sessionCreateFailedIdRef.current.add(sid);
-          if (isTurnCurrent(sid)) notifySessionSaveFailed(error);
-        },
-        true,
-      ).then((result) => {
-        sessionCreatingIdsRef.current.delete(sid);
-        if (result.ok) {
-          sessionCreateFailedIdRef.current.delete(sid);
-          confirmedSessionIdsRef.current.add(sid);
-        }
-      });
-    },
-    [
-      agentInstanceId,
-      enqueueSessionWrite,
-      notifySessionSaveFailed,
-      registerSession,
-      spaceId,
-      composer.agentConfigurationRevision,
-      isTurnCurrent,
-    ],
-  );
-
-  const [attachmentPreparations, setAttachmentPreparations] = useState<Record<string, number>>({});
-  const attachmentPreparationsRef = useRef<Record<string, number>>({});
-  const ensureSessionForAttachments = useCallback(async (): Promise<string | null> => {
-    let sid = sessionId ?? locallyCreatedSessionIdRef.current;
-    const needsCreate = !sid || sessionCreateFailedIdRef.current.has(sid);
-    if (!sid) {
-      sid = uuidv4();
-      locallyCreatedSessionIdRef.current = sid;
-      activeSessionIdRef.current = sid;
-      skipResetOnSessionBindRef.current = true;
-      composer.bindSession(sid);
-      bindSessionId(sid);
-    }
-    if (needsCreate) createSessionRow(sid, "New conversation");
-    if (!(await flushSessionWrites(sid)) || !confirmedSessionIdsRef.current.has(sid)) return null;
-    return isScopeCurrent() && activeSessionIdRef.current === sid ? sid : null;
-  }, [bindSessionId, composer.bindSession, createSessionRow, flushSessionWrites, isScopeCurrent, sessionId]);
-
-  const handleAddAttachments = useCallback(
-    async (files: File[], source: AttachmentSource) => {
-      if (executionDisabledRef.current || !chatControlsRef.current.some((control) => control.widget === "attach_files"))
-        return;
-      const confirmation = ensureSessionForAttachments();
-      const pendingSid = activeSessionIdRef.current;
-      if (!pendingSid) return;
-      const updatePending = (delta: number) => {
-        const next = {
-          ...attachmentPreparationsRef.current,
-          [pendingSid]: (attachmentPreparationsRef.current[pendingSid] ?? 0) + delta,
-        };
-        attachmentPreparationsRef.current = next;
-        setAttachmentPreparations(next);
-      };
-      updatePending(1);
-      try {
-        const sid = await confirmation;
-        if (
-          sid &&
-          !executionDisabledRef.current &&
-          chatControlsRef.current.some((control) => control.widget === "attach_files")
-        )
-          await attachments.addFiles(files, source, sid);
-      } finally {
-        updatePending(-1);
-      }
-    },
-    [attachments.addFiles, ensureSessionForAttachments],
-  );
-
+  const handleAddAttachments = attachments.addFiles;
   const buildTurnContext = useCallback(
     (_resumedExchangeId?: string) => ({
       runtimeContext: {
@@ -895,7 +690,7 @@ export function useManagedChat({ teamId, agentInstanceId, spaceId = "" }: UseMan
         waitResponse ||
         awaitingAgentQuestion ||
         attachments.hasUploadingAttachments ||
-        (attachmentPreparationsRef.current[activeSessionIdRef.current ?? ""] ?? 0) > 0 ||
+        !visit.loaded ||
         (!resumingPending && inputTooLong) ||
         modelPreparationError ||
         modelPreparationPending
@@ -932,64 +727,38 @@ export function useManagedChat({ teamId, agentInstanceId, spaceId = "" }: UseMan
         });
         return false;
       }
-      const attempt = { sessionId: sessionId ?? uuidv4(), originSessionId: sessionId, cancelled: false };
+      const files = visit.scope.entries.flatMap((e) =>
+        e.receipt?.ready && e.receipt.document_id ? [e.receipt.document_id] : [],
+      );
+      const title =
+        !sessionId && turnCommand
+          ? Array.from(
+              [turnCommand.prompt_name || `/${turnCommand.command}`, turnCommand.appended_text]
+                .filter(Boolean)
+                .join(" — "),
+            )
+              .slice(0, 120)
+              .join("")
+          : undefined;
+      const fingerprint = JSON.stringify([
+        spaceId,
+        agentInstanceId,
+        sessionId,
+        text,
+        title,
+        composer.agentConfigurationRevision,
+        visit.scope.generation,
+        files,
+      ]);
+      const retry =
+        retryRef.current?.fingerprint === fingerprint
+          ? retryRef.current
+          : { fingerprint, id: uuidv4(), session: sessionId ?? uuidv4() };
+      retryRef.current = retry;
+      const sid = retry.session;
+      const attempt = { sessionId: sid, originSessionId: sessionId, cancelled: false };
       sendAttemptRef.current = attempt;
       try {
-        // Composer input is left untouched until the session write barrier below
-        // confirms success — clearing it eagerly would lose the user's message if
-        // session creation fails, forcing a retype on retry.
-        let sid = sessionId;
-        const needsCreate = !sid || sessionCreateFailedIdRef.current.has(sid);
-        if (!sid) {
-          sid = attempt.sessionId;
-          console.debug(`[useManagedChat] sendTurn() — no session, creating new sid=${sid}, calling bindSessionId`);
-          skipResetOnSessionBindRef.current = true;
-          // See ensureSessionForAttachments: makes this turn's composer settings
-          // durable under the id they were picked for.
-          composer.bindSession(sid);
-          bindSessionId(sid);
-        }
-        if (needsCreate) {
-          // Tracked so the barrier below (flushSessionWrites) waits for the
-          // session row before prepare-execution runs, and surfaces a toast +
-          // aborts the send if the row was never actually created. Re-fires on a
-          // retry against the same (already URL-bound) sid whose prior creation
-          // failed — see `sessionCreateFailedIdRef`.
-          // A command turn titles itself from what was RUN, not from the
-          // composer (which may hold only the partial query `Enter` matched)
-          // and not from the prompt body (which would give every run of one
-          // command the same name). The prompt's name reads best; any text
-          // typed after the command is what makes this conversation its own.
-          // The server may replace this initial title after the first admitted turn.
-          const titleSource = turnCommand
-            ? [turnCommand.prompt_name || `/${turnCommand.command}`, turnCommand.appended_text]
-                .filter(Boolean)
-                .join(" — ")
-            : text;
-          createSessionRow(sid, titleSource.slice(0, 120));
-        }
-
-        // Block the send entirely on any pending or just-failed session write —
-        // including a context-prompt PATCH fired earlier that hasn't committed
-        // yet. A failure already triggered its own toast (via the write's
-        // onError above); nothing further to show here, just don't proceed —
-        // the message stays in the composer for an explicit retry.
-        const writesOk = await flushSessionWrites(sid);
-        if (
-          !writesOk ||
-          !isScopeCurrent() ||
-          executionDisabledRef.current ||
-          attempt.cancelled ||
-          activeSessionIdRef.current !== sid
-        ) {
-          console.debug("[useManagedChat] sendTurn() ABORTED — a pending session write failed");
-          return false;
-        }
-
-        // Input/attachments stay untouched here too — cleared only from
-        // onTurnStarted, once prepare-execution inside send() has actually
-        // succeeded. A prepare-execution failure (404/503/network) must never
-        // wipe text the user still needs to retry with; see useChatSse.ts.
         replacePendingHitls([]);
         lastHitlExchangeRef.current = null;
         submittedBatchKeysRef.current = new Set();
@@ -998,20 +767,13 @@ export function useManagedChat({ teamId, agentInstanceId, spaceId = "" }: UseMan
         setSelectedHitlKey(null);
         console.debug(`[useManagedChat] sendTurn() — calling send() with sid=${sid}`);
         const { runtimeContext } = buildTurnContext();
-        touchSessionActivity(sid);
-        // `send()` receives the trimmed wire value, but a backend rejection must
-        // restore the complete editable draft, including surrounding whitespace —
-        // for a command, the command line the user actually typed.
         submittedDraftRef.current = {
-          sessionId: sid,
-          draft: input,
-          pendingMessageId,
           text,
           command: turnCommand,
           skills,
           mentions,
         };
-        return send(
+        return await send(
           text,
           sid,
           {
@@ -1023,6 +785,32 @@ export function useManagedChat({ teamId, agentInstanceId, spaceId = "" }: UseMan
           undefined,
           interrupted,
           pendingMessageId,
+          pendingMessageId || interrupted
+            ? undefined
+            : {
+                snapshot: {
+                  submission_id: retry.id,
+                  first_message: !sessionId,
+                  title,
+                  generation: visit.scope.generation,
+                  document_ids: files,
+                  revision: composer.agentConfigurationRevision ?? 0,
+                },
+                accepted: () => {
+                  if (!isTurnCurrent(sid)) return;
+                  retryRef.current = null;
+                  visit.accepted();
+                  if (!sessionId) {
+                    skipResetOnSessionBindRef.current = true;
+                    composer.bindSession(sid);
+                    bindSessionId(sid);
+                  }
+                  refreshSessionTitle(sid);
+                  dispatch(
+                    enhancedControlPlaneApi.util.invalidateTags([{ type: "Attachments", id: spaceId + ":" + sid }]),
+                  );
+                },
+              },
         );
       } catch (error) {
         if (isScopeCurrent() && !attempt.cancelled && activeSessionIdRef.current === attempt.sessionId)
@@ -1047,10 +835,14 @@ export function useManagedChat({ teamId, agentInstanceId, spaceId = "" }: UseMan
       buildTurnContext,
       composer.bindSession,
       bindSessionId,
-      createSessionRow,
-      flushSessionWrites,
+      visit,
+      composer.agentConfigurationRevision,
+      spaceId,
+      agentInstanceId,
+      isTurnCurrent,
+      refreshSessionTitle,
+      dispatch,
       isScopeCurrent,
-      touchSessionActivity,
       send,
       maxChatInputChars,
       notifySessionSaveFailed,
@@ -1066,11 +858,7 @@ export function useManagedChat({ teamId, agentInstanceId, spaceId = "" }: UseMan
       if (!text || inputTooLong) return;
       if (waitResponse) {
         // Mentions, like commands and skills, cannot join a running turn.
-        if (
-          mentions?.length ||
-          attachments.hasUploadingAttachments ||
-          (attachmentPreparationsRef.current[activeSessionIdRef.current ?? ""] ?? 0) > 0
-        ) {
+        if (mentions?.length || attachments.hasUploadingAttachments || !visit.loaded) {
           showWarn({ summary: t("chatbot.steering.textOnly") });
           return;
         }
@@ -1137,7 +925,7 @@ export function useManagedChat({ teamId, agentInstanceId, spaceId = "" }: UseMan
       pendingHitlsRef.current.length > 0 ||
       hitlResumeOwnerRef.current?.session_id === sessionId ||
       attachments.hasUploadingAttachments ||
-      (attachmentPreparations[sessionId] ?? 0) > 0 ||
+      !visit.loaded ||
       !isHistorySettled ||
       isLoadingHistory
     )
@@ -1160,7 +948,7 @@ export function useManagedChat({ teamId, agentInstanceId, spaceId = "" }: UseMan
     messages,
     retryPendingMessage,
     attachments.hasUploadingAttachments,
-    attachmentPreparations,
+    visit.loaded,
     pendingHitl,
   ]);
   // Read at answer time, like buildTurnContextRef, so the card's handler keeps
@@ -1432,15 +1220,15 @@ export function useManagedChat({ teamId, agentInstanceId, spaceId = "" }: UseMan
 
   const startNewConversation = useCallback(() => {
     if (availabilityDisabled && !agentConfigurationChanged) return;
+    retryRef.current = null;
     setConfigurationRefused(false);
     const attempt = sendAttemptRef.current;
     if (attempt) attempt.cancelled = true;
-    locallyCreatedSessionIdRef.current = null;
+
     activeSessionIdRef.current = null;
     composer.discardDraft();
     composer.reset(null, []);
     reset();
-    setInput("");
     pendingStartRef.current = null;
     skipResetOnSessionBindRef.current = false;
     if (!sessionId) void prepareChatControls(null).catch(() => {});
@@ -1579,9 +1367,7 @@ export function useManagedChat({ teamId, agentInstanceId, spaceId = "" }: UseMan
     attachments: attachments.attachments,
     persistedAttachments: attachments.persistedAttachments,
     isHydratingAttachments: attachments.isHydratingAttachments,
-    attachmentsUploading:
-      attachments.hasUploadingAttachments ||
-      (attachmentPreparations[sessionId ?? locallyCreatedSessionIdRef.current ?? ""] ?? 0) > 0,
+    attachmentsUploading: attachments.hasUploadingAttachments || !visit.loaded,
     handleAddAttachments,
     retryAttachmentUpload: async (id: string, file: File) => {
       if (!executionDisabledRef.current && chatControlsRef.current.some((control) => control.widget === "attach_files"))

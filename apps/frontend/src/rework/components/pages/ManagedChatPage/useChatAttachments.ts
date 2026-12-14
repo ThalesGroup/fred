@@ -15,8 +15,7 @@ import type { Attachment } from "../../../../slices/controlPlane/controlPlaneOpe
 import { managerActor, type ManagerDispatch } from "../../../features/imports/managerImportRun";
 import type { AttachmentSource, ChatAttachment, SessionAttachment } from "@rework/types/attachments";
 import {
-  attachmentUploadScope,
-  dismissAttachment,
+  unfinished,
   forgetAttachmentUpload,
   refreshAttachmentUploads,
   retryAttachmentUpload,
@@ -40,19 +39,22 @@ function documentError(document: Attachment) {
 }
 interface UseChatAttachmentsParams {
   enabled?: boolean;
+  showDraft?: boolean;
   canUpload?: boolean;
   spaceId: string;
   sessionId: string | null;
-  /** Epoch ms of the latest turn: ready documents created up to then were already sent. */
-  sentBefore?: number;
+  scope: UploadScope;
+  onRemove: () => void;
   capabilityIds?: readonly string[];
 }
 export function useChatAttachments({
   spaceId,
   sessionId,
   enabled = true,
+  showDraft = true,
   canUpload = true,
-  sentBefore = 0,
+  scope,
+  onRemove,
   capabilityIds = NO_CAPABILITIES,
 }: UseChatAttachmentsParams) {
   const dispatch = useDispatch<ManagerDispatch>();
@@ -94,7 +96,6 @@ export function useChatAttachments({
   const { notifyApiError } = useApiErrorToast();
   const { showError } = useToast();
   const actor = managerActor();
-  const scope = useMemo(() => attachmentUploadScope(actor, spaceId, sessionId ?? ""), [actor, spaceId, sessionId]);
   const [acceptedDeletions, setAcceptedDeletions] = useState<{ scope: UploadScope; ids: ReadonlySet<string> }>({
     scope,
     ids: new Set(),
@@ -127,8 +128,7 @@ export function useChatAttachments({
     { spaceId, sessionId: sessionId ?? "" },
     { skip: !enabled || !spaceId || !sessionId, refetchOnMountOrArgChange: true },
   );
-  // A new conversation is listed before its first message creates it: a missing
-  // conversation has no attachment yet, it is not a failure to verify them.
+  // A just-retired conversation may disappear during navigation.
   const notCreatedYet = (queryError as { status?: unknown } | undefined)?.status === 404;
   const listError = notCreatedYet ? undefined : queryError;
   const documents = useMemo(
@@ -188,84 +188,45 @@ export function useChatAttachments({
   }, [actor, documents, enabled, notifyCapabilities, recoveryAttempt, sessionId, spaceId]);
 
   const [deleteDocument] = useDeleteAttachmentMutation();
-  const needsFollowup =
-    uploads.some((e) => e.phase === "uncertain" || e.phase === "stored" || e.phase === "uploading") ||
-    documents?.some((d) => attachmentStatus(d) === "ingesting");
-
-  // One owner polls receipts and the canonical list; chips and drawer only render.
+  const needsFollowup = showDraft && uploads.some(unfinished);
   useEffect(() => {
-    if (!enabled || !spaceId || !sessionId || !needsFollowup) return;
+    if (!enabled || !needsFollowup) return;
     let stopped = false;
     let timer: ReturnType<typeof setTimeout>;
     const poll = async () => {
-      try {
-        await refreshAttachmentUploads(dispatch, scope);
-        if (stopped || managerActor() !== actor) return;
-        await refetch();
-      } finally {
-        if (!stopped)
-          timer = setTimeout(() => {
-            void poll();
-          }, 3000);
-      }
+      await refreshAttachmentUploads(dispatch, scope);
+      if (!stopped) timer = setTimeout(() => void poll(), 3000);
     };
-    timer = setTimeout(() => {
-      void poll();
-    }, 3000);
+    timer = setTimeout(() => void poll(), 3000);
     return () => {
       stopped = true;
       clearTimeout(timer);
     };
-  }, [actor, dispatch, enabled, needsFollowup, refetch, scope, sessionId, spaceId]);
+  }, [dispatch, enabled, scope, needsFollowup]);
 
-  useEffect(() => {
-    if (!documents) return;
-    for (const entry of uploads) {
-      if (entry.phase === "stored" && documents.some((d) => d.document_id === entry.receipt?.document_id))
-        forgetAttachmentUpload(scope, entry.key);
-    }
-  }, [documents, scope, uploads]);
-
-  const isPending = (document: Attachment) => {
-    const status = attachmentStatus(document);
-    if (status === "error") return !scope.dismissed.has(document.document_id);
-    return status === "ingesting" || Date.parse(document.created_at) > sentBefore;
-  };
-  // The composer's view: only what the next turn still has to deal with.
-  const attachments: ChatAttachment[] = [
-    ...(documents ?? []).filter(isPending).map(
-      (document): ChatAttachment => ({
-        id: document.document_id,
-        name: document.name,
-        size: document.size,
-        mime: document.mime,
-        status: attachmentStatus(document),
-        documentUid: document.document_id,
-        error: documentError(document),
-        // The server refuses the deletion while processing runs.
-        canRemove: attachmentStatus(document) !== "ingesting",
-      }),
-    ),
-    ...uploads
-      .filter((entry) => !documents?.some((d) => d.document_id === entry.receipt?.document_id))
-      .map(
-        (entry): ChatAttachment => ({
-          id: entry.key,
-          name: entry.name,
-          size: entry.size,
-          mime: entry.mime,
-          status: entry.phase === "failed" ? "error" : entry.phase === "stored" ? "ingesting" : "uploading",
-          error: entry.error,
-          canRetry: entry.phase === "failed" || entry.phase === "uncertain",
-          canRemove: entry.phase === "failed",
-        }),
-      ),
-  ];
+  const attachments: ChatAttachment[] = (showDraft ? uploads : []).map((entry) => ({
+    id: entry.key,
+    name: entry.name,
+    size: entry.size,
+    mime: entry.mime,
+    status: entry.receipt?.ready
+      ? "ready"
+      : unfinished(entry)
+        ? entry.phase === "stored"
+          ? "ingesting"
+          : "uploading"
+        : "error",
+    documentUid: entry.receipt?.document_id ?? undefined,
+    error: entry.error ?? entry.receipt?.processing?.error_code ?? undefined,
+    canRetry: entry.phase === "failed" || entry.phase === "uncertain",
+    canRemove: entry.phase !== "uploading",
+  }));
   const persistedAttachments = useMemo(
     (): SessionAttachment[] =>
       (documents ?? []).map((d) => ({
         sessionId: sessionId ?? undefined,
         attachmentId: d.document_id,
+        exchangeId: d.exchange_id ?? undefined,
         name: d.name,
         mime: d.mime,
         sizeBytes: d.size,
@@ -310,14 +271,10 @@ export function useChatAttachments({
     [actor, deleteDocument, enabled, scope, sessionId, showError, spaceId, t],
   );
   const addFiles = useCallback(
-    async (files: File[], _source: AttachmentSource, activeSessionId?: string | null) => {
-      const sid = activeSessionId ?? sessionId;
-      if (!enabled || !canUpload || !sid || !spaceId || managerActor() !== actor) return;
-      const activeCapabilities = capabilities.current;
+    async (files: File[], _source: AttachmentSource) => {
+      if (!enabled || !canUpload || !spaceId || managerActor() !== actor) return;
       try {
-        await uploadAttachments(dispatch, attachmentUploadScope(actor, spaceId, sid), files, (file, documentId) =>
-          notifyCapabilities(file, sid, documentId, activeCapabilities),
-        );
+        await uploadAttachments(dispatch, scope, files);
       } catch (error) {
         if (managerActor() === actor && visibleScope.current === scope)
           notifyApiError(error, {
@@ -326,16 +283,13 @@ export function useChatAttachments({
           });
       }
     },
-    [actor, canUpload, dispatch, enabled, notifyApiError, notifyCapabilities, scope, sessionId, spaceId, t],
+    [actor, canUpload, dispatch, enabled, notifyApiError, scope, spaceId, t],
   );
   const retryUpload = useCallback(
     async (id: string, file: File) => {
       if (!enabled || !canUpload || managerActor() !== actor) return;
-      const activeCapabilities = capabilities.current;
       try {
-        await retryAttachmentUpload(dispatch, scope, id, file, (storedFile, documentId) =>
-          notifyCapabilities(storedFile, scope.sessionId, documentId, activeCapabilities),
-        );
+        await retryAttachmentUpload(dispatch, scope, id, file);
       } catch (error) {
         if (managerActor() === actor && visibleScope.current === scope)
           notifyApiError(error, {
@@ -344,20 +298,14 @@ export function useChatAttachments({
           });
       }
     },
-    [actor, canUpload, dispatch, enabled, notifyApiError, notifyCapabilities, scope, t],
+    [actor, canUpload, dispatch, enabled, notifyApiError, scope, t],
   );
   const removeAttachment = useCallback(
     (id: string) => {
-      const local = scope.entries.find((e) => e.key === id);
-      const failedDocument = documents?.some((d) => d.document_id === id && attachmentStatus(d) === "error");
-      if (local?.phase === "failed") forgetAttachmentUpload(scope, id);
-      else if (!local) {
-        // Out of the composer even if the deletion is refused: a failed file is no use there.
-        if (failedDocument) dismissAttachment(scope, id);
-        void deletePersistedAttachment(id);
-      }
+      forgetAttachmentUpload(scope, id);
+      onRemove();
     },
-    [deletePersistedAttachment, documents, scope],
+    [scope, onRemove],
   );
   return {
     attachments,
@@ -365,11 +313,7 @@ export function useChatAttachments({
     isHydratingAttachments: isFetching,
     listError,
     refreshAttachments: refetch,
-    hasUploadingAttachments:
-      enabled &&
-      canUpload &&
-      (Boolean(sessionId && !documents) ||
-        attachments.some((a) => a.status === "uploading" || a.status === "ingesting")),
+    hasUploadingAttachments: enabled && attachments.some((a) => a.status !== "ready"),
     addFiles,
     retryUpload,
     removeAttachment,

@@ -143,6 +143,7 @@ pub struct Descriptor {
     pub folder_path: Option<String>,
     #[schema(required = true)]
     pub session_id: Option<Uuid>,
+    pub draft_id: Option<Uuid>,
     pub name: String,
     pub mime: String,
     pub size: i64,
