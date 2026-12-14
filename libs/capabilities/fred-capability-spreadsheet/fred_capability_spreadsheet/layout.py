@@ -93,7 +93,12 @@ class LayoutSpec(BaseModel):
     merges: list[Range] = Field(
         default_factory=list,
         max_length=MAX_CELLS // 2,
-        description="A1 ranges to merge, e.g. A1:F2. Put value and style in the top-left cell.",
+        description=(
+            "Native merged cells as A1 ranges (for example A1:H1). For a visual reference, "
+            "list every rectangle that spans grid cells without internal dividers, including "
+            "empty merged fields. Put the value and style at the top-left cell. "
+            "An omitted or empty list represents an unmerged grid."
+        ),
     )
     formats: list[RangeFormat] = Field(
         default_factory=list,
@@ -165,6 +170,9 @@ class Rectangle:
 
     def bounds(self) -> tuple[int, int, int, int]:
         return self.top, self.left, self.bottom, self.right
+
+    def a1(self) -> str:
+        return f"{cell_name(self.anchor)}:{cell_name((self.bottom, self.right))}"
 
 
 @dataclass(frozen=True)
@@ -281,7 +289,7 @@ def prepare_layout(
     )
     merged: set[Coordinate] = set()
     for rect in merges:
-        label = f"{cell_name(rect.anchor)}:{cell_name((rect.bottom, rect.right))}"
+        label = rect.a1()
         if rect.area == 1:
             raise SpreadsheetInputError(f"Merge '{label}' needs at least two cells.")
         if filter_area and rect.intersects(filter_area):

@@ -99,25 +99,39 @@ _active_builds = 0
 _TOOL_DESCRIPTION = (
     "Create an Excel file (.xlsx) the user can download. Call this tool whenever "
     "the user asks, in any wording or language, for an Excel file, a spreadsheet, "
-    "an .xlsx, or a table to download; never paste a Markdown table instead.\n"
+    "an .xlsx, or a table to download; never paste a Markdown table instead. "
+    "Preserve the full cell grid and use native merge ranges for visual layouts.\n\n"
+    "To reproduce a worksheet from an image or a layout description, use a free-form "
+    "sheet: omit columns. Before transcribing text, count the base columns from "
+    "the finest visible grid, often an empty spacer row. A six-column details "
+    "table can sit on an eight-column worksheet. Include every base column in "
+    "layout.column_widths and keep visible spacer and blank entry rows in rows "
+    "(send [] if the row has no values). Then scan each row for wide cells with "
+    "no internal divider and each column for cells spanning multiple rows. Put "
+    "every such rectangle in layout.merges. Check titles, section labels, blank "
+    "entry fields and totals as well as the data table. Keep adjacent cells "
+    "separate when a divider is visible.\n"
+    "For example, on an eight-column invoice, a full-width title is A1:H1. "
+    "Two boxes on the same row can be A4:C4 and E4:H4, with D4 as a gap. "
+    "Set layout.merges to ['A1:H1', 'A4:C4', 'E4:H4'] for that geometry, and "
+    "repeat the ranges on other rows where those boxes remain merged. Include "
+    "the ranges of blank merged cells, too. Put values, formulas and styles at "
+    "the top-left of each merge. Use null in the covered cells. A format range "
+    "only changes appearance. Use layout.merges for the cell boundaries. "
+    "Check the merge list before calling; use [] only for a grid with no merges. "
+    "When a new reference corrects a previous file, rebuild its grid from that "
+    "image and send complete sheets with the original file name. Say which "
+    "boundaries you had to estimate or could not read.\n"
     "Charts are not supported yet: if the user asks for a chart, still create the "
     "workbook with its data, and tell the user plainly that charts are not "
     "available yet (they can insert one in Excel from the data).\n"
     "Choose a clear layout even if the user gives no visual reference. Use "
     "layout.formats for fills, text, alignment, borders and number formats; "
     "layout.column_widths and row_heights set dimensions. Use readable foreground "
-    "and fill colors. Match any visible reference, including an attached image you "
-    "can see. Copy readable values and styles, estimate visible dimensions and say "
-    "which details are uncertain. Apply visible highlights as static fills.\n"
-    "For a free-form sheet, omit columns and send layout ({} if there are no formats). "
-    "Rows start at A1, so include title, header, and blank rows literally. Use "
-    "layout.merges such as ['A1:D1']; value and style go in A1 and covered cells "
-    "stay null. To keep the data filterable set layout.autofilter to its range, "
-    "excluding title and total rows. Example: {name: 'Budget', rows: [['Budget'], [], "
-    "['Item','Amount'], ['Rent',400]], layout: {merges: ['A1:B1'], "
-    "autofilter: 'A3:B4', formats: [{range: 'A1', style: {bold: true, "
-    "fill: '#1C4465', font_color: '#FFFFFF'}}]}}. For a standard table, use columns "
-    "and use layout to style the cells.\n"
+    "and fill colors. Copy readable values and apply visible highlights as static "
+    "fills. For a free-form sheet, rows start at A1. Use layout.autofilter for an "
+    "optional rectangular data range including its header and excluding merges "
+    "and totals. For a standard table, use columns and style the cells with layout.\n"
     "A standard table has typed columns (text, number, integer, percent, currency, "
     "date) and one value per column (null for an empty cell).\n"
     "Never compute derived columns yourself. In tables, when a column is derived from other "
@@ -190,6 +204,7 @@ class _Outputs:
     notes: list[str]
     summary: str
     computed_at: str | None = None
+    merge_summary: str = ""
 
 
 def _build_finished(task: asyncio.Task[_Outputs]) -> None:
@@ -229,7 +244,25 @@ def _build_outputs(request: CreateSpreadsheetInput, author: str) -> _Outputs:
     computed_at = (
         prepared.computed_at.date().isoformat() if prepared.computed_at else None
     )
-    return _Outputs(content, preview, hints, totals, notes, summary, computed_at)
+    merges = []
+    for sheet in prepared.sheets:
+        if sheet.layout is None:
+            continue
+        ranges = sheet.layout.merges
+        sample = ", ".join(rect.a1() for rect in ranges[:8])
+        if len(ranges) > 8:
+            sample += ", ..."
+        detail = f" ({sample})" if sample else ""
+        row_count = (
+            len(sheet.rows) + int(bool(sheet.headers)) + int(sheet.totals is not None)
+        )
+        merges.append(
+            f"Sheet '{sheet.name}' is {row_count} rows by {len(sheet.columns)} "
+            f"columns and has {len(ranges)} merged ranges{detail}."
+        )
+    return _Outputs(
+        content, preview, hints, totals, notes, summary, computed_at, " ".join(merges)
+    )
 
 
 async def _preview_part(
@@ -284,6 +317,8 @@ def _created_text(
     revisable: bool = True,
     computed_at: str | None = None,
     notes: Sequence[str] = (),
+    merge_summary: str = "",
+    base_file_name: str | None = None,
 ) -> str:
     note = (
         " Note: these columns hold values you computed, so the file has no formula "
@@ -321,6 +356,19 @@ def _created_text(
         if note
         else " Do not create it again; reply now."
     )
+    if merge_summary:
+        later += f" {merge_summary}"
+        name = (
+            f"file_name {json.dumps(base_file_name, ensure_ascii=False)}"
+            if base_file_name is not None
+            else "the original file name"
+        )
+        ending = (
+            " Check the grid size and merge ranges against any visual reference or "
+            "requested layout. If its geometry differs, resend the complete sheets "
+            f"with corrected layout and {name}. Otherwise apply any relevant "
+            "correction above or reply now."
+        )
     return (
         f"The Excel file '{output_file_name}' has a download button in the chat; "
         f"do not write a download link.{note}{later} File created and shown to the "
@@ -548,6 +596,8 @@ def _build_tool(ctx: CapabilityContext[EmptyModel, EmptyModel]) -> BaseTool:
             revisable,
             outputs.computed_at,
             [*outputs.notes, *row_report],
+            merge_summary=outputs.merge_summary,
+            base_file_name=base_name,
         )
         turn.created[request_key] = text
         if change_key is not None:

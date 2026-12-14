@@ -282,7 +282,7 @@ class SheetSpec(BaseModel):
     )
     layout: LayoutSpec | None = Field(
         default=None,
-        description="Optional dimensions, static cell formats, and merge ranges.",
+        description="Dimensions, static cell formats and native merge ranges.",
     )
     rows: list[list[CellValue | FormulaValue]] = Field(
         default_factory=list,
@@ -290,7 +290,8 @@ class SheetSpec(BaseModel):
             "For a table, data starts in row 2; supply one value per column (null "
             "for blanks and formula columns). For a free-form sheet, rows start at "
             "A1; include titles, headers and empty rows and use null for blank "
-            "cells. Trailing blanks can be omitted. A cell formula "
+            "cells. Trailing nulls within each row can be omitted; keep empty rows "
+            "that appear in a visual reference. A cell formula "
             "is an object {formula: '=...'}, never a plain string."
         ),
     )

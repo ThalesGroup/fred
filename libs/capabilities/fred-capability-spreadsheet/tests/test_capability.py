@@ -190,6 +190,9 @@ def test_tool_schema_exposes_only_llm_arguments():
     assert "that agent creates one workbook" in schema["description"]
     assert "Charts are not supported yet" in schema["description"]
     assert "charts_ignored" not in str(schema)
+    sheet_schema = schema["parameters"]["properties"]["sheets"]["items"]
+    layout_schema = sheet_schema["properties"]["layout"]["anyOf"][0]
+    assert "merges" in layout_schema["properties"]
     assert "Not available: RAND, INDIRECT" in schema["description"]
     assert "TODAY" not in schema["description"]
 
@@ -241,6 +244,64 @@ async def test_writes_xlsx_and_preview_and_returns_the_preview_card():
     assert "title" not in part.model_dump()
     assert part.xlsx_download_url == f"https://fred.test/download/{path}"
     assert part.preview_url == f"https://fred.test/download/{preview_path}"
+
+
+@pytest.mark.asyncio
+async def test_visual_layout_can_be_corrected_after_reporting_no_merges():
+    workspace = FakeWorkspace()
+    (tool,) = SpreadsheetCapability().tools(_ctx(workspace))
+    layout: dict[str, Any] = {
+        "column_widths": {"H": 12},
+        "formats": [{"range": "A1:H1", "style": {"fill": "#DCE6F1"}}],
+    }
+    sheet = {
+        "name": "Invoice",
+        "rows": [["Invoice"], [], ["Seller", None, None, None, "Buyer"]],
+        "layout": layout,
+    }
+
+    async def invoke(call_id: str) -> ToolMessage:
+        result = await tool.ainvoke(
+            {
+                "type": "tool_call",
+                "id": call_id,
+                "name": TOOL_NAME,
+                "args": {"file_name": "Invoice", "sheets": [sheet]},
+            }
+        )
+        assert isinstance(result, ToolMessage)
+        return result
+
+    first = await invoke("no-merges")
+    assert not first.artifact.is_error
+    assert "3 rows by 8 columns and has 0 merged ranges" in first.content
+    assert "resend the complete sheets" in first.content
+
+    layout["merges"] = ["A1:H1", "A3:C3", "E3:H3"]
+    corrected = await invoke("corrected-merges")
+    assert not corrected.artifact.is_error
+    assert (
+        "3 rows by 8 columns and has 3 merged ranges (A1:H1, A3:C3, E3:H3)"
+        in corrected.content
+    )
+    assert 'file_name "Invoice"' in corrected.content
+    (part,) = corrected.artifact.ui_parts
+    assert isinstance(part, SpreadsheetPreviewPart)
+    assert part.version == 2
+    assert set(
+        map(
+            str,
+            load_workbook(io.BytesIO(workspace.writes[2][1]))[
+                "Invoice"
+            ].merged_cells.ranges,
+        )
+    ) == {
+        "A1:H1",
+        "A3:C3",
+        "E3:H3",
+    }
+    preview = json.loads(workspace.writes[3][1])["sheets"][0]
+    assert preview["layout"]["merges"] == [[1, 0, 1, 7], [3, 0, 3, 2], [3, 4, 3, 7]]
 
 
 @pytest.mark.asyncio

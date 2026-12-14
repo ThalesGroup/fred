@@ -27,6 +27,8 @@ Design discussion: [issue #3208](https://github.com/ThalesGroup/fred/issues/3208
   Static formats include fills, font color and emphasis, alignment, wrapping,
   borders and common number formats. Later formatting rules override the fields
   they set. The file and read-only preview use the same validated layout.
+  The tool accepts an omitted or empty merge list and reports the grid size,
+  merge count and first few ranges so the agent can verify a visual reference.
 - For a styled sheet, `edit_cell` preserves the layout. To change its structure
   or formatting, send the full `sheets` request with the original file name.
 - Derived columns use a column `formula` (row 2, filled down). A literal column
