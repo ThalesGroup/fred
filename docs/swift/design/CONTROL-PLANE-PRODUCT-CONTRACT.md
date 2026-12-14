@@ -905,7 +905,9 @@ See `docs/swift/design/FILESYSTEM.md`.
   authenticated owner's visible managed sessions in the canonical space. It
   searches up to 50 sessions per page, newest-created first, and returns at most
   one matching excerpt per conversation. A cursor can be present on an empty
-  page. Unreachable runtime history is reported with `history_unavailable`.
+  page. The control plane gives each page up to 60 seconds after the access
+  check. The runtime calls within a page have their own deadlines. Unreachable
+  runtime history is reported with `history_unavailable`.
   The runtime rechecks candidate IDs against current product visibility before
   reading its transcript, including for direct calls to the internal search
   route. Persisted user messages, free-text user answers to an approval or

@@ -2027,7 +2027,7 @@ async def post_team_conversation_search(
                 request=search,
                 deps=deps,
             ),
-            timeout=6,
+            timeout=60,
             queue_timeout=0.25,
         )
     except TimeoutError as exc:
