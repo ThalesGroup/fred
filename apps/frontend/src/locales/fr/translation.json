@@ -1086,7 +1086,6 @@
     "attachments": {
       "notice": "Pièce jointe : {{name}}",
       "documentTruncated": "Document partiellement disponible : une partie du texte n'a pas été conservée lors de l'ajout. {{agentsNicknameSingular}} ne peut pas lire la partie manquante ni garantir une réponse complète.",
-      "previewTruncated": "Aperçu abrégé : cet affichage ne montre pas tout le contenu disponible. Cela ne signifie pas que le document ou les données du tableau sont tronqués.",
       "processingDone": "Terminé",
       "processingFailed": "Échec",
       "processingFast": "Traitement rapide",

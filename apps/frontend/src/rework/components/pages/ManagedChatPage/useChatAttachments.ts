@@ -508,13 +508,11 @@ export function useChatAttachments({
             notifyCapabilities(file, ingestionSessionId, id),
           ]);
           fastIngestResult = fastIngest;
-          // A tabular dataset comes from the original file; its text preview may be clipped.
+          // For tabular attachments, truncation applies to the preview.
           const warning =
             fastIngest?.truncated && !fastIngest.tabular_available
               ? t("chatbot.attachments.documentTruncated", { agentsNicknameSingular })
-              : fastIngest?.summary_truncated || (fastIngest?.tabular_available && fastIngest.truncated)
-                ? t("chatbot.attachments.previewTruncated")
-                : null;
+              : null;
           const preview = fastIngest?.summary_md || t("chatbot.sessionAttachments.noSummary");
 
           const persisted = await persistAttachmentMutation({

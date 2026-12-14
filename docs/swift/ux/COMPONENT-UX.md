@@ -4316,8 +4316,8 @@ The bubble shows attachment chips for other file types.
 
 ### `SessionAttachmentsDrawer`
 
-Upload notices distinguish missing stored text from a shortened preview, using
-existing toast feedback and a leading note in the persisted preview. See
+When ingestion discards document text, the chat shows a warning at upload and
+at the top of the stored preview. See
 [Reading conversation attachments](../design/DESIGN.md#reading-conversation-attachments)
 for agent behavior and conversion limits.
 

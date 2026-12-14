@@ -289,15 +289,15 @@ describe("useChatAttachments.addFiles — multi-file batch", () => {
   });
 
   it.each([
-    ["truncated text", true, true, false, "documentTruncated"],
-    ["short preview", false, true, false, "previewTruncated"],
-    ["CSV preview clipped during conversion", true, false, true, "previewTruncated"],
-    ["Excel roadmap preview", false, true, true, "previewTruncated"],
-    ["complete text", false, false, false, null],
-    ["legacy response without flags", undefined, undefined, undefined, null],
+    ["truncated text", true, true, false, true],
+    ["short preview", false, true, false, false],
+    ["CSV preview clipped during conversion", true, false, true, false],
+    ["Excel roadmap preview", false, true, true, false],
+    ["complete text", false, false, false, false],
+    ["legacy response without flags", undefined, undefined, undefined, false],
   ])(
-    "preserves the correct notice after reload: %s",
-    async (_, truncated, summary_truncated, tabular_available, key) => {
+    "warns only when document text is missing (%s)",
+    async (_, truncated, summary_truncated, tabular_available, shouldWarn) => {
       await act(async () => {
         void latest.addFiles([pdf("a.pdf")], "paste", "session-1");
       });
@@ -311,17 +311,17 @@ describe("useChatAttachments.addFiles — multi-file batch", () => {
         });
       });
 
-      const preview = key ? `> chatbot.attachments.${key}\n\nPreview text` : "Preview text";
+      const notice = "chatbot.attachments.documentTruncated";
+      const preview = shouldWarn ? `> ${notice}\n\nPreview text` : "Preview text";
+      expect(latest.attachments[0].status).toBe("ready");
       expect(persisted[0].summary_md).toBe(preview);
-      if (key === "documentTruncated") {
-        expect(translate).toHaveBeenCalledWith("chatbot.attachments.documentTruncated", {
+      if (shouldWarn) {
+        expect(translate).toHaveBeenCalledWith(notice, {
           agentsNicknameSingular: "Assistant X",
         });
-      }
-      if (key) {
         expect(showWarn).toHaveBeenCalledWith({
           summary: "chatbot.attachments.notice",
-          detail: `chatbot.attachments.${key}`,
+          detail: notice,
         });
       } else {
         expect(showWarn).not.toHaveBeenCalled();
