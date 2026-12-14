@@ -2775,7 +2775,7 @@ async def test_failed_incremental_upload_does_not_delay_terminal_facts(
     assert finalizations[-1]["degradation"] == "storage"
 
 
-def test_managed_sse_records_relay_pairs_without_changing_client_events(
+def test_managed_sse_relays_reasoning_and_answer_deltas_with_trace_pairs(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     def frame(delta: dict[str, str], finish_reason: str | None = None) -> bytes:
@@ -2789,7 +2789,9 @@ def test_managed_sse_records_relay_pairs_without_changing_client_events(
         return b"data: " + json.dumps(value).encode() + b"\n\n"
 
     provider_body = (
-        frame({"role": "assistant", "content": "same"})
+        frame({"role": "assistant", "reasoning": "First "})
+        + frame({"reasoning_content": "think."})
+        + frame({"content": "same"})
         + frame({"content": "same"})
         + frame({}, "stop")
         + b"data: [DONE]\n\n"
@@ -2849,6 +2851,19 @@ def test_managed_sse_records_relay_pairs_without_changing_client_events(
         for line in response.text.splitlines()
         if line.startswith("data: ")
     ]
+    thoughts = [event for event in events if event["kind"].startswith("thought_")]
+    assert [event["kind"] for event in thoughts] == [
+        "thought_start",
+        "thought_delta",
+        "thought_delta",
+        "thought_end",
+    ]
+    assert thoughts[0]["source"] == "model_native"
+    assert all(event["thought_id"] == thoughts[0]["thought_id"] for event in thoughts)
+    assert [event["delta"] for event in thoughts[1:-1]] == ["First ", "think."]
+    assert thoughts[-1]["sequence"] < next(
+        event["sequence"] for event in events if event["kind"] == "assistant_delta"
+    )
     assert [
         event["delta"] for event in events if event["kind"] == "assistant_delta"
     ] == [
@@ -2860,7 +2875,7 @@ def test_managed_sse_records_relay_pairs_without_changing_client_events(
     assert attempt.sse is not None
     relay = attempt.sse.summary(stored=True).relay
     assert relay is not None
-    assert relay.pair_count == sum(relay.counts_ms.values()) == 2
+    assert relay.pair_count == sum(relay.counts_ms.values()) == 4
 
 
 @pytest.mark.asyncio
