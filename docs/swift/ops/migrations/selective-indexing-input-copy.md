@@ -1,6 +1,6 @@
 ---
 schema: 1
-title: "Restore only the files needed for indexing"
+title: "Copy only the files needed for indexing"
 impact: none
 configuration: none
 configuration_reason: "Knowledge Flow selects indexing inputs from the existing document content store."

@@ -178,7 +178,7 @@ class IngestionService:
         """
         return self.content_store.get_local_copy(metadata.document_uid, target_dir)
 
-    def restore_indexing_files(
+    def copy_indexing_inputs(
         self,
         metadata: DocumentMetadata,
         target_dir: pathlib.Path,
@@ -186,7 +186,7 @@ class IngestionService:
         is_tabular: bool,
         is_spreadsheet: bool,
     ) -> None:
-        """Restore only the source and sidecars used by the indexing pipeline."""
+        """Copy the files the indexing pipeline needs into its working directory."""
         input_dir = pathlib.Path("input")
         output_dir = pathlib.Path("output")
 

@@ -189,7 +189,7 @@ async def test_push_input_process_cleans_worker_tempdir(tmp_path, monkeypatch):
     ],
 )
 @pytest.mark.asyncio
-async def test_output_process_restores_only_indexing_files_and_cleans_worker_tempdir(tmp_path, monkeypatch, document_name, stored_files, expected_files, processing_name):
+async def test_output_process_copies_only_indexing_inputs_and_cleans_worker_tempdir(tmp_path, monkeypatch, document_name, stored_files, expected_files, processing_name):
     """Run indexing with a fresh workdir against content written before the activity."""
     tracked_dir = _TrackedTemporaryDirectory(tmp_path / "worker-output-temp")
     metadata = _FakeMetadata(document_uid="doc-output", document_name=document_name)
@@ -202,7 +202,7 @@ async def test_output_process_restores_only_indexing_files_and_cleans_worker_tem
 
     class _Service:
         content_store = store
-        restore_indexing_files = IngestionService.restore_indexing_files
+        copy_indexing_inputs = IngestionService.copy_indexing_inputs
         get_preview_file = IngestionService.get_preview_file
 
         async def persist_progress(self, user, metadata) -> bool:
@@ -210,9 +210,9 @@ async def test_output_process_restores_only_indexing_files_and_cleans_worker_tem
 
         def process_output(self, user, file_name_for_processing, output_dir, metadata, profile):
             assert file_name_for_processing == processing_name
-            restored_dir = output_dir.parent
-            restored_files = {file.relative_to(restored_dir).as_posix(): file.read_text(encoding="utf-8") for file in restored_dir.rglob("*") if file.is_file()}
-            assert restored_files == {filename: filename for filename in expected_files}
+            working_dir = output_dir.parent
+            copied_files = {file.relative_to(working_dir).as_posix(): file.read_text(encoding="utf-8") for file in working_dir.rglob("*") if file.is_file()}
+            assert copied_files == {filename: filename for filename in expected_files}
             return metadata
 
     fake_app_context = SimpleNamespace(
@@ -268,7 +268,7 @@ async def test_output_process_uses_permission_checked_metadata_writer(tmp_path, 
             self.checked_calls += 1
             return True
 
-        def restore_indexing_files(self, metadata, working_dir, *, is_tabular, is_spreadsheet) -> None:
+        def copy_indexing_inputs(self, metadata, working_dir, *, is_tabular, is_spreadsheet) -> None:
             input_dir = working_dir / "input"
             input_dir.mkdir(parents=True, exist_ok=True)
             (input_dir / metadata.document_name).write_text("city,amount\nParis,10\n", encoding="utf-8")

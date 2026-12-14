@@ -76,18 +76,18 @@ async def _output_process_impl(
             app_context = ApplicationContext.get_instance()
             is_tabular_document = app_context.is_tabular_file(document_name)
             is_spreadsheet_document = app_context.is_spreadsheet_file(document_name)
-            # Original-file selection can already fail during SQL input restoration.
+            # A missing tabular input should be reported as a SQL indexing failure.
             if is_tabular_document or is_spreadsheet_document:
                 output_stage = ProcessingStage.SQL_INDEXED
 
             # Heartbeats deliver Temporal cancellation during blocking storage I/O.
             await to_thread_with_heartbeat(
-                ingestion_service.restore_indexing_files,
+                ingestion_service.copy_indexing_inputs,
                 metadata,
                 working_dir,
                 is_tabular=is_tabular_document,
                 is_spreadsheet=is_spreadsheet_document,
-                heartbeat_details={"stage": "output_restore", "document_uid": metadata.document_uid},
+                heartbeat_details={"stage": "indexing_input_copy", "document_uid": metadata.document_uid},
             )
             output_dir.mkdir(parents=True, exist_ok=True)
 
