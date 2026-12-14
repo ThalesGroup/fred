@@ -26,9 +26,11 @@ Chaque résultat affiche l'agent, le titre de la conversation et la date du
 message. Le mot ou l'expression recherchée apparaît en gras dans l'extrait.
 Cliquez sur un résultat pour ouvrir le message, brièvement surligné. Utilisez
 **Voir plus de résultats** pour afficher jusqu'à cinq conversations de plus dès
-qu'elles sont prêtes. La recherche parcourt l'historique automatiquement. La
-modale indique quand tous les résultats sont affichés et donne le nombre total
-de messages correspondants lorsqu'il est disponible.
+qu'elles sont prêtes. Le groupe suivant se prépare pendant que vous consultez
+les résultats. Si la recherche atteint sa limite de temps, **Réessayer** reprend
+à l'endroit où elle s'est arrêtée. La modale indique quand tous les résultats
+sont affichés et donne le nombre total de messages correspondants lorsqu'il est
+disponible.
 
 Pour renommer une conversation, cliquez sur son titre et modifiez-le
 directement. Appuyez sur Entrée ou quittez le champ pour enregistrer, ou sur

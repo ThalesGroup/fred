@@ -30,7 +30,6 @@ import styles from "./ConversationSearchDialog.module.css";
 
 const MAX_QUERY_LENGTH = 200;
 const SEARCH_DEBOUNCE_MS = 350;
-const HISTORY_PAGE_DELAY_MS = 300;
 const RESULTS_PER_GROUP = 5;
 const label = "rework.sidebar.chatList.search";
 
@@ -106,12 +105,16 @@ function SearchResults({ teamId, agentsById, query, firstResult, onClose }: Sear
   const nextFocusIndex = useRef<number | null>(null);
   const [page, setPage] = useState<ConversationSearchResponse>();
   const [visibleCount, setVisibleCount] = useState(RESULTS_PER_GROUP);
-  const [failed, setFailed] = useState(false);
+  const [lastRevealStart, setLastRevealStart] = useState<number>();
+  const [failure, setFailure] = useState<"request" | "timeout">();
+  const initial = page == null;
   const next = page?.next_page ?? undefined;
   const results = page?.results ?? [];
   const visibleResults = results.slice(0, visibleCount);
   const hasBufferedResults = results.length > visibleCount;
-  const searching = !failed && (!page || (next != null && results.length < visibleCount + RESULTS_PER_GROUP));
+  const missing = (initial ? RESULTS_PER_GROUP : visibleCount + RESULTS_PER_GROUP) - results.length;
+  const limit = Math.min(RESULTS_PER_GROUP, missing);
+  const searching = !failure && limit > 0 && (initial || next != null || page.timed_out);
 
   useEffect(() => {
     if (!searching) return;
@@ -120,7 +123,7 @@ function SearchResults({ teamId, agentsById, query, firstResult, onClose }: Sear
     const timer = window.setTimeout(
       async () => {
         try {
-          request = search({ teamId, conversationSearchRequest: { query, before: next } });
+          request = search({ teamId, conversationSearchRequest: { query, before: next, limit } });
           const response = await request.unwrap();
           if (cancelled) return;
           setPage((previous) =>
@@ -132,20 +135,21 @@ function SearchResults({ teamId, agentsById, query, firstResult, onClose }: Sear
                 }
               : response,
           );
+          if (response.timed_out) setFailure("timeout");
         } catch {
-          if (!cancelled) setFailed(true);
+          if (!cancelled) setFailure("request");
         } finally {
           request = undefined;
         }
       },
-      next ? HISTORY_PAGE_DELAY_MS : SEARCH_DEBOUNCE_MS,
+      initial ? SEARCH_DEBOUNCE_MS : 0,
     );
     return () => {
       cancelled = true;
       window.clearTimeout(timer);
       request?.abort();
     };
-  }, [next, query, search, searching, teamId]);
+  }, [initial, limit, next, query, search, searching, teamId]);
 
   useEffect(() => {
     if (nextFocusIndex.current === null) return;
@@ -154,8 +158,8 @@ function SearchResults({ teamId, agentsById, query, firstResult, onClose }: Sear
   }, [visibleCount]);
 
   const canShowMore = !searching && hasBufferedResults;
-  const atEnd = page != null && !next && !hasBufferedResults && !page.history_unavailable && !failed;
-  const canRetry = failed || (page?.history_unavailable && !next);
+  const atEnd = page != null && !next && !hasBufferedResults && !page.history_unavailable && !failure;
+  const canRetry = failure || (page?.history_unavailable && !next);
   const total =
     atEnd && results.every((result) => result.matching_messages != null)
       ? results.reduce((sum, result) => sum + (result.matching_messages ?? 0), 0)
@@ -171,9 +175,9 @@ function SearchResults({ teamId, agentsById, query, firstResult, onClose }: Sear
       ? t(`${label}.messageCount`, { count: total })
       : t(`${label}.matchCount`, { count })
     : null;
-  const added = visibleCount > RESULTS_PER_GROUP ? count - (visibleCount - RESULTS_PER_GROUP) : 0;
-  const status = failed
-    ? t(`${label}.error`)
+  const added = count - (lastRevealStart ?? count);
+  const status = failure
+    ? t(failure === "timeout" ? `${label}.timeout` : `${label}.error`)
     : searching
       ? t(count ? `${label}.loadingMore` : `${label}.loading`)
       : page?.history_unavailable
@@ -254,10 +258,11 @@ function SearchResults({ teamId, agentsById, query, firstResult, onClose }: Sear
               color="primary"
               size="small"
               onClick={() => {
-                if (failed) {
-                  setFailed(false);
+                if (failure) {
+                  setFailure(undefined);
                 } else {
                   setVisibleCount(RESULTS_PER_GROUP);
+                  setLastRevealStart(undefined);
                   setPage(undefined);
                 }
               }}
@@ -272,8 +277,9 @@ function SearchResults({ teamId, agentsById, query, firstResult, onClose }: Sear
               color="primary"
               size="small"
               onClick={(event) => {
-                if (event.detail === 0) nextFocusIndex.current = visibleCount;
-                setVisibleCount(visibleCount + RESULTS_PER_GROUP);
+                if (event.detail === 0) nextFocusIndex.current = count;
+                setLastRevealStart(count);
+                setVisibleCount(Math.min(count + RESULTS_PER_GROUP, results.length));
               }}
             >
               {t(`${label}.more`)}

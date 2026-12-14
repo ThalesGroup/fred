@@ -4723,8 +4723,9 @@
           "placeholder": "Search your messages and replies",
           "hint": "Find a passage in your conversations.",
           "loading": "Searching...",
-          "loadingMore": "Searching older conversations...",
+          "loadingMore": "Preparing more results...",
           "error": "Search failed. Try again.",
+          "timeout": "The search reached its time limit. Try again to continue.",
           "partial": "Some conversation history in this space is unavailable.",
           "noMatches": "No conversations match your search.",
           "results": "Matching conversations",
@@ -6812,7 +6813,7 @@
         },
         "conversationSearch": {
           "title": "Search conversations",
-          "body": "Use the magnifying glass to find text in your messages and replies in this space. Matching text appears in bold in the excerpts. Select a result to open the message."
+          "body": "Use the magnifying glass to find text in your messages and replies in this space. Matching text appears in bold. Select a result to open the message. The next group is prepared automatically."
         },
         "settings": {
           "title": "Members and settings",

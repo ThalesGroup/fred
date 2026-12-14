@@ -32,4 +32,4 @@ Use the normal rollback procedure; this change introduces no data migration.
 
 ## Limitations
 
-Search becomes available for a runtime once both it and the control plane have been updated through the normal deployment. The dialog indicates when some history is unreachable. Results from older runtimes without message details open at the conversation level during a rolling update.
+Search becomes available for a runtime once both it and the control plane have been updated through the normal deployment. The control plane uses the existing configured conversation workload identity for the authorized runtime search route when available. Runtimes that lack the workload route or decline its credentials use the user-authorized compatibility route. The dialog indicates when some history is unreachable. Results from older runtimes without message details open at the conversation level.

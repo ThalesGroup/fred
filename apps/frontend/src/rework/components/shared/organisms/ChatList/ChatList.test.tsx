@@ -220,11 +220,11 @@ it("searches the active space, opens matching chats, and drops results on space 
     await act(async () => vi.runOnlyPendingTimersAsync());
     expect(searchConversations).toHaveBeenNthCalledWith(1, {
       teamId: "personal-alice",
-      conversationSearchRequest: { query: "échéance [a]" },
+      conversationSearchRequest: { query: "échéance [a]", limit: 5 },
     });
     expect(searchConversations).toHaveBeenNthCalledWith(2, {
       teamId: "personal-alice",
-      conversationSearchRequest: { query: "échéance [a]", before: firstCursor },
+      conversationSearchRequest: { query: "échéance [a]", before: firstCursor, limit: 5 },
     });
     const target = searchDialog()!.querySelector("a");
     expect(target?.getAttribute("href")).toBe("/team/personal-alice/managed-chat/agent-1?session=match-1&message=0");
@@ -257,26 +257,24 @@ it("searches the active space, opens matching chats, and drops results on space 
   }
 });
 
-it("crosses sparse history automatically and reveals only groups with available results", async () => {
+const historyPage = (start: number, count: number, hasMore: boolean): ConversationSearchResponse => ({
+  results: Array.from({ length: count }, (_, index) => ({
+    session_id: `match-${start + index}`,
+    agent_instance_id: "agent-1",
+    title: `Chat ${start + index}`,
+    role: "assistant",
+    excerpt: "Voiture électrique",
+    matching_messages: 2,
+  })),
+  next_page: hasMore ? { created_at: "2026-12-11T08:00:00Z", session_id: `cursor-${start}` } : undefined,
+});
+
+it("keeps one group ready with one backend request before each expansion", async () => {
   vi.useFakeTimers();
   const container = document.createElement("div");
   document.body.appendChild(container);
   const root = createRoot(container);
-  const historyPage = (start: number, count: number, hasMore: boolean): ConversationSearchResponse => ({
-    results: Array.from({ length: count }, (_, index) => ({
-      session_id: `match-${start + index}`,
-      agent_instance_id: "agent-1",
-      title: `Chat ${start + index}`,
-      role: "assistant",
-      excerpt: "Voiture électrique",
-      matching_messages: 2,
-    })),
-    next_page: hasMore ? { created_at: "2026-12-11T08:00:00Z", session_id: `cursor-${start}` } : undefined,
-  });
-  const emptyPages = (start: number, count: number) =>
-    Array.from({ length: count }, (_, index) => historyPage(start + index, 0, true));
-  const preparedPages = [historyPage(1, 5, true), ...emptyPages(100, 12), historyPage(6, 7, true)];
-  const pages = [...preparedPages, historyPage(13, 5, false)];
+  const pages = [historyPage(1, 5, true), historyPage(6, 5, true), historyPage(11, 5, true), historyPage(16, 2, false)];
   searchConversations.mockReset();
   for (const page of pages) {
     searchConversations.mockReturnValueOnce({ unwrap: () => Promise.resolve(page), abort: vi.fn() });
@@ -292,15 +290,11 @@ it("crosses sparse history automatically and reveals only groups with available 
     await enterSearch("voiture");
     expect(visibleLinks()).toHaveLength(5);
     expect(searchConversations).toHaveBeenCalledTimes(1);
-    for (let index = 1; index < preparedPages.length; index += 1) {
-      expect(action("more")).toBeUndefined();
-      expect(action("continue")).toBeUndefined();
-      expect(searchDialog()!.textContent).toContain("rework.sidebar.chatList.search.loadingMore");
-      await act(async () => vi.runOnlyPendingTimersAsync());
-    }
-    expect(visibleLinks()).toHaveLength(5);
+    expect(action("more")).toBeUndefined();
+    expect(searchDialog()!.textContent).toContain("rework.sidebar.chatList.search.loadingMore");
     await act(async () => vi.runOnlyPendingTimersAsync());
-    expect(searchConversations).toHaveBeenCalledTimes(preparedPages.length);
+    expect(visibleLinks()).toHaveLength(5);
+    expect(searchConversations).toHaveBeenCalledTimes(2);
     expect(searchDialog()!.querySelector('[aria-live="polite"]')?.textContent).toContain(
       "rework.sidebar.chatList.search.matchCount 5",
     );
@@ -311,18 +305,20 @@ it("crosses sparse history automatically and reveals only groups with available 
     expect(searchDialog()!.textContent).toContain("rework.sidebar.chatList.search.addedCount 5");
     expect(action("more")).toBeUndefined();
     await act(async () => vi.runOnlyPendingTimersAsync());
-    expect(searchConversations.mock.calls.slice(1).map(([args]) => args.conversationSearchRequest.before)).toEqual(
-      pages.slice(0, -1).map((page) => page.next_page),
-    );
+    expect(searchConversations).toHaveBeenCalledTimes(3);
     expect(searchDialog()!.textContent).not.toContain("rework.sidebar.chatList.search.end");
 
-    await act(async () => action("more")!.click());
+    act(() => action("more")!.click());
     expect(visibleLinks()).toHaveLength(15);
+    await act(async () => vi.runOnlyPendingTimersAsync());
     await act(async () => action("more")!.click());
     expect(visibleLinks()).toEqual(
       Array.from({ length: 17 }, (_, index) => `/team/team-1/managed-chat/agent-1?session=match-${index + 1}`),
     );
     expect(searchConversations).toHaveBeenCalledTimes(pages.length);
+    expect(searchConversations.mock.calls.slice(1).map(([args]) => args.conversationSearchRequest.before)).toEqual(
+      pages.slice(0, -1).map((page) => page.next_page),
+    );
     expect(searchDialog()!.textContent).toContain("rework.sidebar.chatList.search.messageCount 34");
     expect(searchDialog()!.querySelector('[role="status"]')?.textContent).toContain(
       "rework.sidebar.chatList.search.end",
@@ -337,26 +333,68 @@ it("crosses sparse history automatically and reveals only groups with available 
   }
 });
 
-it("announces the end of an empty search when the last history page has no match", async () => {
+it("reveals the partial lookahead on timeout and prepares five more on retry", async () => {
   vi.useFakeTimers();
   const container = document.createElement("div");
   document.body.appendChild(container);
   const root = createRoot(container);
+  const partial = { ...historyPage(6, 2, true), timed_out: true };
   searchConversations.mockReset();
-  for (let index = 0; index < 4; index += 1) {
-    const next_page = { created_at: "2026-12-11T08:00:00Z", session_id: `cursor-${index}` };
-    searchConversations.mockReturnValueOnce({
-      unwrap: () => Promise.resolve({ results: [], next_page }),
-      abort: vi.fn(),
-    });
+  for (const page of [historyPage(1, 5, true), partial, historyPage(8, 5, false)]) {
+    searchConversations.mockReturnValueOnce({ unwrap: () => Promise.resolve(page), abort: vi.fn() });
   }
-  searchConversations.mockReturnValueOnce({ unwrap: () => Promise.resolve({ results: [] }), abort: vi.fn() });
+  const action = (name: string) =>
+    [...searchDialog()!.querySelectorAll<HTMLButtonElement>("button")].find(
+      (item) => item.textContent === `rework.sidebar.chatList.search.${name}`,
+    );
   try {
     act(() => root.render(<ConversationSearchDialog teamId="team-1" agentsById={new Map()} onClose={vi.fn()} />));
     await enterSearch("voiture");
-    for (let index = 0; index < 4; index += 1) {
-      await act(async () => vi.runOnlyPendingTimersAsync());
-    }
+    await act(async () => vi.runOnlyPendingTimersAsync());
+    act(() => action("more")!.click());
+    expect(searchDialog()!.querySelectorAll("li a")).toHaveLength(7);
+    expect(searchDialog()!.textContent).toContain("rework.sidebar.chatList.search.addedCount 2");
+
+    act(() => action("retry")!.click());
+    await act(async () => vi.runOnlyPendingTimersAsync());
+    expect(searchConversations).toHaveBeenLastCalledWith({
+      teamId: "team-1",
+      conversationSearchRequest: { query: "voiture", before: partial.next_page, limit: 5 },
+    });
+    expect(searchDialog()!.querySelectorAll("li a")).toHaveLength(7);
+    act(() => action("more")!.click());
+    expect(searchDialog()!.querySelectorAll("li a")).toHaveLength(12);
+    expect(searchDialog()!.textContent).toContain("rework.sidebar.chatList.search.end");
+  } finally {
+    act(() => root.unmount());
+    container.remove();
+    document.getElementById("modal-portal")?.remove();
+    vi.useRealTimers();
+  }
+});
+
+it("retries a timeout without a cursor and announces an exhausted empty search", async () => {
+  vi.useFakeTimers();
+  const container = document.createElement("div");
+  document.body.appendChild(container);
+  const root = createRoot(container);
+  searchConversations
+    .mockReset()
+    .mockReturnValueOnce({ unwrap: () => Promise.resolve({ results: [], timed_out: true }), abort: vi.fn() })
+    .mockReturnValueOnce({ unwrap: () => Promise.resolve({ results: [] }), abort: vi.fn() });
+  try {
+    act(() => root.render(<ConversationSearchDialog teamId="team-1" agentsById={new Map()} onClose={vi.fn()} />));
+    await enterSearch("voiture");
+    expect(searchDialog()!.querySelector('[role="status"]')?.textContent).toContain(
+      "rework.sidebar.chatList.search.timeout",
+    );
+    const retry = [...searchDialog()!.querySelectorAll<HTMLButtonElement>("button")].find(
+      (item) => item.textContent === "rework.sidebar.chatList.search.retry",
+    );
+    act(() => retry!.click());
+    await act(async () => vi.runOnlyPendingTimersAsync());
+    expect(searchConversations).toHaveBeenCalledTimes(2);
+    expect(searchConversations.mock.calls[0]).toEqual(searchConversations.mock.calls[1]);
     expect(searchDialog()!.querySelector('[role="status"]')?.textContent).toContain(
       "rework.sidebar.chatList.search.noMatches",
     );

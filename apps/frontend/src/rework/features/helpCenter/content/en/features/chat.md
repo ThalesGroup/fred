@@ -25,7 +25,8 @@ final replies in the current personal or team space. Each result shows the
 agent, conversation title, and message date. The matching words or phrase appear
 in bold in the excerpt. Select a result to open the matching message with a brief
 highlight. Choose **Show more results** to see up to five more conversations once
-they are ready. The search checks older history automatically. The dialog tells
+they are ready. The next group is prepared while you browse the results. If the
+search reaches its time limit, choose **Try again** to continue. The dialog tells
 you when all results are shown and gives the total number of matching messages
 when available.
 

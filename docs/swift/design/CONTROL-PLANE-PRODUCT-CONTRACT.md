@@ -901,17 +901,21 @@ See `docs/swift/design/FILESYSTEM.md`.
 
 - `GET /teams/{team_id}/sessions`, `POST`, `PATCH`, `DELETE`
 - `POST /teams/{team_id}/conversation-search` (2026-12-10) takes a text query and
-  optional continuation cursor. It requires `can_read_conversations` and uses the
-  authenticated owner's visible managed sessions in the canonical space. It
-  searches up to 50 sessions per page, newest-created first, and returns at most
-  one matching excerpt per conversation. A cursor can be present on an empty
-  page. The control plane gives each page up to 60 seconds after the access
-  check. The runtime calls within a page have their own deadlines. Unreachable
-  runtime history is reported with `history_unavailable`.
-  The runtime rechecks candidate IDs against current product visibility before
-  reading its transcript, including for direct calls to the internal search
-  route. Persisted user messages, free-text user answers to an approval or
-  clarification, and final assistant replies are eligible.
+  optional continuation cursor and result limit (1 to 5). It requires
+  `can_read_conversations` and uses the authenticated owner's visible managed
+  sessions in the canonical space. The control plane scans batches of up to
+  50 sessions, newest-created first, until the requested group is ready or
+  history is exhausted. An omitted limit keeps the single-batch response for
+  older clients. Each group has up to 60 seconds after the access check. A
+  `timed_out` response includes any completed results and a cursor to resume
+  from the last completed work. Runtime calls have their own deadlines, and
+  unreachable history is reported with `history_unavailable`. The frontend
+  proxy allows 75 seconds for authentication and the search response.
+  The workload-only runtime route trusts the exact batch authorized by the
+  configured control-plane identity and filters by history owner and space.
+  The compatibility route rechecks candidate IDs against product visibility
+  for calls using a user credential. Persisted user messages, free-text user
+  answers to an approval or clarification, and final assistant replies are eligible.
 - Search results (2026-12-11) include the agent's current or retained display
   name. A runtime returns the newest matching message's history rank and
   timestamp and counts distinct matching message rows per conversation.
