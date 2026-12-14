@@ -56,7 +56,7 @@ export function McpOAuthMenu({ connections, disabled, pending, onOpen, onConnect
         <Tooltip text={actionLabel} dismissOnClick>
           <IconButton
             size="small"
-            icon={{ type: connection.connected ? "logout" : "link" }}
+            icon={{ type: connection.connected ? "logout" : "login" }}
             color={connection.connected ? "on-surface-retreat" : "primary"}
             variant={connection.connected ? "icon" : "tonal"}
             disabled={pending}

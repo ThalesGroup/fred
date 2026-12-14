@@ -87,7 +87,7 @@ the numbered comparison in the document tour.
 The advanced chat tour highlights the conversation title and ends when the
 inline field opens with focus. The external MCP connection step is included
 when the agent in the current chat shows at least one OAuth connection action.
-The link icon beside a server opens authorization in a separate browser
+The sign-in icon beside a server opens authorization in a separate browser
 window. After successful authorization, the window closes and the chat refreshes
 the connection status.
 

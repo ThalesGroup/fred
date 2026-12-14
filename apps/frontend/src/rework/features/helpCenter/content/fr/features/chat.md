@@ -56,8 +56,8 @@ sinon le trombone n'apparaît pas.
 
 Quand un outil externe demande votre autorisation, ouvrez **Connexions aux
 outils externes**, le menu de la prise près du champ de saisie. Cliquez sur
-l'icône de lien à droite du serveur et terminez l'autorisation dans la fenêtre
-qui s'ouvre. L'outil devient alors disponible dans la conversation.
+l'icône de connexion à droite du serveur et terminez l'autorisation dans la
+fenêtre qui s'ouvre. L'outil devient alors disponible dans la conversation.
 
 ## Choisir les sources de la réponse
 

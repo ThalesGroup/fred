@@ -52,7 +52,7 @@ paperclip does not appear.
 ## Connecting an external tool
 
 When an external tool needs your authorization, open **External tool
-connections**, the plug menu next to the input field. Select the link icon
+connections**, the plug menu next to the input field. Select the sign-in icon
 beside the server and authorize the connection in the separate window. The tool
 then becomes available in the conversation.
 
