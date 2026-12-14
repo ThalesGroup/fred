@@ -651,12 +651,22 @@ describe("useChatSse — send() ordering barrier and prepare-execution failure h
     const live = details(latest.messages);
     expect(live).toHaveLength(2);
     expect(live[0]).toMatchObject({
-      arguments: { document_uids: ["bad-id"] },
+      arguments: { document_uids: "bad-id" },
       message: "Authentication was refused.",
       status: 401,
     });
     expect(live[1]).toBeNull();
-    expect(details(JSON.parse(JSON.stringify(latest.messages)))).toEqual(live);
+    const reloaded: typeof latest.messages = JSON.parse(JSON.stringify(latest.messages));
+    expect(details(reloaded)).toEqual(live);
+    for (const messages of [latest.messages, reloaded]) {
+      expect(messages.flatMap((message) => message.parts)).toContainEqual(
+        expect.objectContaining({
+          type: "tool_call",
+          call_id: "failed-call",
+          args: { document_uids: ["bad-id"] },
+        }),
+      );
+    }
     fetchSpy.mockRestore();
   });
 
