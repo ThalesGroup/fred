@@ -11,11 +11,17 @@ no_action_reason: "The updated runtime can read existing workbook specs and prev
 
 Deployments with the spreadsheet capability enabled.
 
+## Prerequisites
+
+Use a team with the spreadsheet capability enabled for the validation.
+
+## Configuration
+
+The team spreadsheet capability grant controls access.
+
 ## Upgrade
 
 Deploy the runtime and frontend together through the normal upgrade procedure.
-During a rolling upgrade, a revision of a newly styled workbook can fail if it
-reaches an older runtime replica. Retry that revision once the rollout finishes.
 
 ## Validation
 
@@ -29,3 +35,8 @@ Use the normal rollback procedure. Workbooks already downloaded keep their
 styles. The older runtime cannot revise the saved spec of a workbook with a
 layout, and the older preview cannot render its layout. Reapply the update to
 resume revisions from the saved styled spec.
+
+## Limitations
+
+During a rolling upgrade, retry a failed revision of a styled workbook after
+all runtime replicas have upgraded.
