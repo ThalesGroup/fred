@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! The process laid out in the project's own content: a Resources folder per
-//! phase and activity (with an inputs and a deliverables folder), and Wiki pages under a
-//! page named after the process. Activities are numbered `phase.activity` in YAML
+//! phase and activity (with an inputs and a deliverables folder), a folder per checkpoint
+//! that has deliverables, under one folder of decisions, and Wiki pages under a page
+//! named after the process. Activities are numbered `phase.activity` in YAML
 //! order. Keys are stable across renames, so the maps stored on the instance find
 //! the same folder or page again to rename it. Nothing is ever deleted: a removed
 //! phase or activity leaves its folder and page, documents included.
@@ -20,8 +21,8 @@
 //!
 //! Each activity page ends with a follow-up section where the platform appends
 //! one dated line each time it is finished or reopened, in the action's transaction; a
-//! phase page gets one per decision of a checkpoint that needs it, and one when that
-//! decision is reopened. Lines written before activities were finished without a
+//! phase page gets one per decision of a checkpoint that needs it, with the checkpoint's
+//! deliverables linked by then, and one when that decision is reopened. Lines written before activities were finished without a
 //! validation keep their wording and stay the platform's.
 //! People write above it; the platform never changes a line it did not write,
 //! and re-creates the heading at the end of the page when someone removed it.
@@ -40,7 +41,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use fred_business_process::process::{
-    ActionKind, CheckpointRecord, ProcessDefinition, ProcessState,
+    self as bp, ActionKind, CheckpointRecord, ProcessDefinition, ProcessState,
 };
 use sqlx::{PgConnection, types::Json as SqlJson};
 use uuid::Uuid;
@@ -54,6 +55,8 @@ use crate::{
 struct Words {
     inputs: &'static str,
     deliverables: &'static str,
+    /// The folder holding the checkpoints' folders.
+    decisions: &'static str,
     follow_up: &'static str,
     /// How every line the platform writes in the follow-up section starts.
     finished: &'static str,
@@ -72,7 +75,6 @@ struct Words {
     conditions: &'static str,
     participants: &'static str,
     comment: &'static str,
-    minutes: &'static str,
     /// Before the outcome, the language's way.
     colon: &'static str,
     /// Separates the parts of a line.
@@ -84,6 +86,7 @@ struct Words {
 const FRENCH: Words = Words {
     inputs: "Entrants",
     deliverables: "Livrables",
+    decisions: "Décisions",
     follow_up: "## Suivi automatique",
     finished: "- Terminée le ",
     reopened: "- Rouverte le ",
@@ -99,7 +102,6 @@ const FRENCH: Words = Words {
     conditions: "conditions : ",
     participants: "participants : ",
     comment: "commentaire : ",
-    minutes: "compte rendu : ",
     colon: " : ",
     then: " — ",
     date: "DD/MM/YYYY",
@@ -108,6 +110,7 @@ const FRENCH: Words = Words {
 const ENGLISH: Words = Words {
     inputs: "Inputs",
     deliverables: "Deliverables",
+    decisions: "Decisions",
     follow_up: "## Automatic follow-up",
     finished: "- Done on ",
     reopened: "- Reopened on ",
@@ -123,7 +126,6 @@ const ENGLISH: Words = Words {
     conditions: "conditions: ",
     participants: "participants: ",
     comment: "comment: ",
-    minutes: "minutes: ",
     colon: ": ",
     then: " — ",
     date: "YYYY-MM-DD",
@@ -281,6 +283,37 @@ async fn folder_tree(
                     deliverables_folder_id,
                 },
             );
+        }
+    }
+    // A checkpoint with deliverables files them in its own folder, under the folder of
+    // decisions: checkpoints are not numbered, they stand between phases.
+    let filing: Vec<&bp::Checkpoint> = def
+        .checkpoints
+        .iter()
+        .filter(|c| !c.deliverables.is_empty())
+        .collect();
+    if !filing.is_empty() {
+        let decisions = folder(
+            conn,
+            space,
+            None,
+            mapped.decisions_folder_id,
+            words.decisions,
+            pass,
+        )
+        .await?;
+        next.decisions_folder_id = Some(decisions);
+        for checkpoint in filing {
+            let id = folder(
+                conn,
+                space,
+                Some(decisions),
+                mapped.checkpoints.get(&checkpoint.key).copied(),
+                &checkpoint.name,
+                pass,
+            )
+            .await?;
+            next.checkpoints.insert(checkpoint.key.clone(), id);
         }
     }
     // A removed phase or activity keeps its folder, without its number, so
@@ -565,8 +598,7 @@ pub(super) enum FollowUp<'a> {
     /// The checkpoint, by name, whose decision was reopened.
     Cancelled(&'a str),
     Decided {
-        /// The checkpoint's name.
-        checkpoint: &'a str,
+        checkpoint: &'a bp::Checkpoint,
         action: ActionKind,
         record: &'a CheckpointRecord,
         /// Participants' display names by user id; an unknown one is left out.
@@ -628,37 +660,22 @@ pub(super) async fn follow_up(
     .bind(decided_on)
     .fetch_one(&mut *conn)
     .await?;
-    let linked: Vec<&str> = match (&event, activity) {
-        (FollowUp::Finished, Some(activity)) => activity
-            .deliverables
-            .iter()
-            .filter(|d| {
-                state
-                    .deliverables
-                    .get(&d.key)
-                    .is_some_and(|link| link.document_id.is_some())
-            })
-            .map(|d| d.name.trim())
-            .collect(),
-        _ => Vec::new(),
+    // What was produced by then: a finished activity's deliverables, a decision's own.
+    let produced = match (&event, activity) {
+        (FollowUp::Finished, Some(activity)) => activity.deliverables.as_slice(),
+        (FollowUp::Decided { checkpoint, .. }, _) => checkpoint.deliverables.as_slice(),
+        _ => &[],
     };
-    let minutes: Option<String> = match &event {
-        FollowUp::Decided { record, .. } => match record
-            .minutes_document_id
-            .as_deref()
-            .and_then(|id| Uuid::parse_str(id).ok())
-        {
-            Some(id) => {
-                sqlx::query_scalar("select name from document where id = $1 and space_id = $2")
-                    .bind(id)
-                    .bind(space)
-                    .fetch_optional(&mut *conn)
-                    .await?
-            }
-            None => None,
-        },
-        _ => None,
-    };
+    let linked: Vec<&str> = produced
+        .iter()
+        .filter(|d| {
+            state
+                .deliverables
+                .get(&d.key)
+                .is_some_and(|link| link.document_id.is_some())
+        })
+        .map(|d| d.name.trim())
+        .collect();
     let line = match &event {
         FollowUp::Decided {
             checkpoint,
@@ -667,13 +684,13 @@ pub(super) async fn follow_up(
             names,
         } => decision_line(
             words,
-            checkpoint,
+            &checkpoint.name,
             *action,
             record,
             &date,
             author,
             names,
-            minutes.as_deref(),
+            &linked,
         ),
         _ => follow_up_line(words, &event, &date, author, &linked),
     };
@@ -722,7 +739,8 @@ fn follow_up_line(
 }
 
 /// The line recording a checkpoint's decision: its day and name, the outcome and who
-/// recorded it, then its conditions, participants, comment and minutes when given.
+/// recorded it, then its conditions, participants, comment and the checkpoint's
+/// deliverables linked, when given.
 #[allow(clippy::too_many_arguments)]
 fn decision_line(
     words: &Words,
@@ -732,7 +750,7 @@ fn decision_line(
     date: &str,
     author: &str,
     names: &HashMap<String, String>,
-    minutes: Option<&str>,
+    linked: &[&str],
 ) -> String {
     let outcome = match action {
         ActionKind::DecideGoWithConditions => words.go_with_conditions,
@@ -764,11 +782,20 @@ fn decision_line(
             .comment
             .as_deref()
             .map(|c| format!("{}{}", words.comment, flat(c))),
-        minutes.map(|m| format!("{}{}", words.minutes, flat(m))),
     ];
     for part in parts.into_iter().flatten() {
         line.push_str(words.then);
         line.push_str(&part);
+    }
+    if !linked.is_empty() {
+        line.push_str(words.linked);
+        line.push_str(
+            &linked
+                .iter()
+                .map(|name| flat(name))
+                .collect::<Vec<_>>()
+                .join(", "),
+        );
     }
     line
 }
@@ -913,6 +940,7 @@ pub(super) async fn live(
         .iter()
         .flat_map(|p| p.activities.iter().map(|a| a.key.as_str()))
         .collect();
+    let checkpoint_keys: BTreeSet<&str> = def.checkpoints.iter().map(|c| c.key.as_str()).collect();
     let folder_ids: Vec<Uuid> = folders
         .phases
         .values()
@@ -923,6 +951,8 @@ pub(super) async fn live(
                 .values()
                 .flat_map(|f| [f.folder_id, f.inputs_folder_id, f.deliverables_folder_id]),
         )
+        .chain(folders.decisions_folder_id)
+        .chain(folders.checkpoints.values().copied())
         .collect();
     let live_folders: BTreeSet<Uuid> = sqlx::query_scalar(
         "select id from folder where id = any($1) and space_id = $2 and deletion_id is null",
@@ -961,6 +991,10 @@ pub(super) async fn live(
             })
             .map(|(key, f)| (key.clone(), f.clone()))
             .collect(),
+        decisions_folder_id: folders
+            .decisions_folder_id
+            .filter(|id| live_folders.contains(id)),
+        checkpoints: keep(&folders.checkpoints, &live_folders, &checkpoint_keys),
     };
     let pages = ProcessWikiPages {
         root_page_id: pages.root_page_id.filter(|id| live_pages.contains(id)),
@@ -1000,7 +1034,6 @@ mod tests {
             conditions: Some("Marge\nminimale 18 %".into()),
             participants: vec!["u1".into(), "u2".into(), "gone".into()],
             comment: Some("Accord du comité".into()),
-            minutes_document_id: Some("doc".into()),
         };
         let names = HashMap::from([
             ("u1".to_owned(), "Camille".to_owned()),
@@ -1015,14 +1048,14 @@ mod tests {
                 "14/12/2026",
                 "Camille",
                 &names,
-                Some("CR.docx"),
+                &["Compte rendu\ndu comité"],
             )
         };
         assert_eq!(
             line(&FRENCH, ActionKind::DecideGoWithConditions),
             "- Décision du 14/12/2026 (Go / No-Go) : Go sous conditions, enregistrée par Camille \
              — conditions : Marge minimale 18 % — participants : Camille, Dominique \
-             — commentaire : Accord du comité — compte rendu : CR.docx"
+             — commentaire : Accord du comité — livrables : Compte rendu du comité"
         );
         assert!(
             line(&ENGLISH, ActionKind::DecideNoGo).starts_with(

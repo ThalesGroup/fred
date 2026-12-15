@@ -65,26 +65,19 @@ macro_rules! select_instance {
     };
 }
 
-/// The project documents the state points to: deliverable links and decision minutes.
+/// The project documents the state points to: its deliverable links.
 fn linked_documents(state: &ProcessState) -> Vec<Uuid> {
     state
         .deliverables
         .values()
         .filter_map(|d| d.document_id.as_deref())
-        .chain(
-            state
-                .checkpoints
-                .values()
-                .filter_map(|c| c.record.minutes_document_id.as_deref()),
-        )
         .filter_map(|id| Uuid::parse_str(id).ok())
         .collect()
 }
 
 /// The project's instance. A link to a document deleted since, or no longer a
 /// document of the project, no longer counts: its deliverable reads as not
-/// linked and a decision as without minutes, while past decisions and the journal
-/// stay as they were.
+/// linked, while past decisions and the journal stay as they were.
 pub(super) async fn load(
     conn: &mut PgConnection,
     space_id: Uuid,
@@ -118,15 +111,10 @@ pub(super) async fn load(
                 .and_then(|id| Uuid::parse_str(id).ok())
                 .is_some_and(|id| live.contains(&id))
         };
-        let state = &mut row.state.0;
-        state
+        row.state
+            .0
             .deliverables
             .retain(|_, link| alive(&link.document_id));
-        for checkpoint in state.checkpoints.values_mut() {
-            if !alive(&checkpoint.record.minutes_document_id) {
-                checkpoint.record.minutes_document_id = None;
-            }
-        }
     }
     Ok(row)
 }
@@ -234,11 +222,14 @@ pub(super) fn numbered(def: &ProcessDefinition) -> Vec<Numbered<'_>> {
 #[derive(Clone, Debug, Serialize, Deserialize, ToSchema)]
 pub struct FilledDeliverable {
     /// The number of the activity that produces it, e.g. `1.2`: the second activity of
-    /// phase 1. None for a document the project brings.
+    /// phase 1. None for a checkpoint's deliverable or a document the project brings.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub activity_number: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub activity_name: Option<String>,
+    /// The checkpoint that produces it, such as its minutes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub checkpoint_name: Option<String>,
     pub deliverable_key: String,
     pub deliverable_name: String,
 }
@@ -277,27 +268,27 @@ pub(crate) async fn filled_by(
         .ok_or_else(|| AppError::Internal(anyhow::anyhow!("stored applied process is invalid")))?;
     let numbers = numbered(&def);
     for (key, document) in links {
-        let producer = numbers.iter().find_map(|n| {
-            n.activity
-                .deliverables
-                .iter()
-                .find(|d| d.key == key)
-                .map(|d| (n, d.name.as_str()))
-        });
-        filled.entry(document).or_default().push(match producer {
-            Some((n, name)) => FilledDeliverable {
-                activity_number: Some(n.number.clone()),
-                activity_name: Some(n.activity.name.clone()),
-                deliverable_key: key.to_owned(),
-                deliverable_name: name.to_owned(),
-            },
-            None => FilledDeliverable {
-                activity_number: None,
-                activity_name: None,
-                deliverable_key: key.to_owned(),
-                deliverable_name: def.document_name(key).to_owned(),
-            },
-        });
+        let mut entry = FilledDeliverable {
+            activity_number: None,
+            activity_name: None,
+            checkpoint_name: None,
+            deliverable_key: key.to_owned(),
+            deliverable_name: def.document_name(key).to_owned(),
+        };
+        match def.producer(key) {
+            Some(bp::Producer::Activity(_, activity)) => {
+                entry.activity_number = numbers
+                    .iter()
+                    .find(|n| n.activity.key == activity.key)
+                    .map(|n| n.number.clone());
+                entry.activity_name = Some(activity.name.clone());
+            }
+            Some(bp::Producer::Checkpoint(checkpoint)) => {
+                entry.checkpoint_name = Some(checkpoint.name.clone());
+            }
+            None => {}
+        }
+        filled.entry(document).or_default().push(entry);
     }
     Ok(filled)
 }
@@ -1227,7 +1218,7 @@ async fn act_in_transaction(
                     follow_ups.push((
                         corpus::FollowUpPage::Phase(phase),
                         corpus::FollowUp::Decided {
-                            checkpoint: &checkpoint.name,
+                            checkpoint,
                             action: request.action,
                             record: &decided.record,
                             names,

@@ -275,7 +275,8 @@ pub struct ProjectProcess {
     pub journal: Vec<ProcessEventEntry>,
     /// Names of the documents linked to deliverables that still exist here.
     pub linked_documents: Vec<LinkedDocument>,
-    /// The process's Resources folders that still exist, by phase and activity key.
+    /// The process's Resources folders that still exist, by phase, activity and
+    /// checkpoint key.
     pub folders: ProcessFolders,
     /// The process's Wiki pages that still exist, by phase and activity key.
     pub wiki_pages: ProcessWikiPages,
@@ -283,7 +284,8 @@ pub struct ProjectProcess {
 
 /// Resources folders laid out for the process: `1 Phase/1.1 Activity/{inputs,deliverables}`,
 /// the last two named in the process's language (`Entrants`, `Livrables` or `Inputs`,
-/// `Deliverables`).
+/// `Deliverables`), and for each checkpoint that has deliverables,
+/// `Décisions/Checkpoint` (`Decisions`) holding them.
 #[derive(Clone, Default, Serialize, Deserialize, ToSchema)]
 pub struct ProcessFolders {
     /// Phase key -> its folder.
@@ -292,6 +294,13 @@ pub struct ProcessFolders {
     /// Activity key -> its folders.
     #[serde(default)]
     pub activities: BTreeMap<String, ActivityFolders>,
+    /// The folder holding the checkpoints' folders, once one has deliverables.
+    #[serde(default)]
+    #[schema(required = true)]
+    pub decisions_folder_id: Option<Uuid>,
+    /// Checkpoint key -> the folder of its deliverables.
+    #[serde(default)]
+    pub checkpoints: BTreeMap<String, Uuid>,
 }
 
 #[derive(Clone, Serialize, Deserialize, ToSchema)]
@@ -369,8 +378,7 @@ pub struct ProcessActionRequest {
     /// Required for `decide_no_go` and `reopen_checkpoint`.
     #[schema(max_length = 4000)]
     pub comment: Option<String>,
-    /// A document of this project. For `link_deliverable`, omitted removes the link; for a
-    /// checkpoint decision, its minutes.
+    /// For `link_deliverable`, a document of this project; omitted removes the link.
     pub document_id: Option<Uuid>,
     /// Required for `decide_go`, `decide_go_with_conditions` and `decide_no_go`.
     pub decision: Option<CheckpointDecisionRequest>,

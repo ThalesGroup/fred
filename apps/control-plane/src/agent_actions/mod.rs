@@ -254,12 +254,18 @@ impl AgentActionPreview {
     }
 }
 
-/// An expected deliverable of the project's process, as named when proposed.
+/// An expected deliverable of the project's process, as named when proposed: produced
+/// by an activity or by a checkpoint.
 #[derive(Clone, Debug, Serialize, Deserialize, ToSchema)]
 pub struct AgentActionLink {
     /// The activity's number, e.g. `1.2`: the second activity of phase 1.
-    pub activity_number: String,
-    pub activity_name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub activity_number: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub activity_name: Option<String>,
+    /// The checkpoint producing it, such as its minutes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub checkpoint_name: Option<String>,
     pub deliverable_key: String,
     pub deliverable_name: String,
 }
@@ -516,8 +522,8 @@ pub(crate) struct OutcomeDocument {
 
 #[derive(Serialize)]
 pub(crate) struct OutcomeLink {
-    /// The activity's number.
-    pub activity: String,
+    /// The activity's number, or the checkpoint's name.
+    pub producer: String,
     pub deliverable: String,
     pub document: OutcomeDocument,
 }
@@ -745,7 +751,10 @@ impl Row {
             link: match (&self.request.0, &preview.link) {
                 (ActionRequest::LinkDeliverable { document_id, .. }, Some(link)) => {
                     Some(OutcomeLink {
-                        activity: link.activity_number.clone(),
+                        producer: link
+                            .activity_number
+                            .clone()
+                            .unwrap_or_else(|| link.checkpoint_name.clone().unwrap_or_default()),
                         deliverable: link.deliverable_key.clone(),
                         document: OutcomeDocument {
                             id: *document_id,
@@ -798,8 +807,8 @@ impl Row {
             }
             ActionRequest::LinkDeliverable { .. } => notes.push(
                 "The person accepted the card: the document is linked to this deliverable \
-                 now, and nothing is left for them to accept. Finishing, reviewing and \
-                 validating the activity stay the people's actions."
+                 now, and nothing is left for them to accept. Finishing the activity and \
+                 deciding a checkpoint stay the people's actions."
                     .to_owned(),
             ),
             ActionRequest::DocumentDelete { .. } | ActionRequest::FolderDelete { .. } => {

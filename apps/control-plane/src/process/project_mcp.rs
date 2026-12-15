@@ -5,8 +5,8 @@
 //! that carries it. A call is bound to a conversation of the person it acts for,
 //! and the process is the one of the conversation's space: a team agent used in a
 //! project works on that project's process. Reading needs Read. Filing a document is
-//! a copy saved with the documents service's `save_to_folder` into the activity's
-//! deliverables folder. Linking is proposed as an agent action: the person accepts it
+//! a copy saved with the documents service's `save_to_folder` into the deliverables
+//! folder of its activity or checkpoint. Linking is proposed as an agent action: the person accepts it
 //! on a card, and Control Plane links with their rights (`crate::agent_actions`).
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -85,10 +85,15 @@ struct ReadProcessState {}
 #[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 struct ProposeDeliverableLink {
-    /// The activity by its number, e.g. "1.2", or its key.
+    /// The activity producing the deliverable, by its number, e.g. "1.2", or its key.
+    /// Omit it for a checkpoint's deliverable.
     #[schema(max_length = 128)]
-    activity: String,
-    /// The key of one of the activity's expected deliverables.
+    activity: Option<String>,
+    /// The key of the checkpoint producing the deliverable, such as its minutes. Omit
+    /// it for an activity's deliverable.
+    #[schema(max_length = 128)]
+    checkpoint: Option<String>,
+    /// The key of one of its expected deliverables.
     #[schema(max_length = 128)]
     deliverable: String,
     /// A document of the project, for example a copy saved with save_to_folder.
@@ -125,9 +130,10 @@ struct InputState {
     #[serde(skip_serializing_if = "Option::is_none")]
     name: Option<String>,
     /// False while it cannot be worked from yet: no document linked, or a
-    /// deliverable whose activity is not done.
+    /// deliverable whose activity is not done or whose checkpoint is not decided.
     available: bool,
-    /// The number of the activity meant to produce an unavailable `deliverable:` input.
+    /// The number of the activity, or the key of the checkpoint, meant to produce an
+    /// unavailable `deliverable:` input.
     #[serde(skip_serializing_if = "Option::is_none")]
     produced_by: Option<String>,
     document: Option<DocumentRef>,
@@ -156,8 +162,8 @@ struct ActivityState {
 }
 
 /// A decision point between phases, the only decision the process records. Its
-/// committee decides whenever it meets; the phases needing it show the decision as
-/// awaited and stay workable; a No-Go stops the process without blocking its work.
+/// committee decides whenever it meets; the phases after it stay locked until it is
+/// decided Go or Go with conditions; a No-Go stops the process and keeps them locked.
 #[derive(Serialize)]
 struct CheckpointState {
     key: String,
@@ -180,6 +186,12 @@ struct CheckpointState {
     /// Those of `requires` not linked yet: the committee can still decide.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     missing: Vec<String>,
+    /// What the decision produces, such as its minutes, with the linked document or none.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    deliverables: Vec<DeliverableState>,
+    /// Where its deliverables are filed: save a copy here with save_to_folder.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    deliverables_folder: Option<FolderRef>,
     /// The decision recorded on behalf of the committee, while it stands.
     #[serde(skip_serializing_if = "Option::is_none")]
     decision: Option<DecisionState>,
@@ -202,9 +214,6 @@ struct DecisionState {
     participants: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     comment: Option<String>,
-    /// The project document holding the minutes.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    minutes: Option<DocumentRef>,
 }
 
 #[derive(Serialize)]
@@ -214,12 +223,15 @@ struct PhaseOut {
     name: String,
     /// todo, in_progress or done, read from its activities.
     status: PhaseStatus,
-    /// Phases or checkpoints it comes after; they never prevent working on it.
+    /// Phases or checkpoints it comes after.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     needs: Vec<String>,
-    /// Checkpoints it comes after whose decision is still awaited.
+    /// Checkpoints it comes after, directly or through other phases, not decided Go nor
+    /// Go with conditions. While any is listed the phase is locked: nobody can start,
+    /// finish, skip or reopen its activities nor link their deliverables until that
+    /// decision is taken.
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    awaited_decisions: Vec<String>,
+    locked_by: Vec<String>,
     activities: Vec<ActivityState>,
 }
 
@@ -237,7 +249,7 @@ struct RoleState {
 #[derive(Serialize)]
 struct ProcessStateOut {
     process: String,
-    /// running, done or no_go (stopped by a checkpoint's No-Go; its work stays open).
+    /// running, done or no_go (stopped by a checkpoint's No-Go: the phases after it stay locked).
     status: ProcessStatus,
     current_phase: Option<String>,
     /// Whether the person you act for can file and link documents.
@@ -383,12 +395,12 @@ async fn person_names(state: &AppState, people: BTreeSet<String>) -> HashMap<Str
     })
 }
 
-/// The live deliverables folders of the process, by activity key, with their path
-/// and first documents.
+/// The live deliverables folders of the process, by activity key then by checkpoint
+/// key, with their path and first documents.
 async fn deliverables_folders(
     state: &AppState,
     opened: &Opened,
-) -> AppResult<BTreeMap<String, FolderRef>> {
+) -> AppResult<(BTreeMap<String, FolderRef>, BTreeMap<String, FolderRef>)> {
     let mut conn = state.pool.acquire().await?;
     let (folders, _) = corpus::live(
         &mut conn,
@@ -402,6 +414,7 @@ async fn deliverables_folders(
         .activities
         .values()
         .map(|f| f.deliverables_folder_id)
+        .chain(folders.checkpoints.values().copied())
         .collect();
     let paths: Vec<(Uuid, String, String, Option<String>)> = sqlx::query_as(
         "select l.id, l.name, a.name, p.name from folder l
@@ -440,25 +453,33 @@ async fn deliverables_folders(
             (id, path)
         })
         .collect();
-    Ok(folders
+    let mut refer = |(key, id): (String, Uuid)| {
+        let path = paths.get(&id)?.clone();
+        let mut documents = held.remove(&id).unwrap_or_default();
+        let more = documents.len().saturating_sub(LISTED_PER_FOLDER);
+        documents.truncate(LISTED_PER_FOLDER);
+        Some((
+            key,
+            FolderRef {
+                id,
+                path,
+                documents,
+                more,
+            },
+        ))
+    };
+    let activities = folders
         .activities
         .into_iter()
-        .filter_map(|(key, f)| {
-            let path = paths.get(&f.deliverables_folder_id)?.clone();
-            let mut documents = held.remove(&f.deliverables_folder_id).unwrap_or_default();
-            let more = documents.len().saturating_sub(LISTED_PER_FOLDER);
-            documents.truncate(LISTED_PER_FOLDER);
-            Some((
-                key,
-                FolderRef {
-                    id: f.deliverables_folder_id,
-                    path,
-                    documents,
-                    more,
-                },
-            ))
-        })
-        .collect())
+        .map(|(key, f)| (key, f.deliverables_folder_id))
+        .filter_map(&mut refer)
+        .collect();
+    let checkpoints = folders
+        .checkpoints
+        .into_iter()
+        .filter_map(&mut refer)
+        .collect();
+    Ok((activities, checkpoints))
 }
 
 async fn read_state(state: &AppState, bound: &Conversation) -> AppResult<ProcessStateOut> {
@@ -484,24 +505,13 @@ async fn read_state(state: &AppState, bound: &Conversation) -> AppResult<Process
         .flat_map(|p| &p.activities)
         .flat_map(|a| &a.inputs)
         .filter_map(|input| input.document_id.as_deref());
-    let minutes = view
-        .checkpoints
-        .iter()
-        .filter_map(|c| c.record.as_ref()?.minutes_document_id.as_deref());
     let ids: Vec<Uuid> = def
         .expected
         .iter()
         .map(|e| e.key.as_str())
-        .chain(
-            def.activities()
-                .flat_map(|(_, a)| a.deliverables.iter().map(|d| d.key.as_str())),
-        )
+        .chain(def.deliverables().map(|(_, d)| d.key.as_str()))
         .filter_map(linked)
-        .chain(
-            input_documents
-                .chain(minutes)
-                .filter_map(|id| Uuid::parse_str(id).ok()),
-        )
+        .chain(input_documents.filter_map(|id| Uuid::parse_str(id).ok()))
         .collect();
     let names = document_names(state, opened.space.id, &ids).await?;
     // People named in decisions, by name when the directory knows them.
@@ -521,13 +531,22 @@ async fn read_state(state: &AppState, bound: &Conversation) -> AppResult<Process
         .expected
         .iter()
         .map(|e| (e.key.as_str(), e.name.as_str()))
-        .chain(def.activities().flat_map(|(_, a)| {
-            a.deliverables
-                .iter()
-                .map(|d| (d.key.as_str(), d.name.as_str()))
-        }))
+        .chain(
+            def.deliverables()
+                .map(|(_, d)| (d.key.as_str(), d.name.as_str())),
+        )
         .collect();
-    let mut folders = deliverables_folders(state, &opened).await?;
+    let deliverable_states = |deliverables: &[bp::Deliverable]| {
+        deliverables
+            .iter()
+            .map(|d| DeliverableState {
+                key: d.key.clone(),
+                name: name(&d.name),
+                document: document(linked(&d.key)),
+            })
+            .collect::<Vec<_>>()
+    };
+    let (mut folders, mut checkpoint_folders) = deliverables_folders(state, &opened).await?;
     // Every process action also requires writing in the project: a reader has none.
     let yours = |actions: &[ActionKind]| {
         if opened.can_write {
@@ -553,7 +572,7 @@ async fn read_state(state: &AppState, bound: &Conversation) -> AppResult<Process
             name: name(&phase.name),
             status: phase_view.status,
             needs: phase.needs.clone(),
-            awaited_decisions: phase_view.awaited.clone(),
+            locked_by: phase_view.locked_by.clone(),
             activities: Vec::new(),
         })
         .collect();
@@ -576,6 +595,8 @@ async fn read_state(state: &AppState, bound: &Conversation) -> AppResult<Process
             criteria: checkpoint.criteria.clone(),
             requires: checkpoint.requires.clone(),
             missing: checkpoint_view.missing.clone(),
+            deliverables: deliverable_states(&checkpoint.deliverables),
+            deliverables_folder: checkpoint_folders.remove(&checkpoint.key),
             decision: checkpoint_view.record.as_ref().and_then(|record| {
                 Some(DecisionState {
                     outcome: process_state.checkpoints.get(&checkpoint.key)?.decision,
@@ -584,12 +605,6 @@ async fn read_state(state: &AppState, bound: &Conversation) -> AppResult<Process
                     conditions: record.conditions.clone(),
                     participants: record.participants.iter().map(person).collect(),
                     comment: record.comment.clone(),
-                    minutes: document(
-                        record
-                            .minutes_document_id
-                            .as_deref()
-                            .and_then(|id| Uuid::parse_str(id).ok()),
-                    ),
                 })
             }),
             your_actions: yours(&checkpoint_view.actions),
@@ -603,6 +618,11 @@ async fn read_state(state: &AppState, bound: &Conversation) -> AppResult<Process
                 .iter()
                 .map(move |d| (d.key.as_str(), n.number.clone()))
         })
+        .chain(def.checkpoints.iter().flat_map(|c| {
+            c.deliverables
+                .iter()
+                .map(|d| (d.key.as_str(), c.key.clone()))
+        }))
         .collect();
     for n in numbered(def) {
         let activity = n.activity;
@@ -647,15 +667,7 @@ async fn read_state(state: &AppState, bound: &Conversation) -> AppResult<Process
                     }
                 })
                 .collect(),
-            deliverables: activity
-                .deliverables
-                .iter()
-                .map(|d| DeliverableState {
-                    key: d.key.clone(),
-                    name: name(&d.name),
-                    document: document(linked(&d.key)),
-                })
-                .collect(),
+            deliverables: deliverable_states(&activity.deliverables),
             deliverables_folder: folders.remove(&activity.key),
         };
         phases[n.phase_number - 1].activities.push(state);
@@ -710,26 +722,35 @@ async fn propose(
     input: ProposeDeliverableLink,
 ) -> AppResult<Proposal> {
     let opened = open(state, bound).await?;
-    let target = find_activity(&opened.def, &input.activity)?;
-    let deliverable = target
-        .activity
-        .deliverables
+    let producer = match (input.activity.as_deref(), input.checkpoint.as_deref()) {
+        (Some(activity), None) => Designated::Activity(find_activity(&opened.def, activity)?),
+        (None, Some(checkpoint)) => {
+            Designated::Checkpoint(find_checkpoint(&opened.def, checkpoint)?)
+        }
+        _ => {
+            return Err(AppError::Unprocessable(
+                "Designate the activity (by its number) or the checkpoint (by its key) that produces the deliverable: one of them.".into(),
+            ));
+        }
+    };
+    let wanted = input.deliverable.trim();
+    let deliverable = producer
+        .deliverables()
         .iter()
-        .find(|d| d.key == input.deliverable.trim())
+        .find(|d| d.key == wanted)
         .ok_or_else(|| {
-            let expected: Vec<String> = target
-                .activity
-                .deliverables
+            let expected: Vec<String> = producer
+                .deliverables()
                 .iter()
                 .map(|d| format!("{} ({})", d.key, truncate(&d.name, 60)))
                 .collect();
             AppError::Unprocessable(if expected.is_empty() {
-                format!("Activity {} expects no deliverable.", target.number)
+                format!("{} expects no deliverable.", producer.said())
             } else {
                 format!(
-                    "Activity {} has no deliverable `{}`. Its deliverables: {}.",
-                    target.number,
-                    truncate(input.deliverable.trim(), 64),
+                    "{} has no deliverable `{}`. Its deliverables: {}.",
+                    producer.said(),
+                    truncate(wanted, 64),
                     expected.join(", ")
                 )
             })
@@ -745,7 +766,7 @@ async fn propose(
     .await?;
     let (document, folder) = found.ok_or_else(|| {
         AppError::Unprocessable(
-            "This is not a document of the project: save a copy into the activity's deliverables folder with save_to_folder first, then propose the document it returns.".into(),
+            "This is not a document of the project: save a copy into the deliverables folder with save_to_folder first, then propose the document it returns.".into(),
         )
     })?;
     let current = opened
@@ -755,11 +776,27 @@ async fn propose(
         .get(&deliverable.key)
         .and_then(|d| d.document_id.as_deref())
         .and_then(|id| Uuid::parse_str(id).ok());
+    let link = match &producer {
+        Designated::Activity(target) => AgentActionLink {
+            activity_number: Some(target.number.clone()),
+            activity_name: Some(name(&target.activity.name)),
+            checkpoint_name: None,
+            deliverable_key: deliverable.key.clone(),
+            deliverable_name: name(&deliverable.name),
+        },
+        Designated::Checkpoint(checkpoint) => AgentActionLink {
+            activity_number: None,
+            activity_name: None,
+            checkpoint_name: Some(name(&checkpoint.name)),
+            deliverable_key: deliverable.key.clone(),
+            deliverable_name: name(&deliverable.name),
+        },
+    };
     if current == Some(input.document_id) {
         return Ok(Proposal::AlreadyDone(Outcome {
             status: "done",
             link: Some(OutcomeLink {
-                activity: target.number,
+                producer: producer.designation(),
                 deliverable: deliverable.key.clone(),
                 document: OutcomeDocument {
                     id: input.document_id,
@@ -779,6 +816,7 @@ async fn propose(
         document_id: Some(input.document_id.to_string()),
         decision: None,
     };
+    // A phase locked by a checkpoint refuses the link now, saying which decision it waits for.
     bp::check_action(&opened.def, &opened.row.state, &request).map_err(project::refusal)?;
     let path = crate::db::folder_path(&state.pool, opened.space.id, folder).await?;
     Ok(Proposal::Action(Box::new((
@@ -787,12 +825,7 @@ async fn propose(
             document_id: input.document_id,
         },
         AgentActionPreview {
-            link: Some(AgentActionLink {
-                activity_number: target.number,
-                activity_name: name(&target.activity.name),
-                deliverable_key: deliverable.key.clone(),
-                deliverable_name: name(&deliverable.name),
-            }),
+            link: Some(link),
             ..AgentActionPreview::new(
                 (&opened.space).into(),
                 AgentActionFolder { id: folder, path },
@@ -800,6 +833,57 @@ async fn propose(
             )
         },
     ))))
+}
+
+/// What a link proposal designates as producing the deliverable.
+enum Designated<'a> {
+    Activity(Numbered<'a>),
+    Checkpoint(&'a bp::Checkpoint),
+}
+
+impl Designated<'_> {
+    fn deliverables(&self) -> &[bp::Deliverable] {
+        match self {
+            Self::Activity(target) => &target.activity.deliverables,
+            Self::Checkpoint(checkpoint) => &checkpoint.deliverables,
+        }
+    }
+
+    /// As an outcome names it: the activity's number or the checkpoint's name.
+    fn designation(&self) -> String {
+        match self {
+            Self::Activity(target) => target.number.clone(),
+            Self::Checkpoint(checkpoint) => name(&checkpoint.name),
+        }
+    }
+
+    fn said(&self) -> String {
+        match self {
+            Self::Activity(target) => format!("Activity {}", target.number),
+            Self::Checkpoint(checkpoint) => format!("Checkpoint `{}`", checkpoint.key),
+        }
+    }
+}
+
+/// A checkpoint designated by its key; refused with the valid keys.
+fn find_checkpoint<'a>(def: &'a ProcessDefinition, key: &str) -> AppResult<&'a bp::Checkpoint> {
+    let wanted = key.trim();
+    def.checkpoint(wanted).ok_or_else(|| {
+        let listed: Vec<String> = def
+            .checkpoints
+            .iter()
+            .map(|c| format!("{} ({})", c.key, truncate(&c.name, 60)))
+            .collect();
+        AppError::Unprocessable(if listed.is_empty() {
+            "This process has no checkpoint.".into()
+        } else {
+            format!(
+                "No checkpoint `{}` in this process. Its checkpoints: {}.",
+                truncate(wanted, 64),
+                listed.join(", ")
+            )
+        })
+    })
 }
 
 impl Server {
@@ -841,11 +925,11 @@ impl ServerHandler for Server {
             tools: vec![
                 tool::<ReadProcessState>(
                     "read_process_state",
-                    "Read the business process of this conversation's project: phases and activities with their numbers (activity 1.2 is the second activity of phase 1) and statuses, the checkpoints between phases (their committee's roles, criteria, presented deliverables still missing and recorded decision), roles that decide and those the person you act for holds, what that person can do now on each activity and checkpoint (your_actions), expected deliverables with their linked document or none, each activity's inputs (the documents it works from: the ones the process declares, available or not, else every document of a finished activity upstream; each with the project document to read by its id), each activity's deliverables folder, and the files of this conversation. Designate activities by number.",
+                    "Read the business process of this conversation's project: phases and activities with their numbers (activity 1.2 is the second activity of phase 1) and statuses, the phases locked by a checkpoint not decided Go yet (locked_by), the checkpoints between phases (their committee's roles, criteria, presented deliverables still missing, own deliverables such as minutes with their folder, and recorded decision), roles that decide and those the person you act for holds, what that person can do now on each activity and checkpoint (your_actions), expected deliverables with their linked document or none, each activity's inputs (the documents it works from: the ones the process declares, available or not, else every document produced upstream; each with the project document to read by its id), each activity's deliverables folder, and the files of this conversation. Designate activities by number.",
                 )?,
                 agent_actions::proposing(tool::<ProposeDeliverableLink>(
                     "propose_deliverable_link",
-                    "Link a project document to an expected deliverable of an activity, designated by its number (e.g. \"1.1\") or key. The person accepts or refuses it on a card first; the result says what they decided. Call read_process_state first.",
+                    "Link a project document to an expected deliverable of an activity, designated by its number (e.g. \"1.1\") or key, or of a checkpoint, designated by its key (such as its minutes). The person accepts or refuses it on a card first; the result says what they decided. A phase locked by a checkpoint not decided Go refuses it and says which. Call read_process_state first.",
                 )?),
             ],
             ..Default::default()

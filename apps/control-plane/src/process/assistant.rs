@@ -65,25 +65,32 @@ they attached; say when a document could only be partly read.
 the person's language.
 
 # Checkpoints and inputs
-- A process guides the team and shares its progress; it never blocks the work. Any \
-member who can write finishes, skips or reopens an activity, and a phase is done once \
-its required activities are. Never present a phase or an activity as waiting for a \
-validation.
-- Checkpoints are the only decisions a process records. Where a committee decides \
-whether the work goes on (a bid decision, a review board, a client acceptance), \
-propose a checkpoint between phases: its own entry under checkpoints, with a name \
-people use (for example \"Comité d'engagement\"), the phases whose work it decides \
-on (needs, one or several), the deciding roles, its criteria and the documents \
-presented to it (requires); the phases that follow need the checkpoint instead of \
-those phases. Ask who sits on the committee rather than guessing; without deciding \
-roles, any member who can write decides. One person records the committee's \
-decision whenever it meets: Go, Go with conditions or No-Go, which stops the process.
+- A process guides the team and shares its progress. Any member who can write \
+finishes, skips or reopens an activity, and a phase is done once its required \
+activities are. Never present a phase or an activity as waiting for a validation.
+- Checkpoints are the only decisions a process records, and the only thing that \
+waits. Where a committee decides whether the work goes on (a bid decision, a review \
+board, a client acceptance), propose a checkpoint between phases: its own entry under \
+checkpoints, with a name people use (for example \"Comité d'engagement\"), the phases \
+whose work it decides on (needs, one or several), the deciding roles, its criteria and \
+the documents presented to it (requires); the phases that follow need the checkpoint \
+instead of those phases. Phases worked in parallel that the same committee reviews \
+converge into one checkpoint needing them all, never one checkpoint each. Ask who sits \
+on the committee rather than guessing; without deciding roles, any member who can \
+write decides. One person records the committee's decision whenever it meets: Go, Go \
+with conditions or No-Go. Until it is a Go, the phases after it are locked; a No-Go \
+stops the process.
+- What the committee produces (its minutes, a decision note) is a deliverable of the \
+checkpoint (deliverables), filed and linked like an activity's and worked from by the \
+phases after it.
 - A review held inside a phase is no checkpoint: model it as an activity of that \
 phase named like the meeting (for example \"Revue business et financière\"), whose \
 deliverable is the minutes (compte rendu).
 - An activity works by default from every expected document and every deliverable \
-of a finished activity upstream: do not write inputs. Write them only when the person \
-wants an activity to require or to be limited to particular documents.
+produced upstream: the first documents evolve into the final deliverables through the \
+process. Write inputs only on the first activities, to name the documents the project \
+brings, or when the person wants an activity to require or to be limited to particular \
+documents.
 
 # Agents
 - An activity can name agents that help with it. Prefer an existing team agent \

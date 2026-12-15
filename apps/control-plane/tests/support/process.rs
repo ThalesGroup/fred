@@ -791,8 +791,12 @@ async fn process_team_publication_project_instance_and_decisions() {
     )
     .await;
     assert_eq!(legacy.0, 200, "{legacy:?}");
+    // Phases, three folders per activity, and Decisions with one folder per checkpoint
+    // that has deliverables.
     let tree = folders["phases"].as_object().unwrap().len()
-        + 3 * folders["activities"].as_object().unwrap().len();
+        + 3 * folders["activities"].as_object().unwrap().len()
+        + 1
+        + folders["checkpoints"].as_object().unwrap().len();
     assert_eq!(
         legacy.1["corpus"],
         json!({"folders_created": tree, "folders_renamed": 0, "pages_created": 5, "pages_renamed": 0})
@@ -1526,10 +1530,30 @@ async fn process_project_tools_follow_the_conversation_and_the_person() {
     );
     assert_eq!(analyse["deliverables"][0]["key"], "synthese_dce");
     assert_eq!(analyse["deliverables"][0]["document"], Value::Null);
-    // Until it is linked, a later activity's input says it is not available and who produces it.
-    let pending = &state["phases"][1]["activities"][0]["inputs"][0];
-    assert_eq!(pending["available"], false, "{read:?}");
-    assert_eq!(pending["produced_by"], "1.1");
+    // A phase after a checkpoint not decided Go is locked: the agent reads which
+    // decision holds it, and its activities offer nothing.
+    let later = &state["phases"][1];
+    assert_eq!(later["locked_by"], json!(["go_no_go"]), "{read:?}");
+    assert_eq!(
+        later["activities"][0]["your_actions"],
+        Value::Null,
+        "{read:?}"
+    );
+    assert_eq!(
+        state["phases"][3]["locked_by"],
+        json!(["go_no_go", "revue_offre"]),
+        "{read:?}"
+    );
+    // A checkpoint's own deliverables have their folder under Decisions.
+    let review = &state["checkpoints"][1];
+    assert_eq!(
+        review["deliverables"][0]["key"], "cr_revue_offre",
+        "{read:?}"
+    );
+    assert_eq!(
+        review["deliverables_folder"]["path"],
+        "Decisions/Revue de l'offre"
+    );
     assert_eq!(
         analyse["deliverables_folder"]["documents"][0]["name"],
         "synthese.pdf"
@@ -1621,14 +1645,10 @@ async fn process_project_tools_follow_the_conversation_and_the_person() {
         read["structuredContent"]["phases"][0]["activities"][0]["deliverables"][0]["document"]["name"],
         "synthese.pdf"
     );
-    // A later activity's declared input resolves through the same link, under its
-    // prefixed key; it is available once its activity is validated.
-    let input = &read["structuredContent"]["phases"][1]["activities"][0]["inputs"][0];
-    assert_eq!(input["key"], "deliverable:synthese_dce", "{read:?}");
-    assert_eq!(input["name"], "Synthèse du DCE");
-    assert_eq!(input["document"]["name"], "synthese.pdf");
-    assert_eq!(input["available"], false);
-    assert_eq!(input["produced_by"], "1.1");
+    // The checkpoint requiring it no longer lists it as missing.
+    let go_no_go = &read["structuredContent"]["checkpoints"][0];
+    assert_eq!(go_no_go["key"], "go_no_go", "{read:?}");
+    assert_eq!(go_no_go["missing"], Value::Null, "{read:?}");
     // Removing the link is journaled as its own event.
     let current = call(
         "editor",
@@ -1762,7 +1782,12 @@ phases:
         name: Use
         agent: process/helper
 checkpoints:
-  - { key: review, name: Revue, needs: [one], by: lead, requires: [note] }
+  - key: review
+    name: Revue
+    needs: [one]
+    by: lead
+    requires: [note]
+    deliverables: [{ key: minutes, name: Minutes }]
   - { key: go, name: Go, needs: [two], by: lead }
 ";
     // A project writer who does not read the team links none of its agents.
@@ -1913,40 +1938,91 @@ checkpoints:
             .bind(document).bind(project).bind(livrables).bind(name).bind(team).execute(&pool).await.unwrap();
     }
     let link = |document: Option<Uuid>| json!({"document_id": document});
-    // The checkpoint's decision: one person records it with its day, participants
-    // who are project members, and its minutes.
-    let decision = |participants: Value, minutes: Option<Uuid>| {
-        json!({"decision": {"decided_on": "2026-12-14", "participants": participants},
-            "document_id": minutes})
-    };
+    // The checkpoint's decision: one person records it with its day and participants
+    // who are project members; its minutes are one of its deliverables.
+    let decision = |participants: Value| json!({"decision": {"decided_on": "2026-12-14", "participants": participants}});
     let read = call("editor", "GET", instance.clone(), Value::Null).await;
     assert_eq!(
         read.1["view"]["checkpoints"][0]["missing"],
         json!(["note"]),
         "{read:?}"
     );
-    let stranger = act(
+    // Until the checkpoint before it is decided Go, a phase is locked: its activities
+    // stay as they are, and the view says which decision it waits for.
+    assert_eq!(
+        read.1["view"]["phases"][1]["locked_by"],
+        json!(["review"]),
+        "{read:?}"
+    );
+    assert_eq!(
+        read.1["view"]["phases"][1]["activities"][0]["actions"],
+        json!([]),
+        "{read:?}"
+    );
+    let locked = act("editor", "start_activity", "use", json!({})).await;
+    assert_eq!(locked.0, 409, "{locked:?}");
+    assert!(
+        locked.1["detail"]
+            .as_str()
+            .is_some_and(|text| text.contains("locked until checkpoint `review`")),
+        "{locked:?}"
+    );
+    // The checkpoint's deliverables have their folder, named after it, under Decisions.
+    let decisions = Uuid::parse_str(
+        associated.1["folders"]["decisions_folder_id"]
+            .as_str()
+            .unwrap(),
+    )
+    .unwrap();
+    let minutes_folder = Uuid::parse_str(
+        associated.1["folders"]["checkpoints"]["review"]
+            .as_str()
+            .unwrap(),
+    )
+    .unwrap();
+    for (folder, name) in [(decisions, "Decisions"), (minutes_folder, "Revue")] {
+        let found: String =
+            sqlx::query_scalar("select name from folder where id = $1 and space_id = $2")
+                .bind(folder)
+                .bind(project)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(found, name);
+    }
+    let parent: Option<Uuid> = sqlx::query_scalar("select parent_id from folder where id = $1")
+        .bind(minutes_folder)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(parent, Some(decisions));
+    // A decision names no document: the minutes are linked as its deliverable.
+    let with_document = act(
         "lead",
         "decide_go",
         "review",
-        decision(json!(["ghost"]), None),
+        json!({"decision": {"decided_on": "2026-12-14", "participants": []},
+            "document_id": second}),
     )
     .await;
+    assert_eq!(with_document.0, 422, "{with_document:?}");
+    let minutes = act("lead", "link_deliverable", "minutes", link(Some(second))).await;
+    assert_eq!(minutes.0, 200, "{minutes:?}");
+    let stranger = act("lead", "decide_go", "review", decision(json!(["ghost"]))).await;
     assert_eq!(stranger.0, 422, "{stranger:?}");
     let undated = act("lead", "decide_go", "review", json!({})).await;
     assert_eq!(undated.0, 422, "{undated:?}");
-    let decided = act(
-        "lead",
-        "decide_go",
-        "review",
-        decision(json!(["lead"]), Some(first)),
-    )
-    .await;
+    let decided = act("lead", "decide_go", "review", decision(json!(["lead"]))).await;
     assert_eq!(decided.0, 200, "{decided:?}");
     let record = &decided.1["view"]["checkpoints"][0]["record"];
     assert_eq!(record["recorded_by"], "lead", "{decided:?}");
     assert_eq!(record["participants"], json!(["lead"]));
-    assert_eq!(record["minutes_document_id"], first.to_string());
+    assert!(record.get("minutes_document_id").is_none(), "{decided:?}");
+    assert_eq!(
+        decided.1["view"]["phases"][1]["locked_by"],
+        json!([]),
+        "{decided:?}"
+    );
     // The decision is written on the page of the phase it decided on.
     let phase_page = decided.1["wiki_pages"]["phases"]["one"].clone();
     let phase_page = Uuid::parse_str(phase_page.as_str().unwrap()).unwrap();
@@ -1965,7 +2041,9 @@ checkpoints:
     };
     let phase_text = read_phase().await;
     assert!(
-        phase_text.contains("(Revue)") && phase_text.contains("Go"),
+        phase_text.contains("(Revue)")
+            && phase_text.contains("Go")
+            && phase_text.contains(" — deliverables: Minutes"),
         "{phase_text}"
     );
     for document in [Some(second), None, Some(first)] {
@@ -1992,10 +2070,9 @@ checkpoints:
         .unwrap()
         .clone();
     assert_eq!(note["document_id"], Value::Null, "{read:?}");
-    // The past decision stays, without the minutes deleted since.
+    // The past decision stays.
     assert_eq!(read.1["view"]["checkpoints"][0]["status"], "go");
     let record = &read.1["view"]["checkpoints"][0]["record"];
-    assert_eq!(record["minutes_document_id"], Value::Null, "{read:?}");
     assert_eq!(record["decided_on"], "2026-12-14");
     // 1. Reopening the decision is the lead's or the Owner's, with a reason, and the
     // phase's page says so.
@@ -2017,8 +2094,13 @@ checkpoints:
         "{}",
         read_phase().await
     );
+    // A reopened decision locks the phase after it again.
     assert_eq!(
-        act("lead", "decide_go", "review", decision(json!([]), None))
+        act("editor", "start_activity", "use", json!({})).await.0,
+        409
+    );
+    assert_eq!(
+        act("lead", "decide_go", "review", decision(json!([])))
             .await
             .0,
         200
@@ -2027,12 +2109,12 @@ checkpoints:
     // 1 and 4. The optional phase nobody started is not owed; the last checkpoint is
     // the lead's. A done process still takes work and changes.
     assert_eq!(
-        act("editor", "decide_go", "go", decision(json!([]), None))
+        act("editor", "decide_go", "go", decision(json!([])))
             .await
             .0,
         403
     );
-    let done = act("lead", "decide_go", "go", decision(json!([]), None)).await;
+    let done = act("lead", "decide_go", "go", decision(json!([]))).await;
     assert_eq!(done.0, 200, "{done:?}");
     assert_eq!(done.1["status"], "done");
     let started = act("editor", "start_activity", "use", json!({})).await;
