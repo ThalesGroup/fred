@@ -288,27 +288,91 @@
   color: var(--on-surface-retreat);
 }
 
+/* A phase card, without a fill: its head selects the phase, its activities' small
+   cards follow. It widens for activities side by side, never narrower than a card
+   without any. */
 .phaseCard {
+  display: flex;
+  position: relative;
+  flex-direction: column;
+  gap: var(--spacing-xs);
+  box-sizing: border-box;
+  border: 1px solid var(--outline-muted);
+  border-radius: var(--radius-m);
+  isolation: isolate;
+  padding: var(--spacing-xs) var(--spacing-s);
+  width: max-content;
+  min-width: 200px;
+  max-width: 320px;
+  color: var(--on-surface);
+}
+
+.phaseMain {
   display: flex;
   flex-direction: column;
   gap: var(--spacing-xs);
   cursor: pointer;
-  box-sizing: border-box;
-  border: 1px solid var(--outline-muted);
-  border-radius: var(--radius-m);
-  background-color: var(--surface-container);
-  padding: var(--spacing-xs) var(--spacing-s);
-  width: 200px;
-  color: var(--on-surface);
+  /* A long phase name is cut, never widening the card. */
+  contain: inline-size;
+  border: none;
+  background: none;
+  padding: 0;
+  min-width: 0;
+  color: inherit;
   text-align: left;
 }
 
-.phaseCard:hover {
-  background-color: var(--surface-container-high);
+/* The phase button's hit area, state layer and focus ring span the whole card, its
+   padding included. Its activities' cards sit above it: hovering one lights that
+   card only, the one a click would select. */
+.phaseMain::before {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  border-radius: var(--radius-m);
+  content: "";
 }
 
-.phaseCard:focus-visible {
+.phaseMain:hover::before {
+  background-color: var(--state-on-surface-hover);
+}
+
+.phaseMain:focus-visible {
+  outline: none;
+}
+
+.phaseMain:focus-visible::before {
   outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+/* A group: a frame around its phases and the checkpoints between them, its number and
+   name on top. */
+.groupFrame {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: var(--spacing-xs);
+  border: 1px solid var(--outline-variant);
+  border-radius: var(--radius-l);
+  padding: var(--spacing-xs) var(--spacing-s) var(--spacing-s);
+}
+
+.groupHead {
+  display: flex;
+  align-items: baseline;
+  gap: var(--spacing-xs);
+  min-width: 0;
+}
+
+.groupName {
+  color: var(--on-surface);
+  font: var(--font-label-large);
+}
+
+.groupStrip {
+  display: flex;
+  align-items: center;
 }
 
 .selected {
@@ -396,9 +460,11 @@
   flex: none;
   justify-content: center;
   align-items: center;
+  box-sizing: border-box;
   border-radius: var(--radius-full);
   background-color: var(--primary);
-  width: var(--spacing-xl);
+  padding-inline: var(--spacing-2xs);
+  min-width: var(--spacing-xl);
   height: var(--spacing-xl);
   color: var(--on-primary);
   font: var(--font-label-large-emphasized);

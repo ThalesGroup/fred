@@ -3,9 +3,11 @@
 
 // The project's process (F2): a band of phase cards, left to right with
 // parallel phases stacked, checkpoint diamonds standing where the phases they
-// decide on converge, ending on a "Fin" card; under it, the selected phase's
-// activities (a parent activity holds its own), or, for a phase without
-// activities, its own work; else the selected checkpoint's detail and decision. The process guides
+// decide on converge, groups framing their phases, ending on a "Fin" card. A phase
+// card shows its activities as small cards, each selecting its activity. Under the
+// band, the selected phase's or activity's detail with its path: its activities' cards
+// (a parent activity holds its own), or, without activities, its own work; else the
+// selected checkpoint's detail and decision. The process guides
 // and shares progress; only a checkpoint not decided Go locks the phases after it.
 // Statuses and possible actions come from the server's derived view; this component
 // only draws them and emits the action a person clicks.
@@ -15,13 +17,14 @@ import { useTranslation } from "react-i18next";
 import Button from "@shared/atoms/Button/Button";
 import Icon, { type IconProps } from "@shared/atoms/Icon/Icon";
 import IconButton from "@shared/atoms/IconButton/IconButton";
-import ProgressBar from "@shared/atoms/ProgressBar/ProgressBar";
 import StatusBadge, { type StatusBadgeTone } from "@shared/atoms/StatusBadge/StatusBadge";
 import { Tooltip } from "@shared/atoms/Tooltip/Tooltip";
 import { Dialog } from "@shared/molecules/Dialog/Dialog";
+import { Breadcrumb } from "@shared/molecules/Breadcrumb/Breadcrumb";
 import ServiceNotice from "@shared/molecules/ServiceNotice/ServiceNotice";
 import { CheckpointDetail, CheckpointDiamond, checkpointState } from "./CheckpointDetail";
 import { ProcessAgentCard, ProcessGuidance, ProcessItem, ProcessItemGroup } from "./ProcessItem";
+import { ProcessMiniCards } from "./ProcessMiniCards";
 import { ProcessRoleLine, ProcessRoleTag, UnassignedRoleNotice, type ProcessRoleEditing } from "./ProcessRoleAssign";
 import { decidingRoles } from "./processApi";
 import {
@@ -129,7 +132,7 @@ export function ProjectProcessView({
 }: ProjectProcessViewProps) {
   const { t } = useTranslation();
   const columns = flowColumns(definition);
-  // A phase, a checkpoint (their keys never clash) or the end.
+  // A phase, an activity, a checkpoint (their keys never clash) or the end.
   const [selected, setSelected] = useState<string>(state.current_phase ?? definition.phases[0]?.key ?? END);
   const strip = useRef<HTMLDivElement | null>(null);
   // Opened from the keyboard, a detail takes the focus on its title.
@@ -152,6 +155,11 @@ export function ProjectProcessView({
   const select = (key: string, event?: MouseEvent) => {
     if (key !== selected) setSelected(key);
     if (event?.detail === 0) setFocusDetail(true);
+  };
+  // An activity opened from its small card or the path: the detail takes the focus.
+  const open = (key: string) => {
+    setSelected(key);
+    setFocusDetail(true);
   };
 
   const items = workItems(definition);
@@ -208,44 +216,58 @@ export function ProjectProcessView({
     </Button>
   );
 
+  // A phase card: its head selects the phase; its activities' small cards below
+  // select one of them. A phase without activities shows none.
   const renderPhaseCard = (phase: ProcessPhase) => {
     const view = workView(phase.key);
     const status = view.status;
     const locks = lockedBy(phase);
     const locked = t("rework.processes.project.locked", { names: locks.map(checkpointName).join(", ") });
     return (
-      <button
+      <div
         key={phase.key}
-        type="button"
         className={`${styles.phaseCard} ${selected === phase.key ? styles.selected : ""}`}
-        aria-pressed={selected === phase.key}
         data-current={state.current_phase === phase.key}
-        onClick={(event) => select(phase.key, event)}
       >
-        <span className={styles.cardHead}>
-          <span className={styles.kicker}>{t("rework.processes.editor.phase", { number: number(phase.key) })}</span>
-          {locks.length > 0 ? (
-            // A locked phase: a small lock, the decision it waits for in the tooltip.
-            <Tooltip text={locked} asChild>
-              <span className={styles.lock} role="img" aria-label={locked}>
-                <Icon category="outlined" type="lock" />
-              </span>
-            </Tooltip>
-          ) : (
-            <StatusBadge label={t(`rework.processes.phaseStatus.${status}`)} tone={WORK_TONES[status]} />
-          )}
-        </span>
-        <span className={styles.cardName}>{phase.name}</span>
-        {/* A phase without activities has no progress to count: its status says it all. */}
+        <button
+          type="button"
+          className={styles.phaseMain}
+          aria-pressed={selected === phase.key}
+          // Its activities' cards show the progress; the button says it in words.
+          aria-label={[
+            t("rework.processes.editor.phase", { number: number(phase.key) }),
+            phase.name,
+            locks.length > 0 ? locked : t(`rework.processes.phaseStatus.${status}`),
+            ...(isLeaf(phase) ? [] : [t("rework.processes.project.progress", { done: view.done, total: view.total })]),
+          ].join(", ")}
+          onClick={(event) => select(phase.key, event)}
+        >
+          <span className={styles.cardHead}>
+            <span className={styles.kicker}>{t("rework.processes.editor.phase", { number: number(phase.key) })}</span>
+            {locks.length > 0 ? (
+              // A locked phase: a small lock, the decision it waits for in the tooltip.
+              <Tooltip text={locked} asChild>
+                <span className={styles.lock} role="img" aria-label={locked}>
+                  <Icon category="outlined" type="lock" />
+                </span>
+              </Tooltip>
+            ) : (
+              <StatusBadge label={t(`rework.processes.phaseStatus.${status}`)} tone={WORK_TONES[status]} />
+            )}
+          </span>
+          <span className={styles.cardName}>{phase.name}</span>
+        </button>
         {!isLeaf(phase) && (
-          <ProgressBar
-            theme={status === "done" ? "success" : "primary"}
-            current={view.done}
-            max={Math.max(view.total, 1)}
-            aria-label={t("rework.processes.project.progress", { done: view.done, total: view.total })}
+          <ProcessMiniCards
+            activities={phase.activities}
+            numberOf={number}
+            statusOf={(key) => workView(key).status}
+            statusLabel={(value) => t(`rework.processes.activityStatus.${value}`)}
+            selected={selected}
+            onSelect={open}
           />
         )}
-      </button>
+      </div>
     );
   };
 
@@ -478,18 +500,45 @@ export function ProjectProcessView({
   // A step in its column. Steps stacked in parallel each get their own link to the
   // column's edges, where a bar joins them: their links converge on the next step and
   // fan out from the previous one.
-  const renderStep = (step: ProcessStep, column: ProcessStep[]) => {
+  function renderStep(step: ProcessStep, column: ProcessStep[]) {
     const stub = column.length > 1 && (
       <span className={`${styles.connector} ${styles.connectorShort} ${styles.fill}`} aria-hidden="true" />
     );
     return (
       <span key={step.key} className={`${styles.slot} ${column.length > 1 ? styles.parallel : ""}`}>
         {stub}
-        {step.kind === "phase" ? renderPhaseCard(step.phase) : renderCheckpointNode(step.checkpoint)}
+        {step.kind === "group"
+          ? renderGroupFrame(step)
+          : step.kind === "phase"
+            ? renderPhaseCard(step.phase)
+            : renderCheckpointNode(step.checkpoint)}
         {stub}
       </span>
     );
-  };
+  }
+  // Columns left to right, joined by links.
+  const renderColumns = (stepColumns: ProcessStep[][]) =>
+    stepColumns.map((column, index) => (
+      <Fragment key={column[0].key}>
+        {index > 0 && connector(stepColumns[index - 1], column)}
+        <div className={styles.column}>{column.map((step) => renderStep(step, column))}</div>
+      </Fragment>
+    ));
+  // A group: a frame with its number and name around its phases and the checkpoints
+  // between them, laid out as the band is. It selects nothing: it holds no work.
+  function renderGroupFrame(step: Extract<ProcessStep, { kind: "group" }>) {
+    const { group, number: groupNumber } = step.group;
+    const label = t("rework.processes.project.group", { number: groupNumber, name: group.name });
+    return (
+      <div className={styles.groupFrame} role="group" aria-label={label}>
+        <span className={styles.groupHead}>
+          <span className={styles.kicker}>{t("rework.processes.editor.group", { number: groupNumber })}</span>
+          <span className={styles.groupName}>{group.name}</span>
+        </span>
+        <div className={styles.groupStrip}>{renderColumns(step.columns)}</div>
+      </div>
+    );
+  }
   // The links on either side of a column of diamonds are short.
   const diamonds = (column?: ProcessStep[]) => !!column?.length && column.every((step) => step.kind === "checkpoint");
   const connector = (before?: ProcessStep[], after?: ProcessStep[]) => (
@@ -503,7 +552,10 @@ export function ProjectProcessView({
 
   // Under a phase's title, the checkpoints that decide on it; one to take stands out
   // once the phase is done. Each opens its checkpoint's detail.
-  const selectedPhase = definition.phases.find((phase) => phase.key === selected);
+  // The selected phase or activity, locked with its phase.
+  const selectedWork = itemOf.get(selected);
+  const selectedIsPhase = !!selectedWork && selectedWork.ancestors.length === 0;
+  const selectedLocked = !!selectedWork && lockedBy(selectedWork.phase).length > 0;
   const selectedCheckpoint = definition.checkpoints.find((checkpoint) => checkpoint.key === selected);
   const finals = definition.completion?.deliverables.length
     ? definition.completion.deliverables
@@ -613,12 +665,7 @@ export function ProjectProcessView({
           <span className={styles.meta}>{t("rework.processes.project.phasesHint")}</span>
         </span>
         <div ref={strip} className={styles.strip}>
-          {columns.map((column, index) => (
-            <Fragment key={column[0].key}>
-              {index > 0 && connector(columns[index - 1], column)}
-              <div className={styles.column}>{column.map((step) => renderStep(step, column))}</div>
-            </Fragment>
-          ))}
+          {renderColumns(columns)}
           {connector(columns[columns.length - 1])}
           <div className={styles.column}>
             {/* The end is a milestone, not a phase: a circle whose colour carries the
@@ -636,55 +683,90 @@ export function ProjectProcessView({
         </div>
       </section>
 
-      {selectedPhase ? (
-        <section className={styles.detail} aria-label={selectedPhase.name}>
+      {selectedWork ? (
+        <section className={styles.detail} aria-label={selectedWork.work.name}>
+          {/* Where it stands: its group, its phase and the activities above it; each
+              one above opens its own detail. */}
+          <Breadcrumb
+            compact
+            label={t("rework.processes.project.path")}
+            segments={[
+              ...(selectedWork.group
+                ? [{ label: `${selectedWork.group.number} ${selectedWork.group.group.name}` }]
+                : []),
+              ...selectedWork.ancestors.map((ancestor) => ({
+                label: `${number(ancestor.key)} ${ancestor.name}`,
+                onClick: () => open(ancestor.key),
+              })),
+              { label: `${selectedWork.number} ${selectedWork.work.name}` },
+            ]}
+          />
           <div className={styles.detailHead}>
             <span className={styles.phaseNumber} aria-hidden="true">
-              {number(selectedPhase.key)}
+              {selectedWork.number}
             </span>
             <div className={styles.detailTitle}>
               <span className={styles.kicker}>
-                {isLeaf(selectedPhase)
-                  ? t("rework.processes.editor.phase", { number: number(selectedPhase.key) })
-                  : t("rework.processes.project.phaseActivities", { number: number(selectedPhase.key) })}
+                {selectedIsPhase
+                  ? isLeaf(selectedWork.work)
+                    ? t("rework.processes.editor.phase", { number: selectedWork.number })
+                    : t("rework.processes.project.phaseActivities", { number: selectedWork.number })
+                  : t("rework.processes.editor.activityNumber", { number: selectedWork.number })}
+                {"required" in selectedWork.work &&
+                  !selectedWork.work.required &&
+                  ` · ${t("rework.processes.editor.optional")}`}
               </span>
               {/* The wiki page follows the title on its line, to keep the head short. */}
               <span className={styles.phaseTitleLine}>
                 <h2 ref={detailTitle} tabIndex={-1} className={styles.phaseName}>
-                  {selectedPhase.name}
+                  {selectedWork.work.name}
                 </h2>
-                {renderWikiAction(selectedPhase)}
+                {renderWikiAction(selectedWork.work)}
               </span>
-              {selectedPhase.description && <span className={styles.description}>{selectedPhase.description}</span>}
-              {renderWorkMeta(selectedPhase)}
-              {/* A checkpoint still to decide after this phase waits for its deciders. */}
-              {unassignedDeciders(
-                definition.checkpoints.filter(
-                  (checkpoint) =>
-                    checkpoint.needs.includes(selectedPhase.key) && !state.checkpoints[checkpoint.key]?.record,
-                ),
+              {selectedWork.work.description && (
+                <span className={styles.description}>{selectedWork.work.description}</span>
               )}
+              {renderWorkMeta(selectedWork.work)}
+              {/* A checkpoint still to decide after this phase waits for its deciders. */}
+              {selectedIsPhase &&
+                unassignedDeciders(
+                  definition.checkpoints.filter(
+                    (checkpoint) =>
+                      checkpoint.needs.includes(selectedWork.work.key) && !state.checkpoints[checkpoint.key]?.record,
+                  ),
+                )}
             </div>
           </div>
-          <ProcessGuidance text={selectedPhase.guidance} />
-          {isLeaf(selectedPhase) ? (
-            // A phase without activities is worked on as one activity is.
+          {/* A phase also reads its group's guidance. */}
+          {selectedIsPhase && selectedWork.group && (
+            <ProcessGuidance
+              text={selectedWork.group.group.guidance}
+              title={t("rework.processes.project.groupGuidance", { name: selectedWork.group.group.name })}
+            />
+          )}
+          <ProcessGuidance text={selectedWork.work.guidance} />
+          {isLeaf(selectedWork.work) ? (
+            // Work without activities is worked on here.
             <div className={styles.activity}>
               <span className={styles.cardHead}>
-                <span className={styles.kicker}>{t("rework.processes.project.phaseWork")}</span>
+                <span className={styles.kicker}>
+                  {t(selectedIsPhase ? "rework.processes.project.phaseWork" : "rework.processes.project.activityWork")}
+                </span>
                 <StatusBadge
-                  label={t(`rework.processes.phaseStatus.${workView(selectedPhase.key).status}`)}
-                  tone={WORK_TONES[workView(selectedPhase.key).status]}
+                  label={t(
+                    `rework.processes.${selectedIsPhase ? "phaseStatus" : "activityStatus"}.${workView(selectedWork.work.key).status}`,
+                  )}
+                  tone={WORK_TONES[workView(selectedWork.work.key).status]}
                 />
               </span>
-              {renderLeafBody(selectedPhase, lockedBy(selectedPhase).length > 0)}
+              {renderLeafBody(selectedWork.work, selectedLocked)}
             </div>
           ) : (
             <div className={styles.activities}>
               {/* The process's own order: a status change never moves a card. */}
-              {selectedPhase.activities.map((activity) => {
+              {selectedWork.work.activities.map((activity) => {
                 const item = itemOf.get(activity.key);
-                return item ? renderActivity(item, lockedBy(selectedPhase).length > 0) : null;
+                return item ? renderActivity(item, selectedLocked) : null;
               })}
             </div>
           )}

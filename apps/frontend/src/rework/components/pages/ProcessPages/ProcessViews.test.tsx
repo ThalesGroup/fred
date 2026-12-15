@@ -15,9 +15,16 @@ vi.mock("react-i18next", () => ({
 vi.mock("../../../../hooks/useFrontendProperties", () => ({
   useFrontendProperties: () => ({ agentIconName: "smart_toy" }),
 }));
+import { readTooltip } from "@shared/atoms/Tooltip/Tooltip.testUtils";
 import { ProcessEditorView } from "./ProcessEditorView";
 import { ProjectProcessView } from "./ProjectProcessView";
-import { DEMO_AGENTS, DEMO_VIEW_STATE, NESTED_EXAMPLE_YAML, SPEC_EXAMPLE_YAML } from "./process.testUtils";
+import {
+  DEMO_AGENTS,
+  DEMO_VIEW_STATE,
+  GROUPED_EXAMPLE_YAML,
+  NESTED_EXAMPLE_YAML,
+  SPEC_EXAMPLE_YAML,
+} from "./process.testUtils";
 import type { ProcessViewState } from "./processTypes";
 import { parseProcessYaml } from "./processYaml";
 
@@ -92,7 +99,12 @@ it("shows the current phase's activities, Skip then Finish, and emits an activit
   );
   const text = container.textContent ?? "";
   expect(text).toContain("Rédiger le mémoire");
-  expect(text).not.toContain("Établir le BPU");
+  // Another phase's activities show only as small cards in the graph, never in the detail.
+  const detail = container.querySelector<HTMLElement>('section[aria-label="Mémoire technique"]')!;
+  expect(detail.textContent).not.toContain("Établir le BPU");
+  expect(
+    container.querySelector('button[aria-label="3.1 Établir le BPU, rework.processes.activityStatus.done"]'),
+  ).not.toBeNull();
   // The end of the process is a milestone circle, labelled with the process status.
   expect(container.querySelector('button[aria-label^="rework.processes.project.end ·"]')).not.toBeNull();
   // Each checkpoint diamond carries its name under it.
@@ -735,4 +747,117 @@ it("draws nested activities and a phase's own work in the editor", () => {
   );
   const submit = container.querySelector<HTMLElement>('section[aria-label="Submit"]')!;
   expect(submit.textContent).toContain("Offer");
+});
+
+const grouped = parseProcessYaml(GROUPED_EXAMPLE_YAML).definition!;
+const GROUPED_STATE: ProcessViewState = {
+  status: "running",
+  current_phase: "baseline",
+  phases: {
+    qualify: { locked_by: [] },
+    baseline: { locked_by: [] },
+    define: { locked_by: ["bko"] },
+    submit: { locked_by: ["bko", "bbr"] },
+  },
+  checkpoints: {},
+  work: {
+    qualify: work("done", { done: 2, total: 3 }),
+    read: work("done"),
+    decide: work("done"),
+    brief: work("skipped"),
+    baseline: work("in_progress", { done: 0, total: 1 }),
+    solution: work("in_progress", { done: 1, total: 2 }),
+    architecture: work("done", { actions: ["reopen_activity"] }),
+    costing: work("todo", { after: ["2.1.1.1"], actions: ["skip_activity", "finish_activity"] }),
+    define: work("todo"),
+    submit: work("todo"),
+  },
+  deliverables: {},
+};
+
+it("frames a group's phases, and shows each phase's activities as small cards that open them", () => {
+  act(() =>
+    root.render(
+      <ProjectProcessView
+        definition={grouped}
+        state={GROUPED_STATE}
+        agents={{}}
+        roleAssignments={{}}
+        onAction={vi.fn()}
+      />,
+    ),
+  );
+  // The group frames its two phases and the checkpoint between them, not the others.
+  const frame = container.querySelector<HTMLElement>(
+    '[role="group"][aria-label^="rework.processes.project.group:2|"]',
+  )!;
+  expect(frame.textContent).toContain("Prepare bid");
+  expect(frame.textContent).toContain("Baseline");
+  expect(frame.textContent).toContain("Bid kick-off");
+  expect(frame.textContent).toContain("Define");
+  expect(frame.textContent).not.toContain("Bid review");
+  expect(frame.textContent).not.toContain("Qualify");
+  // Activities in sequence stand in rows, those in parallel side by side; a parent
+  // holds its own small cards; a phase without activities shows none.
+  const mini = (label: string) => container.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
+  const decide = mini("1.2 Decide, rework.processes.activityStatus.done")!;
+  const read = mini("1.1 Read the tender, rework.processes.activityStatus.done")!;
+  const brief = mini("1.3 Brief, rework.processes.activityStatus.skipped")!;
+  const rowOf = (button: HTMLElement) => button.parentElement!.parentElement!;
+  expect(rowOf(read)).toBe(rowOf(brief));
+  expect(rowOf(decide)).not.toBe(rowOf(read));
+  const solution = mini("2.1.1 Solution, rework.processes.activityStatus.in_progress")!;
+  const costing = mini("2.1.1.2 Costing, rework.processes.activityStatus.todo")!;
+  expect(solution.parentElement!.contains(costing)).toBe(true);
+  const defineCard = [...container.querySelectorAll<HTMLButtonElement>("button[aria-pressed]")].find((button) =>
+    button.textContent?.includes("Define"),
+  )!;
+  expect(defineCard.parentElement!.querySelectorAll("button").length).toBe(1);
+  // A small card's tooltip gives the full name, on hover and on keyboard focus, and
+  // stays out of the accessible description: the button's name already carries it.
+  expect(readTooltip(costing)).toBe("Costing");
+  act(() => {
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab" }));
+    costing.focus();
+  });
+  const tip = document.getElementById(costing.getAttribute("aria-describedby")!)!;
+  expect(tip.getAttribute("role")).toBe("tooltip");
+  expect(tip.textContent).toBe("Costing");
+  expect(tip.firstElementChild?.getAttribute("aria-hidden")).toBe("true");
+  act(() => costing.blur());
+  // A small card opens its activity, with its path; the focus moves to its title.
+  act(() => costing.click());
+  const detail = container.querySelector<HTMLElement>('section[aria-label="Costing"]')!;
+  expect(document.activeElement).toBe(detail.querySelector("h2"));
+  const path = detail.querySelector("nav")!;
+  expect([...path.querySelectorAll("li")].map((item) => item.firstElementChild?.textContent)).toEqual([
+    "2 Prepare bid",
+    "2.1 Baseline",
+    "2.1.1 Solution",
+    "2.1.1.2 Costing",
+  ]);
+  expect(costing.getAttribute("aria-pressed")).toBe("true");
+  // Its leaf work is there, with its buttons.
+  expect(detail.textContent).toContain("rework.processes.actions.finish_activity");
+  // Going up the path opens the parent, which shows its activities as cards.
+  const up = [...path.querySelectorAll("button")].find((button) => button.textContent === "2.1.1 Solution")!;
+  act(() => up.click());
+  const parent = container.querySelector<HTMLElement>('section[aria-label="Solution"]')!;
+  expect(parent.querySelector('article[aria-label="2.1.1.2 Costing"]')).not.toBeNull();
+  // The phase head still opens the phase, with its group's guidance.
+  const baseline = [...container.querySelectorAll<HTMLButtonElement>("button[aria-pressed]")].find((button) =>
+    button.textContent?.includes("Baseline"),
+  )!;
+  act(() => baseline.click());
+  const phase = container.querySelector<HTMLElement>('section[aria-label="Baseline"]')!;
+  expect(phase.textContent).toContain("rework.processes.project.groupGuidance:Prepare bid");
+});
+
+it("frames a group's phases in the editor too", () => {
+  act(() => root.render(<ProcessEditorView definition={grouped} agents={{}} onEdit={vi.fn()} />));
+  const frame = container.querySelector<HTMLElement>('section[aria-label="2 Prepare bid"]')!;
+  expect(frame.textContent).toContain("rework.processes.editor.group:2");
+  expect(frame.querySelector('section[aria-label="Define"]')).not.toBeNull();
+  expect(frame.querySelector('section[aria-label="Bid kick-off"]')).not.toBeNull();
+  expect(frame.querySelector('section[aria-label="Submit"]')).toBeNull();
 });

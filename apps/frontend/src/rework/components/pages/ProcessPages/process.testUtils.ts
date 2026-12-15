@@ -224,3 +224,45 @@ export const DEMO_VIEW_STATE: ProcessViewState = {
     offre_financiere: { document_id: "doc-2", document_name: "BPU.xlsx" },
   },
 };
+
+// A group framing two phases and the checkpoint between them, numbered 2, 2.1 and 2.2;
+// a phase with activities in sequence, and one holding activities of its own.
+export const GROUPED_EXAMPLE_YAML = `schema: 2
+key: grouped
+name: Grouped
+roles:
+  - { key: lead, name: Lead }
+groups:
+  - key: prepare
+    name: Prepare bid
+    guidance: One team, one baseline.
+phases:
+  - key: qualify
+    name: Qualify
+    activities:
+      - { key: read, name: Read the tender }
+      - { key: decide, name: Decide, needs: [read] }
+      - { key: brief, name: Brief }
+  - key: baseline
+    name: Baseline
+    group: prepare
+    needs: [go]
+    activities:
+      - key: solution
+        name: Solution
+        activities:
+          - { key: architecture, name: Architecture }
+          - { key: costing, name: Costing, needs: [architecture] }
+  - key: define
+    name: Define
+    group: prepare
+    needs: [bko]
+    deliverables: [{ key: offer, name: Offer }]
+  - key: submit
+    name: Submit
+    needs: [bbr]
+checkpoints:
+  - { key: go, name: Go, needs: [qualify], by: lead }
+  - { key: bko, name: Bid kick-off, needs: [baseline], by: lead }
+  - { key: bbr, name: Bid review, needs: [define], by: lead }
+`;

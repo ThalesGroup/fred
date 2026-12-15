@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from "vitest";
-import { NESTED_EXAMPLE_YAML, SPEC_EXAMPLE_YAML } from "./process.testUtils";
+import { GROUPED_EXAMPLE_YAML, NESTED_EXAMPLE_YAML, SPEC_EXAMPLE_YAML } from "./process.testUtils";
 import {
+  groupItems,
   applyProcessEdit,
   flowColumns,
   parseProcessYaml,
@@ -102,6 +103,24 @@ describe("flowColumns", () => {
     const columns = flowColumns(definitionOf(SPEC_EXAMPLE_YAML)).map((column) => column.map((item) => item.key));
     expect(columns).toEqual([["qualification"], ["go_no_go"], ["memoire", "chiffrage"], ["revue_offre"], ["depot"]]);
   });
+
+  it("draws a group as one step holding its phases and the checkpoint between them", () => {
+    const definition = definitionOf(GROUPED_EXAMPLE_YAML);
+    const columns = flowColumns(definition);
+    expect(columns.map((column) => column.map((step) => step.key))).toEqual([
+      ["qualify"],
+      ["go"],
+      ["prepare"],
+      ["bbr"],
+      ["submit"],
+    ]);
+    const group = columns[2][0];
+    if (group.kind !== "group") throw new Error("not a group");
+    expect(group.columns.map((column) => column.map((step) => step.key))).toEqual([["baseline"], ["bko"], ["define"]]);
+    const [item] = groupItems(definition);
+    expect(item.number).toBe("2");
+    expect(item.checkpoints.map((checkpoint) => checkpoint.key)).toEqual(["bko"]);
+  });
 });
 
 describe("work items", () => {
@@ -137,6 +156,23 @@ describe("work items", () => {
     expect(numbers.get("analyser_dce")).toBe("1.1");
     expect(numbers.get("chiffrage")).toBe("3");
     expect(numbers.get("relire")).toBe("4.2");
+  });
+
+  it("numbers a group's phases below its number, as the server does", () => {
+    const items = workItems(definitionOf(GROUPED_EXAMPLE_YAML));
+    expect(items.map((item) => `${item.number} ${item.work.key}`)).toEqual([
+      "1 qualify",
+      "1.1 read",
+      "1.2 decide",
+      "1.3 brief",
+      "2.1 baseline",
+      "2.1.1 solution",
+      "2.1.1.1 architecture",
+      "2.1.1.2 costing",
+      "2.2 define",
+      "3 submit",
+    ]);
+    expect(items.find((item) => item.work.key === "costing")?.group?.group.name).toBe("Prepare bid");
   });
 
   it("edits nested activities and a phase without activities", () => {

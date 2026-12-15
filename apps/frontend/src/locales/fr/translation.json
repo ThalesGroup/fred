@@ -8593,6 +8593,7 @@
         "unordered": "Dans une phase, les activités n’ont pas d’ordre, sauf celles marquées « Après ».",
         "parallel": "En parallèle",
         "phase": "Phase {{number}}",
+        "group": "Groupe {{number}}",
         "activity": "Activité",
         "optional": "Facultative",
         "noNeeds": "Sans phase avant",
@@ -8786,6 +8787,10 @@
         "owner": "Porteur : {{role}}",
         "contributors": "Contributeurs : {{roles}}",
         "after": "Après {{numbers}}",
+        "group": "Groupe {{number}} · {{name}}",
+        "groupGuidance": "Consignes de {{name}}",
+        "path": "Chemin",
+        "activityWork": "Travail de l'activité",
         "phaseWork": "Travail de la phase"
       },
       "checkpoint": {
@@ -8843,6 +8848,9 @@
         "no_go": "No-Go"
       },
       "changeKinds": {
+        "group_added": "Groupe ajouté",
+        "group_removed": "Groupe retiré",
+        "group_changed": "Groupe modifié",
         "phase_added": "Phase ajoutée",
         "phase_removed": "Phase retirée",
         "activity_added": "Activité ajoutée",

@@ -284,7 +284,7 @@ export function ownProcessOption(definition: ProcessDefinition): AvailableProces
 const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
 /**
- * What a new version changes compared with the latest published one: roles,
+ * What a new version changes compared with the latest published one: roles, groups,
  * phases, activities at any depth, deliverables and specified agents, by key. A
  * first version has no previous text and lists nothing.
  */
@@ -315,6 +315,9 @@ export function diffProcesses(before: ProcessDefinition | undefined, after: Proc
   compare(before.agents, after.agents, "agent_specified", "agent_removed", (old, updated) => {
     if (!same(old, updated)) push("agent_spec_changed", updated.name);
   });
+  compare(before.groups, after.groups, "group_added", "group_removed", (old, updated) => {
+    if (!same(old, updated)) push("group_changed", updated.name);
+  });
   compare(before.checkpoints, after.checkpoints, "checkpoint_added", "checkpoint_removed", (old, updated) => {
     if (!same(old, updated)) push("checkpoint_changed", updated.name);
   });
@@ -325,6 +328,7 @@ export function diffProcesses(before: ProcessDefinition | undefined, after: Proc
       name: item.work.name,
       kind: item.ancestors.length === 0 ? "phase" : "activity",
       parent: item.ancestors[item.ancestors.length - 1]?.key,
+      group: item.group?.group.key,
     }));
   const old = byKey(work(before));
   const next = byKey(work(after));
@@ -337,10 +341,12 @@ export function diffProcesses(before: ProcessDefinition | undefined, after: Proc
     const [was, is] = [previous.work, item.work];
     if (was.name !== is.name) push(`${item.kind}_renamed`, is.name);
     else if (was.description !== is.description) push("label_changed", is.name);
-    // Another parent, or another level: a phase that becomes an activity is a phase moved.
+    // Another parent, another level or another group: a phase that becomes an activity
+    // or changes group is a phase moved.
     // Across levels `needs`, `optional` and `required` change meaning: the move says it.
     const sameLevel = previous.kind === item.kind;
-    if (previous.parent !== item.parent) push(`${previous.kind}_moved`, is.name);
+    if (previous.parent !== item.parent || (sameLevel && previous.group !== item.group))
+      push(`${previous.kind}_moved`, is.name);
     if (sameLevel && !same([...was.needs].sort(), [...is.needs].sort())) push("needs_changed", is.name);
     if (was.guidance !== is.guidance) push("guidance_changed", is.name);
     if (was.owner !== is.owner || !same(was.contributors, is.contributors)) push(`${item.kind}_changed`, is.name);

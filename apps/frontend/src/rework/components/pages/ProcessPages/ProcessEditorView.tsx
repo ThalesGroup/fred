@@ -318,8 +318,46 @@ export function ProcessEditorView({ definition, agents, readOnly = false, onEdit
       </div>
     </section>
   );
-  const renderStep = (step: ProcessStep) =>
-    step.kind === "phase" ? renderPhase(step.phase) : renderCheckpoint(step.checkpoint);
+  // Columns top to bottom; steps of one column run in parallel.
+  const renderColumns = (columns: ProcessStep[][]) =>
+    columns.map((column, index) => (
+      <Fragment key={column[0].key}>
+        {index > 0 && <span className={styles.link} aria-hidden="true" />}
+        {column.length > 1 ? (
+          <div className={styles.parallel}>
+            <span className={styles.parallelLabel}>{t("rework.processes.editor.parallel")}</span>
+            <div className={styles.parallelRow}>{column.map(renderStep)}</div>
+          </div>
+        ) : (
+          renderStep(column[0])
+        )}
+      </Fragment>
+    ));
+  // A group frames its phases and the checkpoints between them, under its number.
+  const renderGroup = (step: Extract<ProcessStep, { kind: "group" }>) => {
+    const { group, number: groupNumber } = step.group;
+    return (
+      <section key={step.key} className={styles.group} aria-label={`${groupNumber} ${group.name}`}>
+        <div className={styles.groupHead}>
+          <span className={styles.phaseNumber} aria-hidden="true">
+            {groupNumber}
+          </span>
+          <span className={styles.phaseTitle}>
+            <span className={`${styles.kicker} ${styles.levelKicker}`}>
+              {t("rework.processes.editor.group", { number: groupNumber })}
+            </span>
+            <span className={styles.phaseName}>{group.name}</span>
+          </span>
+          {group.description && <span className={styles.phaseDescription}>{group.description}</span>}
+        </div>
+        <div className={styles.groupBody}>{renderColumns(step.columns)}</div>
+      </section>
+    );
+  };
+  function renderStep(step: ProcessStep) {
+    if (step.kind === "group") return renderGroup(step);
+    return step.kind === "phase" ? renderPhase(step.phase) : renderCheckpoint(step.checkpoint);
+  }
 
   return (
     <div className={styles.view}>
@@ -332,19 +370,7 @@ export function ProcessEditorView({ definition, agents, readOnly = false, onEdit
         </div>
       )}
       <span className={styles.hint}>{t("rework.processes.editor.unordered")}</span>
-      {flowColumns(definition).map((column, index) => (
-        <Fragment key={column[0].key}>
-          {index > 0 && <span className={styles.link} aria-hidden="true" />}
-          {column.length > 1 ? (
-            <div className={styles.parallel}>
-              <span className={styles.parallelLabel}>{t("rework.processes.editor.parallel")}</span>
-              <div className={styles.parallelRow}>{column.map(renderStep)}</div>
-            </div>
-          ) : (
-            renderStep(column[0])
-          )}
-        </Fragment>
-      ))}
+      {renderColumns(flowColumns(definition))}
     </div>
   );
 }

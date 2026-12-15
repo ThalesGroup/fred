@@ -1,0 +1,131 @@
+/*
+ * Copyright Thales 2026
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/* Rows top to bottom: a later row comes after the one above it. */
+.flow {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.step {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 0;
+}
+
+/* The short link from one row to the next. */
+.link {
+  background-color: var(--outline-variant);
+  width: 1px;
+  height: var(--spacing-xs);
+}
+
+/* Activities of one row run in parallel, side by side. */
+.row {
+  display: flex;
+  gap: var(--spacing-2xs);
+  width: 100%;
+  min-width: 0;
+}
+
+/* The status reads from the icon at the end, coloured as the status badges are. The
+   card isolates its own layers: its head's state layer stays under its text and under
+   the cards of its activities. */
+.card {
+  display: flex;
+  position: relative;
+  flex: 1 1 0;
+  flex-direction: column;
+  gap: var(--spacing-2xs);
+  box-sizing: border-box;
+  border: 1px solid var(--outline-variant);
+  border-radius: var(--radius-s);
+  background-color: var(--surface-container-low);
+  isolation: isolate;
+  padding: var(--spacing-3xs);
+  min-width: 0;
+}
+
+/* Activities inside an activity: one step up, to stand out from the card holding them. */
+.card .card {
+  background-color: var(--surface-container-high);
+}
+
+.selected {
+  border-color: var(--primary);
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-xs);
+  cursor: pointer;
+  border: none;
+  background: none;
+  padding: var(--spacing-2xs) var(--spacing-xs);
+  min-width: 0;
+  color: var(--on-surface);
+  font: var(--font-label-small);
+  text-align: left;
+}
+
+/* The head's hit area, state layer and focus ring span the whole card, its padding
+   included, so the card lights up edge to edge. The cards of its activities sit above
+   it: hovering one lights that card only, the one a click would select. */
+.head::before {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  border-radius: var(--radius-s);
+  content: "";
+}
+
+.head:hover::before {
+  background-color: var(--state-on-surface-hover);
+}
+
+.head:focus-visible {
+  outline: none;
+}
+
+.head:focus-visible::before {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
+}
+
+/* The full name, for a name cut short on the card. */
+.tip {
+  display: block;
+  padding: var(--spacing-2xs) var(--spacing-s);
+}
+
+.number {
+  flex: none;
+  color: var(--on-surface-retreat);
+}
+
+.name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.icon {
+  display: flex;
+  flex: none;
+  color: var(--on-surface-retreat);
+}
+
+.card[data-status="in_progress"] > .head .icon {
+  color: var(--info);
+}
+
+.card[data-status="done"] > .head .icon {
+  color: var(--success);
+}
