@@ -116,8 +116,8 @@ for the supported journey and limits.
 ## Business processes (schema 2)
 
 A business process is one YAML document with fixed levels: roles, phases with
-prerequisites (`needs`) and an optional checkpoint, activities with tasks,
-optional inputs and deliverables, and an optional final validation. The text is the single source:
+prerequisites (`needs`), activities with tasks, optional inputs and deliverables,
+optional checkpoints between phases, and an optional final validation. The text is the single source:
 Control Plane stores it verbatim, comments included, and validates it on every
 save with the pure `fred-business-process` library (`process` module). An invalid
 draft is saved but cannot be published or applied.
@@ -134,17 +134,28 @@ draft is saved but cannot be published or applied.
 - `process_event` is the immutable journal. Each decision carries a request id,
   unique per project, so a retried request returns the current state.
 
-A checkpoint is a named decision point at a phase's exit: its decider roles
-(`by`, one or a list; none means any writer), criteria and required
-deliverables. One person records the committee's decision, with no vote per
-member: Go, Go with conditions (conditions required) or No-Go (comment
-required), the day, optional participants who must read the project, a comment
-and optional minutes, a live project document like a deliverable link. The
-record is a fact of the phase in the instance state, written with the state
-revision; a Go with conditions opens the next phases like a Go, and reopening
-the phase clears it, the journal and the Wiki line remaining. A phase without
-a checkpoint is validated by any writer. Migration 0011 rewrote every stored
-`gate` into a checkpoint and each validated gated phase into a Go.
+A checkpoint is a named decision point between phases, a top-level entry next
+to the phases sharing their key namespace: the phases it waits for (`needs`,
+required, phases only: two decisions in a row are one decision), its decider
+roles (`by`, one or a list; none means any writer), criteria and required
+deliverables, produced by required activities upstream or expected documents.
+Phases may list checkpoints in their `needs`; validation refuses cycles,
+unknown keys and requirements no upstream required activity produces. The
+checkpoint opens once its phases are validated or skipped. One person records
+the committee's decision, with no vote per member: Go, Go with conditions
+(conditions required) or No-Go (comment required), the day, optional
+participants who must read the project, a comment and optional minutes, a live
+project document like a deliverable link. The record is a fact of the
+checkpoint in the instance state, written with the state revision; a Go with
+conditions unlocks the phases after it like a Go, a No-Go stops the process.
+Reopening the checkpoint, or a phase before it, clears the decision and every
+decision downstream, the journal and a "decision cancelled" Wiki line
+remaining. Phases are validated by any writer, once the deliverables a
+following checkpoint requires are linked. `initialize-schema` upgrades stored
+definitions after the migrations: each former phase `gate` becomes a
+checkpoint after its phase, dependent `needs` point to it, and a decided gated
+phase becomes a validated phase plus the matching checkpoint decision, taken
+from the journal. The upgrade is idempotent and keeps YAML comments.
 
 An activity receives every deliverable validated upstream (phases it
 transitively needs, other activities of its phase) and every linked expected
@@ -163,16 +174,17 @@ an agent or a document. Team agents a process names join the project only when
 the applying person reads the team and the agent is enabled, as when added by hand.
 
 A decision belongs to whoever takes it: skipping an activity or reopening it is
-reserved to its `review_by` role, skipping an optional phase or reopening it to
-its checkpoint's deciders, and the project Owner can always do both; without a
-deciding role, any writer can. Once a phase is decided (skipped included), the
-links of its deliverables and of those its checkpoint requires are frozen, and the draft cannot
-change it, until it is reopened. A link counts only while its document is a live
+reserved to its `review_by` role, reopening a phase or a checkpoint to the
+deciders of the decided checkpoints it would clear, and the project Owner can
+always do both; without a deciding role, any writer can, as for skipping an
+optional phase. Once a phase is decided (skipped included), the links of its
+deliverables are frozen, as are those a decided checkpoint requires, and the
+draft cannot change them, until it is reopened. A link counts only while its document is a live
 project document: after a deletion the deliverable reads as not linked, while
 past decisions and the journal stay. A finished process (done or No-Go) refuses
-every action and application except reopening one of its phases. Each activity's
+every action and application except reopening one of its phases or checkpoints. Each activity's
 Wiki page keeps a follow-up log of validations and reopenings, and each phase's
-page the checkpoint decisions; it never vetoes a
+page the decisions of the checkpoints after it; it never vetoes a
 decision: at the page size limit the platform drops its own oldest lines, never
 people's text, and otherwise skips the line, the journal remaining the record.
 

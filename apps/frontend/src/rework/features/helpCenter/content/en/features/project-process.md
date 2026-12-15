@@ -70,11 +70,12 @@ deliverable has no empty block.
 
 ## Decision points
 
-A phase can end with a **decision point**, for example "Go / No-Go" or
-"Proposal review". It shows as a diamond on the line after the phase: grey
-while upcoming, green for a **Go**, orange for a **Go with conditions**, red
-for a **No-Go**. Click the diamond, or the button of the same name under the
-phase title, to open its panel:
+Between two phases, the process can place a **decision point**, for example
+"Go / No-Go" or "Proposal review". It shows as a diamond between the phases it
+waits for and the ones it opens: grey while upcoming, green for a **Go**,
+orange for a **Go with conditions**, red for a **No-Go**. A decision point can
+wait for several phases run in parallel. Click the diamond, or the button of
+the same name under the title of a phase it waits for, to open its panel:
 
 - the **criteria** to check and the **required deliverables**, with their
   state;
@@ -86,30 +87,33 @@ phase title, to open its panel:
   add the **participants** among the project members, a comment and the
   **minutes**, a project document.
 
-A Go, with or without conditions, opens the next phases. A No-Go stops the
-process until someone reopens that phase. The decision is also written in the
-**Automatic follow-up** of the phase's Wiki page. Once decided, the panel shows
-the recorded decision.
+The decision opens once every phase it waits for is validated or skipped. A
+Go, with or without conditions, opens the next phases. A No-Go stops the
+process until someone reopens the decision. The decision is also written in
+the **Automatic follow-up** of the Wiki page of each phase it waits for. Once
+decided, the panel shows the recorded decision and **Reopen the decision**,
+with a required reason.
 
-A phase without a decision point is validated with **Validate the phase**, by
-any member who can write. Once every phase is through, **Complete the
-process** closes the work.
+Each phase is validated with **Validate the phase**, by any member who can
+write, once its required activities are done and the deliverables a following
+decision point requires are linked. Once every phase and decision is through,
+**Complete the process** closes the work.
 
 **History** lists every action, with its author, date and comment.
 
 ## Who skips and reopens, and what is frozen
 
 - Skipping or reopening an activity is for the role that validates it.
-  Skipping an optional phase, or reopening any phase already validated,
-  decided (Go, Go with conditions or No-Go) or skipped, is for the deciders of
-  its decision point. While the
-  process waits for **Complete the process**, the role that completes it can
-  also reopen a phase. The project's **Owner** can always do all of this. When
-  no role validates or decides, any member who can write can.
-- Once a phase is validated, decided or skipped, the documents linked to its
-  deliverables stay as they are, and so do the documents its decision point
-  requires: reopen the phase to change them. Reopening a phase clears its
-  decision, which stays in the history and in the Wiki.
+  Skipping an optional phase is for any member who can write.
+- Reopening a phase or a decision also cancels the decisions taken after it,
+  so it is for the deciders of those decisions. While the process waits for
+  **Complete the process**, the role that completes it can also reopen. The
+  project's **Owner** can always do all of this. When no decision is at
+  stake, any member who can write can.
+- Once a phase is validated or skipped, the documents linked to its
+  deliverables stay as they are, and so do the documents a decision taken
+  requires: reopen the phase or the decision to change them. Reopening clears
+  the decision, which stays in the history; the Wiki notes it was cancelled.
 - A deleted document no longer counts as linked: link another one before the
   phase is validated. Decisions already taken stay in the journal; deleted
   minutes drop out of their decision. Before a
@@ -118,8 +122,8 @@ process** closes the work.
   replace its content and keep the link, add a new version from **Manage versions**
   instead.
 - A finished process, done or stopped by a No-Go, takes no more actions,
-  links or applied adjustments until someone reopens one of its phases. Its
-  draft can still be edited and its roles changed.
+  links or applied adjustments until someone reopens one of its phases or
+  decisions. Its draft can still be edited and its roles changed.
 
 ## Linking deliverables
 
@@ -127,7 +131,7 @@ Each activity expects **deliverables**. **Link a document** opens the
 project's documents, by folder, with a search; a double-click links the chosen
 document right away. The linked document shows under the deliverable, and
 **Unlink** detaches it without deleting it from the project, as long as its
-phase is not validated, decided or skipped (see above).
+phase is not validated or skipped (see above).
 
 An agent of the process can also offer to link a document it produced: a card
 asks for your agreement in the conversation, and nothing is linked without
@@ -145,9 +149,9 @@ applied.
 - **Applied without impact**: changes that touch no work already done;
 - **To confirm**: changes that touch work in progress, with their
   consequence;
-- **Refused**: changes to a phase already validated, decided (Go or No-Go)
-  or skipped, which must be reopened first, and any change to a finished
-  process;
+- **Refused**: changes to a phase already validated or skipped, or to a
+  decision already taken, which must be reopened first, and any change to a
+  finished process;
 - the **agents to create** in the project.
 
 A team agent the process names is added only if it is enabled in a team you

@@ -31,10 +31,13 @@ Use the normal fresh-install deployment procedure. Migration `0005` adds:
 - the process assistant columns of `organization_prompt_settings`;
 - `space_role_grant.granted_at`.
 
-Migration `0011_process_checkpoints` rewrites every stored process YAML (team drafts,
-published versions, project copies) from phase `gate` to the named phase `checkpoint`,
-turns each validated phase that had a gate into a Go, and adds the
-`phase_go_with_conditions` journal event kind. It adds no table or column.
+Migration `0011_process_checkpoints` adds the `checkpoint_go`,
+`checkpoint_go_with_conditions`, `checkpoint_no_go` and `checkpoint_reopened` journal
+event kinds; it adds no table or column. After the migrations, `initialize-schema`
+upgrades every stored process YAML (team drafts, published versions, project copies):
+each phase `gate` becomes a top-level checkpoint after its phase, and each decided
+gated phase becomes a validated phase plus the matching checkpoint decision. The
+upgrade is idempotent and keeps YAML comments.
 
 Behavior changes:
 
@@ -42,9 +45,9 @@ Behavior changes:
   activities, deliverables and journal.
 - A project uses its own agents plus the team agents it has added.
 - An agent's Engagement must be reviewed by a person before the agent can be enabled.
-- A phase can end with a named checkpoint: one person records Go, Go with conditions or
+- A named checkpoint sits between phases: one person records Go, Go with conditions or
   No-Go, with its day, participants, comment and minutes; the decision is written in the
-  phase's Wiki follow-up.
+  Wiki follow-up of the phases it waits for, and can be reopened with a reason.
 - An activity receives every validated upstream deliverable and linked expected document;
   declared `inputs` narrow and require that set.
 
@@ -53,8 +56,8 @@ Behavior changes:
 - Create a process in a team, publish it, apply it to a project and validate an activity.
 - Add a team agent to a project and start a conversation with it there.
 - Edit an agent's Engagement: the agent cannot be enabled until a person reviews it.
-- Record a Go with conditions on a phase checkpoint: the next phase opens and the phase's
-  Wiki page shows the decision.
+- Validate a phase, then record a Go with conditions on the checkpoint after it: the next
+  phase opens and the phase's Wiki page shows the decision.
 
 These are functional acceptance steps, not a record of completed deployed validation.
 

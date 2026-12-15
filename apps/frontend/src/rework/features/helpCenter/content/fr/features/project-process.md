@@ -71,11 +71,13 @@ livrable n'a pas de bloc vide.
 
 ## Les points de décision
 
-Une phase peut se terminer par un **point de décision**, par exemple « Go /
-No-Go » ou « Revue du mémoire ». Il apparaît comme un losange sur le trait
-qui suit la phase : gris tant qu'il est à venir, vert pour un **Go**, orange
-pour un **Go sous conditions**, rouge pour un **No-Go**. Cliquez le losange,
-ou le bouton du même nom sous le titre de la phase, pour ouvrir son panneau :
+Entre deux phases, le processus peut placer un **point de décision**, par
+exemple « Go / No-Go » ou « Revue de l'offre ». Il apparaît comme un losange
+entre les phases qu'il attend et celles qu'il ouvre : gris tant qu'il est à
+venir, vert pour un **Go**, orange pour un **Go sous conditions**, rouge pour
+un **No-Go**. Un point de décision peut attendre plusieurs phases menées en
+parallèle. Cliquez le losange, ou le bouton du même nom sous le titre d'une
+phase qu'il attend, pour ouvrir son panneau :
 
 - les **critères** à vérifier et les **livrables requis**, avec leur état ;
 - les **décideurs** : les rôles qui peuvent enregistrer la décision (tout
@@ -87,14 +89,17 @@ ou le bouton du même nom sous le titre de la phase, pour ouvrir son panneau :
   les membres du projet, un commentaire et le **compte rendu**, un document
   du projet.
 
-Un Go, avec ou sans conditions, ouvre les phases suivantes. Un No-Go arrête
-le processus jusqu'à ce que quelqu'un rouvre cette phase. La décision est
-aussi écrite dans le **Suivi automatique** de la page Wiki de la phase. Une
-fois décidée, le panneau montre la décision enregistrée.
+La décision s'ouvre quand toutes les phases qu'elle attend sont validées ou
+ignorées. Un Go, avec ou sans conditions, ouvre les phases suivantes. Un No-Go
+arrête le processus jusqu'à ce que quelqu'un rouvre la décision. La décision
+est aussi écrite dans le **Suivi automatique** de la page Wiki de chaque phase
+qu'elle attend. Une fois décidée, le panneau montre la décision enregistrée et
+**Rouvrir la décision**, avec un motif obligatoire.
 
-Une phase sans point de décision se valide avec **Valider la phase**, par
-tout membre qui peut écrire. Quand toutes les phases sont passées,
-**Terminer le processus** clôt le travail.
+Chaque phase se valide avec **Valider la phase**, par tout membre qui peut
+écrire, une fois ses activités obligatoires terminées et les livrables qu'un
+point de décision suivant exige reliés. Quand toutes les phases et décisions
+sont passées, **Terminer le processus** clôt le travail.
 
 **Historique** liste toutes les actions, avec leur auteur, leur date et leur
 commentaire.
@@ -102,16 +107,16 @@ commentaire.
 ## Qui ignore et rouvre, ce qui est figé
 
 - Ignorer ou rouvrir une activité revient au rôle qui la valide. Ignorer une
-  phase facultative, ou rouvrir toute phase déjà validée, décidée (Go, Go sous
-  conditions ou No-Go) ou ignorée, revient aux décideurs de son point de
-  décision. Tant que le processus
-  attend **Terminer le processus**, le rôle qui le termine peut aussi rouvrir
-  une phase. Le **Responsable** du projet peut toujours tout cela. Quand aucun
-  rôle ne valide ni ne décide, tout membre qui peut écrire le peut.
-- Une fois une phase validée, décidée ou ignorée, les documents reliés à ses
-  livrables restent tels quels, comme ceux que son point de décision exige :
-  rouvrez la phase pour les changer. Rouvrir une phase efface sa décision,
-  qui reste dans l'historique et dans le Wiki.
+  phase facultative revient à tout membre qui peut écrire.
+- Rouvrir une phase ou une décision annule aussi les décisions prises après
+  elle : cela revient donc aux décideurs de ces décisions. Tant que le
+  processus attend **Terminer le processus**, le rôle qui le termine peut aussi
+  rouvrir. Le **Responsable** du projet peut toujours tout cela. Quand aucune
+  décision n'est en jeu, tout membre qui peut écrire le peut.
+- Une fois une phase validée ou ignorée, les documents reliés à ses livrables
+  restent tels quels, comme ceux qu'une décision prise exige : rouvrez la
+  phase ou la décision pour les changer. Rouvrir efface la décision, qui reste
+  dans l'historique ; le Wiki note qu'elle a été annulée.
 - Un document supprimé ne compte plus comme relié : reliez-en un autre avant
   de valider la phase. Les décisions déjà prises restent dans le journal ; un
   compte rendu supprimé disparaît de la décision.
@@ -120,7 +125,7 @@ commentaire.
   sans document. Pour remplacer son contenu en gardant le lien, ajoutez-en
   plutôt une nouvelle version depuis **Gérer les versions**.
 - Un processus terminé, achevé ou arrêté par un No-Go, n'accepte plus
-  d'action, de lien ni d'ajustement appliqué tant qu'aucune de ses phases
+  d'action, de lien ni d'ajustement appliqué tant qu'aucune phase ni décision
   n'est rouverte. Son brouillon reste modifiable et ses rôles aussi.
 
 ## Relier les livrables
@@ -129,7 +134,7 @@ Chaque activité attend des **livrables**. **Relier un document** ouvre les
 documents du projet, rangés par dossier, avec une recherche ; un double-clic
 relie directement le document choisi. Le document relié s'affiche sous le
 livrable, et **Retirer le lien** le détache sans le supprimer du projet, tant
-que sa phase n'est pas validée, décidée ou ignorée (voir ci-dessus).
+que sa phase n'est pas validée ou ignorée (voir ci-dessus).
 
 Un agent du processus peut aussi proposer de relier un document qu'il a
 produit : une carte vous demande votre accord dans la conversation, et rien
@@ -148,8 +153,8 @@ suivi tant qu'elles ne sont pas appliquées.
   fait ;
 - **À confirmer** : les changements qui touchent le travail en cours, avec
   leur conséquence ;
-- **Refusés** : les changements sur une phase déjà validée, décidée (Go ou
-  No-Go) ou ignorée, qu'il faut d'abord rouvrir, et tout changement d'un
+- **Refusés** : les changements sur une phase déjà validée ou ignorée, ou sur
+  une décision déjà prise, qu'il faut d'abord rouvrir, et tout changement d'un
   processus terminé ;
 - les **agents à créer** dans le projet.
 

@@ -21,9 +21,13 @@ masqué.
 - Décrivez votre façon de travailler avec vos mots. L'assistant propose des
   phases, des activités, des rôles et des livrables, et pose des questions
   quand un point n'est pas clair.
-- Quand une phase se conclut par une décision (un comité, un Go / No-Go, une
-  revue), l'assistant propose un **point de décision** en fin de phase, avec
-  ses critères et les livrables requis, et vous demande qui le décide.
+- Quand une décision (un comité, un Go / No-Go) conditionne la suite,
+  l'assistant propose un **point de décision** entre les phases, avec ses
+  critères et les livrables requis, et vous demande qui le décide.
+- Une revue tenue au cours d'une phase, sans arrêter la suite, devient plutôt
+  une activité nommée comme la réunion, par exemple « Revue business et
+  financière » : le rôle qui décide la valide, et son compte rendu en est le
+  livrable.
 - Il ne liste pas les entrants de chaque activité : une activité reçoit
   d'office les livrables validés en amont. Demandez-lui d'en désigner quand
   une activité doit se limiter à certains documents ou les exiger.

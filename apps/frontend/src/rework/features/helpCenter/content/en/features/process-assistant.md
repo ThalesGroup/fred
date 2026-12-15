@@ -19,9 +19,13 @@ on the right; the **Assistant** button opens it again when it is hidden.
 
 - Describe how you work in your own words. The assistant proposes phases,
   activities, roles and deliverables, and asks when something is unclear.
-- When a phase ends with a decision (a committee, a Go / No-Go, a review),
-  the assistant proposes a **decision point** at the end of the phase, with
-  its criteria and required deliverables, and asks you who decides it.
+- When a decision (a committee, a Go / No-Go) governs what comes next, the
+  assistant proposes a **decision point** between the phases, with its
+  criteria and required deliverables, and asks you who decides it.
+- A review held during a phase, which does not stop what follows, becomes an
+  activity named like the meeting instead, for example "Business and
+  financial review": the deciding role validates it, and its minutes are its
+  deliverable.
 - It does not list each activity's inputs: an activity receives the
   deliverables validated upstream on its own. Ask it to name inputs when an
   activity must be limited to some documents or require them.

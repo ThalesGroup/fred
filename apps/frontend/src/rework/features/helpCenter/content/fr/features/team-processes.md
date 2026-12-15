@@ -41,11 +41,16 @@ l'éditeur : il écrit le processus avec vous, à partir de vos documents.
 L'éditeur montre le même processus de deux façons, à choisir en haut :
 
 - **Vue** : les rôles, puis chaque phase avec ses activités, qui valide, les
-  agents conseillés, les livrables attendus et son **point de décision**. Elle
-  se modifie directement : **Ajouter un point de décision** en fin de phase,
-  puis choisissez ses décideurs ; le nom, les critères et les livrables requis
-  s'écrivent dans le YAML ou avec l'assistant. Une phase sans point de
-  décision est validée par tout membre qui peut écrire.
+  agents conseillés et les livrables attendus, et entre les phases les
+  **points de décision**. Elle se modifie directement : **Ajouter un point de
+  décision après cette phase**, puis choisissez ses décideurs ; le nom, les
+  critères et les livrables requis s'écrivent dans le YAML ou avec
+  l'assistant. Les phases se valident par tout membre qui peut écrire ; un
+  point de décision ouvre la suite.
+- Une décision entre deux phases devient un point de décision. Une revue tenue
+  au cours d'une phase devient une activité nommée comme la réunion, par
+  exemple « Revue business et financière », validée par le rôle qui décide,
+  avec le compte rendu pour livrable.
 - **YAML** : le texte complet du processus, pour qui préfère écrire.
 
 Les deux restent synchronisées. Si le texte contient une erreur, la vue montre
