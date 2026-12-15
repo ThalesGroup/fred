@@ -21,7 +21,7 @@ import { newRunScope } from "./runScope";
 
 const CP = "/control-plane/v1";
 const ANALYTICS_PROBE = "/kpi/presets/sessions_over_time";
-type CampaignPlatformRole = Exclude<PlatformRoleRelation, "platform_access_manager">;
+type CampaignPlatformRole = Exclude<PlatformRoleRelation, "platform_access_manager" | "compliance_officer">;
 const ROLE_ACCESS_PROBES: Record<CampaignPlatformRole, string> = {
   platform_admin: "/users",
   platform_observer: ANALYTICS_PROBE,
@@ -306,7 +306,10 @@ function analyticsProbePath(): string {
 }
 export const CAMPAIGN_PLATFORM_CASES: CampaignPlatformRole[][] = [
   [],
-  ...PLATFORM_ROLES.filter((role) => role !== "platform_access_manager").map((role) => [role]),
+  // Compliance exports contain administrative identities and stay out of automatic probes.
+  ...PLATFORM_ROLES.filter((role): role is CampaignPlatformRole =>
+    Object.prototype.hasOwnProperty.call(ROLE_ACCESS_PROBES, role),
+  ).map((role) => [role]),
 ];
 export function campaignTeamCases(adminRole: UserTeamRelation): UserTeamRelation[][] {
   return [

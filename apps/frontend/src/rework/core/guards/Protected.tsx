@@ -40,6 +40,7 @@ export type ProtectedCapabilities = Pick<
   UserCapabilities,
   | "canAdmin"
   | "complianceExportAvailable"
+  | "canExportCompliance"
   | "canObservePlatform"
   | "kpiAnalyticsAvailable"
   | "canManageTeams"
@@ -53,7 +54,7 @@ export type ProtectedCapabilities = Pick<
  * role is one entry here plus one flag on `useUserCapabilities`. */
 const REQUIREMENT_CAPABILITY: Record<ProtectedRequirement, keyof ProtectedCapabilities> = {
   admin: "canAdmin",
-  complianceExport: "canAdmin",
+  complianceExport: "canExportCompliance",
   observer: "canObservePlatform",
   teams: "canManageTeams",
   teamRoster: "canManageTeams",
@@ -91,6 +92,7 @@ const ADMIN_LANDING: [ProtectedRequirement, string][] = [
   ["platformPrompt", "/admin/platform-prompt"],
   ["observer", "/admin/analytics"],
   ["conversationTraces", "/admin/conversation-traces"],
+  ["complianceExport", "/admin/compliance"],
 ];
 
 export function adminLandingPath(capabilities: ProtectedCapabilities): string {

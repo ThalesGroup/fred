@@ -23,6 +23,7 @@ import {
 
 const NONE: ProtectedCapabilities = {
   canAdmin: false,
+  canExportCompliance: false,
   canObservePlatform: false,
   kpiAnalyticsAvailable: true,
   canManageTeams: false,
@@ -70,14 +71,26 @@ describe("isProtectedAllowed", () => {
     expect(isProtectedAllowed("admin", accessManager)).toBe(false);
   });
 
-  it("only offers compliance to a platform admin with enforced permissions", () => {
+  it("requires enforced permissions and an administrator or compliance officer", () => {
     expect(isProtectedAllowed("complianceExport", caps({ canAdmin: true }))).toBe(false);
+    expect(isProtectedAllowed("complianceExport", caps({ canExportCompliance: true }))).toBe(false);
     expect(
       isProtectedAllowed("complianceExport", caps({ canObservePlatform: true, complianceExportAvailable: true })),
     ).toBe(false);
     expect(isProtectedAllowed("complianceExport", caps({ canAdmin: true, complianceExportAvailable: true }))).toBe(
       true,
     );
+  });
+
+  it("limits a compliance officer to Compliance in the administration", () => {
+    const officer = caps({ canExportCompliance: true, complianceExportAvailable: true });
+    expect(canEnterAdminSection(officer)).toBe(true);
+    expect(adminLandingPath(officer)).toBe("/admin/compliance");
+    expect(isProtectedAllowed("complianceExport", officer)).toBe(true);
+    for (const [requirement] of REQUIREMENTS) {
+      expect(isProtectedAllowed(requirement, officer)).toBe(false);
+    }
+    expect(isProtectedAllowed("teamRoster", officer)).toBe(false);
   });
 
   it("denies a platform_observer the admin tier", () => {

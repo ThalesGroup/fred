@@ -5948,10 +5948,15 @@ Session erasure covers the retained history as well as the active store.
 ## 79. Contract Notes - compliance inventory export (2026-12-15)
 
 `GET /control-plane/v1/admin/compliance/export` requires
-`organization.can_manage_platform` and the caller's own credential. It
-returns a non-cacheable ZIP with two XLSX workbooks. Enforced ReBAC is
-required. The authenticated bootstrap reports `compliance_export_available`
-so the administration page and guided tour follow the same gate. A successful export
+`organization.can_export_compliance` and the caller's own credential.
+OpenFGA grants that permission to `compliance_officer` and `platform_admin`.
+Platform administrators can grant and revoke the delegated role through the
+existing platform-role endpoints (see Section 43).
+
+The route returns a non-cacheable ZIP with two XLSX workbooks. The
+authenticated bootstrap projects `compliance_officer` in `platform_roles`
+and reports `compliance_export_available` when ReBAC is enforced. The
+administration page and guided tour use both signals. A successful export
 emits `compliance.inventory.exported` with the actor and aggregate counts.
 
 - Teams use the collaborative team registry. The member count is the union

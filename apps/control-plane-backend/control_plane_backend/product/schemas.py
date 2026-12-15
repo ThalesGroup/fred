@@ -97,7 +97,7 @@ class FrontendBootstrap(BaseModel):
     )
     compliance_export_available: bool = Field(
         default=False,
-        description="Whether platform administrators can download the compliance inventory.",
+        description="Whether the deployment supports the compliance inventory export.",
     )
     feature_flags: FrontendFeatureFlags
     permissions: PermissionSummary

@@ -21,6 +21,7 @@ from fred_core import (
     AssertedUser,
     KeycloakUser,
     OrganizationPermission,
+    RebacEngine,
     RebacReference,
     Relation,
     RelationType,
@@ -118,10 +119,11 @@ def export_app(monkeypatch):
             ]
         )
 
-    async def authorize(user, permission, resource):
-        assert permission is OrganizationPermission.CAN_MANAGE_PLATFORM
+    async def authorize(user, permission, resource, *, consistency_token):
+        assert permission is OrganizationPermission.CAN_EXPORT_COMPLIANCE
         assert resource == ORGANIZATION_ID
-        if user.uid != "platform-admin":
+        assert consistency_token == RebacEngine.HIGHER_CONSISTENCY
+        if user.uid not in {"platform-admin", "compliance-officer"}:
             raise HTTPException(403)
 
     rebac = Mock(
@@ -203,11 +205,16 @@ def export_app(monkeypatch):
     return app, rebac, team_store, agents, directory
 
 
+@pytest.mark.parametrize("uid", ["platform-admin", "compliance-officer"])
 @pytest.mark.asyncio
 async def test_compliance_inventory_exports_only_admin_contacts_and_monthly_usage(
     export_app,
+    uid: str,
 ) -> None:
     app, _, _, agents, directory = export_app
+    app.dependency_overrides[get_current_user] = lambda: KeycloakUser(
+        uid=uid, username=uid, roles=[]
+    )
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://test"
     ) as client:
@@ -252,11 +259,16 @@ async def test_compliance_inventory_exports_only_admin_contacts_and_monthly_usag
     "caller",
     [
         KeycloakUser(uid="observer", username="observer", roles=[]),
-        AssertedUser(uid="platform-admin", client_id="pod", run_id="run", agent_id="a"),
+        KeycloakUser(
+            uid="ungranted", username="ungranted", roles=["compliance_officer"]
+        ),
+        AssertedUser(
+            uid="compliance-officer", client_id="pod", run_id="run", agent_id="a"
+        ),
     ],
 )
 @pytest.mark.asyncio
-async def test_non_admin_and_asserted_admin_cannot_read_the_inventory(
+async def test_ungranted_and_asserted_callers_cannot_read_the_inventory(
     export_app, caller
 ) -> None:
     app, _, team_store, _, _ = export_app

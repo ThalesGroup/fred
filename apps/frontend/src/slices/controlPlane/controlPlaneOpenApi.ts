@@ -5599,7 +5599,8 @@ export type PlatformRoleRelation =
   | "platform_access_manager"
   | "feature_manager"
   | "prompt_editor"
-  | "trace_reader";
+  | "trace_reader"
+  | "compliance_officer";
 export type PlatformRoleHolder = {
   user: UserSummary;
   relations: PlatformRoleRelation[];
@@ -5842,7 +5843,7 @@ export type FrontendBootstrap = {
   team_admin_charter_enabled: boolean;
   /** True when an OpenSearch KPI store backs the `/kpi` read routes. When false they answer 503, so the frontend hides KPI surfaces. */
   kpi_analytics_available: boolean;
-  /** Whether platform administrators can download the compliance inventory. */
+  /** Whether the deployment supports the compliance inventory export. */
   compliance_export_available?: boolean;
   feature_flags: FrontendFeatureFlags;
   permissions: PermissionSummary;

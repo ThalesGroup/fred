@@ -173,8 +173,12 @@ the Europe/Paris time zone.
 The ZIP contains a workbook of collaborative teams with their administrators
 and member counts, plus a workbook of their assistants with a monthly usage
 sheet. Names and email addresses come from the configured directory. Blank
-usage cells indicate unavailable data. The export is available to platform
-administrators.
+usage cells indicate unavailable data. Platform administrators and holders
+of the **Compliance officer** role can download the export.
+
+A platform administrator can grant and revoke **Compliance officer** in
+**Administration > Platform roles**. This role gives access to the Compliance
+page and its export.
 
 ## A team's analytics
 

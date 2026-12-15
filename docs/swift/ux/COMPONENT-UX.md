@@ -6897,7 +6897,10 @@ why. The dialog reports a changed selection or grant and prompts for a retry.
 
 ## Admin Compliance (2026-12-15)
 
-The platform administrator sees **Compliance** in Administration. The
-usage-period selector offers the last completed calendar month and the last
+Platform administrators and holders of **Compliance officer** see
+**Compliance** in Administration and its guided tour in Discover. Compliance
+is the landing page for a user whose only platform role is Compliance
+officer. Platform administrators manage the role from **Platform roles**.
+
+The usage-period selector offers the last completed calendar month and the last
 12. **Download ZIP export** retrieves the team and agent workbooks together.
-The Discover catalogue offers a guided tour to the same role.

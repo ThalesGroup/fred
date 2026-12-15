@@ -34,6 +34,7 @@ export function useUserCapabilities(): UserCapabilities {
     canDebug,
     canAdmin: roles.includes("platform_admin"),
     complianceExportAvailable: bootstrap?.compliance_export_available === true,
+    canExportCompliance: roles.includes("compliance_officer"),
     canObservePlatform: roles.includes("platform_observer"),
     kpiAnalyticsAvailable: bootstrap?.kpi_analytics_available === true,
     canManageTeams: roles.includes("team_manager"),

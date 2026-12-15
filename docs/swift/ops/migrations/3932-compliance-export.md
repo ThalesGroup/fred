@@ -1,37 +1,50 @@
 ---
 schema: 1
 title: "Add the administration compliance inventory export"
-impact: none
+impact: minor
 configuration: none
-configuration_reason: "The download uses the configured user directory and Analytics store."
-no_action_reason: "The existing team and agent inventory provides the workbook rows without a database change."
+configuration_reason: "Manually managed OpenFGA rollouts can use the existing authorization_model_id setting to select the new model."
 ---
 
 ## Applicability
 
-Existing Fred deployments upgrading to this release.
+Existing Fred deployments upgrading to this release. Compliance requires
+enforced ReBAC.
 
 ## Prerequisites
 
-The downloader needs the platform administrator role.
+For a control plane with `sync_schema_on_init: false`, publish
+`libs/fred-core/fred_core/security/rebac/schema.fga.json` to the shared store
+before deploying the new control plane. Record the new model ID.
 
 ## Configuration
 
-The rollout uses the existing runtime catalogues and the configured KPI store.
+Update existing `authorization_model_id` pins to the new model ID. For a
+control plane that reads the latest model, ensure the new model remains the
+latest throughout the rollout. Pin the new ID if older replicas can still
+publish models to the shared store. With `sync_schema_on_init: true`, each new
+control-plane replica publishes and selects its bundled model at startup.
+The export uses the existing runtime catalogues and KPI store.
 
 ## Upgrade
 
-Deploy the control plane, agent runtimes and frontend normally.
+Roll out the control plane with the new model, then deploy the frontend and
+agent runtimes. After all control-plane replicas are upgraded, a platform
+administrator can optionally grant **Compliance officer** from Platform roles.
+Existing platform administrators already inherit the permission.
 
 ## Validation
 
-Open Administration > Compliance as a platform administrator and download
-the ZIP. Open both workbooks and check the monthly usage tab. Check that the
-download is unavailable to a user who only has an observer role.
+Grant `compliance_officer` to a test user. Confirm Administration opens
+Compliance, the ZIP contains both workbooks, and other administrative pages
+remain restricted. Revoke the role and check the direct export returns 403.
 
 ## Rollback
 
-Use the normal rollback procedure. No storage migration is involved.
+Revoke direct `compliance_officer` grants before rolling back the control
+plane so older replicas can read organization role tuples. Roll back the
+application before restoring a previous pinned model ID. No SQL migration
+is involved.
 
 ## Limitations
 

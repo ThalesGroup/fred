@@ -191,7 +191,12 @@ Le ZIP contient un classeur des équipes collaboratives avec leurs
 administrateurs et leur effectif, ainsi qu'un classeur de leurs assistants
 avec un onglet d'usage mensuel. Les noms et e-mails proviennent de l'annuaire
 configuré. Les cellules d'usage vides signalent des données indisponibles.
-L'export est disponible aux administrateurs de la plateforme.
+Les administrateurs de la plateforme et les titulaires du rôle
+**Responsable conformité** peuvent télécharger l'export.
+
+Un administrateur de la plateforme peut attribuer et retirer ce rôle dans
+**Administration > Rôles plateforme**. Le rôle donne accès à la page
+**Compliance** et à son export.
 
 ## Les analytiques d'une équipe
 

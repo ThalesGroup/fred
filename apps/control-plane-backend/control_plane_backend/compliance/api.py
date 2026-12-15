@@ -10,7 +10,7 @@ from typing import Annotated, Literal
 
 import anyio
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
-from fred_core import ORGANIZATION_ID, KeycloakUser, OrganizationPermission
+from fred_core import ORGANIZATION_ID, KeycloakUser, OrganizationPermission, RebacEngine
 from fred_core.common import TeamId, is_personal_team_ref
 from fred_core.kpi.base_kpi_store import BaseKPIStore
 from fred_core.kpi.kpi_reader_structures import (
@@ -157,7 +157,10 @@ async def export_compliance_inventory(
     if not rebac.enabled:
         raise HTTPException(403, "compliance_export_requires_rebac")
     await rebac.check_user_permission_or_raise(
-        user, OrganizationPermission.CAN_MANAGE_PLATFORM, ORGANIZATION_ID
+        user,
+        OrganizationPermission.CAN_EXPORT_COMPLIANCE,
+        ORGANIZATION_ID,
+        consistency_token=RebacEngine.HIGHER_CONSISTENCY,
     )
     try:
         _exports.acquire_nowait()

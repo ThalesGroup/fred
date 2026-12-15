@@ -12,6 +12,7 @@ export const PLATFORM_ROLES: PlatformRoleRelation[] = [
   "platform_admin",
   "platform_observer",
   "trace_reader",
+  "compliance_officer",
   "team_manager",
   "feature_manager",
   "prompt_editor",
