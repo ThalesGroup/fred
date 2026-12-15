@@ -239,7 +239,7 @@
   border: none;
   border-radius: var(--radius-s);
   background: none;
-  padding: var(--spacing-3xs) var(--spacing-2xs);
+  padding: var(--spacing-3xs) 0;
   max-width: 120px;
   color: var(--on-surface-retreat);
 }
@@ -256,11 +256,23 @@
   display: flex;
   grid-row: 2;
   align-items: center;
+  justify-self: stretch;
+}
+
+/* The links run on through the card, edge to edge, up to the diamond. */
+.checkpointMark::before,
+.checkpointMark::after {
+  flex: 1;
+  background-color: var(--outline-variant);
+  height: 1px;
+  content: "";
 }
 
 .checkpointName {
   grid-row: 3;
   align-self: start;
+  box-sizing: border-box;
+  padding-inline: var(--spacing-2xs);
   max-width: 100%;
   overflow: hidden;
   font: var(--font-label-small);
