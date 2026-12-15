@@ -167,14 +167,19 @@ the same figures and explanations. It contains no names, emails or messages.
 
 In **Administration > Compliance**, choose a usage period and select
 **Download ZIP export**. Choose **Last 12 completed months** for a historical
-export, or **Last completed month** for monthly reporting. The report uses
-the Europe/Paris time zone.
+export, or **Last completed month** for monthly reporting. With **Custom
+period**, enter a start date and an inclusive end date. Select **Until now**
+to include usage through the download time. Dates use the Europe/Paris time
+zone.
 
-The ZIP contains a workbook of collaborative teams with their administrators
-and member counts, plus a workbook of their assistants with a monthly usage
-sheet. Names and email addresses come from the configured directory. Blank
-usage cells indicate unavailable data. Platform administrators and holders
-of the **Compliance officer** role can download the export.
+Each workbook contains one filterable worksheet. The first has a row per
+collaborative team with its administrators and member count. The second has
+a row per assistant and month with inventory and usage fields. The exact
+boundaries appear below the table. Names and email addresses come from the
+configured directory. Blank usage cells indicate unavailable data. The
+attestation and decommissioning dates remain blank until the registry records
+them. Platform administrators and holders of the **Compliance officer** role
+can download the export.
 
 A platform administrator can grant and revoke **Compliance officer** in
 **Administration > Platform roles**. This role gives access to the Compliance

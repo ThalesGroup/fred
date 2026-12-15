@@ -6902,5 +6902,8 @@ Platform administrators and holders of **Compliance officer** see
 is the landing page for a user whose only platform role is Compliance
 officer. Platform administrators manage the role from **Platform roles**.
 
-The usage-period selector offers the last completed calendar month and the last
-12. **Download ZIP export** retrieves the team and agent workbooks together.
+The usage-period selector offers the last completed calendar month, the last
+12 and a custom period. A custom period uses a start date and an inclusive
+end date, with **Until now** available for usage through the download time.
+**Download ZIP export** retrieves two workbooks, each with a single filterable
+worksheet. The first has a row per team. The second has a row per agent and month.

@@ -1899,9 +1899,15 @@
         "period": "Usage period",
         "year": "Last 12 completed months",
         "month": "Last completed month",
+        "custom": "Custom period",
+        "since": "Start date",
+        "until": "End date (inclusive)",
+        "untilNow": "Until now",
         "export": "Download ZIP export",
         "preparing": "Preparing the export...",
         "busy": "Other exports are in progress. Try again shortly.",
+        "invalidRange": "Choose a start date on or before the end date, up to today.",
+        "tooLarge": "This period produces too many rows for one export. Choose a shorter period.",
         "error": "The download failed. Try again."
       },
       "conversationTraces": {
@@ -7041,7 +7047,7 @@
         "summary": "Find teams, their administrators and monthly usage figures.",
         "download": {
           "title": "Download both workbooks",
-          "body": "For the first export, choose Last 12 completed months. For regular reporting, choose Last completed month. Download ZIP export retrieves both workbooks."
+          "body": "Choose a completed month, 12 completed months, or a custom period. In a custom period, Until now includes usage already recorded this month. Download ZIP export retrieves both workbooks."
         }
       },
       "conversation-traces": {

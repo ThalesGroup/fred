@@ -185,12 +185,17 @@ adresses e-mail, ni messages.
 Dans **Administration > Compliance**, choisissez la période d'usage, puis
 cliquez sur **Télécharger l'export ZIP**. Sélectionnez **12 derniers mois
 clos** pour une reprise historique ou **Dernier mois clos** pour le suivi
-mensuel. Les mois suivent le fuseau Europe/Paris.
+mensuel. Avec **Période personnalisée**, indiquez une date de début et une
+date de fin incluse. Cochez **Jusqu'à maintenant** pour arrêter l'usage au
+moment du téléchargement. Les dates suivent le fuseau Europe/Paris.
 
-Le ZIP contient un classeur des équipes collaboratives avec leurs
-administrateurs et leur effectif, ainsi qu'un classeur de leurs assistants
-avec un onglet d'usage mensuel. Les noms et e-mails proviennent de l'annuaire
-configuré. Les cellules d'usage vides signalent des données indisponibles.
+Chaque classeur contient un onglet avec les filtres Excel. Le premier a une
+ligne par équipe collaborative, avec ses administrateurs et son effectif.
+Le second a une ligne par assistant et par mois, avec son inventaire et son
+usage. Les bornes exactes figurent sous le tableau. Les noms et e-mails
+proviennent de l'annuaire configuré. Les cellules d'usage vides signalent
+des données indisponibles. Les dates d'attestation et de décommissionnement
+restent vides tant que le registre ne les renseigne pas.
 Les administrateurs de la plateforme et les titulaires du rôle
 **Responsable conformité** peuvent télécharger l'export.
 

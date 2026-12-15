@@ -5962,13 +5962,23 @@ emits `compliance.inventory.exported` with the actor and aggregate counts.
 - Teams use the collaborative team registry. The member count is the union
   of effective membership roles. Only active team-admin roles are listed
   by name. Details come from the configured directory, with account IDs as
-  a fallback. Agent creators use the same directory.
+  a fallback. The teams workbook contains one filterable row per team with
+  its administrators and agent inventory. Agent creators use the same directory.
 - Agents use the registered managed instances. Suspended and disabled are
-  distinct. A deleted instance leaves the inventory. The attestation date
-  remains blank until the product records an attestation.
+  distinct. A deleted instance leaves the inventory. The `Last attestation`
+  and `Decommissioned at` columns are reserved for these lifecycle dates.
+  Both are blank because the agent registry stores neither date.
 - Monthly usage uses `agent.turn_completed` in the active KPI store, grouped
-  by managed instance ID. `months` defaults to 12 and accepts 1 through 12
-  closed calendar months in Europe/Paris. Missing coverage remains blank.
+  by managed instance ID. The agent workbook has one filterable row per
+  instance and month with the inventory and usage fields. Use `months` for
+  1 through 12 completed calendar months, or pass `since` and `until` together
+  for a custom period. With no parameters the period has 12 completed months.
+  Custom dates follow Europe/Paris and include both selected days. Use `until=now`
+  for the server time at export. A custom period ending today also stops at
+  the export time. The notes below the table record the exact inclusive start
+  and exclusive end. To keep downloads bounded, a period producing more than
+  100,000 usage rows returns 413.
+  Missing coverage remains blank.
   OpenSearch estimates distinct observed accounts. PostgreSQL counts known
   account IDs exactly. KPI outages leave the inventory available and the
   workbook marks usage unavailable.

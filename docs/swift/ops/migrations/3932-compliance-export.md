@@ -36,8 +36,10 @@ Existing platform administrators already inherit the permission.
 ## Validation
 
 Grant `compliance_officer` to a test user. Confirm Administration opens
-Compliance, the ZIP contains both workbooks, and other administrative pages
-remain restricted. Revoke the role and check the direct export returns 403.
+Compliance, the ZIP contains two workbooks with one filterable worksheet each,
+and other administrative pages remain restricted. Download a custom period
+ending now and check the recorded cutoff in the agent workbook. Revoke the
+role and check the direct export returns 403.
 
 ## Rollback
 

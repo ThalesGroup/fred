@@ -3120,6 +3120,8 @@ const injectedRtkApi = api.injectEndpoints({
         url: `/control-plane/v1/admin/compliance/export`,
         params: {
           months: queryArg.months,
+          since: queryArg.since,
+          until: queryArg.until,
           lang: queryArg.lang,
           agents_nickname_singular: queryArg.agentsNicknameSingular,
           agents_nickname_plural: queryArg.agentsNicknamePlural,
@@ -5308,8 +5310,12 @@ export type ResetPlatformDataControlPlaneV1ImportExportResetPostApiResponse =
 export type ResetPlatformDataControlPlaneV1ImportExportResetPostApiArg = void;
 export type ExportComplianceInventoryApiResponse = /** status 200 Successful Response */ Blob;
 export type ExportComplianceInventoryApiArg = {
-  /** Number of closed calendar months. */
+  /** Closed calendar months. Defaults to 12 when dates are omitted. */
   months?: number;
+  /** First day of a custom period in Europe/Paris. */
+  since?: string;
+  /** Inclusive last day in Europe/Paris, or now for the current time. */
+  until?: string | "now";
   lang?: "fr" | "en";
   agentsNicknameSingular?: string;
   agentsNicknamePlural?: string;

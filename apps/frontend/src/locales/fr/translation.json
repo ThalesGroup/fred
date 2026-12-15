@@ -1899,9 +1899,15 @@
         "period": "Période d'usage",
         "year": "12 derniers mois clos",
         "month": "Dernier mois clos",
+        "custom": "Période personnalisée",
+        "since": "Date de début",
+        "until": "Date de fin incluse",
+        "untilNow": "Jusqu'à maintenant",
         "export": "Télécharger l'export ZIP",
         "preparing": "Préparation de l'export...",
         "busy": "Les exports sont occupés. Réessayez dans quelques instants.",
+        "invalidRange": "Choisissez une date de début antérieure ou égale à la fin, sans dépasser aujourd'hui.",
+        "tooLarge": "Cette période produit trop de lignes pour un seul export. Raccourcissez-la.",
         "error": "Le téléchargement a échoué. Réessayez."
       },
       "conversationTraces": {
@@ -7041,7 +7047,7 @@
         "summary": "Consultez les équipes, leurs administrateurs et les chiffres d'usage mensuels.",
         "download": {
           "title": "Téléchargez les deux classeurs",
-          "body": "Pour le premier export, choisissez 12 derniers mois clos. Pour le suivi courant, choisissez Dernier mois clos. Télécharger l'export ZIP récupère les deux classeurs."
+          "body": "Choisissez un mois clos, 12 mois clos ou une période personnalisée. Dans la période personnalisée, Jusqu'à maintenant inclut l'usage déjà enregistré ce mois-ci. Télécharger l'export ZIP récupère les deux classeurs."
         }
       },
       "conversation-traces": {

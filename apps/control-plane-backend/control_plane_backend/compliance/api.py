@@ -5,7 +5,7 @@
 
 import asyncio
 import logging
-from datetime import datetime
+from datetime import date, datetime, time, timedelta
 from typing import Annotated, Literal
 
 import anyio
@@ -28,6 +28,7 @@ from fred_core.kpi.kpi_reader_structures import (
 )
 from fred_core.logs.audit_log import emit_audit_log
 from fred_core.security.oidc import require_own_credential
+from pydantic.json_schema import SkipJsonSchema
 
 from control_plane_backend.app.container import ControlPlaneContainer
 from control_plane_backend.app.dependencies import get_application_container
@@ -35,6 +36,7 @@ from control_plane_backend.compliance.workbook import REPORT_ZONE, build_archive
 from control_plane_backend.kpi.export_texts import AgentLabels
 from control_plane_backend.kpi.presets.analytics_agents import AGENT_TURNS, BY_AGENT_ID
 from control_plane_backend.kpi.presets.common import TOKEN_SUMS
+from control_plane_backend.kpi.utils import bucket_starts
 from control_plane_backend.product.dependencies import (
     build_product_service_dependencies,
 )
@@ -48,17 +50,38 @@ from control_plane_backend.users.service import get_users_by_ids
 
 router = APIRouter(tags=["Compliance"])
 logger = logging.getLogger(__name__)
+# Bound the work of generating a download in the request worker.
+MAX_USAGE_ROWS = 100_000
 # Per-replica admission keeps repeated downloads from monopolizing shared pools.
 _exports = anyio.Semaphore(2)
 
 
-def _closed_months(end: datetime, months: int) -> list[datetime]:
-    """Return each local month boundary preceding the current month."""
-    current = end.year * 12 + end.month - 1
-    return [
-        datetime(index // 12, index % 12 + 1, 1, tzinfo=REPORT_ZONE)
-        for index in range(current - months, current)
-    ]
+def _usage_bounds(
+    now: datetime,
+    months: int | None,
+    since: date | None,
+    until: date | Literal["now"] | None,
+) -> tuple[datetime, datetime]:
+    if since is None and until is None:
+        end = datetime(now.year, now.month, 1, tzinfo=REPORT_ZONE)
+        year, month = divmod(now.year * 12 + now.month - 1 - (months or 12), 12)
+        return datetime(year, month + 1, 1, tzinfo=REPORT_ZONE), end
+
+    if months is not None or since is None or until is None:
+        raise HTTPException(422, "compliance_export_invalid_period")
+    today = now.date()
+    last_day = today if until == "now" else until
+    if not since <= last_day <= today:
+        raise HTTPException(422, "compliance_export_invalid_period")
+    start = datetime.combine(since, time.min, REPORT_ZONE)
+    end = (
+        now
+        if last_day == today
+        else datetime.combine(last_day + timedelta(days=1), time.min, REPORT_ZONE)
+    )
+    if start >= end:
+        raise HTTPException(422, "compliance_export_invalid_period")
+    return start, end
 
 
 async def _monthly_usage(
@@ -114,7 +137,7 @@ async def _monthly_usage(
         month = row.key.get(TIMESTAMP)
         agent_id = row.text(BY_AGENT_ID.name)
         if isinstance(month, datetime) and agent_id:
-            usage[agent_id, month.astimezone(REPORT_ZONE).strftime("%Y-%m")] = (
+            usage[agent_id, month.astimezone(REPORT_ZONE).date().isoformat()[:7]] = (
                 row.count,
                 int(row.number("accounts")),
                 int(row.number("input") + row.number("output"))
@@ -142,8 +165,23 @@ async def export_compliance_inventory(
     container: Annotated[ControlPlaneContainer, Depends(get_application_container)],
     user: Annotated[KeycloakUser, Depends(require_own_credential)],
     months: Annotated[
-        int, Query(ge=1, le=12, description="Number of closed calendar months.")
-    ] = 12,
+        int | SkipJsonSchema[None],
+        Query(
+            ge=1,
+            le=12,
+            description="Closed calendar months. Defaults to 12 when dates are omitted.",
+        ),
+    ] = None,
+    since: Annotated[
+        date | SkipJsonSchema[None],
+        Query(description="First day of a custom period in Europe/Paris."),
+    ] = None,
+    until: Annotated[
+        date | Literal["now"] | SkipJsonSchema[None],
+        Query(
+            description="Inclusive last day in Europe/Paris, or now for the current time."
+        ),
+    ] = None,
     lang: Literal["fr", "en"] = "fr",
     agents_nickname_singular: Annotated[
         str, Query(min_length=1, max_length=200)
@@ -162,15 +200,17 @@ async def export_compliance_inventory(
         ORGANIZATION_ID,
         consistency_token=RebacEngine.HIGHER_CONSISTENCY,
     )
+    now = datetime.now(REPORT_ZONE)
+    start, end = _usage_bounds(now, months, since, until)
+    period = bucket_starts(
+        start, end - timedelta(microseconds=1), "month", REPORT_ZONE.key
+    )
     try:
         _exports.acquire_nowait()
     except anyio.WouldBlock as exc:
         raise HTTPException(429, "compliance_export_busy") from exc
 
     try:
-        now = datetime.now(REPORT_ZONE)
-        end = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
-        period = _closed_months(end, months)
         teams = sorted(
             (
                 team
@@ -180,29 +220,31 @@ async def export_compliance_inventory(
             key=lambda team: (team.name.casefold(), team.id),
         )
         team_ids = [team.id for team in teams]
-        agents_result, memberships_result, usage_result = await asyncio.gather(
+        agents_result, memberships_result = await asyncio.gather(
             container.get_agent_instance_store().list_all(team_ids=team_ids),
             team_admins_and_member_counts(rebac, team_ids),
-            _monthly_usage(container.get_kpi_store(), team_ids, period[0], end),
             return_exceptions=True,
         )
         agents = _read_result(agents_result)
         memberships = _read_result(memberships_result)
-        usage = _read_result(usage_result)
+        if len(agents) * len(period) > MAX_USAGE_ROWS:
+            raise HTTPException(413, "compliance_export_too_large")
         admin_ids = {uid for ids, _ in memberships.values() for uid in ids}
         creator_ids = {agent.created_by for agent in agents if agent.created_by}
         deps = build_product_service_dependencies(container)
-        users_result, templates_result = await asyncio.gather(
+        users_result, templates_result, usage_result = await asyncio.gather(
             get_users_by_ids(
                 admin_ids | creator_ids, build_user_service_dependencies(container)
             ),
             runtime_templates_for_inventory(
                 deps, {agent.source_runtime_id for agent in agents}
             ),
+            _monthly_usage(container.get_kpi_store(), team_ids, start, end),
             return_exceptions=True,
         )
         users = _read_result(users_result)
         templates = _read_result(templates_result)
+        usage = _read_result(usage_result)
         assigned = await assigned_capabilities_for_inventory(deps, agents, templates)
         archive = await anyio.to_thread.run_sync(
             build_archive,
@@ -214,6 +256,8 @@ async def export_compliance_inventory(
             assigned,
             usage,
             period,
+            start,
+            end,
             lang,
             now,
             AgentLabels(agents_nickname_singular, agents_nickname_plural),
@@ -223,7 +267,9 @@ async def export_compliance_inventory(
             actor_uid=user.uid,
             team_count=len(teams),
             agent_count=len(agents),
-            months=months,
+            months=len(period),
+            since=start.isoformat(),
+            until=end.isoformat(),
         )
         return Response(
             archive,

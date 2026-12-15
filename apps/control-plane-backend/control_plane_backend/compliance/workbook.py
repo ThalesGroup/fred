@@ -3,6 +3,7 @@
 
 """Write the two compliance workbooks without retaining their cells in memory."""
 
+from collections import defaultdict
 from collections.abc import Iterable
 from datetime import datetime, timezone
 from io import BytesIO
@@ -15,7 +16,7 @@ from fred_core.teams.metadata_store import TeamMetadata
 from openpyxl import Workbook
 from openpyxl.cell import WriteOnlyCell
 from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
-from openpyxl.styles import Font
+from openpyxl.styles import Alignment, Font
 from openpyxl.utils import get_column_letter
 
 from control_plane_backend.agent_instances.store import AgentInstanceRecord
@@ -24,6 +25,8 @@ from control_plane_backend.product.service import _RuntimeTemplatePayload
 from control_plane_backend.users.schemas import UserSummary
 
 REPORT_ZONE = ZoneInfo("Europe/Paris")
+EXCEL_CELL_LENGTH = 32_767
+EXCEL_CELL_LINE_BREAKS = 253
 type CellValue = str | int | None
 type Lang = Literal["en", "fr"]
 
@@ -38,16 +41,20 @@ def _append_sheet(
     name: str,
     headers: tuple[str, ...],
     rows: Iterable[tuple[CellValue, ...]],
+    notes: tuple[tuple[str, str | None], ...] = (),
 ) -> None:
     """Write a filterable sheet and preserve user-supplied strings as text."""
     sheet = workbook.create_sheet(name)
     sheet.freeze_panes = "A2"
+    wrapped = Alignment(wrap_text=True, vertical="top")
 
     def text_safe_cell(value: CellValue):
         if not isinstance(value, str):
             return WriteOnlyCell(sheet, value=value)
         cell = WriteOnlyCell(sheet, value=ILLEGAL_CHARACTERS_RE.sub("", value))
         cell.data_type = "s"
+        if "\n" in value:
+            cell.alignment = wrapped
         return cell
 
     headings = []
@@ -61,8 +68,21 @@ def _append_sheet(
     sheet.append(headings)
     last_row = 1
     for last_row, row in enumerate(rows, 2):
+        lines = max(
+            (value.count("\n") for value in row if isinstance(value, str)), default=0
+        )
+        if lines:
+            sheet.row_dimensions[last_row].height = min(409, 15 * (lines + 1))
         sheet.append(text_safe_cell(value) for value in row)
+        if lines:
+            del sheet.row_dimensions[
+                last_row
+            ]  # The XML row already carries its height.
     sheet.auto_filter.ref = f"A1:{get_column_letter(len(headers))}{last_row}"
+    if notes:
+        sheet.append(())
+        for note in notes:
+            sheet.append(text_safe_cell(value) for value in note)
 
 
 def _stamp(value: datetime | None) -> str | None:
@@ -84,7 +104,7 @@ def _person_name(person: UserSummary) -> str:
 
 
 def _contact(person: UserSummary) -> str:
-    """Render one administrator's name and directory email in the agent sheet."""
+    """Render one administrator's name and directory email together."""
     name = _person_name(person)
     return f"{name} <{person.email}>" if person.email else name
 
@@ -96,6 +116,38 @@ def _listed(values: list[str] | None, empty: str) -> str | None:
     return ", ".join(sorted(set(values))) or empty
 
 
+def _split_list(entries: Iterable[tuple[str, str]]) -> list[tuple[str, str]]:
+    """Keep names and IDs together across as many Excel cells as needed."""
+    parts = []
+    current = ("", "")
+    for label, uid in entries:
+        if not current[1]:
+            current = (label, uid)
+            continue
+        combined = (f"{current[0]}\n{label}", f"{current[1]}\n{uid}")
+        if any(
+            len(value) > EXCEL_CELL_LENGTH or value.count("\n") > EXCEL_CELL_LINE_BREAKS
+            for value in combined
+        ):
+            parts.append(current)
+            current = (label, uid)
+        else:
+            current = combined
+    return [*parts, current]
+
+
+def _list_headers(labels: tuple[str, ...], count: int) -> Iterable[str]:
+    yield from labels
+    for index in range(2, count + 1):
+        yield from (f"{label} ({index})" for label in labels)
+
+
+def _list_cells(parts: list[tuple[str, str]], count: int) -> Iterable[CellValue]:
+    for part in parts:
+        yield from part
+    yield from (None,) * (2 * (count - len(parts)))
+
+
 def build_archive(
     teams: list[TeamMetadata],
     agents: list[AgentInstanceRecord],
@@ -105,6 +157,8 @@ def build_archive(
     assigned: dict[str, list[str] | None],
     usage: dict[tuple[str, str], tuple[int, int, int | None]] | None,
     period: list[datetime],
+    since: datetime,
+    until: datetime,
     lang: Lang,
     generated_at: datetime,
     labels: AgentLabels,
@@ -126,6 +180,33 @@ def build_archive(
             agent.agent_instance_id,
         ),
     )
+    agents_by_team: dict[TeamId, list[AgentInstanceRecord]] = defaultdict(list)
+    for item in agents:
+        agents_by_team[item.team_id].append(item)
+    admins_by_team = {
+        team.id: _split_list(
+            (_contact(admin), admin.id)
+            for admin in sorted(
+                map(person, memberships[team.id][0]),
+                key=lambda user: (_person_name(user).casefold(), user.id),
+            )
+        )
+        for team in teams
+    }
+    agent_lists = {
+        team.id: _split_list(
+            (agent.display_name, agent.agent_instance_id)
+            for agent in agents_by_team[team.id]
+        )
+        for team in teams
+    }
+    admin_columns = max(map(len, admins_by_team.values()), default=1)
+    agent_columns = max(map(len, agent_lists.values()), default=1)
+    contacts_by_team = {
+        team_id: [contacts for contacts, _ in parts]
+        + [None] * (admin_columns - len(parts))
+        for team_id, parts in admins_by_team.items()
+    }
     team = t("Team", "Équipe")
     team_id = t("Team ID", "Identifiant de l'équipe")
     agent = labels.singular
@@ -150,6 +231,17 @@ def build_archive(
             t("Joining mode", "Mode d'adhésion"),
             members,
             created,
+            *_list_headers(
+                (
+                    admins,
+                    t("Administrator account IDs", "Identifiants des administrateurs"),
+                ),
+                admin_columns,
+            ),
+            *_list_headers(
+                (labels.plural, t(f"{agent} IDs", f"Identifiants - {labels.plural}")),
+                agent_columns,
+            ),
         ),
         (
             (
@@ -162,61 +254,28 @@ def build_archive(
                 item.joining_mode.value,
                 memberships[item.id][1],
                 _stamp(item.created_at),
+                *_list_cells(admins_by_team[item.id], admin_columns),
+                *_list_cells(agent_lists[item.id], agent_columns),
             )
             for item in teams
         ),
     )
-    _append_sheet(
-        teams_book,
-        t("Administrators", "Administrateurs"),
-        (
-            team,
-            team_id,
-            t("Name", "Nom"),
-            t("Email", "E-mail"),
-            t("Account ID", "Identifiant du compte"),
-        ),
-        (
-            (item.name, item.id, _person_name(admin), admin.email, admin.id)
-            for item in teams
-            for admin in sorted(
-                map(person, memberships[item.id][0]),
-                key=lambda user: (_person_name(user).casefold(), user.id),
-            )
-        ),
-    )
-    _append_sheet(
-        teams_book,
-        t("Inventory by team", "Inventaire par équipe"),
-        (team, team_id, agent, agent_id),
-        (
-            (
-                team_by_id[item.team_id].name,
-                item.team_id,
-                item.display_name,
-                item.agent_instance_id,
-            )
-            for item in agents
-        ),
-    )
+
+    month_labels = [month.date().isoformat()[:7] for month in period]
+    usage_rows = usage or {}
 
     def agent_rows() -> Iterable[tuple[CellValue, ...]]:
         for item in agents:
             template = templates.get((item.source_runtime_id, item.source_agent_id))
             creator = person(item.created_by) if item.created_by else None
-            admin_ids, member_count = memberships[item.team_id]
             status = t("Disabled", "Désactivé")
             if item.is_suspended:
                 status = t("Suspended", "Suspendu")
             elif item.enabled:
                 status = t("Active", "Actif")
-            yield (
-                team_by_id[item.team_id].name,
-                item.team_id,
-                "\n".join(sorted(_contact(person(uid)) for uid in admin_ids)),
-                member_count,
-                item.display_name,
-                item.agent_instance_id,
+            details = (
+                *contacts_by_team[item.team_id],
+                memberships[item.team_id][1],
                 item.description,
                 status,
                 item.suspension_reason,
@@ -228,8 +287,22 @@ def build_archive(
                 _person_name(creator) if creator else None,
                 creator.email if creator else None,
                 _stamp(item.updated_at),
-                None,  # Attestation has no timestamp in the agent registry.
+                # Reserved for the lifecycle dates once they are recorded.
+                None,
+                None,
             )
+            for month in month_labels:
+                yield (
+                    team_by_id[item.team_id].name,
+                    item.team_id,
+                    item.display_name,
+                    item.agent_instance_id,
+                    month,
+                    *usage_rows.get(
+                        (item.agent_instance_id, month), (None, None, None)
+                    ),
+                    *details,
+                )
 
     agents_book = Workbook(write_only=True)
     _append_sheet(
@@ -238,10 +311,14 @@ def build_archive(
         (
             team,
             team_id,
-            admins,
-            members,
             agent,
             agent_id,
+            t("Month", "Mois"),
+            t("Observed turns", "Tours observés"),
+            t("Distinct observed accounts", "Comptes distincts observés"),
+            t("Recorded tokens", "Jetons enregistrés"),
+            *_list_headers((admins,), admin_columns),
+            members,
             description,
             t("Status", "État"),
             t("Suspension reason", "Motif de suspension"),
@@ -254,47 +331,20 @@ def build_archive(
             t("Creator email", "E-mail du créateur"),
             t("Last modified", "Dernière modification"),
             t("Last attestation", "Dernière attestation"),
+            t("Decommissioned at", "Date de décommissionnement"),
         ),
         agent_rows(),
-    )
-    month_labels = [month.strftime("%Y-%m") for month in period]
-    usage_rows = usage or {}
-    _append_sheet(
-        agents_book,
-        t("Monthly usage", "Usage mensuel"),
-        (
-            team,
-            team_id,
-            agent,
-            agent_id,
-            t("Month", "Mois"),
-            t("Observed turns", "Tours observés"),
-            t("Distinct observed accounts", "Comptes distincts observés"),
-            t("Recorded tokens", "Jetons enregistrés"),
-        ),
-        (
-            (
-                team_by_id[item.team_id].name,
-                item.team_id,
-                item.display_name,
-                item.agent_instance_id,
-                month,
-                *usage_rows.get((item.agent_instance_id, month), (None, None, None)),
-            )
-            for month in month_labels
-            for item in agents
-        ),
-    )
-    _append_sheet(
-        agents_book,
-        t("About", "À propos"),
-        (t("Field", "Champ"), t("Value", "Valeur")),
-        (
+        notes=(
             (t("Generated at", "Généré le"), _stamp(generated_at)),
             (
                 t("Reporting months", "Mois couverts par la demande"),
                 f"{month_labels[0]} - {month_labels[-1]} ({REPORT_ZONE.key})",
             ),
+            (
+                t("Usage start (inclusive)", "Début de l'usage (inclus)"),
+                since.isoformat(),
+            ),
+            (t("Usage end (exclusive)", "Fin de l'usage (exclue)"), until.isoformat()),
             (
                 t("KPI source", "Source KPI"),
                 t("Unavailable", "Indisponible")
@@ -323,10 +373,13 @@ def build_archive(
                 ),
             ),
             (
-                t("Attestation", "Attestation"),
                 t(
-                    "The agent registry has no attestation timestamp.",
-                    "Le registre des agents ne contient aucune date d'attestation.",
+                    "Attestation and decommissioning",
+                    "Attestation et décommissionnement",
+                ),
+                t(
+                    "The agent registry does not record either date.",
+                    "Ces deux dates ne sont pas renseignées dans le registre.",
                 ),
             ),
         ),
