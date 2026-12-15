@@ -37,10 +37,9 @@ phases:
         inputs: [expected:dce]
         deliverables: [{ key: synthese_dce, name: Synthèse du DCE }]
         review_by: direction
-    checkpoint: { name: Go / No-Go, by: direction, requires: [synthese_dce] }
   - key: memoire
     name: Mémoire technique
-    needs: [qualification]
+    needs: [go_no_go]
     context: Répondre point par point au CCTP, citer nos références.
     activities:
       - key: rediger
@@ -49,23 +48,17 @@ phases:
         inputs: [deliverable:synthese_dce, expected:dce]
         deliverables: [{ key: memoire, name: Mémoire technique }]
         review_by: chef_offre
-    checkpoint:
-      name: Revue du mémoire
-      by: [direction, chef_offre]
-      criteria: [Toutes les exigences du CCTP sont traitées]
-      requires: [memoire]
   - key: chiffrage
     name: Chiffrage
-    needs: [qualification]
+    needs: [go_no_go]
     activities:
       - key: bpu
         name: Établir le BPU
         deliverables: [{ key: offre_financiere, name: Offre financière }]
         review_by: direction
-    checkpoint: { name: Validation du prix, by: direction, criteria: [Prix cohérent avec la marge] }
   - key: depot
     name: Relecture et dépôt
-    needs: [memoire, chiffrage]
+    needs: [revue_offre]
     activities:
       - key: verifier_ccap
         name: Vérifier les clauses du CCAP
@@ -81,6 +74,14 @@ phases:
       - key: deposer
         name: Déposer sur la plateforme acheteur
         inputs: [deliverable:memoire, deliverable:offre_financiere]
+checkpoints:
+  - { key: go_no_go, name: Go / No-Go, needs: [qualification], by: direction, requires: [synthese_dce] }
+  - key: revue_offre
+    name: Revue de l'offre
+    needs: [memoire, chiffrage]
+    by: [direction, chef_offre]
+    criteria: [Toutes les exigences du CCTP sont traitées, Prix cohérent avec la marge]
+    requires: [memoire, offre_financiere]
 completion:
   by: direction
   criteria: [Dépôt confirmé par la plateforme acheteur]
@@ -114,10 +115,25 @@ export const DEMO_VIEW_STATE: ProcessViewState = {
   status: "running",
   current_phase: "memoire",
   phases: {
-    qualification: { status: "go", done: 1, total: 1, actions: [], comment: "Marge visée 18 %" },
+    qualification: { status: "validated", done: 1, total: 1, actions: [], comment: "Marge visée 18 %" },
     memoire: { status: "in_progress", done: 0, total: 1, actions: [] },
-    chiffrage: { status: "in_progress", done: 1, total: 1, actions: ["decide_go", "decide_no_go"] },
+    chiffrage: { status: "in_progress", done: 1, total: 1, actions: ["validate_phase"] },
     depot: { status: "locked", done: 0, total: 3, actions: [] },
+  },
+  checkpoints: {
+    go_no_go: {
+      status: "go",
+      actions: [],
+      record: {
+        recorded_by: "Camille L.",
+        decided_on: "2026-12-14",
+        conditions: null,
+        participants: [],
+        comment: null,
+        minutes_document_id: null,
+      },
+    },
+    revue_offre: { status: "locked", actions: [] },
   },
   activities: {
     analyser_dce: {

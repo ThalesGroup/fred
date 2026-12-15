@@ -61,6 +61,8 @@ function denialNotice(denial: AgentActionDenial, t: TFunction): string {
       return t("rework.processes.project.deciderOnly", { role: denial.role });
     case "phase_decided":
       return t("rework.processes.project.phaseDecided", { phase: denial.phase });
+    case "checkpoint_decided":
+      return t("rework.processes.project.checkpointDecided", { checkpoint: denial.checkpoint });
     case "process_finished":
       return t("rework.processes.project.processFinished");
     default:

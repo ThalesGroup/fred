@@ -9,6 +9,7 @@ import type {
   ActionDenial,
   ActionKind,
   CheckpointRecord,
+  CheckpointStatus,
   InputView,
   PhaseStatus,
   ProcessActivityStatus,
@@ -17,7 +18,7 @@ import type {
   ProcessStatus,
 } from "../../../../slices/controlPlane/controlPlaneOpenApi";
 
-export type { CheckpointRecord, InputView, ProcessActivityStatus, ProcessDiagnostic, ProcessStatus };
+export type { CheckpointRecord, CheckpointStatus, InputView, ProcessActivityStatus, ProcessDiagnostic, ProcessStatus };
 
 /** Where an advised agent comes from; `to_create` is a `process/<key>` entry not created yet. */
 export type ProcessAgentOrigin = "organization" | "team" | "project" | "to_create";
@@ -92,9 +93,10 @@ export type ProcessActivityAction = Extract<
   ActionKind,
   "start_activity" | "cancel_activity" | "finish_activity" | "validate_activity" | "reopen_activity" | "skip_activity"
 >;
-export type ProcessPhaseAction = Extract<
+export type ProcessPhaseAction = Extract<ActionKind, "validate_phase" | "skip_phase" | "reopen_phase">;
+export type ProcessCheckpointAction = Extract<
   ActionKind,
-  "validate_phase" | "decide_go" | "decide_go_with_conditions" | "decide_no_go" | "skip_phase" | "reopen_phase"
+  "decide_go" | "decide_go_with_conditions" | "decide_no_go" | "reopen_checkpoint"
 >;
 export type ProcessActionKind = ActionKind;
 export type { ActionDenial };
@@ -121,12 +123,21 @@ export interface ProcessViewState {
       denied?: ProcessDeniedAction<ProcessPhaseAction>[];
       decided_by?: string | null;
       comment?: string | null;
-      /** The checkpoint's recorded decision, while the phase stays decided. */
-      checkpoint?: CheckpointRecord | null;
-      /** File name of the decision's minutes, while the document exists. */
-      minutes_name?: string | null;
       /** The phase's page in the project wiki, while it exists. */
       wiki_page_id?: string | null;
+    }
+  >;
+  checkpoints: Record<
+    string,
+    {
+      status: CheckpointStatus;
+      actions: ProcessCheckpointAction[];
+      /** Shown disabled, with the reason. */
+      denied?: ProcessDeniedAction<ProcessCheckpointAction>[];
+      /** The recorded decision, while it stands. */
+      record?: CheckpointRecord | null;
+      /** File name of the decision's minutes, while the document exists. */
+      minutes_name?: string | null;
     }
   >;
   activities: Record<
@@ -161,7 +172,7 @@ export interface ProcessViewState {
 /** What the project view asks the page to send; the page adds request id and state revision. */
 export interface ProcessActionInput {
   action: ProcessActionKind;
-  /** Phase or activity key; empty for `complete_process`. */
+  /** Phase, checkpoint or activity key; empty for `complete_process`. */
   target: string;
   comment?: string;
   /** For `link_deliverable`: a project document; absent removes the link. For a

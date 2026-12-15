@@ -100,7 +100,7 @@ it("says why the process refused a link, in the Process page's words", async () 
       failure: {
         code: "process_refused",
         message: "",
-        denial: { reason: "phase_decided", role: null, phase: "Qualification" },
+        denial: { reason: "phase_decided", role: null, phase: "Qualification", checkpoint: null },
       },
     },
     false,

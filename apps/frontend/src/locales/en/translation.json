@@ -8603,8 +8603,8 @@
         "saveFailed": "Not saved",
         "conflict": "The process was changed elsewhere: its latest version was reloaded.",
         "activityNumber": "Activity {{number}}",
-        "noCheckpoint": "Without a decision point, any member who can write validates the phase.",
-        "addCheckpoint": "Add a decision point",
+        "noCheckpoint": "No decision point after this phase: what follows starts once it is validated.",
+        "addCheckpoint": "Add a decision point after this phase",
         "checkpointDefaultName": "Decision point",
         "removeCheckpoint": "Remove the decision point {{name}}",
         "addDecider": "Add a decider",
@@ -8773,7 +8773,7 @@
         "deciderOnly": "Only the {{role}} role or the project Owner can do this",
         "phaseDecided": "Phase {{phase}} is decided: reopen it first",
         "processFinished": "The process is finished: reopen one of its phases first",
-        "noGoConfirm": "Are you sure you want to stop the process? No activity or phase will be able to move forward until this phase is reopened.",
+        "noGoConfirm": "Are you sure you want to stop the process? No activity or phase will be able to move forward until this decision is reopened.",
         "openDocument": "Open the document",
         "inputMissing": "This document is not linked yet",
         "inputNotValidated": "Linked, waiting for validation",
@@ -8783,7 +8783,8 @@
         "required": "Required",
         "optional": "Optional",
         "wikiPage": "Wiki page",
-        "createWikiPage": "Create the wiki page"
+        "createWikiPage": "Create the wiki page",
+        "checkpointDecided": "Decision point {{checkpoint}} is decided: reopen it first"
       },
       "checkpoint": {
         "title": "Decision point",
@@ -8793,12 +8794,12 @@
           "go_with_conditions": "Go with conditions",
           "no_go": "No-Go"
         },
-        "after": "After phase {{phase}}",
+        "after": "After {{phases}}",
         "what": "What this decision point checks",
         "deciders": "Deciders",
         "criteria": "Criteria",
         "requires": "Required deliverables",
-        "excused": "Activity skipped: this deliverable is no longer required",
+        "excused": "Activity or phase skipped: this deliverable is no longer required",
         "decision": "Decision",
         "recordedBy": "Decision of {{date}}, recorded by {{name}}",
         "conditions": "Conditions",
@@ -8814,7 +8815,10 @@
         "record": "Record the decision",
         "dateRequired": "Enter the decision date",
         "conditionsRequired": "Enter the conditions of the Go",
-        "commentRequired": "A No-Go needs a comment"
+        "commentRequired": "A No-Go needs a comment",
+        "phasesFirst": "Finish first: {{phases}}",
+        "reopenReason": "Give the reason for reopening",
+        "reopenHint": "Reopening cancels this decision and what followed it: the phases after it lock again until a new decision."
       },
       "actions": {
         "start_activity": "Start",
@@ -8829,16 +8833,14 @@
         "decide_no_go": "No-Go",
         "skip_phase": "Skip the phase",
         "reopen_phase": "Reopen the phase",
-        "complete_process": "Complete the process"
+        "complete_process": "Complete the process",
+        "reopen_checkpoint": "Reopen the decision"
       },
       "phaseStatus": {
         "locked": "Locked",
         "ready": "Ready",
         "in_progress": "In progress",
         "validated": "Validated",
-        "go": "Go",
-        "go_with_conditions": "Go with conditions",
-        "no_go": "No-Go",
         "skipped": "Skipped"
       },
       "activityStatus": {
@@ -8891,7 +8893,10 @@
         "agent_to_create": "Agent to create",
         "team_agent_added": "Team agent added to the project",
         "team_agent_unavailable": "Team agent not found",
-        "role_without_member": "Role without a member"
+        "role_without_member": "Role without a member",
+        "checkpoint_added": "Decision point added",
+        "checkpoint_removed": "Decision point removed",
+        "decided_checkpoint_modified": "Decided decision point changed"
       },
       "errors": {
         "create": "Could not create the process",
@@ -8920,13 +8925,16 @@
           "activity_skipped": "Activity skipped",
           "phase_validated": "Phase validated",
           "phase_go": "Go",
-          "phase_go_with_conditions": "Go with conditions",
           "phase_no_go": "No-Go",
           "phase_skipped": "Phase skipped",
           "phase_reopened": "Phase reopened",
           "process_completed": "Process completed",
           "deliverable_linked": "Deliverable linked",
-          "deliverable_unlinked": "Deliverable unlinked"
+          "deliverable_unlinked": "Deliverable unlinked",
+          "checkpoint_go": "Go",
+          "checkpoint_go_with_conditions": "Go with conditions",
+          "checkpoint_no_go": "No-Go",
+          "checkpoint_reopened": "Decision reopened"
         },
         "close": "Close"
       },
@@ -8938,7 +8946,8 @@
         "deliverable_link_removed": "The link to the document goes; the document stays in the project.",
         "agent_to_create": "This agent will be created in the project.",
         "team_agent_unavailable": "This agent no longer exists in the team: it is removed from the process.",
-        "role_without_member": "Its validations wait until someone is assigned."
+        "role_without_member": "Its validations wait until someone is assigned.",
+        "decided_checkpoint_modified": "This decision point is decided: reopen it before changing it."
       },
       "roles": {
         "title": "Process roles",

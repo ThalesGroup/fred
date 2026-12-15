@@ -1,12 +1,12 @@
 // Copyright Thales 2026
 // SPDX-License-Identifier: Apache-2.0
 
-// A phase's checkpoint, opened from its diamond on the band: what it checks
-// (criteria, required deliverables, deciders), then either the decision form or
-// the recorded decision. One person records the committee's decision; there is
-// no vote per member.
+// A checkpoint, opened from its diamond on the band: what it decides on (its
+// phases, criteria, required deliverables, deciders), then either the decision
+// form or the recorded decision, which its deciders can reopen. One person records
+// the committee's decision; there is no vote per member.
 
-import { useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import Button from "@shared/atoms/Button/Button";
 import ButtonGroup from "@shared/atoms/ButtonGroup/ButtonGroup";
@@ -17,11 +17,11 @@ import TextInput from "@shared/atoms/TextInput/TextInput";
 import { Dialog } from "@shared/molecules/Dialog/Dialog";
 import Select from "@shared/molecules/Select/Select";
 import { ProcessItem, ProcessItemGroup } from "./ProcessItem";
-import type { ProcessCheckpoint, ProcessPhase } from "./processYaml";
-import type { ProcessActionInput, ProcessMember, ProcessPhaseAction, ProcessViewState } from "./processTypes";
+import type { ProcessCheckpoint } from "./processYaml";
+import type { ProcessActionInput, ProcessCheckpointAction, ProcessMember, ProcessViewState } from "./processTypes";
 import styles from "./CheckpointDialog.module.css";
 
-type Outcome = Extract<ProcessPhaseAction, "decide_go" | "decide_go_with_conditions" | "decide_no_go">;
+type Outcome = Exclude<ProcessCheckpointAction, "reopen_checkpoint">;
 const OUTCOMES: Outcome[] = ["decide_go", "decide_go_with_conditions", "decide_no_go"];
 /** The diamond's and the badge's state: upcoming until a decision is recorded. */
 export type CheckpointState = "upcoming" | "go" | "go_with_conditions" | "no_go";
@@ -44,8 +44,9 @@ const today = () => {
 };
 
 export interface CheckpointDialogProps {
-  phase: ProcessPhase & { checkpoint: ProcessCheckpoint };
+  checkpoint: ProcessCheckpoint;
   state: ProcessViewState;
+  phaseName: (key: string) => string;
   roleName: (key: string) => string;
   deliverableName: (key: string) => string;
   /** A required deliverable whose activity was skipped is no longer owed. */
@@ -54,21 +55,22 @@ export interface CheckpointDialogProps {
   personName: (id: string) => string;
   /** Project members who can take part in a decision. */
   members: ProcessMember[];
-  /** Why this person cannot record the outcome now; undefined when they can. */
-  whyNot: (action: ProcessPhaseAction) => string | undefined;
+  /** Why this person cannot take the action now; undefined when they can. */
+  whyNot: (action: ProcessCheckpointAction) => string | undefined;
   readOnly: boolean;
   busy: boolean;
   /** Opens a project document picker for the minutes, drawn above this dialog. */
   renderDocumentPicker?: (picker: { onPick: (id: string, name: string) => void; onCancel: () => void }) => ReactNode;
   onOpenDocument?: (documentId: string, fileName?: string) => void;
-  /** Records the decision; `onDone` runs once the server accepted it. */
+  /** Records the decision or reopens it; `onDone` runs once the server accepted it. */
   onDecide: (input: ProcessActionInput, onDone: () => void) => void;
   onClose: () => void;
 }
 
 export function CheckpointDialog({
-  phase,
+  checkpoint,
   state,
+  phaseName,
   roleName,
   deliverableName,
   excused,
@@ -84,12 +86,18 @@ export function CheckpointDialog({
   onClose,
 }: CheckpointDialogProps) {
   const { t, i18n } = useTranslation();
-  const { checkpoint } = phase;
-  const view = state.phases[phase.key];
+  const view = state.checkpoints[checkpoint.key];
   const current = checkpointState(view?.status);
-  const record = current === "upcoming" ? null : view?.checkpoint;
-  const open = view?.status === "ready" || view?.status === "in_progress";
-  const deciding = !readOnly && open;
+  const record = current === "upcoming" ? null : view?.record;
+  const deciding = !readOnly && view?.status === "ready";
+  // A recorded decision can be reopened by its deciders, with a reason.
+  const offered = [...(view?.actions ?? []), ...(view?.denied ?? []).map((item) => item.action)];
+  const canReopen = !readOnly && !!record && offered.includes("reopen_checkpoint");
+  const [reopening, setReopening] = useState(false);
+  const reasonField = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    if (reopening) reasonField.current?.focus();
+  }, [reopening]);
 
   const [outcome, setOutcome] = useState<Outcome>("decide_go");
   const [decidedOn, setDecidedOn] = useState(today);
@@ -100,14 +108,15 @@ export function CheckpointDialog({
   const [picking, setPicking] = useState(false);
   const pickButton = useRef<HTMLButtonElement>(null);
 
-  const reason = whyNot(outcome);
-  const missingText =
-    (!decidedOn && t("rework.processes.checkpoint.dateRequired")) ||
-    (outcome === "decide_go_with_conditions" &&
-      !conditions.trim() &&
-      t("rework.processes.checkpoint.conditionsRequired")) ||
-    (outcome === "decide_no_go" && !comment.trim() && t("rework.processes.checkpoint.commentRequired")) ||
-    undefined;
+  const reason = whyNot(reopening ? "reopen_checkpoint" : outcome);
+  const missingText = reopening
+    ? (!comment.trim() && t("rework.processes.checkpoint.reopenReason")) || undefined
+    : (!decidedOn && t("rework.processes.checkpoint.dateRequired")) ||
+      (outcome === "decide_go_with_conditions" &&
+        !conditions.trim() &&
+        t("rework.processes.checkpoint.conditionsRequired")) ||
+      (outcome === "decide_no_go" && !comment.trim() && t("rework.processes.checkpoint.commentRequired")) ||
+      undefined;
   const deciders = checkpoint.by.length
     ? checkpoint.by.map(roleName).join(", ")
     : t("rework.processes.editor.everyone");
@@ -117,19 +126,22 @@ export function CheckpointDialog({
   // The dialog stays open on a refusal, with what the person typed.
   const submit = () =>
     onDecide(
-      {
-        action: outcome,
-        target: phase.key,
-        comment: comment.trim() || undefined,
-        document_id: minutes?.id,
-        decision: {
-          decided_on: decidedOn,
-          conditions: outcome === "decide_go_with_conditions" ? conditions.trim() : undefined,
-          participants,
-        },
-      },
+      reopening
+        ? { action: "reopen_checkpoint", target: checkpoint.key, comment: comment.trim() }
+        : {
+            action: outcome,
+            target: checkpoint.key,
+            comment: comment.trim() || undefined,
+            document_id: minutes?.id,
+            decision: {
+              decided_on: decidedOn,
+              conditions: outcome === "decide_go_with_conditions" ? conditions.trim() : undefined,
+              participants,
+            },
+          },
       onClose,
     );
+  const acting = deciding || reopening;
 
   const requirement = (key: string) => {
     const link = state.deliverables[key];
@@ -156,13 +168,17 @@ export function CheckpointDialog({
         titleAddon={
           <StatusBadge label={t(`rework.processes.checkpoint.state.${current}`)} tone={CHECKPOINT_TONES[current]} />
         }
-        confirmLabel={t("rework.processes.checkpoint.record")}
-        confirmColor={outcome === "decide_no_go" ? "error" : outcome === "decide_go" ? "success" : "primary"}
-        hideConfirm={!deciding}
-        cancelLabel={deciding ? undefined : t("rework.processes.roles.close")}
+        confirmLabel={t(
+          reopening ? "rework.processes.actions.reopen_checkpoint" : "rework.processes.checkpoint.record",
+        )}
+        confirmColor={
+          reopening ? "primary" : outcome === "decide_no_go" ? "error" : outcome === "decide_go" ? "success" : "primary"
+        }
+        hideConfirm={!acting}
+        cancelLabel={acting ? undefined : t("rework.processes.roles.close")}
         confirmDisabled={!!reason || !!missingText}
         footerStart={
-          deciding && (reason || missingText) ? <span className={styles.meta}>{reason ?? missingText}</span> : undefined
+          acting && (reason || missingText) ? <span className={styles.meta}>{reason ?? missingText}</span> : undefined
         }
         busy={busy}
         maxWidth={560}
@@ -171,7 +187,12 @@ export function CheckpointDialog({
       >
         <div className={styles.body}>
           <section className={styles.section} aria-label={t("rework.processes.checkpoint.what")}>
-            <span className={styles.kicker}>{t("rework.processes.checkpoint.after", { phase: phase.name })}</span>
+            <span className={styles.kicker}>
+              {t("rework.processes.checkpoint.after", {
+                phases: checkpoint.needs.map(phaseName).join(` ${t("rework.processes.and")} `),
+              })}
+            </span>
+            {checkpoint.description && <span className={styles.text}>{checkpoint.description}</span>}
             <span className={styles.line}>
               <span className={styles.label}>{t("rework.processes.checkpoint.deciders")}</span>
               <span className={styles.text}>{deciders}</span>
@@ -191,9 +212,11 @@ export function CheckpointDialog({
                 </ul>
               </div>
             )}
-            <ProcessItemGroup label={t("rework.processes.checkpoint.requires")}>
-              {checkpoint.requires.map(requirement)}
-            </ProcessItemGroup>
+            {checkpoint.requires.length > 0 && (
+              <ProcessItemGroup label={t("rework.processes.checkpoint.requires")}>
+                {checkpoint.requires.map(requirement)}
+              </ProcessItemGroup>
+            )}
           </section>
 
           {record && (
@@ -241,6 +264,27 @@ export function CheckpointDialog({
                   )}
                 </ProcessItem>
               )}
+              {canReopen && !reopening && (
+                <span>
+                  <Button size="small" color="primary" variant="outlined" onClick={() => setReopening(true)}>
+                    {t("rework.processes.actions.reopen_checkpoint")}
+                  </Button>
+                </span>
+              )}
+            </section>
+          )}
+
+          {reopening && (
+            <section className={styles.section} aria-label={t("rework.processes.actions.reopen_checkpoint")}>
+              <span className={styles.text}>{t("rework.processes.checkpoint.reopenHint")}</span>
+              <TextArea
+                ref={reasonField}
+                label={t("rework.processes.project.comment")}
+                value={comment}
+                rows={3}
+                required
+                onChange={(event) => setComment(event.target.value)}
+              />
             </section>
           )}
 

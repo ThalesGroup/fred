@@ -26,6 +26,7 @@ import type {
   AvailableProcess,
   ProcessActivityAction,
   ProcessApplyPlan,
+  ProcessCheckpointAction,
   ProcessChange,
   ProcessDeniedAction,
   ProcessMember,
@@ -93,13 +94,12 @@ const ACTIVITY_ACTIONS: ProcessActivityAction[] = [
   "reopen_activity",
   "skip_activity",
 ];
-const PHASE_ACTIONS: ProcessPhaseAction[] = [
-  "validate_phase",
+const PHASE_ACTIONS: ProcessPhaseAction[] = ["validate_phase", "skip_phase", "reopen_phase"];
+const CHECKPOINT_ACTIONS: ProcessCheckpointAction[] = [
   "decide_go",
   "decide_go_with_conditions",
   "decide_no_go",
-  "skip_phase",
-  "reopen_phase",
+  "reopen_checkpoint",
 ];
 const only = <T extends ActionKind>(allowed: T[], actions: ActionKind[]) =>
   actions.filter((action): action is T => (allowed as ActionKind[]).includes(action));
@@ -133,11 +133,21 @@ export function toViewState(
           actions: only(PHASE_ACTIONS, phase.actions),
           denied: onlyDenied(PHASE_ACTIONS, phase.denied),
           comment: latestComment(phase.key),
-          checkpoint: phase.checkpoint ?? null,
-          minutes_name: phase.checkpoint?.minutes_document_id
-            ? (documentNames.get(phase.checkpoint.minutes_document_id) ?? null)
-            : null,
           wiki_page_id: wikiPages?.phases?.[phase.key] ?? null,
+        },
+      ]),
+    ),
+    checkpoints: Object.fromEntries(
+      (view.checkpoints ?? []).map((checkpoint) => [
+        checkpoint.key,
+        {
+          status: checkpoint.status,
+          actions: only(CHECKPOINT_ACTIONS, checkpoint.actions),
+          denied: onlyDenied(CHECKPOINT_ACTIONS, checkpoint.denied),
+          record: checkpoint.record ?? null,
+          minutes_name: checkpoint.record?.minutes_document_id
+            ? (documentNames.get(checkpoint.record.minutes_document_id) ?? null)
+            : null,
         },
       ]),
     ),
@@ -195,6 +205,7 @@ export function processLabels(...definitions: (ProcessDefinition | undefined)[])
     for (const role of definition.roles) labels.set(role.key, role.name);
     for (const agent of definition.agents) labels.set(agent.key, agent.name);
     for (const document of definition.expected) labels.set(document.key, document.name);
+    for (const checkpoint of definition.checkpoints) labels.set(checkpoint.key, checkpoint.name);
     for (const phase of definition.phases) {
       labels.set(phase.key, phase.name);
       for (const activity of phase.activities) {
@@ -271,8 +282,8 @@ export const toRoleHolders = (members: SpaceMember[]): ProcessMember[] =>
 /** Roles that validate an activity, decide a checkpoint or complete the process (mirror of the server). */
 export function validatingRoles(definition: ProcessDefinition): Set<string> {
   const roles = new Set<string>();
+  for (const checkpoint of definition.checkpoints) for (const role of checkpoint.by) roles.add(role);
   for (const phase of definition.phases) {
-    for (const role of phase.checkpoint?.by ?? []) roles.add(role);
     for (const activity of phase.activities) if (activity.review_by) roles.add(activity.review_by);
   }
   if (definition.completion?.by) roles.add(definition.completion.by);
@@ -337,9 +348,11 @@ export function diffProcesses(before: ProcessDefinition | undefined, after: Proc
   compare(before.phases, after.phases, "phase_added", "phase_removed", (old, updated) => {
     if (old.name !== updated.name || old.description !== updated.description) push("label_changed", updated.name);
     if (!same([...old.needs].sort(), [...updated.needs].sort())) push("needs_changed", updated.name);
-    if (!same(old.checkpoint, updated.checkpoint) || old.optional !== updated.optional)
-      push("checkpoint_changed", updated.name);
+    if (old.optional !== updated.optional) push("phase_changed", updated.name);
     if (old.context !== updated.context) push("context_changed", updated.name);
+  });
+  compare(before.checkpoints, after.checkpoints, "checkpoint_added", "checkpoint_removed", (old, updated) => {
+    if (!same(old, updated)) push("checkpoint_changed", updated.name);
   });
   const activities = (definition: ProcessDefinition) => definition.phases.flatMap((phase) => phase.activities);
   compare(activities(before), activities(after), "activity_added", "activity_removed", (old, updated) => {

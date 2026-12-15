@@ -4989,8 +4989,14 @@ export type SetPlatformUiSettingsRequest = {
   hidden_themes?: string[] | null;
   onboarding_tour_enabled?: boolean | null;
 };
-export type DenialReason = "role_required" | "decider_required" | "phase_decided" | "process_finished";
+export type DenialReason =
+  | "role_required"
+  | "decider_required"
+  | "phase_decided"
+  | "checkpoint_decided"
+  | "process_finished";
 export type AgentActionDenial = {
+  checkpoint: string | null;
   phase: string | null;
   reason: DenialReason;
   role: string | null;
@@ -8821,19 +8827,48 @@ export type ActionKind =
   | "reopen_activity"
   | "skip_activity"
   | "validate_phase"
+  | "skip_phase"
+  | "reopen_phase"
   | "decide_go"
   | "decide_go_with_conditions"
   | "decide_no_go"
-  | "skip_phase"
-  | "reopen_phase"
+  | "reopen_checkpoint"
   | "complete_process"
   | "link_deliverable";
 export type ActionDenial = {
+  /** Checkpoint key, for `checkpoint_decided`. */
+  checkpoint: string | null;
   /** Phase key, for `phase_decided`. */
   phase: string | null;
   reason: DenialReason;
   /** Role keys, for `role_required` and `decider_required`. */
   roles: string[];
+};
+export type DeniedAction = {
+  action: ActionKind;
+  denial: ActionDenial;
+};
+export type CheckpointRecord = {
+  comment: string | null;
+  /** What a Go with conditions asks for. */
+  conditions: string | null;
+  /** The day the committee decided, `YYYY-MM-DD`. */
+  decided_on: string;
+  /** A project document holding the minutes. Control Plane drops it once the
+    document is deleted, as it drops a deliverable's link. */
+  minutes_document_id: string | null;
+  /** Project members who took part in the decision. */
+  participants: string[];
+  /** The person who recorded the decision. */
+  recorded_by: string;
+};
+export type CheckpointStatus = "locked" | "ready" | "go" | "go_with_conditions" | "no_go";
+export type CheckpointView = {
+  actions: ActionKind[];
+  denied: DeniedAction[];
+  key: string;
+  record: CheckpointRecord | null;
+  status: CheckpointStatus;
 };
 export type DeliverableView = {
   document_id: string | null;
@@ -8843,10 +8878,6 @@ export type DeliverableView = {
   is_final: boolean;
   key: string;
   link_denied: ActionDenial | null;
-};
-export type DeniedAction = {
-  action: ActionKind;
-  denial: ActionDenial;
 };
 export type InputView = {
   /** It can be worked from now: an expected document linked, a deliverable linked
@@ -8867,33 +8898,10 @@ export type ActivityView = {
   status: ProcessActivityStatus;
   validated_by: string | null;
 };
-export type CheckpointRecord = {
-  comment: string | null;
-  /** What a Go with conditions asks for. */
-  conditions: string | null;
-  /** The day the committee decided, `YYYY-MM-DD`. */
-  decided_on: string;
-  /** A project document holding the minutes. Control Plane drops it once the
-    document is deleted, as it drops a deliverable's link. */
-  minutes_document_id: string | null;
-  /** Project members who took part in the decision. */
-  participants: string[];
-  /** The person who recorded the decision. */
-  recorded_by: string;
-};
-export type PhaseStatus =
-  | "locked"
-  | "ready"
-  | "in_progress"
-  | "validated"
-  | "go"
-  | "go_with_conditions"
-  | "no_go"
-  | "skipped";
+export type PhaseStatus = "locked" | "ready" | "in_progress" | "validated" | "skipped";
 export type PhaseView = {
   actions: ActionKind[];
   activities: ActivityView[];
-  checkpoint: CheckpointRecord | null;
   denied: DeniedAction[];
   key: string;
   required_done: number;
@@ -8903,13 +8911,14 @@ export type PhaseView = {
 export type ProcessView = {
   /** Process-level actions the person can take now. */
   actions: ActionKind[];
+  checkpoints: CheckpointView[];
   /** First phase in progress, else first ready phase. */
   current_phase: string | null;
   deliverables: DeliverableView[];
   /** Process-level actions the state allows but the person cannot take, and why. */
   denied: DeniedAction[];
   phases: PhaseView[];
-  /** Validated phases, or phases whose checkpoint decided a Go. */
+  /** Validated phases. */
   phases_done: number;
   /** Phases not skipped. */
   phases_total: number;
@@ -8998,7 +9007,8 @@ export type CheckpointDecisionRequest = {
 };
 export type ProcessActionRequest = {
   action: ActionKind;
-  /** Required for `skip_activity`, `decide_no_go` and `reopen_phase`. */
+  /** Required for `skip_activity`, `decide_no_go`, `reopen_phase` and
+    `reopen_checkpoint`. */
   comment?: string | null;
   decision?: CheckpointDecisionRequest | null;
   /** A document of this project. For `link_deliverable`, omitted removes the link; for a
@@ -9007,7 +9017,7 @@ export type ProcessActionRequest = {
   expected_state_revision: number;
   /** Idempotency key: a retry with the same id returns the current process. */
   request_id: string;
-  /** Activity, phase or deliverable key; omitted for `complete_process`. */
+  /** Activity, phase, checkpoint or deliverable key; omitted for `complete_process`. */
   target?: string | null;
 };
 export type ApplyProcessRequest = {

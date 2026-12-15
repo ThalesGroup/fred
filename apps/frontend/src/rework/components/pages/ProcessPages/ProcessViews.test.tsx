@@ -212,7 +212,7 @@ it("assigns roles in place and flags a validation whose role has no member", () 
     ),
   );
   const text = container.textContent ?? "";
-  // The current phase's checkpoint is decided by `direction`, who has no member.
+  // The checkpoint after the current phase is decided by `direction`, who has no member.
   expect(text).toContain("rework.processes.roles.noMemberFor:Direction commerciale");
   // Its label in the summary is flagged too.
   expect(container.querySelector('[data-unassigned="true"]')?.textContent).toContain("Direction commerciale");
@@ -253,7 +253,7 @@ it("is read-only without role editing and hides the launch of an agent without i
       />,
     ),
   );
-  expect(container.textContent).toContain("rework.processes.roles.noMemberFor:Direction commerciale");
+  expect(container.textContent).toContain("rework.processes.roles.noMemberFor:Chef d'offre");
   expect(container.querySelector('button[aria-label^="rework.processes.roles.add"]')).toBeNull();
   expect(container.querySelector('button[aria-label="rework.processes.roles.edit"]')).toBeNull();
   const chats = [...container.querySelectorAll<HTMLButtonElement>("button")].filter((button) =>
@@ -331,10 +331,10 @@ it("hides the wiki page creation from a reader", () => {
   expect(container.textContent).not.toContain("rework.processes.project.createWikiPage");
 });
 
-it("edits a phase's checkpoint: its deciders, its removal and a new one", () => {
+it("edits a checkpoint as its own item: its deciders, its removal and a new one", () => {
   const onEdit = vi.fn();
   act(() => root.render(<ProcessEditorView definition={definition} agents={DEMO_AGENTS} onEdit={onEdit} />));
-  const review = container.querySelector('[role="group"][aria-label="Revue du mémoire"]')!;
+  const review = container.querySelector('section[aria-label="Revue de l\'offre"]')!;
   expect(review.textContent).toContain("Toutes les exigences du CCTP sont traitées");
   expect(review.textContent).toContain("Mémoire technique");
   act(() =>
@@ -342,34 +342,48 @@ it("edits a phase's checkpoint: its deciders, its removal and a new one", () => 
       .querySelector<HTMLButtonElement>('button[aria-label="rework.processes.editor.remove:Direction commerciale"]')
       ?.click(),
   );
-  expect(onEdit).toHaveBeenCalledWith({ kind: "set_checkpoint_by", phaseKey: "memoire", roleKeys: ["chef_offre"] });
+  expect(onEdit).toHaveBeenCalledWith({
+    kind: "set_checkpoint_by",
+    checkpointKey: "revue_offre",
+    roleKeys: ["chef_offre"],
+  });
   act(() =>
     container
-      .querySelector<HTMLButtonElement>(
-        'button[aria-label="rework.processes.editor.removeCheckpoint:Validation du prix"]',
-      )
+      .querySelector<HTMLButtonElement>('button[aria-label="rework.processes.editor.removeCheckpoint:Go / No-Go"]')
       ?.click(),
   );
-  expect(onEdit).toHaveBeenCalledWith({ kind: "remove_checkpoint", phaseKey: "chiffrage" });
-  // "Relecture et dépôt" has none: any writer validates it, or one is added.
+  expect(onEdit).toHaveBeenCalledWith({ kind: "remove_checkpoint", checkpointKey: "go_no_go" });
+  // No decision follows "Relecture et dépôt": one can be added after it, and only there.
+  expect(
+    [...container.querySelectorAll("button")].filter((button) =>
+      button.textContent?.endsWith("rework.processes.editor.addCheckpoint"),
+    ),
+  ).toHaveLength(1);
   const add = [...container.querySelectorAll("button")].find((button) =>
     button.textContent?.endsWith("rework.processes.editor.addCheckpoint"),
   );
   act(() => add?.click());
   expect(onEdit).toHaveBeenCalledWith({
     kind: "add_checkpoint",
-    phaseKey: "depot",
+    afterPhase: "depot",
     name: "rework.processes.editor.checkpointDefaultName",
   });
 });
 
-it("draws a diamond per checkpoint and records a Go with conditions from its dialog", () => {
+it("draws a diamond per checkpoint and records a decision from its dialog", () => {
   const onAction = vi.fn();
+  const state = {
+    ...DEMO_VIEW_STATE,
+    checkpoints: {
+      ...DEMO_VIEW_STATE.checkpoints,
+      revue_offre: { status: "ready" as const, actions: ["decide_go" as const] },
+    },
+  };
   act(() =>
     root.render(
       <ProjectProcessView
         definition={definition}
-        state={DEMO_VIEW_STATE}
+        state={state}
         agents={DEMO_AGENTS}
         roleAssignments={{ direction: ["u2"] }}
         personName={(id) => (id === "u1" ? "Camille L." : "Dominique R.")}
@@ -384,12 +398,9 @@ it("draws a diamond per checkpoint and records a Go with conditions from its dia
   const diamonds = [...container.querySelectorAll<HTMLButtonElement>('button[aria-haspopup="dialog"]')];
   expect(diamonds.map((button) => button.getAttribute("aria-label"))).toEqual([
     "Go / No-Go · rework.processes.checkpoint.state.go",
-    "Revue du mémoire · rework.processes.checkpoint.state.upcoming",
-    "Validation du prix · rework.processes.checkpoint.state.upcoming",
+    "Revue de l'offre · rework.processes.checkpoint.state.upcoming",
   ]);
-  // The old block under the phase title is gone.
-  expect(container.textContent).not.toContain("rework.processes.project.gateTitle");
-  const trigger = diamonds[2];
+  const trigger = diamonds[1];
   act(() => trigger.click());
   const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
   expect(dialog.textContent).toContain("Prix cohérent avec la marge");
@@ -413,7 +424,7 @@ it("draws a diamond per checkpoint and records a Go with conditions from its dia
   expect(onAction).toHaveBeenCalledWith(
     expect.objectContaining({
       action: "decide_go",
-      target: "chiffrage",
+      target: "revue_offre",
       decision: expect.objectContaining({ participants: [] }),
     }),
     expect.any(Function),
@@ -423,12 +434,12 @@ it("draws a diamond per checkpoint and records a Go with conditions from its dia
 it("shows a recorded decision with its conditions and participants", () => {
   const state = {
     ...DEMO_VIEW_STATE,
-    phases: {
-      ...DEMO_VIEW_STATE.phases,
-      qualification: {
-        ...DEMO_VIEW_STATE.phases.qualification,
+    checkpoints: {
+      ...DEMO_VIEW_STATE.checkpoints,
+      go_no_go: {
         status: "go_with_conditions" as const,
-        checkpoint: {
+        actions: [],
+        record: {
           recorded_by: "u2",
           decided_on: "2026-12-14",
           conditions: "Marge minimale 18 %",

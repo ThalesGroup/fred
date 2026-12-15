@@ -41,9 +41,14 @@ export interface ProcessDeliverable {
   description?: string;
 }
 
-/** A named decision point at a phase's exit: Go, Go with conditions or No-Go. */
+/** A decision point of its own between phases: once the phases it needs are done, a
+ *  committee decides Go, Go with conditions or No-Go. */
 export interface ProcessCheckpoint {
+  key: string;
   name: string;
+  description?: string;
+  /** The phases whose work it decides on. */
+  needs: string[];
   /** Decider roles; empty means any writer of the project. One role or a list in the YAML. */
   by: string[];
   criteria: string[];
@@ -73,7 +78,6 @@ export interface ProcessPhase {
   needs: string[];
   context?: string;
   optional: boolean;
-  checkpoint?: ProcessCheckpoint;
   activities: ProcessActivity[];
 }
 
@@ -92,6 +96,7 @@ export interface ProcessDefinition {
   expected: ProcessExpectedDocument[];
   agents: ProcessAgentSpec[];
   phases: ProcessPhase[];
+  checkpoints: ProcessCheckpoint[];
   completion?: ProcessCompletion;
 }
 
@@ -148,7 +153,6 @@ function toActivity(value: unknown): ProcessActivity {
 
 function toPhase(value: unknown): ProcessPhase {
   const { key, name, item } = named(value);
-  const checkpoint = item.checkpoint === undefined || item.checkpoint === null ? undefined : asRecord(item.checkpoint);
   return {
     key,
     name,
@@ -156,13 +160,20 @@ function toPhase(value: unknown): ProcessPhase {
     needs: asTexts(item.needs),
     context: asText(item.context),
     optional: item.optional === true,
-    checkpoint: checkpoint && {
-      name: asText(checkpoint.name) ?? "",
-      by: oneOrMany(checkpoint.by),
-      criteria: asTexts(checkpoint.criteria),
-      requires: asTexts(checkpoint.requires),
-    },
     activities: asList(item.activities).map(toActivity),
+  };
+}
+
+function toCheckpoint(value: unknown): ProcessCheckpoint {
+  const { key, name, item } = named(value);
+  return {
+    key,
+    name,
+    description: asText(item.description),
+    needs: asTexts(item.needs),
+    by: oneOrMany(item.by),
+    criteria: asTexts(item.criteria),
+    requires: asTexts(item.requires),
   };
 }
 
@@ -209,6 +220,7 @@ export function parseProcessYaml(text: string): ProcessParseResult {
         };
       }),
       phases: asList(data.phases).map(toPhase),
+      checkpoints: asList(data.checkpoints).map(toCheckpoint),
       completion: completion && {
         by: asText(completion.by),
         criteria: asTexts(completion.criteria),
@@ -218,31 +230,42 @@ export function parseProcessYaml(text: string): ProcessParseResult {
   };
 }
 
+/** A step of the flow: a phase, or a checkpoint between phases. */
+export type ProcessStep =
+  | { kind: "phase"; key: string; phase: ProcessPhase }
+  | { kind: "checkpoint"; key: string; checkpoint: ProcessCheckpoint };
+
 /**
- * Phases grouped in columns, left to right: a phase sits one column after the
- * furthest phase it needs, so phases in the same column run in parallel.
- * Unknown needs and cycles are ignored here (the server reports them).
+ * Phases and checkpoints grouped in columns, left to right: a step sits one column
+ * after the furthest step it needs, so a checkpoint stands where its phases converge
+ * and steps of one column run in parallel. Unknown needs and cycles are ignored here
+ * (the server reports them).
  */
-export function phaseColumns(definition: ProcessDefinition): ProcessPhase[][] {
-  const byKey = new Map(definition.phases.map((phase) => [phase.key, phase]));
+export function flowColumns(definition: ProcessDefinition): ProcessStep[][] {
+  const steps: ProcessStep[] = [
+    ...definition.phases.map((phase) => ({ kind: "phase" as const, key: phase.key, phase })),
+    ...definition.checkpoints.map((checkpoint) => ({ kind: "checkpoint" as const, key: checkpoint.key, checkpoint })),
+  ];
+  const byKey = new Map(steps.map((step) => [step.key, step]));
+  const needsOf = (step: ProcessStep) => (step.kind === "phase" ? step.phase.needs : step.checkpoint.needs);
   const depth = new Map<string, number>();
-  const visit = (phase: ProcessPhase, trail: Set<string>): number => {
-    const known = depth.get(phase.key);
+  const visit = (step: ProcessStep, trail: Set<string>): number => {
+    const known = depth.get(step.key);
     if (known !== undefined) return known;
-    trail.add(phase.key);
+    trail.add(step.key);
     let level = 0;
-    for (const need of phase.needs) {
+    for (const need of needsOf(step)) {
       const parent = byKey.get(need);
       if (parent && !trail.has(need)) level = Math.max(level, visit(parent, trail) + 1);
     }
-    trail.delete(phase.key);
-    depth.set(phase.key, level);
+    trail.delete(step.key);
+    depth.set(step.key, level);
     return level;
   };
-  const columns: ProcessPhase[][] = [];
-  for (const phase of definition.phases) {
-    const level = visit(phase, new Set());
-    (columns[level] ??= []).push(phase);
+  const columns: ProcessStep[][] = [];
+  for (const step of steps) {
+    const level = visit(step, new Set());
+    (columns[level] ??= []).push(step);
   }
   return columns.filter(Boolean);
 }
@@ -297,6 +320,7 @@ export type ProcessNodeRef =
   | { kind: "process" }
   | { kind: "role"; key: string }
   | { kind: "phase"; key: string }
+  | { kind: "checkpoint"; key: string }
   | { kind: "activity"; key: string }
   | { kind: "deliverable"; key: string };
 
@@ -304,9 +328,9 @@ export type ProcessNodeRef =
 export type ProcessViewEdit =
   | { kind: "set_name"; target: ProcessNodeRef; value: string }
   | { kind: "set_description"; target: ProcessNodeRef; value: string }
-  | { kind: "add_checkpoint"; phaseKey: string; name: string }
-  | { kind: "remove_checkpoint"; phaseKey: string }
-  | { kind: "set_checkpoint_by"; phaseKey: string; roleKeys: string[] }
+  | { kind: "add_checkpoint"; afterPhase: string; name: string }
+  | { kind: "remove_checkpoint"; checkpointKey: string }
+  | { kind: "set_checkpoint_by"; checkpointKey: string; roleKeys: string[] }
   | { kind: "set_review_by"; activityKey: string; roleKey: string | null }
   | { kind: "remove_agent"; activityKey: string; ref: string }
   | { kind: "remove_deliverable"; activityKey: string; deliverableKey: string };
@@ -339,6 +363,8 @@ function findNode(document: Document, target: ProcessNodeRef): YAMLMap | undefin
       return findByKey(document.get("roles"), target.key);
     case "phase":
       return findByKey(document.get("phases"), target.key);
+    case "checkpoint":
+      return findByKey(document.get("checkpoints"), target.key);
     case "activity":
       return activities(document).find((map) => keyOf(map) === target.key);
     case "deliverable":
@@ -389,26 +415,65 @@ export function setDescription(text: string, target: ProcessNodeRef, value: stri
   });
 }
 
-/** Adds a checkpoint at a phase's exit, after its activities; an existing one is kept. */
-export function addCheckpoint(text: string, phaseKey: string, name: string): string {
+/** The items of a list of references, whatever its style. */
+const referenceItems = (map: YAMLMap, field: string) => {
+  const list = map.get(field, true);
+  return isSeq(list) ? list.items.filter(isScalar) : [];
+};
+
+/** Points every `needs` entry naming `from` at `to` instead, without a repeat. */
+function repoint(document: Document, from: string, to: string[]) {
+  for (const phase of phases(document)) {
+    const list = phase.get("needs", true);
+    if (!isSeq(list) || !referenceItems(phase, "needs").some((item) => item.value === from)) continue;
+    const kept = list.items.filter((item) => !(isScalar(item) && item.value === from));
+    const present = new Set(kept.filter(isScalar).map((item) => item.value));
+    const added = to.filter((key) => !present.has(key)).map((key) => document.createNode(key));
+    (list as YAMLSeq).items = [...kept, ...added];
+    if (list.items.length === 0) phase.delete("needs");
+  }
+}
+
+/**
+ * Adds a checkpoint right after a phase: it needs the phase, and the phases that
+ * needed the phase need it instead. Its key is made from the phase's, unique.
+ */
+export function addCheckpoint(text: string, afterPhase: string, name: string): string {
   const checkpointName = name.trim();
   return edit(text, (document) => {
-    const phase = findByKey(document.get("phases"), phaseKey);
-    if (!phase || !checkpointName || phase.has("checkpoint")) return false;
-    phase.set("checkpoint", document.createNode({ name: checkpointName }, { flow: true }));
+    if (!checkpointName || !findByKey(document.get("phases"), afterPhase)) return false;
+    const taken = new Set(
+      [...phases(document), ...mapsOf(document.get("checkpoints"))].map(keyOf).filter((key) => key !== undefined),
+    );
+    let key = `${afterPhase}_review`;
+    for (let n = 2; taken.has(key); n += 1) key = `${afterPhase}_review_${n}`;
+    repoint(document, afterPhase, [key]);
+    const entry = document.createNode({ key, name: checkpointName, needs: [afterPhase] }, { flow: true });
+    const list = document.get("checkpoints", true);
+    if (isSeq(list)) list.items.push(entry);
+    else setAfter(document, document.contents as YAMLMap, "checkpoints", document.createNode([entry]), "phases");
     return true;
   });
 }
 
-/** Removes a phase's checkpoint: the phase is then validated by any writer. */
-export function removeCheckpoint(text: string, phaseKey: string): string {
-  return edit(text, (document) => findByKey(document.get("phases"), phaseKey)?.delete("checkpoint") ?? false);
+/** Removes a checkpoint: the phases that needed it need its phases again. */
+export function removeCheckpoint(text: string, checkpointKey: string): string {
+  return edit(text, (document) => {
+    const list = document.get("checkpoints", true);
+    const checkpoint = findByKey(list, checkpointKey);
+    if (!isSeq(list) || !checkpoint) return false;
+    const needs = referenceItems(checkpoint, "needs").map((item) => String(item.value));
+    repoint(document, checkpointKey, needs);
+    list.items = list.items.filter((item) => item !== checkpoint);
+    if (list.items.length === 0) (document.contents as YAMLMap).delete("checkpoints");
+    return true;
+  });
 }
 
 /** Sets a checkpoint's decider roles: one is written as a scalar, none removes `by` (any writer). */
-export function setCheckpointBy(text: string, phaseKey: string, roleKeys: string[]): string {
+export function setCheckpointBy(text: string, checkpointKey: string, roleKeys: string[]): string {
   return edit(text, (document) => {
-    const checkpoint = findByKey(document.get("phases"), phaseKey)?.get("checkpoint");
+    const checkpoint = findByKey(document.get("checkpoints"), checkpointKey);
     if (!isMap(checkpoint)) return false;
     if (roleKeys.length === 0) return checkpoint.delete("by");
     setAfter(
@@ -416,7 +481,7 @@ export function setCheckpointBy(text: string, phaseKey: string, roleKeys: string
       checkpoint,
       "by",
       roleKeys.length === 1 ? roleKeys[0] : document.createNode(roleKeys, { flow: true }),
-      "name",
+      "needs",
     );
     return true;
   });
@@ -475,10 +540,7 @@ export function removeDeliverable(text: string, activityKey: string, deliverable
       pruneList(other, "inputs", `deliverable:${deliverableKey}`);
       pruneList(other, "updates", deliverableKey);
     }
-    for (const phase of phases(document)) {
-      const checkpoint = phase.get("checkpoint");
-      if (isMap(checkpoint)) pruneList(checkpoint, "requires", deliverableKey);
-    }
+    for (const checkpoint of mapsOf(document.get("checkpoints"))) pruneList(checkpoint, "requires", deliverableKey);
     const completion = document.get("completion");
     if (isMap(completion)) pruneList(completion, "deliverables", deliverableKey);
     return true;
@@ -493,11 +555,11 @@ export function applyProcessEdit(text: string, change: ProcessViewEdit): string 
     case "set_description":
       return setDescription(text, change.target, change.value);
     case "add_checkpoint":
-      return addCheckpoint(text, change.phaseKey, change.name);
+      return addCheckpoint(text, change.afterPhase, change.name);
     case "remove_checkpoint":
-      return removeCheckpoint(text, change.phaseKey);
+      return removeCheckpoint(text, change.checkpointKey);
     case "set_checkpoint_by":
-      return setCheckpointBy(text, change.phaseKey, change.roleKeys);
+      return setCheckpointBy(text, change.checkpointKey, change.roleKeys);
     case "set_review_by":
       return setReviewBy(text, change.activityKey, change.roleKey);
     case "remove_agent":

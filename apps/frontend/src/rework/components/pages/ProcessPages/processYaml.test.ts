@@ -6,8 +6,8 @@ import { SPEC_EXAMPLE_YAML } from "./process.testUtils";
 import {
   activityNumbers,
   applyProcessEdit,
+  flowColumns,
   parseProcessYaml,
-  phaseColumns,
   addCheckpoint,
   removeAgentRef,
   removeCheckpoint,
@@ -31,6 +31,7 @@ const activity = (text: string, key: string) =>
     .phases.flatMap((phase) => phase.activities)
     .find((item) => item.key === key);
 const phase = (text: string, key: string) => definitionOf(text).phases.find((item) => item.key === key);
+const checkpoint = (text: string, key: string) => definitionOf(text).checkpoints.find((item) => item.key === key);
 
 describe("parseProcessYaml", () => {
   it("reads the spec example into the typed definition", () => {
@@ -40,15 +41,18 @@ describe("parseProcessYaml", () => {
     expect(definition.roles.map((role) => role.key)).toEqual(["chef_offre", "expert", "direction"]);
     expect(definition.agents[0]).toMatchObject({ key: "juriste_ccap", skills: ["lecture_documents"] });
     expect(definition.phases.map((item) => item.key)).toEqual(["qualification", "memoire", "chiffrage", "depot"]);
-    expect(definition.phases[0].checkpoint).toEqual({
+    expect(definition.checkpoints[0]).toEqual({
+      key: "go_no_go",
       name: "Go / No-Go",
+      description: undefined,
+      needs: ["qualification"],
       by: ["direction"],
       criteria: [],
       requires: ["synthese_dce"],
     });
-    // A committee is a list of roles; a phase without a checkpoint has none.
-    expect(definition.phases[1].checkpoint?.by).toEqual(["direction", "chef_offre"]);
-    expect(definition.phases[3].checkpoint).toBeUndefined();
+    // A committee is a list of roles, deciding on the work of several phases.
+    expect(definition.checkpoints[1].by).toEqual(["direction", "chef_offre"]);
+    expect(definition.checkpoints[1].needs).toEqual(["memoire", "chiffrage"]);
     expect(definition.completion?.deliverables).toEqual(["synthese_dce", "memoire", "offre_financiere"]);
   });
 
@@ -89,10 +93,10 @@ describe("parseProcessYaml", () => {
   });
 });
 
-describe("phaseColumns", () => {
-  it("puts phases without dependency between them in the same column", () => {
-    const columns = phaseColumns(definitionOf(SPEC_EXAMPLE_YAML)).map((column) => column.map((item) => item.key));
-    expect(columns).toEqual([["qualification"], ["memoire", "chiffrage"], ["depot"]]);
+describe("flowColumns", () => {
+  it("puts a checkpoint where its phases converge, and parallel steps in one column", () => {
+    const columns = flowColumns(definitionOf(SPEC_EXAMPLE_YAML)).map((column) => column.map((item) => item.key));
+    expect(columns).toEqual([["qualification"], ["go_no_go"], ["memoire", "chiffrage"], ["revue_offre"], ["depot"]]);
   });
 });
 
@@ -119,7 +123,7 @@ describe("edit helpers", () => {
 
   it("sets and removes a description right after the name", () => {
     const next = setDescription(SPEC_EXAMPLE_YAML, { kind: "phase", key: "chiffrage" }, "Construire l'offre.");
-    expect(next).toContain("    name: Chiffrage\n    description: Construire l'offre.\n    needs: [qualification]");
+    expect(next).toContain("    name: Chiffrage\n    description: Construire l'offre.\n    needs: [go_no_go]");
     const removed = setDescription(next, { kind: "phase", key: "chiffrage" }, " ");
     expect(phase(removed, "chiffrage")?.description).toBeUndefined();
     const deliverable = setDescription(SPEC_EXAMPLE_YAML, { kind: "deliverable", key: "memoire" }, "Le mémoire.");
@@ -132,32 +136,45 @@ describe("edit helpers", () => {
     expect(setName(SPEC_EXAMPLE_YAML, { kind: "process" }, "  ")).toBe(SPEC_EXAMPLE_YAML);
   });
 
-  it("adds a named checkpoint and keeps an existing one", () => {
-    const next = addCheckpoint(SPEC_EXAMPLE_YAML, "depot", "Revue de dépôt");
-    expect(next).toContain("checkpoint: {name: Revue de dépôt}");
-    expect(phase(next, "depot")?.checkpoint).toEqual({ name: "Revue de dépôt", by: [], criteria: [], requires: [] });
-    expect(addCheckpoint(SPEC_EXAMPLE_YAML, "chiffrage", "Autre")).toBe(SPEC_EXAMPLE_YAML);
+  it("adds a checkpoint right after a phase: the phases after it wait for the checkpoint", () => {
+    const next = addCheckpoint(SPEC_EXAMPLE_YAML, "memoire", "Revue du mémoire");
+    expect(checkpoint(next, "memoire_review")).toMatchObject({ name: "Revue du mémoire", needs: ["memoire"], by: [] });
+    expect(phase(next, "depot")?.needs).toEqual(["revue_offre"]);
+    expect(checkpoint(next, "revue_offre")?.needs).toEqual(["memoire", "chiffrage"]);
+    // A phase that needed it directly needs the new checkpoint instead; the key stays unique.
+    const first = addCheckpoint(SPEC_EXAMPLE_YAML, "depot", "Bilan");
+    expect(checkpoint(first, "depot_review")?.needs).toEqual(["depot"]);
+    const twice = addCheckpoint(addCheckpoint(first, "depot", "Autre"), "depot", "Encore");
+    expect(definitionOf(twice).checkpoints.map((item) => item.key)).toContain("depot_review_3");
+    const reordered = addCheckpoint(
+      SPEC_EXAMPLE_YAML.replace("needs: [revue_offre]", "needs: [chiffrage]"),
+      "chiffrage",
+      "Prix",
+    );
+    expect(phase(reordered, "depot")?.needs).toEqual(["chiffrage_review"]);
+    expect(addCheckpoint(SPEC_EXAMPLE_YAML, "missing", "Autre")).toBe(SPEC_EXAMPLE_YAML);
   });
 
   it("sets the deciders: one as a scalar, several as a list, none removes `by`", () => {
-    const one = setCheckpointBy(SPEC_EXAMPLE_YAML, "memoire", ["expert"]);
-    expect(one).toContain("      by: expert\n");
-    expect(phase(one, "memoire")?.checkpoint?.by).toEqual(["expert"]);
-    const many = setCheckpointBy(SPEC_EXAMPLE_YAML, "chiffrage", ["direction", "expert"]);
-    expect(many).toContain("checkpoint: {name: Validation du prix, by: [direction, expert]");
-    const none = setCheckpointBy(SPEC_EXAMPLE_YAML, "chiffrage", []);
-    expect(phase(none, "chiffrage")?.checkpoint).toEqual({
-      name: "Validation du prix",
-      by: [],
-      criteria: ["Prix cohérent avec la marge"],
-      requires: [],
-    });
-    // A phase without a checkpoint gets none from setting deciders.
+    const one = setCheckpointBy(SPEC_EXAMPLE_YAML, "revue_offre", ["expert"]);
+    expect(one).toContain("    by: expert\n");
+    expect(checkpoint(one, "revue_offre")?.by).toEqual(["expert"]);
+    const many = setCheckpointBy(SPEC_EXAMPLE_YAML, "go_no_go", ["direction", "expert"]);
+    expect(many).toContain("by: [direction, expert]");
+    expect(checkpoint(many, "go_no_go")?.by).toEqual(["direction", "expert"]);
+    const none = setCheckpointBy(SPEC_EXAMPLE_YAML, "go_no_go", []);
+    expect(checkpoint(none, "go_no_go")?.by).toEqual([]);
     expect(setCheckpointBy(SPEC_EXAMPLE_YAML, "depot", ["expert"])).toBe(SPEC_EXAMPLE_YAML);
   });
 
-  it("removes a checkpoint", () => {
-    expect(phase(removeCheckpoint(SPEC_EXAMPLE_YAML, "qualification"), "qualification")?.checkpoint).toBeUndefined();
+  it("removes a checkpoint: the phases after it need its phases again", () => {
+    const next = removeCheckpoint(SPEC_EXAMPLE_YAML, "revue_offre");
+    expect(checkpoint(next, "revue_offre")).toBeUndefined();
+    expect(phase(next, "depot")?.needs).toEqual(["memoire", "chiffrage"]);
+    const both = removeCheckpoint(next, "go_no_go");
+    expect(definitionOf(both).checkpoints).toEqual([]);
+    expect(both).not.toContain("checkpoints:");
+    expect(phase(both, "memoire")?.needs).toEqual(["qualification"]);
     expect(removeCheckpoint(SPEC_EXAMPLE_YAML, "depot")).toBe(SPEC_EXAMPLE_YAML);
   });
 
@@ -181,7 +198,7 @@ describe("edit helpers", () => {
     expect(activity(next, "rediger")?.deliverables).toEqual([]);
     expect(activity(next, "relire")?.updates).toEqual([]);
     expect(activity(next, "deposer")?.inputs).toEqual(["deliverable:offre_financiere"]);
-    expect(phase(next, "memoire")?.checkpoint?.requires).toEqual([]);
+    expect(checkpoint(next, "revue_offre")?.requires).toEqual(["offre_financiere"]);
     expect(definition.completion?.deliverables).toEqual(["synthese_dce", "offre_financiere"]);
     expect(next).toContain("# spécifié ci-dessus");
   });

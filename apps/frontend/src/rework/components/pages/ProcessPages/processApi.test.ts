@@ -35,14 +35,14 @@ it("maps the server view: phase and activity actions, validator name, decision a
         document_id: null,
         expected: false,
         is_final: true,
-        link_denied: { reason: "phase_decided", phase: "p1", roles: [] },
+        link_denied: { reason: "phase_decided", phase: "p1", checkpoint: null, roles: [] },
       },
     ],
-    phases: [
+    checkpoints: [
       {
-        key: "p1",
+        key: "c1",
         status: "go_with_conditions",
-        checkpoint: {
+        record: {
           recorded_by: "u1",
           decided_on: "2026-12-14",
           conditions: "Margin above 18%",
@@ -50,10 +50,23 @@ it("maps the server view: phase and activity actions, validator name, decision a
           comment: null,
           minutes_document_id: "doc-m",
         },
+        actions: ["reopen_checkpoint", "validate_phase"],
+        denied: [],
+      },
+    ],
+    phases: [
+      {
+        key: "p1",
+        status: "in_progress",
         required_done: 1,
         required_total: 2,
-        actions: ["decide_no_go", "start_activity"],
-        denied: [{ action: "skip_phase", denial: { reason: "decider_required", roles: ["lead"], phase: null } }],
+        actions: ["skip_phase", "start_activity", "reopen_checkpoint"],
+        denied: [
+          {
+            action: "validate_phase",
+            denial: { reason: "role_required", roles: ["lead"], phase: null, checkpoint: null },
+          },
+        ],
         activities: [
           {
             key: "a1",
@@ -86,11 +99,18 @@ it("maps the server view: phase and activity actions, validator name, decision a
   expect(state.phases.p1).toMatchObject({
     done: 1,
     total: 2,
-    actions: ["decide_no_go"],
-    denied: [{ action: "skip_phase", denial: { reason: "decider_required", roles: ["lead"], phase: null } }],
+    actions: ["skip_phase"],
+    denied: [
+      { action: "validate_phase", denial: { reason: "role_required", roles: ["lead"], phase: null, checkpoint: null } },
+    ],
     comment: "Missing price",
     wiki_page_id: "page-p1",
-    checkpoint: expect.objectContaining({ conditions: "Margin above 18%" }),
+  });
+  // A checkpoint keeps only its own actions and names its minutes.
+  expect(state.checkpoints.c1).toMatchObject({
+    status: "go_with_conditions",
+    actions: ["reopen_checkpoint"],
+    record: expect.objectContaining({ conditions: "Margin above 18%" }),
     minutes_name: "Minutes.docx",
   });
   expect(state.activities.a1).toMatchObject({
@@ -101,7 +121,12 @@ it("maps the server view: phase and activity actions, validator name, decision a
   });
   expect(state.completion_actions).toEqual(["complete_process"]);
   expect(state.completion_denied).toBeNull();
-  expect(state.deliverables.d.link_denied).toEqual({ reason: "phase_decided", phase: "p1", roles: [] });
+  expect(state.deliverables.d.link_denied).toEqual({
+    reason: "phase_decided",
+    phase: "p1",
+    checkpoint: null,
+    roles: [],
+  });
 });
 
 it("finds the deliverables folder of the activity producing a deliverable", () => {

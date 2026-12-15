@@ -62,7 +62,8 @@
   gap: var(--spacing-s);
 }
 
-.parallelRow > .phase {
+.parallelRow > .phase,
+.parallelRow > .checkpointStep {
   flex: 1 1 320px;
 }
 
@@ -206,6 +207,12 @@
   border: 1px dashed var(--outline-variant);
   border-radius: var(--radius-m);
   padding: var(--spacing-xs) var(--spacing-xs) var(--spacing-xs) var(--spacing-s);
+}
+
+/* A checkpoint between phases, a step of the flow like a phase. */
+.checkpointStep {
+  background-color: var(--surface-container);
+  padding: var(--spacing-s);
 }
 
 .checkpointTitle {

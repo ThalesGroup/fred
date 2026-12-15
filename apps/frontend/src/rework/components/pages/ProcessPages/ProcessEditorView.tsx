@@ -3,8 +3,8 @@
 
 // The editor's Vue tab (F3). It draws the parsed YAML and emits edits; the page
 // applies them with `applyProcessEdit` so the YAML stays the only source. It
-// only sets the essentials (who validates, the phase checkpoints and their
-// deciders); the rest is kept as written.
+// only sets the essentials (who validates, the checkpoints between phases and
+// their deciders); the rest is kept as written.
 
 import { Fragment } from "react";
 import { useTranslation } from "react-i18next";
@@ -15,11 +15,13 @@ import Select, { type SelectOption } from "@shared/molecules/Select/Select";
 import { ProcessAgentBrief } from "./ProcessAgentBrief";
 import { ProcessAgentChip, ProcessItem, ProcessItemGroup } from "./ProcessItem";
 import {
-  phaseColumns,
+  flowColumns,
   resolveAgent,
   type ProcessActivity,
+  type ProcessCheckpoint,
   type ProcessDefinition,
   type ProcessPhase,
+  type ProcessStep,
   type ProcessViewEdit,
   activityNumbers,
 } from "./processYaml";
@@ -44,7 +46,10 @@ export function ProcessEditorView({ definition, agents, readOnly = false, onEdit
     key: role.key,
     label: role.name,
   }));
-  const phaseName = new Map(definition.phases.map((phase) => [phase.key, phase.name]));
+  const phaseName = new Map([
+    ...definition.phases.map((phase) => [phase.key, phase.name] as const),
+    ...definition.checkpoints.map((checkpoint) => [checkpoint.key, checkpoint.name] as const),
+  ]);
   const deliverableName = new Map(
     definition.phases.flatMap((phase) =>
       phase.activities.flatMap((activity) => activity.deliverables.map((item) => [item.key, item.name] as const)),
@@ -139,39 +144,49 @@ export function ProcessEditorView({ definition, agents, readOnly = false, onEdit
     );
   };
 
-  // The phase's exit: its checkpoint (name, deciders, criteria, required deliverables),
-  // or a way to add one; without it any writer validates the phase.
-  const renderCheckpoint = (phase: ProcessPhase) => {
-    const checkpoint = phase.checkpoint;
-    if (!checkpoint) {
-      return readOnly ? null : (
-        <div className={styles.checkpoint}>
-          <span className={styles.checkpointHint}>{t("rework.processes.editor.noCheckpoint")}</span>
-          <Button
-            size="small"
-            color="primary"
-            variant="text"
-            icon={{ category: "outlined", type: "add" }}
-            onClick={() =>
-              onEdit({
-                kind: "add_checkpoint",
-                phaseKey: phase.key,
-                name: t("rework.processes.editor.checkpointDefaultName"),
-              })
-            }
-          >
-            {t("rework.processes.editor.addCheckpoint")}
-          </Button>
-        </div>
-      );
-    }
+  // After a phase no checkpoint decides on: a way to put one right after it.
+  const renderAddCheckpoint = (phase: ProcessPhase) =>
+    readOnly || definition.checkpoints.some((checkpoint) => checkpoint.needs.includes(phase.key)) ? null : (
+      <div className={styles.checkpoint}>
+        <span className={styles.checkpointHint}>{t("rework.processes.editor.noCheckpoint")}</span>
+        <Button
+          size="small"
+          color="primary"
+          variant="text"
+          icon={{ category: "outlined", type: "add" }}
+          onClick={() =>
+            onEdit({
+              kind: "add_checkpoint",
+              afterPhase: phase.key,
+              name: t("rework.processes.editor.checkpointDefaultName"),
+            })
+          }
+        >
+          {t("rework.processes.editor.addCheckpoint")}
+        </Button>
+      </div>
+    );
+
+  // A checkpoint between phases: what it decides on, its deciders, criteria and the
+  // documents presented to it.
+  const renderCheckpoint = (checkpoint: ProcessCheckpoint) => {
     const free = roles.filter((role) => !checkpoint.by.includes(role.value));
-    const setBy = (roleKeys: string[]) => onEdit({ kind: "set_checkpoint_by", phaseKey: phase.key, roleKeys });
+    const setBy = (roleKeys: string[]) =>
+      onEdit({ kind: "set_checkpoint_by", checkpointKey: checkpoint.key, roleKeys });
     return (
-      <div className={styles.checkpoint} aria-label={checkpoint.name} role="group">
+      <section
+        key={checkpoint.key}
+        className={`${styles.checkpoint} ${styles.checkpointStep}`}
+        aria-label={checkpoint.name}
+      >
         <span className={styles.checkpointTitle}>
           <span className={styles.kicker}>{t("rework.processes.checkpoint.title")}</span>
           <span className={styles.checkpointName}>{checkpoint.name}</span>
+          <span className={styles.checkpointHint}>
+            {t("rework.processes.checkpoint.after", {
+              phases: checkpoint.needs.map((key) => phaseName.get(key) ?? key).join(` ${t("rework.processes.and")} `),
+            })}
+          </span>
         </span>
         {!readOnly && (
           <IconButton
@@ -181,7 +196,7 @@ export function ProcessEditorView({ definition, agents, readOnly = false, onEdit
             icon={{ category: "outlined", type: "delete" }}
             title={t("rework.processes.editor.removeCheckpoint", { name: checkpoint.name })}
             aria-label={t("rework.processes.editor.removeCheckpoint", { name: checkpoint.name })}
-            onClick={() => onEdit({ kind: "remove_checkpoint", phaseKey: phase.key })}
+            onClick={() => onEdit({ kind: "remove_checkpoint", checkpointKey: checkpoint.key })}
           />
         )}
         <div className={styles.checkpointBody}>
@@ -233,7 +248,7 @@ export function ProcessEditorView({ definition, agents, readOnly = false, onEdit
             </>
           )}
         </div>
-      </div>
+      </section>
     );
   };
 
@@ -261,10 +276,12 @@ export function ProcessEditorView({ definition, agents, readOnly = false, onEdit
       </div>
       <div className={styles.phaseBody}>
         {phase.activities.map(renderActivity)}
-        {renderCheckpoint(phase)}
+        {renderAddCheckpoint(phase)}
       </div>
     </section>
   );
+  const renderStep = (step: ProcessStep) =>
+    step.kind === "phase" ? renderPhase(step.phase) : renderCheckpoint(step.checkpoint);
 
   return (
     <div className={styles.view}>
@@ -277,16 +294,16 @@ export function ProcessEditorView({ definition, agents, readOnly = false, onEdit
         </div>
       )}
       <span className={styles.hint}>{t("rework.processes.editor.unordered")}</span>
-      {phaseColumns(definition).map((column, index) => (
+      {flowColumns(definition).map((column, index) => (
         <Fragment key={column[0].key}>
           {index > 0 && <span className={styles.link} aria-hidden="true" />}
           {column.length > 1 ? (
             <div className={styles.parallel}>
               <span className={styles.parallelLabel}>{t("rework.processes.editor.parallel")}</span>
-              <div className={styles.parallelRow}>{column.map(renderPhase)}</div>
+              <div className={styles.parallelRow}>{column.map(renderStep)}</div>
             </div>
           ) : (
-            renderPhase(column[0])
+            renderStep(column[0])
           )}
         </Fragment>
       ))}
