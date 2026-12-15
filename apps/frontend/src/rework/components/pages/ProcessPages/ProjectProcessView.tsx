@@ -12,7 +12,7 @@
 // Statuses and possible actions come from the server's derived view; this component
 // only draws them and emits the action a person clicks.
 
-import { Fragment, useEffect, useRef, useState, type MouseEvent } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import Button from "@shared/atoms/Button/Button";
 import Icon, { type IconProps } from "@shared/atoms/Icon/Icon";
@@ -21,6 +21,7 @@ import StatusBadge, { type StatusBadgeTone } from "@shared/atoms/StatusBadge/Sta
 import { Tooltip } from "@shared/atoms/Tooltip/Tooltip";
 import { Dialog } from "@shared/molecules/Dialog/Dialog";
 import { Breadcrumb } from "@shared/molecules/Breadcrumb/Breadcrumb";
+import { lastInputWasKeyboard } from "@shared/utils/useFocusHandoff";
 import ServiceNotice from "@shared/molecules/ServiceNotice/ServiceNotice";
 import { CheckpointDetail, CheckpointDiamond, checkpointState } from "./CheckpointDetail";
 import { ProcessAgentCard, ProcessGuidance, ProcessItem, ProcessItemGroup } from "./ProcessItem";
@@ -135,9 +136,9 @@ export function ProjectProcessView({
   // A phase, an activity, a checkpoint (their keys never clash) or the end.
   const [selected, setSelected] = useState<string>(state.current_phase ?? definition.phases[0]?.key ?? END);
   const strip = useRef<HTMLDivElement | null>(null);
-  // Opened from the keyboard, a detail takes the focus on its title.
+  // Opened from the keyboard, a detail takes the focus on its title, with its ring.
   const detailTitle = useRef<HTMLHeadingElement | null>(null);
-  const [focusDetail, setFocusDetail] = useState(false);
+  const [focusDetail, setFocusDetail] = useState<"keyboard" | "pointer" | null>(null);
 
   // Centered on the current phase when it opens, without moving the page.
   useEffect(() => {
@@ -148,18 +149,25 @@ export function ProjectProcessView({
   }, []);
   useEffect(() => {
     if (!focusDetail) return;
-    detailTitle.current?.focus();
-    setFocusDetail(false);
+    // A pointer leaves the page where it is; the ring only follows the keyboard.
+    detailTitle.current?.focus({
+      preventScroll: focusDetail === "pointer",
+      focusVisible: focusDetail === "keyboard",
+    } as FocusOptions);
+    setFocusDetail(null);
   }, [focusDetail, selected]);
-  // A click from the keyboard has no pointer detail.
-  const select = (key: string, event?: MouseEvent) => {
+  const inputFocus = () => (lastInputWasKeyboard() ? "keyboard" : "pointer");
+  // A phase, a small card or a checkpoint: from the keyboard the detail takes the
+  // focus; a click leaves it on the card clicked, which stays.
+  const select = (key: string) => {
     if (key !== selected) setSelected(key);
-    if (event?.detail === 0) setFocusDetail(true);
+    if (inputFocus() === "keyboard") setFocusDetail("keyboard");
   };
-  // An activity opened from its small card or the path: the detail takes the focus.
-  const open = (key: string) => {
+  // A step of the path is gone once its detail opens: the focus goes to the title
+  // whatever opened it, so it is never lost.
+  const openFromPath = (key: string) => {
     setSelected(key);
-    setFocusDetail(true);
+    setFocusDetail(inputFocus());
   };
 
   const items = workItems(definition);
@@ -240,7 +248,7 @@ export function ProjectProcessView({
             locks.length > 0 ? locked : t(`rework.processes.phaseStatus.${status}`),
             ...(isLeaf(phase) ? [] : [t("rework.processes.project.progress", { done: view.done, total: view.total })]),
           ].join(", ")}
-          onClick={(event) => select(phase.key, event)}
+          onClick={() => select(phase.key)}
         >
           <span className={styles.cardHead}>
             <span className={styles.kicker}>{t("rework.processes.editor.phase", { number: number(phase.key) })}</span>
@@ -264,7 +272,7 @@ export function ProjectProcessView({
             statusOf={(key) => workView(key).status}
             statusLabel={(value) => t(`rework.processes.activityStatus.${value}`)}
             selected={selected}
-            onSelect={open}
+            onSelect={select}
           />
         )}
       </div>
@@ -487,7 +495,7 @@ export function ProjectProcessView({
         className={`${styles.checkpointNode} ${selected === checkpoint.key ? styles.selected : ""}`}
         aria-pressed={selected === checkpoint.key}
         aria-label={`${checkpoint.name} · ${t(`rework.processes.checkpoint.state.${current}`)}`}
-        onClick={(event) => select(checkpoint.key, event)}
+        onClick={() => select(checkpoint.key)}
       >
         <span className={styles.checkpointMark}>
           <CheckpointDiamond state={current} />
@@ -675,7 +683,7 @@ export function ProjectProcessView({
               className={`${styles.endNode} ${styles[`end_${state.status}`]} ${selected === END ? styles.selected : ""}`}
               aria-pressed={selected === END}
               aria-label={`${t("rework.processes.project.end")} · ${t(`rework.processes.processStatus.${state.status}`)}`}
-              onClick={(event) => select(END, event)}
+              onClick={() => select(END)}
             >
               {t("rework.processes.project.end")}
             </button>
@@ -685,8 +693,8 @@ export function ProjectProcessView({
 
       {selectedWork ? (
         <section className={styles.detail} aria-label={selectedWork.work.name}>
-          {/* Where it stands: its group, its phase and the activities above it; each
-              one above opens its own detail. */}
+          {/* Where it stands: its group, a label, then its phase and the activities
+              above it, each opening its own detail. */}
           <Breadcrumb
             compact
             label={t("rework.processes.project.path")}
@@ -696,7 +704,7 @@ export function ProjectProcessView({
                 : []),
               ...selectedWork.ancestors.map((ancestor) => ({
                 label: `${number(ancestor.key)} ${ancestor.name}`,
-                onClick: () => open(ancestor.key),
+                onClick: () => openFromPath(ancestor.key),
               })),
               { label: `${selectedWork.number} ${selectedWork.work.name}` },
             ]}
@@ -744,6 +752,8 @@ export function ProjectProcessView({
               title={t("rework.processes.project.groupGuidance", { name: selectedWork.group.group.name })}
             />
           )}
+          {/* An activity shows its own guidance only: the path leads to its phase's
+              and group's. Agents, who cannot navigate, read the whole chain. */}
           <ProcessGuidance text={selectedWork.work.guidance} />
           {isLeaf(selectedWork.work) ? (
             // Work without activities is worked on here.
@@ -798,7 +808,7 @@ export function ProjectProcessView({
             onDecide={(input, onDone) =>
               act(input, () => {
                 onDone();
-                setFocusDetail(true);
+                setFocusDetail(inputFocus());
               })
             }
           />

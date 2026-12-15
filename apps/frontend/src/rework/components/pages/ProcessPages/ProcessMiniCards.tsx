@@ -8,11 +8,10 @@
 // a tooltip gives its full name, cut short on the card. The tooltip stays out of the
 // accessible description: the button's name already reads the number, name and status.
 
-import type { MouseEvent } from "react";
 import Icon from "@shared/atoms/Icon/Icon";
 import { Tooltip } from "@shared/atoms/Tooltip/Tooltip";
 import type { IconType } from "@shared/utils/Type";
-import type { ProcessActivity } from "./processYaml";
+import { layered, type ProcessActivity } from "./processYaml";
 import type { ProcessWorkStatus } from "./processTypes";
 import styles from "./ProcessMiniCards.module.css";
 
@@ -23,42 +22,20 @@ const STATUS_ICONS: Record<ProcessWorkStatus, IconType> = {
   skipped: "do_not_disturb_on",
 };
 
-/** Activities in rows: each one row below the furthest activity beside it it needs. */
-export function activityRows(activities: ProcessActivity[]): ProcessActivity[][] {
-  const byKey = new Map(activities.map((activity) => [activity.key, activity]));
-  const depth = new Map<string, number>();
-  const visit = (activity: ProcessActivity, trail: Set<string>): number => {
-    const known = depth.get(activity.key);
-    if (known !== undefined) return known;
-    trail.add(activity.key);
-    let level = 0;
-    for (const need of activity.needs) {
-      const before = byKey.get(need);
-      if (before && !trail.has(need)) level = Math.max(level, visit(before, trail) + 1);
-    }
-    trail.delete(activity.key);
-    depth.set(activity.key, level);
-    return level;
-  };
-  const rows: ProcessActivity[][] = [];
-  for (const activity of activities) (rows[visit(activity, new Set())] ??= []).push(activity);
-  return rows.filter(Boolean);
-}
-
 export interface ProcessMiniCardsProps {
   activities: ProcessActivity[];
   numberOf: (key: string) => string | undefined;
   statusOf: (key: string) => ProcessWorkStatus;
   statusLabel: (status: ProcessWorkStatus) => string;
   selected: string;
-  onSelect: (key: string, event: MouseEvent) => void;
+  onSelect: (key: string) => void;
 }
 
 export function ProcessMiniCards(props: ProcessMiniCardsProps) {
   const { activities, numberOf, statusOf, statusLabel, selected, onSelect } = props;
   return (
     <div className={styles.flow}>
-      {activityRows(activities).map((row, index) => (
+      {layered(activities, (activity) => activity.needs).map((row, index) => (
         <div key={row[0].key} className={styles.step}>
           {index > 0 && <span className={styles.link} aria-hidden="true" />}
           <div className={styles.row}>
@@ -84,7 +61,7 @@ export function ProcessMiniCards(props: ProcessMiniCardsProps) {
                       className={styles.head}
                       aria-pressed={selected === activity.key}
                       aria-label={`${number} ${activity.name}, ${statusLabel(status)}`}
-                      onClick={(event) => onSelect(activity.key, event)}
+                      onClick={() => onSelect(activity.key)}
                     >
                       <span className={styles.number}>{number}</span>
                       <span className={styles.name}>{activity.name}</span>

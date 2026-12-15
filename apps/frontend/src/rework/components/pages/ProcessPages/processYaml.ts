@@ -321,17 +321,20 @@ function upstreamOf(definition: ProcessDefinition): Map<string, Set<string>> {
 }
 
 /**
- * The groups that hold phases, numbered as the server numbers them: in YAML order, a
- * group takes the next top-level number where its first phase stands. A checkpoint
- * after one of its phases and before another stands inside it.
+ * Phase numbers and the groups that hold phases, numbered as the server numbers them:
+ * in YAML order, a phase or a group takes the next top-level number, a group where its
+ * first phase stands, and its phases the level below. A checkpoint after one of its
+ * phases and before another stands inside it.
  */
-export function groupItems(definition: ProcessDefinition): ProcessGroupItem[] {
+function numbering(definition: ProcessDefinition) {
   const groups: ProcessGroupItem[] = [];
+  const phaseNumber = new Map<string, string>();
   let top = 0;
   for (const phase of definition.phases) {
     const group = definition.groups.find((item) => item.key === phase.group);
     if (!group) {
       top += 1;
+      phaseNumber.set(phase.key, `${top}`);
       continue;
     }
     let item = groups.find((entry) => entry.group.key === group.key);
@@ -341,6 +344,7 @@ export function groupItems(definition: ProcessDefinition): ProcessGroupItem[] {
       groups.push(item);
     }
     item.phases.push(phase);
+    phaseNumber.set(phase.key, `${item.number}.${item.phases.length}`);
   }
   const upstream = upstreamOf(definition);
   for (const item of groups) {
@@ -351,32 +355,38 @@ export function groupItems(definition: ProcessDefinition): ProcessGroupItem[] {
         [...members].some((member) => upstream.get(member)?.has(checkpoint.key)),
     );
   }
-  return groups;
+  return { groups, phaseNumber };
 }
 
-/** Steps in columns, left to right: a step one column after the furthest step it needs. */
-function columnsOf(steps: ProcessStep[], needsOf: (step: ProcessStep) => string[]): ProcessStep[][] {
-  const byKey = new Map(steps.map((step) => [step.key, step]));
+/** The groups that hold phases, with their numbers and the checkpoints they frame. */
+export function groupItems(definition: ProcessDefinition): ProcessGroupItem[] {
+  return numbering(definition).groups;
+}
+
+/**
+ * Items in layers: each one layer after the furthest item it needs among them. Unknown
+ * needs and cycles are ignored (the server reports them). Columns of the flow, rows of
+ * a phase's activities.
+ */
+export function layered<T extends { key: string }>(items: T[], needsOf: (item: T) => string[]): T[][] {
+  const byKey = new Map(items.map((item) => [item.key, item]));
   const depth = new Map<string, number>();
-  const visit = (step: ProcessStep, trail: Set<string>): number => {
-    const known = depth.get(step.key);
+  const visit = (item: T, trail: Set<string>): number => {
+    const known = depth.get(item.key);
     if (known !== undefined) return known;
-    trail.add(step.key);
+    trail.add(item.key);
     let level = 0;
-    for (const need of needsOf(step)) {
-      const parent = byKey.get(need);
-      if (parent && !trail.has(need)) level = Math.max(level, visit(parent, trail) + 1);
+    for (const need of needsOf(item)) {
+      const before = byKey.get(need);
+      if (before && !trail.has(need)) level = Math.max(level, visit(before, trail) + 1);
     }
-    trail.delete(step.key);
-    depth.set(step.key, level);
+    trail.delete(item.key);
+    depth.set(item.key, level);
     return level;
   };
-  const columns: ProcessStep[][] = [];
-  for (const step of steps) {
-    const level = visit(step, new Set());
-    (columns[level] ??= []).push(step);
-  }
-  return columns.filter(Boolean);
+  const layers: T[][] = [];
+  for (const item of items) (layers[visit(item, new Set())] ??= []).push(item);
+  return layers.filter(Boolean);
 }
 
 /**
@@ -424,10 +434,10 @@ export function flowColumns(definition: ProcessDefinition): ProcessStep[][] {
       kind: "group",
       key: unit,
       group,
-      columns: columnsOf(members, (step) => needsOfStep(step).filter((need) => inside.has(need))),
+      columns: layered(members, (step) => needsOfStep(step).filter((need) => inside.has(need))),
     });
   }
-  return columnsOf(steps, (step) => [
+  return layered(steps, (step) => [
     ...new Set(
       needsOfStep(step)
         .map(own)
@@ -458,7 +468,7 @@ export const isLeaf = (work: ProcessWork) => work.activities.length === 0;
 /** Every phase and activity, depth first in process order, numbered as the server does. */
 export function workItems(definition: ProcessDefinition): ProcessWorkItem[] {
   const items: ProcessWorkItem[] = [];
-  const groups = groupItems(definition);
+  const { groups, phaseNumber } = numbering(definition);
   const visit = (
     work: ProcessWork,
     number: string,
@@ -472,20 +482,9 @@ export function workItems(definition: ProcessDefinition): ProcessWorkItem[] {
       visit(activity, `${number}.${index + 1}`, phase, group, [...ancestors, work], required && activity.required),
     );
   };
-  let top = 0;
-  const seen = new Set<string>();
   for (const phase of definition.phases) {
     const group = groups.find((item) => item.group.key === phase.group);
-    if (!group) {
-      top += 1;
-      visit(phase, `${top}`, phase, undefined, [], true);
-      continue;
-    }
-    if (!seen.has(group.group.key)) {
-      seen.add(group.group.key);
-      top += 1;
-    }
-    visit(phase, `${group.number}.${group.phases.indexOf(phase) + 1}`, phase, group, [], true);
+    visit(phase, phaseNumber.get(phase.key)!, phase, group, [], true);
   }
   return items;
 }

@@ -7,14 +7,12 @@
 .flow {
   display: flex;
   flex-direction: column;
-  min-width: 0;
 }
 
 .step {
   display: flex;
   flex-direction: column;
   align-items: center;
-  min-width: 0;
 }
 
 /* The short link from one row to the next. */
@@ -24,12 +22,14 @@
   height: var(--spacing-xs);
 }
 
-/* Activities of one row run in parallel, side by side. */
+/* Activities of one row run in parallel, side by side, wrapping onto more lines when
+   the phase card is too narrow: a card never shrinks below its number, a few letters of
+   its name and its icon, and a card holding activities never below them. */
 .row {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--spacing-2xs);
   width: 100%;
-  min-width: 0;
 }
 
 /* The status reads from the icon at the end, coloured as the status badges are. The
@@ -47,7 +47,6 @@
   background-color: var(--surface-container-low);
   isolation: isolate;
   padding: var(--spacing-3xs);
-  min-width: 0;
 }
 
 /* Activities inside an activity: one step up, to stand out from the card holding them. */
@@ -110,7 +109,7 @@
 
 .name {
   flex: 1;
-  min-width: 0;
+  min-width: var(--spacing-3xl);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

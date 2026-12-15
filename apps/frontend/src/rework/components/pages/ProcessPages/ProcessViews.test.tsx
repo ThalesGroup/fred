@@ -503,7 +503,10 @@ it("selects a checkpoint as a phase, shows its detail under the band and records
   ]);
   // The diamond and the name sit in one card that selects the checkpoint.
   expect(checkpoints[1].textContent).toContain("Revue de l'offre");
-  act(() => checkpoints[1].dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 0 })));
+  act(() => {
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
+    checkpoints[1].click();
+  });
   expect(checkpoints[1].getAttribute("aria-pressed")).toBe("true");
   expect(document.querySelector('[role="dialog"]')).toBeNull();
   const detail = container.querySelector<HTMLElement>('section[aria-label="Revue de l\'offre"]')!;
@@ -825,9 +828,18 @@ it("frames a group's phases, and shows each phase's activities as small cards th
   expect(tip.textContent).toBe("Costing");
   expect(tip.firstElementChild?.getAttribute("aria-hidden")).toBe("true");
   act(() => costing.blur());
-  // A small card opens its activity, with its path; the focus moves to its title.
-  act(() => costing.click());
+  // A small card opens its activity, with its path. Clicked, the focus stays on the card
+  // and the page does not move; from the keyboard, it moves to the detail's title.
+  act(() => {
+    costing.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+    costing.click();
+  });
   const detail = container.querySelector<HTMLElement>('section[aria-label="Costing"]')!;
+  expect(document.activeElement).not.toBe(detail.querySelector("h2"));
+  act(() => {
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
+    costing.click();
+  });
   expect(document.activeElement).toBe(detail.querySelector("h2"));
   const path = detail.querySelector("nav")!;
   expect([...path.querySelectorAll("li")].map((item) => item.firstElementChild?.textContent)).toEqual([
@@ -839,10 +851,23 @@ it("frames a group's phases, and shows each phase's activities as small cards th
   expect(costing.getAttribute("aria-pressed")).toBe("true");
   // Its leaf work is there, with its buttons.
   expect(detail.textContent).toContain("rework.processes.actions.finish_activity");
-  // Going up the path opens the parent, which shows its activities as cards.
+  // The group is a label on the path; the phase and the activities above are links.
+  expect([...path.querySelectorAll("button")].map((button) => button.textContent)).toEqual([
+    "2.1 Baseline",
+    "2.1.1 Solution",
+  ]);
+  // An activity inside a group shows its own guidance only: the path leads to the rest.
+  expect(detail.textContent).toContain("rework.processes.project.guidance");
+  expect(detail.textContent).not.toContain("rework.processes.project.groupGuidance");
+  // Going up the path opens the parent, which shows its activities as cards. The step
+  // clicked is gone: the focus goes to the new title rather than being lost.
   const up = [...path.querySelectorAll("button")].find((button) => button.textContent === "2.1.1 Solution")!;
-  act(() => up.click());
+  act(() => {
+    up.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+    up.click();
+  });
   const parent = container.querySelector<HTMLElement>('section[aria-label="Solution"]')!;
+  expect(document.activeElement).toBe(parent.querySelector("h2"));
   expect(parent.querySelector('article[aria-label="2.1.1.2 Costing"]')).not.toBeNull();
   // The phase head still opens the phase, with its group's guidance.
   const baseline = [...container.querySelectorAll<HTMLButtonElement>("button[aria-pressed]")].find((button) =>

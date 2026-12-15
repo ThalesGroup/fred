@@ -252,7 +252,7 @@ phases:
         name: Solution
         activities:
           - { key: architecture, name: Architecture }
-          - { key: costing, name: Costing, needs: [architecture] }
+          - { key: costing, name: Costing, needs: [architecture], guidance: Price from the baseline. }
   - key: define
     name: Define
     group: prepare
