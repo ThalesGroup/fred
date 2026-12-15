@@ -56,6 +56,13 @@ The editor shows the same process in two ways, chosen at the top:
   card then says "After 1.2.1". It is a suggested order, never a lock.
 - A phase without activities is worked on as an activity is: it carries its
   own advised agents and deliverables.
+- A **group** gathers phases that follow one another, for example "Prepare
+  the bid": it takes one number and its phases the level below (3.1, 3.2,
+  then 3.2.1 for an activity). It orders nothing, the links between phases
+  do, and it can have its own guidance. The view draws a frame around it,
+  with the decision points that stand between its phases. Its phases must
+  follow one another: no phase outside the group can come between two of
+  them, and a group without phases is an error.
 - A phase or an activity can name an **owner** and **contributors** among the
   process roles; they show on its card.
 - The **description** fits in one or two sentences, for the card. The

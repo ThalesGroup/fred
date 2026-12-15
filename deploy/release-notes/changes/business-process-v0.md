@@ -86,6 +86,16 @@ Behavior changes:
   `read_process_element` MCP tool, never by `read_process_state`. Phases and activities
   take an `owner` and `contributors` (role keys), and an activity a `needs` naming the
   activities beside it that come first: an order shown as "after 1.2", never a lock.
+- Optional top-level `groups` (key, name, description, guidance) gather phases that
+  follow one another; a phase joins with `group`. A group takes one number and its
+  phases the level below (`3`, `3.1`, `3.1.2`); it orders nothing, has no folder or
+  Wiki page, and frames the checkpoints between its phases. An empty group, an unknown
+  group or a phase outside the group standing between two of its phases is an error;
+  group phases written apart in the YAML only warn. `read_process_element` reads a
+  group by key or number, and a phase's guidance chain includes its group's.
+- The project process graph shows each phase's activities as small cards (number,
+  name, status icon, full name in a tooltip) that open them; the detail starts with
+  its clickable path. The phase card no longer shows a progress bar.
 - A leaf receives every deliverable of done work elsewhere in its phase or of upstream
   phases and decided checkpoints, and every linked expected document; declared `inputs`
   narrow and require that set.
@@ -98,6 +108,8 @@ Behavior changes:
   agent from its card (the activity reads In progress) and finish the activity.
 - Add a team agent to a project and start a conversation with it there.
 - Edit an agent's Engagement: the agent cannot be enabled until a person reviews it.
+- Write a process with a group of two phases and a checkpoint between them: the graph
+  frames them with the checkpoint, and the folders read `2.1 …`, `2.2 …`.
 - Record a Go with conditions on a checkpoint before its phase is done: the phase's Wiki
   page shows the decision and the following phase loses its lock.
 

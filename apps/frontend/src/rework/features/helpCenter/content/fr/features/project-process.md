@@ -31,7 +31,9 @@ rôles** ; un rôle qui a des **Consignes** les montre sous son choix de membre,
 repliées.
 
 L'association crée aussi un dossier par phase et par activité dans les
-documents du projet, rangés comme le processus et numérotés comme lui. Chaque
+documents du projet, rangés comme le processus et numérotés comme lui. Un
+groupe de phases n'a ni dossier ni page : ses phases restent au premier
+niveau, numérotées dans le groupe (3.1 Préparer la baseline). Chaque
 travail sans activités, activité ou phase, a un dossier **Entrants** et un
 dossier **Livrables**. Une page Wiki est créée par phase. Quand un point de décision a ses
 propres livrables, comme un compte rendu, ils se rangent dans un dossier à son
@@ -52,10 +54,17 @@ version publiée par l'équipe ne la change pas.
 Le processus guide le travail et montre où il en est. Une seule chose le
 retient : un point de décision pas encore décidé Go verrouille les phases qui
 le suivent (voir plus bas). L'onglet **Processus** de la Vue d'ensemble montre
-les phases dans l'ordre. Cliquez une phase pour voir ses activités, chacune
-précédée de son numéro (1.2, 1.2.1). Une activité qui en regroupe d'autres
-montre leurs cartes à l'intérieur de la sienne ; son état vient d'elles et elle
-n'a pas de bouton. Une phase sans activités affiche directement son propre
+les phases dans l'ordre, celles d'un groupe dans un cadre à son nom. Chaque
+phase liste ses activités en petites cartes : numéro, nom et une icône d'état ;
+celles qui se suivent sont l'une sous l'autre, celles menées en parallèle côte
+à côte, et une activité qui en regroupe d'autres les montre dans sa carte. Le
+survol d'une petite carte affiche le nom complet. Cliquez une phase ou une
+petite carte : son détail s'affiche sous les phases, avec en haut son chemin
+(groupe, phase, activités au-dessus d'elle), dont chaque étape se clique. Les
+activités y sont précédées de leur numéro (1.2, 1.2.1). Une activité qui en
+regroupe d'autres montre leurs cartes à l'intérieur de la sienne ; son état
+vient d'elles et elle n'a pas de bouton. Les consignes d'un groupe
+s'affichent avec chacune de ses phases. Une phase sans activités affiche directement son propre
 travail, comme une activité. Une carte indique aussi, quand le processus les
 nomme, le **porteur** et les **contributeurs**, et « Après 1.1 » pour une
 activité qui en suit une autre : un ordre conseillé, jamais un verrou. Les

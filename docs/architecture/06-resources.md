@@ -123,9 +123,21 @@ activities share one work shape (name, short `description`, Markdown
 nested `activities`); a phase adds `optional`, an activity `required`.
 Activities nest at most two levels under a phase. Work without activities is a
 leaf, the only thing people act on, a phase included; a parent carries no agent,
-inputs nor deliverables and reads its status from its children. Keys are unique
-across phases, activities and checkpoints. Numbers (`1`, `1.2`, `1.2.1`) come
-from the YAML order and are never stored. An activity's `needs` names activities
+inputs nor deliverables and reads its status from its children. Optional
+top-level `groups` (key, name, description, guidance) gather phases that follow
+one another, each phase naming its `group`; the graph stays flat and a group
+orders nothing. Keys are unique across groups, phases, activities and
+checkpoints. Numbers (`1`, `1.2`, `1.2.1`) come from the YAML order and are
+never stored; a group takes the next top number at its first phase and its
+phases the level below (`3`, `3.1`, `3.1.2`). A group's phases must be convex
+in the flow: no phase outside it lies downstream of one of its phases and
+upstream of another, else the group cannot be drawn as one frame; a checkpoint
+in that span belongs to the group's frame, and one inside two groups' spans is
+refused. An empty group is an error, since it would frame nothing and take no
+number; group phases written apart in the YAML only warn, as numbers would then
+jump. A group gets no folder nor Wiki page: the numbers already sort its phases
+together, and the project's content keeps one level per phase, so moving a phase
+into a group only renames its folder and page. An activity's `needs` names activities
 beside it (same parent) that come first: an order shown as "after 1.2", validated
 against cycles, never a lock. `guidance`, also on the process, checkpoints and
 roles, holds the know-how agents read (20,000 characters at most); the light
@@ -242,8 +254,8 @@ page shows one calendar.
 
 The project MCP offers `read_process_state`, the light view with numbers,
 statuses, `after` orders, inputs and deliverables, and `read_process_element`:
-one phase, activity, checkpoint or role in full, with its guidance, the guidance
-of the process and of what holds it, its owner, contributor or deciding roles,
+one group, phase, activity, checkpoint or role in full, with its guidance, the
+guidance of the process and of what holds it (a phase's group included), its owner, contributor or deciding roles,
 and its inputs, deliverables and children.
 
 An agent with the project process capability files a deliverable the same way as
