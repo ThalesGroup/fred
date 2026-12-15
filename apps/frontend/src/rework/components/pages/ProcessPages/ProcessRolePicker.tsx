@@ -10,8 +10,8 @@ import styles from "./ProcessDialogs.module.css";
 export interface ProcessRoleOption {
   key: string;
   name: string;
-  /** The role validates or decides: without a member, its decisions wait. */
-  validates: boolean;
+  /** The role decides at a checkpoint: without a member, its decisions wait. */
+  decides: boolean;
 }
 
 export interface ProcessRolePickerProps {
@@ -24,9 +24,9 @@ export interface ProcessRolePickerProps {
   nameOf?: (id: string) => string;
 }
 
-/** Validating roles left without a member: allowed, with a warning. */
+/** Deciding roles left without a member: allowed, with a warning. */
 export const unassignedRoles = (roles: ProcessRoleOption[], assignments: ProcessRoleAssignments) =>
-  roles.filter((role) => role.validates && !(assignments[role.key]?.length > 0));
+  roles.filter((role) => role.decides && !(assignments[role.key]?.length > 0));
 
 /** One line per business role: its members as chips and a picker to add one. */
 export function ProcessRolePicker({ roles, members, assignments, onChange, nameOf }: ProcessRolePickerProps) {
@@ -59,9 +59,9 @@ export function ProcessRolePicker({ roles, members, assignments, onChange, nameO
                 />
               ))}
               {ids.length === 0 && (
-                <span className={role.validates ? styles.error : styles.muted}>
-                  {role.validates
-                    ? t("rework.processes.associate.noMemberValidating")
+                <span className={role.decides ? styles.error : styles.muted}>
+                  {role.decides
+                    ? t("rework.processes.associate.noMemberDeciding")
                     : t("rework.processes.associate.external")}
                 </span>
               )}

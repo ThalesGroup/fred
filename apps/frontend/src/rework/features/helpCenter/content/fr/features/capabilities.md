@@ -177,8 +177,8 @@ celles de vos collègues.
 ### Processus du projet
 
 **Ce qu'elle fait** — dans un projet qui suit un processus, l'agent sait où en
-est le travail : les phases et les activités, ce qui est fait ou à valider, qui
-valide, les points de décision et leur décision, les documents attendus et les
+est le travail : les phases et les activités, ce qui est fait ou en cours, les
+points de décision, qui les décide et leur décision, les documents attendus et les
 livrables déjà reliés. Il range un
 document dans le dossier des livrables d'une activité (**Livrables**, ou
 **Deliverables** dans un processus associé en anglais) : une pièce jointe, un
@@ -194,7 +194,7 @@ deux étapes, chacune sur sa carte, comme dans la section **Dossiers de
 documents**. Pour le lien, la carte indique par exemple : « Relier
 « rapport.docx » au livrable « Synthèse du DCE » de l'activité 1.1 ».
 **Relier** fait le lien, comme depuis la page du processus ; **Refuser** ne
-change rien. Si la phase a été décidée entre-temps, la carte dit que le
+change rien. Si le document a été supprimé entre-temps, la carte dit que le
 processus n'accepte plus ce lien.
 
 **Les entrants aussi** — sur la carte d'une activité, chaque entrant a son
@@ -202,8 +202,8 @@ processus n'accepte plus ce lien.
 exemple : l'agent lancé depuis cette carte sait alors de quel document vous
 parlez. Un entrant qui est le livrable d'une activité précédente partage son
 lien avec ce livrable. Sans entrants désignés par le processus, l'agent
-reçoit tous les livrables déjà validés en amont et les documents attendus
-déjà reliés.
+reçoit les livrables des activités terminées en amont et les documents
+attendus déjà reliés.
 
 **Avec vos droits** — l'agent agit en votre nom. Si vous pouvez seulement
 consulter le projet, il vous dit où en est le processus mais ne range ni ne
@@ -216,8 +216,8 @@ projets qui suit un processus ; ailleurs, il indique qu'il n'y a pas de
 processus.
 
 **Ses limites** — l'agent range une copie : l'original reste où il était. Il
-ne fait pas avancer les activités et ne prend aucune décision : démarrer,
-terminer, valider et décider restent sur la page du processus.
+ne fait pas avancer les activités et ne prend aucune décision : terminer,
+ignorer, rouvrir et décider restent sur la page du processus.
 
 **Un exemple** — « Mets la synthèse que tu viens d'écrire dans les livrables
 de l'activité 1.1. » L'agent la range, puis vous demande s'il doit la relier

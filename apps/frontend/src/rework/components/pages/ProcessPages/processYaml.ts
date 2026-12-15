@@ -41,8 +41,8 @@ export interface ProcessDeliverable {
   description?: string;
 }
 
-/** A decision point of its own between phases: once the phases it needs are done, a
- *  committee decides Go, Go with conditions or No-Go. */
+/** A decision point of its own between phases: a committee decides Go, Go with
+ *  conditions or No-Go, usually once its phases are done but at any time. */
 export interface ProcessCheckpoint {
   key: string;
   name: string;
@@ -59,11 +59,10 @@ export interface ProcessActivity {
   key: string;
   name: string;
   description?: string;
-  review_by?: string;
   /** `agent` accepts a string or a list in the YAML; always a list here. */
   agent: string[];
-  /** Declared inputs narrow what the activity receives; empty means every validated
-   *  upstream deliverable and expected document, computed by the server. */
+  /** Declared inputs narrow what the activity receives; empty means every deliverable
+   *  of a done upstream activity and expected document, computed by the server. */
   inputs: string[];
   deliverables: ProcessDeliverable[];
   updates: string[];
@@ -82,7 +81,6 @@ export interface ProcessPhase {
 }
 
 export interface ProcessCompletion {
-  by?: string;
   criteria: string[];
   deliverables: string[];
 }
@@ -138,7 +136,6 @@ function toActivity(value: unknown): ProcessActivity {
     key,
     name,
     description: asText(item.description),
-    review_by: asText(item.review_by),
     agent,
     inputs: asTexts(item.inputs),
     deliverables: asList(item.deliverables).map((entry) => {
@@ -222,7 +219,6 @@ export function parseProcessYaml(text: string): ProcessParseResult {
       phases: asList(data.phases).map(toPhase),
       checkpoints: asList(data.checkpoints).map(toCheckpoint),
       completion: completion && {
-        by: asText(completion.by),
         criteria: asTexts(completion.criteria),
         deliverables: asTexts(completion.deliverables),
       },
@@ -331,7 +327,6 @@ export type ProcessViewEdit =
   | { kind: "add_checkpoint"; afterPhase: string; name: string }
   | { kind: "remove_checkpoint"; checkpointKey: string }
   | { kind: "set_checkpoint_by"; checkpointKey: string; roleKeys: string[] }
-  | { kind: "set_review_by"; activityKey: string; roleKey: string | null }
   | { kind: "remove_agent"; activityKey: string; ref: string }
   | { kind: "remove_deliverable"; activityKey: string; deliverableKey: string };
 
@@ -487,17 +482,6 @@ export function setCheckpointBy(text: string, checkpointKey: string, roleKeys: s
   });
 }
 
-/** Sets the role that validates an activity; null removes `review_by`. */
-export function setReviewBy(text: string, activityKey: string, roleKey: string | null): string {
-  return edit(text, (document) => {
-    const activity = activities(document).find((map) => keyOf(map) === activityKey);
-    if (!activity) return false;
-    if (roleKey === null) return activity.delete("review_by");
-    activity.set("review_by", roleKey);
-    return true;
-  });
-}
-
 /** Removes one advised agent; a list left with one entry becomes a scalar, an empty one disappears. */
 export function removeAgentRef(text: string, activityKey: string, ref: string): string {
   return edit(text, (document) => {
@@ -560,8 +544,6 @@ export function applyProcessEdit(text: string, change: ProcessViewEdit): string 
       return removeCheckpoint(text, change.checkpointKey);
     case "set_checkpoint_by":
       return setCheckpointBy(text, change.checkpointKey, change.roleKeys);
-    case "set_review_by":
-      return setReviewBy(text, change.activityKey, change.roleKey);
     case "remove_agent":
       return removeAgentRef(text, change.activityKey, change.ref);
     case "remove_deliverable":

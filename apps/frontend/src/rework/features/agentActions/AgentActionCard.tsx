@@ -19,11 +19,7 @@ import {
   useAgentActionQuery,
   useRefuseAgentActionMutation,
 } from "../../../slices/controlPlane/controlPlaneApiEnhancements";
-import type {
-  AgentActionDenial,
-  AgentActionKind,
-  AgentActionView,
-} from "../../../slices/controlPlane/controlPlaneOpenApi";
+import type { AgentActionKind, AgentActionView } from "../../../slices/controlPlane/controlPlaneOpenApi";
 import type { CapabilityHitlRendererProps } from "../capabilities/types";
 import { deletedDeliverables } from "../deletedDeliverables";
 import { writeFailure, writeRefusal } from "../writeFailure";
@@ -44,29 +40,9 @@ function statusNotice(action: AgentActionView, t: TFunction): string | null {
     case "abandoned":
       return t("rework.agentActions.status.abandoned");
     case "failed":
-      return action.failure?.denial
-        ? denialNotice(action.failure.denial, t)
-        : writeFailure(action.failure?.code, t, failureOptions(action.kind));
+      return writeFailure(action.failure?.code, t, failureOptions(action.kind));
     default:
       return null;
-  }
-}
-
-/** Why the project's process refused a link, in the Process page's words. */
-function denialNotice(denial: AgentActionDenial, t: TFunction): string {
-  switch (denial.reason) {
-    case "role_required":
-      return t("rework.processes.project.decidedBy", { role: denial.role });
-    case "decider_required":
-      return t("rework.processes.project.deciderOnly", { role: denial.role });
-    case "phase_decided":
-      return t("rework.processes.project.phaseDecided", { phase: denial.phase });
-    case "checkpoint_decided":
-      return t("rework.processes.project.checkpointDecided", { checkpoint: denial.checkpoint });
-    case "process_finished":
-      return t("rework.processes.project.processFinished");
-    default:
-      return writeFailure("process_refused", t);
   }
 }
 

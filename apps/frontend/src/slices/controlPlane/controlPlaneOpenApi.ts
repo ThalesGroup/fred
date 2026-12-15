@@ -4989,18 +4989,6 @@ export type SetPlatformUiSettingsRequest = {
   hidden_themes?: string[] | null;
   onboarding_tour_enabled?: boolean | null;
 };
-export type DenialReason =
-  | "role_required"
-  | "decider_required"
-  | "phase_decided"
-  | "checkpoint_decided"
-  | "process_finished";
-export type AgentActionDenial = {
-  checkpoint: string | null;
-  phase: string | null;
-  reason: DenialReason;
-  role: string | null;
-};
 export type AgentActionFailure = {
   /** `forbidden`, `not_found`, `invalid`, `quota_exceeded`, `name_conflict`, `conflict`,
     `knowledge_base_managed`, `content_changed`, `extension_changed`,
@@ -5009,7 +4997,6 @@ export type AgentActionFailure = {
     `upload_pending`, or
     another error code of the operation. */
   code: string;
-  denial?: AgentActionDenial | null;
   message: string;
 };
 export type AgentActionKind =
@@ -8782,7 +8769,7 @@ export type ProcessDiagnostic = {
   /** 1-based line of the path in the YAML text, when it exists there. */
   line: number | null;
   message: string;
-  /** Key path such as `phases[1].activities[0].review_by`; `.` for the document. */
+  /** Key path such as `phases[1].activities[0].inputs[0]`; `.` for the document. */
   path: string;
   rule: string;
   severity: Severity;
@@ -8818,30 +8805,21 @@ export type LinkedDocument = {
   id: string;
   name: string;
 };
-export type ProcessStatus = "running" | "to_validate" | "done" | "no_go";
+export type ProcessStatus = "running" | "done" | "no_go";
 export type ActionKind =
   | "start_activity"
-  | "cancel_activity"
   | "finish_activity"
-  | "validate_activity"
-  | "reopen_activity"
   | "skip_activity"
-  | "validate_phase"
-  | "skip_phase"
-  | "reopen_phase"
+  | "reopen_activity"
   | "decide_go"
   | "decide_go_with_conditions"
   | "decide_no_go"
   | "reopen_checkpoint"
-  | "complete_process"
   | "link_deliverable";
+export type DenialReason = "role_required" | "decider_required";
 export type ActionDenial = {
-  /** Checkpoint key, for `checkpoint_decided`. */
-  checkpoint: string | null;
-  /** Phase key, for `phase_decided`. */
-  phase: string | null;
   reason: DenialReason;
-  /** Role keys, for `role_required` and `decider_required`. */
+  /** The deciding role keys. */
   roles: string[];
 };
 export type DeniedAction = {
@@ -8862,11 +8840,14 @@ export type CheckpointRecord = {
   /** The person who recorded the decision. */
   recorded_by: string;
 };
-export type CheckpointStatus = "locked" | "ready" | "go" | "go_with_conditions" | "no_go";
+export type CheckpointStatus = "pending" | "go" | "go_with_conditions" | "no_go";
 export type CheckpointView = {
   actions: ActionKind[];
   denied: DeniedAction[];
   key: string;
+  /** Its `requires` not linked yet, except those of a skipped activity: shown to the
+    committee, never in its way. */
+  missing: string[];
   record: CheckpointRecord | null;
   status: CheckpointStatus;
 };
@@ -8877,50 +8858,45 @@ export type DeliverableView = {
   /** Listed in `completion.deliverables`, or every deliverable without completion. */
   is_final: boolean;
   key: string;
-  link_denied: ActionDenial | null;
 };
 export type InputView = {
   /** It can be worked from now: an expected document linked, a deliverable linked
-    and validated. A `document:` input is available while it lives. */
+    and its activity done. A `document:` input is available while it lives. */
   available: boolean;
   document_id: string | null;
   /** `expected:<key>`, `deliverable:<key>` or `document:<id>`. */
   reference: string;
 };
-export type ProcessActivityStatus = "todo" | "in_progress" | "awaiting_validation" | "done" | "skipped";
+export type ProcessActivityStatus = "todo" | "in_progress" | "done" | "skipped";
 export type ActivityView = {
+  /** What the person can do on it now: any member who can write can. */
   actions: ActionKind[];
-  denied: DeniedAction[];
   /** The documents it works from: its declared `inputs`, available or not, else every
     available one (see `activity_inputs`). */
   inputs: InputView[];
   key: string;
   status: ProcessActivityStatus;
-  validated_by: string | null;
 };
-export type PhaseStatus = "locked" | "ready" | "in_progress" | "validated" | "skipped";
+export type PhaseStatus = "todo" | "in_progress" | "done";
 export type PhaseView = {
-  actions: ActionKind[];
   activities: ActivityView[];
-  denied: DeniedAction[];
+  /** Checkpoints it comes after whose decision is still awaited; the phase stays
+    workable meanwhile. */
+  awaited: string[];
   key: string;
   required_done: number;
   required_total: number;
   status: PhaseStatus;
 };
 export type ProcessView = {
-  /** Process-level actions the person can take now. */
-  actions: ActionKind[];
   checkpoints: CheckpointView[];
-  /** First phase in progress, else first ready phase. */
+  /** First phase in progress, else the first phase to do that comes after work done. */
   current_phase: string | null;
   deliverables: DeliverableView[];
-  /** Process-level actions the state allows but the person cannot take, and why. */
-  denied: DeniedAction[];
   phases: PhaseView[];
-  /** Validated phases. */
+  /** Phases done. */
   phases_done: number;
-  /** Phases not skipped. */
+  /** Phases owed: an optional phase nobody started is not. */
   phases_total: number;
   status: ProcessStatus;
 };
@@ -9007,8 +8983,7 @@ export type CheckpointDecisionRequest = {
 };
 export type ProcessActionRequest = {
   action: ActionKind;
-  /** Required for `skip_activity`, `decide_no_go`, `reopen_phase` and
-    `reopen_checkpoint`. */
+  /** Required for `decide_no_go` and `reopen_checkpoint`. */
   comment?: string | null;
   decision?: CheckpointDecisionRequest | null;
   /** A document of this project. For `link_deliverable`, omitted removes the link; for a
@@ -9017,7 +8992,7 @@ export type ProcessActionRequest = {
   expected_state_revision: number;
   /** Idempotency key: a retry with the same id returns the current process. */
   request_id: string;
-  /** Activity, phase, checkpoint or deliverable key; omitted for `complete_process`. */
+  /** Activity, checkpoint or deliverable key. */
   target?: string | null;
 };
 export type ApplyProcessRequest = {
@@ -9051,7 +9026,7 @@ export type AgentSpec = {
 };
 export type ApplyChange = {
   message: string;
-  /** Stable change kind, e.g. `activity_added` or `validated_phase_modified`. */
+  /** Stable change kind, e.g. `activity_added` or `decided_checkpoint_changed`. */
   rule: string;
   /** Phase, activity, deliverable or agent key; `.` for the process itself. */
   target: string;
@@ -9061,11 +9036,10 @@ export type ApplyPlan = {
   agents_to_create: AgentSpec[];
   /** Applied without consequence on the work in progress. */
   direct: ApplyChange[];
-  /** Block the application until the draft changes. */
-  refused: ApplyChange[];
   /** Existing team agents the process names (`team_agent`); each is added to the project. */
   team_agents?: AgentSpec[];
-  /** Listed in the confirmation dialog with their consequences. */
+  /** Listed in the confirmation dialog with their consequences. Nothing blocks an
+    application: a process guides its project, the work done stays. */
   to_confirm: ApplyChange[];
 };
 export type ProcessApplyPreview = {
@@ -9082,6 +9056,8 @@ export type ProcessRole = {
 export type AvailableProcess = {
   /** Agents the process specifies, proposed for creation in the project. */
   agents: AgentSpec[];
+  /** Roles that decide at a checkpoint; one left without a member waits for an assignee. */
+  deciding_roles: string[];
   definition_id: string;
   description: string | null;
   key: string;
@@ -9090,8 +9066,6 @@ export type AvailableProcess = {
   roles: ProcessRole[];
   team_id: string;
   team_name: string;
-  /** Roles that validate or decide; one left without a member waits for an assignee. */
-  validating_roles: string[];
   /** Latest published version. */
   version: number;
   yaml: string;

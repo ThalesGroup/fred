@@ -163,8 +163,8 @@ your colleagues.
 ### Project process
 
 **What it does** — in a project that follows a process, the agent knows where
-the work stands: the phases and activities, what is done or awaiting
-approval, who approves, the decision points and their decisions, the expected
+the work stands: the phases and activities, what is done or in progress, the
+decision points, who decides them and their decisions, the expected
 documents and the deliverables already linked. It puts a document in an activity's deliverables folder
 (**Deliverables**, or **Livrables** in a process associated in French): an
 attachment, a file it has just produced or a project document. It can also
@@ -178,15 +178,15 @@ same: "put the report in activity 1.2".
 are two steps, each on its own card, as in **Document folders**. For the link,
 the card reads for example: "Link “report.docx” to the deliverable “DCE
 summary” of activity 1.1". **Link** makes the link, as from the process page;
-**Refuse** changes nothing. If the phase was decided meanwhile, the card says
-the process no longer takes this link.
+**Refuse** changes nothing. If the document was deleted meanwhile, the card
+says the process no longer takes this link.
 
 **Inputs too** — on an activity card, each input has its own **Link a
 document**. Link the document the activity starts from, the tender file for
 example: the agent launched from that card then knows which document you mean.
 An input that is an earlier activity's deliverable shares that deliverable's
-link. When the process names no inputs, the agent receives every deliverable
-already validated upstream and every expected document already linked.
+link. When the process names no inputs, the agent receives the deliverables of
+activities done upstream and every expected document already linked.
 
 **With your rights** — the agent acts on your behalf. If you can only view the
 project, it tells you where the process stands but files and links nothing.
@@ -197,8 +197,8 @@ already have it. A team agent that has it works in each of its projects that
 follows a process; elsewhere, it says there is no process.
 
 **Its limits** — the agent files a copy: the original stays where it was. It
-does not move activities forward and makes no decision: starting, finishing,
-approving and deciding stay on the process page.
+does not move activities forward and makes no decision: finishing, skipping,
+reopening and deciding stay on the process page.
 
 **An example** — "Put the summary you just wrote in the deliverables of
 activity 1.1." The agent files it, then asks whether to link it to the

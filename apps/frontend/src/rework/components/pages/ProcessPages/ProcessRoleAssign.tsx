@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Role holders on the project overview: a line of small labels in the
-// summary, and a dialog with one dropdown per role to change them. A role left without a member is allowed; a validation it
-// holds waits, so the validation says so and offers the same add menu.
+// summary, and a dialog with one dropdown per role to change them. A role left without a
+// member is allowed; a checkpoint it decides waits, so the checkpoint says so and offers
+// the same add menu.
 
 import { useTranslation } from "react-i18next";
 import Icon from "@shared/atoms/Icon/Icon";
@@ -53,8 +54,8 @@ export function RoleAddMenu({ role, ids, editing }: RoleAddMenuProps) {
 
 interface ProcessRoleLineProps {
   role: { key: string; name: string };
-  /** The role validates or decides: without a member, its decisions wait. */
-  validates: boolean;
+  /** The role decides at a checkpoint: without a member, its decisions wait. */
+  decides: boolean;
   ids: string[];
   personName: (id: string) => string;
   editing?: ProcessRoleEditing;
@@ -62,7 +63,7 @@ interface ProcessRoleLineProps {
 
 /** One role as a dropdown: the role is the label, its holder the value.
  *  Picking a person replaces the holder; "Personne" leaves the role empty. */
-export function ProcessRoleLine({ role, validates, ids, personName, editing }: ProcessRoleLineProps) {
+export function ProcessRoleLine({ role, decides, ids, personName, editing }: ProcessRoleLineProps) {
   const { t } = useTranslation();
   const holder = ids[0] ?? "";
   const people = editing?.members ?? ids.map((id) => ({ id, name: personName(id) }));
@@ -83,7 +84,7 @@ export function ProcessRoleLine({ role, validates, ids, personName, editing }: P
         options={options}
         value={holder}
         disabled={!editing || editing.busy}
-        error={!holder && validates ? t("rework.processes.associate.noMemberValidating") : undefined}
+        error={!holder && decides ? t("rework.processes.associate.noMemberDeciding") : undefined}
         onChange={(id) => editing?.onAssign(role.key, id ? [id] : [])}
       />
     </div>
@@ -92,15 +93,15 @@ export function ProcessRoleLine({ role, validates, ids, personName, editing }: P
 
 interface ProcessRoleTagProps {
   role: { key: string; name: string };
-  validates: boolean;
+  decides: boolean;
   ids: string[];
   personName: (id: string) => string;
 }
 
-/** A role over its holders, as one small label; a warning when a validating role has none. */
-export function ProcessRoleTag({ role, validates, ids, personName }: ProcessRoleTagProps) {
+/** A role over its holders, as one small label; a warning when a deciding role has none. */
+export function ProcessRoleTag({ role, decides, ids, personName }: ProcessRoleTagProps) {
   const { t } = useTranslation();
-  const warn = ids.length === 0 && validates;
+  const warn = ids.length === 0 && decides;
   return (
     <span className={styles.roleTag} data-unassigned={warn}>
       <span className={styles.roleTagName}>
@@ -117,7 +118,7 @@ interface UnassignedRoleNoticeProps {
   editing?: ProcessRoleEditing;
 }
 
-/** On a validation whose role has no member: why it waits, and a direct way to assign. */
+/** On a checkpoint whose deciding role has no member: why it waits, and a direct way to assign. */
 export function UnassignedRoleNotice({ role, editing }: UnassignedRoleNoticeProps) {
   const { t } = useTranslation();
   return (

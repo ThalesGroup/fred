@@ -228,7 +228,12 @@ export default function ProjectOverviewPage() {
     }
   };
 
-  const runAction = (input: ProcessActionInput, onDone?: () => void) => {
+  /** Sends one action; a refusal is reported unless `onError` handles it. */
+  const runAction = (
+    input: ProcessActionInput,
+    onDone?: () => void,
+    onError: (error: unknown) => void = failure(t("rework.processes.errors.action")),
+  ) => {
     if (!process) return;
     act({
       spaceId,
@@ -253,7 +258,7 @@ export default function ProjectOverviewPage() {
         store(next);
         onDone?.();
       })
-      .catch(failure(t("rework.processes.errors.action")));
+      .catch(onError);
   };
 
   const submitAssociation = async (input: AssociateProcessInput) => {
@@ -339,8 +344,15 @@ export default function ProjectOverviewPage() {
 
   // The same route as the Agents page's chat button, in this project.
   // The chat opens with the activity named in its draft, so the agent knows what « cette activité » is.
+  // Opening it puts an activity still to do in progress, silently: the chat opens either way.
   const launchAgent = (activityKey: string, agent: ResolvedProcessAgent) => {
     if (!agent.agent_instance_id) return;
+    const view = process?.view.phases.flatMap((phase) => phase.activities).find((item) => item.key === activityKey);
+    if (view?.status === "todo") {
+      runAction({ action: "start_activity", target: activityKey }, undefined, (error) =>
+        console.debug(`[ProjectOverviewPage] start_activity ${activityKey} not recorded`, error),
+      );
+    }
     const activity = applied?.phases.flatMap((phase) => phase.activities).find((item) => item.key === activityKey);
     const number = applied ? activityNumbers(applied).get(activityKey) : undefined;
     const draft =
@@ -533,11 +545,10 @@ export default function ProjectOverviewPage() {
       <>
         <ProjectProcessView
           definition={applied}
-          state={toViewState(process.view, process.journal, personName, process.linked_documents, process.wiki_pages)}
+          state={toViewState(process.view, process.linked_documents, process.wiki_pages)}
           agents={toAgentDirectory(process.agents)}
           roleAssignments={process.role_assignments}
           personName={personName}
-          spaceId={spaceId}
           roleEditing={{ members: roleHolders, onAssign: assignRole, busy: assigning.isLoading }}
           readOnly={!access.allowed}
           busy={acting.isLoading || openingPage.isLoading}

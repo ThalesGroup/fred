@@ -55,8 +55,8 @@ it("offers only project writers as role holders", () => {
 it("confirms the project's own process with its roles and the agents kept", () => {
   const definition = parseProcessYaml(SPEC_EXAMPLE_YAML).definition!;
   const own = ownProcessOption(definition);
-  expect(own.roles.some((role) => role.validates)).toBe(true);
-  // Every agent is listed; a validating role without member only warns.
+  expect(own.roles.some((role) => role.decides)).toBe(true);
+  // Every agent is listed; a deciding role without member only warns.
   const onAssociate = vi.fn();
   act(() =>
     root.render(
@@ -79,8 +79,8 @@ it("confirms the project's own process with its roles and the agents kept", () =
   );
   for (const agent of own.agents ?? []) expect(document.body.textContent).toContain(agent.name);
 
-  // Without validating role, refusing an agent leaves it out of the request.
-  const free = { ...own, roles: own.roles.map((role) => ({ ...role, validates: false })) };
+  // Without deciding role, refusing an agent leaves it out of the request.
+  const free = { ...own, roles: own.roles.map((role) => ({ ...role, decides: false })) };
   act(() =>
     root.render(
       <AssociateProcessDialog
@@ -108,7 +108,6 @@ it("tells which project folders and wiki pages an application lays out", () => {
   const plan = {
     direct: [],
     to_confirm: [],
-    refused: [],
     agents_to_create: [],
     corpus: { folders_created: 43, folders_renamed: 0, pages_created: 8, pages_renamed: 0 },
   };

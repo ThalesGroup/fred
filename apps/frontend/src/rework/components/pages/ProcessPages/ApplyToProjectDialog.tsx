@@ -57,7 +57,6 @@ export function ApplyToProjectDialog({
   const [removed, setRemoved] = useState<Set<string>>(new Set());
   const agents = plan.agents_to_create.filter((agent) => !removed.has(agent.key));
   const count = plan.direct.length + plan.to_confirm.length;
-  const blocked = plan.refused.length > 0;
   const corpus = corpusLine(plan.corpus, t);
   return (
     <Dialog
@@ -65,7 +64,6 @@ export function ApplyToProjectDialog({
       title={t("rework.processes.apply.title")}
       confirmLabel={t("rework.processes.apply.confirm")}
       cancelLabel={t("rework.processes.backToEditor")}
-      confirmDisabled={blocked}
       onConfirm={() => onApply(agents.map((agent) => agent.key))}
       onCancel={onCancel}
       busy={busy}
@@ -86,7 +84,6 @@ export function ApplyToProjectDialog({
             .join(" · ")}
         </span>
         {corpus && <span className={styles.muted}>{corpus}</span>}
-        <ProcessChangeList title={t("rework.processes.apply.refused")} changes={plan.refused} />
         <ProcessChangeList title={t("rework.processes.apply.toConfirm")} changes={plan.to_confirm} />
         {plan.agents_to_create.length > 0 && (
           <section className={styles.section} aria-label={t("rework.processes.apply.agentsTitle")}>

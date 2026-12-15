@@ -90,22 +90,18 @@ it("names what is saved, where, from what, and how", async () => {
   expect(text).toContain("rework.agentActions.proposedBy(Archiviste)");
 });
 
-it("says why the process refused a link, in the Process page's words", async () => {
+it("says the process did not take a link, in the shared words", async () => {
   await render(
     {
       ...copy,
       kind: "process.link_deliverable",
       status: "failed",
       can_retry: true,
-      failure: {
-        code: "process_refused",
-        message: "",
-        denial: { reason: "phase_decided", role: null, phase: "Qualification", checkpoint: null },
-      },
+      failure: { code: "process_refused", message: "" },
     },
     false,
   );
-  expect(container.textContent).toContain("rework.processes.project.phaseDecided(Qualification)");
+  expect(container.textContent).toContain("rework.writeFailure.process_refused");
 });
 
 it("says why a write failed in the shared words, for an agent and for the kind's subject", async () => {

@@ -3,8 +3,8 @@
 
 // The editor's Vue tab (F3). It draws the parsed YAML and emits edits; the page
 // applies them with `applyProcessEdit` so the YAML stays the only source. It
-// only sets the essentials (who validates, the checkpoints between phases and
-// their deciders); the rest is kept as written.
+// only sets the essentials (the checkpoints between phases and their deciders);
+// the rest is kept as written.
 
 import { Fragment } from "react";
 import { useTranslation } from "react-i18next";
@@ -27,9 +27,6 @@ import {
 } from "./processYaml";
 import type { ResolvedProcessAgent } from "./processTypes";
 import styles from "./ProcessEditorView.module.css";
-
-// Select values cannot be null: this one stands for "no role" (nobody).
-const NO_ROLE = "";
 
 export interface ProcessEditorViewProps {
   definition: ProcessDefinition;
@@ -76,22 +73,6 @@ export function ProcessEditorView({ definition, agents, readOnly = false, onEdit
             </span>
             <span className={styles.activityName}>{activity.name}</span>
             {activity.description && <span className={styles.activityDescription}>{activity.description}</span>}
-          </div>
-          <div className={styles.validation}>
-            <span className={styles.kicker}>{t("rework.processes.editor.validation")}</span>
-            <div className={styles.smallSelect}>
-              <Select<string>
-                size="xs"
-                compact
-                disabled={readOnly}
-                ariaLabel={t("rework.processes.editor.reviewByLabel", { activity: activity.name })}
-                value={activity.review_by ?? NO_ROLE}
-                options={[{ value: NO_ROLE, key: "none", label: t("rework.processes.editor.nobody") }, ...roles]}
-                onChange={(value) =>
-                  onEdit({ kind: "set_review_by", activityKey: activity.key, roleKey: value || null })
-                }
-              />
-            </div>
           </div>
         </div>
         {(resolved.length > 0 || activity.deliverables.length > 0) && (

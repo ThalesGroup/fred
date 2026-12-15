@@ -4,6 +4,7 @@
 
 // "Ajuster" opens the editor on the server's saved draft, closing saves the last
 // typing at once, and a draft left in conflict reopens instead of doing nothing.
+// Opening an activity's agent starts the activity silently.
 // The server is a fake keeping the draft and its revision; the heavy children are stubs.
 
 import type { ReactNode } from "react";
@@ -21,6 +22,8 @@ const server = vi.hoisted(() => ({
   failReloads: 0,
 }));
 const toast = vi.hoisted(() => ({ showWarn: vi.fn(), showSuccess: vi.fn(), notifyApiError: vi.fn() }));
+const acted = vi.hoisted(() => ({ requests: [] as { action: string; target: string | null }[] }));
+const navigate = vi.hoisted(() => vi.fn());
 
 const projectProcess = () => ({
   source_definition_id: null,
@@ -42,8 +45,7 @@ const projectProcess = () => ({
     phases_total: 0,
     phases: [],
     deliverables: [],
-    actions: [],
-    denied: [],
+    checkpoints: [],
   },
   agents: [],
   journal: [],
@@ -55,7 +57,7 @@ const projectProcess = () => ({
 const cached = vi.hoisted(() => ({ current: undefined as unknown }));
 
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
-vi.mock("react-router-dom", () => ({ useParams: () => ({ teamId: "project-1" }), useNavigate: () => vi.fn() }));
+vi.mock("react-router-dom", () => ({ useParams: () => ({ teamId: "project-1" }), useNavigate: () => navigate }));
 vi.mock("react-redux", () => ({ useDispatch: () => vi.fn() }));
 vi.mock("@shared/molecules/Toast/ToastProvider", () => ({
   useToast: () => ({ showWarn: toast.showWarn, showSuccess: toast.showSuccess }),
@@ -101,7 +103,14 @@ vi.mock("../../../../slices/controlPlane/controlPlaneApiEnhancements", () => {
     useMySpacesQuery: () => ({ currentData: [] }),
     useProcessAvailableQuery: () => ({ currentData: undefined, isError: false }),
     useWikiPagesQuery: () => ({ currentData: undefined }),
-    useProcessActMutation: mutation,
+    // Every action the page sends is refused: a silent start must stay silent.
+    useProcessActMutation: () => [
+      ({ processActionRequest }: { processActionRequest: { action: string; target: string | null } }) => {
+        acted.requests.push(processActionRequest);
+        return unwrapped(() => Promise.reject({ status: 500 }));
+      },
+      { isLoading: false },
+    ],
     useProcessApplyMutation: mutation,
     useProcessAssignRolesMutation: mutation,
     useProcessAssociateMutation: mutation,
@@ -124,10 +133,27 @@ vi.mock("./ProcessEditorPanel", () => ({
   ),
 }));
 vi.mock("./ProjectProcessView", () => ({
-  ProjectProcessView: ({ onAdjust }: { onAdjust?: () => void }) => (
-    <button type="button" onClick={onAdjust}>
-      adjust
-    </button>
+  ProjectProcessView: ({
+    onAdjust,
+    onLaunchAgent,
+  }: {
+    onAdjust?: () => void;
+    onLaunchAgent?: (activityKey: string, agent: { ref: string; agent_instance_id: string }) => void;
+  }) => (
+    <>
+      <button type="button" onClick={onAdjust}>
+        adjust
+      </button>
+      {(["rediger", "bpu"] as const).map((key) => (
+        <button
+          key={key}
+          type="button"
+          onClick={() => onLaunchAgent?.(key, { ref: "team/redacteur-memoire", agent_instance_id: "agent-1" })}
+        >
+          {`launch ${key}`}
+        </button>
+      ))}
+    </>
   ),
 }));
 vi.mock("./ProcessAssistantPanel", () => ({ ProcessAssistantPanel: () => null }));
@@ -147,6 +173,8 @@ beforeEach(() => {
   server.yaml = "first: draft\n";
   server.saves = [];
   server.failReloads = 0;
+  acted.requests = [];
+  navigate.mockClear();
   cached.current = projectProcess();
   Object.values(toast).forEach((mock) => mock.mockClear());
   container = document.createElement("div");
@@ -216,4 +244,46 @@ it("reopens a draft left in conflict even when its first reload failed", async (
   type("mine again\n");
   await settle();
   expect(server.saves).toEqual([{ yaml: "mine again\n", base: 9 }]);
+});
+
+it("starts an activity still to do when its agent opens, silently, and never one already done", async () => {
+  const process = projectProcess();
+  const activity = (key: string, status: "todo" | "done", actions: string[]) => ({ key, status, actions, inputs: [] });
+  cached.current = {
+    ...process,
+    view: {
+      ...process.view,
+      phases: [
+        {
+          key: "memoire",
+          status: "todo",
+          required_done: 0,
+          required_total: 1,
+          awaited: [],
+          activities: [activity("rediger", "todo", ["finish_activity", "skip_activity"])],
+        },
+        {
+          key: "chiffrage",
+          status: "done",
+          required_done: 1,
+          required_total: 1,
+          awaited: [],
+          activities: [activity("bpu", "done", ["reopen_activity"])],
+        },
+      ],
+    },
+  };
+  act(() => root.render(<ProjectOverviewPage />));
+  act(() => button("launch rediger").click());
+  await settle();
+  expect(acted.requests).toEqual([expect.objectContaining({ action: "start_activity", target: "rediger" })]);
+  expect(navigate).toHaveBeenCalledWith("/team/project-1/managed-chat/agent-1", expect.anything());
+  // The refusal is never shown: the conversation is what the person asked for.
+  expect(toast.notifyApiError).not.toHaveBeenCalled();
+  expect(toast.showWarn).not.toHaveBeenCalled();
+
+  act(() => button("launch bpu").click());
+  await settle();
+  expect(acted.requests).toHaveLength(1);
+  expect(navigate).toHaveBeenCalledTimes(2);
 });

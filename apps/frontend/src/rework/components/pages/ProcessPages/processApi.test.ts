@@ -21,27 +21,18 @@ it("lists what a new version changes, and nothing for a first version", () => {
   expect(kinds).toContain("activity_renamed");
 });
 
-it("maps the server view: phase and activity actions, validator name, decision and inputs", () => {
+it("maps the server view: actions, awaited decisions, missing deliverables and inputs", () => {
   const view: ProcessView = {
     status: "running",
     current_phase: "p1",
     phases_done: 0,
     phases_total: 1,
-    actions: ["complete_process"],
-    denied: [],
-    deliverables: [
-      {
-        key: "d",
-        document_id: null,
-        expected: false,
-        is_final: true,
-        link_denied: { reason: "phase_decided", phase: "p1", checkpoint: null, roles: [] },
-      },
-    ],
+    deliverables: [{ key: "d", document_id: null, expected: false, is_final: true }],
     checkpoints: [
       {
         key: "c1",
         status: "go_with_conditions",
+        missing: ["d"],
         record: {
           recorded_by: "u1",
           decided_on: "2026-12-14",
@@ -50,8 +41,8 @@ it("maps the server view: phase and activity actions, validator name, decision a
           comment: null,
           minutes_document_id: "doc-m",
         },
-        actions: ["reopen_checkpoint", "validate_phase"],
-        denied: [],
+        actions: ["reopen_checkpoint", "finish_activity"],
+        denied: [{ action: "decide_go", denial: { reason: "decider_required", roles: ["lead"] } }],
       },
     ],
     phases: [
@@ -60,73 +51,47 @@ it("maps the server view: phase and activity actions, validator name, decision a
         status: "in_progress",
         required_done: 1,
         required_total: 2,
-        actions: ["skip_phase", "start_activity", "reopen_checkpoint"],
-        denied: [
-          {
-            action: "validate_phase",
-            denial: { reason: "role_required", roles: ["lead"], phase: null, checkpoint: null },
-          },
-        ],
+        awaited: ["c0"],
         activities: [
           {
             key: "a1",
             status: "done",
-            validated_by: "u1",
             actions: ["reopen_activity", "decide_go"],
-            denied: [],
             inputs: [{ reference: "expected:brief", available: true, document_id: "doc-b" }],
           },
         ],
       },
     ],
   };
-  const journal = [
-    {
-      id: "e",
-      kind: "phase_reopened",
-      target: "p1",
-      comment: "Missing price",
-      actor: "u1",
-      at: "2026-12-10T10:00:00Z",
-    },
-  ];
   const documents = [{ id: "doc-m", name: "Minutes.docx" }];
-  const state = toViewState(view, journal, (subject) => (subject === "u1" ? "Camille" : subject), documents, {
+  const state = toViewState(view, documents, {
     root_page_id: "root",
     phases: { p1: "page-p1" },
     activities: {},
   });
-  expect(state.phases.p1).toMatchObject({
+  expect(state.phases.p1).toEqual({
+    status: "in_progress",
     done: 1,
     total: 2,
-    actions: ["skip_phase"],
-    denied: [
-      { action: "validate_phase", denial: { reason: "role_required", roles: ["lead"], phase: null, checkpoint: null } },
-    ],
-    comment: "Missing price",
+    awaited: ["c0"],
     wiki_page_id: "page-p1",
   });
-  // A checkpoint keeps only its own actions and names its minutes.
+  // A checkpoint keeps only its own actions, says what is missing and names its minutes.
   expect(state.checkpoints.c1).toMatchObject({
     status: "go_with_conditions",
     actions: ["reopen_checkpoint"],
+    denied: [{ action: "decide_go", denial: { reason: "decider_required", roles: ["lead"] } }],
+    missing: ["d"],
     record: expect.objectContaining({ conditions: "Margin above 18%" }),
     minutes_name: "Minutes.docx",
   });
-  expect(state.activities.a1).toMatchObject({
+  expect(state.activities.a1).toEqual({
+    status: "done",
     actions: ["reopen_activity"],
-    validated_by: "Camille",
     wiki_page_id: null,
     inputs: [{ reference: "expected:brief", available: true, document_id: "doc-b" }],
   });
-  expect(state.completion_actions).toEqual(["complete_process"]);
-  expect(state.completion_denied).toBeNull();
-  expect(state.deliverables.d.link_denied).toEqual({
-    reason: "phase_decided",
-    phase: "p1",
-    checkpoint: null,
-    roles: [],
-  });
+  expect(state.deliverables.d).toEqual({ document_id: null, document_name: null });
 });
 
 it("finds the deliverables folder of the activity producing a deliverable", () => {
@@ -158,8 +123,7 @@ it("turns process agents into to-create chips and names plan targets", () => {
   const plan = toApplyPlan(
     {
       direct: [{ rule: "activity_added", target: "a1", message: "" }],
-      to_confirm: [],
-      refused: [{ rule: "validated_phase_modified", target: "p1", message: "" }],
+      to_confirm: [{ rule: "decided_checkpoint_changed", target: "p1", message: "" }],
       agents_to_create: [],
     },
     { folders_created: 3, folders_renamed: 0, pages_created: 1, pages_renamed: 0 },
@@ -170,7 +134,10 @@ it("turns process agents into to-create chips and names plan targets", () => {
     (key) => key,
   );
   expect(plan.direct[0]).toMatchObject({ kind: "activity_added", target: "Activity", consequence: null });
-  expect(plan.refused[0].consequence).toBe("rework.processes.changeConsequences.validated_phase_modified");
+  expect(plan.to_confirm[0]).toMatchObject({
+    target: "Phase",
+    consequence: "rework.processes.changeConsequences.decided_checkpoint_changed",
+  });
 });
 
 beforeEach(() => vi.useFakeTimers());

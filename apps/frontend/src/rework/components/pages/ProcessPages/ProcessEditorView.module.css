@@ -180,13 +180,6 @@
   font: var(--font-body-medium);
 }
 
-.validation {
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: var(--spacing-xs);
-}
-
 .smallSelect {
   min-width: 160px;
 }

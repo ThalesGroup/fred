@@ -26,10 +26,10 @@ masqué.
   critères et les livrables requis, et vous demande qui le décide.
 - Une revue tenue au cours d'une phase, sans arrêter la suite, devient plutôt
   une activité nommée comme la réunion, par exemple « Revue business et
-  financière » : le rôle qui décide la valide, et son compte rendu en est le
-  livrable.
+  financière », dont le compte rendu est le livrable. Les points de décision
+  sont réservés aux vraies décisions.
 - Il ne liste pas les entrants de chaque activité : une activité reçoit
-  d'office les livrables validés en amont. Demandez-lui d'en désigner quand
+  d'office les livrables des activités terminées en amont. Demandez-lui d'en désigner quand
   une activité doit se limiter à certains documents ou les exiger.
 - Chaque modification apparaît aussitôt dans la vue et dans le texte du
   processus. Pendant qu'il travaille, l'éditeur passe en lecture seule.
@@ -86,7 +86,7 @@ savoir-faire à un autre agent, activez sa capacité
 ## Le suivi dans le Wiki
 
 Chaque activité a sa page dans le Wiki du projet. Quand une activité est
-validée ou rouverte, la plateforme ajoute une ligne datée, avec le nom de la
+terminée ou rouverte, la plateforme ajoute une ligne datée, avec le nom de la
 personne et les livrables reliés, dans la section **Suivi automatique** en bas
 de la page (**Automatic follow-up** si le processus a été associé en anglais).
 Écrivez vos notes au-dessus de cette section : la plateforme n'y touche pas.

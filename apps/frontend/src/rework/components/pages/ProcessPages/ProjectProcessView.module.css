@@ -21,11 +21,6 @@
   font: var(--font-body-small);
 }
 
-.text {
-  color: var(--on-surface);
-  font: var(--font-body-medium);
-}
-
 .description {
   color: var(--on-surface-retreat);
   font: var(--font-body-medium);
@@ -102,14 +97,6 @@
   gap: var(--spacing-xs);
 }
 
-/* A phase action dialog: the comment. */
-.decisionForm {
-  display: flex;
-  flex-direction: column;
-  gap: var(--spacing-m);
-  width: 100%;
-}
-
 /* The roles dialog: one dropdown per role, stacked. */
 .roleForm {
   display: flex;
@@ -123,7 +110,7 @@
   min-width: 0;
 }
 
-/* A deciding role without a member: its validations wait, so it stands out. */
+/* A deciding role without a member: its decisions wait, so it stands out. */
 .unassigned {
   display: inline-flex;
   align-items: center;
@@ -203,6 +190,32 @@
 /* Stretches a parallel phase's link to the column's right edge. */
 .fill {
   flex: 1;
+}
+
+/* A checkpoint step: the diamond on the link's line, its name under it. The empty
+   first row matches the name's row, so the diamond stays on the line of the links. */
+.checkpointStep {
+  display: grid;
+  grid-template-rows: 1fr auto 1fr;
+  flex: none;
+  max-width: 120px;
+}
+
+.checkpointLine {
+  display: flex;
+  grid-row: 2;
+  align-items: center;
+}
+
+.checkpointName {
+  grid-row: 3;
+  align-self: start;
+  overflow: hidden;
+  color: var(--on-surface-retreat);
+  font: var(--font-label-small);
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* The checkpoint: a diamond on the link after its phase. The button stays square
@@ -327,11 +340,6 @@
   outline: 2px solid var(--primary);
 }
 
-.end_to_validate {
-  background-color: var(--warning-container);
-  color: var(--on-warning-container);
-}
-
 .end_done {
   background-color: var(--success-container);
   color: var(--on-success-container);
@@ -347,12 +355,6 @@
   justify-content: space-between;
   align-items: center;
   gap: var(--spacing-xs);
-}
-
-.lock {
-  display: flex;
-  color: var(--on-surface-retreat);
-  font-size: 1rem;
 }
 
 .cardName {
@@ -408,13 +410,7 @@
   font: var(--font-title-large);
 }
 
-/* Who completes the process, on the end card. */
-.endBy {
-  color: var(--on-surface);
-  font: var(--font-label-large);
-}
-
-/* A phase's own buttons: skip, reopen, its checkpoint or its validation. */
+/* A phase's own buttons: the checkpoints that decide on it. */
 .phaseActions {
   display: flex;
   flex-wrap: wrap;
@@ -422,25 +418,6 @@
   align-items: center;
   gap: var(--spacing-xs);
   margin-left: auto;
-}
-
-/* The reviewing role, then the avatar of each person holding it. */
-.reviewRole {
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-xs);
-  min-width: 0;
-}
-
-.reviewRoleName {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.reviewAvatar {
-  display: flex;
-  flex: none;
 }
 
 /* An activity's inputs: a document opens on click, a missing one says so. */
@@ -472,12 +449,6 @@
   font: var(--font-title-medium);
 }
 
-.block {
-  display: flex;
-  flex-direction: column;
-  gap: var(--spacing-2xs);
-}
-
 .resources {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
@@ -503,39 +474,20 @@
   outline: 2px solid var(--primary);
 }
 
-/* The reviewing role on its own line, the buttons on the next one, on the right. */
+/* Skip on the left, Finish on the right; Reopen, alone, on the right too. */
 .activityFoot {
   display: flex;
-  flex-direction: column;
-  gap: var(--spacing-s);
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--spacing-xs);
   margin-top: auto;
-  border-top: 1px solid var(--outline-muted);
+  border-top: 1px solid var(--outline-variant);
   padding-top: var(--spacing-s);
 }
 
-.review {
-  display: flex;
-  flex-direction: column;
-  gap: var(--spacing-3xs);
-  min-width: 0;
-}
-
-.actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--spacing-xs);
-}
-
-/* Activity buttons stay on the right, with or without a reviewer beside them. */
-.activityFoot .actions {
-  justify-content: flex-end;
-  align-items: center;
-}
-
-/* The validator sits on the left, facing the Reopen button. */
-.validatedBy {
-  flex: 1 1 auto;
-  min-width: 0;
+.activityFoot > :only-child {
+  margin-left: auto;
 }
 
 .endGrid {

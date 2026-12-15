@@ -4,7 +4,8 @@
 // A checkpoint, opened from its diamond on the band: what it decides on (its
 // phases, criteria, required deliverables, deciders), then either the decision
 // form or the recorded decision, which its deciders can reopen. One person records
-// the committee's decision; there is no vote per member.
+// the committee's decision; there is no vote per member. A checkpoint is decidable at
+// any time: deliverables not linked yet are shown, never in the way.
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
@@ -49,8 +50,6 @@ export interface CheckpointDialogProps {
   phaseName: (key: string) => string;
   roleName: (key: string) => string;
   deliverableName: (key: string) => string;
-  /** A required deliverable whose activity was skipped is no longer owed. */
-  excused: (deliverableKey: string) => boolean;
   holders: (roleKey: string) => string[];
   personName: (id: string) => string;
   /** Project members who can take part in a decision. */
@@ -73,7 +72,6 @@ export function CheckpointDialog({
   phaseName,
   roleName,
   deliverableName,
-  excused,
   holders,
   personName,
   members,
@@ -89,7 +87,8 @@ export function CheckpointDialog({
   const view = state.checkpoints[checkpoint.key];
   const current = checkpointState(view?.status);
   const record = current === "upcoming" ? null : view?.record;
-  const deciding = !readOnly && view?.status === "ready";
+  const deciding = !readOnly && view?.status === "pending";
+  const missing = view?.missing ?? [];
   // A recorded decision can be reopened by its deciders, with a reason.
   const offered = [...(view?.actions ?? []), ...(view?.denied ?? []).map((item) => item.action)];
   const canReopen = !readOnly && !!record && offered.includes("reopen_checkpoint");
@@ -143,17 +142,18 @@ export function CheckpointDialog({
     );
   const acting = deciding || reopening;
 
+  // Not linked and not missing: its activity was skipped, so it is no longer owed.
   const requirement = (key: string) => {
     const link = state.deliverables[key];
     const linked = !!link?.document_id;
     return (
-      <ProcessItem key={key} icon="description" name={deliverableName(key)} pending={!linked && !excused(key)}>
+      <ProcessItem key={key} icon="description" name={deliverableName(key)} pending={missing.includes(key)}>
         <span className={styles.meta}>
           {linked
             ? t("rework.processes.project.linked", { name: link.document_name ?? "" })
-            : excused(key)
-              ? t("rework.processes.checkpoint.excused")
-              : t("rework.processes.project.inputMissing")}
+            : missing.includes(key)
+              ? t("rework.processes.project.inputMissing")
+              : t("rework.processes.checkpoint.excused")}
         </span>
       </ProcessItem>
     );
@@ -303,6 +303,11 @@ export function CheckpointDialog({
                   selectedColor: item === "decide_go" ? "success" : item === "decide_no_go" ? "error" : undefined,
                 }))}
               />
+              {missing.length > 0 && (
+                <span className={styles.meta}>
+                  {t("rework.processes.checkpoint.missing", { names: missing.map(deliverableName).join(", ") })}
+                </span>
+              )}
               {outcome === "decide_no_go" && (
                 <span className={styles.text}>{t("rework.processes.project.noGoConfirm")}</span>
               )}

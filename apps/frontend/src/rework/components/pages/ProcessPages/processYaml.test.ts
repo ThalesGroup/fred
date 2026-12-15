@@ -16,7 +16,6 @@ import {
   setCheckpointBy,
   setDescription,
   setName,
-  setReviewBy,
   type ProcessDefinition,
 } from "./processYaml";
 
@@ -115,10 +114,10 @@ describe("edit helpers", () => {
   });
 
   it("keeps comments and key order", () => {
-    const next = setReviewBy(SPEC_EXAMPLE_YAML, "bpu", "chef_offre");
+    const next = setCheckpointBy(SPEC_EXAMPLE_YAML, "go_no_go", ["chef_offre"]);
     expect(next).toContain("agent: process/juriste_ccap # spécifié ci-dessus");
     expect(next.split("\n").length).toBe(SPEC_EXAMPLE_YAML.split("\n").length);
-    expect(activity(next, "bpu")?.review_by).toBe("chef_offre");
+    expect(checkpoint(next, "go_no_go")?.by).toEqual(["chef_offre"]);
   });
 
   it("sets and removes a description right after the name", () => {
@@ -178,10 +177,6 @@ describe("edit helpers", () => {
     expect(removeCheckpoint(SPEC_EXAMPLE_YAML, "depot")).toBe(SPEC_EXAMPLE_YAML);
   });
 
-  it("removes a review role", () => {
-    expect(activity(setReviewBy(SPEC_EXAMPLE_YAML, "relire", null), "relire")?.review_by).toBeUndefined();
-  });
-
   it("removes an agent ref, collapsing a list to a scalar then dropping the key", () => {
     const list = SPEC_EXAMPLE_YAML.replace("agent: team/relecteur", "agent: [team/relecteur, team/analyste-ao]");
     const one = removeAgentRef(list, "relire", "team/relecteur");
@@ -205,11 +200,11 @@ describe("edit helpers", () => {
 
   it("applies a view edit through the dispatcher", () => {
     const next = applyProcessEdit(SPEC_EXAMPLE_YAML, {
-      kind: "set_review_by",
-      activityKey: "deposer",
-      roleKey: "expert",
+      kind: "set_checkpoint_by",
+      checkpointKey: "revue_offre",
+      roleKeys: ["expert"],
     });
-    expect(activity(next, "deposer")?.review_by).toBe("expert");
+    expect(checkpoint(next, "revue_offre")?.by).toEqual(["expert"]);
   });
 
   it("leaves invalid YAML untouched", () => {

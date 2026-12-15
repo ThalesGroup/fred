@@ -36,7 +36,6 @@ phases:
         agent: team/analyste-ao
         inputs: [expected:dce]
         deliverables: [{ key: synthese_dce, name: Synthèse du DCE }]
-        review_by: direction
   - key: memoire
     name: Mémoire technique
     needs: [go_no_go]
@@ -47,7 +46,6 @@ phases:
         agent: team/redacteur-memoire
         inputs: [deliverable:synthese_dce, expected:dce]
         deliverables: [{ key: memoire, name: Mémoire technique }]
-        review_by: chef_offre
   - key: chiffrage
     name: Chiffrage
     needs: [go_no_go]
@@ -55,7 +53,6 @@ phases:
       - key: bpu
         name: Établir le BPU
         deliverables: [{ key: offre_financiere, name: Offre financière }]
-        review_by: direction
   - key: depot
     name: Relecture et dépôt
     needs: [revue_offre]
@@ -70,7 +67,6 @@ phases:
         agent: team/relecteur
         inputs: [deliverable:note_juridique]
         updates: [memoire]
-        review_by: direction
       - key: deposer
         name: Déposer sur la plateforme acheteur
         inputs: [deliverable:memoire, deliverable:offre_financiere]
@@ -83,7 +79,6 @@ checkpoints:
     criteria: [Toutes les exigences du CCTP sont traitées, Prix cohérent avec la marge]
     requires: [memoire, offre_financiere]
 completion:
-  by: direction
   criteria: [Dépôt confirmé par la plateforme acheteur]
   deliverables: [synthese_dce, memoire, offre_financiere]
 `;
@@ -115,15 +110,16 @@ export const DEMO_VIEW_STATE: ProcessViewState = {
   status: "running",
   current_phase: "memoire",
   phases: {
-    qualification: { status: "validated", done: 1, total: 1, actions: [], comment: "Marge visée 18 %" },
-    memoire: { status: "in_progress", done: 0, total: 1, actions: [] },
-    chiffrage: { status: "in_progress", done: 1, total: 1, actions: ["validate_phase"] },
-    depot: { status: "locked", done: 0, total: 3, actions: [] },
+    qualification: { status: "done", done: 1, total: 1, awaited: [] },
+    memoire: { status: "in_progress", done: 0, total: 1, awaited: [] },
+    chiffrage: { status: "done", done: 1, total: 1, awaited: [] },
+    depot: { status: "todo", done: 0, total: 3, awaited: ["revue_offre"] },
   },
   checkpoints: {
     go_no_go: {
       status: "go",
       actions: [],
+      missing: [],
       record: {
         recorded_by: "Camille L.",
         decided_on: "2026-12-14",
@@ -133,37 +129,36 @@ export const DEMO_VIEW_STATE: ProcessViewState = {
         minutes_document_id: null,
       },
     },
-    revue_offre: { status: "locked", actions: [] },
+    revue_offre: { status: "pending", actions: [], missing: ["memoire"] },
   },
   activities: {
     analyser_dce: {
       status: "done",
-      actions: [],
-      validated_by: "Camille L.",
+      actions: ["reopen_activity"],
       inputs: [{ reference: "expected:dce", available: false, document_id: null }],
     },
     rediger: {
       status: "in_progress",
-      actions: ["validate_activity"],
+      actions: ["finish_activity", "skip_activity"],
       inputs: [
         { reference: "deliverable:synthese_dce", available: true, document_id: "doc-1" },
         { reference: "expected:dce", available: false, document_id: null },
       ],
     },
-    bpu: { status: "done", actions: ["reopen_activity"], validated_by: "Camille L.", inputs: [] },
+    bpu: { status: "done", actions: ["reopen_activity"], inputs: [] },
     verifier_ccap: {
       status: "todo",
-      actions: [],
+      actions: ["finish_activity", "skip_activity"],
       inputs: [{ reference: "expected:dce", available: false, document_id: null }],
     },
     relire: {
       status: "todo",
-      actions: [],
+      actions: ["finish_activity", "skip_activity"],
       inputs: [{ reference: "deliverable:note_juridique", available: false, document_id: null }],
     },
     deposer: {
       status: "todo",
-      actions: [],
+      actions: ["finish_activity", "skip_activity"],
       inputs: [
         { reference: "deliverable:memoire", available: false, document_id: null },
         { reference: "deliverable:offre_financiere", available: true, document_id: "doc-2" },
@@ -174,5 +169,4 @@ export const DEMO_VIEW_STATE: ProcessViewState = {
     synthese_dce: { document_id: "doc-1", document_name: "Synthese_DCE.docx" },
     offre_financiere: { document_id: "doc-2", document_name: "BPU.xlsx" },
   },
-  completion_actions: [],
 };

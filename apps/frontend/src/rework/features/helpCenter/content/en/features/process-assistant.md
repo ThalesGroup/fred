@@ -24,10 +24,10 @@ on the right; the **Assistant** button opens it again when it is hidden.
   criteria and required deliverables, and asks you who decides it.
 - A review held during a phase, which does not stop what follows, becomes an
   activity named like the meeting instead, for example "Business and
-  financial review": the deciding role validates it, and its minutes are its
-  deliverable.
+  financial review", whose minutes are its deliverable. Decision points are
+  kept for real decisions.
 - It does not list each activity's inputs: an activity receives the
-  deliverables validated upstream on its own. Ask it to name inputs when an
+  deliverables of activities done upstream on its own. Ask it to name inputs when an
   activity must be limited to some documents or require them.
 - Each change shows at once in the view and in the process text. While it
   works, the editor is read-only.
@@ -80,7 +80,7 @@ to a deliverable. To give another agent this skill, turn on its
 
 ## Follow-up in the Wiki
 
-Each activity has its page in the project Wiki. When an activity is validated
+Each activity has its page in the project Wiki. When an activity is finished
 or reopened, the platform adds a dated line, with the person's name and the
 linked deliverables, to the **Automatic follow-up** section at the bottom of
 the page (**Suivi automatique** when the process was associated in French).

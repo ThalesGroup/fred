@@ -58,7 +58,6 @@ export interface ProcessAgentToCreate {
 export interface ProcessApplyPlan {
   direct: ProcessChange[];
   to_confirm: ProcessChange[];
-  refused: ProcessChange[];
   agents_to_create: ProcessAgentToCreate[];
   /** Project folders and wiki pages the application creates or renames. */
   corpus: ProcessCorpusPlan;
@@ -74,7 +73,8 @@ export interface AvailableProcess {
   team_name: string;
   phases_count: number;
   agents_count: number;
-  roles: { key: string; name: string; validates: boolean }[];
+  /** `decides`: the role decides at a checkpoint; without a member, its decisions wait. */
+  roles: { key: string; name: string; decides: boolean }[];
   /** `process/` agents the project is offered to create at association. */
   agents?: ProcessAgentToCreate[];
 }
@@ -91,9 +91,8 @@ export type ProcessPhaseStatus = PhaseStatus;
 
 export type ProcessActivityAction = Extract<
   ActionKind,
-  "start_activity" | "cancel_activity" | "finish_activity" | "validate_activity" | "reopen_activity" | "skip_activity"
+  "start_activity" | "finish_activity" | "skip_activity" | "reopen_activity"
 >;
-export type ProcessPhaseAction = Extract<ActionKind, "validate_phase" | "skip_phase" | "reopen_phase">;
 export type ProcessCheckpointAction = Extract<
   ActionKind,
   "decide_go" | "decide_go_with_conditions" | "decide_no_go" | "reopen_checkpoint"
@@ -101,7 +100,7 @@ export type ProcessCheckpointAction = Extract<
 export type ProcessActionKind = ActionKind;
 export type { ActionDenial };
 
-/** An action the state allows but this person cannot take, and why. */
+/** A checkpoint action the state allows but this person cannot take, and why. */
 export interface ProcessDeniedAction<T extends ActionKind = ActionKind> {
   action: T;
   denial: ActionDenial;
@@ -118,11 +117,8 @@ export interface ProcessViewState {
       /** Required activities done or skipped, over required activities. */
       done: number;
       total: number;
-      actions: ProcessPhaseAction[];
-      /** Shown disabled, with the reason. */
-      denied?: ProcessDeniedAction<ProcessPhaseAction>[];
-      decided_by?: string | null;
-      comment?: string | null;
+      /** Checkpoints before it whose decision is still awaited; the phase stays workable. */
+      awaited: string[];
       /** The phase's page in the project wiki, while it exists. */
       wiki_page_id?: string | null;
     }
@@ -134,6 +130,8 @@ export interface ProcessViewState {
       actions: ProcessCheckpointAction[];
       /** Shown disabled, with the reason. */
       denied?: ProcessDeniedAction<ProcessCheckpointAction>[];
+      /** Required deliverables not linked yet: shown to the committee, never in its way. */
+      missing: string[];
       /** The recorded decision, while it stands. */
       record?: CheckpointRecord | null;
       /** File name of the decision's minutes, while the document exists. */
@@ -144,12 +142,10 @@ export interface ProcessViewState {
     string,
     {
       status: ProcessActivityStatus;
+      /** What any writer can do on it now; `start_activity` is sent by opening its agent. */
       actions: ProcessActivityAction[];
-      /** Shown disabled, with the reason. */
-      denied?: ProcessDeniedAction<ProcessActivityAction>[];
-      validated_by?: string | null;
-      /** What the activity works from: its declared inputs, else every validated
-       *  upstream deliverable and linked expected document (computed by the server). */
+      /** What the activity works from: its declared inputs, else every deliverable of a
+       *  done upstream activity and linked expected document (computed by the server). */
       inputs: InputView[];
       /** The activity's page in the project wiki, once created. */
       wiki_page_id?: string | null;
@@ -160,19 +156,14 @@ export interface ProcessViewState {
     {
       document_id?: string | null;
       document_name?: string | null;
-      /** Why this person cannot link or unlink a document now; absent when they can. */
-      link_denied?: ActionDenial | null;
     }
   >;
-  completion_actions: "complete_process"[];
-  /** Why this person cannot complete the process, when the state allows it. */
-  completion_denied?: ActionDenial | null;
 }
 
 /** What the project view asks the page to send; the page adds request id and state revision. */
 export interface ProcessActionInput {
   action: ProcessActionKind;
-  /** Phase, checkpoint or activity key; empty for `complete_process`. */
+  /** Activity, checkpoint or deliverable key. */
   target: string;
   comment?: string;
   /** For `link_deliverable`: a project document; absent removes the link. For a

@@ -9,7 +9,7 @@ icon: account_tree
 
 A **process** describes work the team does again and again, for example
 answering a call for tenders: its **phases**, the **activities** of each
-phase, the **roles** that validate or decide, the expected **deliverables**
+phase, the **roles** that decide, the expected **deliverables**
 and the advised **agents**. The team writes its processes once; each project
 of the team can then associate one and follow it step by step (see
 [A project's process](/help/en/features/project-process)).
@@ -41,16 +41,15 @@ the editor: it writes the process with you, from your documents.
 
 The editor shows the same process in two ways, chosen at the top:
 
-- **View**: the roles, then each phase with its activities, who validates,
-  the advised agents and the expected deliverables, and between the phases
+- **View**: the roles, then each phase with its activities, the advised agents and the expected deliverables, and between the phases
   the **decision points**. You can edit it directly: **Add a decision point
   after this phase**, then pick its deciders; its name, criteria and required
-  deliverables are written in the YAML or with the assistant. Phases are
-  validated by any member who can write; a decision point opens what follows.
+  deliverables are written in the YAML or with the assistant. The process
+  guides without blocking anything: decision points are the only decisions
+  it records.
 - A decision between two phases becomes a decision point. A review held
   during a phase becomes an activity named like the meeting, for example
-  "Business and financial review", validated by the deciding role, with the
-  minutes as its deliverable.
+  "Business and financial review", with the minutes as its deliverable.
 - **YAML**: the full text of the process, for those who prefer writing.
 
 Both stay in sync. If the text contains an error, the view shows the last

@@ -13,7 +13,6 @@ import type {
   DeniedAction,
   LinkedDocument,
   ManagedAgentInstanceSummary,
-  ProcessEventEntry,
   ProcessCorpusPlan,
   ProcessFolders,
   ProcessView,
@@ -30,7 +29,6 @@ import type {
   ProcessChange,
   ProcessDeniedAction,
   ProcessMember,
-  ProcessPhaseAction,
   ProcessViewState,
   ResolvedProcessAgent,
 } from "./processTypes";
@@ -91,13 +89,10 @@ export function instanceDirectory(
 
 const ACTIVITY_ACTIONS: ProcessActivityAction[] = [
   "start_activity",
-  "cancel_activity",
   "finish_activity",
-  "validate_activity",
-  "reopen_activity",
   "skip_activity",
+  "reopen_activity",
 ];
-const PHASE_ACTIONS: ProcessPhaseAction[] = ["validate_phase", "skip_phase", "reopen_phase"];
 const CHECKPOINT_ACTIONS: ProcessCheckpointAction[] = [
   "decide_go",
   "decide_go_with_conditions",
@@ -109,20 +104,13 @@ const only = <T extends ActionKind>(allowed: T[], actions: ActionKind[]) =>
 const onlyDenied = <T extends ActionKind>(allowed: T[], denied: DeniedAction[] = []) =>
   denied.filter((item): item is ProcessDeniedAction<T> => (allowed as ActionKind[]).includes(item.action));
 
-/**
- * The server's derived view in the shape the project view draws. A phase shows
- * the comment of its latest decision, taken from the journal (newest first).
- */
+/** The server's derived view in the shape the project view draws. */
 export function toViewState(
   view: ProcessView,
-  journal: ProcessEventEntry[],
-  personName: (subject: string) => string,
   linkedDocuments: LinkedDocument[] = [],
   wikiPages?: ProcessWikiPages,
 ): ProcessViewState {
   const documentNames = new Map(linkedDocuments.map((document) => [document.id, document.name]));
-  const latestComment = (phase: string) =>
-    journal.find((event) => event.target === phase && event.kind.startsWith("phase_"))?.comment ?? null;
   return {
     status: view.status,
     current_phase: view.current_phase,
@@ -133,9 +121,7 @@ export function toViewState(
           status: phase.status,
           done: phase.required_done,
           total: phase.required_total,
-          actions: only(PHASE_ACTIONS, phase.actions),
-          denied: onlyDenied(PHASE_ACTIONS, phase.denied),
-          comment: latestComment(phase.key),
+          awaited: phase.awaited ?? [],
           wiki_page_id: wikiPages?.phases?.[phase.key] ?? null,
         },
       ]),
@@ -147,6 +133,7 @@ export function toViewState(
           status: checkpoint.status,
           actions: only(CHECKPOINT_ACTIONS, checkpoint.actions),
           denied: onlyDenied(CHECKPOINT_ACTIONS, checkpoint.denied),
+          missing: checkpoint.missing ?? [],
           record: checkpoint.record ?? null,
           minutes_name: checkpoint.record?.minutes_document_id
             ? (documentNames.get(checkpoint.record.minutes_document_id) ?? null)
@@ -161,8 +148,6 @@ export function toViewState(
           {
             status: activity.status,
             actions: only(ACTIVITY_ACTIONS, activity.actions),
-            denied: onlyDenied(ACTIVITY_ACTIONS, activity.denied),
-            validated_by: activity.validated_by ? personName(activity.validated_by) : null,
             inputs: activity.inputs ?? [],
             wiki_page_id: wikiPages?.activities?.[activity.key] ?? null,
           },
@@ -175,12 +160,9 @@ export function toViewState(
         {
           document_id: deliverable.document_id,
           document_name: deliverable.document_id ? (documentNames.get(deliverable.document_id) ?? null) : null,
-          link_denied: deliverable.link_denied ?? null,
         },
       ]),
     ),
-    completion_actions: view.actions.includes("complete_process") ? ["complete_process"] : [],
-    completion_denied: view.denied?.find((item) => item.action === "complete_process")?.denial ?? null,
   };
 }
 
@@ -239,7 +221,6 @@ export function toApplyPlan(
   return {
     direct: plan.direct.map((item) => change(item, false)),
     to_confirm: plan.to_confirm.map((item) => change(item, true)),
-    refused: plan.refused.map((item) => change(item, true)),
     agents_to_create: plan.agents_to_create.map((agent) => ({
       key: agent.key,
       name: agent.name,
@@ -263,7 +244,7 @@ export function toAvailableOption(option: AvailableProcessResponse): AvailablePr
     roles: option.roles.map((role) => ({
       key: role.key,
       name: role.name,
-      validates: option.validating_roles.includes(role.key),
+      decides: option.deciding_roles.includes(role.key),
     })),
     // Entries naming an existing team agent are added to the project, never created.
     agents: option.agents
@@ -282,21 +263,15 @@ export function toMember({ user }: SpaceMember): ProcessMember {
 export const toRoleHolders = (members: SpaceMember[]): ProcessMember[] =>
   members.filter((member) => member.roles.includes("editor")).map(toMember);
 
-/** Roles that validate an activity, decide a checkpoint or complete the process (mirror of the server). */
-export function validatingRoles(definition: ProcessDefinition): Set<string> {
-  const roles = new Set<string>();
-  for (const checkpoint of definition.checkpoints) for (const role of checkpoint.by) roles.add(role);
-  for (const phase of definition.phases) {
-    for (const activity of phase.activities) if (activity.review_by) roles.add(activity.review_by);
-  }
-  if (definition.completion?.by) roles.add(definition.completion.by);
-  return roles;
+/** Roles that decide at a checkpoint (mirror of the server). */
+export function decidingRoles(definition: ProcessDefinition): Set<string> {
+  return new Set(definition.checkpoints.flatMap((checkpoint) => checkpoint.by));
 }
 
 /** The roles of a definition for the role picker. */
 export function roleOptions(definition: ProcessDefinition): AvailableProcess["roles"] {
-  const validating = validatingRoles(definition);
-  return definition.roles.map((role) => ({ key: role.key, name: role.name, validates: validating.has(role.key) }));
+  const deciding = decidingRoles(definition);
+  return definition.roles.map((role) => ({ key: role.key, name: role.name, decides: deciding.has(role.key) }));
 }
 
 /** The project's own process, written in the editor, as the association dialog shows it. */
@@ -361,7 +336,7 @@ export function diffProcesses(before: ProcessDefinition | undefined, after: Proc
   compare(activities(before), activities(after), "activity_added", "activity_removed", (old, updated) => {
     if (old.name !== updated.name) push("activity_renamed", updated.name);
     else if (old.description !== updated.description) push("label_changed", updated.name);
-    if (old.review_by !== updated.review_by || old.required !== updated.required) push("review_changed", updated.name);
+    if (old.required !== updated.required) push("required_changed", updated.name);
     if (!same(old.agent, updated.agent)) push("agent_changed", updated.name);
     if (old.context !== updated.context) push("context_changed", updated.name);
     if (!same(old.inputs, updated.inputs) || !same(old.updates, updated.updates)) push("inputs_changed", updated.name);

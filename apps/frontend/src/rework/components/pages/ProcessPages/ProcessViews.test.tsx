@@ -76,7 +76,7 @@ it("shows an agent's brief clamped and opens it whole in a dialog", () => {
   }
 });
 
-it("shows the current phase's activities and emits an activity action", () => {
+it("shows the current phase's activities, Skip then Finish, and emits an activity action", () => {
   const onAction = vi.fn();
   act(() =>
     root.render(
@@ -94,11 +94,79 @@ it("shows the current phase's activities and emits an activity action", () => {
   expect(text).not.toContain("Établir le BPU");
   // The end of the process is a milestone circle, labelled with the process status.
   expect(container.querySelector('button[aria-label^="rework.processes.project.end ·"]')).not.toBeNull();
-  const validate = [...container.querySelectorAll("button")].find((button) =>
-    button.textContent?.endsWith("rework.processes.actions.validate_activity"),
+  // Each checkpoint diamond carries its name under it.
+  expect(text).toContain("Revue de l'offre");
+  const card = container.querySelector('article[aria-label="Rédiger le mémoire"]')!;
+  expect(card.textContent).toContain("rework.processes.activityStatus.in_progress");
+  // A button's text starts with its icon's name.
+  const buttons = [...card.querySelectorAll<HTMLButtonElement>("button")]
+    .map((button) => (button.textContent ?? "").replace(/^.*?(?=rework\.processes\.actions\.)/, ""))
+    .filter((label) => label.startsWith("rework.processes.actions."));
+  expect(buttons).toEqual(["rework.processes.actions.skip_activity", "rework.processes.actions.finish_activity"]);
+  const finish = [...card.querySelectorAll("button")].find((button) =>
+    button.textContent?.endsWith("rework.processes.actions.finish_activity"),
   );
-  act(() => validate?.click());
-  expect(onAction).toHaveBeenCalledWith({ action: "validate_activity", target: "rediger" });
+  act(() => finish?.click());
+  expect(onAction).toHaveBeenCalledWith({ action: "finish_activity", target: "rediger" });
+});
+
+it("offers only Reopen once an activity is done, and no action row to a reader", () => {
+  const onAction = vi.fn();
+  const render = (readOnly: boolean) =>
+    act(() =>
+      root.render(
+        <ProjectProcessView
+          definition={definition}
+          state={{ ...DEMO_VIEW_STATE, current_phase: "chiffrage" }}
+          agents={DEMO_AGENTS}
+          roleAssignments={{}}
+          readOnly={readOnly}
+          onAction={onAction}
+        />,
+      ),
+    );
+  render(false);
+  const card = () => container.querySelector('article[aria-label="Établir le BPU"]')!;
+  expect(card().textContent).toContain("rework.processes.activityStatus.done");
+  const labels = [...card().querySelectorAll("button")].map((button) => button.textContent);
+  expect(labels).toEqual(["rework.processes.actions.reopen_activity"]);
+  act(() => card().querySelector("button")?.click());
+  expect(onAction).toHaveBeenCalledWith({ action: "reopen_activity", target: "bpu" });
+  render(true);
+  expect(card().querySelectorAll("button")).toHaveLength(0);
+});
+
+it("marks a phase whose decision is awaited, and says a No-Go stopped the process", () => {
+  const state = {
+    ...DEMO_VIEW_STATE,
+    status: "no_go" as const,
+    checkpoints: {
+      ...DEMO_VIEW_STATE.checkpoints,
+      go_no_go: { ...DEMO_VIEW_STATE.checkpoints.go_no_go, status: "no_go" as const },
+    },
+  };
+  act(() =>
+    root.render(
+      <ProjectProcessView
+        definition={definition}
+        state={state}
+        agents={DEMO_AGENTS}
+        roleAssignments={{}}
+        onAction={vi.fn()}
+      />,
+    ),
+  );
+  const depot = [...container.querySelectorAll("button[aria-pressed]")].find((button) =>
+    button.textContent?.includes("Relecture et dépôt"),
+  );
+  expect(depot?.textContent).toContain("rework.processes.project.decisionAwaited");
+  expect(container.textContent).toContain("rework.processes.project.stopped");
+  expect(container.textContent).toContain("rework.processes.project.stoppedBy:Go / No-Go");
+  // The process guides: no completion button at its end.
+  act(() =>
+    container.querySelector<HTMLButtonElement>('button[aria-label^="rework.processes.project.end ·"]')?.click(),
+  );
+  expect(container.textContent).not.toContain("complete_process");
 });
 
 it("links an input from its tile, in the activity's inputs folder for an expected document", () => {
@@ -129,7 +197,7 @@ it("links an input from its tile, in the activity's inputs folder for an expecte
   expect(onUnlinkDeliverable).toHaveBeenCalledWith("synthese_dce");
 });
 
-it("skips an activity with a reason and opens a linked input", () => {
+it("skips an activity without a dialog, never offers Start, and opens a linked input", () => {
   const onAction = vi.fn();
   const onOpenDocument = vi.fn();
   const state = {
@@ -139,7 +207,7 @@ it("skips an activity with a reason and opens a linked input", () => {
       rediger: {
         ...DEMO_VIEW_STATE.activities.rediger,
         status: "todo" as const,
-        actions: ["start_activity" as const, "skip_activity" as const],
+        actions: ["start_activity" as const, "finish_activity" as const, "skip_activity" as const],
       },
     },
   };
@@ -163,28 +231,18 @@ it("skips an activity with a reason and opens a linked input", () => {
   act(() => open[0].click());
   expect(onOpenDocument).toHaveBeenCalledWith("doc-1", "Synthese_DCE.docx");
   expect(container.textContent).toContain("rework.processes.project.inputMissing");
+  expect(container.textContent).toContain("rework.processes.activityStatus.todo");
+  expect(container.textContent).not.toContain("rework.processes.actions.start_activity");
 
-  const skip = [...container.querySelectorAll("button")].find(
-    (button) => button.textContent === "rework.processes.actions.skip_activity",
+  const skip = [...container.querySelectorAll("button")].find((button) =>
+    button.textContent?.endsWith("rework.processes.actions.skip_activity"),
   );
   act(() => skip?.click());
-  expect(onAction).not.toHaveBeenCalled();
-  const dialog = document.querySelector('[role="dialog"]')!;
-  const confirm = () =>
-    [...dialog.querySelectorAll<HTMLButtonElement>("button")].find(
-      (button) => button.textContent === "rework.processes.actions.skip_activity",
-    )!;
-  expect(confirm().disabled).toBe(true);
-  const reason = dialog.querySelector("textarea")!;
-  act(() => {
-    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(reason, "Déjà fait");
-    reason.dispatchEvent(new Event("input", { bubbles: true }));
-  });
-  act(() => confirm().click());
-  expect(onAction).toHaveBeenCalledWith({ action: "skip_activity", target: "rediger", comment: "Déjà fait" });
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+  expect(onAction).toHaveBeenCalledWith({ action: "skip_activity", target: "rediger" });
 });
 
-it("assigns roles in place and flags a validation whose role has no member", () => {
+it("assigns roles in place and flags a decision whose role has no member", () => {
   const onAssign = vi.fn();
   const onLaunchAgent = vi.fn();
   const agents = {
@@ -376,7 +434,7 @@ it("draws a diamond per checkpoint and records a decision from its dialog", () =
     ...DEMO_VIEW_STATE,
     checkpoints: {
       ...DEMO_VIEW_STATE.checkpoints,
-      revue_offre: { status: "ready" as const, actions: ["decide_go" as const] },
+      revue_offre: { status: "pending" as const, actions: ["decide_go" as const], missing: ["memoire"] },
     },
   };
   act(() =>
@@ -405,6 +463,8 @@ it("draws a diamond per checkpoint and records a decision from its dialog", () =
   const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
   expect(dialog.textContent).toContain("Prix cohérent avec la marge");
   expect(dialog.contains(document.activeElement)).toBe(true);
+  // A deliverable not linked yet is told, never in the way.
+  expect(dialog.textContent).toContain("rework.processes.checkpoint.missing:Mémoire technique");
   const outcome = [...dialog.querySelectorAll<HTMLButtonElement>('[role="radio"]')].find(
     (button) => button.textContent === "rework.processes.actions.decide_go_with_conditions",
   );
@@ -439,6 +499,7 @@ it("shows a recorded decision with its conditions and participants", () => {
       go_no_go: {
         status: "go_with_conditions" as const,
         actions: [],
+        missing: [],
         record: {
           recorded_by: "u2",
           decided_on: "2026-12-14",

@@ -59,7 +59,7 @@ export function AssociateProcessDialog({
   const [removedAgents, setRemovedAgents] = useState<Set<string>>(new Set());
   const chosen = process ?? options.find((option) => optionId(option) === selected);
   const agents = (chosen?.agents ?? []).filter((agent) => !removedAgents.has(agent.key));
-  // A validating role may stay without a member: its validations wait, with a warning.
+  // A deciding role may stay without a member: its decisions wait, with a warning.
   const unassigned = chosen ? unassignedRoles(chosen.roles, assignments) : [];
   const teams = [...new Set(options.map((option) => option.team_name))];
   const summary = (option: AvailableProcess) =>
@@ -67,7 +67,7 @@ export function AssociateProcessDialog({
       t("rework.processes.count.phases", { count: option.phases_count }),
       option.agents_count > 0 && t("rework.processes.count.agents", { count: option.agents_count }),
       ...option.roles
-        .filter((role) => role.validates)
+        .filter((role) => role.decides)
         .map((role) => t("rework.processes.associate.role", { role: role.name })),
     ]
       .filter(Boolean)
