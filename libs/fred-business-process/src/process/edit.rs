@@ -18,15 +18,21 @@ pub const MAX_OPERATIONS: usize = 100;
 /// The process format, as a writer of process YAML needs it. Rules are enforced by
 /// the parser; this text only guides.
 pub const FORMAT_REFERENCE: &str = "\
-Process YAML, schema 2. Every `key` is English snake_case (a-z, 0-9, _ or -, at most 64), \
-unique in its list; names, descriptions and criteria are written in the team's language.
+Process YAML, schema 2. Every `key` is English snake_case (a-z, 0-9, _ or -, at most 64); \
+phase, checkpoint and activity keys are unique across the whole process, other keys in \
+their list. Names, descriptions, guidance and criteria are written in the team's language.
 
 schema: 2
 key: bid_response                  # the process key
 name: Réponse à appel d'offres
 description: ...                   # optional, 1000 characters at most
-roles:                             # at least one; who takes part, who decides at checkpoints
-  - { key: bid_manager, name: Chef d'offre, description: ... }
+guidance: |                        # optional Markdown, 20000 characters at most: what applies
+  ...                              # to the whole process
+roles:                             # at least one; who owns, contributes to and decides
+  - key: bid_manager
+    name: Chef d'offre
+    description: ...               # optional, short
+    guidance: ...                  # optional Markdown: responsibilities, who does what
 expected:                          # optional: documents the project brings
   - { key: tender_file, name: Dossier de consultation }
 agents:                            # optional: agents the process creates in a project
@@ -44,31 +50,50 @@ agents:                            # optional: agents the process creates in a p
 phases:                            # at least one, 30 at most
   - key: qualification
     name: Qualification
-    description: ...               # optional
+    description: ...               # optional, the short text of its card
+    guidance: |                    # optional Markdown, 20000 characters at most: the full
+      ...                          # know-how (expectations, pitfalls, quality criteria)
+    owner: bid_manager             # optional role key in charge
+    contributors: [expert]         # optional role keys taking part
     needs: [other_phase]           # optional: phases or checkpoints it comes after (no cycle)
-    context: ...                   # optional guidance, 4000 characters at most
     optional: true                 # optional, default false
-    activities:                    # 30 at most per phase, at least one required
+    activities:                    # optional, 30 at most, at least one required
       - key: analyse_tender
         name: Analyser le DCE
         description: ...
+        guidance: ...
+        owner: bid_manager
+        contributors: [expert]
         agent: team/analyst        # or a list; organization/, team/, project/ or process/<agents key>
         inputs: [expected:tender_file, deliverable:summary]   # optional, see below
         deliverables:
           - { key: summary, name: Synthèse }
-        updates: [summary]         # deliverables of earlier activities it revises
-        context: ...
+        updates: [summary]         # deliverables of earlier work it revises
         required: false            # optional, default true
+      - key: risks
+        name: Analyser les risques
+        needs: [analyse_tender]    # optional: activities beside it (same parent) it comes
+                                   # after; a meant order, never a lock
+      - key: solution
+        name: Solution technique   # an activity may hold activities, one level deeper
+        activities:                # at most: phase 1 > activity 1.2 > activity 1.2.1
+          - { key: architecture, name: Architecture, deliverables: [{ key: archi, name: Dossier d'architecture }] }
+  - key: submission                # a phase without activities is worked on itself: it takes
+    name: Dépôt                    # the activity fields (agent, inputs, deliverables...)
+    needs: [commitment_review]
+    deliverables:
+      - { key: receipt, name: Accusé de dépôt }
 checkpoints:                       # optional: decision points between phases
-  - key: commitment_review         # unique among phases and checkpoints
+  - key: commitment_review
     name: Comité d'engagement      # a committee decides Go, Go with conditions or No-Go
     description: ...               # optional
+    guidance: ...                  # optional Markdown: how the committee prepares and decides
     needs: [qualification]         # the phases it decides on, at least one; phases only
     by: [bid_manager, sales_director]  # deciding role keys, one or a list; absent:
                                    # any member who can write
     criteria: [Budget validé]
     requires: [summary]            # documents presented to it: expected documents, or
-                                   # deliverables of required activities of phases it needs
+                                   # deliverables of required work of phases it needs
                                    # (or of an earlier checkpoint)
     deliverables:                  # optional: what the decision produces, e.g. its minutes
       - { key: commitment_minutes, name: Compte rendu du comité }
@@ -76,24 +101,32 @@ completion:                        # optional
   criteria: [...]
   deliverables: [summary]          # the final deliverables
 
-The process guides the work and shares its progress. Any member who can write \
-finishes, skips or reopens an activity; a phase is done once its required activities \
-are done or skipped. `needs` orders the phases and gives an activity its inputs; a \
-phase never waits for another phase. Without `inputs`, an activity works from every \
-expected document and every deliverable upstream (the phases it comes after, the other \
-activities of its phase, the checkpoints on the way): the deliverables of the first \
-activities evolve into the final ones. Leave `inputs` out unless the person wants an \
-activity to require or narrow its documents; the first activities usually name the \
-documents the project brings. A declared input refers to a deliverable produced \
-upstream, an expected document, or in a project `document:<uuid>`. Checkpoints are \
-the only decisions the process records, and the only thing that waits: propose one \
-where a committee decides whether the work goes on, possibly over several parallel \
-phases at once (one checkpoint needing them all). The phases after it, directly or \
-through other phases, stay locked until it is decided Go or Go with conditions; a \
-No-Go stops the process. A checkpoint's own deliverables (its minutes, a decision \
-note) are filed and linked like an activity's and are inputs of the phases after it. \
-A review inside a phase is no checkpoint: it is an activity named like the meeting, \
-whose deliverable is the minutes. Text values hold no template markers ({{, {%, ${).
+`description` is the short text of a card; `guidance` holds the know-how an agent and a \
+person read when working on the element. Work nests: a phase holds activities, an \
+activity may hold activities, two levels at most below a phase; numbers follow the \
+order (phase 1, activity 1.2, activity 1.2.1). Activities of one parent run in \
+parallel unless `needs` names the activities beside them they come after: write steps \
+the person describes in order as a chain of `needs`, the earlier step first; this \
+order guides and never locks. Work without activities is a leaf: any \
+member who can write finishes, skips or reopens it, and only a leaf has an agent, \
+inputs, deliverables and updates. Work with activities reads its status from them and \
+owes at least one required activity; a phase is done once the activities it owes are. \
+`needs` orders the phases and gives a leaf its inputs; a phase never waits for another \
+phase. Without `inputs`, a leaf works from every expected document and every \
+deliverable upstream (the other work of its phase at any depth, the phases it comes \
+after, the checkpoints on the way): the deliverables of the first work evolve into the \
+final ones. Leave `inputs` out unless the person wants a leaf to require or narrow its \
+documents; the first activities usually name the documents the project brings. A \
+declared input refers to a deliverable produced upstream, an expected document, or in a \
+project `document:<uuid>`. Checkpoints are the only decisions the process records, and \
+the only thing that waits: propose one where a committee decides whether the work goes \
+on, possibly over several parallel phases at once (one checkpoint needing them all). \
+The phases after it, directly or through other phases, stay locked with all their work \
+until it is decided Go or Go with conditions; a No-Go stops the process. A checkpoint's \
+own deliverables (its minutes, a decision note) are filed and linked like a leaf's and \
+are inputs of the phases after it. A review inside a phase is no checkpoint: it is an \
+activity named like the meeting, whose deliverable is the minutes. Text values hold no \
+template markers ({{, {%, ${).
 
 Operations (edit_process): a path is a key path from the root. List items are named \
 by their key (phases.qualification.activities.analyse_tender.name), by their text in a \

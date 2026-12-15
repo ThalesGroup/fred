@@ -1,7 +1,8 @@
 //! Business process formalism (schema 2): a YAML document with roles, phases,
-//! activities and tasks. The YAML text is the single source; this module reads
-//! and validates it, derives the displayed statuses from stored facts and
-//! classifies a project's adjustments. Pure: no I/O, no authority.
+//! activities nested in them (two levels at most) and checkpoints between phases.
+//! The YAML text is the single source; this module reads and validates it, derives
+//! the displayed statuses from stored facts and classifies a project's adjustments.
+//! Pure: no I/O, no authority.
 
 mod apply;
 mod edit;
@@ -21,11 +22,13 @@ pub use parse::*;
 pub use state::*;
 pub use summary::{DraftChange, DraftChanges};
 pub use upgrade::{
-    GateDecision, GateUpgrade, MovedGate, upgrade_gate_state, upgrade_gates, upgrade_review_state,
-    upgrade_reviews,
+    GateDecision, GateUpgrade, MovedGate, upgrade_gate_state, upgrade_gates, upgrade_guidance,
+    upgrade_review_state, upgrade_reviews,
 };
 
 #[cfg(test)]
 mod edit_tests;
+#[cfg(test)]
+mod nested_tests;
 #[cfg(test)]
 mod tests;

@@ -11,6 +11,9 @@ pub struct ProcessDefinition {
     pub name: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
+    /// What applies to the whole process, in Markdown: see `Work::guidance`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub guidance: Option<String>,
     pub roles: Vec<ProcessRole>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub expected: Vec<ExpectedDocument>,
@@ -32,6 +35,9 @@ pub struct ProcessRole {
     pub name: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
+    /// What the role does and answers for, in Markdown: see `Work::guidance`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub guidance: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
@@ -69,23 +75,81 @@ pub struct AgentSpec {
     pub knowledge: Option<String>,
 }
 
+/// The fields a phase and an activity share: one shape of work at every level. A
+/// work with `activities` is a parent: its status is read from them and it carries
+/// no inputs, deliverables, updates nor agent of its own. A work without any is a
+/// leaf, the one people finish, skip or reopen, phase or activity alike.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct Work {
+    /// Unique across the process: phases, checkpoints and activities at any depth.
+    pub key: String,
+    pub name: String,
+    /// One or two sentences, shown on its card.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    /// The know-how, in Markdown: expectations, pitfalls, quality criteria, who does
+    /// what. Shown folded in its detail and given in full to an agent working on it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub guidance: Option<String>,
+    /// What it comes after. A phase names phases or checkpoints: they order the flow
+    /// and give it its implicit inputs; a checkpoint it comes after, directly or
+    /// through other phases, locks it until decided Go. An activity names activities
+    /// beside it, under the same parent: they say the order the work is meant to
+    /// follow, and lock nothing. Without `needs`, the activities of a parent run in
+    /// parallel.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub needs: Vec<String>,
+    /// The role key in charge.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner: Option<String>,
+    /// Role keys taking part.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub contributors: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent: Option<AgentRefs>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub inputs: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub deliverables: Vec<Deliverable>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub updates: Vec<String>,
+    /// Its own activities, numbered under its number: `1.2` under phase 1, `1.2.1`
+    /// under activity 1.2. Two levels at most below a phase.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub activities: Vec<Activity>,
+}
+
+impl Work {
+    pub fn is_leaf(&self) -> bool {
+        self.activities.is_empty()
+    }
+
+    /// Its own fields, without its activities: what a change to its card compares.
+    pub fn own_fields(&self) -> Work {
+        Work {
+            activities: Vec::new(),
+            ..self.clone()
+        }
+    }
+}
+
+/// A top-level step of the flow: the only work `needs` orders against checkpoints.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Phase {
-    pub key: String,
-    pub name: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub description: Option<String>,
-    /// Phase or checkpoint keys this phase comes after: they order the flow and give it
-    /// its implicit inputs. A phase never waits for another phase; a checkpoint it comes
-    /// after, directly or through other phases, locks it until decided Go.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub needs: Vec<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub context: Option<String>,
+    #[serde(flatten)]
+    pub work: Work,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub optional: bool,
-    pub activities: Vec<Activity>,
+}
+
+/// A phase is a work with its place in the flow: its work fields read through it.
+impl std::ops::Deref for Phase {
+    type Target = Work;
+
+    fn deref(&self) -> &Work {
+        &self.work
+    }
 }
 
 /// A decision point of its own between phases: a committee decides Go, Go with
@@ -96,12 +160,15 @@ pub struct Phase {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Checkpoint {
-    /// Unique across phases and checkpoints: both are `needs` targets.
+    /// Unique across the process, like a phase's: both are `needs` targets.
     pub key: String,
     /// What people call the decision, e.g. "Comité d'engagement".
     pub name: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
+    /// How the committee prepares and decides, in Markdown: see `Work::guidance`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub guidance: Option<String>,
     /// Phase keys whose work the committee decides on; at least one.
     pub needs: Vec<String>,
     /// Role keys of the deciders, one or a list; none means every project member who
@@ -124,10 +191,11 @@ pub struct Checkpoint {
     pub deliverables: Vec<Deliverable>,
 }
 
-/// What produces a deliverable: an activity of a phase, or a checkpoint.
-#[derive(Clone, Copy, Debug)]
+/// What produces a deliverable: a leaf of a phase (an activity, or the phase itself
+/// when it has none), or a checkpoint.
+#[derive(Clone, Debug)]
 pub enum Producer<'a> {
-    Activity(&'a Phase, &'a Activity),
+    Work(WorkItem<'a>),
     Checkpoint(&'a Checkpoint),
 }
 
@@ -135,16 +203,84 @@ impl<'a> Producer<'a> {
     /// The phase or checkpoint `needs` orders it by.
     pub fn step(&self) -> &'a str {
         match self {
-            Self::Activity(phase, _) => &phase.key,
+            Self::Work(item) => &item.phase.key,
             Self::Checkpoint(checkpoint) => &checkpoint.key,
         }
     }
 
     pub fn deliverables(&self) -> &'a [Deliverable] {
         match self {
-            Self::Activity(_, activity) => &activity.deliverables,
+            Self::Work(item) => &item.work.deliverables,
             Self::Checkpoint(checkpoint) => &checkpoint.deliverables,
         }
+    }
+}
+
+/// A phase or an activity at any depth, where the process places it.
+#[derive(Clone, Debug)]
+pub struct WorkItem<'a> {
+    /// Positions from 0 in YAML order: the phase's, then each activity's below it.
+    pub position: Vec<usize>,
+    /// The phase it belongs to: itself for a phase.
+    pub phase: &'a Phase,
+    pub work: &'a Work,
+    /// The works above it, its phase first; none for a phase.
+    pub ancestors: Vec<&'a Work>,
+    /// Owed within its phase: it and every activity above it are required.
+    pub required: bool,
+}
+
+impl<'a> WorkItem<'a> {
+    /// `1` for a phase, `1.2` for its second activity, `1.2.1` for the first below
+    /// that one: what people and agents designate it by.
+    pub fn number(&self) -> String {
+        self.position
+            .iter()
+            .map(|p| (p + 1).to_string())
+            .collect::<Vec<_>>()
+            .join(".")
+    }
+
+    /// Its YAML path, as diagnostics write it: `phases[0].activities[1]`.
+    pub fn path(&self) -> String {
+        let mut path = format!("phases[{}]", self.position[0]);
+        for p in &self.position[1..] {
+            path.push_str(&format!(".activities[{p}]"));
+        }
+        path
+    }
+
+    pub fn is_phase(&self) -> bool {
+        self.ancestors.is_empty()
+    }
+
+    /// The activities beside it it comes after, as its `needs` names them, with their
+    /// number, in YAML order; none for a phase, whose `needs` order the flow instead.
+    pub fn after(&self) -> Vec<(String, &'a Work)> {
+        let Some(parent) = self.parent() else {
+            return Vec::new();
+        };
+        let prefix = &self.position[..self.position.len() - 1];
+        parent
+            .activities
+            .iter()
+            .enumerate()
+            .filter(|(_, sibling)| self.work.needs.contains(&sibling.key))
+            .map(|(index, sibling)| {
+                let number = prefix
+                    .iter()
+                    .chain([&index])
+                    .map(|p| (p + 1).to_string())
+                    .collect::<Vec<_>>()
+                    .join(".");
+                (number, &sibling.work)
+            })
+            .collect()
+    }
+
+    /// The work just above it; none for a phase.
+    pub fn parent(&self) -> Option<&'a Work> {
+        self.ancestors.last().copied()
     }
 }
 
@@ -170,25 +306,24 @@ fn is_true(value: &bool) -> bool {
     *value
 }
 
+/// Work inside a phase or inside another activity.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Activity {
-    pub key: String,
-    pub name: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub description: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub agent: Option<AgentRefs>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub inputs: Vec<String>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub deliverables: Vec<Deliverable>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub updates: Vec<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub context: Option<String>,
+    #[serde(flatten)]
+    pub work: Work,
+    /// Owed by its parent; an optional activity nobody started is not.
     #[serde(default = "yes", skip_serializing_if = "is_true")]
     pub required: bool,
+}
+
+/// An activity is a work owed or not by its parent: its work fields read through it.
+impl std::ops::Deref for Activity {
+    type Target = Work;
+
+    fn deref(&self) -> &Work {
+        &self.work
+    }
 }
 
 /// `agent: team/a` or `agent: [team/a, project/b]`.
@@ -228,10 +363,55 @@ pub struct Completion {
 }
 
 impl ProcessDefinition {
-    pub fn activities(&self) -> impl Iterator<Item = (&Phase, &Activity)> {
-        self.phases
-            .iter()
-            .flat_map(|phase| phase.activities.iter().map(move |a| (phase, a)))
+    /// Every phase and activity, depth first in YAML order: a phase, then its
+    /// activities, each followed by its own.
+    pub fn work(&self) -> Vec<WorkItem<'_>> {
+        fn below<'a>(
+            out: &mut Vec<WorkItem<'a>>,
+            phase: &'a Phase,
+            parent: &WorkItem<'a>,
+            activities: &'a [Activity],
+        ) {
+            for (index, activity) in activities.iter().enumerate() {
+                let mut position = parent.position.clone();
+                position.push(index);
+                let mut ancestors = parent.ancestors.clone();
+                ancestors.push(parent.work);
+                let item = WorkItem {
+                    position,
+                    phase,
+                    work: &activity.work,
+                    ancestors,
+                    required: parent.required && activity.required,
+                };
+                out.push(item.clone());
+                below(out, phase, &item, &activity.activities);
+            }
+        }
+        let mut out = Vec::new();
+        for (index, phase) in self.phases.iter().enumerate() {
+            let item = WorkItem {
+                position: vec![index],
+                phase,
+                work: &phase.work,
+                ancestors: Vec::new(),
+                required: true,
+            };
+            out.push(item.clone());
+            below(&mut out, phase, &item, &phase.activities);
+        }
+        out
+    }
+
+    /// The phases and activities without activities of their own: the work people
+    /// finish, skip or reopen, and the only one that produces deliverables.
+    pub fn leaves(&self) -> impl Iterator<Item = WorkItem<'_>> {
+        self.work().into_iter().filter(|item| item.work.is_leaf())
+    }
+
+    /// A phase or an activity at any depth, by key.
+    pub fn work_item(&self, key: &str) -> Option<WorkItem<'_>> {
+        self.work().into_iter().find(|item| item.work.key == key)
     }
 
     pub fn phase(&self, key: &str) -> Option<&Phase> {
@@ -244,6 +424,10 @@ impl ProcessDefinition {
             .find(|checkpoint| checkpoint.key == key)
     }
 
+    pub fn role(&self, key: &str) -> Option<&ProcessRole> {
+        self.roles.iter().find(|role| role.key == key)
+    }
+
     /// What a phase or checkpoint waits for; nothing for an unknown key.
     pub fn needs_of(&self, key: &str) -> &[String] {
         self.phase(key)
@@ -252,25 +436,25 @@ impl ProcessDefinition {
             .unwrap_or_default()
     }
 
-    pub fn activity(&self, key: &str) -> Option<(&Phase, &Activity)> {
-        self.activities().find(|(_, a)| a.key == key)
-    }
-
-    /// Every producer of deliverables: the activities in process order, then the
+    /// Every producer of deliverables: the leaves in process order, then the
     /// checkpoints.
     pub fn producers(&self) -> impl Iterator<Item = Producer<'_>> {
-        self.activities()
-            .map(|(phase, activity)| Producer::Activity(phase, activity))
+        self.leaves()
+            .map(Producer::Work)
             .chain(self.checkpoints.iter().map(Producer::Checkpoint))
     }
 
     /// Every deliverable, with what produces it.
     pub fn deliverables(&self) -> impl Iterator<Item = (Producer<'_>, &Deliverable)> {
-        self.producers()
-            .flat_map(|producer| producer.deliverables().iter().map(move |d| (producer, d)))
+        self.producers().flat_map(|producer| {
+            producer
+                .deliverables()
+                .iter()
+                .map(move |d| (producer.clone(), d))
+        })
     }
 
-    /// The activity or checkpoint producing a deliverable.
+    /// The leaf or checkpoint producing a deliverable.
     pub fn producer(&self, deliverable: &str) -> Option<Producer<'_>> {
         self.deliverables()
             .find(|(_, d)| d.key == deliverable)
@@ -314,40 +498,35 @@ impl ProcessDefinition {
         found
     }
 
-    /// What produces the deliverables an activity works from when it declares no
-    /// `inputs`: the other activities of its phase, those of every phase it comes after
-    /// through `needs`, directly or not, and the checkpoints on the way, in process order.
+    /// What produces the deliverables a leaf works from when it declares no `inputs`:
+    /// the other leaves of its phase, whatever their depth, those of every phase it
+    /// comes after through `needs`, directly or not, and the checkpoints on the way, in
+    /// process order. Never the leaf itself: its own deliverables are its output.
     pub fn upstream_producers<'a>(
         &'a self,
-        phase: &'a Phase,
-        activity: &'a str,
+        leaf: &WorkItem<'a>,
     ) -> impl Iterator<Item = Producer<'a>> + 'a {
-        let upstream = self.upstream(&phase.key);
+        let upstream = self.upstream(&leaf.phase.key);
+        let (phase, key) = (leaf.phase.key.as_str(), leaf.work.key.as_str());
         self.producers().filter(move |producer| match producer {
-            Producer::Activity(p, a) if p.key == phase.key => a.key != activity,
+            Producer::Work(item) if item.phase.key == phase => item.work.key != key,
             other => upstream.contains(other.step()),
         })
     }
 
-    /// Every agent reference of an activity, with its YAML path.
+    /// Every agent reference of a phase or an activity, with its YAML path.
     pub fn agent_refs(&self) -> Vec<(String, &str)> {
         let mut refs = Vec::new();
-        for (p, phase) in self.phases.iter().enumerate() {
-            for (a, activity) in phase.activities.iter().enumerate() {
-                match &activity.agent {
-                    Some(AgentRefs::One(one)) => {
-                        refs.push((format!("phases[{p}].activities[{a}].agent"), one.as_str()));
+        for item in self.work() {
+            let path = item.path();
+            match &item.work.agent {
+                Some(AgentRefs::One(one)) => refs.push((format!("{path}.agent"), one.as_str())),
+                Some(AgentRefs::Many(many)) => {
+                    for (i, one) in many.iter().enumerate() {
+                        refs.push((format!("{path}.agent[{i}]"), one.as_str()));
                     }
-                    Some(AgentRefs::Many(many)) => {
-                        for (i, one) in many.iter().enumerate() {
-                            refs.push((
-                                format!("phases[{p}].activities[{a}].agent[{i}]"),
-                                one.as_str(),
-                            ));
-                        }
-                    }
-                    None => {}
                 }
+                None => {}
             }
         }
         refs

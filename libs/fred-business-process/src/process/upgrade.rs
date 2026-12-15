@@ -1,17 +1,68 @@
-//! One-way upgrades of stored processes to the current formalism, in two steps run in
-//! order. Before checkpoints stood on their own, a phase's `gate` becomes a top-level
+//! One-way upgrades of stored processes to the current formalism, in steps run in
+//! order. Phases and activities once held a short `context`, which no reader used: it
+//! is `guidance` now, the full know-how, and only the key is renamed. Before
+//! checkpoints stood on their own, a phase's `gate` becomes a top-level
 //! checkpoint that needs that phase, and the phases that needed the phase need the
 //! checkpoint instead. Before checkpoints were the only recorded decisions, activities
 //! lose their `review_by` and the process its `completion.by`, and the state its
 //! validations. Texts are edited in place, so comments and layout elsewhere stay.
-//! Removable once no database holds a `gate`, a `review_by` or a validation.
+//! Removable once no database holds a `context`, a `gate`, a `review_by` or a
+//! validation.
 
-use oneyaml::Document;
+use oneyaml::{Document, NodeRef};
 use serde::Serialize;
 use serde_json::{Map, Value, json};
 
 use super::model::ProcessDefinition;
 use super::parse::settings;
+
+/// The text with the `context` of its phases and activities, at any depth, renamed
+/// `guidance`, or none when none has one or the text cannot be read. Only the key's
+/// characters change: values, comments and layout stay byte for byte. An item already
+/// holding a `guidance` keeps both keys, for its author to merge.
+pub fn upgrade_guidance(yaml: &str) -> Option<String> {
+    fn collect(node: NodeRef<'_>, keys: &mut Vec<std::ops::Range<usize>>) {
+        let Some(mapping) = node.as_mapping() else {
+            return;
+        };
+        let named = |name: &str| {
+            mapping
+                .iter()
+                .find(|(key, _)| key.as_str().as_deref() == Some(name))
+        };
+        if let Some((key, _)) = named("context")
+            && named("guidance").is_none()
+        {
+            let span = key.span();
+            keys.push(span.start..span.end);
+        }
+        if let Some((_, activities)) = named("activities")
+            && let Some(list) = activities.as_sequence()
+        {
+            for activity in list.iter() {
+                collect(activity, keys);
+            }
+        }
+    }
+    let document = Document::parse_with(yaml, &settings()).ok()?;
+    let mut keys = Vec::new();
+    for phase in document.get_path("phases")?.as_sequence()?.iter() {
+        collect(phase, &mut keys);
+    }
+    if keys.is_empty() {
+        return None;
+    }
+    let mut upgraded = yaml.to_owned();
+    keys.sort_by_key(|range| std::cmp::Reverse(range.start));
+    for range in keys {
+        // The key as written, plain or quoted: its word changes, its quotes stay.
+        let written = &upgraded[range.clone()];
+        let at = range.start + written.find("context")?;
+        upgraded.replace_range(at..at + "context".len(), "guidance");
+    }
+    Document::parse_with(&upgraded, &settings()).ok()?;
+    Some(upgraded)
+}
 
 /// A phase's gate, now the checkpoint `checkpoint`.
 #[derive(Clone, Debug, PartialEq, Eq)]

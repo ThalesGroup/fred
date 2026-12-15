@@ -131,6 +131,7 @@ fn a_checkpoint_is_created_renamed_staffed_and_removed_by_path() {
             key: "go_no_go".into(),
             name: "Comité d'engagement".into(),
             description: None,
+            guidance: None,
             needs: vec!["qualification".into()],
             by: vec!["direction".into(), "chef_offre".into()],
             criteria: vec!["Marge supérieure à 15 %".into()],
@@ -169,12 +170,12 @@ fn a_checkpoint_is_created_renamed_staffed_and_removed_by_path() {
 #[test]
 fn diagnostic_paths_are_accepted() {
     let out = apply(
-        json!([{"op": "set", "path": "phases[1].activities[0].context", "value": "Prix publics"}]),
+        json!([{"op": "set", "path": "phases[1].activities[0].guidance", "value": "Prix publics"}]),
     )
     .unwrap();
     let def = out.report.definition.unwrap();
     assert_eq!(
-        def.activity("bpu").unwrap().1.context.as_deref(),
+        def.work_item("bpu").unwrap().work.guidance.as_deref(),
         Some("Prix publics")
     );
 }
@@ -198,7 +199,7 @@ fn add_before_an_item_and_create_a_missing_list() {
         .collect();
     assert_eq!(keys, ["bpu", "metres", "marge"]);
     assert_eq!(def.expected[0].key, "dce");
-    assert_eq!(def.activity("bpu").unwrap().1.inputs, ["expected:dce"]);
+    assert_eq!(def.work_item("bpu").unwrap().work.inputs, ["expected:dce"]);
     assert!(out.yaml.contains("# Prices first."));
 }
 
@@ -378,13 +379,13 @@ fn an_edit_describes_what_it_changed_with_numbers() {
     assert_eq!(
         listed(&out),
         vec![
-            ("phase_added".into(), "Dépôt".into(), some("3")),
             ("deliverable_removed".into(), "Synthèse".into(), some("1.1")),
             (
                 "activity_renamed".into(),
                 "Établir le bordereau".into(),
                 some("2.1")
             ),
+            ("phase_added".into(), "Dépôt".into(), some("3")),
             (
                 "activity_added".into(),
                 "Déposer l'offre".into(),

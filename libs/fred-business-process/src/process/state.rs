@@ -1,9 +1,11 @@
-//! Instance state, derived statuses and human actions. Only facts are stored (activity
-//! progress, checkpoint decisions, links); every status shown is derived. The process
-//! guides the work and shares its progress: checkpoints are the only decisions it
-//! records, and the only thing that waits is the work after a checkpoint, locked until
-//! it is decided Go. Activities and phases are never validated. Who records a
-//! checkpoint's decision, and the lock, are the rules an action can break.
+//! Instance state, derived statuses and human actions. Only facts are stored (the
+//! progress of each leaf, checkpoint decisions, links); every status shown is derived.
+//! A leaf (a phase or an activity without activities) is finished, skipped or reopened;
+//! a parent reads its status from its activities. The process guides the work and
+//! shares its progress: checkpoints are the only decisions it records, and the only
+//! thing that waits is the work after a checkpoint, locked until it is decided Go.
+//! Work is never validated. Who records a checkpoint's decision, and the lock, are the
+//! rules an action can break.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -14,6 +16,8 @@ use super::model::*;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 pub struct ProcessState {
+    /// Leaf key -> its progress: an activity without activities, or a phase without
+    /// any. The name predates leaf phases; keys are unique across the process.
     #[serde(default)]
     pub activities: BTreeMap<String, ActivityState>,
     /// Checkpoint key -> its decision, while it stands.
@@ -23,7 +27,7 @@ pub struct ProcessState {
     /// Plane drops a link once its document is deleted: only live links count.
     #[serde(default)]
     pub deliverables: BTreeMap<String, DeliverableLink>,
-    /// Activities whose deliverables folder holds a document: their work has started.
+    /// Leaves whose deliverables folder holds a document: their work has started.
     /// Control Plane reads it from the project's folders with the state; never stored.
     #[serde(skip)]
     pub filed: BTreeSet<String>,
@@ -105,17 +109,6 @@ impl ProcessStatus {
     }
 }
 
-/// A phase's progress, read from its activities.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum PhaseStatus {
-    /// None of its activities started.
-    Todo,
-    InProgress,
-    /// Every activity it owes is done or skipped.
-    Done,
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum CheckpointStatus {
@@ -126,10 +119,14 @@ pub enum CheckpointStatus {
     NoGo,
 }
 
+/// The status of a phase or an activity. A leaf's says what people did on it; a
+/// parent's is read from its activities: to do while none started, done or skipped
+/// once every one it owes is (skipped when none of them was done), in progress
+/// otherwise.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
-#[schema(as = ProcessActivityStatus)]
-pub enum ActivityStatus {
+#[schema(as = ProcessWorkStatus)]
+pub enum WorkStatus {
     Todo,
     /// Started from its card, or a deliverable of it is linked or filed.
     InProgress,
@@ -137,15 +134,23 @@ pub enum ActivityStatus {
     Skipped,
 }
 
+impl WorkStatus {
+    /// Done or skipped: nothing more is expected from it.
+    pub fn is_complete(self) -> bool {
+        matches!(self, Self::Done | Self::Skipped)
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Ord, PartialOrd, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum ActionKind {
-    /// Sent by the activity's card when a person opens an agent conversation for it;
+    /// The four leaf actions keep their activity names: a leaf phase takes them too.
+    /// Sent by the leaf's card when a person opens an agent conversation for it;
     /// never a button.
     StartActivity,
     FinishActivity,
     SkipActivity,
-    /// Takes a finished activity back to in progress, a skipped one back to do.
+    /// Takes a finished leaf back to in progress, a skipped one back to do.
     ReopenActivity,
     /// The three decisions of a checkpoint.
     DecideGo,
@@ -173,7 +178,7 @@ impl ActionKind {
     }
 }
 
-/// The buttons of an activity card.
+/// The buttons of a leaf's card.
 const ACTIVITY_ACTIONS: [ActionKind; 3] = [
     ActionKind::FinishActivity,
     ActionKind::SkipActivity,
@@ -192,11 +197,13 @@ pub struct ProcessView {
     /// First phase in progress, else the first phase to do that comes after work done.
     #[schema(required = true)]
     pub current_phase: Option<String>,
-    /// Phases done.
+    /// Phases done or skipped.
     pub phases_done: u32,
     /// Phases owed: an optional phase nobody started is not.
     pub phases_total: u32,
     pub phases: Vec<PhaseView>,
+    /// Every phase and activity, depth first in process order.
+    pub work: Vec<WorkView>,
     pub checkpoints: Vec<CheckpointView>,
     pub deliverables: Vec<DeliverableView>,
 }
@@ -204,15 +211,32 @@ pub struct ProcessView {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 pub struct PhaseView {
     pub key: String,
-    pub status: PhaseStatus,
-    pub required_done: u32,
-    pub required_total: u32,
     /// Checkpoints it comes after, directly or through other phases, not decided Go
     /// nor Go with conditions, in process order. While any is listed the phase is
-    /// locked: its activities cannot be started, finished, skipped or reopened, nor
-    /// their deliverables linked.
+    /// locked with all its activities: none can be started, finished, skipped or
+    /// reopened, nor their deliverables linked.
     pub locked_by: Vec<String>,
-    pub activities: Vec<ActivityView>,
+}
+
+/// A phase or an activity as the person sees it now.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct WorkView {
+    pub key: String,
+    /// `1`, `1.2`, `1.2.1`: its place in the process, in YAML order.
+    pub number: String,
+    pub status: WorkStatus,
+    /// The numbers of the activities beside it it comes after (its `needs`): the
+    /// order the work is meant to follow, never a lock.
+    pub after: Vec<String>,
+    /// Its required activities done or skipped, and how many it has; 0 and 0 for a leaf.
+    pub required_done: u32,
+    pub required_total: u32,
+    /// What the person can do on a leaf now: any member who can write can. A parent
+    /// has none: its status comes from its activities.
+    pub actions: Vec<ActionKind>,
+    /// The documents a leaf works from: its declared `inputs`, available or not, else
+    /// every available one (see `work_inputs`). None for a parent.
+    pub inputs: Vec<InputView>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
@@ -224,29 +248,18 @@ pub struct CheckpointView {
     /// The record of its decision, while it stands.
     #[schema(required = true)]
     pub record: Option<CheckpointRecord>,
-    /// Its `requires` not linked yet, except those of a skipped activity: shown to the
+    /// Its `requires` not linked yet, except those of a skipped leaf: shown to the
     /// committee, never in its way.
     pub missing: Vec<String>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
-pub struct ActivityView {
-    pub key: String,
-    pub status: ActivityStatus,
-    /// What the person can do on it now: any member who can write can.
-    pub actions: Vec<ActionKind>,
-    /// The documents it works from: its declared `inputs`, available or not, else every
-    /// available one (see `activity_inputs`).
-    pub inputs: Vec<InputView>,
-}
-
-/// A document an activity works from.
+/// A document a leaf works from.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 pub struct InputView {
     /// `expected:<key>`, `deliverable:<key>` or `document:<id>`.
     pub reference: String,
     /// It can be worked from now: an expected document linked, a deliverable linked
-    /// and its activity done. A `document:` input is available while it lives.
+    /// and its leaf done or its checkpoint decided. A `document:` input is available while it lives.
     pub available: bool,
     #[schema(required = true)]
     pub document_id: Option<String>,
@@ -290,7 +303,7 @@ pub struct DeniedAction {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ProcessAction {
     pub action: ActionKind,
-    /// Activity, checkpoint or deliverable key.
+    /// Leaf, checkpoint or deliverable key.
     pub target: Option<String>,
     pub comment: Option<String>,
     /// For `link_deliverable`; none removes the link.
@@ -368,49 +381,55 @@ fn linked(state: &ProcessState, key: &str) -> bool {
     link(state, key).is_some()
 }
 
-/// Done and skipped are what a person said; an activity is otherwise in progress once
-/// started from its card or once one of its deliverables is linked or filed.
-pub fn activity_status(state: &ProcessState, activity: &Activity) -> ActivityStatus {
-    match state.activities.get(&activity.key).map(|a| a.status) {
-        Some(ActivityProgress::Done) => ActivityStatus::Done,
-        Some(ActivityProgress::Skipped) => ActivityStatus::Skipped,
-        Some(ActivityProgress::InProgress) => ActivityStatus::InProgress,
-        _ if state.filed.contains(&activity.key)
-            || activity.deliverables.iter().any(|d| linked(state, &d.key)) =>
+/// A leaf's status: done and skipped are what a person said; it is otherwise in
+/// progress once started from its card or once one of its deliverables is linked or
+/// filed. A parent's is read from its activities, depth first.
+pub fn work_status(state: &ProcessState, work: &Work) -> WorkStatus {
+    if !work.is_leaf() {
+        return rollup(
+            work.activities
+                .iter()
+                .map(|a| (a.required, work_status(state, a))),
+        );
+    }
+    match state.activities.get(&work.key).map(|a| a.status) {
+        Some(ActivityProgress::Done) => WorkStatus::Done,
+        Some(ActivityProgress::Skipped) => WorkStatus::Skipped,
+        Some(ActivityProgress::InProgress) => WorkStatus::InProgress,
+        _ if state.filed.contains(&work.key)
+            || work.deliverables.iter().any(|d| linked(state, &d.key)) =>
         {
-            ActivityStatus::InProgress
+            WorkStatus::InProgress
         }
-        _ => ActivityStatus::Todo,
+        _ => WorkStatus::Todo,
     }
 }
 
-fn complete(status: ActivityStatus) -> bool {
-    matches!(status, ActivityStatus::Done | ActivityStatus::Skipped)
-}
-
-/// Done once every activity it owes is done or skipped; an optional activity nobody
-/// started is not owed.
-pub fn phase_status(state: &ProcessState, phase: &Phase) -> PhaseStatus {
-    let statuses: Vec<(&Activity, ActivityStatus)> = phase
-        .activities
+/// A parent's status from its activities' (`required`, status): to do while none
+/// started; once every one it owes is done or skipped (an optional one nobody started
+/// is not owed), done when one of them was done and skipped otherwise; in progress
+/// in between.
+fn rollup(children: impl Iterator<Item = (bool, WorkStatus)>) -> WorkStatus {
+    let children: Vec<(bool, WorkStatus)> = children.collect();
+    if children.iter().all(|(_, s)| *s == WorkStatus::Todo) {
+        WorkStatus::Todo
+    } else if children
         .iter()
-        .map(|a| (a, activity_status(state, a)))
-        .collect();
-    if statuses.iter().all(|(_, s)| *s == ActivityStatus::Todo) {
-        PhaseStatus::Todo
-    } else if statuses
-        .iter()
-        .all(|(a, s)| complete(*s) || (!a.required && *s == ActivityStatus::Todo))
+        .all(|(required, s)| s.is_complete() || (!required && *s == WorkStatus::Todo))
     {
-        PhaseStatus::Done
+        if children.iter().any(|(_, s)| *s == WorkStatus::Done) {
+            WorkStatus::Done
+        } else {
+            WorkStatus::Skipped
+        }
     } else {
-        PhaseStatus::InProgress
+        WorkStatus::InProgress
     }
 }
 
 /// An optional phase nobody started: the process does without it.
 fn passed_over(state: &ProcessState, phase: &Phase) -> bool {
-    phase.optional && phase_status(state, phase) == PhaseStatus::Todo
+    phase.optional && work_status(state, phase) == WorkStatus::Todo
 }
 
 pub fn checkpoint_status(state: &ProcessState, checkpoint: &Checkpoint) -> CheckpointStatus {
@@ -422,8 +441,8 @@ pub fn checkpoint_status(state: &ProcessState, checkpoint: &Checkpoint) -> Check
     }
 }
 
-/// Stopped by a No-Go; done once every phase it owes is done and every checkpoint
-/// decided; running otherwise.
+/// Stopped by a No-Go; done once every phase it owes is done or skipped, one of them
+/// done, and every checkpoint decided; running otherwise.
 pub fn process_status(def: &ProcessDefinition, state: &ProcessState) -> ProcessStatus {
     if def
         .checkpoints
@@ -435,11 +454,11 @@ pub fn process_status(def: &ProcessDefinition, state: &ProcessState) -> ProcessS
     let phases_done = def
         .phases
         .iter()
-        .all(|p| phase_status(state, p) == PhaseStatus::Done || passed_over(state, p));
+        .all(|p| work_status(state, p).is_complete() || passed_over(state, p));
     let some_done = def
         .phases
         .iter()
-        .any(|p| phase_status(state, p) == PhaseStatus::Done);
+        .any(|p| work_status(state, p) == WorkStatus::Done);
     let decided = def
         .checkpoints
         .iter()
@@ -451,16 +470,16 @@ pub fn process_status(def: &ProcessDefinition, state: &ProcessState) -> ProcessS
     }
 }
 
-/// A deliverable no one will produce: its activity was skipped.
+/// A deliverable no one will produce: its leaf was skipped.
 fn excused(def: &ProcessDefinition, state: &ProcessState, key: &str) -> bool {
-    matches!(def.producer(key), Some(Producer::Activity(_, a))
-        if activity_status(state, a) == ActivityStatus::Skipped)
+    matches!(def.producer(key), Some(Producer::Work(item))
+        if work_status(state, item.work) == WorkStatus::Skipped)
 }
 
-/// Its work is behind it: an activity done, a checkpoint decided.
-fn produced(state: &ProcessState, producer: Producer<'_>) -> bool {
+/// Its work is behind it: a leaf done, a checkpoint decided.
+fn produced(state: &ProcessState, producer: &Producer<'_>) -> bool {
     match producer {
-        Producer::Activity(_, activity) => activity_status(state, activity) == ActivityStatus::Done,
+        Producer::Work(item) => work_status(state, item.work) == WorkStatus::Done,
         Producer::Checkpoint(checkpoint) => checkpoint_decision(state, &checkpoint.key).is_some(),
     }
 }
@@ -472,9 +491,9 @@ fn is_go(state: &ProcessState, checkpoint: &str) -> bool {
     )
 }
 
-/// The checkpoints locking `phase`: those it comes after, directly or through other
-/// phases, not decided Go nor Go with conditions, in process order. Phase `needs`
-/// alone never lock anything.
+/// The checkpoints locking `phase` and every activity in it, at any depth: those it
+/// comes after, directly or through other phases, not decided Go nor Go with
+/// conditions, in process order. Phase `needs` alone never lock anything.
 pub fn locked_by<'d>(
     def: &'d ProcessDefinition,
     state: &ProcessState,
@@ -502,26 +521,27 @@ pub fn missing_requires<'d>(
         .collect()
 }
 
-/// The documents `activity` of `phase` works from. Declared `inputs` narrow them and
-/// are owed: each is listed, available or not. Without any, they are every available
-/// document: the expected documents linked, then the deliverables linked of what is
-/// behind it upstream: the done activities of the phases it comes after, directly or
-/// not, and of its own phase, and the decided checkpoints on the way. Agents and the
-/// project page read this one list.
-pub fn activity_inputs(
+/// The documents `leaf` works from. Declared `inputs` narrow them and are owed: each
+/// is listed, available or not. Without any, they are every available document: the
+/// expected documents linked, then the deliverables linked of what is behind it
+/// upstream: the done leaves of its own phase, at any depth, and of the phases it
+/// comes after, directly or not, and the decided checkpoints on the way (see
+/// `ProcessDefinition::upstream_producers`). Agents and the project page read this
+/// one list.
+pub fn work_inputs(
     def: &ProcessDefinition,
     state: &ProcessState,
-    phase: &Phase,
-    activity: &Activity,
+    leaf: &WorkItem<'_>,
 ) -> Vec<InputView> {
-    let done = |key: &str| def.producer(key).is_some_and(|p| produced(state, p));
-    if !activity.inputs.is_empty() {
-        return activity
+    let done = |key: &str| def.producer(key).is_some_and(|p| produced(state, &p));
+    if !leaf.work.inputs.is_empty() {
+        return leaf
+            .work
             .inputs
             .iter()
             .map(|reference| {
                 // A deliverable's document shows once linked, and counts once its
-                // activity is done or its checkpoint decided.
+                // leaf is done or its checkpoint decided.
                 let (document_id, available) = match reference.split_once(':') {
                     Some(("document", id)) => (Some(id.to_owned()), true),
                     Some(("expected", key)) => {
@@ -556,18 +576,19 @@ pub fn activity_inputs(
         .iter()
         .filter_map(|e| available("expected", &e.key));
     let upstream = def
-        .upstream_producers(phase, &activity.key)
-        .filter(|p| produced(state, *p))
+        .upstream_producers(leaf)
+        .filter(|p| produced(state, p))
         .flat_map(|p| p.deliverables())
         .filter_map(|d| available("deliverable", &d.key));
     expected.chain(upstream).collect()
 }
 
-fn required_counts(state: &ProcessState, phase: &Phase) -> (u32, u32) {
-    let required: Vec<&Activity> = phase.activities.iter().filter(|a| a.required).collect();
+/// A parent's required activities done or skipped, and how many it has.
+fn required_counts(state: &ProcessState, work: &Work) -> (u32, u32) {
+    let required: Vec<&Activity> = work.activities.iter().filter(|a| a.required).collect();
     let done = required
         .iter()
-        .filter(|a| complete(activity_status(state, a)))
+        .filter(|a| work_status(state, a).is_complete())
         .count();
     (
         u32::try_from(done).unwrap_or(u32::MAX),
@@ -579,7 +600,7 @@ fn required_counts(state: &ProcessState, phase: &Phase) -> (u32, u32) {
 /// over, a checkpoint decided Go or Go with conditions.
 fn behind(def: &ProcessDefinition, state: &ProcessState, key: &str) -> bool {
     match def.phase(key) {
-        Some(phase) => phase_status(state, phase) == PhaseStatus::Done || passed_over(state, phase),
+        Some(phase) => work_status(state, phase).is_complete() || passed_over(state, phase),
         None => is_go(state, key),
     }
 }
@@ -618,49 +639,58 @@ pub fn derive_view(
         }
         (actions, denied)
     };
-    let mut phases = Vec::with_capacity(def.phases.len());
     let (mut done, mut total) = (0u32, 0u32);
+    let mut phases = Vec::with_capacity(def.phases.len());
     for phase in &def.phases {
-        let status = phase_status(state, phase);
-        if status == PhaseStatus::Done {
+        if work_status(state, phase).is_complete() {
             done += 1;
         }
         if !passed_over(state, phase) {
             total += 1;
         }
-        let (required_done, required_total) = required_counts(state, phase);
-        let activities = phase
-            .activities
-            .iter()
-            .map(|activity| ActivityView {
-                key: activity.key.clone(),
-                status: activity_status(state, activity),
-                actions: offer(&ACTIVITY_ACTIONS, &activity.key).0,
-                inputs: activity_inputs(def, state, phase, activity),
-            })
-            .collect();
         phases.push(PhaseView {
             key: phase.key.clone(),
-            status,
-            required_done,
-            required_total,
             locked_by: locked_by(def, state, phase)
                 .into_iter()
                 .map(str::to_owned)
                 .collect(),
-            activities,
         });
     }
-    let current_phase = phases
+    let work: Vec<WorkView> = def
+        .work()
         .iter()
-        .find(|p| p.status == PhaseStatus::InProgress)
+        .map(|item| {
+            let (required_done, required_total) = required_counts(state, item.work);
+            let leaf = item.work.is_leaf();
+            WorkView {
+                key: item.work.key.clone(),
+                number: item.number(),
+                status: work_status(state, item.work),
+                after: item.after().into_iter().map(|(number, _)| number).collect(),
+                required_done,
+                required_total,
+                actions: if leaf {
+                    offer(&ACTIVITY_ACTIONS, &item.work.key).0
+                } else {
+                    Vec::new()
+                },
+                inputs: if leaf {
+                    work_inputs(def, state, item)
+                } else {
+                    Vec::new()
+                },
+            }
+        })
+        .collect();
+    let status_of = |key: &str| work.iter().find(|w| w.key == key).map(|w| w.status);
+    let current_phase = def
+        .phases
+        .iter()
+        .find(|p| status_of(&p.key) == Some(WorkStatus::InProgress))
         .or_else(|| {
-            phases.iter().find(|p| {
-                p.status == PhaseStatus::Todo
-                    && def
-                        .needs_of(&p.key)
-                        .iter()
-                        .all(|need| behind(def, state, need))
+            def.phases.iter().find(|p| {
+                status_of(&p.key) == Some(WorkStatus::Todo)
+                    && p.needs.iter().all(|need| behind(def, state, need))
             })
         })
         .map(|p| p.key.clone());
@@ -716,6 +746,7 @@ pub fn derive_view(
         phases_done: done,
         phases_total: total,
         phases,
+        work,
         checkpoints,
         deliverables,
     }
@@ -795,8 +826,8 @@ fn check_request(request: &ProcessAction) -> Result<(), ActionRefusal> {
 }
 
 /// What the state allows, before any role check and whatever the person typed: an
-/// action that would change nothing, a target that does not exist, or an activity of a
-/// locked phase.
+/// action that would change nothing, a target that does not exist, a parent (its
+/// status comes from its activities), or work of a locked phase.
 pub fn check_action(
     def: &ProcessDefinition,
     state: &ProcessState,
@@ -805,12 +836,17 @@ pub fn check_action(
     use ActionKind as A;
     match request.action {
         A::StartActivity | A::FinishActivity | A::SkipActivity | A::ReopenActivity => {
-            let Some((phase, activity)) = def.activity(target(request)?) else {
-                return refuse(RefusalKind::NotFound, "Unknown activity.");
+            let Some(item) = def.work_item(target(request)?) else {
+                return refuse(RefusalKind::NotFound, "Unknown phase or activity.");
             };
-            unlocked(def, state, phase)?;
-            let current = activity_status(state, activity);
-            use ActivityStatus as S;
+            if !item.work.is_leaf() {
+                return conflict(
+                    "Its status comes from its activities: act on them, one at a time.",
+                );
+            }
+            unlocked(def, state, item.phase)?;
+            let current = work_status(state, item.work);
+            use WorkStatus as S;
             let ok = match request.action {
                 A::StartActivity => current == S::Todo,
                 A::FinishActivity | A::SkipActivity => matches!(current, S::Todo | S::InProgress),
@@ -819,7 +855,7 @@ pub fn check_action(
             if ok {
                 Ok(())
             } else {
-                conflict("The activity's state does not allow this action.")
+                conflict("Its state does not allow this action.")
             }
         }
         A::DecideGo | A::DecideGoWithConditions | A::DecideNoGo => {
@@ -841,7 +877,7 @@ pub fn check_action(
         A::LinkDeliverable => {
             let key = target(request)?;
             match def.producer(key) {
-                Some(Producer::Activity(phase, _)) => unlocked(def, state, phase),
+                Some(Producer::Work(item)) => unlocked(def, state, item.phase),
                 Some(Producer::Checkpoint(_)) => Ok(()),
                 None if def.expected.iter().any(|e| e.key == key) => Ok(()),
                 None => refuse(RefusalKind::NotFound, "Unknown deliverable."),
@@ -861,7 +897,7 @@ fn unlocked(
         return Ok(());
     }
     conflict(format!(
-        "Phase `{}` is locked until checkpoint `{}` is decided Go or Go with conditions: its activities and their deliverables stay as they are until then.",
+        "Phase `{}` is locked until checkpoint `{}` is decided Go or Go with conditions: its work and deliverables stay as they are until then.",
         phase.key,
         holding.join("`, `")
     ))
@@ -963,7 +999,7 @@ pub fn apply_action(
                 A::StartActivity => ActivityProgress::InProgress,
                 A::FinishActivity => ActivityProgress::Done,
                 A::SkipActivity => ActivityProgress::Skipped,
-                // A finished activity goes back to work; a skipped one to do, shown in
+                // A finished leaf goes back to work; a skipped one to do, shown in
                 // progress when a deliverable of it is already there.
                 _ if entry.status == ActivityProgress::Done => ActivityProgress::InProgress,
                 _ => ActivityProgress::Todo,

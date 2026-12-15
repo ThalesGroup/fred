@@ -43,7 +43,7 @@ phases:
     name: Mémoire technique
     description: Rédiger la réponse technique point par point, avec nos références.
     needs: [go_no_go]
-    context: Répondre point par point au CCTP, citer nos références.
+    guidance: Répondre point par point au CCTP, citer nos références.
     activities:
       - key: rediger
         name: Rédiger le mémoire

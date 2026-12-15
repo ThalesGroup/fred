@@ -21,7 +21,7 @@ pub struct DraftChange {
     pub kind: String,
     /// The name concerned, as it reads after the edit (before it, for a removal).
     pub target: String,
-    /// `2` for a phase, `2.1` for an activity and its deliverables.
+    /// `2` for a phase, `2.1` for an activity and its deliverables, `2.1.1` below it.
     #[schema(required = true)]
     pub position: Option<String>,
 }
@@ -64,33 +64,14 @@ fn keyed<'a, T>(items: &'a [T], key: impl Fn(&T) -> &str, wanted: &str) -> Optio
         .find(|(_, item)| key(item) == wanted)
 }
 
-/// Activities with their `phase.activity` number.
-fn numbered(definition: &ProcessDefinition) -> Vec<(String, &Activity)> {
-    definition
-        .phases
-        .iter()
-        .enumerate()
-        .flat_map(|(p, phase)| {
-            phase
-                .activities
-                .iter()
-                .enumerate()
-                .map(move |(a, activity)| (format!("{}.{}", p + 1, a + 1), activity))
-        })
-        .collect()
-}
-
-fn find_numbered<'a>(list: &[(String, &'a Activity)], key: &str) -> Option<(String, &'a Activity)> {
-    list.iter()
-        .find(|(_, activity)| activity.key == key)
-        .map(|(number, activity)| (number.clone(), *activity))
-}
-
 fn compare(all: &mut Vec<DraftChange>, before: &ProcessDefinition, after: &ProcessDefinition) {
     if before.name != after.name || before.description != after.description {
         push(all, "label_changed", &after.name, None);
     }
-    if before.expected != after.expected || before.completion != after.completion {
+    if before.expected != after.expected
+        || before.completion != after.completion
+        || before.guidance != after.guidance
+    {
         push(all, "process_changed", &after.name, None);
     }
     for role in &after.roles {
@@ -117,33 +98,6 @@ fn compare(all: &mut Vec<DraftChange>, before: &ProcessDefinition, after: &Proce
             push(all, "agent_removed", &agent.name, None);
         }
     }
-    for (index, phase) in after.phases.iter().enumerate() {
-        let position = Some((index + 1).to_string());
-        match keyed(&before.phases, |p| &p.key, &phase.key) {
-            None => push(all, "phase_added", &phase.name, position),
-            Some((_, old)) => {
-                if old.name != phase.name {
-                    push(all, "phase_renamed", &phase.name, position);
-                } else if old.description != phase.description
-                    || old.needs != phase.needs
-                    || old.context != phase.context
-                    || old.optional != phase.optional
-                {
-                    push(all, "phase_changed", &phase.name, position);
-                }
-            }
-        }
-    }
-    for (index, phase) in before.phases.iter().enumerate() {
-        if keyed(&after.phases, |p| &p.key, &phase.key).is_none() {
-            push(
-                all,
-                "phase_removed",
-                &phase.name,
-                Some((index + 1).to_string()),
-            );
-        }
-    }
     for checkpoint in &after.checkpoints {
         match keyed(&before.checkpoints, |c| &c.key, &checkpoint.key) {
             None => push(all, "checkpoint_added", &checkpoint.name, None),
@@ -158,27 +112,38 @@ fn compare(all: &mut Vec<DraftChange>, before: &ProcessDefinition, after: &Proce
             push(all, "checkpoint_removed", &checkpoint.name, None);
         }
     }
-    let old_activities = numbered(before);
-    let new_activities = numbered(after);
-    let phase_of = |definition: &ProcessDefinition, key: &str| {
-        definition
-            .activities()
-            .find(|(_, activity)| activity.key == key)
-            .map(|(phase, _)| phase.key.clone())
+    let (old_work, new_work) = (before.work(), after.work());
+    let find =
+        |items: &'_ [WorkItem<'_>], key: &str| items.iter().position(|item| item.work.key == key);
+    let kind = |item: &WorkItem<'_>, what: &str| {
+        format!(
+            "{}_{what}",
+            if item.is_phase() { "phase" } else { "activity" }
+        )
     };
-    for (number, activity) in &new_activities {
-        let position = Some(number.clone());
-        let Some((_, old)) = find_numbered(&old_activities, &activity.key) else {
-            push(all, "activity_added", &activity.name, position);
+    for item in &new_work {
+        let position = Some(item.number());
+        let Some(old) = find(&old_work, &item.work.key).map(|i| &old_work[i]) else {
+            push(all, &kind(item, "added"), &item.work.name, position);
             continue;
         };
-        if old.name != activity.name {
-            push(all, "activity_renamed", &activity.name, position.clone());
-        } else if phase_of(before, &activity.key) != phase_of(after, &activity.key) {
-            push(all, "activity_moved", &activity.name, position.clone());
+        let (old_work_fields, new_work_fields) = (old.work, item.work);
+        if old_work_fields.name != new_work_fields.name {
+            push(
+                all,
+                &kind(item, "renamed"),
+                &item.work.name,
+                position.clone(),
+            );
+        } else if old.parent().map(|p| &p.key) != item.parent().map(|p| &p.key) {
+            push(all, "activity_moved", &item.work.name, position.clone());
         }
-        for deliverable in &activity.deliverables {
-            if !old.deliverables.iter().any(|d| d.key == deliverable.key) {
+        for deliverable in &new_work_fields.deliverables {
+            if !old_work_fields
+                .deliverables
+                .iter()
+                .any(|d| d.key == deliverable.key)
+            {
                 push(
                     all,
                     "deliverable_added",
@@ -187,8 +152,8 @@ fn compare(all: &mut Vec<DraftChange>, before: &ProcessDefinition, after: &Proce
                 );
             }
         }
-        for deliverable in &old.deliverables {
-            if !activity
+        for deliverable in &old_work_fields.deliverables {
+            if !new_work_fields
                 .deliverables
                 .iter()
                 .any(|d| d.key == deliverable.key)
@@ -201,31 +166,54 @@ fn compare(all: &mut Vec<DraftChange>, before: &ProcessDefinition, after: &Proce
                 );
             }
         }
-        let deliverable_edited = old.deliverables.iter().any(|d| {
-            activity
-                .deliverables
-                .iter()
-                .any(|n| n.key == d.key && n != d)
-        });
-        let rest_changed = old.description != activity.description
-            || old.agent != activity.agent
-            || old.inputs != activity.inputs
-            || old.updates != activity.updates
-            || old.context != activity.context
-            || old.required != activity.required
-            || deliverable_edited;
-        if old.name == activity.name && rest_changed {
-            push(all, "activity_changed", &activity.name, position);
+        if old_work_fields.name == new_work_fields.name
+            && (own_changed(old_work_fields, new_work_fields)
+                || place_changed(before, after, &item.work.key))
+        {
+            push(all, &kind(item, "changed"), &item.work.name, position);
         }
     }
-    for (number, activity) in &old_activities {
-        if find_numbered(&new_activities, &activity.key).is_none() {
+    for item in &old_work {
+        if find(&new_work, &item.work.key).is_none() {
             push(
                 all,
-                "activity_removed",
-                &activity.name,
-                Some(number.clone()),
+                &kind(item, "removed"),
+                &item.work.name,
+                Some(item.number()),
             );
+        }
+    }
+}
+
+/// Its own fields changed, besides its name and the deliverables added or removed,
+/// which are said on their own.
+fn own_changed(old: &Work, new: &Work) -> bool {
+    let comparable = |work: &Work, other: &Work| {
+        let mut fields = work.own_fields();
+        fields.name.clear();
+        fields
+            .deliverables
+            .retain(|d| other.deliverables.iter().any(|o| o.key == d.key));
+        fields
+    };
+    comparable(old, new) != comparable(new, old)
+}
+
+/// What a phase comes after, whether it is optional, or whether an activity is required.
+fn place_changed(before: &ProcessDefinition, after: &ProcessDefinition, key: &str) -> bool {
+    match (before.phase(key), after.phase(key)) {
+        (Some(old), Some(new)) => old.needs != new.needs || old.optional != new.optional,
+        _ => {
+            let required = |def: &ProcessDefinition| {
+                let item = def.work_item(key)?;
+                let parent = item.parent()?;
+                parent
+                    .activities
+                    .iter()
+                    .find(|a| a.key == key)
+                    .map(|a| a.required)
+            };
+            required(before) != required(after)
         }
     }
 }

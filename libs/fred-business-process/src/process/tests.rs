@@ -2,6 +2,14 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::*;
 
+/// The view of a phase or an activity, by its number.
+pub(super) fn work<'v>(view: &'v ProcessView, number: &str) -> &'v WorkView {
+    view.work
+        .iter()
+        .find(|w| w.number == number)
+        .unwrap_or_else(|| panic!("no work {number}"))
+}
+
 /// The example of the spec, verbatim.
 const SPEC_EXAMPLE: &str = r#"schema: 2
 key: reponse-appel-offres
@@ -30,11 +38,11 @@ phases:
         agent: team/analyste-ao
         inputs: [expected:dce]
         deliverables: [{ key: synthese_dce, name: Synthèse du DCE }]
-        context: Relever les critères de notation et les dates clés.
+        guidance: Relever les critères de notation et les dates clés.
   - key: memoire
     name: Mémoire technique
     needs: [go_no_go]
-    context: Répondre point par point au CCTP, citer nos références.
+    guidance: Répondre point par point au CCTP, citer nos références.
     activities:
       - key: rediger
         name: Rédiger le mémoire
@@ -92,7 +100,7 @@ phases:
       - key: draft
         name: Draft
         deliverables: [{ key: note, name: Note }]
-        context: Draft carefully.
+        guidance: Draft carefully.
       - key: extra
         name: Extra
         required: false
@@ -109,7 +117,7 @@ checkpoints:
   - { key: go, name: Go, needs: [two] }
 ";
 
-fn errors(report: &ProcessReport) -> Vec<&ProcessDiagnostic> {
+pub(super) fn errors(report: &ProcessReport) -> Vec<&ProcessDiagnostic> {
     report
         .diagnostics
         .iter()
@@ -117,7 +125,7 @@ fn errors(report: &ProcessReport) -> Vec<&ProcessDiagnostic> {
         .collect()
 }
 
-fn find<'r>(report: &'r ProcessReport, rule: &str) -> &'r ProcessDiagnostic {
+pub(super) fn find<'r>(report: &'r ProcessReport, rule: &str) -> &'r ProcessDiagnostic {
     report
         .diagnostics
         .iter()
@@ -125,7 +133,7 @@ fn find<'r>(report: &'r ProcessReport, rule: &str) -> &'r ProcessDiagnostic {
         .unwrap_or_else(|| panic!("no {rule} in {:#?}", report.diagnostics))
 }
 
-fn definition(yaml: &str) -> ProcessDefinition {
+pub(super) fn definition(yaml: &str) -> ProcessDefinition {
     let report = parse_process(yaml, ProcessScope::Project);
     assert!(report.is_valid(), "{:#?}", report.diagnostics);
     report.definition.unwrap()
@@ -168,7 +176,7 @@ fn unreadable_and_unknown_keys_are_located() {
     assert!(report.diagnostics[0].line.is_some());
 
     let yaml = SMALL.replace(
-        "        context: Draft carefully.",
+        "        guidance: Draft carefully.",
         "        contxt: Draft carefully.",
     );
     let report = parse_process(&yaml, ProcessScope::Team);
@@ -239,8 +247,8 @@ fn blocking_rules() {
         ),
         (
             SMALL.replace(
-                "        context: Draft carefully.\n",
-                "        context: Draft carefully.\n        required: false\n",
+                "        guidance: Draft carefully.\n",
+                "        guidance: Draft carefully.\n        required: false\n",
             ),
             "requires_unavailable",
             "checkpoints[0].requires[0]",
@@ -297,10 +305,13 @@ fn blocking_rules() {
         (
             SMALL.replace(
                 "    name: One\n",
-                &format!("    name: One\n    context: {}\n", "c".repeat(4001)),
+                &format!(
+                    "    name: One\n    guidance: {}\n",
+                    "c".repeat(MAX_GUIDANCE_CHARS + 1)
+                ),
             ),
             "limit_text",
-            "phases[0].context",
+            "phases[0].guidance",
         ),
         (
             SMALL.replace(
@@ -438,7 +449,7 @@ fn warnings() {
     );
 }
 
-fn act(action: ActionKind, target: &str) -> ProcessAction {
+pub(super) fn act(action: ActionKind, target: &str) -> ProcessAction {
     let decision = matches!(
         action,
         ActionKind::DecideGo | ActionKind::DecideGoWithConditions | ActionKind::DecideNoGo
@@ -456,7 +467,7 @@ fn act(action: ActionKind, target: &str) -> ProcessAction {
     }
 }
 
-fn linking(key: &str, document: &str) -> ProcessAction {
+pub(super) fn linking(key: &str, document: &str) -> ProcessAction {
     ProcessAction {
         document_id: Some(document.into()),
         ..act(ActionKind::LinkDeliverable, key)
@@ -470,7 +481,7 @@ fn with_comment(request: ProcessAction, comment: &str) -> ProcessAction {
     }
 }
 
-fn actor<'a>(user: &'a str, roles: &'a BTreeSet<String>) -> Actor<'a> {
+pub(super) fn actor<'a>(user: &'a str, roles: &'a BTreeSet<String>) -> Actor<'a> {
     Actor {
         user,
         roles,
@@ -512,7 +523,7 @@ fn checkpoints_lock_the_work_after_them_until_a_go() {
     let view = derive_view(&def, &state, &member);
     assert_eq!(view.status, ProcessStatus::Running);
     assert_eq!(view.current_phase.as_deref(), Some("qualification"));
-    assert_eq!(view.phases[0].status, PhaseStatus::Todo);
+    assert_eq!(work(&view, "1").status, WorkStatus::Todo);
     // Locked directly or through the phases in between, in process order.
     assert!(view.phases[0].locked_by.is_empty());
     assert_eq!(view.phases[1].locked_by, ["go_no_go"]);
@@ -520,11 +531,11 @@ fn checkpoints_lock_the_work_after_them_until_a_go() {
     assert_eq!((view.phases_done, view.phases_total), (0, 4));
     // An activity card offers finishing and skipping; starting is the card's own move.
     assert_eq!(
-        view.phases[0].activities[0].actions,
+        work(&view, "1.1").actions,
         [ActionKind::FinishActivity, ActionKind::SkipActivity]
     );
     // A locked phase offers nothing on its activities, and refuses each action plainly.
-    assert!(view.phases[1].activities[0].actions.is_empty());
+    assert!(work(&view, "2.1").actions.is_empty());
     for request in [
         act(ActionKind::StartActivity, "rediger"),
         act(ActionKind::FinishActivity, "rediger"),
@@ -546,10 +557,7 @@ fn checkpoints_lock_the_work_after_them_until_a_go() {
     let start = act(ActionKind::StartActivity, "analyser_dce");
     state = apply_action(&def, &state, &start, &member).unwrap();
     let view = derive_view(&def, &state, &member);
-    assert_eq!(
-        view.phases[0].activities[0].status,
-        ActivityStatus::InProgress
-    );
+    assert_eq!(work(&view, "1.1").status, WorkStatus::InProgress);
     assert_eq!(
         apply_action(&def, &state, &start, &member)
             .unwrap_err()
@@ -560,10 +568,7 @@ fn checkpoints_lock_the_work_after_them_until_a_go() {
     let mut filed = state.clone();
     filed.filed.insert("verifier_ccap".into());
     let view = derive_view(&def, &filed, &member);
-    assert_eq!(
-        view.phases[3].activities[0].status,
-        ActivityStatus::InProgress
-    );
+    assert_eq!(work(&view, "4.1").status, WorkStatus::InProgress);
 
     // A checkpoint is decidable at any time; what it requires is listed, never awaited.
     let view = derive_view(&def, &state, &boss);
@@ -675,8 +680,8 @@ fn checkpoints_lock_the_work_after_them_until_a_go() {
     let relocked = apply_action(&def, &state, &reopen_go, &boss).unwrap();
     let view = derive_view(&def, &relocked, &member);
     assert_eq!(view.phases[1].locked_by, ["go_no_go"]);
-    assert_eq!(view.phases[1].status, PhaseStatus::Done);
-    assert!(view.phases[1].activities[0].actions.is_empty());
+    assert_eq!(work(&view, "2").status, WorkStatus::Done);
+    assert!(work(&view, "2.1").actions.is_empty());
 
     // A committee: any of its roles records the decision; conditions are owed.
     let chef = BTreeSet::from(["chef_offre".to_owned()]);
@@ -847,21 +852,21 @@ fn a_checkpoint_files_its_own_deliverables() {
     );
     // Upstream deliverables reach the phases after it only once it is decided.
     assert!(
-        view.phases[1].activities[0]
+        work(&view, "2.1")
             .inputs
             .iter()
             .all(|i| i.reference != "deliverable:review_minutes")
     );
     state = apply_action(&def, &state, &act(ActionKind::DecideGo, "review"), &lead).unwrap();
     let view = derive_view(&def, &state, &lead);
-    let inputs: Vec<&str> = view.phases[1].activities[0]
+    let inputs: Vec<&str> = work(&view, "2.1")
         .inputs
         .iter()
         .map(|i| i.reference.as_str())
         .collect();
     assert_eq!(inputs, ["deliverable:note", "deliverable:review_minutes"]);
     assert_eq!(
-        view.phases[2].activities[0].inputs,
+        work(&view, "3.1").inputs,
         [InputView {
             reference: "deliverable:review_minutes".into(),
             available: true,
@@ -936,11 +941,8 @@ fn finishing_skipping_and_reopening_belong_to_every_writer() {
     )
     .unwrap();
     let view = derive_view(&def, &finished, &member);
-    assert_eq!(view.phases[0].activities[0].status, ActivityStatus::Done);
-    assert_eq!(
-        view.phases[0].activities[0].actions,
-        [ActionKind::ReopenActivity]
-    );
+    assert_eq!(work(&view, "1.1").status, WorkStatus::Done);
+    assert_eq!(work(&view, "1.1").actions, [ActionKind::ReopenActivity]);
     assert_eq!(view.deliverables[0].document_id, None);
     // A reopened finished activity goes back to work.
     let reopened = apply_action(
@@ -951,8 +953,8 @@ fn finishing_skipping_and_reopening_belong_to_every_writer() {
     )
     .unwrap();
     assert_eq!(
-        activity_status(&reopened, &def.phases[0].activities[0]),
-        ActivityStatus::InProgress
+        work_status(&reopened, &def.phases[0].activities[0]),
+        WorkStatus::InProgress
     );
     // Skipping needs no reason; a reopened skipped activity goes back to do, or to work
     // when a deliverable of it is already there.
@@ -964,20 +966,20 @@ fn finishing_skipping_and_reopening_belong_to_every_writer() {
     )
     .unwrap();
     let view = derive_view(&def, &skipped, &member);
-    assert_eq!(view.phases[0].activities[0].status, ActivityStatus::Skipped);
+    assert_eq!(work(&view, "1.1").status, WorkStatus::Skipped);
     // Its deliverable is no longer missing at the checkpoint.
     assert!(view.checkpoints[0].missing.is_empty());
     let reopen = act(ActionKind::ReopenActivity, "draft");
     let back = apply_action(&def, &skipped, &reopen, &member).unwrap();
     assert_eq!(
-        activity_status(&back, &def.phases[0].activities[0]),
-        ActivityStatus::Todo
+        work_status(&back, &def.phases[0].activities[0]),
+        WorkStatus::Todo
     );
     let linked = apply_action(&def, &skipped, &linking("note", "doc"), &member).unwrap();
     let back = apply_action(&def, &linked, &reopen, &member).unwrap();
     assert_eq!(
-        activity_status(&back, &def.phases[0].activities[0]),
-        ActivityStatus::InProgress
+        work_status(&back, &def.phases[0].activities[0]),
+        WorkStatus::InProgress
     );
     for (state, action) in [
         (&state, ActionKind::ReopenActivity),
@@ -1023,9 +1025,12 @@ fn phases_read_their_status_from_their_activities() {
     )
     .unwrap();
     let view = derive_view(&def, &state, &member);
-    assert_eq!(view.phases[0].status, PhaseStatus::Done);
+    assert_eq!(work(&view, "1").status, WorkStatus::Done);
     assert_eq!(
-        (view.phases[0].required_done, view.phases[0].required_total),
+        (
+            work(&view, "1").required_done,
+            work(&view, "1").required_total
+        ),
         (1, 1)
     );
     assert_eq!((view.phases_done, view.phases_total), (1, 1));
@@ -1042,8 +1047,8 @@ fn phases_read_their_status_from_their_activities() {
     )
     .unwrap();
     assert_eq!(
-        phase_status(&started, &def.phases[0]),
-        PhaseStatus::InProgress
+        work_status(&started, &def.phases[0]),
+        WorkStatus::InProgress
     );
     decide(&mut state, "review");
     let view = derive_view(&def, &state, &member);
@@ -1233,11 +1238,14 @@ fn inputs_are_every_finished_upstream_deliverable_unless_declared() {
     );
     let declared = definition(SMALL);
     let inputs = |def: &ProcessDefinition, state: &ProcessState, phase: usize, activity: usize| {
-        derive_view(def, state, &member).phases[phase].activities[activity]
-            .inputs
-            .iter()
-            .map(|i| (i.reference.clone(), i.available, i.document_id.clone()))
-            .collect::<Vec<_>>()
+        work(
+            &derive_view(def, state, &member),
+            &format!("{}.{}", phase + 1, activity + 1),
+        )
+        .inputs
+        .iter()
+        .map(|i| (i.reference.clone(), i.available, i.document_id.clone()))
+        .collect::<Vec<_>>()
     };
     let mut state = ProcessState::default();
     assert!(inputs(&implicit, &state, 1, 0).is_empty());
@@ -1366,8 +1374,8 @@ completion:
 fn a_pasted_older_process_says_what_changed() {
     for (from, to, said) in [
         (
-            "        context: Draft carefully.\n",
-            "        context: Draft carefully.\n        review_by: lead\n",
+            "        guidance: Draft carefully.\n",
+            "        guidance: Draft carefully.\n        review_by: lead\n",
             "no longer have a reviewer",
         ),
         (
@@ -1437,7 +1445,7 @@ fn agent_brief_is_optional_and_bounded() {
         "    instructions: |\n",
         &format!(
             "    brief: {}\n    instructions: |\n",
-            "a".repeat(MAX_CONTEXT_CHARS + 1)
+            "a".repeat(MAX_BRIEF_CHARS + 1)
         ),
     );
     let report = parse_process(&long, ProcessScope::Team);
@@ -1660,7 +1668,8 @@ phases:
         },
     );
     assert_eq!(view.checkpoints[1].status, CheckpointStatus::Go);
-    assert_eq!(view.phases[1].status, PhaseStatus::Done);
+    // Every activity of it skipped, the phase reads skipped.
+    assert_eq!(work(&view, "2").status, WorkStatus::Skipped);
     assert_eq!(view.current_phase.as_deref(), Some("three"));
 }
 

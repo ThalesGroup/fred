@@ -14,8 +14,17 @@ pub const SCHEMA: u32 = 2;
 pub const MAX_TOTAL_CHARS: usize = 100_000;
 pub const MAX_PHASES: usize = 30;
 pub const MAX_CHECKPOINTS: usize = 30;
-pub const MAX_ACTIVITIES_PER_PHASE: usize = 30;
-pub const MAX_CONTEXT_CHARS: usize = 4_000;
+/// Activities directly under one phase or one activity.
+pub const MAX_ACTIVITIES: usize = 30;
+/// Levels of activities below a phase: phase 1 > activity 1.1 > activity 1.1.1.
+pub const MAX_ACTIVITY_DEPTH: usize = 2;
+/// An agent's brief or knowledge.
+pub const MAX_BRIEF_CHARS: usize = 4_000;
+/// One `guidance`: about 3,000 words, the full know-how of a phase or a role (a
+/// playbook section of several pages), while one element still holds at most a fifth
+/// of the whole text (`MAX_TOTAL_CHARS`). An agent reads an element with its ancestors
+/// and roles in one call, bounded by the whole text anyway.
+pub const MAX_GUIDANCE_CHARS: usize = 20_000;
 pub const MAX_DESCRIPTION_CHARS: usize = 1_000;
 pub const MAX_INSTRUCTIONS_CHARS: usize = 8_000;
 const AGENT_SCOPES: [&str; 4] = ["organization", "team", "project", "process"];
@@ -147,14 +156,24 @@ pub fn parse_process(yaml: &str, scope: ProcessScope) -> ProcessReport {
             } else {
                 "invalid_value"
             };
-            let line = error.location().and_then(|l| u32::try_from(l.line()).ok());
-            fail(
-                &mut report,
-                error.path().map_or(".".into(), ToString::to_string),
-                line,
-                rule,
-                retired(&message),
-            );
+            let mut path = error.path().map_or(".".into(), ToString::to_string);
+            let mut line = error.location().and_then(|l| u32::try_from(l.line()).ok());
+            // A phase or an activity reads its fields through a buffer, which places an
+            // error at the phase: the activity at fault and the unknown key itself are
+            // found in the text.
+            if let Some(item) = failing_work(&document, &path) {
+                let field = (rule == "unknown_key")
+                    .then(|| message.split('`').nth(1))
+                    .flatten()
+                    .map(|field| format!("{item}.{field}"))
+                    .filter(|at| document.get_path(at.as_str()).is_some());
+                path = field.unwrap_or(item);
+                line = document
+                    .get_path(path.as_str())
+                    .map(|node| line_of(yaml, node.span().start))
+                    .or(line);
+            }
+            fail(&mut report, path, line, rule, retired(&message));
             return report;
         }
     };
@@ -170,9 +189,37 @@ pub fn parse_process(yaml: &str, scope: ProcessScope) -> ProcessReport {
     report
 }
 
+/// The deepest phase or activity at or below `path` that does not read on its own:
+/// where a reading error placed at a phase really is. None outside the phases.
+fn failing_work(document: &Document, path: &str) -> Option<String> {
+    let mut at = path.strip_suffix(".activities").unwrap_or(path).to_owned();
+    if !at.starts_with("phases[") {
+        return None;
+    }
+    // A path inside a phase's own lists (`phases[0].needs`) stops at its item.
+    while document
+        .get_path(at.as_str())
+        .is_none_or(|node| node.get("key").is_none())
+    {
+        at.truncate(at.rfind(['.', '['])?);
+    }
+    loop {
+        let node = document.get_path(at.as_str())?;
+        let failing = node.get("activities").and_then(|list| {
+            list.as_sequence()?
+                .iter()
+                .position(|activity| activity.deserialize::<Activity>().is_err())
+        });
+        match failing {
+            Some(index) => at = format!("{at}.activities[{index}]"),
+            None => return Some(at),
+        }
+    }
+}
+
 /// Keys of earlier versions of the format, said plainly: a text pasted from an older
 /// process names them. Stored processes were upgraded when the format changed.
-const RETIRED: [(&str, &str); 2] = [
+const RETIRED: [(&str, &str); 3] = [
     (
         "unknown field `review_by`",
         "Activities no longer have a reviewer: remove `review_by`. Every member who can write finishes an activity; a decision between phases is a checkpoint.",
@@ -180,6 +227,10 @@ const RETIRED: [(&str, &str); 2] = [
     (
         "unknown field `by`, expected `criteria` or `deliverables`",
         "The process no longer waits for a final validation: remove `completion.by`. A last decision is a checkpoint after the last phases.",
+    ),
+    (
+        "unknown field `context`",
+        "`context` is now `guidance`: rename the key. Guidance holds the full know-how in Markdown, up to 20000 characters; `description` stays the short text of the card.",
     ),
 ];
 
@@ -365,6 +416,12 @@ impl Checker<'_> {
         }
     }
 
+    fn guidance(&mut self, path: String, value: Option<&str>) {
+        if let Some(value) = value {
+            self.text(path, value, Some(MAX_GUIDANCE_CHARS));
+        }
+    }
+
     fn keys<'k>(&mut self, level: &str, entries: impl IntoIterator<Item = (String, &'k str)>) {
         let mut seen = BTreeSet::new();
         for (path, key) in entries {
@@ -396,6 +453,7 @@ impl Checker<'_> {
         self.keys("process", [("key".to_owned(), def.key.as_str())]);
         self.name("name".into(), &def.name);
         self.description("description".into(), def.description.as_deref());
+        self.guidance("guidance".into(), def.guidance.as_deref());
         if def.roles.is_empty() {
             self.error("roles".into(), "missing_roles", "At least one role.".into());
         }
@@ -435,6 +493,7 @@ impl Checker<'_> {
                 format!("roles[{i}].description"),
                 role.description.as_deref(),
             );
+            self.guidance(format!("roles[{i}].guidance"), role.guidance.as_deref());
         }
         for (i, doc) in def.expected.iter().enumerate() {
             self.name(format!("expected[{i}].name"), &doc.name);
@@ -451,7 +510,7 @@ impl Checker<'_> {
                 Some(MAX_DESCRIPTION_CHARS),
             );
             if let Some(brief) = &agent.brief {
-                self.text(format!("agents[{i}].brief"), brief, Some(MAX_CONTEXT_CHARS));
+                self.text(format!("agents[{i}].brief"), brief, Some(MAX_BRIEF_CHARS));
             }
             if let Some(team_agent) = &agent.team_agent {
                 if !is_slug(team_agent) {
@@ -480,49 +539,15 @@ impl Checker<'_> {
                 self.text(
                     format!("agents[{i}].knowledge"),
                     knowledge,
-                    Some(MAX_CONTEXT_CHARS),
+                    Some(MAX_BRIEF_CHARS),
                 );
             }
             for (s, skill) in agent.skills.iter().enumerate() {
                 self.text(format!("agents[{i}].skills[{s}]"), skill, None);
             }
         }
-        for (p, phase) in def.phases.iter().enumerate() {
-            let at = format!("phases[{p}]");
-            self.name(format!("{at}.name"), &phase.name);
-            self.description(format!("{at}.description"), phase.description.as_deref());
-            if let Some(context) = &phase.context {
-                self.text(format!("{at}.context"), context, Some(MAX_CONTEXT_CHARS));
-            }
-            if phase.activities.len() > MAX_ACTIVITIES_PER_PHASE {
-                self.error(
-                    format!("{at}.activities"),
-                    "limit_activities",
-                    format!("At most {MAX_ACTIVITIES_PER_PHASE} activities per phase."),
-                );
-            }
-            if !phase.activities.iter().any(|a| a.required) {
-                self.error(
-                    format!("{at}.activities"),
-                    "no_required_activity",
-                    "A phase needs at least one required activity.".into(),
-                );
-            }
-            for (a, activity) in phase.activities.iter().enumerate() {
-                let at = format!("{at}.activities[{a}]");
-                self.name(format!("{at}.name"), &activity.name);
-                self.description(format!("{at}.description"), activity.description.as_deref());
-                if let Some(context) = &activity.context {
-                    self.text(format!("{at}.context"), context, Some(MAX_CONTEXT_CHARS));
-                }
-                for (d, deliverable) in activity.deliverables.iter().enumerate() {
-                    self.name(format!("{at}.deliverables[{d}].name"), &deliverable.name);
-                    self.description(
-                        format!("{at}.deliverables[{d}].description"),
-                        deliverable.description.as_deref(),
-                    );
-                }
-            }
+        for item in def.work() {
+            self.check_work(&item);
         }
         for (c, checkpoint) in def.checkpoints.iter().enumerate() {
             let at = format!("checkpoints[{c}]");
@@ -531,6 +556,7 @@ impl Checker<'_> {
                 format!("{at}.description"),
                 checkpoint.description.as_deref(),
             );
+            self.guidance(format!("{at}.guidance"), checkpoint.guidance.as_deref());
             for (i, criterion) in checkpoint.criteria.iter().enumerate() {
                 self.text(format!("{at}.criteria[{i}]"), criterion, None);
             }
@@ -545,6 +571,70 @@ impl Checker<'_> {
         if let Some(completion) = &def.completion {
             for (c, criterion) in completion.criteria.iter().enumerate() {
                 self.text(format!("completion.criteria[{c}]"), criterion, None);
+            }
+        }
+    }
+
+    /// The texts and shape of one phase or activity: a parent does its work through its
+    /// activities, owes at least one of them, and activities nest two levels at most.
+    fn check_work(&mut self, item: &WorkItem<'_>) {
+        let at = item.path();
+        let work = item.work;
+        self.name(format!("{at}.name"), &work.name);
+        self.description(format!("{at}.description"), work.description.as_deref());
+        self.guidance(format!("{at}.guidance"), work.guidance.as_deref());
+        for (d, deliverable) in work.deliverables.iter().enumerate() {
+            self.name(format!("{at}.deliverables[{d}].name"), &deliverable.name);
+            self.description(
+                format!("{at}.deliverables[{d}].description"),
+                deliverable.description.as_deref(),
+            );
+        }
+        if work.is_leaf() {
+            return;
+        }
+        if item.ancestors.len() >= MAX_ACTIVITY_DEPTH {
+            self.error(
+                format!("{at}.activities"),
+                "limit_depth",
+                format!(
+                    "Activities nest {MAX_ACTIVITY_DEPTH} levels at most below a phase (phase 1, activity 1.1, activity 1.1.1): make `{}` a phase of its own, or list these activities beside it.",
+                    work.key
+                ),
+            );
+        }
+        if work.activities.len() > MAX_ACTIVITIES {
+            self.error(
+                format!("{at}.activities"),
+                "limit_activities",
+                format!("At most {MAX_ACTIVITIES} activities in one phase or activity."),
+            );
+        }
+        if !work.activities.iter().any(|a| a.required) {
+            self.error(
+                format!("{at}.activities"),
+                "no_required_activity",
+                "At least one of its activities is required.".into(),
+            );
+        }
+        // Inputs, deliverables and agents belong where the work is finished: a parent's
+        // status is read from its activities, so nothing of its own could produce them.
+        let own = [
+            ("agent", work.agent.is_some()),
+            ("inputs", !work.inputs.is_empty()),
+            ("deliverables", !work.deliverables.is_empty()),
+            ("updates", !work.updates.is_empty()),
+        ];
+        for (field, present) in own {
+            if present {
+                self.error(
+                    format!("{at}.{field}"),
+                    "parent_work_field",
+                    format!(
+                        "`{}` has activities: its `{field}` belong to the activity that does that work. Move them there, or make that work an activity of its own.",
+                        work.key
+                    ),
+                );
             }
         }
     }
@@ -564,13 +654,13 @@ impl Checker<'_> {
                 .enumerate()
                 .map(|(i, r)| (format!("agents[{i}].key"), r.key.as_str())),
         );
-        // Phases and checkpoints share one namespace: `needs` cites both.
+        // Phases, checkpoints and activities at any depth share one namespace: `needs`
+        // cites phases and checkpoints, and anyone designates an element by its key.
+        let work = def.work();
         self.keys(
-            "phase or checkpoint",
-            def.phases
-                .iter()
-                .enumerate()
-                .map(|(i, r)| (format!("phases[{i}].key"), r.key.as_str()))
+            "phase, checkpoint or activity",
+            work.iter()
+                .map(|item| (format!("{}.key", item.path()), item.work.key.as_str()))
                 .chain(
                     def.checkpoints
                         .iter()
@@ -578,7 +668,6 @@ impl Checker<'_> {
                         .map(|(i, c)| (format!("checkpoints[{i}].key"), c.key.as_str())),
                 ),
         );
-        let mut activities = Vec::new();
         // Deliverables and expected documents share one namespace: `requires`
         // and `completion.deliverables` cite both without a prefix.
         let mut documents: Vec<(String, &str)> = def
@@ -587,18 +676,12 @@ impl Checker<'_> {
             .enumerate()
             .map(|(i, r)| (format!("expected[{i}].key"), r.key.as_str()))
             .collect();
-        for (p, phase) in def.phases.iter().enumerate() {
-            for (a, activity) in phase.activities.iter().enumerate() {
-                activities.push((
-                    format!("phases[{p}].activities[{a}].key"),
-                    activity.key.as_str(),
+        for item in &work {
+            for (d, deliverable) in item.work.deliverables.iter().enumerate() {
+                documents.push((
+                    format!("{}.deliverables[{d}].key", item.path()),
+                    deliverable.key.as_str(),
                 ));
-                for (d, deliverable) in activity.deliverables.iter().enumerate() {
-                    documents.push((
-                        format!("phases[{p}].activities[{a}].deliverables[{d}].key"),
-                        deliverable.key.as_str(),
-                    ));
-                }
             }
         }
         for (c, checkpoint) in def.checkpoints.iter().enumerate() {
@@ -609,7 +692,6 @@ impl Checker<'_> {
                 ));
             }
         }
-        self.keys("activity", activities);
         self.keys("deliverable or expected document", documents);
     }
 
@@ -641,64 +723,76 @@ impl Checker<'_> {
                     );
                 }
             }
-            for (a, activity) in phase.activities.iter().enumerate() {
-                let at = format!("phases[{p}].activities[{a}]");
-                for (i, input) in activity.inputs.iter().enumerate() {
-                    let path = format!("{at}.inputs[{i}]");
-                    match input.split_once(':') {
-                        Some(("deliverable", key)) => {
-                            if !deliverables.contains(&key) {
-                                self.unknown(
-                                    path,
-                                    "deliverable",
-                                    key,
-                                    deliverables.iter().copied(),
-                                );
-                            }
-                        }
-                        Some(("expected", key)) => {
-                            if !expected.contains(&key) {
-                                self.unknown(
-                                    path,
-                                    "expected document",
-                                    key,
-                                    expected.iter().copied(),
-                                );
-                            }
-                        }
-                        Some(("document", id)) => {
-                            if self.scope == ProcessScope::Team {
-                                self.error(
-                                    path,
-                                    "document_scope",
-                                    "`document:` inputs are only allowed in a project.".into(),
-                                );
-                            } else if !is_uuid(id) {
-                                self.error(
-                                    path,
-                                    "invalid_input",
-                                    format!("`{id}` is not a document identifier."),
-                                );
-                            }
-                        }
-                        _ => self.error(
+        }
+        for item in def.work() {
+            let at = item.path();
+            if let Some(parent) = item.parent() {
+                let siblings: Vec<&str> =
+                    parent.activities.iter().map(|a| a.key.as_str()).collect();
+                for (n, need) in item.work.needs.iter().enumerate() {
+                    let path = format!("{at}.needs[{n}]");
+                    if *need == item.work.key {
+                        self.error(
                             path,
-                            "invalid_input",
-                            format!(
-                                "`{input}` must start with deliverable:, expected: or document:."
-                            ),
-                        ),
+                            "needs_cycle",
+                            format!("Activity `{need}` cannot come after itself."),
+                        );
+                    } else if !siblings.contains(&need.as_str()) {
+                        // An activity is ordered among the activities beside it only.
+                        let valid = siblings.iter().copied().filter(|k| *k != item.work.key);
+                        self.unknown(path, "activity beside it", need, valid);
                     }
                 }
-                for (u, key) in activity.updates.iter().enumerate() {
-                    if !deliverables.contains(&key.as_str()) {
-                        self.unknown(
-                            format!("{at}.updates[{u}]"),
-                            "deliverable",
-                            key,
-                            deliverables.iter().copied(),
-                        );
+            }
+            if let Some(owner) = &item.work.owner {
+                role(self, format!("{at}.owner"), owner);
+            }
+            for (c, contributor) in item.work.contributors.iter().enumerate() {
+                role(self, format!("{at}.contributors[{c}]"), contributor);
+            }
+            for (i, input) in item.work.inputs.iter().enumerate() {
+                let path = format!("{at}.inputs[{i}]");
+                match input.split_once(':') {
+                    Some(("deliverable", key)) => {
+                        if !deliverables.contains(&key) {
+                            self.unknown(path, "deliverable", key, deliverables.iter().copied());
+                        }
                     }
+                    Some(("expected", key)) => {
+                        if !expected.contains(&key) {
+                            self.unknown(path, "expected document", key, expected.iter().copied());
+                        }
+                    }
+                    Some(("document", id)) => {
+                        if self.scope == ProcessScope::Team {
+                            self.error(
+                                path,
+                                "document_scope",
+                                "`document:` inputs are only allowed in a project.".into(),
+                            );
+                        } else if !is_uuid(id) {
+                            self.error(
+                                path,
+                                "invalid_input",
+                                format!("`{id}` is not a document identifier."),
+                            );
+                        }
+                    }
+                    _ => self.error(
+                        path,
+                        "invalid_input",
+                        format!("`{input}` must start with deliverable:, expected: or document:."),
+                    ),
+                }
+            }
+            for (u, key) in item.work.updates.iter().enumerate() {
+                if !deliverables.contains(&key.as_str()) {
+                    self.unknown(
+                        format!("{at}.updates[{u}]"),
+                        "deliverable",
+                        key,
+                        deliverables.iter().copied(),
+                    );
                 }
             }
         }
@@ -810,48 +904,97 @@ impl Checker<'_> {
                 );
             }
         }
+        // Activities are ordered among the activities beside them.
+        for item in def.work() {
+            let siblings = &item.work.activities;
+            let needs_of = |key: &str| {
+                siblings
+                    .iter()
+                    .find(|a| a.key == key)
+                    .map_or(&[][..], |a| a.needs.as_slice())
+            };
+            for (index, activity) in siblings.iter().enumerate() {
+                let at = format!("{}.activities[{index}]", item.path());
+                // Self needs are said with the references.
+                let mut seen = BTreeSet::new();
+                let mut frontier: Vec<&str> = activity.needs.iter().map(String::as_str).collect();
+                while let Some(current) = frontier.pop() {
+                    if seen.insert(current) {
+                        frontier.extend(needs_of(current).iter().map(String::as_str));
+                    }
+                }
+                let cycles =
+                    !activity.needs.contains(&activity.key) && seen.contains(activity.key.as_str());
+                if cycles {
+                    self.error(
+                        format!("{at}.needs"),
+                        "needs_cycle",
+                        format!(
+                            "Activity `{}` comes after itself through needs.",
+                            activity.key
+                        ),
+                    );
+                }
+                for (n, need) in activity.needs.iter().enumerate() {
+                    if siblings[index + 1..].iter().any(|later| &later.key == need) {
+                        self.warn(
+                            format!("{at}.needs[{n}]"),
+                            "needs_later_activity",
+                            format!(
+                                "`{}` comes after `{need}`, written below it: write `{need}` first so the numbers follow the order.",
+                                activity.key
+                            ),
+                        );
+                    }
+                }
+            }
+        }
     }
 
     fn check_flow(&mut self, def: &ProcessDefinition) {
-        for (p, phase) in def.phases.iter().enumerate() {
-            let upstream = def.upstream(&phase.key);
-            for (a, activity) in phase.activities.iter().enumerate() {
-                let at = format!("phases[{p}].activities[{a}]");
-                let inputs = activity.inputs.iter().enumerate().filter_map(|(i, input)| {
+        for item in def.leaves() {
+            let at = item.path();
+            let upstream = def.upstream(&item.phase.key);
+            let inputs = item
+                .work
+                .inputs
+                .iter()
+                .enumerate()
+                .filter_map(|(i, input)| {
                     input
                         .strip_prefix("deliverable:")
                         .map(|k| (format!("{at}.inputs[{i}]"), k))
                 });
-                let updates = activity
-                    .updates
-                    .iter()
-                    .enumerate()
-                    .map(|(u, k)| (format!("{at}.updates[{u}]"), k.as_str()));
-                for (path, key) in inputs.chain(updates).collect::<Vec<_>>() {
-                    let Some(producer) = def.producer(key) else {
-                        continue;
-                    };
-                    if producer.step() == phase.key {
-                        // The spec's own example reads a same-phase deliverable: kept as a
-                        // warning, since activities of one phase have no order.
-                        self.warn(
-                            path,
-                            "same_phase_input",
-                            format!(
-                                "`{key}` is produced in the same phase; activities of a phase have no order, split the phase to enforce one."
-                            ),
-                        );
-                    } else if !upstream.contains(producer.step()) {
-                        self.error(
-                            path,
-                            "not_upstream",
-                            format!(
-                                "`{key}` is produced by `{}`, which is not upstream of `{}` through needs.",
-                                producer.step(),
-                                phase.key
-                            ),
-                        );
-                    }
+            let updates = item
+                .work
+                .updates
+                .iter()
+                .enumerate()
+                .map(|(u, k)| (format!("{at}.updates[{u}]"), k.as_str()));
+            for (path, key) in inputs.chain(updates).collect::<Vec<_>>() {
+                let Some(producer) = def.producer(key) else {
+                    continue;
+                };
+                if producer.step() == item.phase.key {
+                    // The spec's own example reads a same-phase deliverable: kept as a
+                    // warning, since the work of a phase has no order.
+                    self.warn(
+                        path,
+                        "same_phase_input",
+                        format!(
+                            "`{key}` is produced in the same phase; the work of a phase has no order, split the phase to enforce one."
+                        ),
+                    );
+                } else if !upstream.contains(producer.step()) {
+                    self.error(
+                        path,
+                        "not_upstream",
+                        format!(
+                            "`{key}` is produced by `{}`, which is not upstream of `{}` through needs.",
+                            producer.step(),
+                            item.phase.key
+                        ),
+                    );
                 }
             }
         }
@@ -860,8 +1003,8 @@ impl Checker<'_> {
             for (r, key) in checkpoint.requires.iter().enumerate() {
                 let available = match def.producer(key) {
                     None => continue,
-                    Some(Producer::Activity(phase, activity)) => {
-                        upstream.contains(&phase.key) && activity.required
+                    Some(Producer::Work(item)) => {
+                        upstream.contains(&item.phase.key) && item.required
                     }
                     Some(Producer::Checkpoint(earlier)) => upstream.contains(&earlier.key),
                 };
@@ -870,7 +1013,7 @@ impl Checker<'_> {
                         format!("checkpoints[{c}].requires[{r}]"),
                         "requires_unavailable",
                         format!(
-                            "`{key}` must be produced by a required activity of a phase this checkpoint needs, directly or not, or by an earlier checkpoint."
+                            "`{key}` must be produced by required work of a phase this checkpoint needs, directly or not, or by an earlier checkpoint."
                         ),
                     );
                 }
@@ -885,23 +1028,26 @@ impl Checker<'_> {
             used_roles.extend(checkpoint.by.iter().map(String::as_str));
             consumed.extend(checkpoint.requires.iter().map(String::as_str));
         }
-        for phase in &def.phases {
-            for activity in &phase.activities {
-                consumed.extend(activity.updates.iter().map(String::as_str));
-                if activity.inputs.is_empty() {
-                    // Without declared inputs, it works from what upstream produces.
-                    consumed.extend(
-                        def.upstream_producers(phase, &activity.key)
-                            .flat_map(|p| p.deliverables().iter().map(|d| d.key.as_str())),
-                    );
-                } else {
-                    consumed.extend(
-                        activity
-                            .inputs
-                            .iter()
-                            .filter_map(|i| i.strip_prefix("deliverable:")),
-                    );
-                }
+        let work = def.work();
+        for item in &work {
+            used_roles.extend(item.work.owner.as_deref());
+            used_roles.extend(item.work.contributors.iter().map(String::as_str));
+        }
+        for item in work.iter().filter(|item| item.work.is_leaf()) {
+            consumed.extend(item.work.updates.iter().map(String::as_str));
+            if item.work.inputs.is_empty() {
+                // Without declared inputs, it works from what upstream produces.
+                consumed.extend(
+                    def.upstream_producers(item)
+                        .flat_map(|p| p.deliverables().iter().map(|d| d.key.as_str())),
+                );
+            } else {
+                consumed.extend(
+                    item.work
+                        .inputs
+                        .iter()
+                        .filter_map(|i| i.strip_prefix("deliverable:")),
+                );
             }
         }
         if let Some(completion) = &def.completion {
@@ -915,7 +1061,10 @@ impl Checker<'_> {
                 self.warn(
                     format!("roles[{i}]"),
                     "unused_role",
-                    format!("Role `{}` decides at no checkpoint.", role.key),
+                    format!(
+                        "Role `{}` owns no work, contributes to none and decides at no checkpoint.",
+                        role.key
+                    ),
                 );
             }
         }
@@ -933,9 +1082,10 @@ impl Checker<'_> {
                 );
             }
         }
-        let mut optional_inputs = BTreeMap::new();
         for (p, phase) in def.phases.iter().enumerate() {
-            let produces = phase.activities.iter().any(|a| !a.deliverables.is_empty());
+            let produces = work
+                .iter()
+                .any(|item| item.phase.key == phase.key && !item.work.deliverables.is_empty());
             let decided_on = def.checkpoints.iter().any(|c| c.needs.contains(&phase.key));
             if !produces && !decided_on {
                 self.warn(
@@ -947,42 +1097,48 @@ impl Checker<'_> {
                     ),
                 );
             }
-            for (a, activity) in phase.activities.iter().enumerate() {
-                for (d, deliverable) in activity.deliverables.iter().enumerate() {
-                    if !consumed.contains(deliverable.key.as_str()) {
-                        self.warn(
-                            format!("phases[{p}].activities[{a}].deliverables[{d}]"),
-                            "unused_deliverable",
-                            format!(
-                                "Deliverable `{}` is never consumed nor required.",
-                                deliverable.key
-                            ),
-                        );
-                    }
+        }
+        let mut optional_inputs = BTreeMap::new();
+        for item in work.iter().filter(|item| item.work.is_leaf()) {
+            let at = item.path();
+            for (d, deliverable) in item.work.deliverables.iter().enumerate() {
+                if !consumed.contains(deliverable.key.as_str()) {
+                    self.warn(
+                        format!("{at}.deliverables[{d}]"),
+                        "unused_deliverable",
+                        format!(
+                            "Deliverable `{}` is never consumed nor required.",
+                            deliverable.key
+                        ),
+                    );
                 }
-                for (i, input) in activity.inputs.iter().enumerate() {
-                    if let Some(key) = input.strip_prefix("deliverable:")
-                        && let Some(Producer::Activity(producer, producing)) = def.producer(key)
-                        && (producer.optional || !producing.required)
-                    {
-                        let deliverable = producing
-                            .deliverables
-                            .iter()
-                            .find(|d| d.key == key)
-                            .map_or(key, |d| d.name.as_str());
-                        let source = if producer.optional {
-                            format!("it is produced in optional phase \"{}\"", producer.name)
-                        } else {
-                            format!("activity \"{}\" is optional", producing.name)
-                        };
-                        optional_inputs.insert(
-                            format!("phases[{p}].activities[{a}].inputs[{i}]"),
-                            format!(
-                                "Activity \"{}\" uses deliverable \"{deliverable}\", but {source}: this input may be missing.",
-                                activity.name
-                            ),
-                        );
-                    }
+            }
+            for (i, input) in item.work.inputs.iter().enumerate() {
+                if let Some(key) = input.strip_prefix("deliverable:")
+                    && let Some(Producer::Work(producing)) = def.producer(key)
+                    && (producing.phase.optional || !producing.required)
+                {
+                    let deliverable = producing
+                        .work
+                        .deliverables
+                        .iter()
+                        .find(|d| d.key == key)
+                        .map_or(key, |d| d.name.as_str());
+                    let source = if producing.phase.optional {
+                        format!(
+                            "it is produced in optional phase \"{}\"",
+                            producing.phase.name
+                        )
+                    } else {
+                        format!("\"{}\" is optional", producing.work.name)
+                    };
+                    optional_inputs.insert(
+                        format!("{at}.inputs[{i}]"),
+                        format!(
+                            "\"{}\" uses deliverable \"{deliverable}\", but {source}: this input may be missing.",
+                            item.work.name
+                        ),
+                    );
                 }
             }
         }

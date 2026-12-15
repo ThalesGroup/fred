@@ -45,8 +45,13 @@ fn differs<T: Serialize>(a: &T, b: &T) -> bool {
     serde_json::to_value(a).ok() != serde_json::to_value(b).ok()
 }
 
-fn has_work(state: &ProcessState, activity: &Activity) -> bool {
-    activity_status(state, activity) != ActivityStatus::Todo
+fn find<'d, 'a>(items: &'d [WorkItem<'a>], key: &str) -> Option<&'d WorkItem<'a>> {
+    items.iter().find(|item| item.work.key == key)
+}
+
+/// Work started or done on it, or below it.
+fn has_work(state: &ProcessState, work: &Work) -> bool {
+    work_status(state, work) != WorkStatus::Todo
 }
 
 /// Classifies the draft's changes against the applied revision and the state.
@@ -62,6 +67,7 @@ pub fn diff_for_apply(
             "description",
             differs(&applied.description, &draft.description),
         ),
+        ("guidance", differs(&applied.guidance, &draft.guidance)),
         ("roles", differs(&applied.roles, &draft.roles)),
         ("expected", differs(&applied.expected, &draft.expected)),
         (
@@ -78,95 +84,91 @@ pub fn diff_for_apply(
             ));
         }
     }
-    for old in &applied.phases {
-        let Some(new) = draft.phase(&old.key) else {
-            if old.activities.iter().any(|a| has_work(state, a)) {
+    let (before, after) = (applied.work(), draft.work());
+    for old in &before {
+        let kind = if old.is_phase() { "phase" } else { "activity" };
+        let what = if old.is_phase() { "Phase" } else { "Activity" };
+        let Some(new) = find(&after, &old.work.key) else {
+            // Said once, for the highest work removed: its activities go with it.
+            if old
+                .parent()
+                .is_some_and(|parent| find(&after, &parent.key).is_none())
+            {
+                continue;
+            }
+            if has_work(state, old.work) {
                 plan.to_confirm.push(change(
-                    "phase_removed_with_work",
-                    &old.key,
+                    &format!("{kind}_removed_with_work"),
+                    &old.work.key,
                     format!(
-                        "Phase `{}` is removed; its work stays in the journal.",
-                        old.name
+                        "{what} `{}` is removed; its work stays in the journal.",
+                        old.work.name
                     ),
                 ));
             } else {
                 plan.direct.push(change(
-                    "phase_removed",
-                    &old.key,
-                    format!("Phase `{}` is removed.", old.name),
+                    &format!("{kind}_removed"),
+                    &old.work.key,
+                    format!("{what} `{}` is removed.", old.work.name),
                 ));
             }
             continue;
         };
-        if !differs(old, new) {
+        if old.parent().map(|p| &p.key) != new.parent().map(|p| &p.key) {
+            plan.direct.push(change(
+                "activity_moved",
+                &old.work.key,
+                format!("`{}` moves elsewhere in the process.", new.work.name),
+            ));
             continue;
         }
-        if old.needs != new.needs {
-            plan.direct.push(change(
-                "needs_changed",
-                &old.key,
-                format!("What phase `{}` comes after changes.", new.name),
-            ));
-        }
-        let mut old_rest = old.clone();
-        let mut new_rest = new.clone();
-        old_rest.activities.clear();
-        new_rest.activities.clear();
-        old_rest.needs.clear();
-        new_rest.needs.clear();
-        if differs(&old_rest, &new_rest) {
-            plan.direct.push(change(
-                "phase_changed",
-                &old.key,
-                format!("Phase `{}` changes.", new.name),
-            ));
-        }
-        for activity in &old.activities {
-            match new.activities.iter().find(|a| a.key == activity.key) {
-                Some(updated) if differs(activity, updated) => plan.direct.push(change(
-                    "activity_changed",
-                    &activity.key,
-                    format!("Activity `{}` changes.", updated.name),
-                )),
-                Some(_) => {}
-                None if draft.activity(&activity.key).is_some() => plan.direct.push(change(
-                    "activity_moved",
-                    &activity.key,
-                    format!("Activity `{}` moves to another phase.", activity.name),
-                )),
-                None if has_work(state, activity) => plan.to_confirm.push(change(
-                    "activity_removed_with_work",
-                    &activity.key,
-                    format!(
-                        "Activity `{}` is removed; its work stays in the journal.",
-                        activity.name
-                    ),
-                )),
-                None => plan.direct.push(change(
-                    "activity_removed",
-                    &activity.key,
-                    format!("Activity `{}` is removed.", activity.name),
-                )),
+        match (applied.phase(&old.work.key), draft.phase(&new.work.key)) {
+            (Some(old_phase), Some(new_phase)) => {
+                if old_phase.needs != new_phase.needs {
+                    plan.direct.push(change(
+                        "needs_changed",
+                        &old.work.key,
+                        format!("What phase `{}` comes after changes.", new.work.name),
+                    ));
+                }
+                if differs(&old.work.own_fields(), &new.work.own_fields())
+                    || old_phase.optional != new_phase.optional
+                {
+                    plan.direct.push(change(
+                        "phase_changed",
+                        &old.work.key,
+                        format!("Phase `{}` changes.", new.work.name),
+                    ));
+                }
             }
-        }
-        for activity in &new.activities {
-            if applied.activity(&activity.key).is_none() {
-                plan.direct.push(change(
-                    "activity_added",
-                    &activity.key,
-                    format!("Activity `{}` is added.", activity.name),
-                ));
+            _ => {
+                if differs(&old.work.own_fields(), &new.work.own_fields())
+                    || old.required != new.required
+                {
+                    plan.direct.push(change(
+                        "activity_changed",
+                        &old.work.key,
+                        format!("Activity `{}` changes.", new.work.name),
+                    ));
+                }
             }
         }
     }
-    for phase in &draft.phases {
-        if applied.phase(&phase.key).is_none() {
-            plan.direct.push(change(
-                "phase_added",
-                &phase.key,
-                format!("Phase `{}` is added.", phase.name),
-            ));
+    for new in &after {
+        let added = |key: &str| find(&before, key).is_none();
+        if !added(&new.work.key) || new.parent().is_some_and(|parent| added(&parent.key)) {
+            continue;
         }
+        let (kind, what) = if new.is_phase() {
+            ("phase", "Phase")
+        } else {
+            ("activity", "Activity")
+        };
+        plan.direct.push(change(
+            &format!("{kind}_added"),
+            &new.work.key,
+            format!("{what} `{}` is added.", new.work.name),
+        ));
     }
     for old in &applied.checkpoints {
         let new = draft.checkpoint(&old.key);
@@ -263,15 +265,17 @@ fn document_keys(def: &ProcessDefinition) -> BTreeSet<&str> {
         .collect()
 }
 
-/// State after an application: facts of removed deliverables, activities and
-/// checkpoints go, so a key added back later starts afresh. Their history stays in
-/// the journal.
+/// State after an application: facts of removed deliverables, leaves and checkpoints
+/// go, so a key added back later starts afresh; so does the progress of a leaf that
+/// now has activities, its status read from them. Their history stays in the journal.
 pub fn reconcile_state(def: &ProcessDefinition, state: &ProcessState) -> ProcessState {
     let mut next = state.clone();
     let documents = document_keys(def);
+    let leaves: BTreeSet<&str> = def.leaves().map(|item| item.work.key.as_str()).collect();
     next.deliverables
         .retain(|key, _| documents.contains(key.as_str()));
-    next.activities.retain(|key, _| def.activity(key).is_some());
+    next.activities
+        .retain(|key, _| leaves.contains(key.as_str()));
     next.checkpoints
         .retain(|key, _| def.checkpoint(key).is_some());
     next
@@ -301,40 +305,38 @@ pub fn rewrite_agents(
         }
     };
     let error = |e: oneyaml::EditError| e.to_string();
-    for (p, phase) in def.phases.iter().enumerate() {
-        for (a, activity) in phase.activities.iter().enumerate() {
-            let path = format!("phases[{p}].activities[{a}].agent");
-            match &activity.agent {
-                Some(AgentRefs::One(reference)) => match target(reference) {
-                    Some(Some(new)) => {
-                        document.set_path(path.as_str(), new).map_err(error)?;
-                    }
-                    Some(None) => {
-                        let _ = document.remove_path(path.as_str()).map_err(error)?;
-                    }
-                    None => {}
-                },
-                Some(AgentRefs::Many(references)) => {
-                    let mut kept = references.len();
-                    for (i, reference) in references.iter().enumerate().rev() {
-                        let item = format!("{path}[{i}]");
-                        match target(reference) {
-                            Some(Some(new)) => {
-                                document.set_path(item.as_str(), new).map_err(error)?;
-                            }
-                            Some(None) => {
-                                let _ = document.remove_path(item.as_str()).map_err(error)?;
-                                kept -= 1;
-                            }
-                            None => {}
-                        }
-                    }
-                    if kept == 0 {
-                        let _ = document.remove_path(path.as_str()).map_err(error)?;
-                    }
+    for item in def.work() {
+        let path = format!("{}.agent", item.path());
+        match &item.work.agent {
+            Some(AgentRefs::One(reference)) => match target(reference) {
+                Some(Some(new)) => {
+                    document.set_path(path.as_str(), new).map_err(error)?;
+                }
+                Some(None) => {
+                    let _ = document.remove_path(path.as_str()).map_err(error)?;
                 }
                 None => {}
+            },
+            Some(AgentRefs::Many(references)) => {
+                let mut kept = references.len();
+                for (i, reference) in references.iter().enumerate().rev() {
+                    let item = format!("{path}[{i}]");
+                    match target(reference) {
+                        Some(Some(new)) => {
+                            document.set_path(item.as_str(), new).map_err(error)?;
+                        }
+                        Some(None) => {
+                            let _ = document.remove_path(item.as_str()).map_err(error)?;
+                            kept -= 1;
+                        }
+                        None => {}
+                    }
+                }
+                if kept == 0 {
+                    let _ = document.remove_path(path.as_str()).map_err(error)?;
+                }
             }
+            None => {}
         }
     }
     let mut kept = def.agents.len();
