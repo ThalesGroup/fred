@@ -1,0 +1,246 @@
+// @vitest-environment happy-dom
+// Copyright Thales 2026
+// SPDX-License-Identifier: Apache-2.0
+
+// A team process exists from its first change: "Nouveau processus" opens an
+// empty editor, and only typing or a first message to the assistant creates the
+// draft. An editor deletes a process after a confirmation naming the projects
+// that keep using it. The server is a fake; the heavy children are stubs.
+
+import type { ReactNode } from "react";
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+
+globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+
+const server = vi.hoisted(() => ({
+  created: [] as string[],
+  saves: [] as { id: string; yaml: string; base: number }[],
+  archived: [] as string[],
+  processId: "new",
+  navigate: vi.fn(),
+  assistant: {} as { ensureProcess?: () => Promise<string>; processId?: string },
+  list: [] as unknown[],
+}));
+
+const detail = (id: string, yaml: string, revision: number) => ({
+  agents: [],
+  description: null,
+  diagnostics: [],
+  draft_revision: revision,
+  draft_valid: false,
+  draft_yaml: yaml,
+  id,
+  key: null,
+  name: "",
+  published_yaml: null,
+  updated_at: "2026-12-15T10:00:00Z",
+  versions: [],
+});
+
+vi.mock("react-i18next", () => ({
+  useTranslation: () => ({
+    t: (key: string, values?: Record<string, unknown>) => (values ? `${key}:${Object.values(values).join("|")}` : key),
+  }),
+}));
+vi.mock("react-router-dom", () => ({
+  useParams: () => ({ teamId: "team-1", processId: server.processId }),
+  useNavigate: () => server.navigate,
+}));
+vi.mock("@shared/molecules/Toast/ToastProvider", () => ({
+  useToast: () => ({ showWarn: vi.fn(), showSuccess: vi.fn() }),
+}));
+vi.mock("@core/hooks/useApiErrorToast.ts", () => ({ useApiErrorToast: () => ({ notifyApiError: vi.fn() }) }));
+vi.mock("@core/hooks/useSpaceAccess", () => ({ useSpaceAccess: () => ({ allowed: true, offered: true }) }));
+vi.mock("../../../../slices/controlPlane/controlPlaneApiEnhancements", () => {
+  const unwrapped = <T,>(value: () => Promise<T>) => ({ unwrap: value });
+  return {
+    useProcessListQuery: () => ({ currentData: server.list, isLoading: false, isError: false }),
+    useProcessGetQuery: (_args: unknown, options: { skip?: boolean }) => {
+      if (!options.skip) throw new Error("a new process is not read from the server");
+      return { currentData: undefined, isFetching: false, isError: false };
+    },
+    useListAgentInstancesQuery: () => ({ currentData: { items: [] } }),
+    useProcessCreateMutation: () => [
+      ({ createProcessRequest }: { createProcessRequest: { yaml: string } }) =>
+        unwrapped(async () => {
+          server.created.push(createProcessRequest.yaml);
+          return detail("created-1", createProcessRequest.yaml, 1);
+        }),
+      { isLoading: false },
+    ],
+    useProcessSaveDraftMutation: () => [
+      ({
+        processId,
+        saveProcessDraftRequest,
+      }: {
+        processId: string;
+        saveProcessDraftRequest: { yaml: string; base_revision: number };
+      }) =>
+        unwrapped(async () => {
+          server.saves.push({
+            id: processId,
+            yaml: saveProcessDraftRequest.yaml,
+            base: saveProcessDraftRequest.base_revision,
+          });
+          return { draft_revision: saveProcessDraftRequest.base_revision + 1, draft_valid: false, diagnostics: [] };
+        }),
+      { isLoading: false },
+    ],
+    useProcessPublishMutation: () => [vi.fn(), { isLoading: false }],
+    useProcessArchiveMutation: () => [
+      ({ processId }: { processId: string }) =>
+        unwrapped(async () => {
+          server.archived.push(processId);
+        }),
+      { isLoading: false },
+    ],
+  };
+});
+vi.mock("@shared/molecules/PageHeader/PageHeader", () => ({
+  default: ({ actions }: { actions?: ReactNode }) => <header>{actions}</header>,
+}));
+vi.mock("./ProcessEditorHead", () => ({
+  ProcessEditorHead: ({ actions }: { actions?: ReactNode }) => <header>{actions}</header>,
+  AssistantToggle: () => null,
+  processEditorStatus: () => "",
+}));
+vi.mock("./ProcessEditorPanel", () => ({
+  ProcessEditorPanel: ({ yaml, onChange }: { yaml: string; onChange: (text: string, source: "view") => void }) => (
+    <textarea aria-label="draft" value={yaml} onChange={(event) => onChange(event.target.value, "view")} />
+  ),
+}));
+vi.mock("./ProcessAssistantPanel", () => ({
+  ProcessAssistantPanel: (props: { ensureProcess?: () => Promise<string>; processId?: string }) => {
+    server.assistant = props;
+    return null;
+  },
+}));
+
+import ProcessEditorPage from "./ProcessEditorPage";
+import TeamProcessesPage from "./TeamProcessesPage";
+
+let container: HTMLDivElement;
+let root: Root;
+beforeEach(() => {
+  server.created = [];
+  server.saves = [];
+  server.archived = [];
+  server.processId = "new";
+  server.navigate.mockClear();
+  server.assistant = {};
+  server.list = [];
+  container = document.createElement("div");
+  document.body.appendChild(container);
+  root = createRoot(container);
+});
+afterEach(() => {
+  act(() => root.unmount());
+  container.remove();
+});
+
+const settle = () => act(async () => await new Promise((resolve) => setTimeout(resolve, 0)));
+const type = (text: string) =>
+  act(() => {
+    const area = container.querySelector<HTMLTextAreaElement>("textarea[aria-label='draft']")!;
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(area, text);
+    area.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+
+it("opens a new process without creating it, and creates it with the first change", async () => {
+  act(() => root.render(<ProcessEditorPage />));
+  await settle();
+  expect(container.querySelector("textarea")?.value).toBe("");
+  expect(server.created).toEqual([]);
+
+  type("schema: 2\n");
+  await settle();
+  expect(server.created).toEqual(["schema: 2\n"]);
+  expect(server.navigate).toHaveBeenCalledWith("/team/team-1/processes/created-1", { replace: true });
+  expect(server.assistant.processId).toBe("created-1");
+
+  // Later changes save on the draft created, from its revision.
+  type("schema: 2\nkey: offer\n");
+  await settle();
+  expect(server.created).toHaveLength(1);
+  expect(server.saves).toEqual([{ id: "created-1", yaml: "schema: 2\nkey: offer\n", base: 1 }]);
+  await expect(server.assistant.ensureProcess!()).resolves.toBe("created-1");
+});
+
+it("creates the draft once for a first message to the assistant", async () => {
+  act(() => root.render(<ProcessEditorPage />));
+  await settle();
+  expect(server.assistant.processId).toBeUndefined();
+  let first: Promise<string> = Promise.resolve("");
+  let second: Promise<string> = Promise.resolve("");
+  await act(async () => {
+    first = server.assistant.ensureProcess!();
+    second = server.assistant.ensureProcess!();
+    await Promise.all([first, second]);
+  });
+  await expect(first).resolves.toBe("created-1");
+  await expect(second).resolves.toBe("created-1");
+  expect(server.created).toEqual([""]);
+});
+
+it("opens the editor from the list without creating anything", () => {
+  act(() => root.render(<TeamProcessesPage />));
+  const create = [...container.querySelectorAll("button")].find((button) =>
+    button.textContent?.endsWith("rework.processes.list.create"),
+  )!;
+  act(() => create.click());
+  expect(server.navigate).toHaveBeenCalledWith("/team/team-1/processes/new");
+  expect(server.created).toEqual([]);
+});
+
+it("deletes a process after a confirmation saying its projects keep it", async () => {
+  server.list = [
+    {
+      id: "p-1",
+      key: "offer",
+      name: "Réponse à appel d'offres",
+      description: null,
+      latest_version: 2,
+      draft_changed_since_publish: false,
+      draft_valid: true,
+      phases_count: 4,
+      agents_count: 2,
+      projects_count: 3,
+      updated_at: "2026-12-15T10:00:00Z",
+    },
+  ];
+  act(() => root.render(<TeamProcessesPage />));
+  const more = container.querySelector<HTMLButtonElement>(
+    'button[aria-label="rework.processes.list.actions:Réponse à appel d\'offres"]',
+  )!;
+  act(() => more.focus());
+  act(() => more.click());
+  // The menu takes the focus; the tile does not open.
+  const listbox = document.querySelector<HTMLElement>('[role="listbox"]')!;
+  expect(document.activeElement).toBe(listbox);
+  expect(server.navigate).not.toHaveBeenCalled();
+  act(() => {
+    listbox.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+  });
+  act(() => {
+    listbox.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  });
+  expect(server.navigate).not.toHaveBeenCalled();
+  const dialog = document.querySelector<HTMLElement>('[role="alertdialog"]')!;
+  expect(dialog.textContent).toContain("rework.processes.list.deleteMessage:3");
+  // The focus moves into the dialog, on the safe choice.
+  expect(dialog.contains(document.activeElement)).toBe(true);
+  const confirm = [...dialog.querySelectorAll("button")].find(
+    (button) => button.textContent === "rework.processes.list.deleteConfirm",
+  )!;
+  await act(async () => confirm.click());
+  expect(server.archived).toEqual(["p-1"]);
+  expect(document.querySelector('[role="alertdialog"]')).toBeNull();
+  // The tile itself still opens the process.
+  const open = [...container.querySelectorAll("button")].find(
+    (button) => button.textContent === "Réponse à appel d'offres",
+  )!;
+  act(() => open.click());
+  expect(server.navigate).toHaveBeenCalledWith("/team/team-1/processes/p-1");
+});

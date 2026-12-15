@@ -1519,6 +1519,7 @@ export const {
   useBootstrapPlatformAdminMutation,
   useProcessListQuery,
   useProcessCreateMutation,
+  useProcessArchiveMutation,
   useProcessGetQuery,
   useProcessAssistantGetQuery,
   useProcessAssistantCreateConversationMutation,

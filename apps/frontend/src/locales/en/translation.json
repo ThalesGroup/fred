@@ -8563,7 +8563,16 @@
         "noProject": "No project",
         "notPublished": "Not published",
         "empty": "No process",
-        "emptyHelp": "Describe a business process the team's projects can associate."
+        "emptyHelp": "Describe a business process the team's projects can associate.",
+        "deleteTitle": "Delete \"{{name}}\"?",
+        "deleteMessage_zero": "The process leaves the team and can no longer be associated with a project.",
+        "deleteMessage_one": "The process leaves the team and can no longer be associated with a project. The project using it is not affected: it keeps its version, follow-up, deliverables and decisions.",
+        "deleteMessage_other": "The process leaves the team and can no longer be associated with a project. The {{count}} projects using it are not affected: they keep their version, follow-up, deliverables and decisions.",
+        "deleteConfirm": "Delete",
+        "deleteCancel": "Cancel",
+        "deleted": "Process deleted",
+        "actions": "Actions for {{name}}",
+        "menuDelete": "Delete"
       },
       "editor": {
         "title": "Process",
@@ -8910,7 +8919,8 @@
         "preview": "Could not prepare the changes for the project",
         "available": "Could not list the published processes",
         "roles": "Could not save the roles",
-        "wikiPage": "Could not open the wiki page"
+        "wikiPage": "Could not open the wiki page",
+        "delete": "Could not delete the process"
       },
       "journal": {
         "title": "History",

@@ -8563,7 +8563,16 @@
         "noProject": "Aucun projet",
         "notPublished": "Non publié",
         "empty": "Aucun processus",
-        "emptyHelp": "Décrivez un processus métier que les projets de l'équipe pourront associer."
+        "emptyHelp": "Décrivez un processus métier que les projets de l'équipe pourront associer.",
+        "deleteTitle": "Supprimer « {{name}} » ?",
+        "deleteMessage_zero": "Le processus disparaît de l'équipe et ne peut plus être associé à un projet.",
+        "deleteMessage_one": "Le processus disparaît de l'équipe et ne peut plus être associé à un projet. Le projet qui l'utilise n'est pas touché : il garde sa version, son suivi, ses livrables et ses décisions.",
+        "deleteMessage_other": "Le processus disparaît de l'équipe et ne peut plus être associé à un projet. Les {{count}} projets qui l'utilisent ne sont pas touchés : ils gardent leur version, leur suivi, leurs livrables et leurs décisions.",
+        "deleteConfirm": "Supprimer",
+        "deleteCancel": "Annuler",
+        "deleted": "Processus supprimé",
+        "actions": "Actions pour {{name}}",
+        "menuDelete": "Supprimer"
       },
       "editor": {
         "title": "Processus",
@@ -8910,7 +8919,8 @@
         "preview": "Impossible de préparer l'application au projet",
         "available": "Impossible de lister les processus publiés",
         "roles": "Impossible d'enregistrer les rôles",
-        "wikiPage": "Impossible d'ouvrir la page wiki"
+        "wikiPage": "Impossible d'ouvrir la page wiki",
+        "delete": "Impossible de supprimer le processus"
       },
       "journal": {
         "title": "Historique",

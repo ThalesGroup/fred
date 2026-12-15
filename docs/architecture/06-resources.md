@@ -125,6 +125,10 @@ draft is saved but cannot be published or applied.
 - `process_definition` holds a team's draft and its optimistic revision.
   Publishing appends an immutable `process_version` numbered by the server; the
   first publication fixes the process key, which stays reserved after archiving.
+  The editor creates the draft with its first change, so an abandoned "new
+  process" leaves no row. Deleting a team process archives it (`archived_at`):
+  it leaves the list and can no longer be associated, while the versions stay
+  for the projects that applied them, whose copies never depend on the team row.
 - `process_instance` is a project's single copy: the applied revision the project
   works on, a draft it adjusts, role assignments, stored facts (activity progress,
   phase decisions, deliverable links), a state revision and its language. Statuses

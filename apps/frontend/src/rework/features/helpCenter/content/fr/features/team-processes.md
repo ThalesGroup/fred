@@ -28,7 +28,9 @@ Les filtres **Tous**, **Publiés** et **Brouillons** réduisent la liste.
 
 ## Créer un processus
 
-**Nouveau processus** crée un brouillon vide et ouvre l'éditeur. Il faut être
+**Nouveau processus** ouvre l'éditeur, vide. Le brouillon n'existe qu'à
+partir de la première modification, écrite ou demandée à l'assistant : revenir
+à la liste sans rien écrire ne laisse aucun processus vide. Il faut être
 **Éditeur** de l'équipe ; les autres membres consultent les processus sans les
 modifier.
 
@@ -78,3 +80,13 @@ prêt et sans erreur, **Publier la version** ouvre un récapitulatif :
 
 Une version publiée ne se modifie plus. Pour faire évoluer le processus,
 continuez à modifier le brouillon, puis publiez la version suivante.
+
+## Supprimer un processus
+
+Dans la liste, l'icône de corbeille d'une ligne supprime le processus, brouillon
+compris, après une confirmation qui indique combien de projets l'utilisent. Il
+faut être **Éditeur** de l'équipe. Le processus disparaît de la liste et ne
+peut plus être associé à un projet. Les projets qui l'utilisent ne sont pas
+touchés : ils gardent la version appliquée, leur suivi, leurs livrables et
+leurs décisions. La clé d'un processus déjà publié reste réservée dans
+l'équipe.

@@ -28,9 +28,10 @@ The **All**, **Published** and **Drafts** filters narrow the list.
 
 ## Creating a process
 
-**New process** creates an empty draft and opens the editor. You need to be an
-**Editor** of the team; other members read the processes without changing
-them.
+**New process** opens the editor, empty. The draft exists only from the first
+change, written or asked of the assistant: going back to the list without
+writing anything leaves no empty process. You need to be an **Editor** of the
+team; other members read the processes without changing them.
 
 The simplest way is to describe how you work to
 [the process assistant](/help/en/features/process-assistant), on the right of
@@ -76,3 +77,12 @@ ready and free of errors, **Publish version** opens a summary:
 
 A published version can no longer change. To evolve the process, keep editing
 the draft, then publish the next version.
+
+## Deleting a process
+
+In the list, a row's bin icon deletes the process, draft included, after a
+confirmation that says how many projects use it. You need to be an **Editor**
+of the team. The process leaves the list and can no longer be associated with
+a project. The projects using it are not affected: they keep the applied
+version, their follow-up, deliverables and decisions. The key of a process
+already published stays reserved in the team.
