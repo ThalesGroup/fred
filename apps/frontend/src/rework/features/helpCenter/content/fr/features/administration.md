@@ -191,11 +191,12 @@ moment du téléchargement. Les dates suivent le fuseau Europe/Paris.
 
 Chaque classeur contient un onglet avec les filtres Excel. Le premier a une
 ligne par équipe collaborative, avec ses administrateurs et son effectif.
-Le second a une ligne par assistant et par mois, avec son inventaire et son
-usage. Les bornes exactes figurent sous le tableau. Les noms et e-mails
+Le second a une ligne par assistant et par mois. Les colonnes
+`conversations`, `tours`, `utilisateurs`, `tokens` et `minutes_calcul`
+proviennent des KPI d'usage conservés. Les bornes exactes figurent sous le
+tableau. Les noms et e-mails
 proviennent de l'annuaire configuré. Les cellules d'usage vides signalent
-des données indisponibles. Les dates d'attestation et de décommissionnement
-restent vides tant que le registre ne les renseigne pas.
+des données indisponibles.
 Les administrateurs de la plateforme et les titulaires du rôle
 **Responsable conformité** peuvent télécharger l'export.
 

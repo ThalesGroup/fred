@@ -6,6 +6,7 @@
 import asyncio
 import logging
 from datetime import date, datetime, time, timedelta
+from decimal import ROUND_HALF_UP, Decimal
 from typing import Annotated, Literal
 
 import anyio
@@ -32,7 +33,11 @@ from pydantic.json_schema import SkipJsonSchema
 
 from control_plane_backend.app.container import ControlPlaneContainer
 from control_plane_backend.app.dependencies import get_application_container
-from control_plane_backend.compliance.workbook import REPORT_ZONE, build_archive
+from control_plane_backend.compliance.workbook import (
+    REPORT_ZONE,
+    MonthlyUsage,
+    build_archive,
+)
 from control_plane_backend.kpi.export_texts import AgentLabels
 from control_plane_backend.kpi.presets.analytics_agents import AGENT_TURNS, BY_AGENT_ID
 from control_plane_backend.kpi.presets.common import TOKEN_SUMS
@@ -89,13 +94,14 @@ async def _monthly_usage(
     team_ids: list[TeamId],
     start: datetime,
     end: datetime,
-) -> dict[tuple[str, str], tuple[int, int, int | None]] | None:
+) -> dict[tuple[str, str], MonthlyUsage] | None:
     """Read retained turns by instance and month; None denotes an unavailable source."""
     if store is None:
         return None
     if not team_ids:
         return {}
     user_field = "dims.user_id"
+    session_field = "dims.session_id"
     query = KPIQuery(
         where=all_of(
             AGENT_TURNS, eq("dims.team_id", *team_ids), between(start, lt=end)
@@ -106,6 +112,12 @@ async def _monthly_usage(
         ],
         select=[
             *TOKEN_SUMS,
+            KPIAgg(
+                alias="conversations",
+                op="distinct",
+                field=session_field,
+                where=none_of(eq(session_field, "", "unknown")),
+            ),
             KPIAgg(
                 alias="accounts",
                 op="distinct",
@@ -125,6 +137,10 @@ async def _monthly_usage(
                     )
                 ),
             ),
+            KPIAgg(alias="duration_ms", op="sum", field="metric.value"),
+            KPIAgg(
+                alias="turns_with_duration", op="count", where=exists("metric.value")
+            ),
         ],
     )
     try:
@@ -132,17 +148,27 @@ async def _monthly_usage(
     except Exception as exc:
         logger.warning("Compliance usage query failed (%s)", type(exc).__name__)
         return None
-    usage: dict[tuple[str, str], tuple[int, int, int | None]] = {}
+    usage: dict[tuple[str, str], MonthlyUsage] = {}
     for row in result.rows:
         month = row.key.get(TIMESTAMP)
         agent_id = row.text(BY_AGENT_ID.name)
         if isinstance(month, datetime) and agent_id:
+            minutes = None
+            if row.number("turns_with_duration"):
+                duration = Decimal(str(row.number("duration_ms")))
+                minutes = float(
+                    (duration / 60_000).quantize(Decimal("0.1"), rounding=ROUND_HALF_UP)
+                )
             usage[agent_id, month.astimezone(REPORT_ZONE).date().isoformat()[:7]] = (
-                row.count,
-                int(row.number("accounts")),
-                int(row.number("input") + row.number("output"))
-                if row.number("turns_with_tokens")
-                else None,
+                MonthlyUsage(
+                    conversations=int(row.number("conversations")) or None,
+                    turns=row.count,
+                    accounts=int(row.number("accounts")),
+                    tokens=int(row.number("input") + row.number("output"))
+                    if row.number("turns_with_tokens")
+                    else None,
+                    minutes=minutes,
+                )
             )
     return usage
 
@@ -229,13 +255,16 @@ async def export_compliance_inventory(
         memberships = _read_result(memberships_result)
         if len(agents) * len(period) > MAX_USAGE_ROWS:
             raise HTTPException(413, "compliance_export_too_large")
-        admin_ids = {uid for ids, _ in memberships.values() for uid in ids}
-        creator_ids = {agent.created_by for agent in agents if agent.created_by}
+        directory_ids = {uid for ids, _ in memberships.values() for uid in ids}
+        directory_ids.update(
+            uid
+            for agent in agents
+            for uid in (agent.created_by, agent.updated_by)
+            if uid
+        )
         deps = build_product_service_dependencies(container)
         users_result, templates_result, usage_result = await asyncio.gather(
-            get_users_by_ids(
-                admin_ids | creator_ids, build_user_service_dependencies(container)
-            ),
+            get_users_by_ids(directory_ids, build_user_service_dependencies(container)),
             runtime_templates_for_inventory(
                 deps, {agent.source_runtime_id for agent in agents}
             ),

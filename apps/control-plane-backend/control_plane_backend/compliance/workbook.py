@@ -7,7 +7,7 @@ from collections import defaultdict
 from collections.abc import Iterable
 from datetime import datetime, timezone
 from io import BytesIO
-from typing import Literal
+from typing import Literal, NamedTuple
 from zipfile import ZipFile
 from zoneinfo import ZoneInfo
 
@@ -27,8 +27,16 @@ from control_plane_backend.users.schemas import UserSummary
 REPORT_ZONE = ZoneInfo("Europe/Paris")
 EXCEL_CELL_LENGTH = 32_767
 EXCEL_CELL_LINE_BREAKS = 253
-type CellValue = str | int | None
+type CellValue = str | int | float | None
 type Lang = Literal["en", "fr"]
+
+
+class MonthlyUsage(NamedTuple):
+    conversations: int | None = None
+    turns: int | None = None
+    accounts: int | None = None
+    tokens: int | None = None
+    minutes: float | None = None
 
 
 def _text(lang: Lang, english: str, french: str) -> str:
@@ -103,12 +111,6 @@ def _person_name(person: UserSummary) -> str:
     )
 
 
-def _contact(person: UserSummary) -> str:
-    """Render one administrator's name and directory email together."""
-    name = _person_name(person)
-    return f"{name} <{person.email}>" if person.email else name
-
-
 def _listed(values: list[str] | None, empty: str) -> str | None:
     """Keep unknown declarations distinct from an explicitly empty list."""
     if values is None:
@@ -116,21 +118,28 @@ def _listed(values: list[str] | None, empty: str) -> str | None:
     return ", ".join(sorted(set(values))) or empty
 
 
-def _split_list(entries: Iterable[tuple[str, str]]) -> list[tuple[str, str]]:
-    """Keep names and IDs together across as many Excel cells as needed."""
+def _split_list(
+    entries: Iterable[tuple[str, ...]], empty: tuple[str, ...]
+) -> list[tuple[str, ...]]:
+    """Keep related fields aligned when a list spans multiple Excel cells."""
     parts = []
-    current = ("", "")
-    for label, uid in entries:
-        if not current[1]:
-            current = (label, uid)
+    current = empty
+    for entry in entries:
+        # A newline in a label must not look like a second list entry.
+        entry = tuple(" ".join(value.splitlines()) for value in entry)
+        if current == empty:
+            current = entry
             continue
-        combined = (f"{current[0]}\n{label}", f"{current[1]}\n{uid}")
+        combined = tuple(
+            f"{previous}\n{value}"
+            for previous, value in zip(current, entry, strict=True)
+        )
         if any(
             len(value) > EXCEL_CELL_LENGTH or value.count("\n") > EXCEL_CELL_LINE_BREAKS
             for value in combined
         ):
             parts.append(current)
-            current = (label, uid)
+            current = entry
         else:
             current = combined
     return [*parts, current]
@@ -142,10 +151,10 @@ def _list_headers(labels: tuple[str, ...], count: int) -> Iterable[str]:
         yield from (f"{label} ({index})" for label in labels)
 
 
-def _list_cells(parts: list[tuple[str, str]], count: int) -> Iterable[CellValue]:
+def _list_cells(parts: list[tuple[str, ...]], count: int) -> Iterable[CellValue]:
     for part in parts:
         yield from part
-    yield from (None,) * (2 * (count - len(parts)))
+    yield from (None,) * (len(parts[0]) * (count - len(parts)))
 
 
 def build_archive(
@@ -155,7 +164,7 @@ def build_archive(
     users: dict[str, UserSummary],
     templates: dict[tuple[str, str], _RuntimeTemplatePayload],
     assigned: dict[str, list[str] | None],
-    usage: dict[tuple[str, str], tuple[int, int, int | None]] | None,
+    usage: dict[tuple[str, str], MonthlyUsage] | None,
     period: list[datetime],
     since: datetime,
     until: datetime,
@@ -185,122 +194,130 @@ def build_archive(
         agents_by_team[item.team_id].append(item)
     admins_by_team = {
         team.id: _split_list(
-            (_contact(admin), admin.id)
-            for admin in sorted(
-                map(person, memberships[team.id][0]),
-                key=lambda user: (_person_name(user).casefold(), user.id),
-            )
+            (
+                (_person_name(admin), admin.email or "", admin.id)
+                for admin in sorted(
+                    map(person, memberships[team.id][0]),
+                    key=lambda user: (_person_name(user).casefold(), user.id),
+                )
+            ),
+            ("", "", ""),
         )
         for team in teams
     }
     agent_lists = {
         team.id: _split_list(
-            (agent.display_name, agent.agent_instance_id)
-            for agent in agents_by_team[team.id]
+            (
+                (agent.display_name, agent.agent_instance_id)
+                for agent in agents_by_team[team.id]
+            ),
+            ("", ""),
         )
         for team in teams
     }
     admin_columns = max(map(len, admins_by_team.values()), default=1)
     agent_columns = max(map(len, agent_lists.values()), default=1)
-    contacts_by_team = {
-        team_id: [contacts for contacts, _ in parts]
-        + [None] * (admin_columns - len(parts))
+    agent_contacts = {
+        team_id: tuple(_list_cells([part[:2] for part in parts], admin_columns))
         for team_id, parts in admins_by_team.items()
     }
-    team = t("Team", "Équipe")
-    team_id = t("Team ID", "Identifiant de l'équipe")
-    agent = labels.singular
-    agent_id = t(f"{agent} ID", f"Identifiant - {agent}")
-    admins = t("Team administrators", "Administrateurs de l'équipe")
-    members = t("Team member count", "Effectif de l'équipe")
-    created = t("Created at", "Date de création")
-    description = t("Description", "Description")
     none = t("None", "Aucun")
+    admin_headers = tuple(
+        _list_headers(("admins", "admins_mail", "admins_ids"), admin_columns)
+    )
+
+    def team_rows() -> Iterable[tuple[CellValue, ...]]:
+        for item in teams:
+            names, emails, ids, *continuation = _list_cells(
+                admins_by_team[item.id], admin_columns
+            )
+            yield (
+                item.name,
+                item.id,
+                item.description,
+                item.visibility.value,
+                item.joining_mode.value,
+                names,
+                len(agents_by_team[item.id]),
+                _stamp(item.created_at),
+                "equipe",
+                "inscrite",
+                memberships[item.id][1],
+                emails,
+                ids,
+                *_list_cells(agent_lists[item.id], agent_columns),
+                *continuation,
+            )
 
     teams_book = Workbook(write_only=True)
     _append_sheet(
         teams_book,
         t("Teams", "Équipes"),
         (
-            team,
-            team_id,
-            t("Space type", "Type d'espace"),
-            description,
-            t("Registry status", "État dans le registre"),
-            t("Visibility", "Visibilité"),
-            t("Joining mode", "Mode d'adhésion"),
-            members,
-            created,
-            *_list_headers(
-                (
-                    admins,
-                    t("Administrator account IDs", "Identifiants des administrateurs"),
-                ),
-                admin_columns,
-            ),
-            *_list_headers(
-                (labels.plural, t(f"{agent} IDs", f"Identifiants - {labels.plural}")),
-                agent_columns,
-            ),
+            "equipe",
+            "equipe_id",
+            "description",
+            "visibilite",
+            "mode_adhesion",
+            "admins",
+            "nb_lumis",
+            "creee_le",
+            "type_espace",
+            "etat",
+            "nb_membres",
+            "admins_mail",
+            "admins_ids",
+            *_list_headers(("lumis", "lumis_ids"), agent_columns),
+            *admin_headers[3:],
         ),
-        (
-            (
-                item.name,
-                item.id,
-                t("Collaborative", "Collaboratif"),
-                item.description,
-                t("Registered", "Inscrite"),
-                item.visibility.value,
-                item.joining_mode.value,
-                memberships[item.id][1],
-                _stamp(item.created_at),
-                *_list_cells(admins_by_team[item.id], admin_columns),
-                *_list_cells(agent_lists[item.id], agent_columns),
-            )
-            for item in teams
-        ),
+        team_rows(),
     )
 
     month_labels = [month.date().isoformat()[:7] for month in period]
     usage_rows = usage or {}
+    missing_usage = MonthlyUsage()
 
     def agent_rows() -> Iterable[tuple[CellValue, ...]]:
         for item in agents:
             template = templates.get((item.source_runtime_id, item.source_agent_id))
             creator = person(item.created_by) if item.created_by else None
-            status = t("Disabled", "Désactivé")
+            editor = person(item.updated_by) if item.updated_by else None
+            status = "desactive"
             if item.is_suspended:
-                status = t("Suspended", "Suspendu")
+                status = f"suspendu: {item.suspension_reason}"
             elif item.enabled:
-                status = t("Active", "Actif")
-            details = (
-                *contacts_by_team[item.team_id],
-                memberships[item.team_id][1],
+                status = "actif"
+            inventory = (
+                team_by_id[item.team_id].name,
+                item.team_id,
+                "equipe",
+                item.display_name,
                 item.description,
                 status,
-                item.suspension_reason,
                 item.template_id,
+                item.source_runtime_id,
+                item.source_agent_id,
+                _person_name(creator) if creator else None,
+                _stamp(item.created_at),
+                _person_name(editor) if editor else None,
+                _stamp(item.updated_at),
+                item.agent_instance_id,
+            )
+            details = (
+                item.enabled,
+                memberships[item.team_id][1],
+                item.suspension_reason,
                 template.title if template else None,
                 _listed(assigned[item.agent_instance_id], none),
                 _listed(template.declared_tool_refs if template else None, none),
-                _stamp(item.created_at),
-                _person_name(creator) if creator else None,
                 creator.email if creator else None,
-                _stamp(item.updated_at),
-                # Reserved for the lifecycle dates once they are recorded.
-                None,
-                None,
+                *agent_contacts[item.team_id],
             )
             for month in month_labels:
                 yield (
-                    team_by_id[item.team_id].name,
-                    item.team_id,
-                    item.display_name,
-                    item.agent_instance_id,
+                    *inventory,
                     month,
-                    *usage_rows.get(
-                        (item.agent_instance_id, month), (None, None, None)
-                    ),
+                    *usage_rows.get((item.agent_instance_id, month), missing_usage),
                     *details,
                 )
 
@@ -309,29 +326,34 @@ def build_archive(
         agents_book,
         t("Inventory", "Inventaire"),
         (
-            team,
-            team_id,
-            agent,
-            agent_id,
-            t("Month", "Mois"),
-            t("Observed turns", "Tours observés"),
-            t("Distinct observed accounts", "Comptes distincts observés"),
-            t("Recorded tokens", "Jetons enregistrés"),
-            *_list_headers((admins,), admin_columns),
-            members,
-            description,
-            t("Status", "État"),
-            t("Suspension reason", "Motif de suspension"),
-            t("Template ID", "Identifiant du modèle"),
-            t("Template", "Modèle"),
-            t("Assigned capabilities", "Capacités attribuées"),
-            t("Declared tools", "Outils déclarés"),
-            created,
-            t("Creator", "Créateur"),
-            t("Creator email", "E-mail du créateur"),
-            t("Last modified", "Dernière modification"),
-            t("Last attestation", "Dernière attestation"),
-            t("Decommissioned at", "Date de décommissionnement"),
+            "equipe",
+            "equipe_id",
+            "type_espace",
+            "lumi",
+            "description",
+            "etat",
+            "template_id",
+            "runtime",
+            "agent_source",
+            "cree_par",
+            "cree_le",
+            "maj_par",
+            "maj_le",
+            "id",
+            "mois",
+            "conversations",
+            "tours",
+            "utilisateurs",
+            "tokens",
+            "minutes_calcul",
+            "agent_actif",
+            "nb_membres",
+            "motif_suspension",
+            "nom_modele",
+            "capacites_attribuees",
+            "outils_declares",
+            "cree_par_mail",
+            *_list_headers(("team_admins", "team_admins_mail"), admin_columns),
         ),
         agent_rows(),
         notes=(
@@ -359,10 +381,10 @@ def build_archive(
                 ),
             ),
             (
-                t("Account counts", "Comptage des comptes"),
+                t("Distinct counts", "Comptages distincts"),
                 t(
-                    "OpenSearch estimates distinct counts. PostgreSQL counts known account identifiers exactly.",
-                    "OpenSearch estime le nombre de comptes distincts. PostgreSQL compte exactement les identifiants connus.",
+                    "OpenSearch estimates distinct accounts and conversations. PostgreSQL counts known identifiers exactly.",
+                    "OpenSearch estime les comptes et conversations distincts. PostgreSQL compte exactement les identifiants connus.",
                 ),
             ),
             (
@@ -373,13 +395,10 @@ def build_archive(
                 ),
             ),
             (
+                t("Usage metrics", "Mesures d'usage"),
                 t(
-                    "Attestation and decommissioning",
-                    "Attestation et décommissionnement",
-                ),
-                t(
-                    "The agent registry does not record either date.",
-                    "Ces deux dates ne sont pas renseignées dans le registre.",
+                    "Usage comes from retained turn KPIs. A resumed exchange can contribute multiple turns. minutes_calcul sums their recorded durations in minutes.",
+                    "L'usage provient des KPI de tour conservés. Un échange repris peut compter plusieurs tours. minutes_calcul cumule la durée enregistrée de ces tours, en minutes.",
                 ),
             ),
         ),
