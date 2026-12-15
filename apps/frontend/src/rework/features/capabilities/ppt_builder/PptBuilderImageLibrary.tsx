@@ -22,6 +22,7 @@ import Button from "@shared/atoms/Button/Button";
 import Chip from "@shared/atoms/Chip/Chip.tsx";
 import Icon from "@shared/atoms/Icon/Icon";
 import { Spinner } from "@shared/atoms/Spinner/Spinner.tsx";
+import { ConfirmationDialog } from "@shared/molecules/ConfirmationDialog/ConfirmationDialog";
 import { handlePlatformAccessResponse } from "../../../../common/platformAccess";
 import { KeyCloakService } from "../../../../security/KeycloakService";
 import { useToast } from "@shared/molecules/Toast/ToastProvider";
@@ -33,7 +34,7 @@ import {
   useDeletePptBuilderPlatformImagesMutation,
   useGetPptBuilderAgentImagesQuery,
   useGetPptBuilderPlatformImagesQuery,
-  type ImageLibraryResponse,
+  type ImageLibraryResponseRead,
 } from "./api/pptBuilderCapabilityOpenApi";
 import styles from "./PptBuilderTemplatePanel.module.css";
 
@@ -42,10 +43,13 @@ export const IMAGES_SLOT = "images";
 const IMAGES_SHA_KEY = "images_sha256";
 const POLL_MS = 3000;
 
-const preparing = (library?: ImageLibraryResponse) => library?.state === "pending" || library?.state === "running";
+const MB = 1024 * 1024;
+
+const preparing = (library?: ImageLibraryResponseRead) =>
+  library?.replacement?.state === "pending" || library?.replacement?.state === "running";
 
 interface LibraryProps {
-  library?: ImageLibraryResponse;
+  library?: ImageLibraryResponseRead;
   disabled: boolean;
   /** The chip when no library of this level is in place. */
   fallback: string;
@@ -54,12 +58,16 @@ interface LibraryProps {
   onRemove?: () => void;
 }
 
+/** The ZIP in use and its catalogue; a newer upload is shown apart, under it. */
 function ImageLibrary({ library, disabled, fallback, stagedName, onPick, onRemove }: LibraryProps) {
   const { t } = useTranslation();
+  const { showError } = useToast();
   const inputRef = useRef<HTMLInputElement | null>(null);
-  const name = stagedName ?? library?.filename ?? null;
+  const name = library?.filename ?? null;
   const images = library?.images ?? [];
   const rejected = library?.rejected ?? [];
+  const replacement = library?.replacement;
+  const maxBytes = library?.max_upload_bytes;
   return (
     <div className={styles.settingCard}>
       <p className={styles.summary}>{t(`${K}.title`)}</p>
@@ -75,8 +83,13 @@ function ImageLibrary({ library, disabled, fallback, stagedName, onPick, onRemov
               aria-label={t(`${K}.uploadAria`)}
               onChange={(event) => {
                 const file = event.target.files?.[0];
-                if (file) onPick(file);
                 event.target.value = "";
+                if (!file) return;
+                if (maxBytes && file.size > maxBytes) {
+                  showError({ summary: t(`${K}.tooLarge`, { size: Math.round(maxBytes / MB) }) });
+                  return;
+                }
+                onPick(file);
               }}
             />
             <Button
@@ -87,26 +100,29 @@ function ImageLibrary({ library, disabled, fallback, stagedName, onPick, onRemov
               icon={{ category: "outlined", type: "upload" }}
               onClick={() => inputRef.current?.click()}
             >
-              {t(name ? `${K}.replace` : `${K}.upload`)}
+              {t(name || stagedName ? `${K}.replace` : `${K}.upload`)}
             </Button>
           </>
         )}
         <Chip
-          label={name ?? fallback}
+          label={stagedName ?? name ?? fallback}
           leading={<Icon category="outlined" type="image" />}
-          onRemove={name && onRemove && !disabled ? onRemove : undefined}
+          onRemove={(stagedName ?? name) && onRemove && !disabled ? onRemove : undefined}
           removeAriaLabel={t(`${K}.remove`)}
         />
       </div>
+      {onPick && maxBytes ? (
+        <p className={styles.status}>{t(`${K}.limit`, { size: Math.round(maxBytes / MB) })}</p>
+      ) : null}
       {stagedName ? (
-        <p className={styles.status}>{t(`${K}.staged`)}</p>
+        <p className={styles.status}>{t(`${K}.staged`, { name: stagedName })}</p>
       ) : preparing(library) ? (
         <p className={styles.status} role="status">
-          <Spinner size={16} /> {t(`${K}.preparing`)}
+          <Spinner size={16} /> {t(`${K}.replacementPreparing`, { name: replacement?.filename })}
         </p>
-      ) : library?.state === "failed" ? (
+      ) : replacement?.state === "failed" ? (
         <p className={styles.error} role="alert">
-          {t(`${K}.failed`)} {library.error}
+          {t(`${K}.replacementFailed`, { name: replacement.filename })} {replacement.error}
         </p>
       ) : null}
       {images.length > 0 && (
@@ -124,8 +140,8 @@ function ImageLibrary({ library, disabled, fallback, stagedName, onPick, onRemov
           <summary className={styles.error}>{t(`${K}.rejected`, { count: library?.rejected_count ?? 0 })}</summary>
           <ul>
             {rejected.map((item) => (
-              <li key={item.name}>
-                {item.name} — {item.reason}
+              <li key={item.name} title={item.reason}>
+                {item.name} — {item.code ? t(`${K}.reasons.${item.code}`) : item.reason}
               </li>
             ))}
           </ul>
@@ -136,7 +152,7 @@ function ImageLibrary({ library, disabled, fallback, stagedName, onPick, onRemov
 }
 
 // Multipart upload: the sanctioned raw-fetch exception, typed with the generated response.
-async function uploadPlatformImages(baseUrl: string, file: File): Promise<ImageLibraryResponse> {
+async function uploadPlatformImages(baseUrl: string, file: File): Promise<ImageLibraryResponseRead> {
   const form = new FormData();
   form.append("file", file);
   const response = await fetch(`${baseUrl}/platform/images`, {
@@ -149,7 +165,7 @@ async function uploadPlatformImages(baseUrl: string, file: File): Promise<ImageL
     const body = (await response.json().catch(() => null)) as { detail?: unknown } | null;
     throw new Error(typeof body?.detail === "string" ? body.detail : "");
   }
-  return (await response.json()) as ImageLibraryResponse;
+  return (await response.json()) as ImageLibraryResponseRead;
 }
 
 export function PptBuilderPlatformImages({ canManage }: { canManage: boolean }) {
@@ -166,6 +182,7 @@ export function PptBuilderPlatformImages({ canManage }: { canManage: boolean }) 
   });
   const [reset, { isLoading: resetting }] = useDeletePptBuilderPlatformImagesMutation();
   const [uploading, setUploading] = useState(false);
+  const [confirmRemove, setConfirmRemove] = useState(false);
   if (polling !== preparing(query.data)) setPolling(preparing(query.data));
   if (query.isError) return null; // no shared preparation on this server
 
@@ -183,13 +200,28 @@ export function PptBuilderPlatformImages({ canManage }: { canManage: boolean }) 
   };
 
   return (
-    <ImageLibrary
-      library={query.data}
-      disabled={!canManage || uploading || resetting}
-      fallback={t(`${K}.none`)}
-      onPick={canManage ? (file) => void handlePick(file) : undefined}
-      onRemove={canManage ? () => void reset().then(() => query.refetch()) : undefined}
-    />
+    <>
+      <ImageLibrary
+        library={query.data}
+        disabled={!canManage || uploading || resetting}
+        fallback={t(`${K}.none`)}
+        onPick={canManage ? (file) => void handlePick(file) : undefined}
+        onRemove={canManage ? () => setConfirmRemove(true) : undefined}
+      />
+      <ConfirmationDialog
+        open={confirmRemove}
+        title={t(`${K}.removeConfirm.title`)}
+        message={t(`${K}.removeConfirm.message`, { name: query.data?.filename })}
+        confirmLabel={t(`${K}.removeConfirm.confirm`)}
+        cancelLabel={t(`${K}.removeConfirm.cancel`)}
+        criticalAction
+        onConfirm={() => {
+          setConfirmRemove(false);
+          void reset().then(() => query.refetch());
+        }}
+        onCancel={() => setConfirmRemove(false)}
+      />
+    </>
   );
 }
 
@@ -227,7 +259,7 @@ export function PptBuilderAgentImages(props: AgentProps) {
     : t(`${K}.platformApplies`, { count: platform.data?.images?.length ?? 0 });
   return (
     <ImageLibrary
-      library={saved && !staged ? own.data : undefined}
+      library={saved ? own.data : undefined}
       disabled={props.disabled}
       fallback={fallback}
       stagedName={staged instanceof File ? staged.name : undefined}

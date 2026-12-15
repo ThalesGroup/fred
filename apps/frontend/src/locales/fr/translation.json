@@ -376,7 +376,12 @@
     "technical_diagram": {
       "name": "Diagrammes techniques",
       "description": "Créez et retouchez des diagrammes draw.io natifs dans le chat.",
-      "panel": { "technical_diagram": { "title": "Diagrammes", "launcher": "Diagrammes" } },
+      "panel": {
+        "technical_diagram": {
+          "title": "Diagrammes",
+          "launcher": "Diagrammes"
+        }
+      },
       "cardAria": "Diagramme technique",
       "openAction": "Ouvrir le diagramme",
       "open": "Ouvrir le diagramme : {{title}}",
@@ -934,11 +939,9 @@
         "title": "Bibliothèque d'images (pictos, photos)",
         "upload": "Déposer un ZIP d'images",
         "replace": "Remplacer le ZIP",
-        "uploadAria": "Choisir un ZIP d'images (JPEG, PNG, SVG)",
+        "uploadAria": "Choisir un ZIP d'images (JPEG, PNG, SVG, WebP, GIF)",
         "remove": "Retirer la bibliothèque d'images",
-        "staged": "Le ZIP sera préparé à l'enregistrement.",
-        "preparing": "Préparation des images en cours…",
-        "failed": "La préparation des images a échoué.",
+        "staged": "{{name}} sera préparé à l'enregistrement.",
         "count_one": "{{count}} image disponible",
         "count_other": "{{count}} images disponibles",
         "rejected_one": "{{count}} fichier ignoré",
@@ -947,7 +950,25 @@
         "noneWithOwnTemplate": "Aucune image (gabarit propre sans ZIP)",
         "platformApplies_one": "Images de la plateforme : {{count}}",
         "platformApplies_other": "Images de la plateforme : {{count}}",
-        "uploadError": "Le ZIP d'images n'a pas pu être déposé"
+        "uploadError": "Le ZIP d'images n'a pas pu être déposé",
+        "limit": "ZIP d'images JPEG, PNG, SVG, WebP ou GIF, {{size}} Mo maximum.",
+        "tooLarge": "Ce ZIP dépasse {{size}} Mo.",
+        "replacementPreparing": "Préparation de {{name}} en cours… La bibliothèque actuelle reste utilisée.",
+        "replacementFailed": "La préparation de {{name}} a échoué. La bibliothèque actuelle reste utilisée.",
+        "removeConfirm": {
+          "title": "Retirer la bibliothèque d'images ?",
+          "message": "Les agents ne pourront plus utiliser les images de {{name}}. Un remplacement en cours de préparation est aussi abandonné.",
+          "confirm": "Retirer",
+          "cancel": "Annuler"
+        },
+        "reasons": {
+          "unsupported_format": "format non pris en charge",
+          "too_many_images": "trop d'images dans le ZIP (2000 maximum)",
+          "file_too_large": "fichier de plus de 20 Mo",
+          "library_too_large": "la bibliothèque dépasse 60 Mo d'images",
+          "not_an_image": "image illisible ou non conforme",
+          "unreadable": "fichier illisible"
+        }
       }
     }
   },
@@ -2088,7 +2109,6 @@
         "copyChatLink": "Copier le lien de la conversation",
         "conversationId": "Identifiant de conversation",
         "teamId": "Identifiant d'équipe",
-        "turns": "Tours",
         "turnNumber": "Tour {{number}}",
         "capturedTurn": "Tour capturé",
         "turnSummary": "Résumé du tour",
