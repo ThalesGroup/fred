@@ -3969,7 +3969,15 @@ grip on the left edge, bounds 320–900px capped at 45vw, width persisted per
 `persistKey` — the legacy chat's `ResizablePaneShell` UX ported to the rework.
 `CapabilitySidePanelHost` enables it with one shared key, so the
 writable-document editor and the PPT preview panels share a persisted width.
-Hidden below the 720px breakpoint (push drawers go fixed full-width there).
+Hidden below the 768px breakpoint (push drawers go fixed full-width there).
+
+Generated file panels share an expand and restore action beside their close
+button. The expanded drawer takes the full conversation area, including the
+space used by the launcher rail, while the left sidebar retains its state.
+The previous split width and the open file are preserved on restore. In
+narrow windows the drawer already fills the viewport. Word and PowerPoint
+scale their PDF canvas resolution down on very wide displays to cap memory
+use while the displayed page follows the panel width.
 
 Opt-in **floating-card** variant (`floating` prop, push layout, 2026-08-06): the panel detaches
 into a card inset from every edge — single `outline-muted` 1px border, `--radius-m` (16px)

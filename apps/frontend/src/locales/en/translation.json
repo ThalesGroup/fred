@@ -132,6 +132,8 @@
     }
   },
   "capability": {
+    "expandPanelWidth": "Expand panel",
+    "restorePanelWidth": "Restore split view",
     "panelLoadFailed": "This panel could not load. Reload the page.",
     "web_research": {
       "name": "Search the web",
@@ -6695,7 +6697,7 @@
         },
         "panels": {
           "title": "Conversation panels",
-          "body": "This column opens what comes with the exchange: attachments, documents the agent produced and the details of its reasoning. A button only shows up when there is something to display."
+          "body": "This column opens what comes with the exchange: attachments, documents the agent produced and the details of its reasoning. A button only shows up when there is something to display. In a wide window, use Expand panel beside the close button to give a generated file the full conversation area."
         },
         "newConversation": {
           "title": "New conversation",

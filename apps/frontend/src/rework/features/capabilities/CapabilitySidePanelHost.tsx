@@ -31,6 +31,8 @@ import { useTranslation } from "react-i18next";
 import { useChatNavRoom } from "@core/hooks/useChatNavPanel";
 import { useDispatch } from "react-redux";
 import type { TFunction } from "i18next";
+import IconButton from "@shared/atoms/IconButton/IconButton";
+import { Tooltip } from "@shared/atoms/Tooltip/Tooltip";
 import { InlineDrawer } from "@shared/molecules/InlineDrawer/InlineDrawer";
 import { Spinner } from "@shared/atoms/Spinner/Spinner";
 import { findSidePanel, sidePanelsForCapabilities, type SidePanelEntry } from "./sidePanelRegistry";
@@ -103,11 +105,18 @@ const titleOf = (t: TFunction, entry: SidePanelEntry): string =>
 
 // A pane that fails to load or render stays inside its drawer instead of
 // tearing down the whole chat page through the router's error element.
-class PaneErrorBoundary extends Component<{ fallback: ReactNode; children: ReactNode }, { failed: boolean }> {
+class PaneErrorBoundary extends Component<
+  { fallback: ReactNode; children: ReactNode; onError: () => void },
+  { failed: boolean }
+> {
   state = { failed: false };
 
   static getDerivedStateFromError() {
     return { failed: true };
+  }
+
+  componentDidCatch() {
+    this.props.onError();
   }
 
   render() {
@@ -147,6 +156,9 @@ export function CapabilitySidePanelHost({ capabilityIds, activeKey, onActiveKeyC
   // animation dead. Swapping panels on an open drawer is immediate (no slide).
   // Rationale: COMPONENT-UX.md.
   const [rendered, setRendered] = useState<SidePanelEntry | null>(active);
+  const [fullWidth, setFullWidth] = useState(false);
+  useEffect(() => setFullWidth(false), [active, sessionId]);
+
   useEffect(() => {
     if (!active) {
       if (!rendered) return;
@@ -162,6 +174,23 @@ export function CapabilitySidePanelHost({ capabilityIds, activeKey, onActiveKeyC
   }, [active, rendered]);
 
   const shown = rendered ?? active;
+  const widthLabel = t(fullWidth ? "capability.restorePanelWidth" : "capability.expandPanelWidth");
+  const widthAction = (
+    <span className={styles.widthAction}>
+      <Tooltip text={widthLabel} dismissOnClick>
+        <IconButton
+          variant="icon"
+          size="small"
+          icon={{ category: "outlined", type: fullWidth ? "fullscreen_exit" : "fullscreen" }}
+          aria-label={widthLabel}
+          onClick={(event) => {
+            event.currentTarget.focus({ preventScroll: true });
+            setFullWidth((expanded) => !expanded);
+          }}
+        />
+      </Tooltip>
+    </span>
+  );
   const paneLoading = (
     <div className={styles.paneLoading} data-pane-loading>
       <Spinner />
@@ -190,7 +219,9 @@ export function CapabilitySidePanelHost({ capabilityIds, activeKey, onActiveKeyC
           // A pane with its own header owns the whole column, insets included.
           hideHeader={shown?.ownsHeader ?? false}
           flushBody={shown?.ownsHeader ?? false}
+          headerActions={shown?.ownsHeader ? undefined : widthAction}
           layout="push"
+          fullWidth={fullWidth}
           // Every capability panel opens at half of the chat body.
           resizable={{
             persistKey: "capability-side-panel",
@@ -205,6 +236,7 @@ export function CapabilitySidePanelHost({ capabilityIds, activeKey, onActiveKeyC
             // the first open of a page load — which is why the placeholder
             // cannot live here alone.
             <PaneErrorBoundary
+              onError={() => setFullWidth(false)}
               key={`${rendered.capabilityId}:${rendered.widget}`}
               fallback={
                 <div className={styles.paneLoading} role="alert">
@@ -213,7 +245,11 @@ export function CapabilitySidePanelHost({ capabilityIds, activeKey, onActiveKeyC
               }
             >
               <Suspense fallback={paneLoading}>
-                <rendered.Component capabilityId={rendered.capabilityId} onClose={() => onActiveKeyChange(null)} />
+                <rendered.Component
+                  capabilityId={rendered.capabilityId}
+                  onClose={() => onActiveKeyChange(null)}
+                  headerActions={rendered.ownsHeader ? widthAction : undefined}
+                />
               </Suspense>
             </PaneErrorBoundary>
           ) : (

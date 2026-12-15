@@ -847,7 +847,7 @@ function SpreadsheetView({ preview, locale }: { preview: SpreadsheetPreview; loc
   );
 }
 
-export function SpreadsheetPane({ onClose }: CapabilitySidePanelProps) {
+export function SpreadsheetPane({ onClose, headerActions }: CapabilitySidePanelProps) {
   const { t, i18n } = useTranslation();
   const current = useSessionSpreadsheet();
   const load = useSpreadsheetPreview(current?.preview_url);
@@ -863,6 +863,7 @@ export function SpreadsheetPane({ onClose }: CapabilitySidePanelProps) {
           {current?.file_name ?? t("capability.spreadsheet.untitled")}
         </span>
         {current && <SpreadsheetDownloadButton href={current.xlsx_download_url} fileName={current.file_name} />}
+        {headerActions}
         <IconButton
           variant="icon"
           size="medium"

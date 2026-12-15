@@ -20,7 +20,7 @@
 // skipped so a frontend build older than a pod never crashes on new parts.
 
 import type { ThunkDispatch, UnknownAction } from "@reduxjs/toolkit";
-import type { ComponentType } from "react";
+import type { ComponentType, ReactNode } from "react";
 import type { IconType } from "@shared/utils/Type";
 import type { RawUiPart } from "@rework/types/parts";
 import type { PendingToolCall } from "../../../slices/runtime/runtimeOpenApi";
@@ -43,6 +43,8 @@ export interface CapabilitySidePanelProps {
   capabilityId: string;
   /** Close the side-panel column (host owns open state). */
   onClose: () => void;
+  /** Shared drawer controls to render before the close button in panes with their own header. */
+  headerActions?: ReactNode;
 }
 
 /**
