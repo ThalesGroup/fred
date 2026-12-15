@@ -116,8 +116,11 @@ for the supported journey and limits.
 ## Business processes (schema 2)
 
 A business process is one YAML document with fixed levels: roles, phases with
-prerequisites (`needs`), activities with tasks, optional inputs and deliverables,
-optional checkpoints between phases, and an optional final validation. The text is the single source:
+the phases or checkpoints they follow (`needs`, guidance only), activities with
+tasks, optional inputs and deliverables, optional checkpoints between phases, and
+optional completion criteria and final deliverables. A process guides people and
+agents and shares progress; it blocks no work, and checkpoints are the only
+decisions it records. The text is the single source:
 Control Plane stores it verbatim, comments included, and validates it on every
 save with the pure `fred-business-process` library (`process` module). An invalid
 draft is saved but cannot be published or applied.
@@ -130,10 +133,13 @@ draft is saved but cannot be published or applied.
   it leaves the list and can no longer be associated, while the versions stay
   for the projects that applied them, whose copies never depend on the team row.
 - `process_instance` is a project's single copy: the applied revision the project
-  works on, a draft it adjusts, role assignments, stored facts (activity progress,
-  phase decisions, deliverable links), a state revision and its language. Statuses
-  shown in the UI (locked, ready, awaiting validation...) are derived, never
-  stored. Nothing changed in a team reaches a project without an explicit
+  works on, a draft it adjusts, role assignments, stored facts (activities
+  finished, skipped or started, checkpoint decisions, deliverable links), a state
+  revision and its language. Statuses shown in the UI are derived, never stored
+  (only the process status is denormalized for lists): an activity is in progress
+  once started from its card, once a deliverable is linked or once a document
+  sits in its deliverables folder, whoever saved it; a phase reads its status from
+  its activities. Nothing changed in a team reaches a project without an explicit
   association.
 - `process_event` is the immutable journal. Each decision carries a request id,
   unique per project, so a retried request returns the current state.
@@ -144,24 +150,31 @@ required, phases only: two decisions in a row are one decision), its decider
 roles (`by`, one or a list; none means any writer), criteria and required
 deliverables, produced by required activities upstream or expected documents.
 Phases may list checkpoints in their `needs`; validation refuses cycles,
-unknown keys and requirements no upstream required activity produces. The
-checkpoint opens once its phases are validated or skipped. One person records
+unknown keys and requirements no upstream required activity produces. A
+checkpoint can be decided at any time: its `requires` are shown to the committee
+with those not linked yet, never in its way, and the phases after a pending
+checkpoint read "decision awaited" while staying workable. One person records
 the committee's decision, with no vote per member: Go, Go with conditions
 (conditions required) or No-Go (comment required), the day, optional
 participants who must read the project, a comment and optional minutes, a live
 project document like a deliverable link. The record is a fact of the
-checkpoint in the instance state, written with the state revision; a Go with
-conditions unlocks the phases after it like a Go, a No-Go stops the process.
-Reopening the checkpoint, or a phase before it, clears the decision and every
-decision downstream, the journal and a "decision cancelled" Wiki line
-remaining. Phases are validated by any writer, once the deliverables a
-following checkpoint requires are linked. `initialize-schema` upgrades stored
-definitions after the migrations: each former phase `gate` becomes a
-checkpoint after its phase, dependent `needs` point to it, and a decided gated
-phase becomes a validated phase plus the matching checkpoint decision, taken
-from the journal. The upgrade is idempotent and keeps YAML comments.
+checkpoint in the instance state, written with the state revision. A No-Go marks
+the process stopped (`no_go`) without closing anything. Reopening a checkpoint,
+with a reason, clears that decision only; the journal and a "decision cancelled"
+Wiki line remain. The process is done once the phases it owes are done (an
+optional phase nobody started is not owed) and every checkpoint is decided.
 
-An activity receives every deliverable validated upstream (phases it
+`initialize-schema` upgrades stored definitions after the migrations, in one
+idempotent transaction that keeps YAML comments: each former phase `gate`
+becomes a checkpoint after its phase; activity `review_by` and `completion.by`
+are removed from drafts, versions and applied copies; an activity awaiting
+validation or validated becomes done, phase decisions and the final validation
+are dropped, and the leftover activities of a decided phase become skipped so
+the phase still reads done. Migration 0012 maps the former `to_validate` status
+to `done`; old journal kinds stay readable. A pasted YAML still holding a retired
+key is rejected by `deny_unknown_fields` with a message saying what changed.
+
+An activity receives every deliverable of a done activity upstream (phases it
 transitively needs, other activities of its phase) and every linked expected
 document. Declared `inputs` narrow that set and require each entry; only they
 signal a missing input. The `fred-business-process` library computes this once
@@ -177,20 +190,19 @@ references become `project/<logical name>`. A process never modifies or deletes
 an agent or a document. Team agents a process names join the project only when
 the applying person reads the team and the agent is enabled, as when added by hand.
 
-A decision belongs to whoever takes it: skipping an activity or reopening it is
-reserved to its `review_by` role, reopening a phase or a checkpoint to the
-deciders of the decided checkpoints it would clear, and the project Owner can
-always do both; without a deciding role, any writer can, as for skipping an
-optional phase. Once a phase is decided (skipped included), the links of its
-deliverables are frozen, as are those a decided checkpoint requires, and the
-draft cannot change them, until it is reopened. A link counts only while its document is a live
-project document: after a deletion the deliverable reads as not linked, while
-past decisions and the journal stay. A finished process (done or No-Go) refuses
-every action and application except reopening one of its phases or checkpoints. Each activity's
-Wiki page keeps a follow-up log of validations and reopenings, and each phase's
-page the decisions of the checkpoints after it; it never vetoes a
-decision: at the page size limit the platform drops its own oldest lines, never
-people's text, and otherwise skips the line, the journal remaining the record.
+Any writer finishes, skips or reopens an activity, finishing included when
+deliverables are missing; a reopened done activity is in progress again, a
+reopened skipped one to do. Deciding a checkpoint belongs to its `by` roles (any
+writer without one); reopening it to those roles or the project Owner. Links
+never freeze: a link counts only while its document is a live project document,
+so after a deletion the deliverable reads as not linked, while past decisions
+and the journal stay. Applying a draft is never refused: changes touching work
+or a decided checkpoint are listed to confirm. Each activity's Wiki page keeps a
+follow-up log of finishes ("Done on … by …") and reopenings, lines written for
+former validations staying, and each phase's page the decisions of the
+checkpoints after it; it never vetoes an action: at the page size limit the
+platform drops its own oldest lines, never people's text, and otherwise skips
+the line, the journal remaining the record.
 
 What the platform writes in the project's content (each activity's inputs and
 deliverables folders, the follow-up section and its lines) is in the process's
@@ -207,7 +219,8 @@ An agent with the project process capability files a deliverable the same way as
 documents: it saves a copy into the activity's deliverables folder, then proposes to
 link it. A process agent is therefore created with the document folders tools as
 well, when the organization offers them, so the two capabilities ship together. The person accepts or refuses each step on its card; the link is their own
-decision, journaled like a link made from the process page.
+decision, journaled like a link made from the process page. Agents never finish,
+skip or decide: those stay the people's actions.
 
 ## How instructions reach the model
 

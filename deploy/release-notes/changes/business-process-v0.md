@@ -36,8 +36,16 @@ Migration `0011_process_checkpoints` adds the `checkpoint_go`,
 event kinds; it adds no table or column. After the migrations, `initialize-schema`
 upgrades every stored process YAML (team drafts, published versions, project copies):
 each phase `gate` becomes a top-level checkpoint after its phase, and each decided
-gated phase becomes a validated phase plus the matching checkpoint decision. The
-upgrade is idempotent and keeps YAML comments.
+gated phase becomes the matching checkpoint decision. The upgrade is idempotent and
+keeps YAML comments.
+
+Migration `0012_process_guidance` maps the `to_validate` process status to `done`,
+narrows its check constraint to `running`, `done` and `no_go`, and drops
+`agent_action.denial`. After it, `initialize-schema` removes activity `review_by` and
+`completion.by` from every stored process YAML, maps activities awaiting validation or
+validated to done, drops phase decisions and the final validation, and marks the
+leftover activities of a decided phase skipped so it still reads done. Journal rows of
+former event kinds stay readable.
 
 Behavior changes:
 
@@ -45,19 +53,28 @@ Behavior changes:
   activities, deliverables and journal.
 - A project uses its own agents plus the team agents it has added.
 - An agent's Engagement must be reviewed by a person before the agent can be enabled.
-- A named checkpoint sits between phases: one person records Go, Go with conditions or
-  No-Go, with its day, participants, comment and minutes; the decision is written in the
-  Wiki follow-up of the phases it waits for, and can be reopened with a reason.
-- An activity receives every validated upstream deliverable and linked expected document;
-  declared `inputs` narrow and require that set.
+- A process guides and shares progress; it blocks nothing. Activities go to do, in
+  progress (automatically, when an agent conversation starts from the card or a
+  deliverable is filed), then done or skipped by any writer; there is no activity or
+  phase validation and no frozen link.
+- A named checkpoint sits between phases and is the only recorded decision: one person
+  records Go, Go with conditions or No-Go at any time, with its day, participants,
+  comment and minutes; missing required deliverables are listed, never blocking; a
+  No-Go marks the process stopped; the decision is written in the Wiki follow-up of the
+  phases it waits for, and can be reopened with a reason.
+- An activity receives every deliverable of a done upstream activity and linked expected
+  document; declared `inputs` narrow and require that set.
+- A pasted YAML with `review_by` or `completion.by` is rejected with a message saying
+  the key was retired.
 
 ## Validation
 
-- Create a process in a team, publish it, apply it to a project and validate an activity.
+- Create a process in a team, publish it, apply it to a project, launch an activity's
+  agent from its card (the activity reads In progress) and finish the activity.
 - Add a team agent to a project and start a conversation with it there.
 - Edit an agent's Engagement: the agent cannot be enabled until a person reviews it.
-- Validate a phase, then record a Go with conditions on the checkpoint after it: the next
-  phase opens and the phase's Wiki page shows the decision.
+- Record a Go with conditions on a checkpoint before its phase is done: the phase's Wiki
+  page shows the decision and the following phase no longer reads "decision awaited".
 
 These are functional acceptance steps, not a record of completed deployed validation.
 
