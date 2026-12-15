@@ -263,3 +263,16 @@ async def test_async_shutdown_shared_clients_closes_both_clients(
     assert async_client.is_closed is True
     assert http_clients._SYNC_CLIENT is None
     assert http_clients._ASYNC_CLIENT is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("enabled", [False, True])
+async def test_eval_retry_is_opt_in(
+    monkeypatch: pytest.MonkeyPatch, enabled: bool
+) -> None:
+    monkeypatch.setenv("FRED_EVAL_MODE", str(enabled).lower())
+    _, _, client = http_clients.get_shared_stack(_model_config())
+    try:
+        assert isinstance(client, http_clients.EvalModelClient) is enabled
+    finally:
+        await http_clients.async_shutdown_shared_clients()

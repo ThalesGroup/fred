@@ -24,10 +24,10 @@ observability:
     process_metrics_interval_sec: 0
 
 scheduler:
-  enabled: false
+  enabled: true
   # temporal: requires Temporal server + run-worker process
-  # memory: execute lifecycle pass in API process (no worker needed)
-  backend: temporal
+  # memory: run tasks in the API process, as for local ingestion
+  backend: memory
   temporal:
     host: localhost:7233
     namespace: default
@@ -36,6 +36,8 @@ scheduler:
     connect_timeout_seconds: 5
 
 security:
+  # Single-user SQLite stack only. Internal fork calls require a private loopback credential.
+  conversation_fork_client_id: local-dev
   m2m:
     enabled: false
     realm_url: http://localhost:8080/realms/app
@@ -54,7 +56,7 @@ security:
 
 storage:
   postgres:
-    sqlite_path: "~/.fred/control-plane/control_plane.sqlite3"
+    sqlite_path: "~/.fred/fred.sqlite3"
   content_storage:
     type: local
     root_path: "~/.fred/control-plane/content-storage"
@@ -99,6 +101,7 @@ platform:
       base_url: http://127.0.0.1:8000/fred/agents/v2
       enabled: true
       preparation_client_id: local-dev
+      preparation_enabled: true
       ingress_prefix: /fred/agents/v2
     - runtime_id: rags-agents
       base_url: http://127.0.0.1:8013/rags/agents/v2

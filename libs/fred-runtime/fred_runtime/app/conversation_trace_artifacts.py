@@ -40,6 +40,7 @@ from aiohttp import ClientPayloadError
 from fred_core.conversation_trace import (
     TRACE_HEADER_VALUE_BYTES,
     TRACE_HTTP_CHUNK_BYTES,
+    TRACE_MAX_HTTP_ATTEMPTS,
     TRACE_MAX_NORMALIZATION_REWRITES,
     TRACE_MAX_SSE_RELAY_SAMPLES,
     EvidenceReference,
@@ -865,6 +866,12 @@ class ModelHttpCapture:
                 )
 
     def begin(self, request: HttpRequest) -> HttpAttempt | None:
+        # A local evaluation may wait through arbitrarily many rejections.
+        if self.attempts >= TRACE_MAX_HTTP_ATTEMPTS and request.extensions.get(
+            "fred.eval_retry"
+        ):
+            self.note_snapshot_loss()
+            return None
         self.attempts += 1
         return self.buffer.begin_http(
             request, call_id=self.call_id, number=self.attempts, model=self.model

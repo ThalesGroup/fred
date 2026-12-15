@@ -24,7 +24,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import BinaryIO, List, Optional, cast  # Added 'cast' here
 
-from knowledge_flow_backend.core.stores.content.base_content_store import BaseContentStore, FileMetadata, StoredObjectInfo
+from knowledge_flow_backend.core.stores.content.base_content_store import BaseContentStore, DocumentFileSelector, FileMetadata, StoredObjectInfo
 
 logger = logging.getLogger(__name__)
 
@@ -163,11 +163,20 @@ class FileSystemContentStore(BaseContentStore):
         """
         return open(self.document_root / document_uid / "output" / "media" / media_id, "rb")
 
-    def get_local_copy(self, document_uid: str, destination_dir: Path) -> Path:
+    def get_local_copy(self, document_uid: str, destination_dir: Path, *, select_files: DocumentFileSelector | None = None) -> Path:
+        """Copy the selected stored paths into the worker's directory."""
         source_dir = self.document_root / document_uid
         if not source_dir.exists():
             raise FileNotFoundError(f"No stored document for: {document_uid}")
-        shutil.copytree(source_dir, destination_dir, dirs_exist_ok=True)
+        if select_files is None:
+            shutil.copytree(source_dir, destination_dir, dirs_exist_ok=True)
+            return destination_dir
+
+        paths = [file.relative_to(source_dir) for file in source_dir.rglob("*") if file.is_file()]
+        for relative_path in select_files(paths):
+            target_path = destination_dir / relative_path
+            target_path.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(source_dir / relative_path, target_path)
         return destination_dir
 
     def _get_primary_file_path(self, document_uid: str) -> Path:

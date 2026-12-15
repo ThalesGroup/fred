@@ -132,6 +132,48 @@ def _sidecar(tmp_path, issuer: str, audiences: list[str], delegation: object):
 
 
 @pytest.mark.parametrize(
+    "user_enabled,m2m_enabled",
+    [(False, False), (True, True), (True, False), (False, True)],
+)
+def test_make_delegation_follows_selected_authentication(
+    tmp_path, monkeypatch, user_enabled, m2m_enabled
+):
+    from fred_pod.common.config_loader import _load_local_delegation
+    from fred_pod.security.structure import SecurityConfiguration
+
+    issuer = "http://issuer/realm"
+    client = {"realm_url": issuer, "client_id": "app"}
+    security = SecurityConfiguration.model_validate(
+        {
+            "user": {**client, "enabled": user_enabled},
+            "m2m": {**client, "enabled": m2m_enabled},
+        }
+    )
+    config = SimpleNamespace(security=security)
+    monkeypatch.delenv("FRED_LOCAL_DELEGATION_FILE", raising=False)
+    sidecar = _sidecar(tmp_path, issuer, ["fred-delegation"], {"act_for_people": True})
+    monkeypatch.setenv("FRED_MAKE_DELEGATION_FILE", str(sidecar))
+    _load_local_delegation(config)
+    assert security.delegation.act_for_people is (user_enabled or m2m_enabled)
+
+    _sidecar(
+        tmp_path, "http://wrong/realm", ["fred-delegation"], {"act_for_people": True}
+    )
+    if user_enabled or m2m_enabled:
+        with pytest.raises(ValueError, match="issuer/audience"):
+            _load_local_delegation(config)
+    else:
+        _load_local_delegation(config)
+        assert not security.delegation.in_use
+
+    monkeypatch.setenv("FRED_LOCAL_DELEGATION_FILE", "")
+    _load_local_delegation(config)
+    monkeypatch.setenv("FRED_LOCAL_DELEGATION_FILE", str(sidecar))
+    with pytest.raises(ValueError, match="issuer/audience"):
+        _load_local_delegation(config)
+
+
+@pytest.mark.parametrize(
     "issuer,audience",
     [("http://other/realm", "fred-delegation"), ("http://issuer/realm", "other")],
 )

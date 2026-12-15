@@ -310,7 +310,7 @@ describe("AgentFormModal + creation assistant (real body and dialog)", () => {
     });
   });
 
-  it("saves a pack exclusion and an inherited tool's custom settings", async () => {
+  it("locks required tools while saving their custom settings", async () => {
     const onSubmit = renderModal(undefined, {
       ...TEMPLATE,
       inherited_capability_ids: ["spreadsheet", "document_extract"],
@@ -334,17 +334,19 @@ describe("AgentFormModal + creation assistant (real body and dialog)", () => {
     });
 
     await click("rework.teams.formAgent.sections.tools");
-    const spreadsheet = buttonWith("rework.teams.formAgent.capabilities.packs.spreadsheet.title");
-    expect(spreadsheet.getAttribute("aria-checked")).toBe("true");
-    act(() => spreadsheet.click());
-    expect(spreadsheet.getAttribute("aria-checked")).toBe("false");
+    expect(buttonWith("rework.teams.formAgent.capabilities.packs.spreadsheet.title")).toBeUndefined();
+    expect(document.body.textContent).toContain("rework.teams.formAgent.capabilities.requiredSection");
 
     act(() =>
       document
         .querySelector<HTMLInputElement>('input[aria-label="rework.teams.formAgent.capabilities.viewToggle.aria"]')!
         .click(),
     );
-    expect(document.querySelector<HTMLInputElement>('input[aria-label="Spreadsheet"]')!.checked).toBe(false);
+    const spreadsheet = document.querySelector<HTMLInputElement>('input[aria-label="Spreadsheet"]')!;
+    expect(spreadsheet.checked).toBe(true);
+    expect(spreadsheet.disabled).toBe(true);
+    act(() => spreadsheet.click());
+    expect(spreadsheet.checked).toBe(true);
     const confirmation = [...document.querySelectorAll("label")]
       .find((label) => label.textContent?.includes("Confirm extraction"))!
       .querySelector<HTMLInputElement>("input")!;
@@ -359,55 +361,50 @@ describe("AgentFormModal + creation assistant (real body and dialog)", () => {
     await click("rework.create");
     expect(onSubmit).toHaveBeenCalledWith(
       expect.objectContaining({
-        selectedCapabilityIds: ["document_extract"],
-        excludedInheritedCapabilityIds: ["spreadsheet"],
+        selectedCapabilityIds: [],
         capabilityConfigValues: { document_extract: { require_confirmation: false } },
       }),
     );
   });
 
-  it.each([true, false])(
-    "preserves the Advanced diagram choice (%s) when applying suggested tools",
-    async (checked) => {
-      const onSubmit = renderModal(undefined, {
-        ...TEMPLATE,
-        inherited_capability_ids: ["technical_diagram"],
-        available_capabilities: [
-          ...(TEMPLATE.available_capabilities ?? []),
-          {
-            id: "technical_diagram",
-            version: "1",
-            name: "Technical diagrams",
-            description: "Editable draw.io diagrams",
-            icon: "schema",
-          },
-        ],
-      });
+  it("preserves a required diagram tool when applying suggested tools", async () => {
+    const onSubmit = renderModal(undefined, {
+      ...TEMPLATE,
+      inherited_capability_ids: ["technical_diagram"],
+      available_capabilities: [
+        ...(TEMPLATE.available_capabilities ?? []),
+        {
+          id: "technical_diagram",
+          version: "1",
+          name: "Technical diagrams",
+          description: "Editable draw.io diagrams",
+          icon: "schema",
+        },
+      ],
+    });
 
-      await click("rework.teams.formAgent.sections.tools");
-      const advanced = document.querySelector<HTMLInputElement>(
-        'input[aria-label="rework.teams.formAgent.capabilities.viewToggle.aria"]',
-      )!;
-      act(() => advanced.click());
-      const diagram = () => document.querySelector<HTMLInputElement>('input[aria-label="Technical diagrams"]')!;
-      expect(diagram().checked).toBe(true);
-      if (!checked) act(() => diagram().click());
+    await click("rework.teams.formAgent.sections.tools");
+    const advanced = document.querySelector<HTMLInputElement>(
+      'input[aria-label="rework.teams.formAgent.capabilities.viewToggle.aria"]',
+    )!;
+    act(() => advanced.click());
+    const diagram = () => document.querySelector<HTMLInputElement>('input[aria-label="Technical diagrams"]')!;
+    expect(diagram().checked).toBe(true);
+    expect(diagram().disabled).toBe(true);
 
-      await applyDraftThroughDialog();
-      expect(diagram().checked).toBe(checked);
+    await applyDraftThroughDialog();
+    expect(diagram().checked).toBe(true);
 
-      await click("rework.teams.formAgent.sections.commitments");
-      typeInto(
-        inputLabelled("rework.teams.formAgent.fields.usageStatement.label") as HTMLTextAreaElement,
-        "Internal use.",
-      );
-      await click("rework.create");
-      expect(onSubmit).toHaveBeenCalledWith(
-        expect.objectContaining({
-          selectedCapabilityIds: ["team_wiki"],
-          excludedInheritedCapabilityIds: checked ? undefined : ["technical_diagram"],
-        }),
-      );
-    },
-  );
+    await click("rework.teams.formAgent.sections.commitments");
+    typeInto(
+      inputLabelled("rework.teams.formAgent.fields.usageStatement.label") as HTMLTextAreaElement,
+      "Internal use.",
+    );
+    await click("rework.create");
+    expect(onSubmit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        selectedCapabilityIds: ["team_wiki"],
+      }),
+    );
+  });
 });

@@ -320,6 +320,17 @@ export type ChatSseCallbacks = {
   flushPendingWrites?: (sessionId: string) => Promise<boolean>;
 };
 
+function currentTurnOptions(
+  options: RuntimeExecuteRequest["turn_options"],
+  preparation: ExecutionPreparation,
+): RuntimeExecuteRequest["turn_options"] {
+  const available = preparation.capability_base_urls;
+  if (!options || !available) return options;
+  return Object.fromEntries(
+    Object.entries(options).filter(([id]) => Object.prototype.hasOwnProperty.call(available, id)),
+  );
+}
+
 /**
  * SSE chat transport for managed agent instances.
  *
@@ -1432,7 +1443,7 @@ export function useChatSse(
             session_id: sessionId,
             ...(pendingMessageId ? { pending_message_id: pendingMessageId } : {}),
             runtime_context: effectiveContext,
-            ...(turnOptions ? { turn_options: turnOptions } : {}),
+            ...(turnOptions ? { turn_options: currentTurnOptions(turnOptions, prep) } : {}),
             ...(choice ? { interrupted_action: choice.action, interruption_id: choice.interruptionId ?? null } : {}),
           },
           prep.execute_stream_url,
@@ -1641,7 +1652,7 @@ export function useChatSse(
               },
               prep,
             ),
-            turn_options: turnOptions,
+            turn_options: currentTurnOptions(turnOptions, prep),
             resume_payload: batchAnswers
               ? {
                   answers: batchAnswers.map(

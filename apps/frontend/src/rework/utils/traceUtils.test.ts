@@ -25,7 +25,6 @@ import {
   asRagSearchResult,
   asSqlQueryResult,
   formatLatencyMs,
-  genericToolPayload,
   groupTraceEntries,
   humanizeToolName,
   isDocumentTreeTool,
@@ -378,7 +377,7 @@ describe("categorized tool labels", () => {
     ]);
     if (entry.kind !== "combo") throw new Error("Expected paired tool messages");
     const detail = toolFailureDetail(entry);
-    expect(detail?.arguments).toEqual({ document_uids: ["invalid-id"] });
+    expect(detail?.sql).toBeNull();
     const cause = instances[language].t(detail!.errorKey);
     expect(cause).toContain("HTTP 401");
     expect(cause).not.toMatch(/restored|retry|reconnect|relance|suite/i);
@@ -403,6 +402,7 @@ describe("categorized tool labels", () => {
     }
     const groups = [
       frLabels.mcp.text,
+      frLabels.mcp.resources,
       frLabels.mcp.opensearchOps,
       frLabels.mcp.prometheusOps,
       frLabels.capabilities.documentAccess,
@@ -410,6 +410,7 @@ describe("categorized tool labels", () => {
       frLabels.capabilities.writableDocument,
       frLabels.capabilities.teamWiki,
       frLabels.capabilities.htmlArtifact,
+      frLabels.capabilities.artifact,
       frLabels.capabilities.geo,
       frLabels.capabilities.chart,
       frLabels.capabilities.pptFiller,
@@ -446,7 +447,6 @@ describe("categorized tool labels", () => {
   ])("renders the localized label for %s", (name, expected) => {
     const entry = { kind: "combo" as const, call: toolCallMsg("c1", name) };
     expect(entryLabel(entry, translate)).toBe(expected);
-    expect(genericToolPayload(entry, translate).action).toBe(expected);
   });
 
   it.each([

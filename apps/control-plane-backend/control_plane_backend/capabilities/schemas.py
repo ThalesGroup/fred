@@ -55,7 +55,7 @@ class CapabilityEnablementItem(BaseModel):
     )
     agent_default: bool | None = Field(
         default=None,
-        description="Automatic inclusion in eligible agents. Null means the tool cannot be inherited.",
+        description="Mandatory inclusion on eligible agents. Null means auto-add is unavailable for this tool.",
     )
     enabled_team_ids: list[str] = Field(
         default_factory=list,

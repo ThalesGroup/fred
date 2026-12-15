@@ -84,6 +84,10 @@
   width: var(--drawer-width);
 }
 
+.drawer[data-full-width="true"] {
+  flex-basis: 100%;
+}
+
 .drawer[data-layout="rail"] {
   display: flex;
   position: relative;
@@ -190,6 +194,10 @@
 
 .drawer[data-layout="push"]:not([data-open="true"]) .panel {
   opacity: 0;
+}
+
+.drawer[data-full-width="true"] .panel {
+  width: 100%;
 }
 
 /* ── Drag-to-resize handle (push + `resizable`) ───────────────────────────

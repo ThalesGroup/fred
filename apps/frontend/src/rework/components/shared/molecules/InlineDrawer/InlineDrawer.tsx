@@ -69,6 +69,8 @@ export interface InlineDrawerProps {
    * rest of the content lives in a sibling `flex: 1` column.
    */
   layout?: "overlay" | "push" | "rail";
+  /** Fill the parent row while open (push layout). */
+  fullWidth?: boolean;
   /** Icon shown by a rail's launcher while collapsed. */
   railIcon?: IconButtonProps["icon"];
   railExpandLabel?: string;
@@ -112,6 +114,7 @@ export function InlineDrawer({
   duration,
   compactHeader = false,
   layout = "overlay",
+  fullWidth = false,
   railIcon,
   railExpandLabel,
   railCollapseLabel,
@@ -138,6 +141,7 @@ export function InlineDrawer({
     paneRef: drawerRef,
   });
   const resizeEnabled = resizable !== undefined && (layout === "push" || layout === "rail");
+  const fillsRow = layout === "push" && open && fullWidth;
   const openFraction = resizable?.openFraction;
   const onOpening = resizable?.onOpening;
   const { setWidth } = resize;
@@ -201,6 +205,7 @@ export function InlineDrawer({
         data-open={open}
         data-tour={open ? tourAnchor : undefined}
         data-layout={layout}
+        data-full-width={fillsRow || undefined}
         data-compact-header={compactHeader ? "true" : undefined}
         data-title-size={titleSize}
         data-dragging={resizeEnabled && resize.dragging ? "true" : undefined}
@@ -216,7 +221,7 @@ export function InlineDrawer({
           } as React.CSSProperties
         }
       >
-        {resizeEnabled && (layout !== "rail" || open) && (
+        {resizeEnabled && !fillsRow && (layout !== "rail" || open) && (
           <div
             className={styles.resizeHandle}
             role="separator"

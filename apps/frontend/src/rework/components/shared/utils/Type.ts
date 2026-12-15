@@ -125,6 +125,7 @@ export const materialIcons = [
   "call_split",
   "drive_file_move",
   "fit_width",
+  "fit_screen",
   "fullscreen",
   "fullscreen_exit",
   "error",

@@ -476,30 +476,28 @@ All backends rely on `.env` files for secrets and `configuration.yaml` / `models
 
 ### Start Fred components
 
-```bash
-# standalone mode (single-process backend: control-plane + agentic + knowledge-flow)
-make run-app
-```
+The three development APIs share `~/.fred/fred.sqlite3`. The first run creates
+a fresh database if it is missing. Existing shared databases are upgraded in
+place. The former per-service files stay untouched and their data is not
+imported. Set `OPENSEARCH_PASSWORD` in the Knowledge Flow
+`.env` file for its configured OpenSearch block. See the [SQLite upgrade guide](docs/swift/ops/migrations/shared-development-sqlite.md).
 
 ```bash
-# split APIs mode (agentic:8000, knowledge-flow:8111, control-plane:8222)
-make run-multi
+# Select SQLite even when .env was prepared for Docker Compose.
+export CONFIG_FILE=./config/configuration.yaml
+# Upgrade all schemas in order, then start the APIs and frontend.
+make run HOST=127.0.0.1
 ```
 
-```bash
-# default command (alias of `run-app`)
-make run
-```
+In VS Code, both **All Services [env local]** and **All Services [env server]**
+use the backend profiles selected by their `config/.env` files. Use a shared
+PostgreSQL database with Temporal for these profiles. Both tasks start the APIs,
+workers and Vite without migrations. The local task binds the APIs and Vite to
+loopback. For a database that needs a schema upgrade, run `make db-upgrade`
+separately with the intended backend profiles.
 
-```bash
-# backward-compatible alias
-make run-app-multi
-```
-
-```bash
-# split APIs mode + all Temporal workers (requires Temporal running)
-make run-multi-workers
-```
+Before starting services individually, run `make db-upgrade` at the root.
+Keep the same `CONFIG_FILE` export in each terminal for SQLite.
 
 Run a single backend API from repository root:
 

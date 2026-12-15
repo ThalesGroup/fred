@@ -21,6 +21,7 @@ import asyncio
 import atexit
 import ipaddress
 import logging
+import os
 import threading
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -33,6 +34,7 @@ from fred_core.model.diagnostics import (
     observe_async_model_response,
     observe_model_response,
 )
+from fred_core.model.eval_http import EvalModelClient
 from fred_core.model.streamed_tool_call_ids import (
     AsyncToolCallIdTransport,
     ToolCallIdTransport,
@@ -305,7 +307,12 @@ def get_shared_stack(
                 event_hooks={"response": [observe_model_response]},
             )
             try:
-                async_client = httpx.AsyncClient(
+                client_type = (
+                    EvalModelClient
+                    if os.getenv("FRED_EVAL_MODE", "").lower() == "true"
+                    else httpx.AsyncClient
+                )
+                async_client = client_type(
                     transport=AsyncToolCallIdTransport(
                         httpx.AsyncHTTPTransport(limits=requested.limits)
                     ),

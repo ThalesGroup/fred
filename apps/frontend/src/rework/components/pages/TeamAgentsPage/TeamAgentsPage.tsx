@@ -360,7 +360,6 @@ export default function TeamAgentsPage() {
           ? (payload.tuningFieldValues as AgentRequestTuningFieldValues)
           : undefined,
       capability_ids: payload.templateHasCapabilities ? payload.selectedCapabilityIds : undefined,
-      excluded_inherited_capability_ids: payload.excludedInheritedCapabilityIds,
       capability_config_values:
         payload.templateHasCapabilities && Object.keys(payload.capabilityConfigValues).length > 0
           ? (payload.capabilityConfigValues as AgentRequestCapabilityConfigValues)
@@ -417,7 +416,6 @@ export default function TeamAgentsPage() {
           ? (payload.tuningFieldValues as AgentRequestTuningFieldValues)
           : undefined,
       capability_ids: payload.templateHasCapabilities ? payload.selectedCapabilityIds : undefined,
-      excluded_inherited_capability_ids: payload.excludedInheritedCapabilityIds,
       capability_config_values:
         payload.templateHasCapabilities && Object.keys(payload.capabilityConfigValues).length > 0
           ? (payload.capabilityConfigValues as AgentRequestCapabilityConfigValues)

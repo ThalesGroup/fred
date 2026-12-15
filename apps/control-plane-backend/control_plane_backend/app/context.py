@@ -40,7 +40,10 @@ from fred_core.scheduler import (
     TemporalClientProvider,
     resolve_scheduler_backend,
 )
+from fred_core.security.fork_workload import uses_loopback_credential
+from fred_core.security.structure import LOCAL_DEV_CLIENT_ID
 from fred_core.sql import create_async_engine_from_config
+from fred_core.sql.bounded_work import BoundedSqlWork
 from fred_core.store import (
     ContentStore,
     GcsContentStore,
@@ -166,6 +169,7 @@ class ApplicationContext:
         self._evaluation_store: EvaluationStore | None = None
         self._service_token_provider: M2MTokenProvider | None = None
         self._runtime_http_client: httpx.AsyncClient | None = None
+        self.conversation_search_work = BoundedSqlWork(8, queued=8)
         self._kpi_tasks: list[asyncio.Task[None]] = []
 
     def _resolve_policy_catalog_path(self) -> Path:
@@ -443,8 +447,24 @@ class ApplicationContext:
         shutdown owns closing it.
         """
         if self._runtime_http_client is None:
+            local_preparations = (
+                self.configuration.scheduler.enabled
+                and self.get_scheduler_backend() == SchedulerBackend.MEMORY
+                and any(
+                    source.enabled
+                    and source.preparation_enabled
+                    and source.preparation_client_id == LOCAL_DEV_CLIENT_ID
+                    for source in self.configuration.platform.runtime_catalog_sources
+                )
+            )
             self._runtime_http_client = httpx.AsyncClient(
-                timeout=_RUNTIME_HTTP_TIMEOUT_SECONDS
+                timeout=_RUNTIME_HTTP_TIMEOUT_SECONDS,
+                # Never route private loopback credentials through an environment proxy.
+                trust_env=not local_preparations
+                and not uses_loopback_credential(
+                    self.configuration.security,
+                    self.configuration.storage.postgres.sqlite_path,
+                ),
             )
         return self._runtime_http_client
 

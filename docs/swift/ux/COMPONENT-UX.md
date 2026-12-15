@@ -727,6 +727,21 @@ _(none)_
 **Spec:** [`CHAT-COMPONENT-SPECS.md §1`](../design/CHAT-COMPONENT-SPECS.md)
 **Status:** `Functional`
 
+The document reading row shows the file name next to the localized action. The
+detail drawer shows it under Request. Both can use the conversation's attachment
+inventory in chat and recorded sources or document search and tree results in
+chat and replay. For a successful corpus read with no recorded file name, the
+owner's chat can resolve it via the document metadata API. Unresolved references
+use the generic action in the row.
+
+For a document read in parts, the tool action and a short reading label share
+the first line in chat and replay. The file name appears below when available.
+A passage is marked as already read when an earlier completed call in the same
+turn returned the same text at the same position in that file. The generic
+reading label covers calls launched in parallel and replay windows that lack
+enough history to distinguish the step. A complete single read uses the usual
+row.
+
 #### Open UX issues
 
 - **Column width** — `ThoughtTrace` is now in a fixed 210px left column alongside the agent
@@ -1011,13 +1026,6 @@ how `ThoughtTrace` trims the rail when a reasoning row opens or closes the seque
   - SSE consumption) — a reasonable fast-follow, not required for the current fix since
     `content` already carries enough to render useful citations.
 
-- **Unrecognized-tool fallback still raw JSON** — two content shapes (SQL
-  `{sql_query, rows, error}`, RAG `{query, hits}`) plus two named first-party tools
-  (`summarize_document`, `list_document_tree`, see Resolved below) are recognized; any
-  other tool still falls back to the redacted `{action, status, latency}` JSON view.
-  Intentional (see Resolved below) but the list of recognized tools/shapes may need to
-  grow as more tools are added.
-
 #### Resolved
 
 - **Single page-level instance (2026-06-18)** — the panel state is lifted to `ManagedChatPage`
@@ -1032,6 +1040,29 @@ how `ThoughtTrace` trims the rail when a reasoning row opens or closes the seque
   render header + conclusion only — no "no reasoning text" placeholder.
 
 - **Close affordance** — `InlineDrawer` already uses the `Icon`-atom close button.
+
+- **Readable tool details (2026-12-11)** - status and duration stay in the
+  header. The drawer reads request keys and structured response values from
+  the recorded payload. It uses the shared monospace font for top-level scalar
+  fields and shows the first line of text values. Dedicated previews and
+  useful result fields are visible on open. Wider sets of fields reveal more
+  entries in batches.
+  The request heading reads `Requête` in French. Empty and unfinished calls
+  carry a localized explanation. Failures show an approved diagnostic when
+  available. The chat and trace replay use the same renderer.
+  The advanced chat tutorial points to these details.
+
+- **Document, PostgreSQL and PowerPoint results (2026-12-11)** - document reads
+  show the recorded character range, the total length and any continuation
+  position. Extractions show a short preview, the reported counts and any
+  processing limitation. PostgreSQL shows catalog entries with their estimated
+  row counts and column types, and previews query results in the returned column
+  order. The result states when PostgreSQL truncated or omitted data.
+  PowerPoint shows the requested work and the delivered file and PDF availability.
+  The slide list uses the deck preview's build notes. It shows up to ten slides
+  initially, with a button for any remaining slides. Saved tool details show the
+  list when the reply's preview identifies a single delivery with a matching
+  filename and slide count in the same exchange.
 
 - **Native web research view (2026-10-06)** — `web_search` and `fetch_url`
   get their own label, show the query or public URL on the row with
@@ -1050,9 +1081,8 @@ how `ThoughtTrace` trims the rail when a reasoning row opens or closes the seque
   #1774/CHAT-13). Two common, specifically useful content shapes are now recognized and
   rendered richly: a tabular/SQL result (`{sql_query, rows, error}`) shows the executed SQL
   plus a row-count and preview; a RAG/vector-search result (`{query, hits}`) shows the
-  search query plus retrieved sources via the existing `SourcesPanel` molecule. Any other
-  tool shape still falls back to the original redacted view - see
-  `RUNTIME-EXECUTION-CONTRACT.md` §8.21.
+  search query plus retrieved sources via the existing `SourcesPanel` molecule.
+  See `RUNTIME-EXECUTION-CONTRACT.md` §8.21 for the wire contract.
 
 - **Responsive tabular inspection (2026-11-12)** - SQL details show the query first and
   a JSON response preview with the existing syntax colors, initially limited to ten rows
@@ -1131,18 +1161,16 @@ how `ThoughtTrace` trims the rail when a reasoning row opens or closes the seque
   tabs/devices remain independent; no extra history requests are added.
   Mechanism: `core/hooks/backgroundTurns.ts`.
 
-- **Monaco replaced by `CodeBlock`, single header copy action (2026-07-22)** — manual UI
+- **SQL and row preview formatting (2026-07-22)** — manual UI
   testing found the Monaco JSON pane (forced `vs-dark`, editor chrome, imposed fixed
   heights — the theme open issue above) heavy for what's often a 3-line payload, and each
   view had its own scattered copy button. `MonacoPane` is no longer used anywhere in this
   drawer (nor anywhere else in the frontend — the atom, `@monaco-editor/react`, and
-  `monaco-editor` were removed from the codebase entirely). `InlineDrawer` gained a
-  `headerActions` slot (next to the close button) that now hosts a single copy action:
-  the SQL query text for the SQL view, the curated JSON for the generic fallback, nothing
-  for the RAG view (sources are browsed via `SourcesPanel`, not copied as text). The
-  generic fallback and the SQL row preview render through the same lightweight `CodeBlock`
-  used for the SQL query itself (Prism syntax highlighting, no editor chrome, no imposed
-  height — the drawer body scrolls naturally instead).
+  `monaco-editor` were removed from the codebase entirely).
+  SQL queries and recorded row previews have their own copy controls. Sources are
+  browsed via `SourcesPanel`. The lightweight `CodeBlock` provides syntax
+  highlighting for SQL and its recorded row preview. The drawer body scrolls
+  naturally.
 
 ---
 
@@ -2516,6 +2544,22 @@ _(none yet)_
 
 ---
 
+### Conversation search in `ChatList`
+
+In the personal or team sidebar, the search icon sits to the right of the
+group-by-agent control. It opens a focused search dialog. Each result shows the
+agent icon and bold name, the conversation title, the message date, and an
+excerpt with the matching text in bold. Selecting it opens the matching message
+with a brief highlight. Search includes the current owner's text and code in
+delivered user messages and final replies. The dialog shows up to five results
+at a time and requests the next group in the background. The control plane
+scans the underlying history batches in that request. **Show more results**
+reveals the prepared group immediately, including a shorter final group.
+Changing the query or closing the dialog cancels the request. A timed-out
+request can resume from its last cursor. After showing the final result and
+counting all accessible history, the dialog displays the total number of
+matching messages. It reports when some history is unavailable.
+
 ### Delete confirmation in `ChatList` (2026-07-26)
 
 **Location:**
@@ -3570,6 +3614,13 @@ browser; step 2 is a full-width `ButtonGroup` tab strip (`variant="radio"`,
 - **Prompts** — every `ui.group == "Prompts"` field, unchanged content.
 - **Outils** - the Simple view offers two document packs, Attachments and Team documents, each turning on one `document_access` source (`attachments` / `team_documents`). Shared members (document access, tabular, summarize, verbatim, extract) stay while either pack is on; similarity belongs to Team documents only; turning off the last pack deselects document access. Library binding lives under Team documents. A pack reads on when document access is selected and its source is on; legacy configs are read through the source mapping on load, without rewriting the stored selection. In Advanced, the Documents card shows the two source switches first, hides the scope fields while Team documents is off (a hidden `visible_when` gate also hides its dependants), and turning off the last source deselects the card (both sources reset to on). Pack cards are compact for small screens: `radius-s`, 12px padding, a 32px icon, `title-small` / `body-small` text and 32px section headers. They have no switch: the card body is the pack's switch (`role="switch"`, pointer cursor, its own hover), and a separate full-height end segment with its own hover expands the included capabilities. The on state shows through the primary title and icon colors, and a missing admin-enabled capability shows as an error icon next to the title. Inactive pack and Advanced cards use `surface-container-low`, active ones `surface-container` with a 0.5px primary border at 70% (pack cards). Reasoning comes first; turning it on also ticks "on by default". The tab header reads "Activer des capacités pour votre agent" with a "En savoir plus" link to the Help Center Capabilities page; the info banner and the empty "Actions and integration" section are gone; Advanced switches are `small`. An agent without free selection (`supports_capabilities=false`, the Graph default) gets no capability packs: Simple lists its included capabilities under "Inclus avec cet agent" as `CapabilityCard`s with a neutral `StatusBadge` "Incluse" in place of the switch, each with its configuration (Documents keeps the Team documents library-binding control, others the `CapabilityConfigForm`); Advanced shows the same cards with the full config form; an agent that includes nothing shows one neutral empty-state line.
   The **Search the web** pack under **Data and knowledge** selects the native web research capability.
+  Capabilities required by the platform are identified in both views. The
+  Simple view groups them separately, and the Advanced selection switch is
+  disabled while the configuration remains editable. Hovering over or focusing
+  a required capability's card header shows that the platform enables it by
+  default. Document access requires at least one source while it is imposed by
+  the platform.
+
   **Technical diagrams** appears in Advanced when the current space can use it.
   Its switch starts on for new agents and keeps the creator's choice when the
   creation assistant applies suggested tools.
@@ -3923,7 +3974,15 @@ grip on the left edge, bounds 320–900px capped at 45vw, width persisted per
 `persistKey` — the legacy chat's `ResizablePaneShell` UX ported to the rework.
 `CapabilitySidePanelHost` enables it with one shared key, so the
 writable-document editor and the PPT preview panels share a persisted width.
-Hidden below the 720px breakpoint (push drawers go fixed full-width there).
+Hidden below the 768px breakpoint (push drawers go fixed full-width there).
+
+Generated file panels share an expand and restore action beside their close
+button. The expanded drawer takes the full conversation area, including the
+space used by the launcher rail, while the left sidebar retains its state.
+The previous split width and the open file are preserved on restore. In
+narrow windows the drawer already fills the viewport. Word and PowerPoint
+scale their PDF canvas resolution down on very wide displays to cap memory
+use while the displayed page follows the panel width.
 
 Opt-in **floating-card** variant (`floating` prop, push layout, 2026-08-06): the panel detaches
 into a card inset from every edge — single `outline-muted` 1px border, `--radius-m` (16px)
@@ -4160,8 +4219,11 @@ Completed assistant replies with a durable checkpoint offer **Branch from this
 reply** in their action bar. The new session uses the source title. Its sidebar
 row shows a fork icon and an indeterminate spinner while the Control Plane
 reports preparation. The branch opens automatically if the user is still
-viewing the source when the reservation returns. The chat blocks sending until
-the branch is ready, shows retryable failures inline, and links to the source
+viewing the source when the reservation returns. The same centered spinner and
+disabled composer appear for local and Temporal forks during reservation,
+preparation and the initial load of the transcript and attachments. Other conversations remain accessible. A queued command shows
+no spinner until reservation begins. The chat shows retryable failures inline
+and links to the source
 when it is available. Deleted or unavailable source labels are plain text.
 The copied transcript preserves prose and shared citations and hides file
 actions from the source session. While switching conversations, file cards
@@ -4282,8 +4344,8 @@ The bubble shows attachment chips for other file types.
 
 ### `SessionAttachmentsDrawer`
 
-Upload notices distinguish missing stored text from a shortened preview, using
-existing toast feedback and a leading note in the persisted preview. See
+Successful uploads show the ready status. The drawer renders the stored
+preview, which may be abbreviated. See
 [Reading conversation attachments](../design/DESIGN.md#reading-conversation-attachments)
 for agent behavior and conversion limits.
 
@@ -4436,6 +4498,27 @@ state in a new revision of the same tab. Earlier reply cards still open the
 revisions they delivered. The read-only preview can be panned and exports the
 displayed revision as PNG or native `.drawio`. Its renderer and supported
 shapes are served locally.
+
+### Spreadsheet preview
+
+The spreadsheet card opens a read-only workbook beside the chat. The grid
+uses the workbook's static styles and merged ranges. Its column widths and row
+heights follow the workbook dimensions, with browser text and wrapping metrics.
+Drag the right edge of a column heading or the bottom edge of a row heading to
+resize it. A divider follows the pointer, and the new size applies on release.
+A focused handle responds to the arrow keys on its axis. Hold Shift
+with an arrow to reach an adjacent handle. Double-click or press Enter to fit
+the text of the cells in that column or row. Use the same gesture or key on
+the top-left corner to fit all displayed rows and columns on the current sheet,
+with row heights measured after adjusting column widths. An individual fit uses
+cells contained within that column or row. The entire-sheet fit shares any extra
+space needed for merged cells across the affected columns or rows. A merged
+cell shows its top-left address in the formula bar, and arrow keys move past
+the merged range. The preview includes up to 2,000 rows per sheet and any
+computed totals row. It opens with the first 500 rows and lets users reveal the
+next 500 at a time. Each sheet retains its dimensions and displayed row count
+while switching tabs. Users download the Excel file to work with its native
+cells.
 
 ### `WritableDocumentPane` (writable_document capability)
 
@@ -6037,7 +6120,7 @@ so an earlier failure does not outlive a successful retry.
 ### `RichInputField` — command trigger and placeholder
 
 The trigger is an opt-in prop, not a behaviour of the field: without it a
-leading `/` is ordinary text and the component is the plain textarea it has
+leading `/` or `$` is ordinary text and the component is the plain textarea it has
 always been. Available prompt commands and skills support whitespace-boundary
 completion near the caret in every managed chat, preserving surrounding request
 text and either invocation order. Ordinary paths
@@ -6051,17 +6134,32 @@ textarea's active descendant. The consequence to know: while the menu is open
 `Tab` no longer moves focus, so `Esc` always closes it and the menu is never
 dismissable by pointer alone.
 
-The field carries a placeholder naming both what it is for and the `/` trigger,
+The field carries a placeholder naming both what it is for and the `/` and `$` triggers,
 shown whenever it is empty — focused or not. The same sentence is repeated on
 the field's accessible description, because a placeholder is neither reliably
 announced nor durable past the first keystroke.
 
 ### `CommandMenu`
 
-The menu lists its entries in up to three sections, always in this order, each
+The menu lists its entries in up to four sections, always in this order, each
 under its own heading: the conversation's team (`Team "<name>"`), the caller's
 personal space (`Personal space`), then the platform skills of the selected
-agent's runtime catalog (`Platform skills`). Personal prompt commands are
+agent's runtime catalog (`Platform skills`), then `Commands` for a standalone
+slash query. `/new` starts a fresh conversation with the same agent. `/clear`
+first asks to delete the current conversation and revokes any shared support
+access on confirmation. The existing retention window and retry policy apply.
+`/fork` uses the latest assistant reply and the same checkpoint as Branch.
+Submitting the command clears the input. During a turn it waits silently in
+the current tab for that turn and earlier queued messages, including any
+approval steps. It never enters the runtime message queue. Stopping the turn
+or leaving the conversation drops the command. If the last checkpoint remains unavailable,
+show an error without falling back to an older reply.
+
+Clicking a conversation action or selecting it with `Enter` or `Tab` runs it
+immediately through the same handler as a typed command. Typing the complete
+name closes the menu and waits for submission, even when a longer prompt matches. Inline text
+and `$` can never run these actions. Use `$` for a prompt or skill with a
+conflicting name. Personal prompt commands are
 offered whatever the agent's kind. A section with no entry, or no match for the
 typed text, is hidden with its heading; a personal chat shows one commands
 section, the personal one. Headings are sentence case, on one line, truncated
@@ -6076,9 +6174,8 @@ section the names that start with the typed text come first, the others
 follow, each group in the order the server returned. Sections keep their
 order, so the flat list stays grouped by source. The focus always starts on
 the first row shown, even when a later section holds a name starting with the
-text: one rule, no jump between sections while typing. `Enter`, `Tab` and a
-click all do the same thing: they insert the focused command in the composer
-and send nothing.
+text: one rule, no jump between sections while typing. For prompts and skills,
+`Enter`, `Tab` and a click insert the selection without sending a message.
 
 Entries preserve their owning team and id; choosing either
 homonymous prompt runs that exact prompt after completion. A typed prompt
@@ -6088,7 +6185,7 @@ prompt requires command editing or reselection rather than dispatching a homonym
 Explicit personal selections are usable while team discovery is pending.
 In the managed-chat composer, a completed recognized prompt command uses the same
 inline icon-and-name container as platform skills, in the same colours
-(`--secondary-container` / `--on-secondary-container`), its name shown with the leading slash. Its hover hint gives the full
+(`--secondary-container` / `--on-secondary-container`), its name shown with the typed prefix. Its hover hint gives the full
 prompt title, its source worded like the menu's section heading (`Personal space`, `Team "<name>"`) and its description. The token is a button that opens the prompt's preview (see below). The document retains
 `/command` for editing, copying and undo; the visual follows the exact prompt
 selected for submission, including homonyms. Incomplete, removed or invalidated
@@ -6111,7 +6208,7 @@ focus and hover share that one highlight, so a pointer never leaves two rows
 looking active.
 
 Prompt and skill rows share the same two-line layout. Prompt commands retain
-their leading slash. Skills show their localized title and, when different,
+their typed prefix. Skills show their localized title and, when different,
 the canonical English name in parentheses without a slash. The description
 appears in italics directly below, with no gap
 between the two. The description stays on one line and is cut with an ellipsis.
@@ -6157,11 +6254,11 @@ typed token still submits as ordinary text and `Tab` still moves focus.
 
 ### Inline skill invocation
 
-A completed `/<name>` stays at its invocation position within the editable text. Prompt commands display `/name`; skills display their localized title or canonical name without a slash. The displayed label and icon form a small clickable container: `--secondary-container` fill with `--on-secondary-container` icon and name, for a platform skill and for a prompt (team or personal) alike, so that every command has one colour and the two differ by their icon only; `--radius-xs`, `--spacing-2xs` horizontal padding and no vertical padding, so a line holding one is exactly as tall as a plain line. No border, removal cross or separate row. Chat uses a CodeMirror plain-text document with an inline replacement decoration; ordinary textarea consumers are unchanged. Wrapped lines and explicit newlines start at the normal text inset, and the label scrolls with its line. A token is one block (a CodeMirror atomic range): Left/Right and a selection cross it in one step, Backspace right after it or Delete right before it removes the whole `/name` together with the space that would otherwise be left doubled or leading, and undo brings it back. The command menu does not reopen on that deletion, and it stays closed whenever the caret sits right after a rendered token, prompt or skill, picked or typed by hand, even at the very end of the draft: the text under a token is no longer a command being typed. A new `/` further on opens it for that new command only. A programmatic edit that breaks the name still drops recognition while preserving surrounding text. A `/name` is a token only while whitespace or a text boundary delimits it on both sides: a character typed right before or right after it turns it back into plain text for good, which then reads like any name typed by hand (removing the character does not bring back the prompt or skill that had been picked). Tokens follow the edit the editor made, not a comparison of the text before and after, so removing one of two tokens that read the same leaves the other with its own prompt. A message can hold several prompt tokens, up to 16, the same command more than once included; each is its own block with its own source hint, and removing or editing one leaves the other prompt and skill tokens recognised. A skill can be sent alone. Its advisory argument hint appears after a bare selected invocation without becoming document content. The placeholder is not part of the editable line: it is an `aria-hidden` element sharing the editor's grid cell, under it, with the same inset, font and line height, shown while the document is empty (`aria-placeholder` carries it for assistive technology). The empty line then holds only its line break, so the native caret is drawn at its normal height with nothing against it; a long placeholder still wraps and sizes the field.
+A completed `/<name>` stays at its invocation position within the editable text. Prompt commands display `/name` or `$name`; skills display their localized title or canonical name without a slash. The displayed label and icon form a small clickable container: `--secondary-container` fill with `--on-secondary-container` icon and name, for a platform skill and for a prompt (team or personal) alike, so that every command has one colour and the two differ by their icon only; `--radius-xs`, `--spacing-2xs` horizontal padding and no vertical padding, so a line holding one is exactly as tall as a plain line. No border, removal cross or separate row. Chat uses a CodeMirror plain-text document with an inline replacement decoration; ordinary textarea consumers are unchanged. Wrapped lines and explicit newlines start at the normal text inset, and the label scrolls with its line. A token is one block (a CodeMirror atomic range): Left/Right and a selection cross it in one step, Backspace right after it or Delete right before it removes the whole `/name` together with the space that would otherwise be left doubled or leading, and undo brings it back. The command menu does not reopen on that deletion, and it stays closed whenever the caret sits right after a rendered token, prompt or skill, picked or typed by hand, even at the very end of the draft: the text under a token is no longer a command being typed. A new `/` further on opens it for that new command only. A programmatic edit that breaks the name still drops recognition while preserving surrounding text. A `/name` is a token only while whitespace or a text boundary delimits it on both sides: a character typed right before or right after it turns it back into plain text for good, which then reads like any name typed by hand (removing the character does not bring back the prompt or skill that had been picked). Tokens follow the edit the editor made, not a comparison of the text before and after, so removing one of two tokens that read the same leaves the other with its own prompt. A message can hold several prompt tokens, up to 16, the same command more than once included; each is its own block with its own source hint, and removing or editing one leaves the other prompt and skill tokens recognised. A skill can be sent alone. Its advisory argument hint appears after a bare selected invocation without becoming document content. The placeholder is not part of the editable line: it is an `aria-hidden` element sharing the editor's grid cell, under it, with the same inset, font and line height, shown while the document is empty (`aria-placeholder` carries it for assistive technology). The empty line then holds only its line break, so the native caret is drawn at its normal height with nothing against it; a long placeholder still wraps and sizes the field.
 
 Skill suggestions use the command range at the caret, including before, after or within existing text. Completion replaces only that range and preserves its position. An exact catalog name followed by whitespace also imports on typing or paste. Neither action sends. Available prompt commands also complete inline without erasing surrounding text, before or after selected skills in every managed execution family, and the menu keeps offering them, from the team and from the personal space, when the message already holds one or more prompt commands. A complete delimited skill name takes precedence, while choosing the prompt entry explicitly preserves prompt dispatch.
 
-Sent attributed user messages render the same inline token at its stored position. Full copy, native selection-copy and edit use `/name`. Older request-only and `/skill name` turns normalize to this canonical form for display/copy/edit without a backend schema change. Several skills and several prompts can coexist in any selection order. Draft and history show the same prompt and skill containers. The user bubble is itself `--secondary-container`, the fill of every container, so sent containers add an inset 1px `--secondary` hairline (a shadow, not a border: no size change). Each occurrence remains independently editable; repeated names load once. A catalog refresh invalidating a completed selection fails submission rather than dropping it. Canonical prompt draft text and its selected occurrence preserve mixed history, copying and editing.
+Sent attributed user messages render the same inline token at its stored position. Full copy, native selection-copy and edit preserve each original `/name` or `$name`. Older request-only and `/skill name` turns normalize to this canonical form for display/copy/edit without a backend schema change. Several skills and several prompts can coexist in any selection order. Draft and history show the same prompt and skill containers. The user bubble is itself `--secondary-container`, the fill of every container, so sent containers add an inset 1px `--secondary` hairline (a shadow, not a border: no size change). Each occurrence remains independently editable; repeated names load once. A catalog refresh invalidating a completed selection fails submission rather than dropping it. Canonical prompt draft text and its selected occurrence preserve mixed history, copying and editing.
 Agent-selected skills appear in the reasoning trace rather than labeling the user
 message. The inline icon/name is a keyboard-accessible button that opens the
 existing exclusive right-hand chat panel; activating the same skill again closes
@@ -6219,7 +6316,7 @@ Complete loads and older history retain the existing skill-loaded label.
 
 ### Running a command, and the turn it leaves
 
-The menu never sends. `Enter` on a row inserts the command like `Tab` and a
+The menu never sends a message. `Enter` on a prompt row inserts it like `Tab` and a
 click; a second `Enter`, with the menu closed, sends the message. Resolution
 happens on that ordinary submit only, so every way of picking a row reaches the
 same send, with the same pinned prompt and the same turn descriptor. A token no
@@ -6252,7 +6349,7 @@ readable, with one badge per prompt command at its position in the typed line. S
 decorative `edit_note` icon, with the same compact inline presentation as skill
 badges; keyboard focus draws a `--primary` outline around the container. The panel a sent prompt opens (`CommandPromptPanel`) stacks its header: the prompt's name on top (`--on-surface`, label-large), its `/command` below (`--on-surface-retreat`, body-medium), then the text that was sent; no description is shown. A badge opens the panel on its own prompt alone: that prompt's name, its `/command`, and the part of the sent text that came from it, without the user's own words or another prompt's text. A turn stored before prompts were listed one by one, or whose list does not fit its stored text, shows a single badge and the whole sent text, as before. Each prompt token of the composer opens the same panel before anything is sent: same header, then that prompt's current text read on opening, with a short line while it loads or when it cannot be read (deleted, or no longer accessible); activating the same token again closes it, activating another one replaces the preview. Legacy appended text keeps the bubble's text colour. Hover and press tint
 the badge with the secondary container state layers, like a tonal button (no underline), for prompt and skill badges alike and for the clickable composer token; keyboard focus is visible. The slash is display only: stored text, recognition, offsets, `data-skill-name` and accessible labels keep the bare name, and a selection-copy never adds a second slash. Selection-copy omits decorative glyph
-names and preserves the command and skill slashes.
+names and preserves the command and skill prefixes.
 The command and the text typed after it are laid out as one inline
 sentence, not as a flex row: they are one string and have to reflow as one when
 the bubble narrows (opening a side panel), where flex items would each wrap on

@@ -132,6 +132,8 @@
     }
   },
   "capability": {
+    "expandPanelWidth": "Expand panel",
+    "restorePanelWidth": "Restore split view",
     "panelLoadFailed": "This panel could not load. Reload the page.",
     "web_research": {
       "name": "Search the web",
@@ -409,10 +411,16 @@
       "previousSheets": "Previous sheets",
       "nextSheets": "Next sheets",
       "selectedCell": "Selected cell",
+      "resizeColumn": "Resize column {{column}}. Drag or use the left and right arrows. Hold Shift with an arrow to move to the next handle. Double-click or press Enter to fit the content.",
+      "resizeRow": "Resize row {{row}}. Drag or use the up and down arrows. Hold Shift with an arrow to move to the next handle. Double-click or press Enter to fit the content.",
+      "fitSheet": "Fit the sheet to its content. Double-click or press Enter.",
+      "fittingSheet": "Fitting columns and rows...",
       "empty": "No spreadsheet yet. Ask the agent to create an Excel file.",
       "unavailable": "Preview unavailable. Download the file to open it.",
       "moreRows_one": "{{formatted}} more row is not shown. Download the file to see it.",
       "moreRows_other": "{{formatted}} more rows are not shown. Download the file to see them all.",
+      "showRows_one": "Show {{count}} more row",
+      "showRows_other": "Show {{count}} more rows",
       "computedOn": "Calculated on {{date}}",
       "card": {
         "aria": "Excel file",
@@ -946,6 +954,7 @@
       "attachment": "Attachment"
     },
     "fork": {
+      "noReply": "Cannot branch from the latest reply. Check that the Branch action is available.",
       "action": "Branch from this reply",
       "branch": "Conversation branch",
       "preparing": "Preparing branch...",
@@ -966,8 +975,8 @@
       "citationAria": "Open source “{{name}}” ({{host}}) in a new tab"
     },
     "commandTurn": {
-      "open": "Open the prompt behind the /{{command}} command",
-      "openWithText": "Open the prompt behind the /{{command}} command, followed by “{{appended}}”",
+      "open": "Open the prompt behind the {{prefix}}{{command}} command",
+      "openWithText": "Open the prompt behind the {{prefix}}{{command}} command, followed by “{{appended}}”",
       "panelTitle": "Command prompt",
       "previewLoading": "Loading the prompt…",
       "previewEmpty": "This prompt is empty.",
@@ -979,18 +988,24 @@
         "team": "Team \"{{name}}\"",
         "teamFallback": "Team",
         "personal": "Personal space",
-        "platform": "Platform skills"
+        "platform": "Platform skills",
+        "actions": "Commands"
+      },
+      "actions": {
+        "new": "New conversation with the same agent",
+        "fork": "Branch from the latest reply",
+        "clear": "Delete this conversation and start over"
       },
       "loading": "Loading commands…",
-      "error": "The commands could not be loaded. Type / again to retry.",
+      "error": "The commands could not be loaded. Type / or $ again to retry.",
       "none": "No command yet. Add one to any of your personal prompts from the Prompts page. In a team, an editor can also add one to a team prompt.",
       "noMatch": "No command matches.",
       "runErrorSummary": "Could not run the command",
-      "runErrorDetail": "The prompt behind the /{{command}} command could not be read. Please try again in a moment.",
-      "runErrorStale": "The /{{command}} command is no longer available: its prompt was deleted or renamed, or it comes from another agent or team. Remove it from your message and choose it again.",
+      "runErrorDetail": "The prompt behind the {{command}} command could not be read. Please try again in a moment.",
+      "runErrorStale": "The {{command}} command is no longer available: its prompt was deleted or renamed, or it comes from another agent or team. Remove it from your message and choose it again.",
       "runErrorTooMany": "A message can hold at most {{limit}} prompt commands. Remove a few, then send again."
     },
-    "composerPlaceholder": "Ask your question, or type / for a command",
+    "composerPlaceholder": "Ask your question, or type / or $ for a command",
     "diagramTargetUnavailable": "Diagram editing is no longer available for this conversation. Your message is still in the composer.",
     "steering": {
       "pending": "Waiting for the agent",
@@ -1090,9 +1105,6 @@
       "insertErrorDetail": "The prompt content could not be loaded. Please try again."
     },
     "attachments": {
-      "notice": "Attachment notice: {{name}}",
-      "documentTruncated": "Document partially available: some text was not stored when attached. {{agentsNicknameSingular}} cannot read the missing part or guarantee a complete answer.",
-      "previewTruncated": "Shortened preview: this display does not show all available content. This does not mean the document or tabular dataset is truncated.",
       "processingDone": "Done",
       "processingFailed": "Failed",
       "processingFast": "Fast processing",
@@ -2567,8 +2579,8 @@
           "actions": "Actions",
           "settings": "Settings"
         },
-        "agentDefaultLabel": "Automatically include {{name}}",
-        "agentDefaultHint": "Include this tool in eligible spaces. Editors can turn it off in advanced settings.",
+        "agentDefaultLabel": "Require {{name}} on eligible agents",
+        "agentDefaultHint": "Require this tool on agents in spaces where it is available. Turning off auto-add restores manual selection.",
         "agentDefaultEnabled": "Auto-add enabled for {{name}}",
         "agentDefaultDisabled": "Auto-add disabled for {{name}}",
         "agentDefaultError": "Could not update auto-add",
@@ -3749,6 +3761,12 @@
       "awaitingConfirmation": "awaiting confirmation…",
       "cancelledByUser": "cancelled by the user",
       "details": "Details",
+      "documentReadStep": {
+        "start": "Starts reading",
+        "passage": "Reads a passage",
+        "otherPassage": "Reads another passage",
+        "readAgain": "Passage already read"
+      },
       "documents_one": "{{count}} document",
       "documents_other": "{{count}} documents",
       "executionTime": "Execution time: {{duration}}",
@@ -3763,6 +3781,8 @@
       "rows_other": "{{count}} rows",
       "running": "running…",
       "show": "Show the agent's reasoning and tool calls",
+      "showMore_one": "Show {{count}} more item",
+      "showMore_other": "Show {{count}} more items",
       "copyFullResponse": "The response copy button copies the complete recorded response.",
       "sqlQuery": "Query:",
       "sqlResponse": "Response:",
@@ -3808,8 +3828,6 @@
         "categorical": "Category",
         "showCatalogPreview": "Show first 20 lines",
         "showFullCatalog": "Show all",
-        "showMore_one": "Show {{count}} more item",
-        "showMore_other": "Show {{count}} more items",
         "tableNumber": "Table {{number}}",
         "tablesHeading_one": "Table and columns",
         "tablesHeading_other": "{{count}} tables and columns",
@@ -3821,6 +3839,28 @@
         "success": "Success",
         "unavailable": "Unavailable",
         "unknown": "Unknown"
+      },
+      "toolDetail": {
+        "request": "Request",
+        "result": "Result",
+        "preview": "Preview",
+        "messages": {
+          "cancelled": "You cancelled this call before it ran.",
+          "emptyDocument": "The document contains no readable text.",
+          "emptyExtraction": "The tool found no items matching the request in the processed text.",
+          "emptyPostgresCatalog": "The catalog returned no tables.",
+          "emptyPostgresRows": "The query returned no rows.",
+          "endOfDocument": "End of document reached.",
+          "extractionLimited": "The tool processed the beginning and the end of the document. Some middle content may have been skipped.",
+          "noPassages": "No passages were returned for this search.",
+          "noResultDetails": "No displayable result details were recorded for this call.",
+          "pending": "The result will appear here when the call finishes.",
+          "presentationPending": "The presentation still needs to be built.",
+          "presentationPlan": "The tool proposed a presentation outline.",
+          "presentationUnchanged": "The presentation stayed the same.",
+          "unavailable": "This call has no result because the request could not be resumed.",
+          "unknown": "The conversation history does not say whether this call finished."
+        }
       },
       "toolLabels": {
         "platform": {
@@ -3837,7 +3877,14 @@
             "search": "Searching data"
           },
           "text": {
-            "search_documents_using_vectorization": "Searching documents"
+            "search_documents_using_vectorization": "Searching documents",
+            "knowledge_search": "Searching the document collection",
+            "knowledge_similarity_search": "Finding similar passages",
+            "similarity_search": "Finding similar passages",
+            "get_document_chunks_ordered": "Reading document passages in order",
+            "get_visual_evidence_artifact": "Retrieving a document image",
+            "rerank_documents": "Reordering search results",
+            "test_post_success": "Checking the text service response"
           },
           "opensearchOps": {
             "os_health": "Checking OpenSearch health",
@@ -3873,6 +3920,25 @@
             "prometheus_labels": "Listing Prometheus labels",
             "prometheus_label_values": "Listing values of a Prometheus label",
             "prometheus_targets": "Checking Prometheus scrape targets"
+          },
+          "resources": {
+            "write_report": "Saving a report in a library",
+            "get_resource_creation_schema": "Reading the resource creation schema",
+            "create_resource": "Creating a resource",
+            "update_resource": "Updating a resource",
+            "get_resource": "Reading resource details",
+            "list_resources_by_kind": "Listing resources",
+            "delete_resource": "Deleting a resource",
+            "list_tags": "Listing libraries",
+            "get_tag": "Reading library details",
+            "list_tag_members": "Listing library members",
+            "create_tag": "Creating a library",
+            "update_tag": "Updating a library",
+            "delete_tag": "Deleting a library",
+            "share_tag": "Granting library access",
+            "unshare_tag": "Removing library access",
+            "resolve_document_scope": "Checking document scope",
+            "get_tag_corpus_type_stats": "Counting documents in the library"
           }
         },
         "capabilities": {
@@ -3888,7 +3954,9 @@
             "read_document": "Reading a document",
             "summarize_document": "Summarizing a document",
             "extract_from_document": "Extracting information from a document",
-            "find_similar_passages": "Finding similar passages"
+            "find_similar_passages": "Finding similar passages",
+            "read_image": "Inspecting an image",
+            "traces_summarize_conversation": "Summarizing the conversation"
           },
           "writableDocument": {
             "open_writable_document": "Opening a Word document",
@@ -3928,6 +3996,12 @@
           "platformOps": {
             "postgres_list_tables": "Reviewing available data",
             "postgres_run_query": "Reading database data"
+          },
+          "artifact": {
+            "create_spreadsheet": "Creating an Excel workbook",
+            "create_technical_diagram": "Creating a technical diagram",
+            "inspect_technical_diagram": "Inspecting a technical diagram",
+            "edit_technical_diagram": "Editing a technical diagram"
           }
         },
         "deep": {
@@ -3940,7 +4014,13 @@
           "execute": "Running a command",
           "concat_files": "Combining files",
           "task": "Delegating work to an assistant",
-          "write_todos": "Updating the plan"
+          "write_todos": "Updating the plan",
+          "read_file_page": "Reading a file excerpt",
+          "delete": "Deleting a workspace item",
+          "delete_file": "Deleting a file",
+          "upload_file": "Adding a file to the workspace",
+          "download_file": "Retrieving a workspace file",
+          "stat_file_or_directory": "Reading file information"
         },
         "skills": {
           "load_skill": "Loading instructions",
@@ -4640,6 +4720,9 @@
         "answering": "Answer in progress",
         "awaitingInput": "Awaiting reply",
         "deleteDialog": {
+          "resetTitle": "Reset this conversation?",
+          "resetMessage": "This deletes {{name}}, including its history, checkpoints, attachments and generated files, according to your space's retention policy. You cannot undo this action.",
+          "resetConfirm": "Delete and start over",
           "checkingConsent": "Checking whether this conversation is shared with support...",
           "consentError": "Could not check whether this conversation is shared. Try again.",
           "consentChanged": "The diagnostics shared with support have changed. Review the current options before confirming again.",
@@ -4658,6 +4741,33 @@
         },
         "emptyManaged": "No conversations yet. Start a new chat with a managed {{agentsNicknameSingular}}.",
         "groupByAgent": "Group by {{agentsNicknameSingular}}",
+        "search": {
+          "title": "Search conversations",
+          "field": "Text to search for",
+          "placeholder": "Search your messages and replies",
+          "hint": "Find a passage in your conversations.",
+          "loading": "Searching...",
+          "loadingMore": "Preparing more results...",
+          "error": "Search failed. Try again.",
+          "timeout": "The search reached its time limit. Try again to continue.",
+          "partial": "Some conversation history in this space is unavailable.",
+          "noMatches": "No conversations match your search.",
+          "results": "Matching conversations",
+          "matchCount_one": "{{count}} matching conversation",
+          "matchCount_other": "{{count}} matching conversations",
+          "addedCount_one": "{{count}} new conversation found",
+          "addedCount_other": "{{count}} new conversations found",
+          "messageCount_one": "{{count}} matching message",
+          "messageCount_other": "{{count}} matching messages",
+          "untitled": "Untitled conversation",
+          "author": {
+            "user": "You",
+            "assistant": "Reply"
+          },
+          "retry": "Try again",
+          "more": "Show more results",
+          "end": "All results are shown."
+        },
         "openConversation": "Open",
         "loading": "Loading...",
         "title": "Chat",
@@ -5254,7 +5364,9 @@
         "advancedSettings": "Advanced settings",
         "capabilities": {
           "header": "Turn on capabilities for your agent",
-          "inheritedHint": "This capability follows the platform default unless you turn it off here.",
+          "inheritedHint": "Required by the platform. You can edit its settings.",
+          "platformDefaultHint": "The platform enables this capability by default.",
+          "requiredSection": "Required by the platform",
           "learnMore": "Learn more",
           "viewToggle": {
             "advanced": "Advanced",
@@ -6590,7 +6702,7 @@
       "chat": {
         "composer": {
           "title": "Ask your question",
-          "body": "Write your request as you would to a colleague: the more precise it is (context, expected format), the better the answer. You can also dictate it with the microphone. Type / to insert one of your team's prompt commands or one of the agent's skills: a ready-made procedure."
+          "body": "Write your request as you would to a colleague: the more precise it is (context, expected format), the better the answer. You can also dictate it with the microphone. Type / or $ to insert one of your team's prompt commands or one of the agent's skills: a ready-made procedure."
         },
         "actions": {
           "title": "Add context",
@@ -6598,7 +6710,7 @@
         },
         "panels": {
           "title": "Conversation panels",
-          "body": "This column opens what comes with the exchange: attachments, documents the agent produced and the details of its reasoning. A button only shows up when there is something to display."
+          "body": "This column opens what comes with the exchange: attachments, documents the agent produced and the details of its reasoning. A button only shows up when there is something to display. In a wide window, use Expand panel beside the close button to give a generated file the full conversation area."
         },
         "newConversation": {
           "title": "New conversation",
@@ -6670,11 +6782,11 @@
         },
         "fork": {
           "title": "Branch from a reply",
-          "body": "Use Branch to continue from this reply in a new conversation. The branch keeps the context, available attachments sent by then, and eligible Office exports."
+          "body": "Choose Branch on a reply or use /fork to branch from the latest one. You can send messages again after the context, available attachments and eligible Office exports are copied."
         },
         "trace": {
           "title": "How the agent worked",
-          "body": "Under each answer, expand this summary to see the reasoning and the tools called. Click a step to see its details."
+          "body": "Under each answer, expand this summary to see the reasoning and the tools called. When a document is read in parts, each reading step shows whether it starts the read, visits another passage, or reads the same passage again. Select a tool call to see what the tool was asked to do and what it returned."
         },
         "title": {
           "title": "Rename the conversation",
@@ -6682,11 +6794,11 @@
         },
         "typeSlash": {
           "title": "Commands and skills",
-          "body": "Type / in the input field to open the command list."
+          "body": "Type / or $ in the input field to open the command list."
         },
         "menu": {
           "title": "The command list",
-          "body": "It gathers the team's prompts, yours and, under \"Platform skills\", the agent's skills. Pick one with ↑/↓ then Enter, or keep typing to filter."
+          "body": "Prompts and skills are added to your message. With /, selecting /new, /fork or /clear under Commands runs it immediately. Deletion requires confirmation."
         },
         "skill": {
           "title": "Use a skill",
@@ -6694,7 +6806,7 @@
         },
         "send": {
           "title": "Send",
-          "body": "The chosen skill or command shows as a tag in your message; click it to review its content. Add your request and send: the agent follows the procedure."
+          "body": "Click the prompt or skill label to review its content. Add your request and send the message."
         }
       },
       "pending": {
@@ -6717,7 +6829,7 @@
         },
         "prompts": {
           "title": "Shared prompts",
-          "body": "The team's prompts. Those with a command start when you type / in the team's conversations."
+          "body": "The team's prompts. Those with a command start when you type / or $ in the team's conversations."
         },
         "wiki": {
           "title": "Wiki",
@@ -6726,6 +6838,10 @@
         "conversations": {
           "title": "Your conversations",
           "body": "Your recent conversations with this team's agents, to pick up an exchange where you left it."
+        },
+        "conversationSearch": {
+          "title": "Search conversations",
+          "body": "Use the magnifying glass to find text in your messages and replies in this space. Matching text appears in bold. Select a result to open the message. The next group is prepared automatically."
         },
         "settings": {
           "title": "Members and settings",
@@ -6807,7 +6923,7 @@
         },
         "capabilities": {
           "title": "Basic capabilities",
-          "body": "Turn on only what the agent needs: Attachments to read the conversation's files, Team documents to search its resources... A greyed-out capability is not enabled for your space. Can't find a capability? \"Advanced\" lists them all. Then click Next or open the Commitments tab."
+          "body": "Turn on only what the agent needs: Attachments to read the conversation's files, Team documents to search its resources... Capabilities required by the platform stay active. You can edit their settings. Can't find a capability? \"Advanced\" lists them all. If Generate an Excel file is available, enable it to try a workbook with a merged title, a colored header, and rows and columns you can resize in the preview. Then click Next or open the Commitments tab."
         },
         "goHome": {
           "title": "Head home",
@@ -6859,7 +6975,7 @@
         },
         "intro": {
           "title": "Prompts and skills: what are they?",
-          "body": "A prompt is a ready-made request you save to reuse: \"Proofread this text\", \"Summarize in 5 points\"... With a command, you start it by typing / in a conversation. A skill is a procedure the platform gives some agents. Before starting, make sure you can open a conversation from your personal space. Then create your first prompt."
+          "body": "A prompt is a ready-made request you save to reuse: \"Proofread this text\", \"Summarize in 5 points\"... With a command, you start it by typing / or $ in a conversation. A skill is a procedure the platform gives some agents. Before starting, make sure you can open a conversation from your personal space. Then create your first prompt."
         },
         "goHome": {
           "title": "Head home",
@@ -6883,11 +6999,11 @@
         },
         "typeSlash": {
           "title": "Open the command menu",
-          "body": "Type / in the message field to see your commands."
+          "body": "Type / or $ in the message field to see your commands."
         },
         "selectPrompt": {
           "title": "Select your proofreading prompt",
-          "body": "Choose a prompt from the / menu. Use the highlighted command to try the prompt you just saved. You can also click Next to see the example text."
+          "body": "Choose a prompt from the command menu. Use the highlighted command to try the prompt you just saved. You can also click Next to see the example text."
         },
         "sendExample": {
           "title": "Send a text to proofread",
@@ -6903,7 +7019,7 @@
           "title": "Read the result",
           "body": "Compare the corrected text with the original. Your saved prompt supplied the proofreading instructions. Use the same command in another conversation to proofread a different text."
         },
-        "commandHelp": "Enter a command so you can select this prompt from the / menu in the demo.",
+        "commandHelp": "Enter a command so you can select this prompt from the command menu in the demo.",
         "form": {
           "title": "Your first prompt",
           "body": "Fill in the form, then click Create or use Next to find the button. Use proofread as the command, or choose another short name if it is already taken.",

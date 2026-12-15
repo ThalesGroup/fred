@@ -20,6 +20,7 @@ import re
 from collections.abc import Mapping
 from typing import Any, TypeVar
 
+from fred_core.model.openai_chat import FredChatOpenAI
 from langchain_core.language_models import LanguageModelInput
 from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.messages import AIMessage, AIMessageChunk
@@ -175,6 +176,10 @@ class OpenAICompatibleReasoningChat(ChatOpenAI):
         return result
 
 
+class _FredOpenAIReasoningChat(OpenAICompatibleReasoningChat, FredChatOpenAI):
+    """Preserve reasoning alongside Fred's refusal checks and stream correlation."""
+
+
 class _MistralToolHistoryChatOpenAI(ChatOpenAI):
     """Repair historical tool calls for Mistral Chat Completions."""
 
@@ -250,6 +255,8 @@ def with_mistral_tool_history(model: _ChatModel) -> _ChatModel:
 
 def with_openai_reasoning(model: _ChatModel) -> _ChatModel:
     """Use in runtimes that can store and render model-native thought blocks."""
+    if type(model) is FredChatOpenAI:
+        return _with_chat_adapter(model, _FredOpenAIReasoningChat)
     if type(model) is ChatOpenAI:
         return _with_chat_adapter(model, OpenAICompatibleReasoningChat)
     if type(model) is _MistralToolHistoryChatOpenAI:

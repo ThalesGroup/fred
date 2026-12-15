@@ -187,7 +187,7 @@ describe("buildAgentFormSubmitPayload", () => {
     expect(payload.capabilityConfigValues).toEqual({ "ppt-filler": { tone: "formal" } });
   });
 
-  it("pins an inherited presentation builder only when its custom template is saved", () => {
+  it("uploads an inherited presentation template without selecting the capability manually", () => {
     const template = {
       ...makeCapabilityTemplate(["ppt_builder"]),
       inherited_capability_ids: ["ppt_builder"],
@@ -206,16 +206,12 @@ describe("buildAgentFormSubmitPayload", () => {
     };
 
     expect(buildAgentFormSubmitPayload(form, template)).toMatchObject({
-      selectedCapabilityIds: ["ppt_builder"],
+      selectedCapabilityIds: [],
       capabilityAssetFiles: { ppt_builder: { template: file } },
     });
-    expect(buildAgentFormSubmitPayload({ ...form, capabilityAssetFiles: {} }, template)).toMatchObject({
-      selectedCapabilityIds: [],
-      capabilityAssetFiles: {},
-    });
-    expect(buildAgentFormSubmitPayload(form, template, ["ppt_builder"])).toMatchObject({
-      selectedCapabilityIds: [],
-      capabilityAssetFiles: {},
+    expect(buildAgentFormSubmitPayload({ ...form, selectedCapabilityIds: ["ppt_builder"] }, template)).toMatchObject({
+      selectedCapabilityIds: ["ppt_builder"],
+      capabilityAssetFiles: { ppt_builder: { template: file } },
     });
   });
 

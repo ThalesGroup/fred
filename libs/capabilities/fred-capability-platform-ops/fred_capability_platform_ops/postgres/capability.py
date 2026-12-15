@@ -39,6 +39,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import math
 import time
 from collections.abc import Sequence
 
@@ -190,7 +191,8 @@ def _sql_tool_failure(
 def _normalize_cell(value: object) -> tuple[object, int | None]:
     """JSON-ready cell plus its true rendered length when it was truncated.
 
-    Short scalars pass through; JSON containers (jsonb decoded to dict/list)
+    Finite scalars pass through. Non-finite floats keep their PostgreSQL spelling as text.
+    JSON containers (jsonb decoded to dict/list)
     are kept structural but round-tripped through ``default=str`` so nested
     driver types are already JSON-native; anything else (datetime, Decimal,
     UUID, memoryview reprs…) becomes its string rendering. A rendering longer
@@ -199,6 +201,8 @@ def _normalize_cell(value: object) -> tuple[object, int | None]:
     narrower instead of reasoning over a fragment (spec §4).
     """
 
+    if isinstance(value, float) and not math.isfinite(value):
+        return json.dumps(value), None
     if value is None or isinstance(value, (bool, int, float)):
         return value, None
     if isinstance(value, (dict, list)):

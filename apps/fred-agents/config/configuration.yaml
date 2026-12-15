@@ -24,6 +24,8 @@ skills:
   directory: package
 
 security:
+  # Single-user SQLite stack only. Internal fork calls require a private loopback credential.
+  conversation_fork_client_id: local-dev
   m2m:
     enabled: false
     realm_url: "http://app-keycloak:8080/realms/app"
@@ -53,10 +55,18 @@ observability:
 
 storage:
   postgres:
-    sqlite_path: "~/.fred/fred-agents/runtime.sqlite3"
+    sqlite_path: "~/.fred/fred.sqlite3"
 
 scheduler:
-  enabled: false
+  enabled: true
+  backend: memory
+
+preparation:
+  enabled_capabilities:
+    - ppt_builder
+    - word_template
+  per_capability_concurrency:
+    word_template: 4
 
 platform:
   control_plane_url: "http://localhost:8222/control-plane/v1"

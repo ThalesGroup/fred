@@ -17,6 +17,7 @@ import { useTranslation } from "react-i18next";
 import Icon from "@shared/atoms/Icon/Icon";
 import type { ChatMessage } from "../../../../../slices/runtime/runtimeOpenApi";
 import type { HitlAnswerSummary } from "@rework/utils/hitlAnswerSummary";
+import { documentReadTraceSteps } from "@rework/utils/toolDetailProjection";
 import type { TraceRow, TraceSummary } from "../../../../utils/traceUtils";
 import {
   formatLatencyMs,
@@ -40,8 +41,10 @@ interface ThoughtTraceProps {
   /** call_ids of every tool call currently gated behind an unanswered HITL prompt, if any — see statusForEntry(). */
   pendingToolCallIds?: readonly string[] | null;
   hitlAnswerSummariesByCallId?: Record<string, HitlAnswerSummary>;
+  searchMatchCall?: { callId: string; key: string };
   selectedEntryKey?: string;
   alwaysExpanded?: boolean;
+  partialHistory?: boolean;
 }
 
 /**
@@ -77,8 +80,10 @@ export function ThoughtTrace({
   done = false,
   pendingToolCallIds,
   hitlAnswerSummariesByCallId,
+  searchMatchCall,
   selectedEntryKey,
   alwaysExpanded = false,
+  partialHistory = false,
 }: ThoughtTraceProps) {
   const { t } = useTranslation();
   // Memoized: this fold runs on every streamed delta, and the page re-renders
@@ -94,7 +99,7 @@ export function ThoughtTrace({
   const initialSkills = useMemo(() => traceRows(entries.slice(0, initialSkillCount)), [entries, initialSkillCount]);
   const summary = useMemo(() => traceSummary(entries, pendingToolCallIds), [entries, pendingToolCallIds]);
   const label = useSummaryLabel(summary);
-  const { expanded: userExpanded, toggle } = useTraceExpansion(done);
+  const { expanded: userExpanded, toggle } = useTraceExpansion(done, searchMatchCall?.key);
   const expanded = alwaysExpanded || userExpanded;
   // Only when open. `toThreadMessages` rebuilds every exchange's traceMessages
   // array on each streamed frame, so this memo is invalidated for the WHOLE
@@ -103,6 +108,10 @@ export function ThoughtTrace({
   const rows = useMemo(
     () => (expanded ? traceRows(entries).slice(initialSkillCount) : EMPTY_ROWS),
     [entries, expanded, initialSkillCount],
+  );
+  const readSteps = useMemo(
+    () => (expanded ? documentReadTraceSteps(entries, partialHistory) : undefined),
+    [entries, expanded, partialHistory],
   );
   const hasActivities = entries.length > initialSkillCount;
 
@@ -113,7 +122,11 @@ export function ThoughtTrace({
   );
 
   return (
-    <div className={styles.root} aria-label={t("rework.chatTrace.ariaLabel")}>
+    <div
+      className={styles.root}
+      aria-label={t("rework.chatTrace.ariaLabel")}
+      data-tour={hasActivities && !alwaysExpanded ? TOUR_ANCHORS.chatTraceActivity : undefined}
+    >
       {initialSkills.length > 0 && (
         <div className={styles.body}>
           {initialSkills.map(({ entry, index }) => (
@@ -163,8 +176,10 @@ export function ThoughtTrace({
                 key={traceEntryKey(entry)}
                 entry={entry}
                 index={index}
+                documentReadStep={readSteps?.get(entry)}
                 selected={traceEntryKey(entry) === selectedEntryKey}
                 pendingToolCallIds={pendingToolCallIds}
+                searchMatch={entry.kind === "combo" && toolCallId(entry.call) === searchMatchCall?.callId}
                 hitlAnswerSummary={
                   entry.kind === "combo" ? hitlAnswerSummariesByCallId?.[toolCallId(entry.call)] : undefined
                 }

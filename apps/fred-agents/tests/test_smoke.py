@@ -95,7 +95,7 @@ def _build_offline_agents_app(monkeypatch, tmp_path, factory) -> FastAPI:
     # Load the pod's real configuration.yaml but redirect the SQLite fallback
     # path into `tmp_path`. Pointing CONFIG_FILE straight at the checked-in
     # file (as before) made every "offline" smoke test share
-    # `~/.fred/fred-agents/runtime.sqlite3` with whatever `make run` dev pod
+    # `~/.fred/fred.sqlite3` with whatever `make run` dev pod
     # happens to be running on this machine (any checkout, since the path is
     # under `~`, not the repo) — SQLite has no busy-timeout/WAL here, so a
     # concurrent writer intermittently trips "database is locked" and the
@@ -107,8 +107,9 @@ def _build_offline_agents_app(monkeypatch, tmp_path, factory) -> FastAPI:
     config_payload["storage"]["postgres"]["sqlite_path"] = str(
         tmp_path / "runtime.sqlite3"
     )
-    # This fixture runs as a standalone pod, without a live platform policy API.
+    # A standalone pod has no Control Plane to dispatch template preparations.
     config_payload["platform"]["control_plane_url"] = None
+    config_payload["scheduler"]["enabled"] = False
     config_file = tmp_path / "configuration.yaml"
     config_file.write_text(yaml.safe_dump(config_payload), encoding="utf-8")
 

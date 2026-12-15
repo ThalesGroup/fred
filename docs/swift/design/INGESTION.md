@@ -100,9 +100,12 @@ started. The memory scheduler does not exercise Temporal. See the
 [configuration guide](../../../apps/knowledge-flow-backend/config/README.md) for local commands.
 
 The API and workers must agree on **Temporal server, namespace, base queue,
-profile policies and shared stores/models**. Temporary paths are not shared:
-each stage restores its input from shared content storage and saves its output
-there. Temporal carries references, not document bytes.
+profile policies and shared stores/models**. Activities use their own temporary
+directories. Temporal passes document references between activities. Indexing
+selects its files from shared content storage before downloading them. CSV
+indexing reads the original. Other formats use the extracted content and any
+indexing sidecar, such as the Excel table list or the PowerPoint slide manifest.
+Any worker serving the common queue can make this selection on a retry.
 
 Helm extraction deployments inherit common settings through `inheritFrom`;
 **the API is configured separately**. The chart checks that all four roles have

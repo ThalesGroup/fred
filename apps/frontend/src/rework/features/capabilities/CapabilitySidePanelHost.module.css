@@ -22,3 +22,10 @@
   align-items: center;
   height: 100%;
 }
+
+/* The push drawer already fills narrow viewports. */
+@media (max-width: 767px) {
+  .widthAction {
+    display: none;
+  }
+}

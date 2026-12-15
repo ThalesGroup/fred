@@ -155,6 +155,26 @@ def test_get_local_copy_and_list_uids(gcs_store, tmp_path):
     assert gcs_store.list_document_uids() == ["doc1"]
 
 
+def test_get_local_copy_applies_file_selection_before_download(gcs_store, tmp_path, monkeypatch):
+    doc = _make_doc(tmp_path)
+    gcs_store.save_input("doc1", doc / "input")
+    gcs_store.put_output_artifact("doc1/output/output.md", b"extracted text", content_type="text/markdown")
+    gcs_store.put_output_artifact("doc1/output/media/image.png", b"image", content_type="image/png")
+    downloaded: list[str] = []
+    download = _FakeBlob.download_to_filename
+
+    def track_download(self, path) -> None:
+        downloaded.append(self.name)
+        download(self, path)
+
+    monkeypatch.setattr(_FakeBlob, "download_to_filename", track_download)
+    dest = tmp_path / "worker"
+    gcs_store.get_local_copy("doc1", dest, select_files=lambda paths: [path for path in paths if path.as_posix() == "output/output.md"])
+
+    assert downloaded == ["doc1/output/output.md"]
+    assert (dest / "output" / "output.md").read_bytes() == b"extracted text"
+
+
 def test_delete_content(gcs_store, tmp_path):
     gcs_store.save_input("doc1", _make_doc(tmp_path) / "input")
     gcs_store.delete_content("doc1")

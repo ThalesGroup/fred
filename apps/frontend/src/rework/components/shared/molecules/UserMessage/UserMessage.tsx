@@ -30,6 +30,7 @@ import styles from "./UserMessage.module.css";
 
 interface UserMessageProps {
   text: string;
+  searchMatch?: boolean;
   /** Present when the turn was launched by a prompt command. `text` is still
    *  the full assembled text — it just does not belong in the chat body. */
   command?: CommandDescriptor | null;
@@ -52,6 +53,7 @@ interface UserMessageProps {
 
 export function UserMessage({
   text,
+  searchMatch,
   command,
   skillName,
   skillNames,
@@ -108,7 +110,7 @@ export function UserMessage({
   }
   const hasImages = images.length > 0;
   const bubble = (
-    <MessageBubble role="user" className={hasImages ? styles.messageWithImages : undefined}>
+    <MessageBubble role="user" searchMatch={searchMatch} className={hasImages ? styles.messageWithImages : undefined}>
       {files.length > 0 && (
         <ul className={styles.attachments} aria-label={t("chatbot.attachmentChip.ariaLabel")}>
           {files.map((attachment) => (
@@ -130,12 +132,14 @@ export function UserMessage({
               {token.kind === "prompt" ? (
                 <CommandTurn
                   command={token.shown}
+                  prefix={displayedText[token.from]}
                   inline
                   onOpen={onOpenCommand && (() => onOpenCommand(token.index))}
                 />
               ) : (
                 <SkillBadge
                   name={token.name}
+                  prefix={displayedText[token.from]}
                   builtin={builtinSkillNames?.includes(token.name)}
                   description={skillSummaries?.get(token.name)?.description ?? skillDescription ?? undefined}
                   onOpen={onOpenSkill}

@@ -803,6 +803,11 @@ operations:
     review_status: approved
     required_permission: can_use_team_applications # Response items are additionally filtered by app#can_use on app:<raw-app-id>.
   - service: control-plane
+    method: POST
+    path: /control-plane/v1/teams/{team_id}/conversation-search
+    review_status: pending_review
+    required_permission: can_read_conversations # A caller's own visible conversations only.
+  - service: control-plane
     method: PATCH
     path: /control-plane/v1/teams/{team_id}
     review_status: pending_review

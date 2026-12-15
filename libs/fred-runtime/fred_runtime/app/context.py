@@ -28,6 +28,8 @@ from fred_core.kpi.base_kpi_writer import BaseKPIWriter
 from fred_core.kpi.kpi_factory import build_kpi_writer
 from fred_core.kpi.kpi_process import emit_process_kpis, emit_sql_pool_kpis
 from fred_core.kpi.noop_kpi_writer import NoOpKPIWriter
+from fred_core.security.fork_workload import uses_loopback_credential
+from fred_core.sql.bounded_work import BoundedSqlWork
 from fred_sdk.contracts.runtime import HistoryStorePort
 from prometheus_client import start_http_server
 from sqlalchemy.ext.asyncio import AsyncEngine
@@ -143,6 +145,8 @@ class PodApplicationContext:
         self.web_research_activity: WebResearchActivityStore | None = None
         self._control_plane_http_client: httpx.AsyncClient | None = None
         self.owner_session_visibility: OwnerSessionVisibility | None = None
+        # Pod-local admission leaves the binding client and SQL pool available for turns.
+        self.conversation_search_work = BoundedSqlWork(2, queued=4)
         self.conversation_trace_client: ConversationTraceClient | None = None
         self._metrics_exporter: tuple[object, ...] | None = None
         self._kpi_tasks: list[asyncio.Task[None]] = []
@@ -170,6 +174,11 @@ class PodApplicationContext:
         self._control_plane_http_client = httpx.AsyncClient(
             timeout=_CONTROL_PLANE_CLIENT_TIMEOUT,
             limits=_CONTROL_PLANE_CLIENT_LIMITS,
+            # Never route private loopback credentials through an environment proxy.
+            trust_env=not uses_loopback_credential(
+                self.configuration.security,
+                self.configuration.storage.postgres.sqlite_path,
+            ),
         )
         if self.configuration.platform.control_plane_url is not None:
             auth = runtime_workload_auth(self.configuration)

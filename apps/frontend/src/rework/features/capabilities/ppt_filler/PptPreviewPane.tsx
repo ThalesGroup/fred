@@ -21,7 +21,7 @@
 //
 // The pdf.js worker lifecycle lives in usePdfWorker.
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { Document, Page } from "react-pdf";
 import "react-pdf/dist/Page/AnnotationLayer.css";
 import { useTranslation } from "react-i18next";
@@ -32,15 +32,14 @@ import { useSessionPptPreview } from "./useSessionPptPreview";
 import { usePptPreview } from "./usePptPreview";
 import PptxDownloadButton from "./PptxDownloadButton";
 import DeckSummaryButton from "./DeckSummaryButton";
+import { usePdfPreviewSize } from "./usePdfPreviewSize";
 import { usePdfWorker } from "./usePdfWorker";
 import styles from "./PptPreviewPane.module.css";
-
-const PDF_SCALE = 0.95;
 
 /** react-pdf remount key when this conversation has no deck. */
 const NO_PREVIEW_KEY = "none";
 
-export function PptPreviewPane({ onClose }: CapabilitySidePanelProps) {
+export function PptPreviewPane({ onClose, headerActions }: CapabilitySidePanelProps) {
   const { t } = useTranslation();
   const current = useSessionPptPreview();
   const { objectUrl, isLoading, error } = usePptPreview(current);
@@ -48,21 +47,7 @@ export function PptPreviewPane({ onClose }: CapabilitySidePanelProps) {
   const [numPages, setNumPages] = useState<number | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
 
-  // Fit the page width to the pane, less padding, tracking resizes.
-  const contentRef = useRef<HTMLDivElement | null>(null);
-  const [pageWidth, setPageWidth] = useState<number>(600);
-  useEffect(() => {
-    if (!contentRef.current) return;
-    const el = contentRef.current;
-    const measure = () => {
-      const base = Math.max(280, Math.floor(el.clientWidth - 24));
-      setPageWidth(Math.floor(base * PDF_SCALE));
-    };
-    const ro = new ResizeObserver(measure);
-    ro.observe(el);
-    measure();
-    return () => ro.disconnect();
-  }, []);
+  const { contentRef, pageWidth, pixelRatio } = usePdfPreviewSize();
 
   // A re-fill or another deck remounts the <Document> with a fresh worker. The blob
   // URL is part of the key: pdf.js caches one PDFWorker per port, so a new `file`
@@ -93,6 +78,7 @@ export function PptPreviewPane({ onClose }: CapabilitySidePanelProps) {
           {current?.pptx_download_url && (
             <PptxDownloadButton href={current.pptx_download_url} fileName={current.file_name} />
           )}
+          {headerActions}
           <IconButton
             variant="icon"
             size="small"
@@ -140,6 +126,7 @@ export function PptPreviewPane({ onClose }: CapabilitySidePanelProps) {
                 key={`page_${i + 1}`}
                 pageNumber={i + 1}
                 width={pageWidth}
+                devicePixelRatio={pixelRatio}
                 renderAnnotationLayer={false}
                 renderTextLayer={false}
                 className={styles.page}

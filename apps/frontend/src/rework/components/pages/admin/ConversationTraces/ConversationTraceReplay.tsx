@@ -105,10 +105,12 @@ function SavedThread({
   history,
   selection,
   highlightQuestion,
+  partialHistory,
 }: {
   history: ChatMessage[];
   selection?: ReplaySelection;
   highlightQuestion: boolean;
+  partialHistory: boolean;
 }) {
   const { t } = useTranslation();
   const rows = useMemo(() => toThreadMessages(history, false), [history]);
@@ -131,7 +133,9 @@ function SavedThread({
       : -1;
 
   return (
-    <TraceDrawerProvider value={{ openTrace: (entry: TraceEntry) => setDetailKey(traceEntryKey(entry)) }}>
+    <TraceDrawerProvider
+      value={{ openTrace: (entry: TraceEntry) => setDetailKey(traceEntryKey(entry)), conversationMessages: history }}
+    >
       {rows.map((row, index) => {
         if (row.role === "hitl_response" && row.hitlAnswerSummary) {
           return <HitlAnswerSummary key={row.id} summary={row.hitlAnswerSummary} />;
@@ -185,6 +189,7 @@ function SavedThread({
               done
               selectedEntryKey={activeEntry}
               alwaysExpanded
+              partialHistory={partialHistory}
               hitlAnswerSummariesByCallId={row.hitlAnswerSummariesByCallId}
             />
             <div className={styles.answer} aria-current={index === activeAnswerIndex || undefined}>
@@ -218,7 +223,7 @@ function SavedThread({
         />
       ))}
       {drawerEntry && (
-        <TraceDetailDrawer entry={drawerEntry} messages={allTraceMessages} onClose={() => setDetailKey(undefined)} />
+        <TraceDetailDrawer entry={drawerEntry} messages={history} onClose={() => setDetailKey(undefined)} />
       )}
     </TraceDrawerProvider>
   );
@@ -430,6 +435,7 @@ const ReplayTurn = memo(function ReplayTurn({
           history={replay.history}
           selection={replaySelection}
           highlightQuestion={current && !replaySelection && !selectedCallRef && afterRank == null}
+          partialHistory={afterRank != null}
         />
       )}
       {replay.tailError && <p className={styles.state}>{t("historyUnavailable")}</p>}

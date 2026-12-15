@@ -13,7 +13,7 @@ from collections.abc import AsyncGenerator, AsyncIterator, Mapping
 from pathlib import Path
 from types import SimpleNamespace
 from typing import TypedDict, cast
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, MagicMock
 from uuid import NAMESPACE_URL, uuid4, uuid5
 
 import httpx
@@ -21,12 +21,13 @@ import pytest
 import pytest_asyncio
 from fastapi import FastAPI
 from fred_core import KeycloakUser
-from fred_core.history.history_models import SessionHistoryRow
+from fred_core.history.history_models import SessionEditingVersionRow, SessionHistoryRow
 from fred_core.history.history_schema import make_assistant_final, make_user_text
 from fred_core.history.postgres_history_store import (
     PostgresHistoryStore,
     create_history_schema,
 )
+from fred_core.security.fork_workload import ForkWorkload
 from fred_core.security.oidc import require_own_credential_or_service
 from fred_runtime.app import agent_app
 from fred_runtime.app.context import PodApplicationContext
@@ -614,10 +615,15 @@ async def test_graph_fork_isolates_agent_scoped_carry_state(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("local", [False, True])
 async def test_internal_fork_copy_requires_an_authorized_service(
     savers: tuple[FredSqlCheckpointer, FredSqlCheckpointer],
     monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    local: bool,
 ) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path))
+    history_user = "unknown" if local else "owner"
     writer, reader = savers
     source = f"source-{uuid4().hex}"
     target = f"fork-{uuid5(NAMESPACE_URL, source)}"
@@ -628,7 +634,7 @@ async def test_internal_fork_copy_requires_an_authorized_service(
     history = PostgresHistoryStore(writer.store.engine)
     await history.save_managed_turn(
         session_id=source,
-        user_id="owner",
+        user_id=history_user,
         team_id="team",
         agent_instance_id="instance",
         fork_checkpoint_id=checkpoint.checkpoint["id"],
@@ -639,9 +645,9 @@ async def test_internal_fork_copy_requires_an_authorized_service(
     app.include_router(
         agent_app._build_agent_router(
             {"template": _ForkGraphAgent()},
-            True,
+            not local,
             100,
-            conversation_fork_client_id="local-cp",
+            fork_workload=ForkWorkload("local-cp", loopback_only=local),
         )
     )
     caller = KeycloakUser(
@@ -657,7 +663,7 @@ async def test_internal_fork_copy_requires_an_authorized_service(
         "source_session_id": source,
         "target_session_id": target,
         "exchange_id": "completed",
-        "owner_user_id": "owner",
+        "owner_user_id": "admin" if local else "owner",
         "team_id": "team",
         "agent_instance_id": "instance",
         "template_id": "template",
@@ -665,7 +671,7 @@ async def test_internal_fork_copy_requires_an_authorized_service(
     path = "/agents/internal/conversation-forks"
     assert path not in app.openapi()["paths"]
     async with httpx.AsyncClient(
-        transport=httpx.ASGITransport(app=app), base_url="http://test"
+        transport=httpx.ASGITransport(app=app), base_url="http://localhost"
     ) as client:
         assert (await client.post(path, json=body)).status_code == 403
         caller = caller.model_copy(
@@ -673,6 +679,12 @@ async def test_internal_fork_copy_requires_an_authorized_service(
         )
         assert (await client.post(path, json=body)).status_code == 403
         caller = caller.model_copy(update={"client_id": "local-cp"})
+        if local:
+            response = await client.post(path, json=body)
+            assert response.status_code == 403
+            client.headers["authorization"] = await ForkWorkload(
+                loopback_only=True
+            ).bearer("http://localhost", None)
         assert (
             await client.post(
                 path, json=body | {"target_session_id": "ordinary-conversation"}
@@ -685,8 +697,8 @@ async def test_internal_fork_copy_requires_an_authorized_service(
         ).json() == []
         assert (
             await client.post(path, json=body | {"owner_user_id": "other"})
-        ).status_code == 409
-        assert not await history.get(target, "owner")
+        ).status_code == (403 if local else 409)
+        assert not await history.get(target, history_user)
         response = await client.post(path, json=body)
         assert response.status_code == 200
         receipt = {
@@ -705,12 +717,16 @@ async def test_internal_fork_copy_requires_an_authorized_service(
             response = await client.post(path, json=retry)
             assert response.status_code == 200
             assert response.json() == receipt
-    assert [row.rank for row in await history.get(target, "owner")] == [0]
+    assert [row.rank for row in await history.get(target, history_user)] == [0]
     assert await _run_graph(reader, target, "read") == "keep this state"
 
 
 @pytest.mark.asyncio
-async def test_fork_erasure_workload_requires_control_plane_confirmation(monkeypatch):
+@pytest.mark.parametrize("local", [False, True])
+async def test_fork_erasure_workload_requires_control_plane_confirmation(
+    monkeypatch, tmp_path, local
+):
+    monkeypatch.setenv("HOME", str(tmp_path))
     session_id = "fork-132b07c7-62c2-56bd-85ca-4897a560c003"
     confirmed = False
     store = SimpleNamespace(delete_session=AsyncMock(return_value=1))
@@ -729,7 +745,10 @@ async def test_fork_erasure_workload_requires_control_plane_confirmation(monkeyp
     app = FastAPI()
     app.include_router(
         agent_app._build_agent_router(
-            {}, True, 100, conversation_fork_client_id="local-cp"
+            {},
+            not local,
+            100,
+            fork_workload=ForkWorkload("local-cp", loopback_only=local),
         )
     )
     app.dependency_overrides[require_own_credential_or_service] = lambda: caller
@@ -748,16 +767,23 @@ async def test_fork_erasure_workload_requires_control_plane_confirmation(monkeyp
             configuration=SimpleNamespace(
                 app=SimpleNamespace(runtime_id="runtime"),
                 platform=SimpleNamespace(
-                    control_plane_url="http://control-plane/control-plane/v1"
+                    control_plane_url="http://localhost/control-plane/v1"
                 ),
             ),
             get_control_plane_http_client=lambda: cp_client,
         )
         async with httpx.AsyncClient(
-            transport=httpx.ASGITransport(app=app), base_url="http://runtime"
+            transport=httpx.ASGITransport(app=app), base_url="http://localhost"
         ) as client:
-            response = await client.delete("/agents/sessions/ordinary-conversation")
-            assert response.status_code == 403
+            if local:
+                response = await client.delete(f"/agents/sessions/{session_id}")
+                assert response.status_code == 403
+                client.headers["authorization"] = await ForkWorkload(
+                    loopback_only=True
+                ).bearer("http://localhost", None)
+            else:
+                response = await client.delete("/agents/sessions/ordinary-conversation")
+                assert response.status_code == 403
             response = await client.delete(f"/agents/sessions/{session_id}")
             assert response.status_code == 403
             store.delete_session.assert_not_awaited()
@@ -765,6 +791,60 @@ async def test_fork_erasure_workload_requires_control_plane_confirmation(monkeyp
             response = await client.delete(f"/agents/sessions/{session_id}")
             assert response.json() == {"deleted": 1}
     store.delete_session.assert_awaited_once_with(session_id=session_id, user_id=None)
+
+
+@pytest.mark.asyncio
+async def test_inherited_editing_download_uses_the_local_history_owner(
+    savers, monkeypatch
+):
+    writer, reader = savers
+    target = f"fork-{uuid5(NAMESPACE_URL, uuid4().hex)}"
+    async with writer.store.begin() as conn:
+        await conn.execute(
+            insert(SessionEditingVersionRow).values(
+                session_id=target,
+                version_id="v1",
+                user_id="unknown",
+                capability_id="word_template",
+                state={"revision": 1},
+            )
+        )
+    history = PostgresHistoryStore(reader.store.engine)
+    monkeypatch.setattr(
+        agent_app,
+        "get_runtime_context",
+        lambda: SimpleNamespace(config=SimpleNamespace(history_store=history)),
+    )
+    monkeypatch.setattr(
+        agent_app, "hidden_managed_sessions", AsyncMock(return_value=set())
+    )
+    app = FastAPI()
+    app.include_router(
+        agent_app._build_agent_router(
+            {}, False, 100, fork_workload=ForkWorkload(loopback_only=True)
+        )
+    )
+    app.dependency_overrides[agent_app.get_pod_container] = lambda: SimpleNamespace()
+    caller = KeycloakUser(uid="admin", username="admin", roles=[])
+    app.dependency_overrides[require_own_credential_or_service] = lambda: caller
+    render = AsyncMock(return_value=b"document")
+    registry = MagicMock()
+    registry.__contains__.return_value = True
+    registry.capability.return_value = SimpleNamespace(
+        conversation_export=("report.docx", "application/octet-stream"),
+        render_conversation_version=render,
+    )
+    app.state.capability_registry = registry
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://localhost"
+    ) as client:
+        path = f"/agents/sessions/{target}/edition/v1"
+        response = await client.get(path)
+        assert response.content == b"document"
+        caller = caller.model_copy(update={"uid": "other"})
+        response = await client.get(path)
+        assert response.status_code == 403
+    render.assert_awaited_once_with(target, {"revision": 1})
 
 
 @pytest.mark.asyncio
@@ -1215,3 +1295,47 @@ async def test_managed_stream_records_only_its_completed_checkpoint(
         assert final["id"] not in messages[-1].model_dump_json()
     finally:
         await engine.dispose()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("local", [False, True])
+async def test_office_proxy_policy_follows_workload_even_on_localhost(
+    monkeypatch, local
+):
+    from fred_runtime.runtime_support import conversation_exports as exports
+
+    monkeypatch.setattr(
+        exports,
+        "get_runtime_context",
+        lambda: SimpleNamespace(
+            get_knowledge_flow_base_url=lambda: (
+                "http://localhost:8111/knowledge-flow/v1"
+            )
+        ),
+    )
+    client = httpx.AsyncClient
+    policies = []
+
+    def make_client(*, timeout, trust_env):
+        policies.append(trust_env)
+        return client(
+            transport=httpx.MockTransport(lambda _: httpx.Response(200, json={})),
+            trust_env=trust_env,
+            timeout=timeout,
+        )
+
+    monkeypatch.setattr(exports.httpx, "AsyncClient", make_client)
+    workload = ForkWorkload(loopback_only=local)
+    history = AsyncMock(spec=PostgresHistoryStore)
+    history.office_export_paths.return_value = None
+    history.office_file_parts.return_value = [
+        {
+            "type": "spreadsheet_preview",
+            "xlsx_download_url": "/fs/download/teams/t/agents/a/users/u/spreadsheets/source/report-12345678.xlsx",
+        }
+    ]
+    await exports.prepare_office_copies(
+        history, "source", "branch", "u", "t", "a", 0, "Bearer test", workload=workload
+    )
+    await exports.erase_office_copies("branch", "Bearer test", workload=workload)
+    assert policies == [not local, not local]

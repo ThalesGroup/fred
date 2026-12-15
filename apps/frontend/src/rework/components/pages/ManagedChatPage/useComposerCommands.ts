@@ -14,7 +14,12 @@
 
 import type { ThreadMessage } from "@rework/types/thread";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
-import type { CommandMenuEmptyReason, CommandMenuEntry } from "@shared/molecules/CommandMenu/CommandMenu";
+import {
+  CHAT_ACTIONS,
+  type ChatAction,
+  type CommandMenuEmptyReason,
+  type CommandMenuEntry,
+} from "@shared/molecules/CommandMenu/CommandMenu";
 import {
   commandQueryOf,
   type CommandChoice,
@@ -41,17 +46,13 @@ import { useTranslation } from "react-i18next";
 import { skillPresentation } from "@rework/utils/skillPresentation";
 import type { SkillInvocation, TurnCommand } from "../../../../slices/runtime/runtimeOpenApi";
 
-/**
- * The composer's command trigger: the menu `/` opens, and the resolution of a
- * command on submit.
- *
- * The menu only ever inserts a command: `Tab`, `Enter` and a click all complete
- * the row and send nothing. Resolution happens on submit, with the menu closed.
- */
+// Conversation actions run on selection. Prompts and skills resolve on submit.
+const actionOf = (line: string) => CHAT_ACTIONS.find((name) => line === `/${name}`);
+const actionQuery = /^\/[a-z]*$/i;
 
 /** A composer line that starts with a command, split from its trailing text. */
 export function parseCommandLine(value: string): { command: string; appended: string } | null {
-  const match = /^\/(\S+)(?:\s+([\s\S]*))?$/.exec(value.trim());
+  const match = /^[/$](\S+)(?:\s+([\s\S]*))?$/.exec(value.trim());
   return match ? { command: match[1], appended: (match[2] ?? "").trim() } : null;
 }
 
@@ -149,6 +150,7 @@ function answerOf<T>(source: { missing: boolean; refetch: () => PromiseLike<{ da
 }
 
 export interface ComposerCommandsMenu {
+  prefix: string;
   id: string;
   entries: CommandMenuEntry[];
   activeIndex: number;
@@ -165,6 +167,7 @@ export function useComposerCommands(params: {
   agentInstanceId?: string;
   /** The caller's personal space, whose prompt commands join the team's. */
   personalTeamId?: string;
+  onChatAction?: (action: ChatAction) => void;
   onRunSkill?: (run: { text: string; skills: SkillInvocation[] }) => void;
   onSkillError?: (reason: "usage" | "unavailable") => void;
   input: string;
@@ -305,9 +308,11 @@ export function useComposerCommands(params: {
   );
   const commandsRef = useRef(commands);
   commandsRef.current = commands;
+  const actionLine = Boolean(params.onChatAction) && actionQuery.test(params.input.trim());
+  const standaloneAction = actionLine && actionOf(params.input.trim());
   const matchedChoices = choices.filter((choice) => isCommandTokenAt(params.input, choice.from, choice.name));
   const promptChoices = matchedChoices.flatMap((choice) => (choice.kind === "prompt" ? [{ ...choice, choice }] : []));
-  const allSkillRanges = findSkillInvocations(params.input, skillNames);
+  const allSkillRanges = standaloneAction ? [] : findSkillInvocations(params.input, skillNames);
   // A name picked as a prompt is never also a skill, wherever it sits.
   const selectedSkills = allSkillRanges.filter(
     (token) =>
@@ -354,6 +359,7 @@ export function useComposerCommands(params: {
               (!choice.promptTeamId || candidate.promptTeamId === choice.promptTeamId))),
       );
       const shown =
+        !standaloneAction &&
         entry &&
         (range.to < params.input.length ||
           choice ||
@@ -448,13 +454,24 @@ export function useComposerCommands(params: {
           : [
               ...(["team", "personal"] as const).flatMap((source) =>
                 matchByName(
-                  commands.filter((entry) => entry.source === source),
+                  commands.filter((entry) => entry.source === source && !(actionLine && actionOf(`/${entry.command}`))),
                   query,
                 ),
               ),
-              ...matchByName(skillEntries, query),
+              ...matchByName(
+                actionLine ? skillEntries.filter((entry) => !actionOf(`/${entry.command}`)) : skillEntries,
+                query,
+              ),
+              ...(actionLine
+                ? CHAT_ACTIONS.filter((name) => name.startsWith(query.toLowerCase())).map((command) => ({
+                    kind: "action" as const,
+                    source: "actions" as const,
+                    command,
+                    name: t(`chatbot.commandMenu.actions.${command}`),
+                  }))
+                : []),
             ],
-    [commands, skillEntries, query],
+    [commands, skillEntries, query, actionLine, t],
   );
   const safeIndex = entries.length === 0 ? 0 : Math.min(activeIndex, entries.length - 1);
   // Two distinct states. The panel is shown whenever the trigger is live — with
@@ -462,6 +479,7 @@ export function useComposerCommands(params: {
   // just invited the user to type `/`. It only *claims keys* when it has
   // entries, so `/nosuchcommand` + Enter still reaches the ordinary send.
   const panelOpen =
+    !standaloneAction &&
     focused &&
     query !== null &&
     // The query lags the input by one commit; equality would unmount the menu per keystroke.
@@ -557,14 +575,20 @@ export function useComposerCommands(params: {
     void fetchPrompt({ teamId: focusedPromptTeamId, promptId: focusedPromptId }, true);
   }, [focusedPromptId, focusedPromptTeamId, fetchPrompt]);
 
-  const complete = useCallback(
+  const activateEntry = useCallback(
     (entry: CommandMenuEntry) => {
       const activeRange = commandRangeRef.current;
       if (!activeRange) return;
       const input = paramsRef.current.input;
+      if (entry.kind === "action") {
+        if (actionQuery.test(input.trim())) paramsRef.current.onChatAction?.(entry.command);
+        return;
+      }
       const range = completionRange(input, activeRange);
       const name = entry.command;
-      const token = `/${name}`;
+      // A chosen prompt or skill must stay invocable even if it ends up alone.
+      const prefix = paramsRef.current.onChatAction && actionOf(`/${name}`) ? "$" : input[range.start];
+      const token = prefix + name;
       const trailing = input.slice(range.end);
       const separator = /^\s/.test(trailing) ? "" : " ";
       const value = input.slice(0, range.start) + token + separator + trailing;
@@ -659,7 +683,7 @@ export function useComposerCommands(params: {
           return;
         }
         const originalLength = input.trimEnd().length;
-        input = `/${match[1]}${match[2] ? " " + match[2] : ""}`;
+        input = `${input.trimStart()[0]}${match[1]}${match[2] ? " " + match[2] : ""}`;
         choiceOffset = input.length - originalLength;
       }
       // Legacy prefix normalization must preserve the chosen prompt's owner.
@@ -758,7 +782,12 @@ export function useComposerCommands(params: {
   // more, and the message is held back only if it still does not answer.
   const waitingRef = useRef(false);
   const submit = useCallback(() => {
-    const draft = paramsRef.current.input;
+    const { input: draft, onChatAction } = paramsRef.current;
+    const action = actionOf(draft.trim());
+    if (onChatAction && action) {
+      onChatAction(action);
+      return;
+    }
     const choices = choicesRef.current;
     const sources = catalogSourcesRef.current;
     const typed = findCommandWords(draft).find(
@@ -832,25 +861,24 @@ export function useComposerCommands(params: {
           return true;
         case "Tab":
         case "Enter":
-          if (event.key === "Enter" && (event.shiftKey || event.nativeEvent.isComposing)) return false;
+          if (event.nativeEvent.isComposing || event.shiftKey) return false;
+          if (focusedEntry.kind === "action" && (event.ctrlKey || event.altKey || event.metaKey)) return false;
           event.preventDefault();
-          // Enter picks the row like Tab and sends nothing: the next Enter,
-          // with the menu closed, goes through the ordinary submit.
-          complete(focusedEntry);
+          activateEntry(focusedEntry);
           return true;
         default:
           return false;
       }
     },
-    [complete],
+    [activateEntry],
   );
 
   const onActivate = useCallback(
     (index: number) => {
       const entry = entriesRef.current[index];
-      if (entry) complete(entry);
+      if (entry) activateEntry(entry);
     },
-    [complete],
+    [activateEntry],
   );
 
   const onFocusEntry = useCallback((index: number) => setActiveIndex(index), []);
@@ -903,10 +931,13 @@ export function useComposerCommands(params: {
       : commands.length > 0 || skillEntries.length > 0
         ? "noMatch"
         : "none";
+  const prefix = params.input[commandRange?.start ?? 0];
   const menu = useMemo<ComposerCommandsMenu | null>(
     () =>
-      panelOpen ? { id: listboxId, entries, activeIndex: safeIndex, empty, optionId, onActivate, onFocusEntry } : null,
-    [panelOpen, listboxId, entries, safeIndex, empty, optionId, onActivate, onFocusEntry],
+      panelOpen
+        ? { prefix, id: listboxId, entries, activeIndex: safeIndex, empty, optionId, onActivate, onFocusEntry }
+        : null,
+    [panelOpen, prefix, listboxId, entries, safeIndex, empty, optionId, onActivate, onFocusEntry],
   );
 
   return {

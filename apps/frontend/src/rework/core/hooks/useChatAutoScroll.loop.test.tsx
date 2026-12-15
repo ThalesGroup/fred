@@ -144,6 +144,37 @@ const input = (overrides: Partial<ChatAutoScrollInput> = {}): ChatAutoScrollInpu
 });
 
 describe("useChatAutoScroll follow loop", () => {
+  it("brings a loaded search target into view and briefly highlights it during a live turn", () => {
+    vi.useFakeTimers();
+    const { el, grow } = makeScroller(600);
+    container.after(el);
+    try {
+      const target = document.createElement("div");
+      target.tabIndex = -1;
+      vi.spyOn(target, "getBoundingClientRect").mockImplementation(() => new DOMRect(0, 390 - el.scrollTop, 60, 40));
+      el.appendChild(target);
+
+      grow(900);
+      render(el, input());
+      expect(el.scrollTop).toBe(900);
+
+      target.setAttribute("data-chat-search-match", "");
+      render(el, input({ searchMatchKey: "navigation" }));
+      expect(el.scrollTop).toBe(110);
+      expect(document.activeElement).toBe(target);
+      expect(target.hasAttribute("data-chat-search-highlight")).toBe(true);
+
+      grow(150);
+      runFrames(60);
+      expect(el.scrollTop).toBe(110);
+      act(() => vi.advanceTimersByTime(2400));
+      expect(target.hasAttribute("data-chat-search-highlight")).toBe(false);
+    } finally {
+      el.remove();
+      vi.useRealTimers();
+    }
+  });
+
   it("follows the bottom while the turn is working", () => {
     const { el, grow } = makeScroller(600);
     render(el, input());

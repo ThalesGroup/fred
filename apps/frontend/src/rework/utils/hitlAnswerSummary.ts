@@ -15,6 +15,7 @@
 import type { ChatMessage, HitlRequestPart, HitlResponsePart, ToolCallPart } from "../../slices/runtime/runtimeOpenApi";
 
 export interface HitlAnswerSummary {
+  historyRank?: number;
   question: string;
   answer: string | null;
   comment: string | null;

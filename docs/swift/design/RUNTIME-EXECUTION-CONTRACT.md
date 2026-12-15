@@ -1642,9 +1642,10 @@ of redacting them: a tabular/SQL tool result (`{sql_query, rows, error}`,
 e.g. `knowledge-flow-backend`'s `RawSQLResponse`) shows the executed SQL and a
 row preview; a RAG/vector-search tool result (`{query, hits}`) shows the
 search query and the retrieved hits via the existing `SourcesPanel` molecule.
-Any other tool shape still falls back to the original redacted view — the
-redaction default from #1774 is preserved for unrecognized tools, only two
-specifically useful shapes are now exempted from it.
+Other tools can display their recorded JSON arguments and results in a common
+field view. It uses top-level scalar fields from the payload. Text fields show
+the first line. The drawer filters credential and internal scope fields and
+uses curated descriptions for provider failures.
 
 **Why.** User-reported regression (chain-of-thought review, 2026-07-22): the
 #1774/CHAT-13 fix for noisy raw tool identifiers (see §8.6 area) overcorrected
@@ -2410,10 +2411,13 @@ round trip rather than a new one. `_iterate_runtime_event_payloads` now takes
 `reasoning_enabled_model_ids` as a parameter sourced from this resolved
 target instead of reading it off the caller-supplied context.
 
-Managed bindings also carry `inherited_capability_ids` computed from current
-space grants and the agent's exclusions. The runtime includes an inherited
-tool when the current pod declares it eligible and supports the agent's
-execution model. Preparation reports the matching routes to managed chat.
+Managed bindings carry `inherited_capability_ids` computed from current space
+grants and the platform's auto-add policy. On each turn the runtime combines
+the compatible inherited tools with the stored selections. This uses the
+current pod's eligibility and the agent's execution model. Turning off the
+policy changes the next turn of an existing conversation. Preparation reports
+the active capability routes to managed chat so it can drop options for tools
+that have since been removed.
 
 **Left alone, on purpose:** `chat_default_profile_id`/`agent_profile_overrides`
 keep riding the client-forwarded context unchanged. The per-turn model
@@ -3720,7 +3724,7 @@ use `upgrade_sqlite_database`.
 
 Note for test authors: a suite that boots a pod against a **persistent** SQLite
 file (`apps/fred-agents/config/configuration.yaml` points at
-`~/.fred/fred-agents/runtime.sqlite3`) must migrate it itself. Such a file left
+`~/.fred/fred.sqlite3`) must migrate it itself. Such a file left
 over from before this change already contains `session_history`, so the guard
 stays quiet locally and fires only on a clean runner — which is exactly how this
 was missed locally and caught by CI.
@@ -7934,6 +7938,13 @@ target receipt committed with the transcript and checkpoint supports retry
 after a successful copy even if the source disappears. A receipt-only request
 never creates the copy. One timeout includes cold SQL initialization.
 
+In the [single-user SQLite stack](../ops/migrations/local-conversation-forks.md)
+(2026-12-12), the private endpoints require a loopback peer, a loopback
+host and the local service credential. Only the local `admin` workspace
+can fork the anonymous Runtime history stored as `unknown`. Team, agent,
+session and checkpoint checks still apply. Before erasing a fork, the
+Runtime checks with Control Plane that this Runtime owns the pending erasure.
+
 The private `POST /agents/internal/conversation-fork-anchors` returns the
 eligible exchange IDs on a scoped source without exposing checkpoint IDs.
 Managed streams include the server exchange ID in the final event so the
@@ -7995,7 +8006,27 @@ Conversation forks copy the immutable revision payloads referenced by
 retained checkpoints and give the branch its own heads. The model
 receives diagram summaries, selected elements and edit results on demand.
 
-### 8.128 External MCP OAuth (2026-12-09)
+### 8.128 Local capability preparation delivery (2026-12-12)
+
+When the enabled scheduler resolves to `memory` and preparation capabilities
+are configured, the single-user Runtime mounts a private loopback route,
+`POST /internal/capability-preparations/{id}/run`. It is excluded from OpenAPI.
+The Control Plane calls it from a FastAPI background task after committing the
+asset references and sending the public response. It holds no SQL connection
+during that call. The Runtime validates the per-preparation token through the
+Control Plane before reading files or calling Knowledge Flow.
+
+The API and Temporal activities call the same `PreparationService` for input
+validation, installed hooks, per-capability concurrency limits, artifact storage
+and publication. Only the worker sends Temporal heartbeats. The pod factory
+mounts the local route for any configured capability. Parallel assets combine
+in upload order. A failed combination can delete the attempt's files only after
+the Control Plane accepts the failure. A superseded or expired attempt cannot
+publish. Local retry creates a new preparation ID with the original inputs.
+The Temporal dispatcher and worker retain their existing delivery and retry
+policy. See the [local setup and recovery guide](../ops/migrations/local-template-preparation.md).
+
+### 8.129 External MCP OAuth (2026-12-09)
 
 An external Streamable HTTP entry can use `auth_mode: oauth` with
 `settings.oauth.flow` set to `authorization_code` or `id_jag`. The chat shows

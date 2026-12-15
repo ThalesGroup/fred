@@ -900,6 +900,29 @@ See `docs/swift/design/FILESYSTEM.md`.
 **Session metadata:**
 
 - `GET /teams/{team_id}/sessions`, `POST`, `PATCH`, `DELETE`
+- `POST /teams/{team_id}/conversation-search` (2026-12-10) takes a text query and
+  optional continuation cursor and result limit (1 to 5). It requires
+  `can_read_conversations` and uses the authenticated owner's visible managed
+  sessions in the canonical space. The control plane scans batches of up to
+  50 sessions, newest-created first, until the requested group is ready or
+  history is exhausted. An omitted limit keeps the single-batch response for
+  older clients. Each group has up to 60 seconds after the access check. A
+  `timed_out` response includes any completed results and a cursor to resume
+  from the last completed work. Runtime calls have their own deadlines, and
+  unreachable history is reported with `history_unavailable`. The frontend
+  proxy allows 75 seconds for authentication and the search response.
+  The workload-only runtime route trusts the exact batch authorized by the
+  configured control-plane identity and filters by history owner and space.
+  The compatibility route rechecks candidate IDs against product visibility
+  for calls using a user credential. Persisted user messages, free-text user
+  answers to an approval or clarification, and final assistant replies are eligible.
+  For user turns launched with a prompt command, search uses the command and
+  text shown in the message bubble. The expanded prompt is kept for replay.
+- Search results (2026-12-11) include the agent's current or retained display
+  name. A runtime returns the newest matching message's history rank and
+  timestamp and counts distinct matching message rows per conversation.
+  The rank is scoped to the session. Older runtime responses can omit these
+  fields during rollout, in which case a result opens the conversation normally.
 
 **Bootstrap:**
 
@@ -1439,17 +1462,20 @@ feedback. Frontend consumes the generated hooks via the friendly aliases
 `useDisableTeamCapabilityMutation` / `useSetCapabilityDefaultOnMutation` in
 `controlPlaneApiEnhancements.ts`; the dashboard lives at `/admin/capabilities`.
 
-`PUT /admin/capabilities/{capability_id}/agent-default` stores automatic
-inclusion for an eligible native tool under `capability#can_manage`. The
-`agent_default` catalog field reports this setting. Eligible pods declare
-`supports_default_activation` for tools that run with their built-in settings
-without agent assets or preparation. Runtime service availability can restrict
-inheritance by pod. Teams and personal spaces still need
-`can_use`. Agent saves store explicit selections, including tools with custom
-settings, in `capability_ids` and exclusions in
-`excluded_inherited_capability_ids`, which an omitted update field preserves.
-Template and agent list responses expose inherited tools in
-`inherited_capability_ids` separately.
+`PUT /admin/capabilities/{capability_id}/agent-default` requires an eligible
+native tool on every compatible managed agent in a space that has `can_use`.
+The setting requires `capability#can_manage` and is reported as `agent_default`
+in the catalog. Pods declare eligibility with `supports_default_activation`.
+Runtime service availability and the template's execution model narrow it.
+
+`capability_ids` stores manual selections. `inherited_capability_ids` reports
+which tools platform policy requires, including tools already selected manually.
+An agent save preserves the existing manual selection for a required tool and
+can update that tool's settings and assets. Turning off auto-add removes only
+the inherited activation. Retained configuration and files are available when
+the editor reactivates the tool. A retained preparation does not gate the agent
+while its capability is inactive. The legacy `excluded_inherited_capability_ids`
+field is accepted for compatibility and has no effect on activation.
 
 **2026-07-16 — personal-space class scope (CAPAB-01 / #1961 amendment).** The personal-space capability class
 is now pure FGA runtime state, admin-toggleable like `default_on` — replacing the
@@ -2424,7 +2450,13 @@ is fixed by dependency: attachments/Knowledge-Flow and KPI first
 and runtime transcript in that order (the runtime proves checkpoint and
 filesystem ownership via the transcript), then the `session_metadata` row
 **last** — so a retry can always re-resolve and finish. The filesystem step
-idempotently purges both `scratchpad` and `.deep`; a failure skips transcript
+idempotently purges both `scratchpad` and `.deep`. Before transcript deletion,
+Knowledge Flow also removes the owner's `outputs/<session>/` and
+`spreadsheets/<session>/` trees, including previews. Control Plane calls the
+internal Office deletion route with its service identity for ordinary managed
+sessions. The runtime already calls it for forks. Knowledge Flow requires
+`trace_erasing=true` and derives the workspace from the locked session's
+persisted team, agent and owner. A failure skips transcript
 deletion and preserves metadata for retry. Returns an
 `ErasureReceipt` (per store: count, ok, error); `receipt.ok` is true only when
 every touched store erased cleanly. Idempotent and retry-safe: re-running
@@ -5880,8 +5912,17 @@ with an idempotent workflow ID. Temporal retries the Runtime copy up to three
 times. The queue is the configured lifecycle task queue with `-forks` appended
 and has two concurrent activity slots per worker replica. Temporal receives
 the target ID and retry generation, with copy settings stored in PostgreSQL.
-This feature requires the Temporal scheduler and Control Plane workload
-credentials. Deployments without them offer no fork anchors.
+Temporal delivery requires Control Plane workload credentials.
+
+Control Plane selects the backend just like Knowledge Flow ingestion
+(2026-12-12). With `scheduler.enabled: true` and `scheduler.backend: memory`,
+FastAPI runs a background task after the create or retry response. It claims
+the pending generation once in SQL, then calls the same Runtime copy and
+completion code. There is no polling worker or automatic redelivery after
+shutdown in this mode. The [single-user SQLite configuration](../ops/migrations/local-conversation-forks.md)
+uses private loopback credentials. In this mode, listing anchors, creating
+a fork and retrying preparation also require a loopback peer and host
+(403 otherwise). Disabling the scheduler hides fork anchors.
 
 A reservation expires after five minutes, including when all workers are
 unavailable. The owner can retry a retryable failed target using
