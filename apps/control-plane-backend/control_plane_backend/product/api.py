@@ -15,11 +15,13 @@
 from __future__ import annotations
 
 import asyncio
+from functools import partial
 from typing import Annotated, TypedDict, cast
 from urllib.parse import unquote
 
 from fastapi import (
     APIRouter,
+    BackgroundTasks,
     Body,
     Depends,
     File,
@@ -49,6 +51,7 @@ from fred_core.conversation_trace import (
     TRACE_BINDING_WORKLOAD_HEADER,
     is_local_trace_request,
 )
+from fred_core.history.conversation_search import SearchSessionIds
 from fred_core.history.history_schema import (
     OWNER_VISIBILITY_BATCH,
     SESSION_BINDING_HEADER,
@@ -56,7 +59,6 @@ from fred_core.history.history_schema import (
 from fred_core.kpi import runtime_stage_timer
 from fred_core.security.oidc import (
     decode_jwt,
-    is_conversation_fork_workload,
     require_own_credential_or_service,
 )
 from fred_core.security.structure import LOCAL_DEV_CLIENT_ID, PrincipalContext
@@ -70,9 +72,15 @@ from pydantic import ValidationError
 
 from control_plane_backend.agent_instances.store import AgentInstanceRecord
 from control_plane_backend.agent_marketplace.service import attach_marketplace_states
+from control_plane_backend.app.container import ControlPlaneContainer
+from control_plane_backend.app.dependencies import get_application_container
 from control_plane_backend.product.agent_copy import (
     copy_agent_instance,
     list_agent_copy_targets,
+)
+from control_plane_backend.product.conversation_search import (
+    SEARCH_TIMEOUT_SECONDS,
+    search_conversations,
 )
 from control_plane_backend.product.creation_assistant import (
     creation_assistant_runtime_settings,
@@ -94,6 +102,8 @@ from control_plane_backend.product.schemas import (
     BulkDeleteSessionsRequest,
     BulkDeleteSessionsResponse,
     ContextPromptSummary,
+    ConversationSearchRequest,
+    ConversationSearchResponse,
     CreateAgentInstanceRequest,
     CreateConversationForkRequest,
     CreatePromptCategoryRequest,
@@ -182,6 +192,7 @@ from control_plane_backend.sessions.fork_preparation import (
     list_conversation_fork_anchors,
     reserve_conversation_fork,
     retry_conversation_fork,
+    schedule_fork,
 )
 from control_plane_backend.teams.service import require_team_access
 
@@ -1503,6 +1514,7 @@ async def patch_team_prompt(
 async def get_marketplace_prompts(
     deps: ProductDependencies,
     user: KeycloakUser = Depends(get_current_user),
+    limit: int = Query(default=500, ge=1, le=500),
 ) -> list[MarketplacePromptSummary]:
     """
     Return all published prompts ("Prompts de la communauté"), most-used first.
@@ -1515,7 +1527,7 @@ async def get_marketplace_prompts(
     - ``GET /control-plane/v1/marketplace/prompts``
     """
 
-    return await list_marketplace_prompts(deps)
+    return await list_marketplace_prompts(deps, limit=limit)
 
 
 @router.get(
@@ -1990,6 +2002,73 @@ async def get_team_sessions(
     return await list_sessions(team_id, user_id=user.uid, deps=deps)
 
 
+@router.post(
+    "/teams/{team_id}/conversation-search",
+    operation_id="search_conversations",
+    summary="Search the caller's visible conversation messages in one space.",
+)
+async def post_team_conversation_search(
+    team_id: Annotated[TeamId, Path()],
+    search: ConversationSearchRequest,
+    deps: ProductDependencies,
+    request: Request,
+    response: Response,
+    container: Annotated[ControlPlaneContainer, Depends(get_application_container)],
+    user: KeycloakUser = Depends(require_own_credential),
+) -> ConversationSearchResponse:
+    team_id = await require_team_access(
+        user, team_id, deps.team_dependencies, [TeamPermission.CAN_READ_CONVERSATIONS]
+    )
+    response.headers["Cache-Control"] = "no-store"
+    progress: ConversationSearchResponse | None = None
+
+    def record_progress(page: ConversationSearchResponse) -> None:
+        nonlocal progress
+        progress = page
+
+    try:
+        return await container.conversation_search_work.run(
+            partial(
+                search_conversations,
+                team_id=team_id,
+                user_id=user.uid,
+                authorization=request.headers.get("Authorization"),
+                request=search,
+                deps=deps,
+                is_disconnected=request.is_disconnected
+                if search.limit is not None
+                else None,
+                on_progress=record_progress if search.limit is not None else None,
+            ),
+            timeout=SEARCH_TIMEOUT_SECONDS,
+            queue_timeout=0.25,
+        )
+    except TimeoutError as exc:
+        # A canceled SQL operation can still be releasing its connection at
+        # the outer deadline. Return the last completed group progress.
+        if progress is not None:
+            return progress.model_copy(update={"timed_out": True})
+        raise HTTPException(503, "conversation_search_unavailable") from exc
+
+
+@router.post(
+    "/internal/teams/{team_id}/searchable-conversations", include_in_schema=False
+)
+async def post_searchable_conversations(
+    team_id: Annotated[TeamId, Path()],
+    session_ids: SearchSessionIds,
+    deps: ProductDependencies,
+    user: KeycloakUser = Depends(require_own_credential),
+) -> list[str]:
+    """Authorize a bounded batch of runtime search candidates against current product state."""
+    team_id = await require_team_access(
+        user, team_id, deps.team_dependencies, [TeamPermission.CAN_READ_CONVERSATIONS]
+    )
+    return await deps.get_session_metadata_store().searchable_conversation_ids(
+        team_id, user.uid, session_ids
+    )
+
+
 @router.get(
     "/me/home-agents",
     response_model=HomeAgentsResponse,
@@ -2067,11 +2146,10 @@ async def authorize_fork_erasure(
     session_id: Annotated[str, Path(min_length=1, max_length=255)],
     runtime_id: Annotated[str, Query(min_length=1, max_length=255)],
     deps: ProductDependencies,
+    request: Request,
     caller: KeycloakUser = Depends(require_own_credential_or_service),
 ) -> Response:
-    if not is_conversation_fork_workload(
-        caller, deps.configuration.security.m2m.client_id
-    ):
+    if not await deps.fork_workload.accepts(request, caller):
         raise HTTPException(403, "fork_service_required")
     session = await deps.get_session_metadata_store().get(session_id)
     if (
@@ -2140,6 +2218,20 @@ async def get_team_session(
     return item
 
 
+def _fork_dependencies(
+    request: Request, deps: ProductDependencies
+) -> ProductServiceDependencies:
+    # The ASGI server may bind a wider address than the configured app host.
+    if deps.fork_workload.loopback_only and not is_local_trace_request(
+        request.client.host if request.client else None, request.url.hostname
+    ):
+        raise HTTPException(403, "local_fork_requires_loopback")
+    return deps
+
+
+ForkDependencies = Annotated[ProductServiceDependencies, Depends(_fork_dependencies)]
+
+
 @router.get(
     "/teams/{team_id}/sessions/{session_id}/fork-anchors",
     operation_id="list_conversation_fork_anchors",
@@ -2147,7 +2239,7 @@ async def get_team_session(
 async def get_conversation_fork_anchors(
     team_id: Annotated[TeamId, Path()],
     session_id: Annotated[str, Path(min_length=1, max_length=255)],
-    deps: ProductDependencies,
+    deps: ForkDependencies,
     user: KeycloakUser = Depends(require_own_credential),
 ) -> list[str]:
     """List eligible completed exchange IDs without exposing checkpoints."""
@@ -2176,7 +2268,8 @@ async def post_conversation_fork(
     team_id: Annotated[TeamId, Path()],
     session_id: Annotated[str, Path(min_length=1, max_length=255)],
     body: CreateConversationForkRequest,
-    deps: ProductDependencies,
+    deps: ForkDependencies,
+    background_tasks: BackgroundTasks,
     user: KeycloakUser = Depends(require_own_credential),
 ) -> SessionListItem:
     """Reserve a branch and return immediately while it is being prepared."""
@@ -2196,6 +2289,7 @@ async def post_conversation_fork(
         source_session_id=session_id,
         request=body,
     )
+    schedule_fork(background_tasks, deps, record)
     return SessionListItem.model_validate(record, from_attributes=True)
 
 
@@ -2209,7 +2303,8 @@ async def post_conversation_fork(
 async def post_retry_conversation_fork(
     team_id: Annotated[TeamId, Path()],
     session_id: Annotated[str, Path(min_length=1, max_length=255)],
-    deps: ProductDependencies,
+    deps: ForkDependencies,
+    background_tasks: BackgroundTasks,
     user: KeycloakUser = Depends(require_own_credential),
 ) -> SessionListItem:
     """Restart preparation of a failed branch with the same identity."""
@@ -2225,6 +2320,7 @@ async def post_retry_conversation_fork(
     record = await retry_conversation_fork(
         deps=deps, team_id=team_id, user_id=user.uid, session_id=session_id
     )
+    schedule_fork(background_tasks, deps, record)
     return SessionListItem.model_validate(record, from_attributes=True)
 
 

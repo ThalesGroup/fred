@@ -258,10 +258,10 @@ def _build_ppt_filler_router() -> APIRouter:
 _FILL_INSTRUCTIONS = (
     "PPT FILLER: this agent already has a PowerPoint template configured by "
     "its owner — NEVER ask the user to upload, name, or provide a template. "
-    "When the user asks — in any wording or language — to produce, generate, "
-    "create, or fill a PPT, PowerPoint, presentation, deck, or slides, you "
-    "MUST call the 'fill_ppt_template' tool; never answer with slide content "
-    "in the chat instead. This capability works together with the Document "
+    "For a PPT, PowerPoint, presentation, deck, or slides, call 'fill_ppt_template' to fill this template. "
+    "If 'build_presentation' is also available, use it when the user explicitly chooses PPT Builder "
+    "or asks to revise a deck it built. Deliver the presentation through a tool call. "
+    "This capability works together with the Document "
     "access capability: BEFORE calling 'fill_ppt_template', FIRST search the "
     "document base with its tools (search_documents_using_vectorization, "
     "then summarize_document / list_document_tree as needed) to ground the "
@@ -313,7 +313,7 @@ class PptFillerCapability(
 
     manifest = CapabilityManifest(
         id=PPT_FILLER_CAPABILITY_ID,
-        version="0.1.3",
+        version="0.1.4",
         name="capability.ppt_filler.name",
         description="capability.ppt_filler.description",
         icon="slideshow",

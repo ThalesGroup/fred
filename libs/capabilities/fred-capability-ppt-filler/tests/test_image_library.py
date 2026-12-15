@@ -13,7 +13,7 @@
 # limitations under the License.
 
 """The image library: a ZIP prepared into a catalogue and a pack, described by
-vision, searched by ``search_images`` and placed by its id."""
+vision, searched by ``search_presentation_images`` and placed by its id."""
 
 from __future__ import annotations
 

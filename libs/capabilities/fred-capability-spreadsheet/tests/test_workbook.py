@@ -395,11 +395,11 @@ def test_preview_total_of_an_empty_numeric_column():
 
 
 def test_preview_caps_rows_but_totals_cover_every_row():
-    count = MAX_PREVIEW_ROWS + 20
+    count = 2_020
     columns = [{"header": "N", "type": "integer", "total": "sum"}]
     rows = [[1] for _ in range(count)]
     sheet = _preview(_sheet(columns=columns, rows=rows))["sheets"][0]
-    assert len(sheet["rows"]) == MAX_PREVIEW_ROWS
+    assert len(sheet["rows"]) == 2_000
     assert sheet["row_count"] == count
     assert sheet["totals"] == [count]
 
@@ -1204,3 +1204,217 @@ def test_a_sheet_level_total_map_is_applied_to_its_columns():
 def test_a_sheet_level_total_that_cannot_apply_is_refused(total, fragment):
     message = _error(_with_sheet_total(total))
     assert fragment in message and "Set total on each column instead" in message
+
+
+@pytest.mark.parametrize(
+    ("rows", "layout", "reason"),
+    [
+        ([["Title", "Other value"]], {"merges": ["A1:B1"]}, "discard this value"),
+        (
+            [["Title", {"formula": "=1+2"}]],
+            {"merges": ["A1:B1"]},
+            "discard this value or formula",
+        ),
+        ([["Title"]], {"merges": ["A1:B2", "B2:C2"]}, "overlaps another merge at B2"),
+        (
+            [["Title"]],
+            {"merges": ["A1:B1"], "autofilter": "A1:B5"},
+            "intersects a filterable table",
+        ),
+        ([["Title"]], {"merges": ["A1:XFD9999"]}, "layout spans"),
+        ([[{"formula": "=SEQUENCE(2,2)"}]], {"merges": ["B2:C2"]}, "B2 is not empty"),
+    ],
+)
+def test_invalid_layout_refuses_the_file(rows, layout, reason):
+    assert reason in _error({"name": "Budget", "rows": rows, "layout": layout})
+
+
+@pytest.mark.parametrize("autofilter", [None, "A1:B3", "$a$1:$b$3", " A1 : B3 "])
+def test_formats_a_typed_table_without_losing_its_totals_or_filter(autofilter):
+    sheet = _sheet(
+        columns=[
+            {"header": "Item"},
+            {"header": "Amount", "type": "number", "total": "sum"},
+        ],
+        rows=[["Rent", 400], ["Supplies", None]],
+    )
+    sheet["layout"] = {
+        "autofilter": autofilter,
+        "formats": [
+            {"range": "A1:B1", "style": {"fill": "#1C4465"}},
+            {"range": "A3:B4", "style": {"fill": "#FFC000"}},
+            {"range": "A4:B4", "style": {"fill": "#DCFCE7"}},
+        ],
+    }
+    request = _request(sheet)
+    assert request.sheets[0].layout is not None
+    assert request.sheets[0].layout.autofilter is None
+    worksheet = load_workbook(io.BytesIO(build_workbook(prepare(request))))["Data"]
+    assert worksheet.auto_filter.ref == "A1:B3"
+    assert worksheet.freeze_panes == "A2"
+    assert worksheet["A1"].fill.fgColor.rgb == "FF1C4465"
+    assert worksheet["B3"].fill.fgColor.rgb == "FFFFC000"
+    assert worksheet["B4"].fill.fgColor.rgb == "FFDCFCE7"
+    assert worksheet["B4"].value == "=SUM(B2:B3)"
+
+
+@pytest.mark.parametrize("layout", [{}, {"autofilter": "A1:B2"}])
+def test_noop_typed_layout_keeps_the_same_preview(layout):
+    sheet = _sheet(
+        columns=[
+            {"header": "Note"},
+            {"header": "Amount", "type": "number", "width": 40},
+        ],
+        rows=[["x" * 70, 5]],
+    )
+    plain = build_preview(prepare(_request(sheet)))
+    formatted = build_preview(prepare(_request({**sheet, "layout": layout})))
+    assert json.loads(formatted) == json.loads(plain)
+
+
+def test_percentage_precision_matches_workbook_and_preview():
+    prepared = prepare(
+        _request(
+            {
+                "name": "Rates",
+                "rows": [["12.54%", {"formula": "=A1"}, 0.1254]],
+                "layout": {
+                    "formats": [
+                        {"range": "A1", "style": {"number_format": "0.0%"}},
+                        {"range": "B1", "style": {"number_format": "0%"}},
+                        {
+                            "range": "C1",
+                            "style": {"number_format": "0.000000000000000%"},
+                        },
+                    ]
+                },
+            }
+        )
+    )
+    worksheet = load_workbook(io.BytesIO(build_workbook(prepared)))["Rates"]
+    assert worksheet["A1"].value == pytest.approx(0.1254)
+    assert worksheet["A1"].number_format == "0.0%"
+    assert worksheet["B1"].value == "=A1"
+    assert worksheet["B1"].number_format == "0%"
+    assert worksheet.column_dimensions["C"].width >= 21
+    preview = json.loads(build_preview(prepared))["sheets"][0]
+    assert preview["rows"][0] == pytest.approx([0.1254, 0.1254, 0.1254])
+    assert preview["layout"]["styles"] == {
+        "1:0": {"number_format": "percent", "number_decimals": 1},
+        "1:1": {"number_format": "percent", "number_decimals": 0},
+        "1:2": {"number_format": "percent", "number_decimals": 15},
+    }
+
+
+@pytest.mark.parametrize("number_format", ["text", "@"])
+def test_text_format_preserves_zero_padded_codes(number_format):
+    prepared = prepare(
+        _request(
+            {
+                "name": "Codes",
+                "rows": [["00123", 1234]],
+                "layout": {
+                    "formats": [
+                        {"range": "A1:B1", "style": {"number_format": number_format}}
+                    ]
+                },
+            }
+        )
+    )
+    worksheet = load_workbook(io.BytesIO(build_workbook(prepared)))["Codes"]
+    assert worksheet["A1"].value == "00123"
+    assert worksheet["B1"].value == 1234
+    assert worksheet["A1"].number_format == worksheet["B1"].number_format == "@"
+    preview = json.loads(build_preview(prepared))["sheets"][0]
+    assert preview["rows"] == [["00123", 1234]]
+    assert preview["layout"]["styles"] == {
+        "1:0": {"text_format": True},
+        "1:1": {"text_format": True},
+    }
+
+
+def test_preview_clips_a_merge_at_its_last_visible_row():
+    prepared = prepare(
+        _request(
+            {
+                "name": "Budget",
+                "rows": [["Budget"]],
+                "layout": {"merges": [f"A1:B{MAX_PREVIEW_ROWS + 5}"]},
+            }
+        )
+    )
+    sheet = json.loads(build_preview(prepared))["sheets"][0]
+    assert sheet["row_count"] == MAX_PREVIEW_ROWS + 5
+    assert len(sheet["rows"]) == MAX_PREVIEW_ROWS
+    assert sheet["layout"]["merges"] == [[1, 0, MAX_PREVIEW_ROWS, 1]]
+
+
+def test_date_and_percent_ranges_can_include_text_headers():
+    sheet = {
+        "name": "Report",
+        "rows": [["Due date", "Growth"], ["2026-12-14", "15%"]],
+        "layout": {
+            "formats": [
+                {"range": "A1:A2", "style": {"number_format": "date"}},
+                {"range": "B1:B2", "style": {"number_format": "percent"}},
+            ]
+        },
+    }
+    worksheet = _ws(sheet)
+    assert worksheet["A1"].value == "Due date"
+    assert worksheet["B1"].value == "Growth"
+    assert worksheet["A2"].value == datetime(2026, 12, 14)
+    assert worksheet["B2"].value == 0.15
+
+
+def test_preview_preserves_excel_value_types_under_a_cell_format_override():
+    sheet = _sheet(
+        columns=[
+            {"header": "Text"},
+            {"header": "Serial", "type": "date"},
+            {"header": "Date", "type": "number"},
+        ],
+        rows=[["2026-04-15", "2026-04-15", 46127]],
+    )
+    sheet["layout"] = {
+        "formats": [
+            {"range": "A2", "style": {"number_format": "date"}},
+            {"range": "B2", "style": {"number_format": "number"}},
+            {"range": "C2", "style": {"number_format": "date"}},
+        ]
+    }
+    prepared = prepare(_request(sheet))
+    preview = json.loads(build_preview(prepared))["sheets"][0]
+    worksheet = _ws(sheet)
+    assert worksheet["A2"].value == "2026-04-15"
+    assert worksheet["B2"].value == 46127
+    assert worksheet["C2"].value == datetime(2026, 4, 15)
+    assert preview["rows"][0] == ["2026-04-15", 46127, 46127]
+
+
+def test_cell_number_formats_keep_fractional_dates_from_formulas():
+    formula = "=DATE(2024,5,8)+0.5"
+    grid = {
+        "name": "Grid",
+        "rows": [[{"formula": formula}, {"formula": "=MOD(A1,1)"}]],
+        "layout": {"formats": [{"range": "A1", "style": {"number_format": "date"}}]},
+    }
+    table = _sheet(
+        columns=[
+            {"header": "Serial", "type": "date", "formula": formula},
+            {"header": "Day", "type": "date", "formula": formula},
+        ],
+        rows=[[None, None]],
+    )
+    table["layout"] = {
+        "formats": [{"range": "A2", "style": {"number_format": "number"}}]
+    }
+    prepared = prepare(_request(grid, table))
+    workbook = load_workbook(io.BytesIO(build_workbook(prepared)), data_only=True)
+    assert workbook["Grid"]["A1"].value == datetime(2024, 5, 8, 12)
+    assert workbook["Grid"]["B1"].value == 0.5
+    assert workbook["Data"]["A2"].value == 45420.5
+    assert workbook["Data"]["B2"].value == datetime(2024, 5, 8)
+    preview_grid, preview_table = json.loads(build_preview(prepared))["sheets"]
+    assert preview_grid["rows"] == [[45420.5, 0.5]]
+    assert preview_table["rows"] == [[45420.5, "2024-05-08"]]

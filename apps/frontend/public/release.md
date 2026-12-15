@@ -1,3 +1,35 @@
+**v3.21.0** - 2026-12-10
+
+- **Summary**
+
+  Explore a different direction in chat by branching from a reply and keeping the files shared up to that point. Preview images inline and ask compatible agents about visual details in follow-up messages.
+
+- **Features**
+
+  - Start a new conversation from an eligible reply and keep its attachments and supported Office drafts (#3769, #3861)
+  - Preview images in chat and ask compatible agents about their visual details in later messages (#3496)
+  - Use `/handoff` to prepare a note you can paste into another conversation to continue your work (#3849)
+
+- **Improvements**
+
+  - Add web research directly from the Simple agent setup form (#3853)
+  - See changed passages at a glance when an agent proposes a team wiki edit (#3782)
+  - Find out which guided tours are new and how to get future suggestions from your profile (#3794, #3780)
+  - See greetings that match your local time on Home and in new chats (#3821)
+  - Keep your trace filters, export selected traces and navigate a clearer conversation trace inspector (#3802, #3846)
+  - See folder paths, attachment origins and original filenames in document references (#3801, #3841)
+
+- **Bug Fixes**
+
+  - See a clear notice when a conversation link is unavailable (#3827)
+  - Keep the conversation going when an agent cannot access a resource (#3844)
+  - See properly shaped areas on chat maps when coordinates arrive out of order (#3825)
+  - Get your signed-in name when you ask an agent who you are (#3798)
+
+- **Deployment note**
+
+  Follow the operator guide to pause file and Office editing activity, run the Control Plane and Runtime migrations, and upgrade the affected services before resuming traffic.
+
 **v3.20.0** - 2026-12-03
 
 - **Summary**

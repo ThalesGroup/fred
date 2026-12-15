@@ -6,7 +6,6 @@ import { KeyCloakService } from "../../../../../security/KeycloakService";
 import type {
   ExportConversationTracesApiResponse,
   ExportConversationTracesRequest,
-  ListConversationTracesApiResponse,
   TraceExportMode,
 } from "../../../../../slices/controlPlane/controlPlaneOpenApi";
 import { downloadManyAsZip, filenameFromDisposition, type DownloadableFile } from "../../../../../utils/downloadUtils";
@@ -28,7 +27,6 @@ type ExportErrorKey =
   | "exportBusy"
   | "exportTimeout"
   | "exportError"
-  | "exportAllEmpty"
   | "exportAllTooLarge"
   | "exportAllSingleTooLarge"
   | "exportAllSingleTimeout";
@@ -87,67 +85,47 @@ export async function requestTraceArchive(request: ExportConversationTracesReque
   };
 }
 
-/** Collect all matching IDs, then download only after every batch is ready. */
-export async function downloadFilteredTraceArchive(
-  readPage: (cursor: string | undefined, limit: number) => Promise<ListConversationTracesApiResponse>,
+export async function downloadTraceArchives(
+  ids: string[],
   mode: TraceContentExportMode,
   reportProgress: (done: number, total: number) => void,
   signal: AbortSignal,
 ) {
-  const sessionIds = new Set<string>();
-  const seenCursors = new Set<string>();
-  let cursor: string | undefined;
-  do {
-    signal.throwIfAborted();
-    const page = await readPage(cursor, batchSize);
-    for (const { session_id: id } of page.conversations) {
-      if (sessionIds.has(id)) throw new TraceExportError("exportChanged");
-      sessionIds.add(id);
-    }
-    cursor = page.next_cursor ?? undefined;
-    if (cursor) {
-      if (seenCursors.has(cursor)) throw new TraceExportError("exportChanged");
-      seenCursors.add(cursor);
-    }
-  } while (cursor);
-  if (!sessionIds.size) throw new TraceExportError("exportAllEmpty");
-
   const files: DownloadableFile[] = [];
   let totalBytes = 0;
   let done = 0;
   const timestamp = new Date().toISOString().replaceAll(/[-:]|\.\d{3}/g, "");
   const filename = `conversation-traces-${mode === "masked_content" ? "masked" : "full"}-${timestamp}`;
-  reportProgress(done, sessionIds.size);
+  reportProgress(done, ids.length);
 
-  async function collectBatch(ids: string[]) {
+  async function collectBatch(batch: string[]) {
     signal.throwIfAborted();
     let archive: Awaited<ReturnType<typeof requestTraceArchive>>;
     try {
-      archive = await requestTraceArchive({ session_ids: ids, mode }, signal);
+      archive = await requestTraceArchive({ session_ids: batch, mode }, signal);
     } catch (error) {
       const key = exportErrorKey(error);
       if (key !== "exportTooLarge" && key !== "exportTimeout") throw error;
-      if (ids.length === 1) {
+      if (batch.length === 1) {
         throw new TraceExportError(
           key === "exportTimeout" ? "exportAllSingleTimeout" : "exportAllSingleTooLarge",
-          ids[0],
+          batch[0],
         );
       }
       // The service caps turns, evidence bytes and assembly time. Retry each half sequentially.
-      const middle = Math.floor(ids.length / 2);
-      await collectBatch(ids.slice(0, middle));
-      await collectBatch(ids.slice(middle));
+      const middle = Math.floor(batch.length / 2);
+      await collectBatch(batch.slice(0, middle));
+      await collectBatch(batch.slice(middle));
       return;
     }
     totalBytes += archive.blob.size;
     if (totalBytes > traceExportBundleLimitMiB * 1024 * 1024) throw new TraceExportError("exportAllTooLarge");
     const part = String(files.length + 1).padStart(3, "0");
     files.push({ filename: `${filename}-part-${part}.zip`, fetchBlob: () => Promise.resolve(archive.blob) });
-    done += ids.length;
-    reportProgress(done, sessionIds.size);
+    done += batch.length;
+    reportProgress(done, ids.length);
   }
 
-  const ids = [...sessionIds];
   for (let start = 0; start < ids.length; start += batchSize) {
     await collectBatch(ids.slice(start, start + batchSize));
   }

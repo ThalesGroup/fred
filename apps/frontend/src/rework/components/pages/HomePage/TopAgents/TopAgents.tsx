@@ -24,13 +24,14 @@ import RankedList, { type RankedItem } from "../RankedList/RankedList.tsx";
 
 interface TopAgentsProps {
   period: HomePeriod;
+  variant?: "default" | "advanced";
 }
 
 /** Home page — the agents the current user used most over the period (live:
  * self-scoped `user_top_agents` preset, ranked by turn count). The origin team
  * comes back as a team_id, resolved to its display name via bootstrap — the
  * personal space shows as "Espace personnel", not its backend team name. */
-export default function TopAgents({ period }: TopAgentsProps) {
+export default function TopAgents({ period, variant = "default" }: TopAgentsProps) {
   const { t } = useTranslation();
   const { availableTeams } = useFrontendBootstrap();
 
@@ -56,7 +57,7 @@ export default function TopAgents({ period }: TopAgentsProps) {
   }));
 
   return (
-    <LeaderboardSection icon="auto_awesome" title={t("rework.home.topAgents.title")}>
+    <LeaderboardSection icon="auto_awesome" title={t("rework.home.topAgents.title")} variant={variant}>
       <RankedList items={items} emptyLabel={t("rework.home.topAgents.empty")} />
     </LeaderboardSection>
   );

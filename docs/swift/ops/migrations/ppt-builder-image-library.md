@@ -33,7 +33,7 @@ current preparation until their next save.
 In Features > Generate a presentation > Platform settings, upload a ZIP of
 images: the card shows the image count once prepared. In a chat with an agent
 that has no template of its own, ask for a deck that needs one of those images,
-worded differently from its file name: the agent finds it with `search_images`.
+worded differently from its file name: the agent finds it with `search_presentation_images`.
 
 ## Rollback
 

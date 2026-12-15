@@ -278,6 +278,7 @@ class TraceMaskedAccess(BaseModel):
 TRACE_SSE_PAGE_FRAMES = 256
 TRACE_MAX_SSE_SEGMENTS = 8
 TRACE_SSE_FRAME_BYTES = 64 * 1024
+TRACE_MAX_SSE_RELAY_SAMPLES = 2048
 TRACE_HEADER_VALUE_BYTES = 256
 
 
@@ -336,6 +337,22 @@ class TraceSseFrameIndexPage(BaseModel):
     ]
 
 
+class TraceSseRelay(BaseModel):
+    counts_ms: Annotated[
+        dict[TraceRank, Annotated[int, Field(gt=0, le=TRACE_MAX_SSE_RELAY_SAMPLES)]],
+        Field(max_length=TRACE_MAX_SSE_RELAY_SAMPLES),
+    ]
+    pair_count: Annotated[int, Field(gt=0, lt=2**31)]
+
+    @model_validator(mode="after")
+    def _check_counts(self) -> TraceSseRelay:
+        if sum(self.counts_ms.values()) > min(
+            self.pair_count, TRACE_MAX_SSE_RELAY_SAMPLES
+        ):
+            raise ValueError("Invalid SSE relay sample count")
+        return self
+
+
 class TraceSseLane(BaseModel):
     ref: EvidenceReference
     started_ms: TraceRank
@@ -348,6 +365,7 @@ class TraceSseLane(BaseModel):
     ending: TraceSseEnding
     frame_count: TraceRank
     page_starts_ms: list[TraceRank] = Field(default_factory=list)
+    relay: TraceSseRelay | None = None
 
 
 class TraceSseSegment(BaseModel):
@@ -367,6 +385,17 @@ class TraceSseSegment(BaseModel):
     def _check_lanes(self) -> TraceSseSegment:
         if not self.lanes:
             raise ValueError("SSE segment must contain a lane")
+        if self.outgoing is not None and self.outgoing.relay is not None:
+            raise ValueError("SSE relay samples belong to the provider lane")
+        if (
+            sum(
+                sum(lane.relay.counts_ms.values())
+                for lane in self.provider
+                if lane.relay is not None
+            )
+            > TRACE_MAX_SSE_RELAY_SAMPLES
+        ):
+            raise ValueError("SSE segment exceeds the relay sample limit")
         return self
 
 

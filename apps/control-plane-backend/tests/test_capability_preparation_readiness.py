@@ -84,10 +84,25 @@ async def test_turn_admission_refuses_current_preparation(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     record = _record()
+    record.tuning.selected_capability_ids = ["alpha"]
+    source = SimpleNamespace(
+        enabled=True,
+        runtime_id="r",
+        ingress_prefix="/runtime",
+        base_url="http://runtime",
+    )
     deps = SimpleNamespace(
         get_agent_instance_store=lambda: SimpleNamespace(
             get_for_team=AsyncMock(return_value=record)
         ),
+        configuration=SimpleNamespace(
+            platform=SimpleNamespace(runtime_catalog_sources=[source])
+        ),
+    )
+    monkeypatch.setattr(
+        service,
+        "_runtime_execution_metadata_for_source",
+        AsyncMock(return_value=([], None)),
     )
     monkeypatch.setattr(
         service,

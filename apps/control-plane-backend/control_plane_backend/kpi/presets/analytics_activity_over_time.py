@@ -16,35 +16,48 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Sequence
 from dataclasses import replace
-from datetime import date, datetime
-from typing import Any
+from datetime import date, datetime, timezone
 
 from fastapi import Request
 from fred_core import KeycloakUser
 from fred_core.common import TeamId
-from fred_core.kpi.opensearch_kpi_store import OpenSearchKPIStore
+from fred_core.kpi.base_kpi_store import BaseKPIStore
+from fred_core.kpi.kpi_reader_structures import (
+    GroupKey,
+    KPIQuery,
+    KPIRow,
+    TimeBucket,
+    all_of,
+    any_of,
+    between,
+)
 from pydantic import AwareDatetime, BaseModel
 
 from control_plane_backend.kpi.counted_days import ALL_DAYS, CountedDays
 from control_plane_backend.kpi.presets.analytics_common import (
-    SESSIONS,
-    TURNS,
-    VISITS,
+    ANALYTICS_TOKEN_SUMS,
+    SESSION_EVENTS,
+    VISIT_EVENTS,
     BucketPoint,
-    distinct,
-    search,
-    time_range,
-    token_aggs,
-    token_totals,
+    TokenTotals,
+    rows_totals,
 )
+from control_plane_backend.kpi.presets.analytics_overview import VOLUMES
 from control_plane_backend.kpi.presets.base import PresetDef
-from control_plane_backend.kpi.presets.common import TOKEN_USAGE_FILTER, scope_filter
+from control_plane_backend.kpi.presets.common import (
+    BY_MODEL,
+    TOKEN_USAGE,
+    TURNS,
+    read,
+    scope_where,
+)
 from control_plane_backend.kpi.utils import (
     Bucket,
     CalendarBucket,
-    calendar_histogram,
+    bucket_starts,
     resolve_bucket,
 )
 
@@ -69,56 +82,16 @@ class AnalyticsActivityResponse(BaseModel):
     until: AwareDatetime
 
 
-def activity_body(
-    since: datetime,
-    until: datetime,
-    team_ids: Sequence[str],
-    bucket: CalendarBucket,
-    tz: str,
-    user_ids: Sequence[str] | None = None,
-    days: CountedDays = ALL_DAYS,
-) -> dict[str, Any]:
-    histogram = calendar_histogram(since, until, bucket, tz)
-    histogram["aggs"] = {
-        "turns": {"filter": TURNS, "aggs": {"users": distinct("dims.user_id")}},
-        "visits": {"filter": VISITS, "aggs": {"users": distinct("dims.user_id")}},
-        "sessions": {"filter": SESSIONS},
-        "tokens": token_aggs(),
-    }
-    return {
-        "size": 0,
-        "query": {
-            "bool": {
-                "filter": [
-                    time_range(since, until),
-                    {
-                        "bool": {
-                            "should": [TURNS, VISITS, SESSIONS, TOKEN_USAGE_FILTER],
-                            "minimum_should_match": 1,
-                        }
-                    },
-                    *scope_filter(team_ids, user_ids),
-                    *days.query_filter(since, until),
-                ]
-            }
-        },
-        "aggs": {"by_time": histogram},
-    }
-
-
-def point(bucket: dict[str, Any]) -> BucketPoint:
-    tokens = token_totals(bucket.get("tokens", {}))
+def point(
+    start: datetime, bucket: CalendarBucket, volumes: KPIRow, tokens: TokenTotals
+) -> BucketPoint:
     return BucketPoint(
-        start=str(bucket["key_as_string"]),
+        start=start.strftime("%Y-%m-%dT%H:%M" if bucket == "hour" else "%Y-%m-%d"),
         values={
-            "visitors": float(
-                bucket.get("visits", {}).get("users", {}).get("value") or 0
-            ),
-            "active_users": float(
-                bucket.get("turns", {}).get("users", {}).get("value") or 0
-            ),
-            "conversations": float(bucket.get("sessions", {}).get("doc_count", 0)),
-            "messages": float(bucket.get("turns", {}).get("doc_count", 0)),
+            "visitors": volumes.number("visitors"),
+            "active_users": volumes.number("active_users"),
+            "conversations": volumes.number("conversations"),
+            "messages": volumes.number("messages"),
             "input_tokens": tokens.input_tokens,
             "output_tokens": tokens.output_tokens,
             "cost_eur": tokens.cost_eur,
@@ -128,8 +101,13 @@ def point(bucket: dict[str, Any]) -> BucketPoint:
     )
 
 
+def _bucket_key(start: datetime, bucket: CalendarBucket) -> date | datetime:
+    # A repeated hour has two instants. A repeated midnight still starts one day.
+    return start.astimezone(timezone.utc) if bucket == "hour" else start.date()
+
+
 async def query_analytics_activity_over_time(
-    store: OpenSearchKPIStore,
+    store: BaseKPIStore,
     *,
     user: KeycloakUser,
     since: datetime,
@@ -145,21 +123,53 @@ async def query_analytics_activity_over_time(
     del user, request
     resolved = resolve_bucket(bucket, since, until)
     days = replace(days, tz=tz)
-    response = await search(
-        store, activity_body(since, until, team_ids, resolved, tz, user_ids, days)
+    by_time = GroupKey(bucket=TimeBucket(unit=resolved, tz=tz))
+    scope = [between(since, lt=until), *scope_where(team_ids, user_ids)]
+    scope += days.where(since, until)
+    volumes, tokens = await asyncio.gather(
+        read(
+            store,
+            KPIQuery(
+                where=all_of(any_of(TURNS, VISIT_EVENTS, SESSION_EVENTS), *scope),
+                group_by=[by_time],
+                select=[v for v in VOLUMES if v.alias != "active_teams"],
+            ),
+        ),
+        read(
+            store,
+            KPIQuery(
+                where=all_of(TOKEN_USAGE, *scope),
+                group_by=[by_time, BY_MODEL],
+                select=ANALYTICS_TOKEN_SUMS,
+            ),
+        ),
     )
-    buckets = response.get("aggregations", {}).get("by_time", {}).get("buckets", [])
+    volumes_at = {
+        _bucket_key(start, resolved): row
+        for row in volumes.rows
+        if isinstance(start := row.key[by_time.name], datetime)
+    }
+    tokens_at: dict[date | datetime, list[KPIRow]] = {}
+    for row in tokens.rows:
+        start = row.key[by_time.name]
+        if isinstance(start, datetime):
+            tokens_at.setdefault(_bucket_key(start, resolved), []).append(row)
+    starts = bucket_starts(since, until, resolved, tz)
     if days.active and resolved in ("hour", "day"):
         # An excluded day is not a zero: its buckets leave the series.
-        buckets = [
-            b
-            for b in buckets
-            if days.counts(date.fromisoformat(str(b["key_as_string"])[:10]))
-        ]
+        starts = [s for s in starts if days.counts(s.date())]
     return AnalyticsActivityResponse(
         bucket=resolved,
         series=list(SERIES),
-        points=[point(b) for b in buckets],
+        points=[
+            point(
+                s,
+                resolved,
+                volumes_at.get(_bucket_key(s, resolved), KPIRow(count=0)),
+                rows_totals(tokens_at.get(_bucket_key(s, resolved), [])),
+            )
+            for s in starts
+        ],
         since=since,
         until=until,
     )

@@ -64,41 +64,53 @@ const navRoom = vi.hoisted(() => ({
 vi.mock("@core/hooks/useChatNavPanel", () => ({ useChatNavRoom: () => navRoom }));
 
 vi.mock("@shared/atoms/IconButton/IconButton", () => ({
-  default: ({ icon, ...rest }: { icon: { type: string }; "aria-label": string }) => (
-    <button data-icon={icon.type} aria-label={rest["aria-label"]} />
-  ),
+  default: ({
+    icon,
+    "aria-label": label,
+    onClick,
+  }: {
+    icon: { type: string };
+    "aria-label": string;
+    onClick?: React.MouseEventHandler<HTMLButtonElement>;
+  }) => <button data-icon={icon.type} aria-label={label} onClick={onClick} />,
 }));
 
 vi.mock("@shared/molecules/InlineDrawer/InlineDrawer", () => ({
-  // Mirrors the real drawer on the two things these tests read: its own title
-  // band unless the panel renders one, and open/closed as an ATTRIBUTE — the
-  // real drawer never unmounts its children, it animates width and visibility,
-  // which is what lets a closing panel leave with the slide.
+  // The real drawer keeps its children mounted while it animates closed.
   InlineDrawer: ({
     open,
     title,
     hideHeader,
+    headerActions,
+    fullWidth,
     resizable,
     children,
   }: {
     open: boolean;
     title: string;
     hideHeader?: boolean;
+    headerActions?: React.ReactNode;
+    fullWidth?: boolean;
     resizable: { onOpening: (width: number) => number };
     children: React.ReactNode;
   }) => {
     navRoom.onOpening = resizable.onOpening;
     return (
-      <div data-drawer data-open={open}>
-        {!hideHeader && <div data-drawer-title>{title}</div>}
+      <div data-drawer data-open={open} data-full-width={open && fullWidth}>
+        {!hideHeader && (
+          <div data-drawer-title>
+            {title}
+            {headerActions}
+          </div>
+        )}
         {children}
       </div>
     );
   },
 }));
 
-function StubPanel(_props: CapabilitySidePanelProps) {
-  return <div data-panel />;
+function StubPanel({ headerActions }: CapabilitySidePanelProps) {
+  return <div data-panel>{headerActions}</div>;
 }
 
 const entry = (
@@ -141,6 +153,51 @@ describe("CapabilitySidePanelHost panel drawer", () => {
     state.entries = [entry("demo_echo", "chat", undefined, false)];
 
     expect(render("demo_echo:demo_echo_pane")).toContain("data-drawer-title");
+  });
+
+  it.each([false, true])("expands and restores the mounted file (pane owns header: %s)", (ownsHeader) => {
+    state.entries = [entry("writable_document", "edit_document", () => true, ownsHeader), entry("demo_echo", "chat")];
+    const key = "writable_document:writable_document_pane";
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    const show = (activeKey: string | null) =>
+      act(() => {
+        root.render(
+          <CapabilitySidePanelHost
+            capabilityIds={["writable_document"]}
+            activeKey={activeKey}
+            onActiveKeyChange={() => undefined}
+          />,
+        );
+      });
+
+    show(key);
+    const panel = container.querySelector("[data-panel]");
+    const actions = ownsHeader ? panel : container.querySelector("[data-drawer-title]");
+    const toggle = actions!.querySelector<HTMLButtonElement>('[aria-label="capability.expandPanelWidth"]')!;
+    const drawer = container.querySelector("[data-drawer]");
+    expect(container.querySelectorAll("button")).toHaveLength(1);
+    expect(toggle.dataset.icon).toBe("fullscreen");
+
+    act(() => toggle.click());
+    expect(drawer?.getAttribute("data-full-width")).toBe("true");
+    expect(toggle.dataset.icon).toBe("fullscreen_exit");
+    expect(toggle.getAttribute("aria-label")).toBe("capability.restorePanelWidth");
+    expect(container.querySelector("[data-panel]")).toBe(panel);
+
+    act(() => toggle.click());
+    expect(drawer?.getAttribute("data-full-width")).toBe("false");
+    expect(container.querySelector("[data-panel]")).toBe(panel);
+
+    act(() => toggle.click());
+    show("demo_echo:demo_echo_pane");
+    expect(drawer?.getAttribute("data-full-width")).toBe("false");
+    show(key);
+    act(() => container.querySelector<HTMLButtonElement>('[aria-label="capability.expandPanelWidth"]')!.click());
+    show(null);
+    show(key);
+    expect(drawer?.getAttribute("data-full-width")).toBe("false");
+    act(() => root.unmount());
   });
 });
 

@@ -19,6 +19,11 @@ from typing import Any, Literal
 from uuid import UUID
 
 from fred_core.common import TeamId
+from fred_core.history.conversation_search import (
+    ConversationSearchMatch,
+    SearchResultLimit,
+    SearchText,
+)
 from fred_sdk.contracts.capability import CapabilityCatalogEntry, ChatControlDescriptor
 from fred_sdk.contracts.context import ModelBinding
 from fred_sdk.contracts.execution import (
@@ -27,7 +32,7 @@ from fred_sdk.contracts.execution import (
     is_managed_fork_session_id,
 )
 from fred_sdk.contracts.models import TuningValue
-from pydantic import BaseModel, Field, JsonValue, field_validator
+from pydantic import AwareDatetime, BaseModel, Field, JsonValue, field_validator
 
 from control_plane_backend.agent_instances.names import CopyLocale
 from control_plane_backend.agent_instances.suspension import SuspensionReason
@@ -246,6 +251,10 @@ class AgentTemplateSummary(BaseModel):
             "configurable, and a submitted selection is ignored."
         ),
     )
+    inherited_capability_ids: list[str] = Field(
+        default_factory=list,
+        description="Capabilities required by platform auto-add for eligible instances of this template.",
+    )
     default_capability_ids: list[str] = Field(
         default_factory=list,
         description=(
@@ -374,12 +383,16 @@ class ManagedAgentInstanceSummary(BaseModel):
             "Keyed by ManagedAgentFieldSpec.key. Empty when no fields have been customised."
         ),
     )
+    excluded_inherited_capability_ids: list[str] = Field(default_factory=list)
+    inherited_capability_ids: list[str] | None = Field(
+        default=None,
+        description="Capabilities required by platform auto-add in the team agent list.",
+    )
     selected_capability_ids: list[str] | None = Field(
         default=None,
         description=(
-            "Capability activation policy for this instance (#1974). Null "
-            "means inherit the template default selection; [] means no "
-            "capabilities; a non-empty list means exactly that set."
+            "Explicit selection for this instance. Null follows the template's "
+            "selection. The team agent list reports inherited tools separately."
         ),
     )
     capability_config: dict[str, dict[str, Any]] = Field(
@@ -434,6 +447,8 @@ class HomeShowcaseResponse(BaseModel):
     """Platform home mode plus the featured and question agents usable by the current user."""
 
     layout: HomeLayout = "classic"
+    show_trends: bool = True
+    show_responsible_ai: bool = True
     featured: list[FeaturedHomeAgent] = Field(default_factory=list)
     ask_agent: ManagedAgentInstanceSummary | None = None
     ask_max_chat_input_chars: int | None = Field(
@@ -599,6 +614,30 @@ class SessionListItem(BaseModel):
     created_at: datetime | None = None
     updated_at: datetime | None = None
     fork_status: ForkStatus | None = None
+
+
+class ConversationSearchCursor(BaseModel):
+    created_at: AwareDatetime
+    session_id: str
+
+
+class ConversationSearchRequest(BaseModel):
+    query: SearchText
+    before: ConversationSearchCursor | None = None
+    limit: SearchResultLimit | None = None
+
+
+class ConversationSearchResult(ConversationSearchMatch):
+    agent_instance_id: str
+    agent_display_name: str | None = None
+    title: str | None = None
+
+
+class ConversationSearchResponse(BaseModel):
+    results: list[ConversationSearchResult]
+    next_page: ConversationSearchCursor | None = None
+    history_unavailable: bool = False
+    timed_out: bool = False
 
 
 class SessionDetails(SessionListItem):
@@ -1087,21 +1126,24 @@ class CreateAgentInstanceRequest(BaseModel):
     capability_ids: list[str] | None = Field(
         default=None,
         description=(
-            "Optional capability activation policy (#1974). None means "
-            "inherit the template default selection; [] means activate no "
-            "capabilities; a non-empty list means activate exactly that set. "
+            "Optional explicit capability selection. None follows the template "
+            "selection. The platform activates required tools separately. "
             "IDs not advertised by the template's source pod are rejected "
             "with HTTP 422."
         ),
+    )
+    excluded_inherited_capability_ids: list[str] = Field(
+        default_factory=list,
+        max_length=100,
+        description="Legacy compatibility field. It does not affect capability activation.",
     )
     capability_config_values: dict[str, dict[str, Any]] | None = Field(
         default=None,
         description=(
             "Optional per-capability configuration values keyed by capability "
-            "id (the capability's config_fields values). Each selected "
-            "capability's slice is round-tripped to the source pod for "
-            "validation; the pod-returned stored envelope is persisted "
-            "verbatim. Values for unselected capabilities are ignored."
+            "id. You can configure manually selected tools and tools required by "
+            "the platform. The source pod validates the values and returns "
+            "the stored envelope. Values for inactive tools are ignored."
         ),
     )
     recommended_chat_profile_id: str | None = Field(
@@ -1166,21 +1208,25 @@ class UpdateAgentInstanceRequest(BaseModel):
     capability_ids: list[str] | None = Field(
         default=None,
         description=(
-            "Replaces the capability activation policy (#1974). Omit to leave "
-            "the current selection unchanged; pass null to reset to the "
-            "template default; pass [] to deactivate all capabilities; pass a "
-            "non-empty list to activate exactly that set. IDs not advertised "
+            "Replaces the explicit capability selection. Omit to keep the "
+            "selection or pass null to follow the template. The selection status of tools "
+            "required by the platform is preserved while auto-add is active. IDs not advertised "
             "by the source pod are rejected with HTTP 422."
         ),
+    )
+    excluded_inherited_capability_ids: list[str] | None = Field(
+        default=None,
+        max_length=100,
+        description="Legacy compatibility field. It does not affect capability activation.",
     )
     capability_config_values: dict[str, dict[str, Any]] | None = Field(
         default=None,
         description=(
             "Replaces the per-capability configuration values (keyed by "
             "capability id). Omit to keep the stored configs; pass null to "
-            "reset every selected capability to its defaults. Each selected "
-            "capability's effective config is re-validated by the source pod "
-            "and the returned stored envelope is persisted verbatim."
+            "reset active tools to defaults. Settings for inactive tools eligible "
+            "for auto-add are retained. The source pod validates submitted "
+            "settings for manually selected and required tools."
         ),
     )
     recommended_chat_profile_id: str | None = Field(
@@ -1203,6 +1249,7 @@ class ManagedAgentRuntimeBinding(BaseModel):
     owner_team_id: TeamId
     enabled: bool = True
     tuning: ManagedAgentTuning
+    inherited_capability_ids: list[str] = Field(default_factory=list)
     preparation_results: dict[str, str] = Field(default_factory=dict)
     platform_preparation_settings: dict[str, dict[str, Any]] = Field(
         default_factory=dict

@@ -23,10 +23,6 @@
 
 .card {
   display: flex;
-  /* Fixed 220px basis (no grow/shrink) so every tile is exactly the same width
-   * regardless of name/role length — longer text ellipsizes instead of widening
-   * its tile. */
-  flex: 0 0 220px;
   align-items: center;
   gap: var(--spacing-s);
   animation: spectrum-rotate 2s linear infinite;
@@ -37,8 +33,7 @@
   border-radius: var(--radius-m);
   background-color: var(--surface-container);
   padding: var(--spacing-xs) var(--spacing-s);
-  /* Drop the flex item's automatic min-content minimum, which would otherwise
-   * let a tile with a long word grow past the 180px basis. */
+  /* Let long names truncate within the width set by the launcher. */
   min-width: 0;
   text-decoration: none;
 

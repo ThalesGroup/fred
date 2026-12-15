@@ -107,11 +107,13 @@ let renders: ReturnType<typeof useComposerCommands>[] = [];
 let setHostInput: (value: string) => void;
 
 function Host({
+  onChatAction,
   inlineEditor = false,
   teamId = "team-1",
   agentInstanceId = "instance-1",
   personalTeamId,
 }: {
+  onChatAction?: (action: "new" | "fork" | "clear") => void;
   inlineEditor?: boolean;
   teamId?: string;
   agentInstanceId?: string;
@@ -123,6 +125,7 @@ function Host({
     teamId,
     agentInstanceId,
     personalTeamId,
+    onChatAction,
     onRunSkill,
     onSkillError,
     input,
@@ -248,6 +251,86 @@ function focusedLabel(): string | null {
   return option?.querySelector("[class*=rowLabel]")?.textContent ?? null;
 }
 
+describe("standalone chat actions", () => {
+  const onChatAction = vi.fn();
+  beforeEach(() => {
+    act(() => root.render(<Host onChatAction={onChatAction} />));
+    act(() => textarea().focus());
+  });
+
+  it("shows a separate action section only on slash", () => {
+    type("/");
+    expect(sections().pop()).toEqual(["chatbot.commandMenu.sections.actions", ["/new", "/fork", "/clear"]]);
+    type("$");
+    expect(labels()).toEqual(["$search", "$summary"]);
+  });
+
+  it.each(["new", "fork", "clear"])("runs /%s on click without submitting a message", (name) => {
+    type("/");
+    const row = options()[labels().indexOf("/" + name)];
+    act(() => row.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true })));
+    expect(onChatAction).not.toHaveBeenCalled();
+    act(() => row.click());
+    expect(onChatAction).toHaveBeenCalledExactlyOnceWith(name);
+    expect(onSend).not.toHaveBeenCalled();
+    expect(onRunCommand).not.toHaveBeenCalled();
+  });
+
+  it.each(["Tab", "Enter"])("runs the highlighted action with one %s", (key) => {
+    type("/cl");
+    expect(focusedLabel()).toBe("/clear");
+    press(key);
+    expect(onChatAction).toHaveBeenCalledExactlyOnceWith("clear");
+    expect(onSend).not.toHaveBeenCalled();
+  });
+
+  it.each(["new", "fork", "clear"])("waits for Enter when /%s is typed in full", (name) => {
+    listResult = { data: [{ ...PROMPTS[0], command: name + "-notes" }] };
+    for (let i = 0; i <= name.length; i++) type("/" + name.slice(0, i));
+    expect(panel()).toBeNull();
+    expect(onChatAction).not.toHaveBeenCalled();
+    press("Enter");
+    expect(onChatAction).toHaveBeenCalledExactlyOnceWith(name);
+    expect(onSend).not.toHaveBeenCalled();
+    expect(onRunCommand).not.toHaveBeenCalled();
+  });
+
+  it.each(["$new", "$fork", "explain /fork", "/fork please", "$clear", "explain /clear", "/new please", "/clear /new"])(
+    "never runs an action for %s",
+    async (draft) => {
+      type(draft);
+      await act(async () => renders[renders.length - 1]!.submit());
+      expect(onChatAction).not.toHaveBeenCalled();
+    },
+  );
+
+  it("does not start a conversation on Shift+Tab or during composition", () => {
+    type("/ne");
+    for (const modifiers of [{ shiftKey: true }, { isComposing: true }]) {
+      act(() => textarea().dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true, ...modifiers })));
+    }
+    expect(onChatAction).not.toHaveBeenCalled();
+  });
+
+  it("keeps a skill named new distinct from the conversation action", () => {
+    skillCatalog = { supported: true, skills: [{ name: "new", description: "New" }] };
+    type("/skill");
+    press("Tab");
+    expect(textarea().value).toBe("$new ");
+    press("Enter");
+    expect(onRunSkill).toHaveBeenCalledOnce();
+    expect(onChatAction).not.toHaveBeenCalled();
+  });
+
+  it("allows a prompt named clear through its dollar shortcut", async () => {
+    listResult = { data: [{ ...PROMPTS[0], command: "clear" }] };
+    type("$clear");
+    await act(async () => renders[renders.length - 1]!.submit());
+    expect(onRunCommand).toHaveBeenCalledOnce();
+    expect(onChatAction).not.toHaveBeenCalled();
+  });
+});
+
 describe("the command menu", () => {
   it("consumes Escape before an open skill preview, then lets the next Escape close that preview", () => {
     const onClose = vi.fn();
@@ -290,6 +373,21 @@ describe("the command menu", () => {
     expect(sections()).toEqual([["chatbot.commandMenu.sections.teamFallback", ["/search", "/summary"]]]);
     expect(labels()).toEqual(["/search", "/summary"]);
     expect(focusedLabel()).toBe("/search");
+  });
+
+  it("opens on $ and keeps the prefix when completing a prompt", async () => {
+    type("$");
+    expect(labels()).toEqual(["$search", "$summary"]);
+    type("$su");
+    press("Tab");
+    expect(textarea().value).toBe("$summary ");
+    await pressAsync("Enter");
+    expect(onRunCommand).toHaveBeenCalledWith(
+      expect.objectContaining({
+        text: "Résume le document en :",
+        command: expect.objectContaining({ command: "summary", draft_text: "$summary " }),
+      }),
+    );
   });
 
   it("offers every command the endpoint returns, in its order", () => {
@@ -765,6 +863,30 @@ describe("platform skills", () => {
     expect(onRunSkill).toHaveBeenCalledWith({ text: draft, skills: [{ name: "meeting-minutes" }, { name: "review" }] });
     expect(onRunCommand).not.toHaveBeenCalled();
   });
+  it("completes and deletes a dollar skill inline", () => {
+    activateSkills(true);
+    cmType("Before $meet");
+    cmPress("Tab");
+    expect(cm().state.doc.toString()).toBe("Before $meeting-minutes ");
+    expect(selected()).toEqual({ name: "meeting-minutes" });
+    act(() => cm().dispatch({ selection: { anchor: "Before $meeting-minutes".length } }));
+    cmPress("Backspace");
+    expect(cm().state.doc.toString()).toBe("Before ");
+  });
+
+  it("resolves pasted commands with mixed prefixes and leaves unrelated dollars alone", async () => {
+    activateSkills(true);
+    const draft = "$review /review $summary $5 x$summary $HOME";
+    cmType(draft);
+    expect(container.querySelector(".cm-content [role=group]")?.textContent).toContain("$summary");
+    await act(async () => renders[renders.length - 1]!.submit());
+    expect(onRunCommand).toHaveBeenCalledWith({
+      text: "$review /review\n\nRésume le document en :\n\n$5 x$summary $HOME",
+      command: expect.objectContaining({ command: "summary", draft_text: draft, draft_command_offset: 16 }),
+      skills: [{ name: "review" }],
+    });
+  });
+
   it("deduplicates loads while displaying repeated invocations and keeps other tokens after deletion", () => {
     activateSkills(true);
     cmType("Before /review middle /meeting-minutes after /review ");

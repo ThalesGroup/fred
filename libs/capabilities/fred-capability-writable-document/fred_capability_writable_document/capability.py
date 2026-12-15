@@ -45,7 +45,7 @@ replace:
 from __future__ import annotations
 
 import logging
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Literal, cast
@@ -70,13 +70,18 @@ from langchain_core.tools import BaseTool, tool
 from pydantic import BaseModel, ValidationError
 from sqlalchemy import Table, insert, select
 from sqlalchemy.ext.asyncio import AsyncConnection
+from sqlalchemy.sql import Select
 
 from fred_capability_writable_document.router import build_router
 from fred_capability_writable_document.store import (
+    WritableDocumentContent,
     WritableDocumentDoc,
     WritableDocumentRecord,
+    copy_document_contents,
     get_writable_document_store,
     new_document_id,
+    pin_document_contents,
+    store_document_contents,
 )
 
 logger = logging.getLogger(__name__)
@@ -140,7 +145,8 @@ _WRITE_INSTRUCTIONS = (
     "WRITABLE DOCUMENT: when the user asks — in any wording or language — to "
     "write, create, draft, or produce a document, report, email, memo, "
     "meeting notes, or any other textual deliverable, you MUST open it in the "
-    "editor; never write the deliverable itself in the chat. If the finished "
+    "editor; never write the deliverable itself in the chat. When the user chooses the "
+    "configured Word template, use the Word Template tools if available. If the finished "
     "Markdown already exists in the conversation workspace and the "
     "open_writable_document tool is available, call it with the file path. "
     "Otherwise call the write_document tool with the full content. "
@@ -367,14 +373,15 @@ class WritableDocumentCapability(AgentCapability[EmptyModel, EmptyModel, EmptyMo
 
     manifest = CapabilityManifest(
         id=WRITABLE_DOCUMENT_CAPABILITY_ID,
-        version="0.1.4",
+        supports_default_activation=True,
+        version="0.1.5",
         name="capability.writable_document.name",
         description="capability.writable_document.description",
         icon="edit_note",
         chat_parts=[WritableDocumentPart],
         side_panels=[SidePanelSpec(widget="writable_document_pane")],
         router=build_router(),
-        tables=[WritableDocumentDoc],
+        tables=[WritableDocumentDoc, WritableDocumentContent],
         # CAPAB-02: needs a `before_model` state edit (user-edit detection ->
         # hidden system note) and a `wrap_model_call` prompt overlay for open
         # documents — both ReAct-only hooks `tools()` cannot express.
@@ -386,7 +393,30 @@ class WritableDocumentCapability(AgentCapability[EmptyModel, EmptyModel, EmptyMo
     ConfigModel = EmptyModel
 
     conversation_state_tables = (WritableDocumentDoc.__tablename__,)
+    conversation_cleanup_tables = (WritableDocumentContent.__tablename__,)
     require_ready_fork_routes = True
+
+    async def conversation_state_keys(
+        self, connection: AsyncConnection, session_id: str
+    ) -> Mapping[tuple[str, str], Sequence[str]] | None:
+        digests = await pin_document_contents(connection, session_id)
+        return (
+            {(WritableDocumentDoc.__tablename__, "content_sha256"): digests}
+            if digests
+            else None
+        )
+
+    async def copy_conversation_version_assets(
+        self,
+        connection: AsyncConnection,
+        source_session_id: str,
+        target_session_id: str,
+        versions: Select[tuple[Any]],
+        max_bytes: int,
+    ) -> int:
+        return await copy_document_contents(
+            connection, source_session_id, target_session_id, versions, max_bytes
+        )
 
     async def restore_fork_documents(
         self,
@@ -441,14 +471,20 @@ class WritableDocumentCapability(AgentCapability[EmptyModel, EmptyModel, EmptyMo
                 ):
                     documents[document.document_id] = document
         if documents:
+            digests = await store_document_contents(
+                connection,
+                target_session_id,
+                (document.content_md for document in documents.values()),
+            )
             await connection.execute(
                 insert(table),
                 [
-                    document.model_dump(exclude={"type"})
+                    document.model_dump(exclude={"type", "content_md"})
                     | {
                         "session_id": target_session_id,
                         "user_id": user_id,
                         "created_at": document.updated_at,
+                        "content_sha256": digests[document.content_md],
                     }
                     for document in documents.values()
                 ],

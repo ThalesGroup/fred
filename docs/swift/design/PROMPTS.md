@@ -182,7 +182,8 @@ rows, and a command past the cap would resolve to nothing while the typed token
 went to the agent as ordinary text. Carrying no prompt text is what lets this
 listing be uncapped.
 
-For managed ReAct agents, the slash menu combines the chat team's commands
+Both `/` and `$` invoke prompts and platform skills. A message may mix both prefixes.
+For managed ReAct agents, the command menu combines the chat team's commands
 with the caller's personal commands and the selected runtime's platform skills.
 The existing template category identifies ReAct; other execution families retain
 the current menu. Each query remains scoped to one authorized team, and a
@@ -416,7 +417,7 @@ Loading grants no tools or permissions, and advisory hints describe useful user
 input rather than JSON parameters. Only declared tools may be called. Model
 compliance remains probabilistic.
 
-The shipped platform instructions recognize a matching `/name` or `/skill name`
+The shipped platform instructions recognize matching `/name`, `$name`, `/skill name` or `$skill name`
 as a request to apply that catalog procedure. They direct instruction and required
 reference reads before drafting or using task tools, while reusing complete
 instructions already loaded. Native Deep owns pin and filesystem reads;

@@ -809,7 +809,8 @@ class TeamWikiCapability(AgentCapability[TeamWikiConfig, TeamWikiConfig, EmptyMo
 
     manifest = CapabilityManifest(
         id="team_wiki",
-        version="0.1.0",
+        supports_default_activation=True,
+        version="0.1.1",
         name="capability.team_wiki.name",
         description="capability.team_wiki.description",
         icon="book_2",

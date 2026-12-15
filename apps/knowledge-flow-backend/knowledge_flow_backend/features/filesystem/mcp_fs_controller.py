@@ -21,8 +21,9 @@ from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, File, HTTPException, Path, Query, Request, Response, UploadFile
 from fred_core import AuthorizationError, KeycloakUser, get_current_user
-from fred_core.filesystem.office_files import OFFICE_DOWNLOAD_ROUTE, office_workspace_path
-from fred_core.security.oidc import is_conversation_fork_workload, require_own_credential_or_service
+from fred_core.filesystem.office_files import OFFICE_DOWNLOAD_ROUTE, OFFICE_SESSION_PATTERN, office_workspace_path
+from fred_core.security.fork_workload import ForkWorkload
+from fred_core.security.oidc import require_own_credential_or_service
 from pydantic import BaseModel, Field
 from sqlalchemy import text
 
@@ -48,14 +49,22 @@ class _OfficeCopyRequest(BaseModel):
     hrefs: dict[str, str] = Field(max_length=250)
 
 
-async def _office_workload(caller: KeycloakUser = Depends(require_own_credential_or_service)) -> None:
-    if not is_conversation_fork_workload(caller, get_configuration().security.conversation_fork_client_id):
+async def _office_workload(request: Request, caller: KeycloakUser = Depends(require_own_credential_or_service)) -> None:
+    config = get_configuration()
+    workload = ForkWorkload.from_config(config.security, config.storage.postgres.sqlite_path)
+    if not await workload.accepts(request, caller):
         raise HTTPException(403)
 
 
 @asynccontextmanager
 async def _office_copy_lock(session_id: str):
     async with attachment_sessions()() as session, session.begin():
+        if session.get_bind().dialect.name == "sqlite":
+            # SQLite has no advisory locks. Serialize with other writers,
+            # including any concurrent erasure of the reservation.
+            await session.execute(text("BEGIN IMMEDIATE"))
+            yield session
+            return
         # The dedicated Temporal queue bounds concurrent copies. A conflicting request retries.
         acquired = await session.scalar(
             text("SELECT pg_try_advisory_xact_lock(hashtextextended(:key, 0))"),
@@ -122,13 +131,13 @@ class McpFilesystemController:
                 return await self._copy_office_files(body, base + OFFICE_DOWNLOAD_ROUTE)
 
         @router.delete("/internal/conversation-fork/office/{target}", status_code=204, include_in_schema=False, dependencies=[Depends(_office_workload)])
-        async def erase_office_files(target: Annotated[str, Path(pattern=_FORK_ID)]) -> Response:
+        async def erase_office_files(target: Annotated[str, Path(pattern=OFFICE_SESSION_PATTERN)]) -> Response:
             async with _office_copy_lock(target) as session:
                 scope = (
                     await session.execute(
                         text("""
                     SELECT user_id, team_id, agent_instance_id FROM session_metadata
-                    WHERE session_id=:target AND trace_erasing=true AND conversation_fork IS NOT NULL
+                    WHERE session_id=:target AND trace_erasing=true
                 """),
                         {"target": target},
                     )
@@ -137,7 +146,7 @@ class McpFilesystemController:
                     raise HTTPException(409, "office_target_unavailable")
                 owner, team, agent = scope
                 with suppress(FileNotFoundError):
-                    await self.service.scoped_areas.erase_fork_office_exports(KeycloakUser(uid=owner, username=owner, roles=[]), team, agent, target)
+                    await self.service.scoped_areas.erase_conversation_exports(KeycloakUser(uid=owner, username=owner, roles=[]), team, agent, target)
             return Response(status_code=204)
 
         self._register_public_routes(router)

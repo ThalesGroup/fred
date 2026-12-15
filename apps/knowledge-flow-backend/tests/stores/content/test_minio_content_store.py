@@ -32,6 +32,7 @@ class _FakeMinio:
         self.access_key = access_key
         self.secret_key = secret_key
         self.secure = secure
+        self.fget_calls: list[tuple[str, str]] = []
         self.fput_calls: list[tuple[str, str, str, str | None]] = []
         self.presigned_calls: list[tuple[str, str]] = []
         self._objects: dict[tuple[str, str], bytes] = {}
@@ -46,6 +47,10 @@ class _FakeMinio:
         payload = Path(file_path).read_bytes()
         self._objects[(bucket_name, object_name)] = payload
         self.fput_calls.append((bucket_name, object_name, file_path, content_type))
+
+    def fget_object(self, bucket_name: str, object_name: str, file_path: str) -> None:
+        Path(file_path).write_bytes(self._objects[(bucket_name, object_name)])
+        self.fget_calls.append((bucket_name, object_name))
 
     def put_object(self, bucket_name: str, object_name: str, data, length: int = -1, content_type: str | None = None, **kwargs) -> None:
         del content_type, kwargs
@@ -99,6 +104,30 @@ def test_put_file_uses_direct_minio_file_upload(monkeypatch, tmp_path):
     assert store.client.fput_calls == [("objects", "tabular/doc-1/rev/data.parquet", str(parquet_file), "application/vnd.apache.parquet")]
     assert stored.size == len(b"parquet-data")
     assert stored.file_name == "data.parquet"
+
+
+def test_get_local_copy_applies_file_selection_before_download(monkeypatch, tmp_path):
+    monkeypatch.setattr("knowledge_flow_backend.core.stores.content.minio_content_store.Minio", _FakeMinio)
+    store = MinioStorageBackend(
+        endpoint="http://internal-minio:9000",
+        access_key="minio",
+        secret_key="minio-secret",  # pragma: allowlist secret
+        document_bucket="documents",
+        object_bucket="objects",
+        secure=False,
+    )
+    input_dir = tmp_path / "input"
+    input_dir.mkdir()
+    (input_dir / "report.pdf").write_bytes(b"original")
+    store.save_input("doc1", input_dir)
+    store.put_output_artifact("doc1/output/output.md", b"extracted text", content_type="text/markdown")
+    store.put_output_artifact("doc1/output/media/image.png", b"image", content_type="image/png")
+
+    dest = tmp_path / "worker"
+    store.get_local_copy("doc1", dest, select_files=lambda paths: [path for path in paths if path.as_posix() == "output/output.md"])
+
+    assert store.client.fget_calls == [("documents", "doc1/output/output.md")]
+    assert (dest / "output" / "output.md").read_bytes() == b"extracted text"
 
 
 def test_get_output_artifact_releases_connection(monkeypatch):

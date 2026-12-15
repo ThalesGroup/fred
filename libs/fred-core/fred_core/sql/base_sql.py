@@ -50,7 +50,9 @@ def json_for_engine(engine: Engine | AsyncEngine):
     return JSONB if dialect == "postgresql" else JSON
 
 
-def create_engine_from_config(config: PostgresStoreConfig) -> Engine:
+def create_engine_from_config(
+    config: PostgresStoreConfig, *, hide_parameters: bool = False
+) -> Engine:
     """
     Build a SQLAlchemy Engine for Postgres from a PostgresStoreConfig.
     Adds explicit logging and validation of required fields to ease debugging.
@@ -98,8 +100,10 @@ def create_engine_from_config(config: PostgresStoreConfig) -> Engine:
 
     try:
         engine = create_engine(
-            config.dsn(),
+            # psycopg 3, the driver fred-core ships; `dsn()` stays a libpq URL.
+            config.dsn().replace("postgresql://", "postgresql+psycopg://", 1),
             echo=config.echo,
+            hide_parameters=hide_parameters,
             pool_size=effective_pool_size,
             max_overflow=effective_max_overflow,
             pool_timeout=effective_pool_timeout,

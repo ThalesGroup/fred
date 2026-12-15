@@ -96,6 +96,33 @@ it("records an authenticated stop with a keepalive request for the captured segm
   expect(requestOptions).toHaveBeenCalledWith(expect.objectContaining({ keepalive: true }));
 });
 
+it("shows an accepted retry while the branch refresh is pending", async () => {
+  const store = makeStore();
+  const args = { teamId: "team", sessionId: "fork-one" };
+  const details = api.endpoints.getTeamSessionControlPlaneV1TeamsTeamIdSessionsSessionIdGet;
+  let finish!: (response: Response) => void;
+  const refresh = new Promise<Response>((resolve) => {
+    finish = resolve;
+  });
+  vi.stubGlobal(
+    "fetch",
+    vi
+      .fn()
+      .mockResolvedValueOnce(json({ session_id: args.sessionId, fork_status: "failed" }))
+      .mockResolvedValueOnce(json({ session_id: args.sessionId, fork_status: "preparing" }))
+      .mockReturnValueOnce(refresh),
+  );
+  const subscription = store.dispatch(details.initiate(args));
+  await subscription.unwrap();
+  await store.dispatch(api.endpoints.retryConversationFork.initiate(args)).unwrap();
+  expect(details.select(args)(store.getState()).data?.fork_status).toBe("preparing");
+  finish(json({ session_id: args.sessionId, fork_status: "ready" }));
+  await Promise.all(store.dispatch(api.util.getRunningQueriesThunk()));
+  expect(details.select(args)(store.getState()).data?.fork_status).toBe("ready");
+  subscription.unsubscribe();
+  store.dispatch(api.util.resetApiState());
+});
+
 describe("bulk session delete invalidation", () => {
   it("refetches the conversation list of every space it deleted from, and only those", async () => {
     const store = makeStore();

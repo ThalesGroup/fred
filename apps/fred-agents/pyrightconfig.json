@@ -19,6 +19,7 @@
     "../../libs/capabilities/fred-capability-documents",
     "../../libs/capabilities/fred-capability-document-access",
     "../../libs/capabilities/fred-capability-mcp",
-    "../../libs/capabilities/fred-capability-spreadsheet"
+    "../../libs/capabilities/fred-capability-spreadsheet",
+    "../../libs/capabilities/fred-capability-technical-diagram"
   ]
 }

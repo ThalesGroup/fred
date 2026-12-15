@@ -149,19 +149,11 @@ export const enhancedControlPlaneApi = api.enhanceEndpoints({
         error ? [] : [{ type: "ConversationTraceConsent", id: sessionId }, "ConversationTraceCatalog"];
     },
     listConversationTraces: {
-      providesTags: ["ConversationTraceCatalog"],
+      providesTags: (_result, _error, { selectionOnly }) => (selectionOnly ? [] : ["ConversationTraceCatalog"]),
+      keepUnusedDataFor: 10,
     },
-    deleteConversationTraces: {
-      invalidatesTags: (_result, error, { deleteConversationTracesRequest }) =>
-        error
-          ? []
-          : [
-              "ConversationTraceCatalog",
-              ...deleteConversationTracesRequest.session_ids.map((id) => ({
-                type: "ConversationTraceConsent" as const,
-                id,
-              })),
-            ],
+    listConversationTraceFailures: {
+      providesTags: (_result, _error, { sessionId }) => [{ type: "ConversationTraceConsent", id: sessionId }],
     },
     flushConversationTraceCaptures: {
       invalidatesTags: (_result, error) => (error ? [] : ["ConversationTraceCatalog", "ConversationTraceConsent"]),
@@ -466,6 +458,12 @@ export const enhancedControlPlaneApi = api.enhanceEndpoints({
         "ControlPlaneRoutingPolicy",
       ],
     },
+    putCapabilityAgentDefaultControlPlaneV1AdminCapabilitiesCapabilityIdAgentDefaultPut: {
+      invalidatesTags: [
+        { type: "ControlPlaneCapability", id: "LIST" },
+        { type: "ControlPlaneAgentInstance", id: "ALL" },
+      ],
+    },
     putCapabilityPersonalScopeControlPlaneV1AdminCapabilitiesCapabilityIdPersonalScopePut: {
       invalidatesTags: [
         { type: "ControlPlaneCapability", id: "LIST" },
@@ -510,6 +508,20 @@ export const enhancedControlPlaneApi = api.enhanceEndpoints({
         fork ? [{ type: "ControlPlaneSession", id: `LIST-${teamId}` }] : [],
     },
     retryConversationFork: {
+      async onQueryStarted(args, { dispatch, queryFulfilled }) {
+        try {
+          const { data } = await queryFulfilled;
+          if (data.fork_status !== "preparing") return;
+          // Keep the accepted retry visible until the session refresh reports its outcome.
+          dispatch(
+            api.util.updateQueryData("getTeamSessionControlPlaneV1TeamsTeamIdSessionsSessionIdGet", args, (session) => {
+              if (session.fork_status === "failed") session.fork_status = "preparing";
+            }),
+          );
+        } catch {
+          // The caller reports the failure and keeps the retry available.
+        }
+      },
       invalidatesTags: (fork, _error, { teamId, sessionId }) =>
         fork
           ? [
@@ -1314,6 +1326,8 @@ export const {
     useDisableTeamCapabilityMutation,
   usePutCapabilityDefaultOnControlPlaneV1AdminCapabilitiesCapabilityIdDefaultOnPutMutation:
     useSetCapabilityDefaultOnMutation,
+  usePutCapabilityAgentDefaultControlPlaneV1AdminCapabilitiesCapabilityIdAgentDefaultPutMutation:
+    useSetCapabilityAgentDefaultMutation,
   usePutCapabilityPersonalScopeControlPlaneV1AdminCapabilitiesCapabilityIdPersonalScopePutMutation:
     useSetCapabilityPersonalScopeMutation,
   // Per-model reasoning activation (REASON-01, MODEL-REASONING-ENABLEMENT-RFC.md §5).

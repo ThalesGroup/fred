@@ -115,6 +115,8 @@ class SetPlatformHomeRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     layout: HomeLayout = "classic"
+    show_trends: bool | None = None
+    show_responsible_ai: bool | None = None
     featured: list[FeaturedAgentEntry] = Field(
         default_factory=list, max_length=MAX_FEATURED_AGENTS
     )
@@ -160,6 +162,8 @@ class PlatformHomeSettings(BaseModel):
     """Home page settings for the platform admin page."""
 
     layout: HomeLayout = "classic"
+    show_trends: bool = True
+    show_responsible_ai: bool = True
     featured: list[AdminFeaturedAgent] = Field(default_factory=list)
     ask_agent: AdminHomeAgent | None = None
     candidates: list[HomeAgentChoice] = Field(

@@ -81,6 +81,7 @@ COPY libs/capabilities/fred-capability-document-access/pyproject.toml /workspace
 COPY libs/capabilities/fred-capability-mcp/pyproject.toml /workspace/libs/capabilities/fred-capability-mcp/
 COPY libs/capabilities/fred-capability-web-research/pyproject.toml /workspace/libs/capabilities/fred-capability-web-research/
 COPY libs/capabilities/fred-capability-spreadsheet/pyproject.toml /workspace/libs/capabilities/fred-capability-spreadsheet/
+COPY libs/capabilities/fred-capability-technical-diagram/pyproject.toml /workspace/libs/capabilities/fred-capability-technical-diagram/
 
 RUN --mount=type=secret,id=ca-bundle \
     if [ -s /run/secrets/ca-bundle ]; then export SSL_CERT_FILE=/run/secrets/ca-bundle; fi && \
@@ -145,6 +146,7 @@ COPY --chown=${USER_ID}:${GROUP_ID} libs/capabilities/fred-capability-document-a
 COPY --chown=${USER_ID}:${GROUP_ID} libs/capabilities/fred-capability-mcp /workspace/libs/capabilities/fred-capability-mcp
 COPY --chown=${USER_ID}:${GROUP_ID} libs/capabilities/fred-capability-web-research /workspace/libs/capabilities/fred-capability-web-research
 COPY --chown=${USER_ID}:${GROUP_ID} libs/capabilities/fred-capability-spreadsheet /workspace/libs/capabilities/fred-capability-spreadsheet
+COPY --chown=${USER_ID}:${GROUP_ID} libs/capabilities/fred-capability-technical-diagram /workspace/libs/capabilities/fred-capability-technical-diagram
 RUN --mount=type=secret,id=ca-bundle \
     cd /workspace/apps/fred-agents && \
     if [ -s /run/secrets/ca-bundle ]; then export SSL_CERT_FILE=/run/secrets/ca-bundle; fi && \

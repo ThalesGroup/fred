@@ -17,15 +17,18 @@ from __future__ import annotations
 import logging
 from typing import Any, Dict, List, Optional
 
-from opensearchpy import OpenSearch, OpenSearchException, RequestsHttpConnection
-
-from fred_core.kpi.base_kpi_store import BaseKPIStore
-from fred_core.kpi.kpi_reader_structures import (
-    KPIQuery,
-    KPIQueryResult,
-    KPIQueryResultRow,
+from opensearchpy import (
+    NotFoundError,
+    OpenSearch,
+    OpenSearchException,
+    RequestsHttpConnection,
 )
+
+from fred_core.common.structures import OpenSearchStoreConfig
+from fred_core.kpi.base_kpi_store import BaseKPIStore
+from fred_core.kpi.kpi_reader_structures import KPIQuery, KPIQueryResult, KPIRow
 from fred_core.kpi.kpi_writer_structures import KPIEvent
+from fred_core.kpi.opensearch_kpi_query import parse, search_body
 from fred_core.store import ensure_index_mapping
 
 logger = logging.getLogger(__name__)
@@ -150,7 +153,7 @@ class OpenSearchKPIStore(BaseKPIStore):
     """
     OpenSearch-backed KPI store (writes + generic aggregated reads).
     - Auto-creates index with KPI_INDEX_MAPPING if missing.
-    - Exposes `index_event`, `bulk_index`, and `query` for the KPI DSL.
+    - Exposes `index_event`, `bulk_index`, and `query` (see `opensearch_kpi_query`).
     """
 
     def __init__(
@@ -161,6 +164,8 @@ class OpenSearchKPIStore(BaseKPIStore):
         password: Optional[str] = None,
         secure: bool = False,
         verify_certs: bool = False,
+        *,
+        provision_index: bool = True,
     ):
         self.index = index
         self.client = OpenSearch(
@@ -171,7 +176,22 @@ class OpenSearchKPIStore(BaseKPIStore):
             ssl_show_warn=verify_certs,
             connection_class=RequestsHttpConnection,
         )
-        self.ensure_ready()
+        if provision_index:
+            self.ensure_ready()
+
+    @classmethod
+    def from_config(
+        cls, config: OpenSearchStoreConfig, index: str, *, provision_index: bool = True
+    ) -> OpenSearchKPIStore:
+        return cls(
+            host=config.host,
+            username=config.username,
+            password=config.password,
+            secure=config.secure,
+            verify_certs=config.verify_certs,
+            index=index,
+            provision_index=provision_index,
+        )
 
     # -- setup -----------------------------------------------------------------
     def ensure_ready(self) -> None:
@@ -258,6 +278,12 @@ class OpenSearchKPIStore(BaseKPIStore):
                 body=body,
                 params={"conflicts": "proceed", "refresh": "true"},
             )
+            if (
+                resp.get("version_conflicts")
+                or resp.get("timed_out")
+                or resp.get("failures")
+            ):
+                raise RuntimeError("OpenSearch KPI erasure incomplete")
             updated = int(resp.get("updated", 0))
             logger.info(
                 "[OPENSEARCH][KPI] anonymised %s row(s) for session_id=%s",
@@ -265,209 +291,21 @@ class OpenSearchKPIStore(BaseKPIStore):
                 session_id,
             )
             return updated
+        except NotFoundError as e:
+            if e.error == "index_not_found_exception":
+                return 0
+            raise
         except OpenSearchException as e:
             logger.error("[OPENSEARCH][KPI] anonymise_for_session failed: %s", e)
             raise
 
     # -- reads -----------------------------------------------------------------
     def query(self, q: KPIQuery) -> KPIQueryResult:
-        logger.info(
-            "[KPI][QUERY] since=%s until=%s group_by=%s filters=%s select=%s time_bucket=%s limit=%s",
-            q.since,
-            q.until,
-            q.group_by,
-            [f"{f.field}={f.value}" for f in (q.filters or [])],
-            [f"{s.alias}:{s.op}:{s.field or ''}" for s in (q.select or [])],
-            getattr(q.time_bucket, "interval", None) if q.time_bucket else None,
-            q.limit,
-        )
-        os_query = self._build_os_query(q)
-        logger.debug("[KPI][QUERY] os_query=%s", os_query)
-        resp = self.client.search(index=self.index, body=os_query)
-        total_hits = (
-            (resp.get("hits", {}).get("total") or {}).get("value")
-            if isinstance(resp.get("hits", {}), dict)
-            else None
-        )
-        logger.info(
-            "[KPI][QUERY] response total_hits=%s aggregations=%s",
-            total_hits,
-            list((resp.get("aggregations") or {}).keys()),
-        )
-        rows = self._parse_response(q, resp)
-        logger.info("[KPI][QUERY] rows=%d", len(rows))
-        return KPIQueryResult(rows=rows)
-
-    # ---- internal: build OS query -------------------------------------------
-    def _build_os_query(self, q: KPIQuery) -> Dict[str, Any]:
-        # ---- filters ----
-        filters: List[Dict[str, Any]] = [
-            {
-                "range": {
-                    "@timestamp": {
-                        "gte": q.since,
-                        **({"lte": q.until} if q.until else {}),
-                    }
-                }
-            }
-        ]
-        for f in q.filters:
-            filters.append({"term": {f.field: f.value}})
-
-        base: Dict[str, Any] = {"size": 0, "query": {"bool": {"filter": filters}}}
-        aggs: Dict[str, Any] = {}
-        root = aggs
-
-        # ---- optional date_histogram (robust) ----
-        if q.time_bucket:
-            interval = getattr(q.time_bucket, "interval", None)
-            tz = getattr(q.time_bucket, "timezone", None)
-            if interval:
-                root["time"] = {
-                    "date_histogram": {
-                        "field": "@timestamp",
-                        "fixed_interval": interval,
-                        **({"time_zone": tz} if tz else {}),
-                        "min_doc_count": 0,
-                    },
-                    "aggs": {},  # ensure key exists before re-rooting
-                }
-                root = root["time"]["aggs"]
-            else:
-                logger.debug(
-                    "[KPI] time_bucket present but missing interval; skipping date_histogram"
-                )
-
-        # ---- terms group_bys (safe agg creation) ----
-        parent = root
-        for i, gb in enumerate(q.group_by or []):
-            gkey = f"g{i}"
-            parent[gkey] = {
-                "terms": {
-                    "field": gb,
-                    "size": q.limit or 10,  # guard None
-                    "order": self._terms_order_clause(q),
-                },
-                "aggs": {},  # create child aggs inline
-            }
-            parent = parent[gkey]["aggs"]
-
-        # ---- leaf metrics ----
-        for sel in q.select:
-            if sel.op == "sum":
-                parent[sel.alias] = {"sum": {"field": sel.field}}
-            elif sel.op == "avg":
-                parent[sel.alias] = {"avg": {"field": sel.field}}
-            elif sel.op == "min":
-                parent[sel.alias] = {"min": {"field": sel.field}}
-            elif sel.op == "max":
-                parent[sel.alias] = {"max": {"field": sel.field}}
-            elif sel.op == "value_count":
-                parent[sel.alias] = {"value_count": {"field": sel.field}}
-            elif sel.op == "count":
-                # rely on bucket doc_count; parser reads node.doc_count
-                # no sub-aggregation needed here
-                continue
-            elif sel.op == "percentile":
-                parent[sel.alias] = {
-                    "percentiles": {"field": sel.field, "percents": [sel.p or 95]}
-                }
-            else:
-                raise ValueError(f"Unsupported op: {sel.op}")
-
-        base["aggs"] = aggs
-        return base
-
-    def _terms_order_clause(self, q: KPIQuery) -> Dict[str, Any]:
-        if q.order_by and q.order_by.by == "metric" and q.order_by.metric_alias:
-            return {q.order_by.metric_alias: q.order_by.direction}
-        return {"_count": q.order_by.direction if q.order_by else "desc"}
-
-    # ---- internal: parse OS response ----------------------------------------
-    def _parse_response(
-        self, q: KPIQuery, resp: Dict[str, Any]
-    ) -> List[KPIQueryResultRow]:
-        aggs = resp.get("aggregations") or {}
-        rows: List[KPIQueryResultRow] = []
-        if not aggs:
-            return rows
-
-        def collect_metrics(node: Dict[str, Any]) -> Dict[str, float]:
-            out: Dict[str, float] = {}
-            for sel in q.select:
-                if sel.op == "percentile":
-                    val = None
-                    n = node.get(sel.alias)
-                    if n and "values" in n:
-                        pkey1 = str(sel.p or 95)
-                        pkey2 = f"{float(sel.p or 95):.1f}"
-                        val = n["values"].get(pkey1, n["values"].get(pkey2))
-                    out[sel.alias] = float(val) if val is not None else 0.0
-                elif sel.op == "count":
-                    out[sel.alias] = float(node.get("doc_count", 0))
-                else:
-                    n = node.get(sel.alias)
-                    out[sel.alias] = (
-                        float(n["value"]) if n and n.get("value") is not None else 0.0
-                    )
-            return out
-
-        def walk_terms(node: Dict[str, Any], depth: int, group: Dict[str, Any]):
-            # If another terms level exists (g{depth}), iterate buckets; else collect metrics.
-            gkey = f"g{depth}"
-            terms = node.get(gkey)
-            if isinstance(terms, dict) and "buckets" in terms:
-                for b in terms["buckets"]:
-                    g = dict(group)
-                    gb_name = q.group_by[depth] if depth < len(q.group_by) else gkey
-                    g[gb_name] = b.get("key")
-                    # Recurse to next terms depth if present on this bucket
-                    next_key = f"g{depth + 1}"
-                    if isinstance(b.get(next_key), dict) and "buckets" in b[next_key]:
-                        walk_terms(b, depth + 1, g)
-                    else:
-                        rows.append(
-                            KPIQueryResultRow(
-                                group=g,
-                                metrics=collect_metrics(b),
-                                doc_count=int(b.get("doc_count", 0)),
-                            )
-                        )
-                return
-            # No more terms at this depth: leaf
-            rows.append(
-                KPIQueryResultRow(
-                    group=group,
-                    metrics=collect_metrics(node),
-                    doc_count=int(node.get("doc_count", 0)),
-                )
-            )
-
-        # Entry: time bucket or direct terms or just metrics
-        if "time" in aggs and "buckets" in aggs["time"]:
-            for tb in aggs["time"]["buckets"]:
-                g0 = {"time": tb.get("key_as_string")}
-                # If we have group_bys, descend into terms within this time bucket; else collect metrics here.
-                if (
-                    q.group_by
-                    and isinstance(tb.get("g0"), dict)
-                    and "buckets" in tb["g0"]
-                ):
-                    walk_terms(tb, 0, g0)
-                else:
-                    rows.append(
-                        KPIQueryResultRow(
-                            group=g0,
-                            metrics=collect_metrics(tb),
-                            doc_count=int(tb.get("doc_count", 0)),
-                        )
-                    )
-        elif "g0" in aggs:
-            walk_terms(aggs, 0, {})
-        else:
-            # No buckets; only leaf metrics at root
-            rows.append(
-                KPIQueryResultRow(group={}, metrics=collect_metrics(aggs), doc_count=0)
-            )
-
-        return rows
+        rows: list[KPIRow] = []
+        after = None
+        while True:
+            response = self.client.search(index=self.index, body=search_body(q, after))
+            page, after = parse(q, response)
+            rows.extend(page)
+            if after is None:
+                return KPIQueryResult(rows=rows)

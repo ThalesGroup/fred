@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from collections.abc import Callable
 from pathlib import Path
 
 import httpx
@@ -27,16 +28,22 @@ from fred_core import (
     RebacEngine,
     rebac_factory,
 )
+from fred_core.kpi.base_kpi_store import BaseKPIStore
 from fred_core.kpi.base_kpi_writer import BaseKPIWriter
 from fred_core.kpi.kpi_factory import build_kpi_writer
 from fred_core.kpi.kpi_process import emit_process_kpis, emit_sql_pool_kpis
 from fred_core.kpi.noop_kpi_writer import NoOpKPIWriter
+from fred_core.kpi.opensearch_kpi_store import OpenSearchKPIStore
+from fred_core.kpi.postgres_kpi_store import PostgresKPIStore
 from fred_core.scheduler import (
     SchedulerBackend,
     TemporalClientProvider,
     resolve_scheduler_backend,
 )
+from fred_core.security.fork_workload import uses_loopback_credential
+from fred_core.security.structure import LOCAL_DEV_CLIENT_ID
 from fred_core.sql import create_async_engine_from_config
+from fred_core.sql.bounded_work import BoundedSqlWork
 from fred_core.store import (
     ContentStore,
     GcsContentStore,
@@ -119,6 +126,8 @@ class ApplicationContext:
         self._policy_catalog_path = self._resolve_policy_catalog_path()
         self._pg_async_engine: AsyncEngine | None = None
         self._kpi_writer: BaseKPIWriter | None = None
+        self._retained_opensearch_kpi: OpenSearchKPIStore | None = None
+        self._retained_postgres_kpi: PostgresKPIStore | None = None
         self._session_store: BaseSessionStore | None = None
         self._purge_queue_store: PurgeQueueStore | None = None
         self._team_metadata_store: TeamMetadataStore | None = None
@@ -160,6 +169,7 @@ class ApplicationContext:
         self._evaluation_store: EvaluationStore | None = None
         self._service_token_provider: M2MTokenProvider | None = None
         self._runtime_http_client: httpx.AsyncClient | None = None
+        self.conversation_search_work = BoundedSqlWork(8, queued=8)
         self._kpi_tasks: list[asyncio.Task[None]] = []
 
     def _resolve_policy_catalog_path(self) -> Path:
@@ -224,24 +234,55 @@ class ApplicationContext:
             )
         return self._kpi_writer
 
-    def get_kpi_store(self):  # -> OpenSearchKPIStore | None
-        from fred_core.common.resilient_sink import ResilientSinkStore
+    def get_kpi_store(self) -> BaseKPIStore | None:
+        """The store the KPI dashboards read, or None when no event store is
+        configured (log or Prometheus only). Its wrappers pass reads through."""
         from fred_core.kpi.kpi_writer import KPIWriter
-        from fred_core.kpi.opensearch_kpi_store import OpenSearchKPIStore
-        from fred_core.kpi.prometheus_kpi_store import PrometheusKPIStore
 
+        kpi = self.configuration.observability.kpi
+        opensearch = kpi.opensearch.enabled and self.configuration.storage.opensearch
         writer = self.get_kpi_writer()
-        if not isinstance(writer, KPIWriter):
+        if not (kpi.postgres.enabled or opensearch) or not isinstance(
+            writer, KPIWriter
+        ):
             return None
-        store = writer.store
-        if isinstance(store, PrometheusKPIStore):
-            store = store._delegate
-        # ResilientSinkStore (#2009) wraps the real store for fail-open writes —
-        # unwrap it too, or every read-side KPI-preset query 503s even though
-        # the write path underneath is a perfectly healthy OpenSearchKPIStore.
-        if isinstance(store, ResilientSinkStore):
-            store = store.wrapped
-        return store if isinstance(store, OpenSearchKPIStore) else None
+        return writer.store
+
+    def get_kpi_stores_for_erasure(
+        self,
+    ) -> tuple[Callable[[], BaseKPIStore | None], ...]:
+        kpi = self.configuration.observability.kpi
+        postgres_configured = all(
+            (kpi.postgres.host, kpi.postgres.database, kpi.postgres.username)
+        )
+        stores: list[Callable[[], BaseKPIStore | None]] = [self.get_kpi_store]
+        # A cutover changes the writer while the retained connections still own history.
+        if postgres_configured and not kpi.postgres.enabled:
+            stores.append(self._get_retained_postgres_kpi)
+        if (
+            postgres_configured
+            and not kpi.opensearch.enabled
+            and self.configuration.storage.opensearch is not None
+        ):
+            stores.append(self._get_retained_opensearch_kpi)
+        return tuple(stores)
+
+    def _get_retained_postgres_kpi(self) -> PostgresKPIStore:
+        if self._retained_postgres_kpi is None:
+            self._retained_postgres_kpi = PostgresKPIStore(
+                self.configuration.observability.kpi.postgres
+            )
+        return self._retained_postgres_kpi
+
+    def _get_retained_opensearch_kpi(self) -> OpenSearchKPIStore | None:
+        config = self.configuration.storage.opensearch
+        if config is not None and self._retained_opensearch_kpi is None:
+            self._retained_opensearch_kpi = OpenSearchKPIStore.from_config(
+                config,
+                self.configuration.observability.kpi.opensearch.index,
+                provision_index=False,
+            )
+        return self._retained_opensearch_kpi
 
     def start_metrics_exporter(self) -> None:
         """Start the Prometheus scrape endpoint when configured."""
@@ -406,8 +447,24 @@ class ApplicationContext:
         shutdown owns closing it.
         """
         if self._runtime_http_client is None:
+            local_preparations = (
+                self.configuration.scheduler.enabled
+                and self.get_scheduler_backend() == SchedulerBackend.MEMORY
+                and any(
+                    source.enabled
+                    and source.preparation_enabled
+                    and source.preparation_client_id == LOCAL_DEV_CLIENT_ID
+                    for source in self.configuration.platform.runtime_catalog_sources
+                )
+            )
             self._runtime_http_client = httpx.AsyncClient(
-                timeout=_RUNTIME_HTTP_TIMEOUT_SECONDS
+                timeout=_RUNTIME_HTTP_TIMEOUT_SECONDS,
+                # Never route private loopback credentials through an environment proxy.
+                trust_env=not local_preparations
+                and not uses_loopback_credential(
+                    self.configuration.security,
+                    self.configuration.storage.postgres.sqlite_path,
+                ),
             )
         return self._runtime_http_client
 
@@ -620,6 +677,12 @@ class ApplicationContext:
         if self._kpi_tasks:
             await asyncio.gather(*self._kpi_tasks, return_exceptions=True)
         self._kpi_tasks = []
+        if self._retained_postgres_kpi is not None:
+            await asyncio.to_thread(self._retained_postgres_kpi.engine.dispose)
+            self._retained_postgres_kpi = None
+        if self._retained_opensearch_kpi is not None:
+            await asyncio.to_thread(self._retained_opensearch_kpi.client.close)
+            self._retained_opensearch_kpi = None
         if self._runtime_http_client is not None:
             try:
                 await self._runtime_http_client.aclose()

@@ -29,6 +29,7 @@ import { TOUR_ANCHORS } from "@rework/features/onboarding/tourAnchors";
 
 interface UserTurnProps {
   text: string;
+  searchMatch?: boolean;
   steeringState?: "pending";
   onRetryPending?: () => void;
   /** Anchor for the outline rail: its marks scroll to this node, and the
@@ -51,6 +52,7 @@ interface UserTurnProps {
   onOpenCommand?: (turn: { text: string; command: CommandDescriptor; promptIndex?: number }) => void;
   /** Files sent with the turn. */
   attachments?: TurnAttachment[];
+  attachmentListOnly?: boolean;
   imagePreviews?: ReadonlyMap<string, AttachmentImagePreviewRequest>;
   sessionAttachmentIds?: ReadonlySet<string>;
 }
@@ -58,6 +60,7 @@ interface UserTurnProps {
 // Memoized alongside AssistantTurn — see #2221.
 export const UserTurn = memo(function UserTurn({
   text,
+  searchMatch,
   steeringState,
   onRetryPending,
   turnId,
@@ -71,6 +74,7 @@ export const UserTurn = memo(function UserTurn({
   onOpenSkill,
   onOpenCommand,
   attachments,
+  attachmentListOnly,
   imagePreviews,
   sessionAttachmentIds,
 }: UserTurnProps) {
@@ -124,6 +128,7 @@ export const UserTurn = memo(function UserTurn({
       <ActionBar actions={actions} className={styles.actions} />
       <UserMessage
         text={text}
+        searchMatch={searchMatch}
         command={command}
         skillNames={skillNames}
         builtinSkillNames={builtinSkillNames}
@@ -133,6 +138,7 @@ export const UserTurn = memo(function UserTurn({
         onOpenSkill={onOpenSkill}
         onOpenCommand={command && onOpenCommand ? openCommand : undefined}
         attachments={attachments}
+        attachmentListOnly={attachmentListOnly}
         imagePreviews={imagePreviews}
         sessionAttachmentIds={sessionAttachmentIds}
       />

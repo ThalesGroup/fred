@@ -159,7 +159,7 @@ describe("AgentFormModal creation assistant", () => {
       templateId: template.template_id,
       displayName: template.display_name,
       description: "English description",
-      selectedCapabilityIds: ["team_wiki"],
+      effectiveCapabilityIds: ["team_wiki"],
       tuningFieldValues: { "prompts.system": "Default prompt" },
     });
 
@@ -205,7 +205,7 @@ describe("AgentFormModal creation assistant", () => {
     expect(props.displayName).toBe("New name");
     expect(props.role).toBe("Old role");
     expect(props.tuningFieldValues).toEqual({ "prompts.system": "New prompt" });
-    expect(props.selectedCapabilityIds).toEqual(["team_wiki"]);
+    expect(props.effectiveCapabilityIds).toEqual(["team_wiki"]);
     expect(props.draftRevision).toBe(1);
     expect(document.querySelector('[data-testid="assistant-dialog"]')).toBeNull();
   });
@@ -229,7 +229,7 @@ describe("AgentFormModal creation assistant", () => {
     act(() => lastDialogProps().onApply({ name: "Graph helper", capabilityIds: ["document_access"] }));
 
     expect(lastBodyProps().displayName).toBe("Graph helper");
-    expect(lastBodyProps().selectedCapabilityIds).toEqual([]);
+    expect(lastBodyProps().effectiveCapabilityIds).toEqual(["document_access"]);
     expect(lastBodyProps().capabilityConfigValues).toEqual({ document_access: config.document_access.config });
   });
 });

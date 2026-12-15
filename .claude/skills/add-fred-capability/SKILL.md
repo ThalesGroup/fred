@@ -111,6 +111,11 @@ Declare as ClassVars on the subclass (`base.py` is authoritative):
 - `TurnOptionsModel` — typed chat-time values from a chat control; `EmptyModel` if none. `[T0]`
 - `TeamSettingsModel` — typed per-team enablement settings; `EmptyModel` until Tier 3. `[T3]`
 
+Set `supports_default_activation=True` on native tools whose input and stored
+configuration models both accept `{}` and whose defaults require no assets,
+preparation or save-time hook. Declare any required pod service under
+`default_activation_services`.
+
 **The hard split (never violate):** a tool signature exposes ONLY LLM arguments. Identity,
 config, turn options, and services reach the tool through the middleware closure over
 `CapabilityContext` — never the tool schema. The per-turn binding and raw access token
@@ -202,9 +207,21 @@ compatibility once the picker is shown; it does not make one appear.
   test, never both — duplicate ids fail boot (`DuplicateCapabilityIdError`).
 - Boot fails loudly (each a named error) on: duplicate id, duplicate chat-part
   discriminator, missing required env, and `default_on` + a required team-settings field.
-- Owns tables? Own `DeclarativeBase`, `cap_<id>_*` names, no core foreign keys, an Alembic
+- Owns tables? Own `DeclarativeBase`, `cap_<id>_*` names, no foreign keys, an Alembic
   tree beside the package, and `migrations_location()` returning its path. See
   `fred-capability-writable-document`: `store.py` + `writable_document_migrations/`.
+- The user or agent can resume editing in a later turn? Follow [Conversation
+  state and forks](../../../docs/swift/capabilities/AUTHORING.md#conversation-state-and-forks).
+  Classify temporary drafts, editable state, and published files. Persist resumable
+  state in shared, conversation-scoped storage. Register lightweight editing
+  references in `conversation_state_tables` and give retained payloads a
+  capability-owned copy and cleanup path. In the new conversation, both the
+  restored editor and inherited checkpoints must resolve their own payloads.
+- To stage parts until a managed reply completes, register
+  `conversation_publication_kind` and implement
+  `publish_conversation_parts`. Use the trusted exchange ID from
+  `CapabilityIdentity` for drafts. See `technical_diagram` for the
+  publication and fork example.
 - Team scope: `TeamScopePolicy.DEFAULT_ON` (no admin gate; incompatible with a *required*
   team-settings field) or `ADMIN_GATED` (default). MCP catalog servers use the same enum
   via `MCPServerConfiguration.team_scope` in `mcp_catalog.yaml` — default `admin_gated`.
@@ -246,8 +263,10 @@ settings port (None when disabled). See AUTHORING.md and `RUNTIME-EXECUTION-CONT
   the capability and call `registry.validate()` to prove it passes the boot invariant;
   exercise `validate_config`, `chat_controls`, and each tool with a stubbed
   `RuntimeServices` port. A missing port must **fail loud**, not silently return nothing.
-- Run `make test` + `make code-quality` in `libs/fred-runtime` (and `libs/fred-sdk` if you
-  touched the contract surface). Green before claiming done.
+- For resumable state, exercise the PostgreSQL fork path before and after a change,
+  edit both branches independently, fork again, and erase an ancestor. Check that
+  historical downloads still resolve and that released drafts and erased files are cleaned up.
+- Run the affected tests and `make code-quality` from the monorepo root.
 - Users interact with it? Add its discover tour (`requiresFeature: "<capability id>"`), as
   `docs/swift/capabilities/AUTHORING.md` "Ships something users see?" describes.
 

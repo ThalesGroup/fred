@@ -347,6 +347,7 @@ it("opens the prompt preview from its token, which stays one block and sends not
     promptId: "p-hello",
     promptTeamId: "personal-1",
     name: "Hello",
+    prefix: "/",
     command: "hello",
   });
   expect(onSend).not.toHaveBeenCalled();
@@ -390,6 +391,7 @@ it("shows two prompt tokens, each one block with its own hint, label and preview
     promptId: "p-bye",
     promptTeamId: "team-1",
     name: "Goodbye",
+    prefix: "/",
     command: "bye",
   });
   act(() => tokens()[0].click());

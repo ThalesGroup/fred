@@ -23,6 +23,7 @@ from __future__ import annotations
 import threading
 import time
 
+import pytest
 from fred_core.common.resilient_sink import ResilientSinkStore
 
 
@@ -53,6 +54,11 @@ class _RecordingStore:
 
     def query(self, q: object) -> object:
         return {"echo": q}
+
+    def anonymise_for_session(self, session_id: str) -> int:
+        if session_id == "down":
+            raise ConnectionError("store down")
+        return 3
 
 
 class _AlwaysRaisingStore:
@@ -91,6 +97,15 @@ def test_query_and_ensure_ready_pass_through_directly() -> None:
 
     sink.ensure_ready()  # must not raise
     assert sink.query("q") == {"echo": "q"}
+
+
+def test_erasure_passes_through_and_fails_loudly() -> None:
+    sink = ResilientSinkStore(_RecordingStore())
+
+    assert sink.anonymise_for_session("s1") == 3
+    # Unlike writes, erasure is never dropped silently.
+    with pytest.raises(ConnectionError):
+        sink.anonymise_for_session("down")
 
 
 def test_full_queue_drops_without_blocking_the_caller() -> None:

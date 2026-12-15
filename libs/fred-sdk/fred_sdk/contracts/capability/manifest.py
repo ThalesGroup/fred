@@ -314,9 +314,29 @@ class CapabilityManifest(BaseModel):
     execution_models: tuple[Literal["react", "graph"], ...] = ("react", "graph")
     # Whether this capability may be exposed to delegated subagents.
     available_to_subagents: bool = True
+    supports_default_activation: bool = Field(
+        default=False,
+        description="Allows platform-wide agent inheritance with the tool's built-in defaults.",
+    )
+    default_activation_services: tuple[
+        Literal["platform_sql", "web_research"], ...
+    ] = ()
 
     @model_validator(mode="after")
     def _check_execution_models(self) -> "CapabilityManifest":
+        if self.supports_default_activation and (
+            self.kind != "tool"
+            or any(field.required for field in self.config_fields)
+            or any(slot.min_count > 0 for slot in self.assets)
+            or (
+                self.preparation is not None
+                and self.preparation.activation_field is None
+            )
+        ):
+            raise ValueError(
+                f"Capability '{self.id}': only tools without required agent settings, "
+                "assets or unconditional preparation can be inherited."
+            )
         if self.preparation is not None:
             declared = {slot.key for slot in self.assets}
             missing = set(self.preparation.asset_slots) - declared
@@ -396,6 +416,7 @@ class CapabilityCatalogEntry(BaseModel):
     assets: list[AssetSlot] = Field(default_factory=list)
     preparation: PreparationSpec | None = None
     team_scope: TeamScopePolicy = TeamScopePolicy.ADMIN_GATED
+    supports_default_activation: bool = False
     # "tool" (pod-advertised capability), "agent" (control-plane-side
     # projection of an agent template into this catalog, CAPAB-01 RFC §8.6),
     # or "model" (pod-advertised projection of one models_catalog.yaml
@@ -505,6 +526,7 @@ class CapabilityCatalogEntry(BaseModel):
             assets=[slot.model_copy(deep=True) for slot in manifest.assets],
             preparation=manifest.preparation,
             team_scope=manifest.team_scope,
+            supports_default_activation=manifest.supports_default_activation,
             kind=manifest.kind,
             execution_models=manifest.execution_models,
             route_base_url=route_base_url if manifest.router is not None else None,

@@ -67,6 +67,8 @@ _LLM_FIELDS = frozenset(
 # Wire bounds, clamped capability-side so an out-of-range model value degrades
 # instead of failing the call downstream.
 _TOP_K_BOUNDS = (1, 50)
+_DEFAULT_TOP_K = 10
+_DEFAULT_RERANK = True
 
 logger = logging.getLogger(__name__)
 
@@ -76,8 +78,8 @@ class DocumentSimilarityConfig(BaseModel):
     point of this mode is that the model names its targets per call, and the
     adapter bounds them by the session binding."""
 
-    default_top_k: int = Field(default=10, ge=1, le=50)
-    rerank: bool = Field(default=True)
+    default_top_k: int = Field(default=_DEFAULT_TOP_K, ge=1, le=50)
+    rerank: bool = Field(default=_DEFAULT_RERANK)
     min_score: float | None = Field(default=None, ge=0.0, le=1.0)
 
 
@@ -89,6 +91,7 @@ class DocumentSimilarityCapability(
 
     manifest = CapabilityManifest(
         id="document_similarity",
+        supports_default_activation=True,
         # Pre-GA: version stays 0.1.0 while the platform has not shipped.
         version="0.1.3",
         name="capability.document_similarity.name",
@@ -100,6 +103,7 @@ class DocumentSimilarityCapability(
                 type="integer",
                 title="capability.document_similarity.fields.default_top_k.title",
                 description="capability.document_similarity.fields.default_top_k.description",
+                default=_DEFAULT_TOP_K,
                 min=1,
                 max=50,
                 ui=UIHints(group="retrieval"),
@@ -109,6 +113,7 @@ class DocumentSimilarityCapability(
                 type="boolean",
                 title="capability.document_similarity.fields.rerank.title",
                 description="capability.document_similarity.fields.rerank.description",
+                default=_DEFAULT_RERANK,
                 ui=UIHints(group="retrieval", advanced=True),
             ),
             FieldSpec(

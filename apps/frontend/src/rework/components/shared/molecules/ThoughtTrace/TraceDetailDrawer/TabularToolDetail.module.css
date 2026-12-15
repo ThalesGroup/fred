@@ -38,6 +38,7 @@
 .documentName {
   margin: 0;
   font: var(--font-title-small-emphasized);
+  font-family: var(--font-family-mono);
   overflow-wrap: anywhere;
 }
 
@@ -231,6 +232,7 @@
 
 .tabularColumn code {
   color: var(--on-surface-retreat);
+  font-family: var(--font-family-mono);
 }
 
 .tabularWarning {

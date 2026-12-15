@@ -19,39 +19,31 @@ from typing import Any, cast
 import pytest
 from _kpi_test_doubles import (
     SINCE,
-    TEAM_TERMS,
+    TEAMS,
     UNTIL,
     USER,
     FakeKpiStore,
-    periods,
-    value,
+    Shape,
+    by_period,
+    filters,
 )
 from control_plane_backend.kpi.presets import analytics_teams
-from control_plane_backend.kpi.presets.analytics_common import TEAM_SPACE
+from control_plane_backend.kpi.presets.analytics_common import TEAM_SPACE_EVENTS
 from control_plane_backend.kpi.presets.analytics_teams import query_analytics_teams
 from fred_core.common import TeamId
+from fred_core.kpi.kpi_reader_structures import KPIRow
 
 
-def _period(
-    teams: list[tuple[str, int, int]], team: int, personal: int
-) -> dict[str, Any]:
+def _period(teams: list[tuple[str, int, int]], team: int, personal: int) -> Shape:
     return {
-        "by_scope": {
-            "scopes": {
-                "buckets": [
-                    {"key": "team", "doc_count": team},
-                    {"key": "personal", "doc_count": personal},
-                ]
-            }
-        },
-        "team_turns": {
-            "teams": {
-                "buckets": [
-                    {"key": t, "doc_count": messages, "users": value(users)}
-                    for t, messages, users in teams
-                ]
-            }
-        },
+        ("dims.scope_type",): [
+            KPIRow(key={"dims.scope_type": "team"}, count=team),
+            KPIRow(key={"dims.scope_type": "personal"}, count=personal),
+        ],
+        ("dims.team_id",): [
+            KPIRow(key={"dims.team_id": t}, count=messages, values={"users": users})
+            for t, messages, users in teams
+        ],
     }
 
 
@@ -63,8 +55,8 @@ def names(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(analytics_teams, "resolve_team_names", _names)
 
 
-def _response() -> dict[str, Any]:
-    return periods(
+def _store() -> FakeKpiStore:
+    return by_period(
         _period([("a", 50, 5), ("b", 10, 2)], team=60, personal=40),
         _period([("a", 25, 4)], team=30, personal=70),
     )
@@ -72,12 +64,12 @@ def _response() -> dict[str, Any]:
 
 @pytest.mark.asyncio
 async def test_rows_compare_messages_with_the_previous_period() -> None:
-    store = FakeKpiStore(periods=_response())
+    store = _store()
     result = await query_analytics_teams(
         cast(Any, store), user=USER, since=SINCE, until=UNTIL, request=cast(Any, None)
     )
-    team_turns = store.body()["aggs"]["periods"]["aggs"]["team_turns"]
-    assert TEAM_SPACE in team_turns["filter"]["bool"]["filter"]
+    team_turns = [q for q in store.queries if q.group_by[0].field == "dims.team_id"]
+    assert all(TEAM_SPACE_EVENTS in filters(q.where) for q in team_turns)
     assert [
         (r.team_id, r.name, r.active_members, r.messages, r.messages_previous)
         for r in result.rows
@@ -93,7 +85,7 @@ async def test_rows_compare_messages_with_the_previous_period() -> None:
 
 @pytest.mark.asyncio
 async def test_team_scope_has_no_collective_split() -> None:
-    store = FakeKpiStore(periods=_response())
+    store = _store()
     result = await query_analytics_teams(
         cast(Any, store),
         user=USER,
@@ -102,6 +94,6 @@ async def test_team_scope_has_no_collective_split() -> None:
         request=cast(Any, None),
         team_ids=(TeamId("a"), TeamId("b")),
     )
-    assert TEAM_TERMS in store.filters()
+    assert all(TEAMS in filters(q.where) for q in store.queries)
     assert result.team_share is None and result.personal_conversations is None
     assert len(result.rows) == 2

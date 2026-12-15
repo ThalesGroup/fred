@@ -1642,9 +1642,10 @@ of redacting them: a tabular/SQL tool result (`{sql_query, rows, error}`,
 e.g. `knowledge-flow-backend`'s `RawSQLResponse`) shows the executed SQL and a
 row preview; a RAG/vector-search tool result (`{query, hits}`) shows the
 search query and the retrieved hits via the existing `SourcesPanel` molecule.
-Any other tool shape still falls back to the original redacted view — the
-redaction default from #1774 is preserved for unrecognized tools, only two
-specifically useful shapes are now exempted from it.
+Other tools can display their recorded JSON arguments and results in a common
+field view. It uses top-level scalar fields from the payload. Text fields show
+the first line. The drawer filters credential and internal scope fields and
+uses curated descriptions for provider failures.
 
 **Why.** User-reported regression (chain-of-thought review, 2026-07-22): the
 #1774/CHAT-13 fix for noisy raw tool identifiers (see §8.6 area) overcorrected
@@ -2409,6 +2410,14 @@ team-capability settings, so this adds one cheap store read to an existing
 round trip rather than a new one. `_iterate_runtime_event_payloads` now takes
 `reasoning_enabled_model_ids` as a parameter sourced from this resolved
 target instead of reading it off the caller-supplied context.
+
+Managed bindings carry `inherited_capability_ids` computed from current space
+grants and the platform's auto-add policy. On each turn the runtime combines
+the compatible inherited tools with the stored selections. This uses the
+current pod's eligibility and the agent's execution model. Turning off the
+policy changes the next turn of an existing conversation. Preparation reports
+the active capability routes to managed chat so it can drop options for tools
+that have since been removed.
 
 **Left alone, on purpose:** `chat_default_profile_id`/`agent_profile_overrides`
 keep riding the client-forwarded context unchanged. The per-turn model
@@ -3715,7 +3724,7 @@ use `upgrade_sqlite_database`.
 
 Note for test authors: a suite that boots a pod against a **persistent** SQLite
 file (`apps/fred-agents/config/configuration.yaml` points at
-`~/.fred/fred-agents/runtime.sqlite3`) must migrate it itself. Such a file left
+`~/.fred/fred.sqlite3`) must migrate it itself. Such a file left
 over from before this change already contains `session_history`, so the guard
 stays quiet locally and fires only on a clean runner — which is exactly how this
 was missed locally and caught by CI.
@@ -7723,6 +7732,24 @@ The header read at
 same runtime binding, rank, and consent checks and works even when no frame
 was observed.
 
+#### SSE relay latency (2026-12-09)
+
+For new managed ReAct and Deep traces using OpenAI-compatible Chat
+Completions, including Azure, the transport carries the observed provider
+attempt reference, frame ordinal, and receipt time through the decoded
+model chunk. Fred retains this association for each directly relayed answer
+or model-native reasoning fragment until the serialized event is handed to
+ASGI. A provider frame may produce more than one such fragment. Events created
+by Fred and text buffered across frames by tool-call recovery leave no relay
+sample. The association is internal to the runtime. The measured interval
+ends at the server's ASGI send, before client network transit.
+
+The provider lane keeps an integer-millisecond histogram for the first 2048
+paired fragments across the execution segment, plus the total number of
+pairs for that lane. This uses the existing segment metadata write. A
+resumed execution produces its own segment on the same turn timeline. A
+capture without relay metadata remains readable.
+
 ### LangChain invocation and stream normalization (2026-11-19)
 
 For an admitted model call, LangChain callbacks record the invocation
@@ -7892,6 +7919,15 @@ Collaborative Word documents are copied as independent editable documents at
 that checkpoint. See the [conversation fork proposal](../rfc/CONVERSATION-FORK-RFC.md)
 and the [file inheritance guide](../ops/migrations/conversation-fork-file-inheritance.md).
 
+Word with a template keeps each base and image by content hash within its
+conversation. The live document and captured edit states reference those bytes.
+A fork copies only the assets referenced by its retained versions, once each.
+An undo retains the images used by the reverted edit so a concurrent or
+earlier checkpoint can still restore it. Conversation erasure removes all its
+assets after fencing off further Word writes.
+Word allocates each new image ID in order, even after images are removed, so
+another Runtime replica cannot replay a cached image under a reused ID.
+
 The private fork endpoints accept the authenticated Control Plane workload
 identified by `security.conversation_fork_client_id`. The Control Plane supplies a reserved
 target and the verified source owner, team, agent and selected exchange.
@@ -7899,6 +7935,13 @@ The Runtime returns the copied terminal rank and composer choices. A private
 target receipt committed with the transcript and checkpoint supports retry
 after a successful copy even if the source disappears. A receipt-only request
 never creates the copy. One timeout includes cold SQL initialization.
+
+In the [single-user SQLite stack](../ops/migrations/local-conversation-forks.md)
+(2026-12-12), the private endpoints require a loopback peer, a loopback
+host and the local service credential. Only the local `admin` workspace
+can fork the anonymous Runtime history stored as `unknown`. Team, agent,
+session and checkpoint checks still apply. Before erasing a fork, the
+Runtime checks with Control Plane that this Runtime owns the pending erasure.
 
 The private `POST /agents/internal/conversation-fork-anchors` returns the
 eligible exchange IDs on a scoped source without exposing checkpoint IDs.
@@ -7941,3 +7984,42 @@ budget or provider refuses the pixels, the runtime can proceed with image
 descriptions. When pixels are present, the corresponding descriptions are
 omitted. Text-only models use full descriptions or excerpts within the
 attachment text budget.
+
+### 8.127 Published technical diagram revisions (2026-12-09)
+
+The `technical_diagram` capability registers a chat part containing a
+diagram ID, revision ID and title. The authenticated capability route
+serves the native draw.io XML. The current conversation scope and the
+requested revision must both be valid for the caller.
+
+Tools stage content against an exchange. The Runtime publishes the final
+diagram heads, their reply cards and checkpoint references in the managed
+history transaction. Final frames carrying published parts follow that
+commit. HITL pauses carry the ordinary pause metadata and keep diagram
+drafts scoped to the exchange. A resumed exchange restores its original
+target options and can publish its staged diagrams after another pod
+finishes the reply.
+
+Conversation forks copy the immutable revision payloads referenced by
+retained checkpoints and give the branch its own heads. The model
+receives diagram summaries, selected elements and edit results on demand.
+
+### 8.128 Local capability preparation delivery (2026-12-12)
+
+When the enabled scheduler resolves to `memory` and preparation capabilities
+are configured, the single-user Runtime mounts a private loopback route,
+`POST /internal/capability-preparations/{id}/run`. It is excluded from OpenAPI.
+The Control Plane calls it from a FastAPI background task after committing the
+asset references and sending the public response. It holds no SQL connection
+during that call. The Runtime validates the per-preparation token through the
+Control Plane before reading files or calling Knowledge Flow.
+
+The API and Temporal activities call the same `PreparationService` for input
+validation, installed hooks, per-capability concurrency limits, artifact storage
+and publication. Only the worker sends Temporal heartbeats. The pod factory
+mounts the local route for any configured capability. Parallel assets combine
+in upload order. A failed combination can delete the attempt's files only after
+the Control Plane accepts the failure. A superseded or expired attempt cannot
+publish. Local retry creates a new preparation ID with the original inputs.
+The Temporal dispatcher and worker retain their existing delivery and retry
+policy. See the [local setup and recovery guide](../ops/migrations/local-template-preparation.md).

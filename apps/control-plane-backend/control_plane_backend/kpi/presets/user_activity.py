@@ -39,112 +39,110 @@ misleads.
 
 from __future__ import annotations
 
+import asyncio
+from collections.abc import Awaitable, Callable
 from datetime import datetime
-from typing import Any
 
 from fastapi import Request
 from fred_core import KeycloakUser
-from fred_core.kpi.opensearch_kpi_store import OpenSearchKPIStore
+from fred_core.kpi.base_kpi_store import BaseKPIStore
+from fred_core.kpi.kpi_reader_structures import KPIAgg, KPIQuery, all_of, between, eq
 
 from control_plane_backend.kpi.presets.base import PresetDef
-from control_plane_backend.kpi.presets.common import ScalarWithDeltaResponse
+from control_plane_backend.kpi.presets.common import (
+    TURN_COMPLETED_METRIC,
+    ScalarWithDeltaResponse,
+    read,
+)
 
 _SESSION_CREATED = "session.created_total"
-_TURN_COMPLETED = "agent.turn_completed"
+_AGENTS = KPIAgg(alias="agents", op="distinct", field="dims.agent_instance_name")
 
 
-def _user_window_filter(
+def _user_window(
     metric_name: str, since: datetime, until: datetime, user_id: str
-) -> list[dict[str, Any]]:
-    return [
-        {"range": {"@timestamp": {"gte": since.isoformat(), "lte": until.isoformat()}}},
-        {"term": {"metric.name": metric_name}},
-        {"term": {"dims.user_id": user_id}},
-    ]
+) -> KPIQuery:
+    return KPIQuery(
+        where=all_of(
+            between(since, lte=until),
+            eq("metric.name", metric_name),
+            eq("dims.user_id", user_id),
+        )
+    )
 
 
-def _count_user_events(
-    store: OpenSearchKPIStore,
+async def _count_user_events(
+    store: BaseKPIStore, metric_name: str, since: datetime, until: datetime, uid: str
+) -> int:
+    result = await read(store, _user_window(metric_name, since, until, uid))
+    return result.rows[0].count
+
+
+async def _distinct_user_agents(
+    store: BaseKPIStore, metric_name: str, since: datetime, until: datetime, uid: str
+) -> int:
+    query = _user_window(metric_name, since, until, uid)
+    query.select = [_AGENTS]
+    result = await read(store, query)
+    return int(result.rows[0].number(_AGENTS.alias))
+
+
+async def _with_delta(
+    count: Callable[[BaseKPIStore, str, datetime, datetime, str], Awaitable[int]],
+    store: BaseKPIStore,
     metric_name: str,
     since: datetime,
     until: datetime,
-    user_id: str,
-) -> int:
-    body: dict[str, Any] = {
-        "size": 0,
-        "query": {
-            "bool": {"filter": _user_window_filter(metric_name, since, until, user_id)}
-        },
-        "aggs": {"total": {"value_count": {"field": "metric.name"}}},
-    }
-    resp = store.client.search(index=store.index, body=body)
-    return int(resp.get("aggregations", {}).get("total", {}).get("value", 0))
-
-
-def _distinct_user_agents(
-    store: OpenSearchKPIStore, since: datetime, until: datetime, user_id: str
-) -> int:
-    body: dict[str, Any] = {
-        "size": 0,
-        "query": {
-            "bool": {
-                "filter": _user_window_filter(_TURN_COMPLETED, since, until, user_id)
-            }
-        },
-        "aggs": {"distinct": {"cardinality": {"field": "dims.agent_instance_name"}}},
-    }
-    resp = store.client.search(index=store.index, body=body)
-    return int(resp.get("aggregations", {}).get("distinct", {}).get("value", 0))
-
-
-def _scalar_with_delta(
-    current: int, previous: int, since: datetime, until: datetime
+    uid: str,
 ) -> ScalarWithDeltaResponse:
+    """The window's value and its change vs the preceding window of equal length."""
+    previous_since = since - (until - since)
+    current, previous = await asyncio.gather(
+        count(store, metric_name, since, until, uid),
+        count(store, metric_name, previous_since, since, uid),
+    )
     return ScalarWithDeltaResponse(
         value=current, delta=current - previous, since=since, until=until
     )
 
 
 async def query_user_sessions_total(
-    store: OpenSearchKPIStore,
+    store: BaseKPIStore,
     *,
     user: KeycloakUser,
     since: datetime,
     until: datetime,
     request: Request,
 ) -> ScalarWithDeltaResponse:
-    prev_since = since - (until - since)
-    current = _count_user_events(store, _SESSION_CREATED, since, until, user.uid)
-    previous = _count_user_events(store, _SESSION_CREATED, prev_since, since, user.uid)
-    return _scalar_with_delta(current, previous, since, until)
+    return await _with_delta(
+        _count_user_events, store, _SESSION_CREATED, since, until, user.uid
+    )
 
 
 async def query_user_messages_total(
-    store: OpenSearchKPIStore,
+    store: BaseKPIStore,
     *,
     user: KeycloakUser,
     since: datetime,
     until: datetime,
     request: Request,
 ) -> ScalarWithDeltaResponse:
-    prev_since = since - (until - since)
-    current = _count_user_events(store, _TURN_COMPLETED, since, until, user.uid)
-    previous = _count_user_events(store, _TURN_COMPLETED, prev_since, since, user.uid)
-    return _scalar_with_delta(current, previous, since, until)
+    return await _with_delta(
+        _count_user_events, store, TURN_COMPLETED_METRIC, since, until, user.uid
+    )
 
 
 async def query_user_agents_used_total(
-    store: OpenSearchKPIStore,
+    store: BaseKPIStore,
     *,
     user: KeycloakUser,
     since: datetime,
     until: datetime,
     request: Request,
 ) -> ScalarWithDeltaResponse:
-    prev_since = since - (until - since)
-    current = _distinct_user_agents(store, since, until, user.uid)
-    previous = _distinct_user_agents(store, prev_since, since, user.uid)
-    return _scalar_with_delta(current, previous, since, until)
+    return await _with_delta(
+        _distinct_user_agents, store, TURN_COMPLETED_METRIC, since, until, user.uid
+    )
 
 
 USER_SESSIONS_TOTAL_PRESET = PresetDef(

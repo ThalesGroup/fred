@@ -15,6 +15,7 @@
 /** What `dispatch(endpoint.initiate(...))` returns for a query, as far as a one-shot read needs it. */
 export interface InitiatedQuery<T> extends PromiseLike<{ status: string; data?: T; error?: unknown }> {
   unsubscribe(): void;
+  abort?(): void;
 }
 
 const SETTLE_POLL_MS = 25;
@@ -27,17 +28,25 @@ const SETTLE_TIMEOUT_MS = 30_000;
  * (resolving to undefined) or started a refetch (resolving to the stale data).
  * Until the entry settles, this keeps reading it again from the cache.
  */
-export async function readOnce<T>(start: (options: { forceRefetch: boolean }) => InitiatedQuery<T>): Promise<T> {
+export async function readOnce<T>(
+  start: (options: { forceRefetch: boolean }) => InitiatedQuery<T>,
+  signal?: AbortSignal,
+): Promise<T> {
   const deadline = Date.now() + SETTLE_TIMEOUT_MS;
   let forceRefetch = true;
   for (;;) {
+    signal?.throwIfAborted();
     const query = start({ forceRefetch });
+    const abort = () => query.abort?.();
+    signal?.addEventListener("abort", abort, { once: true });
     let state: Awaited<InitiatedQuery<T>>;
     try {
       state = await query;
     } finally {
+      signal?.removeEventListener("abort", abort);
       query.unsubscribe();
     }
+    signal?.throwIfAborted();
     if (state.status === "rejected") throw state.error;
     if (state.status === "fulfilled") return state.data as T;
     // Another request holds the entry: wait for it, then read its answer from the cache.

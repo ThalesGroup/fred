@@ -1,6 +1,6 @@
 ---
 name: graph
-description: Create or repair diagrams, charts and visual comparisons from source facts or verified data, choosing a representation and output supported by the available tools.
+description: Create or repair Mermaid diagrams in chat, editable draw.io diagrams, charts and visual comparisons from source facts or verified data.
 argument-hint: "[goal, source or data] [constraints]"
 license: Apache-2.0
 metadata:
@@ -32,6 +32,11 @@ when repairing a visual. Prefer a short list or table when it answers more clear
 
 ## Use an available output
 
+Honor the requested output format.
+
+- For a native draw.io diagram, when the technical diagram tools are available,
+  read the [draw.io creation and editing reference](references/drawio.md).
+  Deliver the diagram with the tool so its revision opens beside the chat.
 - For Mermaid output, first read the [Mermaid syntax and delivery reference](references/mermaid.md).
   It covers the diagram families above and the chat's supported syntax. Return
   a complete fenced Mermaid block in chat using that guidance.

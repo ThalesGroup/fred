@@ -132,6 +132,8 @@
     }
   },
   "capability": {
+    "expandPanelWidth": "Agrandir le panneau",
+    "restorePanelWidth": "Rétablir la vue côte à côte",
     "panelLoadFailed": "Ce panneau n'a pas pu se charger. Rechargez la page.",
     "web_research": {
       "name": "Rechercher sur le Web",
@@ -371,6 +373,27 @@
         "plainText": "Texte brut"
       }
     },
+    "technical_diagram": {
+      "name": "Diagrammes techniques",
+      "description": "Créez et retouchez des diagrammes draw.io natifs dans le chat.",
+      "panel": { "technical_diagram": { "title": "Diagrammes", "launcher": "Diagrammes" } },
+      "cardAria": "Diagramme technique",
+      "openAction": "Ouvrir le diagramme",
+      "open": "Ouvrir le diagramme : {{title}}",
+      "tabs": "Diagrammes de cette conversation",
+      "tools": "Commandes du diagramme",
+      "historical": "Ancienne révision",
+      "latest": "Dernière révision",
+      "zoomIn": "Agrandir",
+      "zoomOut": "Réduire",
+      "fit": "Ajuster le diagramme",
+      "download": "Télécharger le diagramme",
+      "formatDrawio": "Draw.io (.drawio)",
+      "formatPng": "Image PNG (.png)",
+      "downloadError": "Impossible de télécharger le diagramme.",
+      "loading": "Chargement du diagramme...",
+      "unavailable": "Cette révision du diagramme est indisponible."
+    },
     "spreadsheet": {
       "name": "Générer un fichier Excel",
       "description": "Capacité de créer un classeur Excel téléchargeable, avec des colonnes typées et des totaux.",
@@ -388,10 +411,16 @@
       "previousSheets": "Feuilles précédentes",
       "nextSheets": "Feuilles suivantes",
       "selectedCell": "Cellule sélectionnée",
+      "resizeColumn": "Redimensionner la colonne {{column}}. Faites glisser le bord ou utilisez les flèches gauche et droite. Maintenez Maj avec une flèche pour passer au séparateur voisin. Double-cliquez ou appuyez sur Entrée pour ajuster au contenu.",
+      "resizeRow": "Redimensionner la ligne {{row}}. Faites glisser le bord ou utilisez les flèches haut et bas. Maintenez Maj avec une flèche pour passer au séparateur voisin. Double-cliquez ou appuyez sur Entrée pour ajuster au contenu.",
+      "fitSheet": "Ajuster toute la feuille à son contenu. Double-cliquez ou appuyez sur Entrée.",
+      "fittingSheet": "Ajustement des colonnes et des lignes...",
       "empty": "Aucun classeur pour l'instant. Demandez à l'agent de créer un fichier Excel.",
       "unavailable": "Aperçu indisponible. Téléchargez le fichier pour l'ouvrir.",
       "moreRows_one": "{{formatted}} ligne de plus n'est pas affichée. Téléchargez le fichier pour la voir.",
       "moreRows_other": "{{formatted}} lignes de plus ne sont pas affichées. Téléchargez le fichier pour tout voir.",
+      "showRows_one": "Afficher {{count}} ligne de plus",
+      "showRows_other": "Afficher {{count}} lignes de plus",
       "computedOn": "Calculé le {{date}}",
       "card": {
         "aria": "Fichier Excel",
@@ -931,6 +960,7 @@
       "attachment": "Pièce jointe"
     },
     "fork": {
+      "noReply": "Impossible de créer une branche à partir de la dernière réponse. Vérifiez que l'action Brancher est disponible.",
       "action": "Brancher à partir de cette réponse",
       "branch": "Branche de conversation",
       "preparing": "Préparation de la branche...",
@@ -951,8 +981,8 @@
       "citationAria": "Ouvrir la source « {{name}} » ({{host}}) dans un nouvel onglet"
     },
     "commandTurn": {
-      "open": "Ouvrir le prompt de la commande /{{command}}",
-      "openWithText": "Ouvrir le prompt de la commande /{{command}}, suivie de « {{appended}} »",
+      "open": "Ouvrir le prompt de la commande {{prefix}}{{command}}",
+      "openWithText": "Ouvrir le prompt de la commande {{prefix}}{{command}}, suivie de « {{appended}} »",
       "panelTitle": "Prompt de la commande",
       "previewLoading": "Chargement du prompt…",
       "previewEmpty": "Ce prompt est vide.",
@@ -964,22 +994,30 @@
         "team": "Équipe « {{name}} »",
         "teamFallback": "Équipe",
         "personal": "Espace personnel",
-        "platform": "Skills plateforme"
+        "platform": "Skills plateforme",
+        "actions": "Commandes"
+      },
+      "actions": {
+        "new": "Nouvelle conversation avec le même agent",
+        "fork": "Créer une branche à partir de la dernière réponse",
+        "clear": "Supprimer cette conversation et repartir à zéro"
       },
       "loading": "Chargement des commandes…",
-      "error": "Les commandes n'ont pas pu être chargées. Tapez / à nouveau pour réessayer.",
+      "error": "Les commandes n'ont pas pu être chargées. Tapez / ou $ à nouveau pour réessayer.",
       "none": "Aucune commande pour l'instant. Ajoutez-en une à l'un de vos prompts personnels depuis la page Prompts. Dans une équipe, un éditeur peut aussi en ajouter une à un prompt de l'équipe.",
       "noMatch": "Aucune commande ne correspond.",
       "runErrorSummary": "Commande impossible à lancer",
-      "runErrorDetail": "Le prompt de la commande /{{command}} n'a pas pu être lu. Réessayez dans un instant.",
-      "runErrorStale": "La commande /{{command}} n'est plus disponible : son prompt a été supprimé ou renommé, ou elle vient d'un autre agent ou d'une autre équipe. Retirez-la de votre message et choisissez-la à nouveau.",
+      "runErrorDetail": "Le prompt de la commande {{command}} n'a pas pu être lu. Réessayez dans un instant.",
+      "runErrorStale": "La commande {{command}} n'est plus disponible : son prompt a été supprimé ou renommé, ou elle vient d'un autre agent ou d'une autre équipe. Retirez-la de votre message et choisissez-la à nouveau.",
       "runErrorTooMany": "Un message peut contenir au plus {{limit}} commandes de prompt. Retirez-en quelques-unes, puis envoyez à nouveau."
     },
-    "composerPlaceholder": "Posez votre question, ou tapez / pour une commande",
+    "composerPlaceholder": "Posez votre question, ou tapez / ou $ pour une commande",
+    "diagramTargetUnavailable": "L'édition du diagramme n'est plus disponible dans cette conversation. Votre message est conservé.",
     "steering": {
       "pending": "En attente de l'agent",
       "retry": "Réessayer le message en attente",
       "textOnly": "Seul un message texte simple peut être envoyé pendant ce tour",
+      "waitForDiagram": "Attendez la fin de la réponse avant d'envoyer un message ciblant ce diagramme.",
       "unavailable": "Impossible d'envoyer ce message. Réessayez.",
       "waiting": "Votre message précédent démarre son tour. Patientez."
     },
@@ -1073,9 +1111,6 @@
       "insertErrorDetail": "Le contenu du prompt n'a pas pu être chargé. Réessayez."
     },
     "attachments": {
-      "notice": "Pièce jointe : {{name}}",
-      "documentTruncated": "Document partiellement disponible : une partie du texte n'a pas été conservée lors de l'ajout. {{agentsNicknameSingular}} ne peut pas lire la partie manquante ni garantir une réponse complète.",
-      "previewTruncated": "Aperçu abrégé : cet affichage ne montre pas tout le contenu disponible. Cela ne signifie pas que le document ou les données du tableau sont tronqués.",
       "processingDone": "Terminé",
       "processingFailed": "Échec",
       "processingFast": "Traitement rapide",
@@ -1886,6 +1921,28 @@
     },
     "admin": {
       "conversationTraces": {
+        "personalSpace": "Espace personnel",
+        "personalSpaces": "Espaces personnels",
+        "lastRecorded": "Dernier enregistrement",
+        "lastError": "Dernière erreur",
+        "noRecordedError": "Aucune",
+        "turns": "Tours",
+        "recordedTurns": "Nombre de tours enregistrés",
+        "perPage": "Par page",
+        "visibleRange_one": "Affichage {{start, number}} à {{end, number}} sur {{count, number}} conversation",
+        "visibleRange_other": "Affichage {{start, number}} à {{end, number}} sur {{count, number}} conversations",
+        "emptyCount": "0 conversation",
+        "selectAllMatching": "Sélectionner toutes les conversations correspondant aux filtres",
+        "selectionChanged": "Le nombre de conversations a diminué. La sélection a été effacée.",
+        "selectionError": "Impossible de sélectionner les conversations. Réessayez.",
+        "selectionTooLarge": "Trop de conversations à sélectionner. Affinez les filtres et réessayez.",
+        "failures": {
+          "title": "Erreurs et blocages par tour",
+          "close": "Fermer les erreurs et blocages par tour",
+          "unknownTurn": "Tour non numéroté",
+          "empty": "Aucune erreur ni aucun blocage enregistré.",
+          "error": "Impossible de charger les erreurs et blocages par tour."
+        },
         "filtersLabel": "Filtres des traces",
         "searchLabel": "Rechercher des traces",
         "searchPlaceholder": "Utilisateur, agent, conversation, référence d'erreur ou résultat",
@@ -1908,6 +1965,10 @@
           "masked": "Masquées"
         },
         "outcomePicker": {
+          "errors": "Erreurs",
+          "normal": "Fonctionnement normal",
+          "unknown": "Statut indéterminé",
+          "selectAll": "Tout sélectionner",
           "count_one": "{{count}} résultat",
           "count_other": "{{count}} résultats",
           "all": "Tous les résultats",
@@ -1925,12 +1986,7 @@
         "deleteDiagnostics": "Supprimer les diagnostics",
         "exportConversation": "Exporter la conversation",
         "exportSelected": "Exporter la sélection",
-        "exportAll": "Tout exporter",
-        "exportAllTitle": "Exporter toutes les conversations correspondantes",
-        "exportAllHelp": "Téléchargez les traces de toutes les conversations correspondant à la période et aux filtres actuels, sur toutes les pages.",
-        "exportAllFinding": "Recherche des conversations correspondantes...",
         "exportAllProgress": "{{done, number}} conversations préparées sur {{total, number}}...",
-        "exportAllEmpty": "Aucune conversation ne correspond actuellement à ces filtres. Actualisez la liste et réessayez.",
         "exportAllTooLarge": "L'export dépasse {{limit, number}} Mio. Réduisez la période ou ajoutez des filtres, puis réessayez.",
         "exportAllSingleTooLarge": "La conversation {{sessionId}} dépasse la limite d'export. Affinez les filtres pour exporter les autres conversations.",
         "exportAllSingleTimeout": "L'export de la conversation {{sessionId}} a expiré. Réessayez ou affinez les filtres pour exporter les autres conversations.",
@@ -2010,6 +2066,7 @@
         "overviewTeam": "Équipe",
         "overviewAgent": "Agent",
         "agentInstanceId": "Identifiant de l'instance d'agent",
+        "agentIdLabel": "Id de l'agent :",
         "overviewKind": "Type d'agent {{kind}}",
         "userId": "Identifiant de l'utilisateur",
         "contact": {
@@ -2053,7 +2110,8 @@
         },
         "traceId": "Identifiant de trace",
         "spanId": "Identifiant du segment",
-        "callIds": "Identifiants d'appel",
+        "callIds": "Identifiants des appels ({{count}})",
+        "unidentifiedCall": "Appel non identifié",
         "callId": "identifiant d'appel",
         "notFound": "Cette trace de conversation est indisponible.",
         "inspectorError": "Impossible de charger la trace de conversation.",
@@ -2061,10 +2119,10 @@
         "localAccess": "Accès local au contenu",
         "savedHistory": "Historique enregistré",
         "historyMasked": "Le support n'a pas de consentement actif pour lire le contenu enregistré de ce tour.",
-        "viewHistory": "Voir l'historique enregistré",
-        "hideHistory": "Masquer l'historique enregistré",
         "historyLoading": "Chargement de l'historique enregistré...",
+        "historyMore": "Afficher plus de messages",
         "historyUnavailable": "L'historique enregistré est indisponible.",
+        "historyRecordedAt": "Enregistré le {{date}} à {{time}}",
         "access": {
           "masked": "Masqué",
           "shared": "Partagé",
@@ -2112,6 +2170,9 @@
           "http": "HTTP",
           "tabs": "Onglets de diagnostic de l'outil",
           "input": "Entrée de l'outil",
+          "originalArguments": "Arguments d'origine",
+          "sentArguments": "Arguments envoyés",
+          "effectiveArgumentsUnavailable": "Les arguments ne peuvent pas être extraits de cette capture HTTP.",
           "output": "Sortie réelle de l'outil",
           "modelResult": "Résultat transmis au modèle",
           "masked": "Ces données de l'outil sont hors du périmètre de partage.",
@@ -2171,12 +2232,31 @@
         },
         "http": {
           "evidenceTitle": "Données sur les appels au modèle",
+          "infoTab": "Informations",
           "langchainTab": "LangChain",
           "title": "Échange HTTP du modèle",
-          "exchangeTab": "Échange HTTP",
+          "exchangeTab": "HTTP",
           "sseTab": "Flux SSE",
           "evidenceTabs": "Données de l'appel au modèle",
-          "modelCall": "Appel du modèle",
+          "modelCall": "Appel LLM",
+          "turnNumber": "Tour {{number}}",
+          "turnStart": "Début du tour",
+          "callDuration": "Durée de l'appel",
+          "llmGap": "Délai entre appels LLM",
+          "unknownValue": "Indisponible",
+          "capture": "Capture",
+          "captureValue": {
+            "complete": "Complète",
+            "partial": "Incomplète",
+            "unavailable": "Indisponible"
+          },
+          "captureDetails": "Détails de la capture",
+          "missingHttp": "Une partie de l'échange HTTP n'a pas été conservée.",
+          "missingResponseBody": "La lecture du corps de réponse a été interrompue.",
+          "missingResponseHeaders": "Aucun en-tête de réponse reçu.",
+          "missingHttpEvidence": "Échange HTTP non conservé.",
+          "missingLangchain": "Une partie de la capture LangChain n'a pas été conservée.",
+          "missingLangchainEvidence": "Capture LangChain indisponible.",
           "attempt": "Tentative {{number}}",
           "noStatus": "Aucun en-tête de réponse",
           "model": "Modèle effectif",
@@ -2184,7 +2264,7 @@
           "duration": "Durée HTTP",
           "failureStage": "Étape de l'échec",
           "noFailure": "Aucun échec enregistré",
-          "release": "Version de Fred",
+          "release": "Version de la plateforme",
           "checkpointStatus": "Point de reprise du tour",
           "checkpoint": {
             "persisted": "Point de reprise enregistré",
@@ -2201,11 +2281,15 @@
           "hide": "Masquer l'échange HTTP",
           "toolRequest": "Requête HTTP",
           "toolResponse": "Réponse HTTP",
-          "request": "Requête au fournisseur",
+          "request": "Requête HTTP",
           "response": "Réponse du fournisseur",
           "headers": "En-têtes de diagnostic",
-          "downloadOriginal": "Télécharger les octets enregistrés",
+          "downloadOriginal": "Télécharger",
+          "downloadBody": "Télécharger le corps HTTP enregistré",
           "downloadPage": "Télécharger cette page",
+          "openSse": "Ouvrir le flux SSE",
+          "showRawStream": "Flux brut",
+          "hideRawStream": "Masquer le flux brut",
           "decodedBody": "Corps de la réponse décodé",
           "bodyRange": "Octets {{first, number}}-{{last, number}} sur {{total, number}}",
           "bodyPages": "Pages de {{body}}",
@@ -2251,20 +2335,33 @@
           "releaseAttempt": "Fred {{release}} / tentative {{attempt}}"
         },
         "sse": {
-          "title": "Chronologie SSE",
-          "provider": "Du fournisseur à Fred",
-          "outgoing": "De Fred au client",
+          "title": "Chronologie du flux",
+          "provider": "Fournisseur",
+          "outgoing": "Interface",
+          "legend": "Légende SSE",
+          "relayP95": "P95 du délai de relais",
+          "relayUnavailable": "Indisponible",
+          "relayUnavailableReason": "Cette capture ne contient aucune mesure du délai de relais.",
+          "relayMeasuredHint": "Délai entre la réception d'un fragment du fournisseur et son envoi par le serveur.",
+          "relaySamples_one": "{{count}} paire mesurée",
+          "relaySamples_other": "{{count}} paires mesurées",
+          "relaySampled": "{{count}} / {{total}} paires mesurées",
+          "relayDistribution": "Distribution",
+          "relayDistributionTitle": "Distribution des délais de relais",
+          "relayMinimum": "Minimum",
+          "relayMedian": "Médiane",
+          "relayMaximum": "Maximum",
+          "relayBuckets": "Répartition des paires par délai",
+          "relayDelayColumn": "Délai (ms)",
+          "selectedFrame": "{{source}} - {{frame}}",
           "unavailable": "Aucune chronologie SSE disponible pour ce tour.",
           "loading": "Chargement des données SSE...",
           "turnElapsed": "Chronologie du tour sur {{duration}}",
           "fit": "Ajuster aux événements",
-          "reset": "Réinitialiser le zoom",
-          "frameCount": "Trames {{count}}",
-          "markerCount": "Marqueurs affichés {{count}}",
-          "headersAt": "En-têtes à {{time}}",
-          "headersUnavailable": "Les en-têtes enregistrés sont indisponibles.",
-          "headersMasked": "La lecture des en-têtes nécessite un consentement pour cette partie du tour.",
-          "headersEmpty": "Aucun en-tête de diagnostic n'était présent.",
+          "frameCount_one": "{{count}} trame enregistrée",
+          "frameCount_other": "{{count}} trames enregistrées",
+          "markerCount_one": "{{count}} marqueur enregistré",
+          "markerCount_other": "{{count}} marqueurs enregistrés",
           "lastAt": "Dernière trame à {{time}}",
           "gap": "Plus long silence de {{duration}}",
           "ended": "{{reason}} à {{time}}",
@@ -2279,10 +2376,18 @@
           "windowBounds": "{{start}} à {{end}}",
           "dragWindowHelp": "Faites glisser les bords pour redimensionner ou le centre pour déplacer. Les touches fléchées fonctionnent sur chaque commande.",
           "frame": "Contenu de la trame SSE",
-          "viewRaw": "Voir la trame originale",
+          "loadingFrame": "Chargement de la trame sélectionnée...",
+          "viewRaw": "Voir le brut",
           "viewJson": "Voir le JSON",
+          "rawFrame": "SSE brut",
           "download": "Télécharger la trame originale",
           "masked": "Le consentement pour cette partie du tour est nécessaire pour lire la trame originale.",
+          "streamHeaders": "En-têtes du flux",
+          "headersFrom": "{{source}} à {{time}}",
+          "previousHeaders": "Capture d'en-têtes précédente",
+          "nextHeaders": "Capture d'en-têtes suivante",
+          "headersUnavailable": "Les en-têtes enregistrés sont indisponibles.",
+          "headersEmpty": "Aucun en-tête de diagnostic n'était présent.",
           "frameUnavailable": "La trame originale est indisponible.",
           "availability": {
             "captured": "Enregistré",
@@ -2335,11 +2440,49 @@
         "storageUsage": "Utilisation du stockage",
         "pageCount_one": "{{count}} conversation sur cette page",
         "pageCount_other": "{{count}} conversations sur cette page",
+        "information": "Informations",
+        "captureDetails": "Détails de la capture",
+        "inspectionViews": "Vues de l'inspection",
+        "callDetails": "Détails de l'appel",
+        "turnDetails": "Détails du tour",
+        "overviewConversation": "Conversation",
+        "overviewTitle": "Utilisateur, équipe et {{agent}}",
+        "turnCount_one": "{{count}} tour",
+        "turnCount_other": "{{count}} tours",
+        "timing": {
+          "title": "Chronologie",
+          "turnStart": "Début du tour",
+          "turnEnd": "Fin du tour",
+          "turnDuration": "Durée du tour",
+          "start": "Début",
+          "end": "Fin",
+          "duration": "Durée",
+          "llmGap": "Écart entre appels LLM",
+          "measure": "Durée / écart",
+          "noCalls": "Aucun temps d'appel n'a été enregistré.",
+          "unavailable": "Indisponible",
+          "llm": "LLM",
+          "tool": "Outil",
+          "modelCall": "Appel LLM",
+          "phases": "Phases du flux fournisseur",
+          "silence": "Silence",
+          "reasoning": "Raisonnement",
+          "text": "Réponse finale",
+          "firstTextLabel": "Premier texte",
+          "firstText": "Reçu",
+          "firstOutgoing": "Envoyé",
+          "relativeTime": "Temps relatif",
+          "streamClock": "Horloge du flux",
+          "wallClock": "Horloge du tour",
+          "loadingPhases": "Chargement des phases du flux...",
+          "phasesUnavailable": "Consultez le flux SSE pour voir les temps des trames."
+        },
         "callTree": "Tours et appels",
         "fullscreen": {
           "enter": "Afficher {{label}} en plein écran",
           "exit": "Quitter le plein écran",
           "text": "Texte",
+          "wrapLines": "Retour à la ligne",
           "error": "Le plein écran est indisponible dans cette fenêtre."
         },
         "toggleTurnCalls": "Afficher ou masquer les appels de {{turn}}",
@@ -2348,7 +2491,6 @@
         "loadingCalls": "Chargement des appels...",
         "callsUnavailable": "Certaines métadonnées des appels sont indisponibles.",
         "callPages": "Pages des appels",
-        "jumpToFailedCall": "Accéder au dernier appel de modèle en échec",
         "maskedEvidence": "Contenu masqué",
         "masking": {
           "loading": "Chargement des éléments masqués...",
@@ -2437,11 +2579,17 @@
           "capability": "Fonctionnalité",
           "enabledTeams": "Accès",
           "defaultOn": "Activé pour tous",
+          "agentDefault": "Ajout auto",
           "health": "État",
           "reasoning": "Raisonnement",
           "actions": "Actions",
           "settings": "Réglages"
         },
+        "agentDefaultLabel": "Rendre {{name}} obligatoire sur les agents éligibles",
+        "agentDefaultHint": "Rendre cet outil obligatoire sur les agents des espaces où il est disponible. Couper l'ajout auto rétablit la sélection manuelle.",
+        "agentDefaultEnabled": "Ajout auto activé pour {{name}}",
+        "agentDefaultDisabled": "Ajout auto désactivé pour {{name}}",
+        "agentDefaultError": "Impossible de modifier l'ajout auto",
         "enabledTeams": {
           "teams_one": "{{count}} équipe",
           "teams_other": "{{count}} équipes",
@@ -3619,6 +3767,12 @@
       "awaitingConfirmation": "en attente de confirmation…",
       "cancelledByUser": "annulé par l'utilisateur",
       "details": "Détails",
+      "documentReadStep": {
+        "start": "Commence la lecture",
+        "passage": "Lit un passage",
+        "otherPassage": "Lit un autre passage",
+        "readAgain": "Passage déjà lu"
+      },
       "documents_one": "{{count}} document",
       "documents_other": "{{count}} documents",
       "executionTime": "Temps d'exécution : {{duration}}",
@@ -3633,8 +3787,10 @@
       "rows_other": "{{count}} lignes",
       "running": "en cours…",
       "show": "Afficher le raisonnement et les appels d'outils",
+      "showMore_one": "Afficher {{count}} élément supplémentaire",
+      "showMore_other": "Afficher {{count}} éléments supplémentaires",
       "copyFullResponse": "Le bouton de copie de la réponse copie la réponse enregistrée complète.",
-      "sqlQuery": "Requête :",
+      "sqlQuery": "Requête SQL",
       "sqlResponse": "Réponse :",
       "sources_one": "{{count}} source",
       "sources_other": "{{count}} sources",
@@ -3678,8 +3834,6 @@
         "categorical": "Catégorie",
         "showCatalogPreview": "Réduire à 20 lignes",
         "showFullCatalog": "Tout afficher",
-        "showMore_one": "Afficher {{count}} élément supplémentaire",
-        "showMore_other": "Afficher {{count}} éléments supplémentaires",
         "tableNumber": "Table {{number}}",
         "tablesHeading_one": "Table et colonnes",
         "tablesHeading_other": "{{count}} tables et colonnes",
@@ -3691,6 +3845,28 @@
         "success": "Succès",
         "unavailable": "Indisponible",
         "unknown": "Inconnu"
+      },
+      "toolDetail": {
+        "request": "Requête",
+        "result": "Résultat",
+        "preview": "Aperçu",
+        "messages": {
+          "cancelled": "Vous avez annulé cet appel avant son exécution.",
+          "emptyDocument": "Le document ne contient aucun texte lisible.",
+          "emptyExtraction": "L'outil n'a trouvé aucun élément correspondant à la demande dans le texte traité.",
+          "emptyPostgresCatalog": "Le catalogue n'a renvoyé aucune table.",
+          "emptyPostgresRows": "La requête n'a renvoyé aucune ligne.",
+          "endOfDocument": "Fin du document atteinte.",
+          "extractionLimited": "L'outil a traité le début et la fin du document. Une partie du milieu a pu être omise.",
+          "noPassages": "Aucun passage n'a été renvoyé pour cette recherche.",
+          "noResultDetails": "Aucun détail de résultat affichable n'a été enregistré pour cet appel.",
+          "pending": "Le résultat apparaîtra ici à la fin de l'appel.",
+          "presentationPending": "La génération de la présentation reste à terminer.",
+          "presentationPlan": "L'outil a proposé un plan de présentation.",
+          "presentationUnchanged": "La présentation est restée identique.",
+          "unavailable": "Cet appel n'a pas de résultat, car la demande n'a pas pu reprendre.",
+          "unknown": "L'historique ne précise pas si cet appel s'est terminé."
+        }
       },
       "toolLabels": {
         "platform": {
@@ -3707,7 +3883,14 @@
             "search": "Recherche dans les données"
           },
           "text": {
-            "search_documents_using_vectorization": "Recherche dans les documents"
+            "search_documents_using_vectorization": "Recherche dans les documents",
+            "knowledge_search": "Recherche dans les documents",
+            "knowledge_similarity_search": "Recherche de passages similaires",
+            "similarity_search": "Recherche de passages similaires",
+            "get_document_chunks_ordered": "Lecture des passages du document dans l'ordre",
+            "get_visual_evidence_artifact": "Récupération d'un visuel de document",
+            "rerank_documents": "Reclassement des résultats de recherche",
+            "test_post_success": "Vérification de la réponse du service de texte"
           },
           "opensearchOps": {
             "os_health": "État de santé d'OpenSearch",
@@ -3743,6 +3926,25 @@
             "prometheus_labels": "Liste des labels Prometheus",
             "prometheus_label_values": "Valeurs d'un label Prometheus",
             "prometheus_targets": "État des cibles de collecte Prometheus"
+          },
+          "resources": {
+            "write_report": "Enregistrement d'un rapport en bibliothèque",
+            "get_resource_creation_schema": "Consultation du schéma de création de ressource",
+            "create_resource": "Création d'une ressource",
+            "update_resource": "Mise à jour d'une ressource",
+            "get_resource": "Consultation d'une ressource",
+            "list_resources_by_kind": "Liste des ressources",
+            "delete_resource": "Suppression d'une ressource",
+            "list_tags": "Liste des bibliothèques",
+            "get_tag": "Consultation d'une bibliothèque",
+            "list_tag_members": "Liste des membres de la bibliothèque",
+            "create_tag": "Création d'une bibliothèque",
+            "update_tag": "Mise à jour d'une bibliothèque",
+            "delete_tag": "Suppression d'une bibliothèque",
+            "share_tag": "Partage d'une bibliothèque",
+            "unshare_tag": "Retrait d'un accès à la bibliothèque",
+            "resolve_document_scope": "Vérification du périmètre documentaire",
+            "get_tag_corpus_type_stats": "Comptage des documents de la bibliothèque"
           }
         },
         "capabilities": {
@@ -3758,7 +3960,9 @@
             "read_document": "Lecture d'un document",
             "summarize_document": "Résumé d'un document",
             "extract_from_document": "Extraction d'informations d'un document",
-            "find_similar_passages": "Recherche de passages similaires"
+            "find_similar_passages": "Recherche de passages similaires",
+            "read_image": "Examen d'une image",
+            "traces_summarize_conversation": "Résumé de la conversation"
           },
           "writableDocument": {
             "open_writable_document": "Ouverture d'un document Word",
@@ -3784,6 +3988,7 @@
           },
           "pptFiller": {
             "list_images_in_folder": "Recherche d'images pour une présentation PowerPoint",
+            "list_presentation_images": "Recherche d'images pour une présentation PowerPoint",
             "fill_ppt_template": "Création d'une présentation PowerPoint",
             "build_presentation": "Création d'une présentation PowerPoint"
           },
@@ -3797,6 +4002,12 @@
           "platformOps": {
             "postgres_list_tables": "Consultation des données disponibles",
             "postgres_run_query": "Consultation de la base de données"
+          },
+          "artifact": {
+            "create_spreadsheet": "Création d'un classeur Excel",
+            "create_technical_diagram": "Création d'un diagramme technique",
+            "inspect_technical_diagram": "Inspection d'un diagramme technique",
+            "edit_technical_diagram": "Modification d'un diagramme technique"
           }
         },
         "deep": {
@@ -3809,7 +4020,13 @@
           "execute": "Exécution d'une commande",
           "concat_files": "Assemblage de fichiers",
           "task": "Travail confié à un assistant",
-          "write_todos": "Mise à jour du plan"
+          "write_todos": "Mise à jour du plan",
+          "read_file_page": "Lecture d'un extrait de fichier",
+          "delete": "Suppression dans l'espace de travail",
+          "delete_file": "Suppression d'un fichier",
+          "upload_file": "Ajout d'un fichier à l'espace de travail",
+          "download_file": "Récupération d'un fichier de l'espace de travail",
+          "stat_file_or_directory": "Consultation des informations d'un fichier"
         },
         "skills": {
           "load_skill": "Chargement des consignes",
@@ -3899,6 +4116,10 @@
       },
       "prompts": {
         "title": "Prompts de la communauté",
+        "popularTitle": "Prompts les plus utilisés",
+        "popularEmpty": "Aucun prompt n'a encore été utilisé.",
+        "popularUses_one": "{{count}} utilisation",
+        "popularUses_other": "{{count}} utilisations",
         "searchPlaceholder": "Rechercher un prompt...",
         "clearSearch": "Effacer la recherche",
         "loading": "Chargement des prompts...",
@@ -4072,6 +4293,11 @@
         "trending": "Tendances"
       },
       "responsible": {
+        "inactiveConversations_one": "{{count}} conversation inactive",
+        "inactiveConversations_other": "{{count}} conversations inactives",
+        "inactiveCaption": "depuis plus de {{count}} jours",
+        "tokensCaption": "consommés sur les {{count}} derniers jours",
+        "footprintCaption": "empreinte estimée de vos échanges",
         "title": "IA responsable",
         "footprintInfo": {
           "aria": "Comment est calculée cette estimation ?",
@@ -4113,6 +4339,8 @@
       },
       "search": {
         "placeholder": "Rechercher un agent, une équipe, un prompt…",
+        "placeholderShort": "Rechercher un agent, un prompt...",
+        "placeholderSmall": "Rechercher...",
         "empty": "Aucun résultat.",
         "groups": {
           "agents": "Agents",
@@ -4123,6 +4351,7 @@
       "recentAgents": {
         "title": "Derniers agents consultés",
         "suggestedTitle": "Agents disponibles pour vous",
+        "yourAgents": "Vos {{agentsNicknamePlural}}",
         "loading": "Chargement des agents...",
         "error": "Impossible de charger les agents.",
         "retry": "Réessayer",
@@ -4155,9 +4384,15 @@
         "deltaDown": "▼ {{pct}} % ({{abs}})",
         "deltaFlat": "stable",
         "vsPrevious": "vs période précédente",
-        "periodCaption": "sur les {{count}} derniers jours"
+        "periodCaption": "sur les {{count}} derniers jours",
+        "usageTitle": "Utilisation",
+        "usageLegend": "Tokens consommés par jour",
+        "consumptionTitle": "Consommation",
+        "tokens": "Tokens"
       },
       "advanced": {
+        "welcome": "Bienvenue sur {{siteDisplayName}}",
+        "welcomeNamed": "{{name}}, bienvenue sur {{siteDisplayName}}",
         "featuredTitle": "À la une",
         "pause": "Mettre en pause le défilement",
         "play": "Reprendre le défilement",
@@ -4170,8 +4405,8 @@
         "chatWith": "Discuter avec {{name}}",
         "highlightsTitle": "Ce qu'il fait pour vous",
         "allAgents": "Tous les agents",
-        "askTitle": "Une question ? Demandez à l'agent : {{name}}",
-        "askPlaceholder": "Posez votre question à {{name}}…",
+        "askTitle": "Commencez avec {{name}}",
+        "askPlaceholder": "Posez votre question...",
         "askLabel": "Votre question à {{name}}",
         "askHint": "Votre question ouvre une nouvelle conversation avec {{name}}, qui y répond directement."
       }
@@ -4491,6 +4726,9 @@
         "answering": "Réponse en cours",
         "awaitingInput": "Réponse attendue",
         "deleteDialog": {
+          "resetTitle": "Réinitialiser cette conversation ?",
+          "resetMessage": "La conversation « {{name}} » sera supprimée avec son historique, ses points de reprise, ses pièces jointes et ses fichiers générés selon les règles de conservation de cet espace. Cette action est irréversible.",
+          "resetConfirm": "Supprimer et recommencer",
           "checkingConsent": "Vérification du partage de la conversation avec le support...",
           "consentError": "Impossible de vérifier le partage de cette conversation. Réessayez.",
           "consentChanged": "Les diagnostics partagés avec le support ont changé. Vérifiez les options actuelles avant de confirmer à nouveau.",
@@ -4509,6 +4747,33 @@
         },
         "emptyManaged": "Aucune conversation pour l'instant. Démarrez un chat avec un {{agentsNicknameSingular}} géré.",
         "groupByAgent": "Grouper par {{agentsNicknameSingular}}",
+        "search": {
+          "title": "Rechercher dans les conversations",
+          "field": "Texte à rechercher",
+          "placeholder": "Rechercher dans vos messages et les réponses",
+          "hint": "Retrouvez un passage dans vos conversations.",
+          "loading": "Recherche en cours...",
+          "loadingMore": "Préparation des prochains résultats...",
+          "error": "La recherche a échoué. Réessayez.",
+          "timeout": "La recherche a atteint sa limite de temps. Réessayez pour reprendre.",
+          "partial": "L'historique de certaines conversations de cet espace est indisponible.",
+          "noMatches": "Aucune conversation ne correspond à votre recherche.",
+          "results": "Conversations trouvées",
+          "matchCount_one": "{{count}} conversation trouvée",
+          "matchCount_other": "{{count}} conversations trouvées",
+          "addedCount_one": "{{count}} nouvelle conversation trouvée",
+          "addedCount_other": "{{count}} nouvelles conversations trouvées",
+          "messageCount_one": "{{count}} message correspondant",
+          "messageCount_other": "{{count}} messages correspondants",
+          "untitled": "Conversation sans titre",
+          "author": {
+            "user": "Vous",
+            "assistant": "Réponse"
+          },
+          "retry": "Réessayer",
+          "more": "Voir plus de résultats",
+          "end": "Tous les résultats sont affichés."
+        },
         "openConversation": "Ouvrir",
         "loading": "Chargement...",
         "title": "Conversations",
@@ -5105,6 +5370,9 @@
         "advancedSettings": "Paramètres avancés",
         "capabilities": {
           "header": "Activer des capacités pour votre agent",
+          "inheritedHint": "Imposée par la plateforme. Vous pouvez modifier ses réglages.",
+          "platformDefaultHint": "Activée par défaut par la plateforme.",
+          "requiredSection": "Imposées par la plateforme",
           "learnMore": "En savoir plus",
           "viewToggle": {
             "advanced": "Avancé",
@@ -5226,7 +5494,7 @@
             "description": "Description"
           },
           "capabilitiesHeading": "Capacités recommandées",
-          "noCapabilities": "Aucune capacité recommandée : l'agent répondra avec ses seules instructions.",
+          "noCapabilities": "Aucun outil supplémentaire recommandé.",
           "selectHint": "Sélectionnez les propositions de l'assistant que vous souhaitez appliquer.",
           "applyHint": "Appliquer remplit uniquement les éléments cochés ; les capacités cochées remplacent la sélection actuelle. Rien n'est enregistré tant que vous n'enregistrez pas l'agent.",
           "overwrite": {
@@ -5467,6 +5735,10 @@
       "home": {
         "title": "Page d'accueil",
         "layoutLabel": "Accueil proposé aux utilisateurs",
+        "showTrends": "Afficher les prompts les plus utilisés sur l'accueil",
+        "showTrendsHint": "Ajoute l'onglet \"Tendances\", qui classe les prompts publiés les plus utilisés. Désactivé, l'onglet et son raccourci disparaissent.",
+        "showResponsibleAi": "Afficher la section IA responsable sur l'accueil",
+        "showResponsibleAiHint": "Montre à chacun ses conversations inactives à nettoyer, ses tokens consommés et l'empreinte estimée de ses échanges. Désactivé, la section disparaît des deux accueils.",
         "layouts": {
           "classic": "Accueil simple",
           "advanced": "Accueil avancé"
@@ -5506,7 +5778,13 @@
         "loadFailed": "Impossible de charger les réglages de la page d'accueil. Rechargez la page.",
         "subtitle": "Choisissez l'accueil proposé à tous les utilisateurs et les agents mis en avant. Enregistré pour toute la plateforme.",
         "unavailableHint": "Masqué pour les utilisateurs : agent désactivé, suspendu ou hors des équipes par défaut.",
-        "unsaved": "Modifications non enregistrées"
+        "unsaved": "Modifications non enregistrées",
+        "leaveDialog": {
+          "title": "Quitter sans enregistrer ?",
+          "message": "Vos modifications de la page d'accueil ne sont pas enregistrées. Si vous quittez cette page, elles seront perdues.",
+          "confirm": "Quitter",
+          "cancel": "Rester"
+        }
       },
       "tutorial": {
         "title": "Proposer automatiquement la prise en main",
@@ -6410,11 +6688,11 @@
         },
         "home": {
           "title": "Accueil",
-          "body": "Votre point de départ : les agents que vous avez utilisés récemment et une recherche pour retrouver rapidement un agent ou une équipe."
+          "body": "Retrouvez ici vos {{agentsNicknamePlural}}, une recherche et, si elle est disponible, une barre pour poser directement une question."
         },
         "marketplace": {
           "title": "Marketplace",
-          "body": "Le catalogue de la plateforme. Parcourez les équipes ouvertes pour les rejoindre, et découvrez les agents et les prompts que d'autres équipes ont publiés pour les réutiliser dans les vôtres."
+          "body": "Parcourez les équipes ouvertes, les {{agentsNicknamePlural}} et les prompts publiés. Dans les prompts, découvrez aussi les plus utilisés."
         },
         "help": {
           "title": "Centre d'aide",
@@ -6430,7 +6708,7 @@
       "chat": {
         "composer": {
           "title": "Posez votre question",
-          "body": "Écrivez votre demande comme à un collègue : plus elle est précise (contexte, format attendu), meilleure sera la réponse. Vous pouvez aussi la dicter avec le micro. Tapez / pour insérer une commande de prompt de votre équipe ou un skill de l'agent : une marche à suivre toute prête."
+          "body": "Écrivez votre demande comme à un collègue : plus elle est précise (contexte, format attendu), meilleure sera la réponse. Vous pouvez aussi la dicter avec le micro. Tapez / ou $ pour insérer une commande de prompt de votre équipe ou un skill de l'agent : une marche à suivre toute prête."
         },
         "actions": {
           "title": "Ajouter du contexte",
@@ -6438,7 +6716,7 @@
         },
         "panels": {
           "title": "Panneaux de la conversation",
-          "body": "Cette colonne ouvre ce qui accompagne l'échange : les pièces jointes, les documents produits par l'agent et le détail de son raisonnement. Un bouton n'apparaît que lorsqu'il y a quelque chose à afficher."
+          "body": "Cette colonne ouvre ce qui accompagne l'échange : les pièces jointes, les documents produits par l'agent et le détail de son raisonnement. Un bouton n'apparaît que lorsqu'il y a quelque chose à afficher. Dans une fenêtre large, utilisez Agrandir le panneau, à côté de la croix, pour afficher un fichier généré sur toute la largeur de la conversation."
         },
         "newConversation": {
           "title": "Nouvelle conversation",
@@ -6506,11 +6784,11 @@
         },
         "fork": {
           "title": "Repartir d'une réponse",
-          "body": "Utilisez Brancher pour repartir de cette réponse dans une nouvelle conversation. La branche reprend le contexte, les pièces jointes envoyées jusque-là et encore disponibles, ainsi que les exports Office éligibles."
+          "body": "Utilisez Brancher sur une réponse ou /fork pour repartir de la dernière. La saisie se réactive après la copie du contexte, des pièces jointes disponibles et des exports Office éligibles."
         },
         "trace": {
           "title": "Comment l'agent a travaillé",
-          "body": "Sous chaque réponse, déployez ce résumé pour voir le raisonnement et les outils appelés. Cliquez sur une étape pour en afficher le détail."
+          "body": "Sous chaque réponse, déployez ce résumé pour voir le raisonnement et les outils appelés. Lorsqu'un document est lu en plusieurs fois, les étapes distinguent le début de la lecture, les autres passages et les relectures. Sélectionnez un appel d'outil pour voir ce qui lui a été demandé et ce qu'il a renvoyé."
         },
         "title": {
           "title": "Renommer la conversation",
@@ -6518,11 +6796,11 @@
         },
         "typeSlash": {
           "title": "Commandes et skills",
-          "body": "Tapez / dans la zone de saisie pour ouvrir la liste des commandes."
+          "body": "Tapez / ou $ dans la zone de saisie pour ouvrir la liste des commandes."
         },
         "menu": {
           "title": "La liste des commandes",
-          "body": "Elle regroupe les prompts de l'équipe, les vôtres et, sous \"Skills plateforme\", les skills de l'agent. Choisissez avec ↑/↓ puis Entrée, ou continuez à taper pour filtrer."
+          "body": "Les prompts et les skills s'ajoutent à votre message. Avec /, la rubrique Commandes permet de lancer directement /new, /fork ou /clear. La suppression demande confirmation."
         },
         "skill": {
           "title": "Utiliser un skill",
@@ -6530,7 +6808,7 @@
         },
         "send": {
           "title": "Envoyer",
-          "body": "Le skill ou la commande choisis apparaissent comme une étiquette dans votre message ; cliquez dessus pour relire leur contenu. Ajoutez votre demande puis envoyez : l'agent suit la marche à suivre."
+          "body": "Cliquez sur l'étiquette du prompt ou du skill pour en relire le contenu. Ajoutez votre demande puis envoyez le message."
         }
       },
       "pending": {
@@ -6553,7 +6831,7 @@
         },
         "prompts": {
           "title": "Prompts partagés",
-          "body": "Les prompts de l'équipe. Ceux qui portent une commande se lancent en tapant / dans les conversations de l'équipe."
+          "body": "Les prompts de l'équipe. Ceux qui portent une commande se lancent en tapant / ou $ dans les conversations de l'équipe."
         },
         "wiki": {
           "title": "Wiki",
@@ -6562,6 +6840,10 @@
         "conversations": {
           "title": "Vos conversations",
           "body": "Vos conversations récentes avec les agents de cette équipe, pour reprendre un échange là où vous l'avez laissé."
+        },
+        "conversationSearch": {
+          "title": "Rechercher dans les conversations",
+          "body": "Utilisez la loupe pour retrouver un passage de vos messages ou des réponses dans cet espace. Le texte recherché apparaît en gras. Cliquez sur un résultat pour ouvrir le message. Le groupe suivant se prépare automatiquement."
         },
         "settings": {
           "title": "Membres et réglages",
@@ -6643,7 +6925,7 @@
         },
         "capabilities": {
           "title": "Capacités de base",
-          "body": "Activez seulement ce dont l'agent a besoin : Pièces jointes pour lire les fichiers de la conversation, Documents de l'équipe pour chercher dans ses ressources... Une capacité grisée n'est pas activée pour votre espace. Vous ne trouvez pas une capacité ? Le mode \"Avancé\" les liste toutes. Cliquez ensuite sur Suivant ou ouvrez l'onglet Engagement."
+          "body": "Activez seulement ce dont l'agent a besoin : Pièces jointes pour lire les fichiers de la conversation, Documents de l'équipe pour chercher dans ses ressources... Les capacités imposées par la plateforme restent actives. Vous pouvez modifier leurs réglages. Vous ne trouvez pas une capacité ? Le mode \"Avancé\" les liste toutes. Si Générer un fichier Excel est disponible, activez cette capacité pour essayer un classeur avec un titre fusionné, un en-tête coloré et des lignes et colonnes redimensionnables dans l'aperçu. Cliquez ensuite sur Suivant ou ouvrez l'onglet Engagement."
         },
         "goHome": {
           "title": "Direction l'accueil",
@@ -6695,7 +6977,7 @@
         },
         "intro": {
           "title": "Prompts et skills : de quoi parle-t-on ?",
-          "body": "Un prompt est une demande toute prête que vous enregistrez pour la réutiliser : \"Relis ce texte et corrige les fautes\", \"Résume en 5 points\"... Avec une commande, vous le lancez en tapant / dans une conversation. Un skill, lui, est une marche à suivre fournie par la plateforme à certains agents. Avant de commencer, vérifiez que vous pouvez lancer une conversation depuis votre espace personnel. Créez ensuite votre premier prompt."
+          "body": "Un prompt est une demande toute prête que vous enregistrez pour la réutiliser : \"Relis ce texte et corrige les fautes\", \"Résume en 5 points\"... Avec une commande, vous le lancez en tapant / ou $ dans une conversation. Un skill, lui, est une marche à suivre fournie par la plateforme à certains agents. Avant de commencer, vérifiez que vous pouvez lancer une conversation depuis votre espace personnel. Créez ensuite votre premier prompt."
         },
         "goHome": {
           "title": "Direction l'accueil",
@@ -6719,11 +7001,11 @@
         },
         "typeSlash": {
           "title": "Ouvrez le menu des commandes",
-          "body": "Tapez / dans le champ de message pour afficher vos commandes."
+          "body": "Tapez / ou $ dans le champ de message pour afficher vos commandes."
         },
         "selectPrompt": {
           "title": "Sélectionnez votre prompt de relecture",
-          "body": "Choisissez un prompt dans le menu /. Utilisez la commande mise en surbrillance pour essayer le prompt que vous venez d'enregistrer. Vous pouvez aussi cliquer sur Suivant pour afficher le texte d'exemple."
+          "body": "Choisissez un prompt dans le menu des commandes. Utilisez la commande mise en surbrillance pour essayer le prompt que vous venez d'enregistrer. Vous pouvez aussi cliquer sur Suivant pour afficher le texte d'exemple."
         },
         "sendExample": {
           "title": "Envoyez un texte à relire",
@@ -6739,7 +7021,7 @@
           "title": "Lisez le résultat",
           "body": "Comparez le texte corrigé avec l'original. Votre prompt enregistré a fourni les consignes de relecture. Vous pourrez réutiliser la même commande dans une autre conversation pour relire un autre texte."
         },
-        "commandHelp": "Saisissez une commande pour pouvoir sélectionner ce prompt dans le menu / pendant la démo.",
+        "commandHelp": "Saisissez une commande pour pouvoir sélectionner ce prompt dans le menu des commandes pendant la démo.",
         "form": {
           "title": "Votre premier prompt",
           "body": "Remplissez le formulaire, puis cliquez sur Créer ou sur Suivant pour repérer le bouton. Utilisez proofread comme commande ou choisissez un autre nom court si elle est déjà prise.",
@@ -6769,10 +7051,18 @@
       },
       "conversation-traces": {
         "label": "Traces de conversation",
-        "summary": "Comprendre les statuts de blocage dans la console technique.",
+        "summary": "Parcourir les résultats et les erreurs par tour dans la console technique.",
         "outcomes": {
-          "title": "Reconnaître le code d'un blocage",
-          "body": "Contenu bloqué 400 et Contenu bloqué 422 indiquent le statut confirmé de la réponse du fournisseur. Quand les traces ne permettent pas d'identifier le code, la console affiche Contenu bloqué."
+          "title": "Filtrer les résultats et lire les erreurs",
+          "body": "Dans le filtre Résultat, cochez Erreurs ou Fonctionnement normal pour sélectionner un groupe. Survolez un badge d'erreur ou de blocage pour voir les événements par tour. Dernière erreur montre le début du dernier tour en échec, interrompu ou bloqué. Cliquez sur l'en-tête pour trier les conversations."
+        },
+        "open": {
+          "title": "Ouvrir une trace",
+          "body": "Cliquez sur une conversation pour ouvrir son inspecteur."
+        },
+        "inspect": {
+          "title": "Relire la conversation et examiner les appels",
+          "body": "Sélectionnez un tour, un appel LLM ou un outil à gauche. Passez de Conversation à Détails pour consulter les messages enregistrés, les délais ou les captures. Dans Entrée / sortie, passez des arguments d'origine aux arguments envoyés lorsqu'une capture MCP est disponible. Dans le flux SSE, ouvrez Distribution à côté du P95 pour explorer les délais mesurés."
         }
       },
       "wiki": {

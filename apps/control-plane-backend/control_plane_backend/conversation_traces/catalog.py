@@ -8,12 +8,17 @@ from datetime import datetime
 from hashlib import sha256
 from typing import Any
 
-from fred_core.conversation_trace import TraceAvailability, TraceOutcome
+from fred_core.conversation_trace import (
+    TraceAvailability,
+    TraceHttpFailureStage,
+    TraceOutcome,
+)
 from fred_core.history.history_schema import TraceFailureCategory
 from fred_core.teams.team_metatada_models import TeamMetadataRow
 from fred_core.users.user_models import UserRow
 from sqlalchemy import (
     JSON,
+    Integer,
     String,
     Uuid,
     and_,
@@ -67,6 +72,13 @@ class StaleTraceCursor(Exception):
     pass
 
 
+class TraceCatalogSelectionTooLarge(Exception):
+    pass
+
+
+_SELECTION_LIMIT = 50_000
+
+
 def cursor_revision(row: Mapping[str, Any], sort: TraceCatalogSort) -> str:
     # Title revisions are independent of their text, including when masked.
     sort_key = None if sort == TraceCatalogSort.TITLE else row["sort_key"]
@@ -104,7 +116,7 @@ async def list_catalog_teams(session: AsyncSession) -> list[TraceTeamOption]:
     return [TraceTeamOption(team_id=team_id, name=name) for team_id, name in rows]
 
 
-def _catalog_events(owners):
+def _catalog_events(owners, name: str = "trace_events"):
     captured = (
         select(
             Turn.session_id,
@@ -128,6 +140,8 @@ def _catalog_events(owners):
             literal(-1).label("report_rank"),
             Turn.failure_category.label("transport_failure_category"),
             Turn.capture_id.label("policy_capture_id"),
+            Turn.exchange_id,
+            Turn.turn_number,
         )
         .select_from(Turn)
         .join(owners, owners.c.session_id == Turn.session_id)
@@ -201,6 +215,8 @@ def _catalog_events(owners):
                     Turn.capture_id,
                 )
             ),
+            Incident.exchange_id,
+            Incident.turn_number,
         )
         .select_from(Incident)
         .join(owners, owners.c.session_id == Incident.session_id)
@@ -233,6 +249,8 @@ def _catalog_events(owners):
             literal(-1),
             literal(None),
             literal(None),
+            Grant.exchange_id,
+            Grant.turn_number,
         )
         .select_from(Grant)
         .join(owners, owners.c.session_id == Grant.session_id)
@@ -246,7 +264,7 @@ def _catalog_events(owners):
             .exists(),
         )
     )
-    return union_all(captured, reported, history_only).cte("trace_events")
+    return union_all(captured, reported, history_only).cte(name)
 
 
 def _json_elements(entries, *, postgres: bool):
@@ -336,6 +354,14 @@ def _is_failure(events):
     )
 
 
+def _is_technical_failure(events):
+    return and_(
+        _is_failure(events),
+        func.coalesce(events.c.failure_category, "")
+        != TraceFailureCategory.CONTENT_POLICY_BLOCKED.value,
+    )
+
+
 def _display_outcome(events, fallback):
     return case(
         (
@@ -375,22 +401,23 @@ def trace_user_display_name():
     return func.coalesce(func.nullif(_trace_user_full_name(), ""), UserRow.username)
 
 
-async def catalog_rows(
-    session: AsyncSession,
+def _catalog_entries(
     filters: TraceCatalogFilters,
     *,
     postgres: bool,
     local_content_access: bool,
-    limit: int,
-    cursor: str | None,
-    expected_revision: str | None,
-    before: tuple[datetime, str] | None,
-) -> list[Any]:
+):
     owners_query = select(Owner.session_id).where(*_visible_owner())
-    if filters.team_ids:
-        owners_query = owners_query.where(Owner.team_id.in_(filters.team_ids))
+    if filters.team_ids or filters.personal_spaces:
+        team_scope = Owner.team_id.in_(filters.team_ids)
+        if filters.personal_spaces:
+            team_scope = or_(team_scope, Owner.team_id.like("personal-%"))
+        owners_query = owners_query.where(team_scope)
     owners = owners_query.cte("trace_owners")
     events = _catalog_events(owners)
+    sort_by_last_error = (
+        filters.sort == TraceCatalogSort.LAST_ERROR and not filters.selection_only
+    )
     search = filters.query.strip().lower()
     query_outcomes = [
         TraceFailureCategory.STREAM_INTERRUPTED.value
@@ -439,6 +466,18 @@ async def catalog_rows(
         .over(partition_by=events.c.session_id)
         .label("matches_failure"),
     )
+    if sort_by_last_error:
+        ranked_query = ranked_query.add_columns(
+            func.max(case((_is_failure(events), events.c.started_at)))
+            .over(partition_by=events.c.session_id)
+            .label("last_terminal_error_at")
+        )
+    if filters.technical_failures_only:
+        ranked_query = ranked_query.add_columns(
+            func.max(case((_is_technical_failure(events), 1), else_=0))
+            .over(partition_by=events.c.session_id)
+            .label("has_technical_failure")
+        )
     if search:
         event_outcome = _display_outcome(events, events.c.outcome)
         outcome_matches = or_(
@@ -500,14 +539,16 @@ async def catalog_rows(
         else_=ranked.c.outcome,
     ).label("catalog_outcome")
     outcome = _display_outcome(ranked, catalog_outcome)
-    sort_key = {
-        TraceCatalogSort.LATEST: ranked.c.latest_started_at,
-        TraceCatalogSort.TITLE: func.lower(func.coalesce(title, "")),
-        TraceCatalogSort.USER: func.lower(func.coalesce(user_name, "")),
-        TraceCatalogSort.TEAM: func.lower(team_name),
-        TraceCatalogSort.OUTCOME: outcome,
-        TraceCatalogSort.CONSENT: case((is_shared, 1), else_=0),
-    }[filters.sort]
+    if sort_by_last_error:
+        sort_key = ranked.c.last_terminal_error_at
+    else:
+        sort_key = {
+            TraceCatalogSort.TITLE: func.lower(func.coalesce(title, "")),
+            TraceCatalogSort.USER: func.lower(func.coalesce(user_name, "")),
+            TraceCatalogSort.TEAM: func.lower(team_name),
+            TraceCatalogSort.OUTCOME: outcome,
+            TraceCatalogSort.CONSENT: case((is_shared, 1), else_=0),
+        }.get(filters.sort, ranked.c.latest_started_at)
     filtered = (
         select(
             ranked,
@@ -549,6 +590,10 @@ async def catalog_rows(
         filtered = filtered.where(is_shared)
     elif filters.consent == TraceConsentFilter.MASKED:
         filtered = filtered.where(access == TraceContentAccess.MASKED.value)
+    if filters.technical_failures_only:
+        filtered = filtered.where(ranked.c.has_technical_failure == 1)
+    if filters.completed_only:
+        filtered = filtered.where(catalog_outcome == TraceOutcome.COMPLETED)
     if filters.outcomes or filters.include_content_policy_blocked:
         states = [
             str(state)
@@ -611,10 +656,239 @@ async def catalog_rows(
                 .exists(),
             )
         )
-    entries = filtered.cte("trace_catalog")
+    return filtered.cte("trace_catalog")
+
+
+async def catalog_selection(
+    session: AsyncSession,
+    filters: TraceCatalogFilters,
+    *,
+    postgres: bool,
+    local_content_access: bool,
+) -> list[Any]:
+    entries = _catalog_entries(
+        filters, postgres=postgres, local_content_access=local_content_access
+    )
+    rows = list(
+        await session.execute(
+            select(entries.c.session_id, entries.c.access).limit(_SELECTION_LIMIT + 1)
+        )
+    )
+    if len(rows) > _SELECTION_LIMIT:
+        raise TraceCatalogSelectionTooLarge()
+    return rows
+
+
+def _http_diagnostics(*, postgres: bool):
+    """Share the attempt classification between the catalog and popup details."""
+    attempt = _json_elements(Turn.http_attempts, postgres=postgres)
+    status = attempt["status"].as_integer()
+    stage = attempt["failure_stage"].as_string()
+    status_failure = status.between(400, 599)
+    reported_policy_blocked = (
+        select(literal(True))
+        .select_from(Incident)
+        .join(
+            Grant,
+            and_(Grant.session_id == Incident.session_id, Grant.revoked_at.is_(None)),
+        )
+        .where(
+            Incident.session_id == Turn.session_id,
+            Incident.exchange_id == Turn.exchange_id,
+            Incident.content_policy_blocked,
+            or_(
+                Turn.support_error_ref.is_(None),
+                Incident.support_error_ref == Turn.support_error_ref,
+            ),
+        )
+        .correlate(Turn)
+        .exists()
+    )
+    # Keep a separate HTTP error when the terminal policy block has a confirmed, different code.
+    different_from_policy_status = case(
+        (
+            and_(status.in_((400, 422)), Turn.content_policy_blocked),
+            status
+            != content_policy_http_status(
+                Turn.failure_category,
+                Turn.http_attempts,
+                Turn.http_availability,
+                Turn.segment_receipts,
+                postgres=postgres,
+            ),
+        ),
+        else_=False,
+    )
+    technical_status = and_(
+        status_failure,
+        or_(
+            status.not_in((400, 422)),
+            attempt["tool_ref"].as_string().is_not(None),
+            ~(Turn.content_policy_blocked | reported_policy_blocked),
+            different_from_policy_status,
+        ),
+    )
+    is_diagnostic = or_(
+        technical_status,
+        and_(
+            ~func.coalesce(status_failure, False),
+            stage.in_(
+                (
+                    TraceHttpFailureStage.RESPONSE_HEADERS.value,
+                    TraceHttpFailureStage.RESPONSE_BODY.value,
+                )
+            ),
+        ),
+    )
+    outcome = case(
+        (status >= 500, TraceFailureCategory.HTTP_5XX.value),
+        (status == 429, TraceFailureCategory.HTTP_429.value),
+        (status == 400, TraceFailureCategory.HTTP_400.value),
+        (status_failure, TraceFailureCategory.HTTP_OTHER_4XX.value),
+        (
+            stage == TraceHttpFailureStage.RESPONSE_BODY.value,
+            TraceFailureCategory.STREAM_INTERRUPTED.value,
+        ),
+        else_=TraceFailureCategory.TIMEOUT_OR_CONNECTION.value,
+    )
+    return attempt, is_diagnostic, outcome, case((technical_status, status))
+
+
+def _has_tool_error(*, postgres: bool):
+    call = _json_elements(Turn.tool_calls, postgres=postgres)
+    return (
+        select(literal(1))
+        .where(call["outcome"].as_string() == "error")
+        .correlate(Turn)
+        .exists()
+    )
+
+
+def _has_captured_diagnostics(page, *, postgres: bool):
+    """Keep the popup available for recovered errors on otherwise normal rows."""
+    _, is_http_diagnostic, _, _ = _http_diagnostics(postgres=postgres)
+    has_http_error = (
+        select(literal(1)).where(is_http_diagnostic).correlate(Turn).exists()
+    )
+    return (
+        select(literal(1))
+        .where(
+            Turn.session_id == page.c.session_id,
+            or_(_has_tool_error(postgres=postgres), has_http_error),
+        )
+        .correlate(page)
+        .exists()
+    )
+
+
+def _catalog_diagnostics(owners, events, *, postgres: bool):
+    blocked = TraceFailureCategory.CONTENT_POLICY_BLOCKED.value
+    terminal = select(
+        events.c.exchange_id,
+        events.c.turn_number,
+        case(
+            (events.c.failure_category == blocked, blocked),
+            else_=_display_outcome(events, events.c.outcome),
+        ).label("outcome"),
+        cast(literal(None), Integer).label("http_status"),
+        events.c.transport_failure_category,
+        events.c.policy_capture_id,
+    ).where(_is_failure(events))
+    captures = Turn.__table__.join(owners, owners.c.session_id == Turn.session_id)
+    attempt, is_http_diagnostic, outcome, status = _http_diagnostics(postgres=postgres)
+    http = (
+        select(
+            Turn.exchange_id,
+            Turn.turn_number,
+            outcome,
+            status,
+            literal(None),
+            literal(None),
+        )
+        .select_from(captures.join(attempt.table, literal(True)))
+        .where(is_http_diagnostic)
+    )
+    tools = (
+        select(
+            Turn.exchange_id,
+            Turn.turn_number,
+            literal(TraceFailureCategory.TOOL_OR_CAPABILITY.value),
+            cast(literal(None), Integer),
+            literal(None),
+            literal(None),
+        )
+        .select_from(captures)
+        .where(_has_tool_error(postgres=postgres))
+    )
+    return union_all(terminal, http, tools).subquery()
+
+
+async def catalog_failure_rows(session: AsyncSession, session_id: str) -> list[Any]:
+    owners = (
+        select(Owner.session_id)
+        .where(Owner.session_id == session_id, *_visible_owner())
+        .cte("trace_failure_owner")
+    )
+    postgres = session.get_bind().dialect.name == "postgresql"
+    diagnostics = _catalog_diagnostics(
+        owners, _catalog_events(owners), postgres=postgres
+    )
+    policy_event = (
+        diagnostics.c.outcome == TraceFailureCategory.CONTENT_POLICY_BLOCKED.value
+    )
+    policy_status = content_policy_http_status(
+        diagnostics.c.transport_failure_category,
+        Turn.http_attempts,
+        Turn.http_availability,
+        Turn.segment_receipts,
+        postgres=postgres,
+    )
+    query = (
+        select(
+            diagnostics.c.exchange_id,
+            diagnostics.c.turn_number,
+            diagnostics.c.outcome,
+            case((policy_event, policy_status), else_=diagnostics.c.http_status).label(
+                "http_status"
+            ),
+        )
+        .select_from(diagnostics)
+        .outerjoin(
+            Turn, and_(policy_event, Turn.capture_id == diagnostics.c.policy_capture_id)
+        )
+        .distinct()
+    )
+    return list(await session.execute(query))
+
+
+def _catalog_order(rows, *, asc: bool):
+    key, tie = rows.c.sort_key, rows.c.session_id
+    return (
+        (key.asc().nulls_last(), tie.asc())
+        if asc
+        else (key.desc().nulls_last(), tie.desc())
+    )
+
+
+async def catalog_rows(
+    session: AsyncSession,
+    filters: TraceCatalogFilters,
+    *,
+    postgres: bool,
+    local_content_access: bool,
+    limit: int,
+    cursor: str | None,
+    expected_revision: str | None,
+    before: tuple[datetime, str] | None,
+) -> tuple[list[Any], int | None, int | None]:
+    entries = _catalog_entries(
+        filters, postgres=postgres, local_content_access=local_content_access
+    )
     asc = filters.direction == "asc"
+    sort_by_last_error = filters.sort == TraceCatalogSort.LAST_ERROR
     result = select(entries)
     anchor = None
+    after_anchor = None
     if cursor is not None:
         anchor = (
             select(entries).where(entries.c.session_id == cursor).cte("trace_anchor")
@@ -627,9 +901,15 @@ async def catalog_rows(
         id_after = (
             entries.c.session_id > cursor if asc else entries.c.session_id < cursor
         )
-        result = result.join(anchor, literal(True)).where(
-            or_(key_after, and_(entries.c.sort_key == anchor.c.sort_key, id_after))
-        )
+        same_key = entries.c.sort_key == anchor.c.sort_key
+        if sort_by_last_error:
+            key_after = or_(
+                func.coalesce(key_after, False),
+                and_(entries.c.sort_key.is_(None), anchor.c.sort_key.is_not(None)),
+            )
+            same_key = entries.c.sort_key.is_not_distinct_from(anchor.c.sort_key)
+        after_anchor = or_(key_after, and_(same_key, id_after))
+        result = result.join(anchor, literal(True)).where(after_anchor)
     elif before is not None:
         date, entry_id = before
         result = result.where(
@@ -640,23 +920,19 @@ async def catalog_rows(
                 ),
             )
         )
-    key = entries.c.sort_key
-    tie = entries.c.session_id
-    result = (
-        result.order_by(key.asc(), tie.asc())
-        if asc
-        else result.order_by(key.desc(), tie.desc())
-    )
-    result = result.limit(limit + 1)
+    result = result.order_by(*_catalog_order(entries, asc=asc)).limit(limit + 1)
     page = result.cte("trace_page")
-    # Aggregate distinct failures only for the bounded page, in the same snapshot.
-    failure = distinct(_display_outcome(events, events.c.outcome))
+    events = _catalog_events(page, "trace_page_events")
+    failure = distinct(
+        case((_is_failure(events), _display_outcome(events, events.c.outcome)))
+    )
     aggregate = (
         func.string_agg(failure, ",") if postgres else func.group_concat(failure)
     )
     policy_turn = Turn.__table__.alias("policy_turn")
-    policy_block = (
-        events.c.failure_category == TraceFailureCategory.CONTENT_POLICY_BLOCKED.value
+    policy_block = and_(
+        _is_failure(events),
+        events.c.failure_category == TraceFailureCategory.CONTENT_POLICY_BLOCKED.value,
     )
     policy_status = content_policy_http_status(
         events.c.transport_failure_category,
@@ -673,35 +949,63 @@ async def catalog_rows(
         if postgres
         else func.group_concat(policy_outcome)
     )
-    page_failures = (
-        select(
-            events.c.session_id,
-            aggregate.label("failure_outcomes"),
-            policy_aggregate.label("content_policy_statuses"),
+    failure_fields = [
+        events.c.session_id,
+        aggregate.label("failure_outcomes"),
+        policy_aggregate.label("content_policy_statuses"),
+        func.count(distinct(events.c.exchange_id)).label("recorded_turn_count"),
+    ]
+    if not sort_by_last_error:
+        failure_fields.append(
+            func.max(case((_is_failure(events), events.c.started_at))).label(
+                "last_terminal_error_at"
+            )
         )
-        .join(page, page.c.session_id == events.c.session_id)
+    page_failures = (
+        select(*failure_fields)
         .outerjoin(
             policy_turn,
             and_(policy_block, policy_turn.c.capture_id == events.c.policy_capture_id),
         )
-        .where(_is_failure(events))
         .group_by(events.c.session_id)
         .subquery()
     )
-    failure_join = page.c.session_id == page_failures.c.session_id
-    order = (page.c.sort_key, page.c.session_id)
-    page_order = [column.asc() if asc else column.desc() for column in order]
+    last_error_at = (
+        page.c.sort_key
+        if sort_by_last_error
+        else page_failures.c.last_terminal_error_at
+    )
+    page_with_details = page.outerjoin(
+        page_failures, page.c.session_id == page_failures.c.session_id
+    )
+    page_order = _catalog_order(page, asc=asc)
+    columns = [
+        page,
+        page_failures.c.failure_outcomes,
+        page_failures.c.content_policy_statuses,
+        page_failures.c.recorded_turn_count,
+        last_error_at.label("last_error_at"),
+        case(
+            (last_error_at.is_not(None), True),
+            else_=_has_captured_diagnostics(page, postgres=postgres),
+        ).label("has_diagnostics"),
+    ]
+    if filters.include_total:
+        columns.append(
+            select(func.count()).select_from(entries).scalar_subquery().label("total")
+        )
     if anchor is None:
-        return list(
+        rows = list(
             await session.execute(
-                select(
-                    page,
-                    page_failures.c.failure_outcomes,
-                    page_failures.c.content_policy_statuses,
-                )
-                .select_from(page.outerjoin(page_failures, failure_join))
-                .order_by(*page_order)
+                select(*columns).select_from(page_with_details).order_by(*page_order)
             )
+        )
+        return (
+            rows,
+            (rows[0].total if rows else (0 if before is None else None))
+            if filters.include_total
+            else None,
+            0 if before is None else None,
         )
     # The anchor and page must come from the same snapshot. Retain an anchor
     # row even for a valid empty page so deletion is distinguishable.
@@ -714,14 +1018,19 @@ async def catalog_rows(
         "access",
         "sort_key",
     )
+    if filters.include_total and after_anchor is not None:
+        columns.append(
+            select(func.count())
+            .select_from(entries)
+            .where(~after_anchor)
+            .correlate(anchor)
+            .scalar_subquery()
+            .label("offset")
+        )
     anchored_page = select(
-        page,
-        page_failures.c.failure_outcomes,
-        page_failures.c.content_policy_statuses,
+        *columns,
         *(anchor.c[name].label(f"anchor_{name}") for name in revision_columns),
-    ).select_from(
-        anchor.outerjoin(page, literal(True)).outerjoin(page_failures, failure_join)
-    )
+    ).select_from(anchor.outerjoin(page_with_details, literal(True)))
     rows = list(await session.execute(anchored_page.order_by(*page_order)))
     if not rows:
         raise StaleTraceCursor()
@@ -730,4 +1039,8 @@ async def catalog_rows(
         state, filters.sort
     ):
         raise StaleTraceCursor()
-    return rows if rows[0].session_id is not None else []
+    return (
+        rows if rows[0].session_id is not None else [],
+        rows[0].total if filters.include_total else None,
+        rows[0].offset if filters.include_total else None,
+    )

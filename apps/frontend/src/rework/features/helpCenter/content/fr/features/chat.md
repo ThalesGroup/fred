@@ -20,6 +20,18 @@ La liste de gauche garde vos conversations. Un interrupteur **Grouper par
 agent** bascule l'affichage (désactivé par défaut). Vous pouvez en **reprendre**
 une, en **démarrer** une nouvelle, ou en **supprimer** une.
 
+Cliquez sur la loupe dans **Conversations** pour retrouver un passage de vos
+messages ou des réponses finales dans l'espace personnel ou d'équipe ouvert.
+Chaque résultat affiche l'agent, le titre de la conversation et la date du
+message. Le mot ou l'expression recherchée apparaît en gras dans l'extrait.
+Cliquez sur un résultat pour ouvrir le message, brièvement surligné. Utilisez
+**Voir plus de résultats** pour afficher jusqu'à cinq conversations de plus dès
+qu'elles sont prêtes. Le groupe suivant se prépare pendant que vous consultez
+les résultats. Si la recherche atteint sa limite de temps, **Réessayer** reprend
+à l'endroit où elle s'est arrêtée. La modale indique quand tous les résultats
+sont affichés et donne le nombre total de messages correspondants lorsqu'il est
+disponible.
+
 Pour renommer une conversation, cliquez sur son titre et modifiez-le
 directement. Appuyez sur Entrée ou quittez le champ pour enregistrer, ou sur
 Échap pour annuler.
@@ -35,8 +47,13 @@ distincte à partir d'une réponse terminée. La branche garde l'historique
 jusqu'à cette réponse et reprend le titre de la source. Certaines réponses
 anciennes peuvent ne pas proposer cette action.
 
-Pendant la préparation, une animation apparaît à côté de la branche et
-l'envoi reprend quand la branche est prête. Elle récupère les pièces jointes
+Pour repartir de la dernière réponse, envoyez `/fork` seul dans le champ de saisie.
+Si la préparation échoue, ouvrez la branche et choisissez **Relancer la préparation**
+si cette option apparaît. Vous reprendrez la même branche.
+
+Pendant la copie, un indicateur apparaît au centre de la conversation et
+dans la liste à gauche. Le champ de saisie et les outils se réactivent dès
+que la branche est prête. Elle récupère les pièces jointes
 envoyées avant la réponse choisie et encore disponibles, ainsi que les exports
 Office dont la version est identifiable. Vous pouvez reprendre l'édition dans
 le chat si la réponse a enregistré l'état du document Word, PowerPoint Builder
@@ -103,6 +120,13 @@ sous sa forme `/commande`.
 Certains agents produisent un fichier — un document rédigé, une présentation,
 une page web. Il apparaît dans la conversation, d'où vous le téléchargez. Un
 document rédigé en conversation s'obtient au format Word ou Markdown.
+
+Quand un fichier généré s'ouvre dans le panneau de droite, cliquez sur
+**Agrandir le panneau** (l'icône à quatre coins près de la croix) pour occuper
+toute la largeur de la conversation. La barre latérale gauche reste visible
+si elle était ouverte. Cliquez sur **Rétablir la vue côte à côte** pour
+retrouver la largeur précédente. Dans une fenêtre étroite, le panneau occupe
+déjà tout l'écran.
 
 En cas de difficulté, voir
 [Problèmes courants](/help/fr/troubleshooting/common-problems).

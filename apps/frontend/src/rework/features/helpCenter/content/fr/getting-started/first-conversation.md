@@ -28,7 +28,10 @@ Une réponse peut contenir plusieurs choses :
   passages utilisés. Cliquez-les.
 - **La trace d'exécution** : les étapes suivies — une recherche documentaire,
   l'appel d'une fonction, un calcul. Utile pour comprendre _comment_ la réponse
-  a été construite.
+  a été construite. Quand il est disponible, le nom du fichier apparaît dans
+  l'étape de lecture et dans le détail de la requête. Si un document est lu en
+  plusieurs fois, les étapes indiquent si l'agent commence la lecture, lit un
+  autre passage ou revient sur un passage déjà lu.
 - **Les documents produits** : certains agents génèrent un fichier, que vous
   téléchargez.
 

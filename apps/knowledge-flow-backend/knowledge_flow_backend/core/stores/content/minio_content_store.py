@@ -24,7 +24,7 @@ from urllib.parse import urlparse
 from minio import Minio
 from minio.error import S3Error
 
-from knowledge_flow_backend.core.stores.content.base_content_store import BaseContentStore, FileMetadata, StoredObjectInfo
+from knowledge_flow_backend.core.stores.content.base_content_store import BaseContentStore, DocumentFileSelector, FileMetadata, StoredObjectInfo
 
 logger = logging.getLogger(__name__)
 
@@ -315,24 +315,22 @@ class MinioStorageBackend(BaseContentStore):
                 logger.error(f"[CONTENT][MINIO] Failed to delete objects from bucket '{bucket_name}': {e}")
                 raise ValueError(f"Failed to clear content from MinIO bucket '{bucket_name}': {e}")
 
-    def get_local_copy(self, document_uid: str, destination_dir: Path) -> Path:
-        """
-        Downloads all files of the given document_uid from the document bucket.
-        """
+    def get_local_copy(self, document_uid: str, destination_dir: Path, *, select_files: DocumentFileSelector | None = None) -> Path:
+        """Download the selected stored paths into the worker's directory."""
         try:
-            # MODIFIED: Use document_bucket
-            objects = list(self.client.list_objects(self.document_bucket, prefix=f"{document_uid}/", recursive=True))
-            if not objects:
-                raise FileNotFoundError(f"[CONTENT][MINIO] No content found for document: {document_uid}")
-
-            for obj in objects:
+            object_names: dict[Path, str] = {}
+            for obj in self.client.list_objects(self.document_bucket, prefix=f"{document_uid}/", recursive=True):
                 if obj.object_name is None:
                     raise RuntimeError(f"[CONTENT][MINIO] MinIO object has no name: {obj}")
-                relative_path = Path(obj.object_name).relative_to(document_uid)
+                object_names[Path(obj.object_name).relative_to(document_uid)] = obj.object_name
+            if not object_names:
+                raise FileNotFoundError(f"[CONTENT][MINIO] No content found for document: {document_uid}")
+
+            paths = object_names.keys() if select_files is None else select_files(object_names.keys())
+            for relative_path in paths:
                 target_path = destination_dir / relative_path
                 target_path.parent.mkdir(parents=True, exist_ok=True)
-                # MODIFIED: Use document_bucket
-                self.client.fget_object(self.document_bucket, obj.object_name, str(target_path))
+                self.client.fget_object(self.document_bucket, object_names[relative_path], str(target_path))
 
             logger.info(f"[CONTENT][MINIO] Restored document {document_uid} to {destination_dir}")
             return destination_dir

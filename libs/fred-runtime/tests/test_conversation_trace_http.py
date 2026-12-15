@@ -36,11 +36,13 @@ from fred_core.conversation_trace import (
     TraceSseAvailability,
     TraceSseEnding,
     TraceSseKind,
+    TraceSseLane,
     TraceToolOutcome,
     TraceToolSource,
 )
 from fred_core.filesystem.local_filesystem import LocalFilesystem
 from fred_core.model.http_capture import active_http_capture
+from fred_core.model.sse_relay import RelayFrameOrigin
 from fred_core.model.streamed_tool_call_ids import AsyncToolCallIdTransport
 from fred_runtime.app import (
     conversation_trace_artifacts,
@@ -757,6 +759,76 @@ async def test_partial_sse_keeps_exact_line_endings_and_separates_gap_from_lifet
         (0, first_size),
         (first_size, second_size),
     ]
+
+
+@pytest.mark.asyncio
+async def test_relay_samples_are_grouped_by_provider_and_bounded_per_segment(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def publish(_ref: TraceBlockRef, _data: bytes) -> None:
+        pass
+
+    writer = TraceBlockWriter(publish)
+    buffer = HttpTurnBuffer(block_writer=writer)
+    started = monotonic()
+    buffer.start_stream(started, 1000)
+    monkeypatch.setattr(conversation_trace_artifacts, "TRACE_MAX_SSE_RELAY_SAMPLES", 2)
+    now = started + 10.125
+    monkeypatch.setattr(conversation_trace_artifacts, "monotonic", lambda: now)
+
+    request = httpx.Request("POST", "https://example.com/v1/chat/completions")
+    first = buffer.begin_http(request, call_id="call-first", number=1)
+    second = buffer.begin_http(request, call_id="call-second", number=1)
+    assert first is not None and first.sse is not None
+    assert second is not None and second.sse is not None
+    response = httpx.Response(200, headers={"content-type": "text/event-stream"})
+    first.headers(response)
+    second.headers(response)
+    provider_frame = b'data: {"choices":[{"delta":{"content":"fixture"}}]}\n\n'
+    first_received = first.sse_chunk(provider_frame)
+    assert first_received == 11_125
+    now = started + 10.25
+    second_received = second.sse_chunk(provider_frame.rstrip(b"\n") + b"\r\n\r")
+    assert second_received == 11_250
+    assert second.sse.frame_count == 0
+
+    now = started + 10.5
+    client_frame = b'data: {"kind":"assistant_delta","delta":"fixture"}\n\n'
+    buffer.emit(client_frame, "assistant_delta")
+    buffer.emit(
+        client_frame, "assistant_delta", RelayFrameOrigin(first.ref, 9, first_received)
+    )
+    buffer.emit(
+        client_frame, "assistant_delta", RelayFrameOrigin("missing", 0, first_received)
+    )
+    buffer.emit(client_frame, "assistant_delta", RelayFrameOrigin(second.ref, 0, 11600))
+    first_origin = RelayFrameOrigin(first.ref, 0, first_received)
+    buffer.emit(client_frame, "assistant_delta", first_origin)
+    buffer.emit(client_frame, "assistant_delta", first_origin)
+    buffer.emit(
+        client_frame,
+        "assistant_delta",
+        RelayFrameOrigin(second.ref, 0, second_received),
+    )
+    second.sse_chunk(b"\n")
+    buffer.close()
+    buffer.emit(client_frame, "assistant_delta", first_origin)
+    await writer.finish()
+
+    first_relay = first.sse.summary(stored=True).relay
+    second_lane = second.sse.summary(stored=False)
+    second_relay = second_lane.relay
+    assert first_relay is not None
+    assert first_relay.counts_ms == {375: 2}
+    assert first_relay.pair_count == 2
+    assert second_relay is not None
+    assert second_relay.counts_ms == {}
+    assert second_relay.pair_count == 1
+    assert (
+        TraceSseLane.model_validate_json(second_lane.model_dump_json()) == second_lane
+    )
+    assert buffer.outgoing is not None
+    assert buffer.outgoing.summary(stored=True).relay is None
 
 
 @pytest.mark.asyncio

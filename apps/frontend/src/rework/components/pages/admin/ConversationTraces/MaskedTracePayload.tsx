@@ -14,12 +14,16 @@ import styles from "./ConversationTraces.module.css";
 import TraceJson from "./TraceJson";
 import { TRACE_TRANSLATION_PREFIX } from "./traceControls";
 import { maskedTraceReplayBody, traceReplayAuth } from "./traceHttpReplay";
+import { usePreviousSseFrame } from "./usePreviousSseFrame";
 
 export function MaskedTracePayload({
+  keepPreviousFrame = false,
   label,
   renderHttpRequestAction,
   ...request
 }: GetConversationTraceMaskedEvidenceApiArg & {
+  accessScope?: string;
+  keepPreviousFrame?: boolean;
   label?: string;
   renderHttpRequestAction?: (body: string, endpoint?: TraceMaskedHttpEndpoint) => ReactNode;
 }) {
@@ -27,7 +31,13 @@ export function MaskedTracePayload({
   const query = enhancedControlPlaneApi.useGetConversationTraceMaskedEvidenceQuery(request, {
     refetchOnMountOrArgChange: true,
   });
-  const evidence = query.currentData;
+  const current = query.currentData;
+  const retain =
+    keepPreviousFrame &&
+    !query.error &&
+    (!current || Object.values(current.documents ?? {}).some((document) => !document.unavailable));
+  const previous = usePreviousSseFrame(retain ? current : undefined, retain && query.isFetching);
+  const evidence = current ?? previous;
   useRefetchOnWindowFocus(query.refetch, false);
   if (query.error) return <p>{t("masking.unavailable")}</p>;
   if (!evidence) return <p role="status">{t("masking.loading")}</p>;
@@ -42,8 +52,8 @@ export function MaskedTracePayload({
         ? "http.replay.maskedAuthentication"
         : "http.replay.maskedValues";
 
-  return (
-    <div className={styles.httpContent}>
+  const contents = (
+    <div className={styles.httpContent} inert={Boolean(previous) || undefined}>
       {endpoint && (
         <div>
           <code className={styles.httpTarget}>
@@ -88,5 +98,15 @@ export function MaskedTracePayload({
         );
       })}
     </div>
+  );
+  return (
+    <>
+      {previous && (
+        <span className={styles.visuallyHidden} role="status">
+          {t("sse.loadingFrame")}
+        </span>
+      )}
+      {contents}
+    </>
   );
 }

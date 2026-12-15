@@ -20,18 +20,23 @@ import styles from "./CommandMenu.module.css";
 import { TOUR_ANCHORS } from "@rework/features/onboarding/tourAnchors";
 import { isTourDemoPrompt } from "@rework/features/onboarding/runTour";
 
-/** A library prompt command or a platform skill suggestion. */
+export const CHAT_ACTIONS = ["new", "fork", "clear"] as const;
+export type ChatAction = (typeof CHAT_ACTIONS)[number];
+const actionIcons = { new: "add", fork: "call_split", clear: "delete" } as const;
 export type CommandMenuEntry = {
   /** Where the entry comes from, which is also the section it is listed under. */
   source: CommandMenuSource;
-  promptId: string;
   command: string;
   name: string;
   description?: string | null;
   emoji?: string | null;
-} & ({ kind: "skill" } | { kind: "prompt"; promptTeamId: string });
+} & (
+  | { kind: "action"; source: "actions"; command: ChatAction }
+  | { kind: "skill"; promptId: string }
+  | { kind: "prompt"; promptTeamId: string; promptId: string }
+);
 
-type CommandMenuSource = "team" | "personal" | "platform";
+type CommandMenuSource = "team" | "personal" | "platform" | "actions";
 
 /** Why the menu has no row: still loading, a catalog that could not be read,
  *  nothing exists, or nothing matches. */
@@ -39,9 +44,10 @@ export type CommandMenuEmptyReason = "loading" | "error" | "none" | "noMatch";
 
 // Display order of the sections. `entries` arrives in this same order, so each
 // section is a contiguous slice and the flat index stays the visual order.
-const SECTION_ORDER: readonly CommandMenuSource[] = ["team", "personal", "platform"];
+const SECTION_ORDER: readonly CommandMenuSource[] = ["team", "personal", "platform", "actions"];
 
 interface CommandMenuProps {
+  prefix?: string;
   /** Id the composer points at with `aria-controls`. */
   id: string;
   entries: CommandMenuEntry[];
@@ -53,7 +59,7 @@ interface CommandMenuProps {
   teamName?: string;
   /** Builds the id the composer's active-descendant names. */
   optionId: (index: number) => string;
-  /** Pointer activation, which behaves as `Tab` and `Enter`: completes, never sends. */
+  /** Pointer activation behaves like Tab and Enter. */
   onActivate: (index: number) => void;
   /** Hovering an entry focuses it, so pointer and keyboard share one highlight. */
   onFocusEntry: (index: number) => void;
@@ -61,6 +67,7 @@ interface CommandMenuProps {
 
 export const CommandMenu = memo(function CommandMenu({
   id,
+  prefix = "/",
   entries,
   activeIndex,
   empty,
@@ -88,11 +95,11 @@ export const CommandMenu = memo(function CommandMenu({
     if (list && activeIndex === 0) list.scrollTop = 0;
   }, [activeIndex, entries]);
 
-  // Activating on mousedown, with the default suppressed: a click that first
-  // blurred the textarea would take the caret out of the composer.
-  const activate = (index: number) => (event: MouseEvent) => {
+  // Keep the composer focused. Conversation actions wait for a full click
+  // so a secondary button or a cancelled press cannot start one.
+  const onPress = (index: number) => (event: MouseEvent) => {
     event.preventDefault();
-    onActivate(index);
+    if (entries[index].kind !== "action") onActivate(index);
   };
 
   // Nothing to offer: a status line rather than a listbox with no options, the
@@ -112,6 +119,7 @@ export const CommandMenu = memo(function CommandMenu({
       : t("chatbot.commandMenu.sections.teamFallback"),
     personal: t("chatbot.commandMenu.sections.personal"),
     platform: t("chatbot.commandMenu.sections.platform"),
+    actions: t("chatbot.commandMenu.sections.actions"),
   };
   // Rows keep their index in `entries`: option ids and the focus are global.
   const indexed = entries.map((entry, index) => ({ entry, index }));
@@ -143,7 +151,11 @@ export const CommandMenu = memo(function CommandMenu({
           </div>
           {rows.map(({ entry, index }) => (
             <div
-              key={`${entry.kind === "prompt" ? entry.promptTeamId : "platform"}:${entry.promptId}`}
+              key={
+                entry.kind === "action"
+                  ? entry.command
+                  : `${entry.kind === "prompt" ? entry.promptTeamId : "platform"}:${entry.promptId}`
+              }
               id={optionId(index)}
               className={styles.row}
               role="option"
@@ -156,13 +168,14 @@ export const CommandMenu = memo(function CommandMenu({
                   : entry.description?.trim() || entry.name
               }
               onMouseMove={() => onFocusEntry(index)}
-              onMouseDown={activate(index)}
+              onMouseDown={onPress(index)}
+              onClick={entry.kind === "action" ? () => onActivate(index) : undefined}
             >
               <span className={styles.rowIcon} aria-hidden>
                 {entry.kind === "skill" ? (
                   <Icon category="outlined" type="customPlatformSkill" />
                 ) : (
-                  <Icon category="outlined" type="chat" />
+                  <Icon category="outlined" type={entry.kind === "action" ? actionIcons[entry.command] : "chat"} />
                 )}
               </span>
               <span className={styles.rowText}>
@@ -171,7 +184,7 @@ export const CommandMenu = memo(function CommandMenu({
                     ? entry.name !== entry.command
                       ? `${entry.name} (${entry.command})`
                       : entry.command
-                    : `/${entry.command}`}
+                    : `${prefix}${entry.command}`}
                 </span>
                 <em className={styles.rowDescription}>{entry.description?.trim() || entry.name}</em>
               </span>

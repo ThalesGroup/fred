@@ -130,8 +130,9 @@ Phase 3a uses one control-plane-owned bootstrap payload:
   - `team_admin_charter_enabled`
     - whether `app.team_admin_charter_version` is configured; see §54
   - `kpi_analytics_available`
-    - true only when an OpenSearch KPI store backs the `/kpi` read routes;
-      without it, the frontend hides KPI analytics surfaces
+    - true only when a KPI event store (OpenSearch or PostgreSQL, see §77)
+      backs the `/kpi` read routes; without it, the frontend hides KPI
+      analytics surfaces
   - `feature_flags`
   - `permissions`
   - `upload_warning`
@@ -899,6 +900,29 @@ See `docs/swift/design/FILESYSTEM.md`.
 **Session metadata:**
 
 - `GET /teams/{team_id}/sessions`, `POST`, `PATCH`, `DELETE`
+- `POST /teams/{team_id}/conversation-search` (2026-12-10) takes a text query and
+  optional continuation cursor and result limit (1 to 5). It requires
+  `can_read_conversations` and uses the authenticated owner's visible managed
+  sessions in the canonical space. The control plane scans batches of up to
+  50 sessions, newest-created first, until the requested group is ready or
+  history is exhausted. An omitted limit keeps the single-batch response for
+  older clients. Each group has up to 60 seconds after the access check. A
+  `timed_out` response includes any completed results and a cursor to resume
+  from the last completed work. Runtime calls have their own deadlines, and
+  unreachable history is reported with `history_unavailable`. The frontend
+  proxy allows 75 seconds for authentication and the search response.
+  The workload-only runtime route trusts the exact batch authorized by the
+  configured control-plane identity and filters by history owner and space.
+  The compatibility route rechecks candidate IDs against product visibility
+  for calls using a user credential. Persisted user messages, free-text user
+  answers to an approval or clarification, and final assistant replies are eligible.
+  For user turns launched with a prompt command, search uses the command and
+  text shown in the message bubble. The expanded prompt is kept for replay.
+- Search results (2026-12-11) include the agent's current or retained display
+  name. A runtime returns the newest matching message's history rank and
+  timestamp and counts distinct matching message rows per conversation.
+  The rank is scoped to the session. Older runtime responses can omit these
+  fields during rollout, in which case a result opens the conversation normally.
 
 **Bootstrap:**
 
@@ -1437,6 +1461,21 @@ feedback. Frontend consumes the generated hooks via the friendly aliases
 `useAdminCapabilitiesQuery` / `useEnableTeamCapabilityMutation` /
 `useDisableTeamCapabilityMutation` / `useSetCapabilityDefaultOnMutation` in
 `controlPlaneApiEnhancements.ts`; the dashboard lives at `/admin/capabilities`.
+
+`PUT /admin/capabilities/{capability_id}/agent-default` requires an eligible
+native tool on every compatible managed agent in a space that has `can_use`.
+The setting requires `capability#can_manage` and is reported as `agent_default`
+in the catalog. Pods declare eligibility with `supports_default_activation`.
+Runtime service availability and the template's execution model narrow it.
+
+`capability_ids` stores manual selections. `inherited_capability_ids` reports
+which tools platform policy requires, including tools already selected manually.
+An agent save preserves the existing manual selection for a required tool and
+can update that tool's settings and assets. Turning off auto-add removes only
+the inherited activation. Retained configuration and files are available when
+the editor reactivates the tool. A retained preparation does not gate the agent
+while its capability is inactive. The legacy `excluded_inherited_capability_ids`
+field is accepted for compatibility and has no effect on activation.
 
 **2026-07-16 — personal-space class scope (CAPAB-01 / #1961 amendment).** The personal-space capability class
 is now pure FGA runtime state, admin-toggleable like `default_on` — replacing the
@@ -2411,7 +2450,13 @@ is fixed by dependency: attachments/Knowledge-Flow and KPI first
 and runtime transcript in that order (the runtime proves checkpoint and
 filesystem ownership via the transcript), then the `session_metadata` row
 **last** — so a retry can always re-resolve and finish. The filesystem step
-idempotently purges both `scratchpad` and `.deep`; a failure skips transcript
+idempotently purges both `scratchpad` and `.deep`. Before transcript deletion,
+Knowledge Flow also removes the owner's `outputs/<session>/` and
+`spreadsheets/<session>/` trees, including previews. Control Plane calls the
+internal Office deletion route with its service identity for ordinary managed
+sessions. The runtime already calls it for forks. Knowledge Flow requires
+`trace_erasing=true` and derives the workspace from the locked session's
+persisted team, agent and owner. A failure skips transcript
 deletion and preserves metadata for retry. Returns an
 `ErasureReceipt` (per store: count, ok, error); `receipt.ok` is true only when
 every touched store erased cleanly. Idempotent and retry-safe: re-running
@@ -5287,7 +5332,8 @@ and are gated by the pod's capability-manager check
 `GET /control-plane/v1/me/home-agents` accepts optional `limit` (default 5,
 integer 1-20; invalid values return 422) and returns `HomeAgentsResponse`: at
 most that many existing `ManagedAgentInstanceSummary` items in `agents`, plus
-`history_unavailable` (normally false). Current `CAN_USE_TEAM_AGENTS` access,
+`history_unavailable` (normally false). The home UI explicitly requests six
+agents. Current `CAN_USE_TEAM_AGENTS` access,
 enabled state, suspension and current readiness-gating preparations are checked
 before the limit. Known activity in
 the caller's non-deleted conversations ranks first, descending; case-insensitive
@@ -5315,6 +5361,16 @@ suspended or no longer default-team agent may stay saved and reads back
 `available: false`. The GET also lists `candidates`: enabled, unsuspended
 agents of the platform default teams, the only ones the admin page offers.
 Each PUT emits audit event `platform.home.updated`.
+The optional `show_trends` setting defaults to true, controls prompt rankings
+on both home layouts, and is preserved when omitted by an older PUT client.
+It is returned to administrators and in `/me/home`, and stored in the shared
+`platform_ui_settings.home_show_trends` column. It does not affect the marketplace.
+The optional `show_responsible_ai` setting follows the same rules (default
+true, preserved when omitted, returned to administrators and in `/me/home`,
+stored in `platform_ui_settings.home_show_responsible_ai`) and hides the
+responsible AI section on both home layouts.
+`GET /marketplace/prompts` accepts an optional `limit` from 1 to 500 (default
+500); the home ranking requests eight entries so database work is bounded.
 
 `GET /control-plane/v1/me/home` returns `HomeShowcaseResponse`: the layout and,
 in order, the featured agents the caller can chat with (enabled, unsuspended,
@@ -5465,8 +5521,8 @@ availability come from Control Plane's catalog and runtime access checks.
 
 ### Catalog search, title authorization, and ordering
 
-The catalog UI defaults to shared conversations with a recorded terminal
-failure. The catalog returns all distinct recorded failure categories in
+The catalog UI defaults to shared conversations and all recorded outcomes.
+The catalog returns all distinct recorded terminal failure categories in
 `outcomes`, with the representative failure first. Filters and text search
 match every recorded failure. When no turn failed, `outcomes` contains the
 latest recorded state. An admitted first turn with no final outcome is
@@ -5479,13 +5535,33 @@ and recorded outcome categories. Clients can provide matching localized
 outcome categories via `query_outcomes`. An exact support error reference can
 match any recorded failed turn. `user_display_name` includes the first and last
 name when available, with the username or ID as a fallback. Existing exact
-owner, team, consent, and time filters remain supported. Keyset pages use the
+owner, team, consent, and time filters remain supported. The personal-spaces
+filter matches the personal team ID prefix and can be combined with named team
+IDs. The technical-failures filter excludes content policy blocks. Keyset pages use the
 selected sort and conversation ID. A cursor records the anchor's revision without including a title. A
 missing or changed anchor returns `409 stale_trace_cursor`, and the catalog
 restarts from the first page with the current filter and selection.
 Catalog rows expose `has_active_consent` independently of effective `access`.
 The consent sort groups rows by active grants, including in the loopback
 profile where effective access can be local.
+
+The catalog accepts up to 200 rows per page. When requested, the catalog
+returns the total and the page's zero-based position in the same SQL snapshot
+for current keyset cursors. The legacy timestamp cursor omits the position.
+Each row counts distinct recorded exchanges visible in Control Plane. The count
+depends on capture and retained diagnostic history. A selection-only read uses
+the same filters and returns conversation IDs and effective access for up to
+50,000 matches. A larger selection asks the operator to refine the filters.
+The operator-only failures endpoint projects recorded error categories, content
+blocks, turn numbers and confirmed HTTP statuses for one conversation. It
+includes technical HTTP and tool errors from captured evidence and omits
+message and tool payloads. The catalog's optional `last_error_at` is the
+recorded start of the latest failed, interrupted, or blocked turn. Reports
+without a capture use the start recorded in the report. The `last_error` sort
+orders the filtered catalog by this field before pagination and puts nulls
+last in both directions. The row's `has_diagnostics` flag includes recovered
+HTTP and tool errors on completed turns so those details can open from the
+result badge.
 
 The trace detail response includes the conversation's team name and signed
 uploaded image URL, agent instance ID, source template key, role and
@@ -5601,6 +5677,13 @@ provider lanes keyed by HTTP attempt reference. Frame and header reads at
 require the registered runtime and current consent through the segment's saved
 end rank. Both services recheck access after reading the evidence. Authorized
 content exports include header JSON separately from raw frames.
+
+New provider lanes can include a bounded histogram of confirmed SSE relay
+intervals (`relay.counts_ms`) and a total count of confirmed pairs
+(`relay.pair_count`). A capture segment retains at most 2048 samples across
+its provider lanes. The metadata describes timing only and uses the existing
+operator access. The inspector merges the histogram counts for the requested
+lanes before taking the nearest-rank P95.
 
 Captured timelines keep page starts on the lane summary. The
 `/sse-index/{exchange_id}/{ref}/{page}` operator route returns a bounded page
@@ -5829,8 +5912,17 @@ with an idempotent workflow ID. Temporal retries the Runtime copy up to three
 times. The queue is the configured lifecycle task queue with `-forks` appended
 and has two concurrent activity slots per worker replica. Temporal receives
 the target ID and retry generation, with copy settings stored in PostgreSQL.
-This feature requires the Temporal scheduler and Control Plane workload
-credentials. Deployments without them offer no fork anchors.
+Temporal delivery requires Control Plane workload credentials.
+
+Control Plane selects the backend just like Knowledge Flow ingestion
+(2026-12-12). With `scheduler.enabled: true` and `scheduler.backend: memory`,
+FastAPI runs a background task after the create or retry response. It claims
+the pending generation once in SQL, then calls the same Runtime copy and
+completion code. There is no polling worker or automatic redelivery after
+shutdown in this mode. The [single-user SQLite configuration](../ops/migrations/local-conversation-forks.md)
+uses private loopback credentials. In this mode, listing anchors, creating
+a fork and retrying preparation also require a loopback peer and host
+(403 otherwise). Disabling the scheduler hides fork anchors.
 
 A reservation expires after five minutes, including when all workers are
 unavailable. The owner can retry a retryable failed target using
@@ -5839,3 +5931,16 @@ the previous workflow cannot publish readiness or overwrite the error.
 Deleting a fork closes its Runtime write fence before erasing the copied
 state. Runtime copy receipts support recovery after a commit with a lost
 response, including when the source has since been erased.
+
+## 78. Contract Notes - selectable KPI event store (2026-12-07)
+
+The KPI event store is OpenSearch (default) or PostgreSQL
+(`observability.kpi.postgres`), at most one per service. Presets read it through
+the engine-neutral `KPIQuery` (`fred_core/kpi/kpi_reader_structures.py`), so
+every `/kpi` preset and the KPI export answer on either store with unchanged
+request and response shapes. PostgreSQL rows live in the Control Plane's
+`kpi_events` table, migrated by its Alembic tree. Distinct counts and latency
+percentiles can differ between engines because OpenSearch uses estimates.
+The KPI backfill command writes to OpenSearch only. Keep both connections
+configured across a cutover or rollback while both retain identifiable events.
+Session erasure covers the retained history as well as the active store.

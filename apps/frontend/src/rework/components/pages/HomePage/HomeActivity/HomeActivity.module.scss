@@ -1,0 +1,88 @@
+/* Copyright Thales 2026 - SPDX-License-Identifier: Apache-2.0 */
+.activity {
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+  margin: 0 auto;
+  width: 100%;
+  max-width: 828px;
+}
+.header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  padding-top: 18px;
+}
+.pageTitle {
+  margin: 0;
+  color: var(--home-greeting-color, var(--on-surface));
+  font: var(--font-headline-medium-emphasized);
+  font-weight: 700;
+  font-size: 25px;
+}
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.sectionHeader {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+.sectionTitle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  color: var(--home-section-title-color, var(--on-surface));
+  font: var(--font-title-medium-emphasized);
+}
+.card {
+  border-radius: var(--radius-xs);
+  background: var(--surface-container);
+  padding: 16px;
+}
+.card p {
+  margin: 0;
+}
+.legend {
+  color: var(--on-surface-retreat);
+  font: var(--font-body-small);
+}
+.chart {
+  display: block;
+  width: 100%;
+  height: 180px;
+}
+.bar {
+  opacity: 0.75;
+  fill: var(--home-chart-bar, var(--primary));
+}
+.currentBar {
+  fill: var(--home-chart-current-bar, var(--secondary));
+}
+.chart text {
+  fill: var(--on-surface-retreat);
+  font: var(--font-label-small);
+}
+.columns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 12px;
+}
+.total {
+  color: var(--on-surface);
+  font: var(--font-headline-medium-emphasized);
+}
+@media (max-width: 1000px) {
+  .columns {
+    grid-template-columns: 1fr;
+  }
+}

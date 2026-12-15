@@ -43,7 +43,8 @@ function applicationFailClosedPlugin(classifyRequest: (requestUrl: string) => "p
 // https://vitejs.dev/config/
 const baseConfig = defineConfig({
   server: {
-    host: "0.0.0.0",
+    host: process.env.FRED_LOCAL_VITE_HOST || "0.0.0.0",
+    strictPort: Boolean(process.env.FRED_LOCAL_VITE_HOST),
     port: parseInt(process.env.VITE_PORT || "5173"),
     allowedHosts: (process.env.VITE_ALLOWED_HOSTS || "").split(",").filter(Boolean),
     proxy: {

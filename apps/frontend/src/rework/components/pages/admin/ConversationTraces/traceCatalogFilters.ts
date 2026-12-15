@@ -1,7 +1,7 @@
 // Copyright Thales 2026
 // SPDX-License-Identifier: Apache-2.0
 
-import { resolvePreset, type TimeRange } from "@shared/molecules/TimeRangeSelector/timeRange.types";
+import { resolvePreset, type TimePresetKey, type TimeRange } from "@shared/molecules/TimeRangeSelector/timeRange.types";
 import type {
   ListConversationTracesApiArg,
   TraceCatalogSort,
@@ -12,32 +12,30 @@ import { ANALYTICS_PRESETS } from "../AnalyticsPage/analyticsQuery";
 export type OutcomeFilter = NonNullable<ListConversationTracesApiArg["outcomes"]>[number];
 export type QuickStatus = "all" | "completed" | "failed";
 
-export const quickOutcomes: Record<QuickStatus, OutcomeFilter[]> = {
-  all: [],
-  completed: ["completed"],
-  failed: [
-    "content_policy_blocked",
-    "http_5xx",
-    "http_429",
-    "http_400",
-    "http_other_4xx",
-    "stream_interrupted",
-    "timeout_or_connection",
-    "context_limit",
-    "tool_or_capability",
-    "internal_or_unknown",
-    "failed",
-  ],
-};
-const quickStatuses = Object.keys(quickOutcomes) as QuickStatus[];
-export const outcomes: OutcomeFilter[] = [
+export const errorOutcomes: OutcomeFilter[] = [
+  "http_5xx",
+  "http_429",
+  "http_400",
+  "http_other_4xx",
+  "stream_interrupted",
+  "timeout_or_connection",
+  "context_limit",
+  "tool_or_capability",
+  "internal_or_unknown",
+  "failed",
+];
+export const normalOutcomes: OutcomeFilter[] = [
   "completed",
-  ...quickOutcomes.failed,
+  "content_policy_blocked",
   "in_progress",
   "stop_requested",
   "paused",
-  "unknown",
 ];
+const quickStatuses: QuickStatus[] = ["all", "completed", "failed"];
+export const outcomes: OutcomeFilter[] = [...errorOutcomes, ...normalOutcomes, "unknown"];
+export const TRACE_PRESETS: TimePresetKey[] = ["last24h", ...ANALYTICS_PRESETS];
+export const PERSONAL_SPACES_FILTER = "personal";
+export const tracePageSizes = [20, 50, 100, 200] as const;
 
 export const traceRefreshIntervals = [0, 30, 60, 300, 900, 1800] as const;
 
@@ -45,20 +43,25 @@ export function readTraceRefresh(params: URLSearchParams) {
   return traceRefreshIntervals.find((interval) => String(interval) === params.get("refresh")) ?? 300;
 }
 
-export function quickStatus(selected: OutcomeFilter[]): QuickStatus | undefined {
-  return quickStatuses.find((key) => {
-    const preset = quickOutcomes[key];
-    return preset.length === selected.length && preset.every((outcome) => selected.includes(outcome));
-  });
+export function readTracePageSize(params: URLSearchParams) {
+  return tracePageSizes.find((size) => String(size) === params.get("pageSize")) ?? 20;
 }
 
 const defaultPeriod = "last30d";
 const consents: TraceConsentFilter[] = ["shared", "all", "masked"];
-const sortFields = ["latest", "title", "user", "team", "outcome"] as const satisfies readonly TraceCatalogSort[];
+const sortFields = [
+  "latest",
+  "last_error",
+  "title",
+  "user",
+  "team",
+  "outcome",
+] as const satisfies readonly TraceCatalogSort[];
 export type CatalogSortField = (typeof sortFields)[number];
 export const defaultSort = { field: "latest", direction: "desc" } as const;
 
 type CatalogFilters = {
+  status: QuickStatus;
   statusOutcomes: OutcomeFilter[];
   consent: TraceConsentFilter;
   teamIds: string[];
@@ -67,7 +70,7 @@ type CatalogFilters = {
 };
 
 function parsePeriod(params: URLSearchParams, openedAt: number): TimeRange {
-  const presetKey = ANALYTICS_PRESETS.find((key) => key === params.get("period"));
+  const presetKey = TRACE_PRESETS.find((key) => key === params.get("period"));
   const offset = Number(params.get("offset"));
   const since = Date.parse(params.get("since") ?? "");
   const until = Date.parse(params.get("until") ?? "");
@@ -86,13 +89,14 @@ function parsePeriod(params: URLSearchParams, openedAt: number): TimeRange {
 }
 
 export function readCatalogFilters(params: URLSearchParams, openedAt: number): CatalogFilters {
-  const status = quickStatuses.find((key) => key === params.get("status")) ?? "failed";
+  const status = quickStatuses.find((key) => key === params.get("status")) ?? "all";
   const requested = new Set(params.getAll("outcome"));
   const explicitOutcomes = outcomes.filter((outcome) => requested.has(outcome));
   const requestedSort = params.get("sort") ?? defaultSort.field;
   const field = sortFields.find((field) => field === requestedSort);
   return {
-    statusOutcomes: explicitOutcomes.length ? explicitOutcomes : quickOutcomes[status],
+    status,
+    statusOutcomes: explicitOutcomes,
     consent: consents.find((value) => value === params.get("consent")) ?? "shared",
     teamIds: [...new Set(params.getAll("team").filter((id) => id.trim() && id.length <= 255))].slice(0, 500),
     period: parsePeriod(params, openedAt),
@@ -101,7 +105,7 @@ export function readCatalogFilters(params: URLSearchParams, openedAt: number): C
 }
 
 export function writeCatalogFilters(params: URLSearchParams, filters: CatalogFilters): URLSearchParams {
-  const { consent, period, sort, statusOutcomes, teamIds } = filters;
+  const { consent, period, sort, status, statusOutcomes, teamIds } = filters;
   const next = new URLSearchParams(params);
   for (const key of [
     "status",
@@ -117,18 +121,50 @@ export function writeCatalogFilters(params: URLSearchParams, filters: CatalogFil
   ]) {
     next.delete(key);
   }
-  const status = quickStatus(statusOutcomes);
-  if (!status) statusOutcomes.forEach((outcome) => next.append("outcome", outcome));
-  else if (status !== "failed") next.set("status", status);
-  if (consent !== "shared") next.set("consent", consent);
+  next.set("status", status);
+  if (statusOutcomes.length) statusOutcomes.forEach((outcome) => next.append("outcome", outcome));
+  else next.set("outcome", "all");
+  next.set("consent", consent);
   teamIds.forEach((id) => next.append("team", id));
-  if (period.presetKey && (period.presetKey !== defaultPeriod || period.offset)) next.set("period", period.presetKey);
+  if (!teamIds.length) next.set("team", "");
+  if (period.presetKey) next.set("period", period.presetKey);
   if (period.offset) next.set("offset", String(period.offset));
   if (!period.presetKey || period.offset) {
     next.set("since", period.since);
     next.set("until", period.until);
   }
-  if (sort.field !== defaultSort.field) next.set("sort", sort.field);
-  if (sort.direction !== defaultSort.direction) next.set("direction", sort.direction);
+  next.set("sort", sort.field);
+  next.set("direction", sort.direction);
   return next;
+}
+
+const preferenceFields = [
+  ["status"],
+  ["outcome"],
+  ["consent"],
+  ["team"],
+  ["period", "offset", "since", "until"],
+  ["sort", "direction"],
+  ["pageSize"],
+  ["refresh"],
+] as const;
+
+export function tracePreferenceParams(params: URLSearchParams) {
+  const stored = new URLSearchParams(params);
+  for (const key of [...stored.keys()]) {
+    if (!preferenceFields.some((field) => field.some((name) => name === key))) stored.delete(key);
+  }
+  return stored.toString();
+}
+
+export function withTracePreferences(params: URLSearchParams, preferences: string) {
+  const effective = new URLSearchParams(params);
+  const stored = new URLSearchParams(preferences);
+  for (const field of preferenceFields) {
+    if (field.some((name) => params.has(name))) continue;
+    for (const name of field) {
+      for (const value of stored.getAll(name)) effective.append(name, value);
+    }
+  }
+  return effective;
 }

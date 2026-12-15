@@ -112,11 +112,14 @@
 /* Short one-line summary of what the agent does (#2076) — distinct from the
    longer `agentDescription` below. */
 .agentRole {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: var(--agent-role-lines, 1);
   overflow: hidden;
   color: var(--agent-meta-color);
   font: var(--font-body-medium);
   text-overflow: ellipsis;
-  white-space: nowrap;
+  white-space: normal;
 }
 
 // A suspension already spells out what broke and how to fix it, so it reads as
@@ -151,7 +154,7 @@
   display: -webkit-box;
   flex-shrink: 0;
   min-width: 0;
-  -webkit-line-clamp: 3;
+  -webkit-line-clamp: var(--agent-description-lines, 3);
   color: var(--agent-description-color);
   -webkit-box-orient: vertical;
   overflow: hidden;

@@ -234,6 +234,7 @@ class _FakeAgentInstanceStore:
         updated_by: str | None = None,
         recommended_capability_id: str | None = None,
         keep_stored_recommendation: bool = False,
+        keep_stored_inherited_exclusions: bool = False,
     ) -> AgentInstanceRecord | None:
         record = next(
             (
@@ -258,6 +259,12 @@ class _FakeAgentInstanceStore:
                         "recommended_chat_profile_id": (
                             record.tuning.recommended_chat_profile_id
                         )
+                    }
+                )
+            if keep_stored_inherited_exclusions:
+                tuning = tuning.model_copy(
+                    update={
+                        "excluded_inherited_capability_ids": record.tuning.excluded_inherited_capability_ids
                     }
                 )
             record.tuning = tuning
@@ -1816,6 +1823,7 @@ async def test_team_agent_templates_aggregates_runtime_catalog(
             "default_tuning_fields": [],
             "available_capabilities": [],
             "supports_capabilities": True,
+            "inherited_capability_ids": [],
             "default_capability_ids": [],
         }
     ]
@@ -1849,9 +1857,11 @@ async def test_team_agent_instances_returns_managed_identity(
             "status": "enabled",
             "created_by": "internal-admin",
             "tuning_field_values": {},
+            "excluded_inherited_capability_ids": [],
+            "inherited_capability_ids": [],
+            "capability_config": {},
             "runtime_status": "unavailable",
             "catalog_warnings": [],
-            "capability_config": {},
         }
     ]
 
@@ -3300,6 +3310,11 @@ def _patch_runtime_erase_ok(monkeypatch: pytest.MonkeyPatch) -> None:
     removes the session), stub the runtime resolution + calls to succeed.
     """
 
+    monkeypatch.setattr(
+        "control_plane_backend.app.context.ApplicationContext.get_service_bearer",
+        AsyncMock(return_value="Bearer workload"),
+    )
+
     async def _resolve(
         self: Any,
         *,
@@ -3507,6 +3522,8 @@ def _build_erasure_deps(
     `team_wiki_store` is the WIKI-05 addition; defaults to a fake that rejects
     nothing rather than `None`, since that step now runs unconditionally.
     """
+    if configuration and not hasattr(configuration.platform, "knowledge_flow_base_url"):
+        configuration.platform.knowledge_flow_base_url = "http://knowledge.internal"
     runtime_http_client: Any = None
 
     def _get_runtime_http_client() -> Any:
@@ -3545,11 +3562,13 @@ def _build_erasure_deps(
         get_team_wiki_store=lambda: team_wiki_store or _FakeTeamWikiStore(),  # type: ignore[arg-type,return-value]
         get_kpi_writer=lambda: None,  # type: ignore[arg-type,return-value]
         get_kpi_store=lambda: kpi_store,  # type: ignore[arg-type,return-value]
+        get_kpi_stores_for_erasure=lambda: (lambda: kpi_store,),  # type: ignore[arg-type,return-value]
         get_policy_catalog=lambda: policy_catalog,  # type: ignore[arg-type,return-value]
         get_purge_queue_store=lambda: purge_queue_store,  # type: ignore[arg-type,return-value]
         get_task_service=lambda: task_service or _NoopTaskService(),  # type: ignore[arg-type,return-value]
         get_platform_bootstrap_store=lambda: None,  # type: ignore[arg-type,return-value]
         get_runtime_http_client=_get_runtime_http_client,
+        get_service_bearer=AsyncMock(return_value="Bearer workload"),
     )
 
 
@@ -3652,8 +3671,13 @@ def _make_runtime_client(
         async def delete(
             self, url: str, *, headers: dict[str, str], auth: httpx.Auth | None = None
         ) -> httpx.Response:
-            self.calls.append((url, headers))
             request = httpx.Request("DELETE", url, headers=headers)
+            if "/internal/conversation-fork/office/" in url:
+                assert headers == {"Authorization": "Bearer workload"}
+                if self.filesystem_failure == "exports":
+                    return httpx.Response(503, request=request)
+                return httpx.Response(204, request=request)
+            self.calls.append((url, headers))
             if "/agents/checkpoints/" in url:
                 if self.checkpoint_error:
                     return httpx.Response(502, text="boom", request=request)
@@ -4008,7 +4032,7 @@ async def test_erase_session_history_failure_isolated_others_still_erased(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    "filesystem_failure", ["false", "malformed", "http", "network"]
+    "filesystem_failure", ["false", "malformed", "http", "network", "exports"]
 )
 async def test_erase_session_filesystem_failure_retains_history_and_retries(
     monkeypatch: pytest.MonkeyPatch,
@@ -4058,7 +4082,12 @@ async def test_erase_session_filesystem_failure_retains_history_and_retries(
     )
 
     first_by_store = {result.store: result for result in first.stores}
-    assert first_by_store[STORE_CONVERSATION_FILESYSTEM].ok is False
+    failed_store = (
+        "workspace_exports"
+        if filesystem_failure == "exports"
+        else STORE_CONVERSATION_FILESYSTEM
+    )
+    assert first_by_store[failed_store].ok is False
     assert first_by_store["runtime_history"].ok is False
     assert "skipped" in (first_by_store["runtime_history"].error or "")
     assert first_by_store["session_metadata"].ok is False
@@ -4517,7 +4546,8 @@ async def test_erase_session_kpi_failure_isolated_others_still_erased(
         ConversationErasureService,
     )
 
-    kpi_store = _FakeKPIStore(fail=True)
+    kpi_store = _FakeKPIStore(updated=3)
+    historical_kpi_store = _FakeKPIStore(fail=True)
     runtime_calls: list[tuple[str, dict[str, str]]] = []
     monkeypatch.setattr(
         "control_plane_backend.sessions.erasure_service.httpx.AsyncClient",
@@ -4537,6 +4567,9 @@ async def test_erase_session_kpi_failure_isolated_others_still_erased(
         configuration=_runtime_config(runtime_id="runtime-a"),
         kpi_store=kpi_store,
     )
+    deps.get_kpi_stores_for_erasure = (  # type: ignore[assignment]
+        lambda: (lambda: kpi_store, lambda: historical_kpi_store)
+    )
     receipt = await ConversationErasureService(deps).erase_session(
         team_id=TeamId("personal"),
         session_id="session-1",
@@ -4548,6 +4581,8 @@ async def test_erase_session_kpi_failure_isolated_others_still_erased(
     # The failing store is isolated…
     assert by_store[STORE_KPI].ok is False
     assert by_store[STORE_KPI].error is not None
+    assert by_store[STORE_KPI].deleted_count == 3
+    assert kpi_store.calls == historical_kpi_store.calls == ["session-1"]
     # …the others still completed, but metadata is retained (deleted last, only
     # on full success) so the erase stays retryable.
     assert by_store["session_metadata"].ok is False

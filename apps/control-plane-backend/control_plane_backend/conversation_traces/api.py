@@ -101,7 +101,10 @@ from control_plane_backend.app.container import ControlPlaneContainer
 from control_plane_backend.app.dependencies import get_application_container
 from control_plane_backend.common.avatar_image import is_uploaded_team_avatar_key
 from control_plane_backend.conversation_traces.capacity import TraceFlushInProgress
-from control_plane_backend.conversation_traces.catalog import StaleTraceCursor
+from control_plane_backend.conversation_traces.catalog import (
+    StaleTraceCursor,
+    TraceCatalogSelectionTooLarge,
+)
 from control_plane_backend.conversation_traces.exports import (
     build_trace_archive,
     trace_export_state,
@@ -117,6 +120,7 @@ from control_plane_backend.conversation_traces.schemas import (
     ManualTraceConsentRequest,
     TraceCatalogFilters,
     TraceCatalogSort,
+    TraceCatalogTurnFailure,
     TraceConsentGrant,
     TraceConsentRequest,
     TraceConsentState,
@@ -523,6 +527,8 @@ async def list_conversation_traces(
     ):
         raise HTTPException(422, "invalid_trace_time_range")
     if filters.cursor is not None:
+        if filters.selection_only:
+            raise HTTPException(422, "invalid_trace_cursor")
         try:
             prefix, value = filters.cursor.split("|", 1)
             if prefix == "v2":
@@ -559,6 +565,24 @@ async def list_conversation_traces(
         )
     except StaleTraceCursor as exc:
         raise HTTPException(409, "stale_trace_cursor") from exc
+    except TraceCatalogSelectionTooLarge as exc:
+        raise HTTPException(413, "trace_selection_too_large") from exc
+
+
+@router.get(
+    "/admin/conversation-traces/{session_id}/failures",
+    operation_id="list_conversation_trace_failures",
+)
+async def list_conversation_trace_failures(
+    session_id: Annotated[str, Path(min_length=1, max_length=255)],
+    container: Container,
+    _user: Operator,
+    response: Response,
+) -> list[TraceCatalogTurnFailure]:
+    response.headers["Cache-Control"] = "no-store"
+    return await container.get_conversation_trace_store().catalog_turn_failures(
+        session_id
+    )
 
 
 @router.put(

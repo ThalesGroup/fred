@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""`web_research_summary` classification; the OpenSearch client is faked."""
+"""`web_research_summary` classification; the KPI store is faked."""
 
 from __future__ import annotations
 
@@ -21,6 +21,7 @@ from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
+from _kpi_test_doubles import TEAMS, QueryStore, filters
 from control_plane_backend.capabilities import enablement
 from control_plane_backend.kpi.presets import web_research_summary as module
 from control_plane_backend.kpi.presets.web_research_summary import (
@@ -30,6 +31,7 @@ from control_plane_backend.kpi.presets.web_research_summary import (
 )
 from fred_core import ORGANIZATION_ID, RebacDisabledResult, RelationType
 from fred_core.common import TeamId
+from fred_core.kpi.kpi_reader_structures import KPIQuery, KPIRow
 from fred_core.security.models import Resource
 from fred_core.security.rebac.rebac_engine import RebacReference, Relation
 
@@ -37,36 +39,25 @@ SINCE = datetime(2026, 10, 1, tzinfo=timezone.utc)
 UNTIL = SINCE + timedelta(days=7)
 
 
-class _FakeClient:
-    def __init__(self) -> None:
-        self.body: dict[str, Any] = {}
-
-    def search(self, *, index: str, body: dict[str, Any]) -> dict[str, Any]:
-        del index
-        self.body = body
-        return {
-            "hits": {"total": {"value": 120}},
-            "aggregations": {
-                "unique_users": {"value": 9},
-                "p95": {"values": {"95.0": 1834.6}},
-                "billable": {"doc_count": 100, "usd": {"value": 0.5}},
-                "errors": {"doc_count": 12},
-                "by_tool": {
-                    "buckets": [
-                        {"key": "web_search", "doc_count": 100},
-                        {"key": "fetch_url", "doc_count": 20},
-                    ]
-                },
-                "by_reason": {
-                    "buckets": [
-                        {"key": "unsafe_destination", "doc_count": 4},
-                        {"key": "response_too_large", "doc_count": 1},
-                        {"key": "busy", "doc_count": 3},
-                        {"key": "provider_failed", "doc_count": 4},
-                    ]
-                },
-            },
-        }
+def _answer(q: KPIQuery) -> list[KPIRow]:
+    summary = {
+        "users": 9,
+        "p95": 1834.6,
+        "billable": 100,
+        "usd": 0.5,
+        "errors": 12,
+        "searches": 100,
+        "fetches": 20,
+        "reason_unsafe_destination": 4,
+        "reason_response_too_large": 1,
+        "reason_busy": 3,
+        "reason_provider_failed": 4,
+    }
+    return [
+        KPIRow(
+            count=120, values={agg.alias: summary.get(agg.alias, 0) for agg in q.select}
+        )
+    ]
 
 
 @pytest.fixture
@@ -84,8 +75,7 @@ def enabled(monkeypatch: pytest.MonkeyPatch) -> dict[str, bool]:
 async def test_summary_splits_blocked_saturated_and_failed_and_scopes_team(
     enabled: dict[str, bool],
 ) -> None:
-    client = _FakeClient()
-    store = SimpleNamespace(client=client, index="kpi")
+    store = QueryStore(_answer)
     result = await query_web_research_summary(
         cast(Any, store),
         user=cast(Any, None),
@@ -101,9 +91,15 @@ async def test_summary_splits_blocked_saturated_and_failed_and_scopes_team(
     assert result.estimated_cost_eur == pytest.approx(0.4464, abs=1e-4)
     assert (result.blocked, result.saturated, result.failed) == (5, 3, 4)
     assert (result.unique_users, result.p95_ms) == (9, 1835)
-    assert {"terms": {"dims.team_id": ["team-a", "team-b"]}} in client.body["query"][
-        "bool"
-    ]["filter"]
+    assert [(reason.label, reason.value) for reason in result.by_reason] == [
+        ("provider_failed", 4),
+        ("unsafe_destination", 4),
+        ("busy", 3),
+        ("response_too_large", 1),
+    ]
+    teams = TEAMS.model_copy(update={"values": ["team-a", "team-b"]})
+    assert len(store.queries) == 1
+    assert teams in filters(store.queries[0].where)
     # Observers see the Technical tab: no admin-only flag is left.
     assert not hasattr(WEB_RESEARCH_SUMMARY_PRESET, "platform_admin_only")
 
@@ -113,9 +109,9 @@ async def test_summary_is_empty_and_unavailable_when_disabled(
     enabled: dict[str, bool],
 ) -> None:
     enabled["on"] = False
-    client = _FakeClient()
+    store = QueryStore(_answer)
     result = await query_web_research_summary(
-        cast(Any, SimpleNamespace(client=client, index="kpi")),
+        cast(Any, store),
         user=cast(Any, None),
         since=SINCE,
         until=UNTIL,
@@ -127,7 +123,7 @@ async def test_summary_is_empty_and_unavailable_when_disabled(
         0.0,
         [],
     )
-    assert client.body == {}  # no KPI search at all
+    assert store.queries == []  # no KPI query at all
 
 
 def _relation(relation: RelationType, subject: RebacReference) -> Relation:

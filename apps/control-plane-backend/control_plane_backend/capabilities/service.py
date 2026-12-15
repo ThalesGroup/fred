@@ -48,6 +48,10 @@ from fred_sdk.contracts.capability.manifest import (
 )
 
 from control_plane_backend.app.feature_flags import is_feature_enabled
+from control_plane_backend.capabilities.agent_defaults import (
+    list_agent_defaults,
+    save_agent_default,
+)
 from control_plane_backend.capabilities.catalog import (
     aggregate_capability_catalog,
     model_display_name_overrides,
@@ -56,6 +60,7 @@ from control_plane_backend.capabilities.catalog import (
 from control_plane_backend.capabilities.enablement import (
     ORG_REF,
     CapabilityNotFound,
+    CapabilitySettingsInvalid,
     ReasoningNotSupported,
     cap_ref,
     disable_capability_for_team,
@@ -79,6 +84,7 @@ from control_plane_backend.capabilities.impact import (
     resolve_availability_for_team,
 )
 from control_plane_backend.capabilities.schemas import (
+    CapabilityAgentDefaultResult,
     CapabilityDefaultOnResult,
     CapabilityEnablementItem,
     CapabilityEnablementList,
@@ -326,6 +332,7 @@ async def _build_enablement_item(
     total_personal_space_count: int,
     impact: Mapping[str, CapabilityImpact],
     reasoning_enabled_ids: frozenset[str],
+    agent_defaults: frozenset[str] = frozenset(),
     universal_chat_profile_ids: frozenset[str] = frozenset(),
     display_name_overrides: Mapping[str, str] | None = None,
 ) -> CapabilityEnablementItem:
@@ -372,6 +379,9 @@ async def _build_enablement_item(
         icon=entry.icon,
         team_scope=entry.team_scope,
         default_on=default_on,
+        agent_default=True
+        if entry.id in agent_defaults
+        else (False if entry.supports_default_activation else None),
         enabled_team_ids=enabled_team_ids,
         disabled_team_ids=disabled_team_ids,
         total_team_count=total_team_count,
@@ -478,7 +488,7 @@ async def list_capability_enablement(
             total_personal_space_count,
             impact,
             reasoning_enabled_ids,
-            display_name_overrides,
+            (display_name_overrides, agent_defaults),
         ) = await asyncio.gather(
             aggregate_capability_catalog(deps),
             count_all_collaborative_teams(deps.team_dependencies),
@@ -487,7 +497,9 @@ async def list_capability_enablement(
             # REASON-01 §5: one table read for the whole list, joined per row
             # below — never a query per model.
             deps.get_model_reasoning_store().list_enabled_model_ids(),
-            model_display_name_overrides(deps),
+            asyncio.gather(
+                model_display_name_overrides(deps), list_agent_defaults(deps)
+            ),
         )
         universal_chat_profile_ids = (
             await universally_available_chat_model_profile_ids(deps)
@@ -495,6 +507,7 @@ async def list_capability_enablement(
             else frozenset()
         )
     reasoning_enabled_ids = frozenset(reasoning_enabled_ids)
+    inherited_ids = frozenset(agent_defaults)
     # Per-row ReBAC reads are independent across rows too (#2089) — gather
     # every row's build instead of awaiting them one at a time. #2181: each
     # row's build is now also a single cached `list_direct_relations` Read
@@ -511,6 +524,7 @@ async def list_capability_enablement(
                     total_personal_space_count=total_personal_space_count,
                     impact=impact,
                     reasoning_enabled_ids=reasoning_enabled_ids,
+                    agent_defaults=inherited_ids,
                     universal_chat_profile_ids=universal_chat_profile_ids,
                     display_name_overrides=display_name_overrides,
                 )
@@ -805,6 +819,30 @@ async def set_default_on(
         revived_instances=revived,
         reasoning_disabled=reasoning_disabled,
     )
+
+
+async def set_agent_default(
+    *,
+    user: KeycloakUser,
+    capability_id: str,
+    enabled: bool,
+    deps: ProductServiceDependencies,
+) -> CapabilityAgentDefaultResult:
+    await _require_can_manage(_rebac(deps), user, capability_id, deps=deps)
+    if enabled:
+        entry = _catalog_entry(await aggregate_capability_catalog(deps), capability_id)
+        if not entry.supports_default_activation or entry.kind != "tool":
+            raise CapabilitySettingsInvalid(
+                f"Capability {capability_id!r} cannot be inherited by agents."
+            )
+    await save_agent_default(deps, capability_id, enabled)
+    logger.info(
+        "[capability-default] capability=%s enabled=%s by=%s",
+        capability_id,
+        enabled,
+        user.uid,
+    )
+    return CapabilityAgentDefaultResult(capability_id=capability_id, enabled=enabled)
 
 
 async def set_model_display_name(

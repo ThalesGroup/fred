@@ -76,6 +76,9 @@ jobs:
       - name: Install dependencies (fred-capability-spreadsheet)
         run: uv sync
         working-directory: libs/capabilities/fred-capability-spreadsheet
+      - name: Install dependencies (fred-capability-technical-diagram)
+        run: uv sync
+        working-directory: libs/capabilities/fred-capability-technical-diagram
 
       - name: Check single Alembic head per tree
         run: make db-check-combined-heads
@@ -122,6 +125,9 @@ jobs:
       - name: Install dependencies (fred-capability-spreadsheet)
         run: uv sync
         working-directory: libs/capabilities/fred-capability-spreadsheet
+      - name: Install dependencies (fred-capability-technical-diagram)
+        run: uv sync
+        working-directory: libs/capabilities/fred-capability-technical-diagram
 
       - name: Run combined SQLite migration checks
         run: make db-check-combined-sqlite
@@ -168,6 +174,9 @@ jobs:
       - name: Install dependencies (fred-capability-spreadsheet)
         run: uv sync
         working-directory: libs/capabilities/fred-capability-spreadsheet
+      - name: Install dependencies (fred-capability-technical-diagram)
+        run: uv sync
+        working-directory: libs/capabilities/fred-capability-technical-diagram
 
       - name: Run combined PostgreSQL migration checks
         run: make db-check-combined-postgres

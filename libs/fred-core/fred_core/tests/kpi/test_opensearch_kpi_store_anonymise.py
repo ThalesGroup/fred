@@ -33,7 +33,9 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, cast
 
+import pytest
 from fred_core.kpi.opensearch_kpi_store import OpenSearchKPIStore
+from opensearchpy import NotFoundError
 
 
 class _FakeOpenSearchClient:
@@ -84,6 +86,33 @@ def _store_with(docs: List[Dict[str, Any]]) -> OpenSearchKPIStore:
     store.index = "kpi"
     store.client = _FakeOpenSearchClient(docs)  # type: ignore[assignment]
     return store
+
+
+def test_erasure_of_missing_index_requires_no_provisioning(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    store = _store_with([])
+
+    def missing(**kwargs: Any) -> None:
+        raise NotFoundError(404, "index_not_found_exception", {})
+
+    monkeypatch.setattr(store.client, "update_by_query", missing)
+    assert store.anonymise_for_session("session-1") == 0
+
+
+@pytest.mark.parametrize(
+    "partial",
+    [{"version_conflicts": 1}, {"timed_out": True}, {"failures": [{"status": 500}]}],
+)
+def test_partial_erasure_response_requires_retry(
+    monkeypatch: pytest.MonkeyPatch, partial: dict[str, Any]
+) -> None:
+    store = _store_with([])
+    monkeypatch.setattr(
+        store.client, "update_by_query", lambda **kwargs: {"updated": 1, **partial}
+    )
+    with pytest.raises(RuntimeError, match="KPI erasure incomplete"):
+        store.anonymise_for_session("session-1")
 
 
 def test_anonymise_for_session_nulls_identifiers_and_keeps_row_count() -> None:

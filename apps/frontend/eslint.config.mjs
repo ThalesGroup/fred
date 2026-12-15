@@ -23,6 +23,7 @@ import tsPlugin from "@typescript-eslint/eslint-plugin";
 import reactHooks from "eslint-plugin-react-hooks";
 
 export default [
+  { ignores: ["public/technical-diagram/vendor/**"] },
   {
     files: ["src/**/*.ts", "src/**/*.tsx"],
     languageOptions: {
@@ -57,9 +58,8 @@ export default [
     },
   },
   {
-    // Served as-is from public/ (theme-boot.js runs before the bundle), never
-    // transpiled: parsing as ES5 makes any newer syntax a lint error.
-    files: ["public/**/*.js"],
+    // Theme setup runs before the bundle and must parse as ES5.
+    files: ["public/theme-boot.js"],
     languageOptions: {
       ecmaVersion: 5,
       sourceType: "script",

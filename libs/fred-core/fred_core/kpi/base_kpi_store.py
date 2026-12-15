@@ -22,8 +22,8 @@ Why this exists in Fred:
 - We want **one emission API** (KPIWriter) that can plug into **many backends**
   (OpenSearch, Prometheus/Remote Write, ClickHouse, CSV for tests, etc.).
 - Backends differ in capabilities, so we keep the store interface minimal but
-  sufficient: readiness, single-event ingest, bulk ingest, and a *best-effort*
-  query API for dashboards/health checks.
+  sufficient: readiness, single-event ingest, bulk ingest, and one
+  engine-neutral query the dashboards read through.
 
 Key ideas:
 - `BaseKPIStore` is a `Protocol` (static duck-typing) → implementations don’t
@@ -60,8 +60,8 @@ class BaseKPIStore(Protocol):
     Implementation notes:
     - Implementers should be idempotent and fast for `index_event`.
     - `bulk_index` is for throughput (batching) when the caller can coalesce.
-    - `query` is intentionally generic (best-effort); some backends may
-      implement only a subset of filtering/aggregation.
+    - `query` takes the same `KPIQuery` on every backend, so readers never
+      depend on a store's own query language.
     """
 
     def ensure_ready(self) -> None:
@@ -92,10 +92,15 @@ class BaseKPIStore(Protocol):
         ...
 
     def query(self, q: KPIQuery) -> KPIQueryResult:
-        """Run a best-effort query over stored metrics.
+        """Answer an engine-neutral read (see `kpi_reader_structures`).
 
-        Design:
-        - Used by internal dashboards, health checks, or lightweight analytics.
-        - Not intended to replace BI/ELT; keep semantics simple and documented.
+        Blocking: async callers run it in a worker thread. A store that keeps
+        no events returns no rows.
         """
         ...
+
+    def anonymise_for_session(self, session_id: str) -> int:
+        """Remove the session's personal identifiers from its events and return
+        how many were changed; idempotent. A store keeping no events returns 0.
+        A store that cannot fails here, so erasure never reports a false success."""
+        raise RuntimeError(f"{type(self).__name__} cannot anonymise KPI events")

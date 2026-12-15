@@ -15,6 +15,7 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import ButtonGroup from "@shared/atoms/ButtonGroup/ButtonGroup.tsx";
+import Button from "@shared/atoms/Button/Button.tsx";
 import {
   canUseWelcomeName,
   localWelcomeTime,
@@ -30,8 +31,10 @@ import TopAgents from "./TopAgents/TopAgents.tsx";
 import TopTeams from "./TopTeams/TopTeams.tsx";
 import MarketplaceTopPrompts from "./MarketplaceTopPrompts/MarketplaceTopPrompts.tsx";
 import AdvancedQuickAccess from "./AdvancedQuickAccess/AdvancedQuickAccess.tsx";
+import HomeActivity from "./HomeActivity/HomeActivity.tsx";
 import { useMyHomeQuery } from "../../../../slices/controlPlane/controlPlaneApiEnhancements";
 import { useFrontendBootstrap } from "../../../../hooks/useFrontendBootstrap";
+import { useFrontendProperties } from "../../../../hooks/useFrontendProperties";
 import styles from "./HomePage.module.scss";
 
 /** Days a home-page statistic is scoped to, chosen by the header selector. */
@@ -56,6 +59,7 @@ function homeSalutation({ weekday, moment }: ReturnType<typeof localWelcomeTime>
  */
 export default function HomePage() {
   const { t } = useTranslation();
+  const { siteDisplayName } = useFrontendProperties();
   // The bootstrap username can be an opaque identifier.
   const firstName = canUseWelcomeName("home") ? KeyCloakService.GetUserGivenName()?.trim() : undefined;
   const [{ date, timeZone, moment, salutationKey }] = useState(() => {
@@ -65,6 +69,10 @@ export default function HomePage() {
   const salutation = t(`rework.home.salutations.${salutationKey}`, { date, formatParams: { date: { timeZone } } });
   const greetingKey = firstName ? "rework.home.greetingNamed" : "rework.home.greeting";
   const greeting = t(greetingKey, { name: firstName, salutation });
+  const advancedGreetingKey = firstName ? "rework.home.advanced.welcomeNamed" : "rework.home.advanced.welcome";
+  const advancedGreeting = t(advancedGreetingKey, { name: firstName, siteDisplayName });
+  const advancedGreetingUsesName =
+    Boolean(firstName) && advancedGreeting !== t(advancedGreetingKey, { name: "", siteDisplayName });
   // Themes can omit either variable from the visible heading.
   const greetingUsesTime = salutationKey === moment && greeting !== t(greetingKey, { name: firstName, salutation: "" });
   const greetingUsesName = Boolean(firstName) && greeting !== t(greetingKey, { name: "", salutation });
@@ -79,57 +87,74 @@ export default function HomePage() {
   // Activity metrics need KPI presets; cleanup stays available in Quick access.
   const { bootstrap, isLoading: bootstrapLoading } = useFrontendBootstrap();
   const kpiAvailable = bootstrap?.kpi_analytics_available === true;
-  const tabs: HomeTab[] = kpiAvailable ? ["quickAccess", "activity", "trending"] : ["quickAccess", "trending"];
-  const tab = tabs.includes(selectedTab) ? selectedTab : "quickAccess";
-  const showPeriod = tab !== "quickAccess";
-
   // Platform-wide mode set on the admin "Interface" page; any failure keeps the classic home.
   // Refetched on each visit: agents may have changed since (no reload in a single-page app).
   const { data: home, isLoading: homeLoading } = useMyHomeQuery(undefined, { refetchOnMountOrArgChange: true });
   const advanced = home?.layout === "advanced";
+  const showTrends = home?.show_trends === true;
+  const showResponsibleAi = home?.show_responsible_ai === true;
+  const tabs: HomeTab[] = kpiAvailable
+    ? ["quickAccess", "activity", ...(showTrends ? ["trending" as const] : [])]
+    : ["quickAccess", ...(showTrends ? ["trending" as const] : [])];
+  const tab = tabs.includes(selectedTab) ? selectedTab : "quickAccess";
+  const showPeriod = tab === "activity";
+
+  const periodControl = (
+    <ButtonGroup
+      size="small"
+      color="secondary"
+      variant="radio"
+      aria-label={t("rework.home.period.label")}
+      selectedIndex={periodIndex}
+      onSelectedIndexChange={setPeriodIndex}
+      items={PERIODS.map((days) => ({
+        label: t("rework.home.period.days", { count: days }),
+        title: t(`rework.home.period.d${days}`),
+      }))}
+    />
+  );
 
   useEffect(() => {
     if (tab !== "quickAccess" || homeLoading) return;
-    setHomeGreetingUsedTime(greetingUsesTime);
-    if (greetingUsesName) rememberWelcomeName("home");
-  }, [greetingUsesName, greetingUsesTime, homeLoading, tab]);
+    setHomeGreetingUsedTime(!advanced && greetingUsesTime);
+    if (advanced ? advancedGreetingUsesName : greetingUsesName) rememberWelcomeName("home");
+  }, [advanced, advancedGreetingUsesName, greetingUsesName, greetingUsesTime, homeLoading, tab]);
 
   return (
     // Fills the shell card (no shell inset), so the scrollbar sits at the card's right edge.
     <div className={styles.scroller} data-shell-inset="none">
       <div className={styles.page} data-layout={advanced ? "advanced" : "classic"}>
-        <header className={styles.header}>
-          <ButtonGroup
-            size={advanced ? "medium" : "2xs"}
-            color="secondary"
-            variant="radio"
-            aria-label={t("rework.home.tabs.aria")}
-            selectedIndex={tabs.indexOf(tab)}
-            onSelectedIndexChange={(index) => setSelectedTab(tabs[index] ?? "quickAccess")}
-            items={tabs.map((key) => ({ label: t(`rework.home.tabs.${key}`) }))}
-          />
-          {!showPeriod && advanced && (
-            <div className={styles.periodSlot}>
-              <HomeSearch compact />
-            </div>
-          )}
-          {showPeriod && (
-            <div className={styles.periodSlot}>
-              <ButtonGroup
-                size="small"
-                color="secondary"
-                variant="radio"
-                aria-label={t("rework.home.period.label")}
-                selectedIndex={periodIndex}
-                onSelectedIndexChange={setPeriodIndex}
-                items={PERIODS.map((days) => ({
-                  label: t("rework.home.period.days", { count: days }),
-                  title: t(`rework.home.period.d${days}`),
-                }))}
-              />
-            </div>
-          )}
-        </header>
+        {!advanced && (
+          <header className={styles.header}>
+            <ButtonGroup
+              size="2xs"
+              color="secondary"
+              variant="radio"
+              aria-label={t("rework.home.tabs.aria")}
+              selectedIndex={tabs.indexOf(tab)}
+              onSelectedIndexChange={(index) => setSelectedTab(tabs[index] ?? "quickAccess")}
+              items={tabs.map((key) => ({ label: t(`rework.home.tabs.${key}`) }))}
+            />
+            {showPeriod && <div className={styles.periodSlot}>{periodControl}</div>}
+          </header>
+        )}
+
+        {/* Advanced home: secondary views open in place, with a back button on its own line. */}
+        {advanced && tab !== "quickAccess" && (
+          <div className={styles.backRow}>
+            <Button
+              type="button"
+              size="small"
+              color="on-surface-retreat"
+              variant="text"
+              icon={{ category: "outlined", type: "arrow_back" }}
+              className={styles.backButton}
+              onClick={() => setSelectedTab("quickAccess")}
+            >
+              {t("rework.mainNav.home")}
+            </Button>
+          </div>
+        )}
 
         {/* Only the active tab mounts, so a tab's queries fire when it's opened. */}
         {/* Empty while the mode loads, so the classic home never flashes before the advanced one. */}
@@ -140,7 +165,11 @@ export default function HomePage() {
             featured={home?.featured ?? []}
             askAgent={home?.ask_agent}
             askMaxChars={home?.ask_max_chat_input_chars}
-            greeting={greeting}
+            greeting={advancedGreeting}
+            onShowActivity={kpiAvailable ? () => setSelectedTab("activity") : undefined}
+            period={period}
+            onShowTrends={showTrends ? () => setSelectedTab("trending") : undefined}
+            showResponsibleAi={showResponsibleAi}
           />
         )}
 
@@ -155,14 +184,19 @@ export default function HomePage() {
           </div>
         )}
 
-        {tab === "quickAccess" && !bootstrapLoading && !kpiAvailable && !homeLoading && (
-          <ResponsibleAiSection period={period} kpiAvailable={false} />
-        )}
+        {tab === "quickAccess" &&
+          !advanced &&
+          showResponsibleAi &&
+          !bootstrapLoading &&
+          !kpiAvailable &&
+          !homeLoading && <ResponsibleAiSection period={period} kpiAvailable={false} />}
 
-        {tab === "activity" && (
+        {tab === "activity" && advanced && <HomeActivity period={period} periodControl={periodControl} />}
+
+        {tab === "activity" && !advanced && (
           <>
             <ActivityKpis period={period} />
-            <ResponsibleAiSection period={period} />
+            {showResponsibleAi && <ResponsibleAiSection period={period} />}
             <div className={styles.cols}>
               <TopTeams period={period} />
               <TopAgents period={period} />
@@ -170,7 +204,7 @@ export default function HomePage() {
           </>
         )}
 
-        {tab === "trending" && <MarketplaceTopPrompts period={period} />}
+        {tab === "trending" && <MarketplaceTopPrompts />}
       </div>
     </div>
   );

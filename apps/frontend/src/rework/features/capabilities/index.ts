@@ -25,6 +25,7 @@ import { pptBuilderCapability } from "./ppt_builder/plugin";
 import { htmlArtifactCapability } from "./html_artifact/plugin";
 import { teamWikiCapability } from "./team_wiki/plugin";
 import { spreadsheetCapability } from "./spreadsheet/plugin";
+import { technicalDiagramCapability } from "./technical_diagram/plugin";
 import { wordTemplateCapability } from "./word_template/plugin";
 import { webResearchCapability } from "./web_research/plugin";
 
@@ -35,6 +36,7 @@ export const capabilityUiPlugins: readonly CapabilityUiPlugin[] = [
   htmlArtifactCapability,
   teamWikiCapability,
   spreadsheetCapability,
+  technicalDiagramCapability,
   wordTemplateCapability,
   webResearchCapability,
 ];

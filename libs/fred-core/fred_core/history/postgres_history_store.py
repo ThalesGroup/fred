@@ -46,7 +46,7 @@ import asyncio
 import json
 import logging
 import time
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from datetime import datetime, timezone
 from functools import partial
 from typing import TYPE_CHECKING, Any, List, cast
@@ -65,11 +65,15 @@ from sqlalchemy import (
     text,
     update,
 )
-from sqlalchemy.exc import IntegrityError
-from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
+from sqlalchemy.exc import DBAPIError, IntegrityError
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 from sqlalchemy.sql import Executable
 
 from fred_core.history.base_history_store import BaseHistoryStore
+from fred_core.history.conversation_search import (
+    ConversationSearchMatch,
+    select_message_matches,
+)
 from fred_core.history.history_models import (
     ManagedSessionWriteFenceRow,
     SessionEditingVersionRow,
@@ -313,6 +317,33 @@ class PostgresHistoryStore(BaseHistoryStore):
         )
         self._file_sql = BoundedSqlWork(file_write_slots, queued=2 * file_write_slots)
 
+    @property
+    def sessions(self) -> async_sessionmaker[AsyncSession]:
+        """Share the configured pool with conversation-owned capabilities."""
+        return self._sessions
+
+    async def conversation_target_options(
+        self, session_id: str, user_id: str, exchange_id: str
+    ) -> dict[str, Any]:
+        row = SessionHistoryRow
+        async with self._sessions() as session:
+            metadata = await session.scalar(
+                select(row.metadata_json)
+                .where(
+                    row.session_id == session_id,
+                    row.user_id == user_id,
+                    row.exchange_id == exchange_id,
+                    row.role == "user",
+                    row.channel == "final",
+                )
+                .order_by(row.rank)
+                .limit(1)
+            )
+        options = ((metadata or {}).get("extras") or {}).get(
+            "conversation_target_options"
+        )
+        return options if isinstance(options, dict) else {}
+
     # ------------------------------------------------------------------
     # Write
     # ------------------------------------------------------------------
@@ -358,15 +389,23 @@ class PostgresHistoryStore(BaseHistoryStore):
         pool_wait_start: float,
         *,
         fence_key: str | None = None,
+        expected_rows: int | None = None,
+        acquired_pool_ms: float | None = None,
     ) -> bool:
         await session.connection()
-        pool_wait_ms = (time.monotonic() - pool_wait_start) * 1000.0
+        pool_wait_ms = (
+            (time.monotonic() - pool_wait_start) * 1000.0
+            if acquired_pool_ms is None
+            else acquired_pool_ms
+        )
         sql_start = time.monotonic()
         if fence_key is not None and not await managed_session_writes_allowed(
             session, fence_key
         ):
             return False
-        await session.execute(upsert)
+        result = await session.execute(upsert)
+        if expected_rows is not None and len(result.all()) != expected_rows:
+            raise ValueError("A different exchange already owns these history ranks.")
         record_persist_metrics(
             self._kpi,
             store="history",
@@ -386,6 +425,7 @@ class PostgresHistoryStore(BaseHistoryStore):
         *,
         fork_checkpoint_id: str | None = None,
         fork_settings: dict[str, JsonValue] | None = None,
+        require_same_exchange: bool = False,
     ) -> Executable:
         rows = []
         for msg in messages:
@@ -423,7 +463,13 @@ class PostgresHistoryStore(BaseHistoryStore):
             SessionHistoryRow.role == Role.assistant.value,
             SessionHistoryRow.channel == Channel.final.value,
         )
-        return stmt.on_conflict_do_update(
+        same_exchange = SessionHistoryRow.exchange_id == stmt.excluded.exchange_id
+        published = (
+            SessionHistoryRow.metadata_json["extras"]["published_parts"]
+            .as_boolean()
+            .is_(True)
+        )
+        upsert = stmt.on_conflict_do_update(
             index_elements=["session_id", "user_id", "rank"],
             set_={
                 **{
@@ -447,6 +493,14 @@ class PostgresHistoryStore(BaseHistoryStore):
                 ),
                 "fork_copy_source_session_id": None,
             },
+            where=same_exchange
+            if require_same_exchange
+            else (same_exchange | ~published),
+        )
+        return (
+            upsert.returning(SessionHistoryRow.rank)
+            if require_same_exchange
+            else upsert
         )
 
     async def save_managed_turn(
@@ -461,48 +515,95 @@ class PostgresHistoryStore(BaseHistoryStore):
         fork_settings: dict[str, JsonValue] | None = None,
         capture_fork_settings: Callable[[AsyncSession], Awaitable[dict[str, JsonValue]]]
         | None = None,
+        publish_parts: Callable[[AsyncSession], Awaitable[None]] | None = None,
+        require_same_exchange: bool = False,
     ) -> bool:
         """Store a managed result under the same fence as checkpoint writes."""
         if not messages:
             return True
+        strict_ranks = require_same_exchange or publish_parts is not None
         async with runtime_stage_timer(self._kpi, "history_terminal"):
             pool_wait_start = time.monotonic()
-            async with self._sessions.begin() as session:
-                if fork_checkpoint_id and capture_fork_settings:
-                    if session.get_bind().dialect.name == "postgresql":
-                        await session.connection(
-                            execution_options={"isolation_level": "REPEATABLE READ"}
-                        )
-                    if not await managed_session_writes_allowed(
-                        session, managed_session_key(session_id)
-                    ):
-                        return False
-                    try:
-                        async with session.begin_nested(), asyncio.timeout(4):
-                            fork_settings = {
-                                **(fork_settings or {}),
-                                **await capture_fork_settings(session),
-                            }
-                    except Exception:
-                        logger.exception(
-                            "Conversation editing version could not be captured"
-                        )
-                        fork_checkpoint_id = None
-                upsert = self._prepare_history_upsert(
-                    session_id,
-                    messages,
-                    user_id,
-                    team_id,
-                    agent_instance_id,
-                    fork_checkpoint_id=fork_checkpoint_id,
-                    fork_settings=_safe_fork_settings(fork_settings),
-                )
-                return await self._execute_history_upsert(
-                    session,
-                    upsert,
-                    pool_wait_start,
-                    fence_key=managed_session_key(session_id),
-                )
+            loop = asyncio.get_running_loop()
+            capture_deadline = None
+            max_attempts = 3
+            for attempt in range(1, max_attempts + 1):
+                async with self._sessions.begin() as session:
+                    acquired_pool_ms = None
+                    if publish_parts or (fork_checkpoint_id and capture_fork_settings):
+                        if session.get_bind().dialect.name == "postgresql":
+                            await session.connection(
+                                execution_options={"isolation_level": "REPEATABLE READ"}
+                            )
+                        if publish_parts:
+                            await session.connection()
+                            acquired_pool_ms = (
+                                time.monotonic() - pool_wait_start
+                            ) * 1000.0
+                        if not await managed_session_writes_allowed(
+                            session, managed_session_key(session_id)
+                        ):
+                            return False
+                        if capture_deadline is None:
+                            capture_deadline = loop.time() + 4
+                        try:
+                            async with (
+                                session.begin_nested(),
+                                asyncio.timeout_at(capture_deadline),
+                            ):
+                                if publish_parts:
+                                    await publish_parts(session)
+                                    for message in messages:
+                                        extras = (
+                                            message.metadata.model_extra or {}
+                                        ).get("extras") or {}
+                                        message.metadata = message.metadata.model_copy(
+                                            update={
+                                                "extras": {
+                                                    **extras,
+                                                    "published_parts": True,
+                                                }
+                                            }
+                                        )
+                                if fork_checkpoint_id and capture_fork_settings:
+                                    fork_settings = {
+                                        **(fork_settings or {}),
+                                        **await capture_fork_settings(session),
+                                    }
+                        except Exception as exc:
+                            # A concurrent editor can invalidate the capture's snapshot.
+                            if (
+                                isinstance(exc, DBAPIError)
+                                and getattr(exc.orig, "sqlstate", None) == "40001"
+                                and attempt < max_attempts
+                                and loop.time() < capture_deadline
+                            ):
+                                continue
+                            if publish_parts:
+                                raise
+                            logger.exception(
+                                "Conversation editing version could not be captured"
+                            )
+                            fork_checkpoint_id = None
+                    upsert = self._prepare_history_upsert(
+                        session_id,
+                        messages,
+                        user_id,
+                        team_id,
+                        agent_instance_id,
+                        fork_checkpoint_id=fork_checkpoint_id,
+                        fork_settings=_safe_fork_settings(fork_settings),
+                        require_same_exchange=strict_ranks,
+                    )
+                    return await self._execute_history_upsert(
+                        session,
+                        upsert,
+                        pool_wait_start,
+                        fence_key=managed_session_key(session_id),
+                        expected_rows=len(messages) if strict_ranks else None,
+                        acquired_pool_ms=acquired_pool_ms,
+                    )
+        return False
 
     async def attach_content_policy_explanation(
         self,
@@ -643,6 +744,27 @@ class PostgresHistoryStore(BaseHistoryStore):
                     "[history][pg] Skipping malformed row rank=%s: %s", row.rank, exc
                 )
         return out
+
+    async def search_conversations(
+        self,
+        session_ids: list[str],
+        user_id: str,
+        team_id: str,
+        query: str,
+        *,
+        limit: int | None = None,
+    ) -> list[ConversationSearchMatch]:
+        """Return one visible text match per product-authorized conversation."""
+
+        async with use_session(self._sessions) as session:
+            return await select_message_matches(
+                session,
+                session_ids=session_ids,
+                user_id=user_id,
+                team_id=team_id,
+                query=query,
+                limit=limit,
+            )
 
     @staticmethod
     def _trace_boundaries(session_id: str, user_id: str):
@@ -1563,6 +1685,7 @@ class PostgresHistoryStore(BaseHistoryStore):
         exchange_id: str,
         expected_content: str | None = None,
         require_pending: bool = False,
+        target_options: Mapping[str, Mapping[str, Any]] | None = None,
     ) -> ChatMessage | None:
         async with self._sessions.begin() as session:
             await self._lock_conversation(session, session_id)
@@ -1593,6 +1716,8 @@ class PostgresHistoryStore(BaseHistoryStore):
             metadata = dict(row.metadata_json or {})
             extras = dict(metadata.get("extras") or {})
             extras["steering_state"] = "delivered"
+            if target_options:
+                extras["conversation_target_options"] = dict(target_options)
             metadata["extras"] = extras
             await session.execute(
                 update(SessionHistoryRow)

@@ -137,6 +137,7 @@
   overflow: hidden;
   color: var(--secondary);
   font: var(--font-title-large-emphasized);
+  font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -188,6 +189,30 @@
 /* Chat, dots and "all agents" share the foot row, on one line. */
 .launch {
   justify-self: start;
+}
+
+.chat {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  gap: 10px;
+  border-radius: 4px;
+  background: white;
+  padding: 0 18px;
+  min-height: 40px;
+  color: var(--home-carousel-button-text, #031f73);
+  font: var(--font-label-large);
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.chat:hover {
+  background: #e6f9fb;
+}
+
+.chat:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
 }
 
 .highlights {
@@ -296,7 +321,7 @@
 
 /* Narrow banner: drop the highlights so the fixed height still fits.
  * Stays under the advanced home column (828px) or they never show. */
-@container (max-width: 720px) {
+@container (width < 800px) {
   .banner {
     grid-template-columns: minmax(0, 1fr);
   }

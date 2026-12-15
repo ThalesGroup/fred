@@ -15,8 +15,8 @@
 """Per-user first visit and first message, for new users, activation and cohorts.
 
 A new user is one whose first-ever human KPI event falls in a range. The scan
-reads the requested window page by page (composite aggregation on the user),
-then one bounded pass over older events tells which of those users came before.
+reads the requested window grouped by user, then one bounded pass over older
+events tells which of those users came before.
 """
 
 from __future__ import annotations
@@ -26,31 +26,37 @@ import statistics
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
-from typing import Any
 from zoneinfo import ZoneInfo
 
-from fred_core.kpi.opensearch_kpi_store import OpenSearchKPIStore
+from fred_core.kpi.base_kpi_store import BaseKPIStore
+from fred_core.kpi.kpi_reader_structures import (
+    TIMESTAMP,
+    GroupKey,
+    KPIAgg,
+    KPIQuery,
+    TimeBucket,
+    all_of,
+    between,
+    eq,
+    exists,
+)
 
 from control_plane_backend.kpi.presets.analytics_common import (
-    TURNS,
     PeriodValue,
     Windows,
-    search,
-    time_range,
+    total,
 )
-from control_plane_backend.kpi.presets.common import team_filter, user_filter
+from control_plane_backend.kpi.presets.common import TURNS, read, scope_where
 
-PAGE_SIZE = 1000
+PRIOR_BATCH = 1000
 PRIOR_CONCURRENCY = 4
 COHORT_MONTHS = 5
 RETURN_MONTHS = 3
 ACTIVATION_DELAY = timedelta(days=7)
-MONTH_FORMAT = "yyyy-MM"
 
-HUMAN_EVENTS: list[dict[str, Any]] = [
-    {"term": {"dims.actor_type": "human"}},
-    {"exists": {"field": "dims.user_id"}},
-]
+HUMAN_EVENTS = all_of(eq("dims.actor_type", "human"), exists("dims.user_id"))
+BY_USER = GroupKey(field="dims.user_id")
+FIRST_SEEN = KPIAgg(alias="first_seen", op="min", field=TIMESTAMP)
 
 
 @dataclass
@@ -94,161 +100,8 @@ def cohort_months(until: datetime, zone: ZoneInfo) -> list[str]:
     return [shift_month(last, -k) for k in range(COHORT_MONTHS - 1, -1, -1)]
 
 
-def _months_agg(tz: str) -> dict[str, Any]:
-    return {
-        "date_histogram": {
-            "field": "@timestamp",
-            "calendar_interval": "1M",
-            "time_zone": tz,
-            "format": MONTH_FORMAT,
-            "min_doc_count": 1,
-        }
-    }
-
-
-def lifecycle_body(
-    windows: Windows,
-    window_start: datetime,
-    cohort_start: datetime,
-    team_ids: Sequence[str],
-    tz: str,
-    after: dict[str, Any] | None = None,
-    user_ids: Sequence[str] | None = None,
-) -> dict[str, Any]:
-    # The team clause scopes the periods; the user filter scopes who is scanned.
-    scope = team_filter(team_ids)
-    composite: dict[str, Any] = {
-        "size": PAGE_SIZE,
-        "sources": [{"user": {"terms": {"field": "dims.user_id"}}}],
-    }
-    if after is not None:
-        composite["after"] = after
-    return {
-        "size": 0,
-        "query": {
-            "bool": {
-                "filter": [
-                    *HUMAN_EVENTS,
-                    time_range(window_start, windows.until),
-                    *user_filter(user_ids),
-                    *windows.days.query_filter(window_start, windows.until),
-                ]
-            }
-        },
-        "aggs": {
-            "users": {
-                "composite": composite,
-                "aggs": {
-                    "first_seen": {"min": {"field": "@timestamp"}},
-                    "first_turn": {
-                        "filter": TURNS,
-                        "aggs": {"at": {"min": {"field": "@timestamp"}}},
-                    },
-                    "scoped": {
-                        "filter": {"bool": {"filter": scope}}
-                        if scope
-                        else {"match_all": {}},
-                        "aggs": {
-                            "periods": {
-                                "filters": {
-                                    "filters": {
-                                        "current": time_range(
-                                            windows.since, windows.until
-                                        ),
-                                        "previous": time_range(
-                                            windows.previous_since,
-                                            windows.since,
-                                            inclusive_end=False,
-                                        ),
-                                    }
-                                }
-                            },
-                            "recent": {
-                                "filter": time_range(cohort_start, windows.until),
-                                "aggs": {
-                                    "months": _months_agg(tz),
-                                    "turns": {
-                                        "filter": TURNS,
-                                        "aggs": {"months": _months_agg(tz)},
-                                    },
-                                },
-                            },
-                        },
-                    },
-                },
-            }
-        },
-    }
-
-
-def prior_body(user_ids: Sequence[str], before: datetime) -> dict[str, Any]:
-    return {
-        "size": 0,
-        "query": {
-            "bool": {
-                "filter": [
-                    *HUMAN_EVENTS,
-                    {"terms": {"dims.user_id": list(user_ids)}},
-                    {"range": {"@timestamp": {"lt": before.isoformat()}}},
-                ]
-            }
-        },
-        "aggs": {"prior": {"terms": {"field": "dims.user_id", "size": len(user_ids)}}},
-    }
-
-
-EARLIEST_BODY: dict[str, Any] = {
-    "size": 1,
-    "_source": False,
-    "query": {"bool": {"filter": HUMAN_EVENTS}},
-    "sort": [{"@timestamp": {"order": "asc"}}],
-    "fields": ["@timestamp"],
-}
-
-
-def _instant(value: Any) -> datetime | None:
-    """A `min` aggregation value (epoch millis), or None for an empty bucket."""
-    if value is None:
-        return None
-    return datetime.fromtimestamp(float(value) / 1000, tz=ZoneInfo("UTC"))
-
-
-def _months(bucket: dict[str, Any]) -> set[str]:
-    return {
-        str(b["key_as_string"])
-        for b in bucket.get("months", {}).get("buckets", [])
-        if b.get("doc_count")
-    }
-
-
-def parse_user(bucket: dict[str, Any]) -> UserLifecycle | None:
-    first_seen = _instant(bucket.get("first_seen", {}).get("value"))
-    if first_seen is None:
-        return None
-    scoped = bucket.get("scoped", {})
-    periods = scoped.get("periods", {}).get("buckets", {})
-    recent = scoped.get("recent", {})
-    return UserLifecycle(
-        first_seen=first_seen,
-        first_turn=_instant(bucket.get("first_turn", {}).get("at", {}).get("value")),
-        scoped_current=bool(periods.get("current", {}).get("doc_count")),
-        scoped_previous=bool(periods.get("previous", {}).get("doc_count")),
-        scoped_months=_months(recent),
-        turn_months=_months(recent.get("turns", {})),
-    )
-
-
-async def _earliest_event(store: OpenSearchKPIStore) -> datetime | None:
-    response = await search(store, EARLIEST_BODY)
-    hits = response.get("hits", {}).get("hits", [])
-    if not hits:
-        return None
-    sort = hits[0].get("sort") or []
-    return _instant(sort[0]) if sort else None
-
-
 async def scan_users(
-    store: OpenSearchKPIStore,
+    store: BaseKPIStore,
     windows: Windows,
     window_start: datetime,
     cohort_start: datetime,
@@ -256,44 +109,100 @@ async def scan_users(
     tz: str,
     user_ids: Sequence[str] | None = None,
 ) -> dict[str, UserLifecycle]:
-    """Every user seen in `[window_start, until]`, flagged when seen before it too."""
-    users: dict[str, UserLifecycle] = {}
-    after: dict[str, Any] | None = None
-    while True:
-        response = await search(
+    """Every user seen in `[window_start, until)`, flagged when seen before it too."""
+    # The team scopes the periods and months; the user filter scopes who is scanned.
+    team = scope_where(team_ids)
+    seen = all_of(
+        HUMAN_EVENTS,
+        between(window_start, lt=windows.until),
+        *scope_where((), user_ids),
+        *windows.days.where(window_start, windows.until),
+    )
+    firsts, months = await asyncio.gather(
+        read(
             store,
-            lifecycle_body(
-                windows, window_start, cohort_start, team_ids, tz, after, user_ids
+            KPIQuery(
+                where=seen,
+                group_by=[BY_USER],
+                select=[
+                    FIRST_SEEN,
+                    KPIAgg(alias="first_turn", op="min", field=TIMESTAMP, where=TURNS),
+                    *(
+                        KPIAgg(
+                            alias=period,
+                            op="count",
+                            where=all_of(*team, between(start, lt=end)),
+                        )
+                        for period, (start, end) in (
+                            ("current", windows.bounds("current")),
+                            ("previous", windows.bounds("previous")),
+                        )
+                    ),
+                ],
             ),
+        ),
+        read(
+            store,
+            KPIQuery(
+                where=all_of(seen, *team, between(cohort_start, lt=windows.until)),
+                group_by=[BY_USER, GroupKey(bucket=TimeBucket(unit="month", tz=tz))],
+                select=[KPIAgg(alias="turns", op="count", where=TURNS)],
+            ),
+        ),
+    )
+    users: dict[str, UserLifecycle] = {}
+    for row in firsts.rows:
+        first_seen, first_turn = (
+            row.values.get("first_seen"),
+            row.values.get("first_turn"),
         )
-        page = response.get("aggregations", {}).get("users", {})
-        buckets = page.get("buckets", [])
-        for bucket in buckets:
-            parsed = parse_user(bucket)
-            if parsed is not None:
-                users[str(bucket["key"]["user"])] = parsed
-        after = page.get("after_key")
-        if not buckets or after is None or len(buckets) < PAGE_SIZE:
-            break
+        if isinstance(first_seen, datetime):
+            users[row.text(BY_USER.name) or ""] = UserLifecycle(
+                first_seen=first_seen,
+                first_turn=first_turn if isinstance(first_turn, datetime) else None,
+                scoped_current=row.number("current") > 0,
+                scoped_previous=row.number("previous") > 0,
+            )
+    zone = ZoneInfo(tz)
+    for row in months.rows:
+        user, month = users.get(row.text(BY_USER.name) or ""), row.key.get(TIMESTAMP)
+        if user is not None and isinstance(month, datetime):
+            user.scoped_months.add(month_key(month, zone))
+            if row.number("turns"):
+                user.turn_months.add(month_key(month, zone))
 
-    earliest = await _earliest_event(store) if users else None
-    if earliest is None or earliest >= window_start:
-        return users
+    if users and await _seen_before(store, window_start):
+        await _mark_prior(store, users, window_start)
+    return users
+
+
+async def _seen_before(store: BaseKPIStore, moment: datetime) -> bool:
+    """Whether any human event predates `moment`."""
+    earliest = await read(store, KPIQuery(where=HUMAN_EVENTS, select=[FIRST_SEEN]))
+    first = total(earliest.rows).values.get(FIRST_SEEN.alias)
+    return isinstance(first, datetime) and first < moment
+
+
+async def _mark_prior(
+    store: BaseKPIStore, users: dict[str, UserLifecycle], before: datetime
+) -> None:
     ids = sorted(users)
     slots = asyncio.Semaphore(PRIOR_CONCURRENCY)
 
     async def prior(batch: list[str]) -> list[str]:
+        query = KPIQuery(
+            where=all_of(HUMAN_EVENTS, eq(BY_USER.name, *batch), between(lt=before)),
+            group_by=[BY_USER],
+        )
         async with slots:
-            response = await search(store, prior_body(batch, window_start))
-        buckets = response.get("aggregations", {}).get("prior", {}).get("buckets", [])
-        return [str(b["key"]) for b in buckets]
+            result = await read(store, query)
+        return [row.text(BY_USER.name) or "" for row in result.rows]
 
-    batches = [ids[i : i + PAGE_SIZE] for i in range(0, len(ids), PAGE_SIZE)]
+    batches = [ids[i : i + PRIOR_BATCH] for i in range(0, len(ids), PRIOR_BATCH)]
     for seen in await asyncio.gather(*(prior(batch) for batch in batches)):
         for user_id in seen:
             if user_id in users:
                 users[user_id].prior = True
-    return users
 
 
 @dataclass(frozen=True)
@@ -405,7 +314,7 @@ def summarize(
 
 
 async def user_lifecycle(
-    store: OpenSearchKPIStore,
+    store: BaseKPIStore,
     windows: Windows,
     team_ids: Sequence[str],
     tz: str,

@@ -830,7 +830,7 @@ provides-extras = ["dev"]
 
 [[package]]
 name = "fred-core"
-version = "4.6.12"
+version = "4.6.13"
 source = { editable = "../../fred-core" }
 dependencies = [
     { name = "aiohttp" },
@@ -936,7 +936,7 @@ dev = [
 
 [[package]]
 name = "fred-pod"
-version = "4.5.3"
+version = "4.5.4"
 source = { editable = "../../fred-pod" }
 dependencies = [
     { name = "httpx" },
@@ -976,7 +976,7 @@ dev = [
 
 [[package]]
 name = "fred-runtime"
-version = "4.6.12"
+version = "4.6.13"
 source = { editable = "../../fred-runtime" }
 dependencies = [
     { name = "alembic" },
@@ -1055,7 +1055,7 @@ dev = [
 
 [[package]]
 name = "fred-sdk"
-version = "4.6.12"
+version = "4.6.13"
 source = { editable = "../../fred-sdk" }
 dependencies = [
     { name = "fred-pod" },

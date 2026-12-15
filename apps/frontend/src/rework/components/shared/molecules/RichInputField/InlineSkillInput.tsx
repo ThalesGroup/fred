@@ -37,7 +37,10 @@ export interface InlinePromptToken {
 
 /** What an activated prompt token hands to its opener. No position: a widget
  *  outlives the edits made before it. */
-export type InlinePromptTarget = Pick<InlinePromptToken, "promptId" | "promptTeamId" | "name"> & { command: string };
+export type InlinePromptTarget = Pick<InlinePromptToken, "promptId" | "promptTeamId" | "name"> & {
+  command: string;
+  prefix?: string;
+};
 
 export interface InlineSkillToken {
   from: number;
@@ -94,6 +97,7 @@ class SkillWidget extends WidgetType {
 class PromptWidget extends WidgetType {
   constructor(
     readonly target: InlinePromptTarget,
+    readonly prefix: string,
     readonly hint: string,
     readonly label: string,
     readonly onOpen?: (target: InlinePromptTarget) => void,
@@ -103,6 +107,7 @@ class PromptWidget extends WidgetType {
   // The opener is one callback for every token, so a keystroke rebuilds none.
   eq(other: PromptWidget) {
     return (
+      this.prefix === other.prefix &&
       this.target.command === other.target.command &&
       this.target.promptId === other.target.promptId &&
       this.target.promptTeamId === other.target.promptTeamId &&
@@ -121,7 +126,7 @@ class PromptWidget extends WidgetType {
       token.type = "button";
       token.classList.add(badgeStyles.action);
       token.setAttribute("aria-label", this.label);
-      token.onclick = () => this.onOpen?.(this.target);
+      token.onclick = () => this.onOpen?.({ ...this.target, prefix: this.prefix });
     } else {
       token.setAttribute("role", "group");
       token.setAttribute("aria-label", this.hint);
@@ -133,7 +138,7 @@ class PromptWidget extends WidgetType {
     icon.setAttribute("translate", "no");
     const name = document.createElement("span");
     name.className = badgeStyles.name;
-    name.textContent = `/${this.target.command}`;
+    name.textContent = this.prefix + this.target.command;
     token.append(icon, name);
     return token;
   }
@@ -149,7 +154,7 @@ type TokenRange = { from: number; to: number };
 function deleteToken(view: EditorView, tokens: readonly TokenRange[], forward: boolean): boolean {
   const { main } = view.state.selection;
   const token = main.empty && tokens.find((range) => (forward ? range.from : range.to) === main.head);
-  if (!token || view.state.sliceDoc(token.from, token.from + 1) !== "/") return false;
+  if (!token || !/[/$]/.test(view.state.sliceDoc(token.from, token.from + 1))) return false;
   const before = token.from === 0 ? "\n" : view.state.sliceDoc(token.from - 1, token.from);
   const spaceAfter = view.state.sliceDoc(token.to, token.to + 1) === " " && /\s/.test(before);
   view.dispatch({
@@ -348,10 +353,12 @@ export function InlineSkillInput(props: Props) {
     const decorations = Decoration.set(
       [
         ...promptTokens.map((token) => {
+          const prefix = props.value[token.from];
           const command = props.value.slice(token.from + 1, token.to);
           return Decoration.replace({
             widget: new PromptWidget(
               { promptId: token.promptId, promptTeamId: token.promptTeamId, name: token.name, command },
+              prefix,
               // The source reads like the heading of its section in the menu.
               [
                 token.name,
@@ -366,7 +373,7 @@ export function InlineSkillInput(props: Props) {
               ]
                 .filter(Boolean)
                 .join("\n"),
-              t("chatbot.commandTurn.open", { command }),
+              t("chatbot.commandTurn.open", { prefix, command }),
               onOpenPrompt,
             ),
           }).range(token.from, token.to);
@@ -380,7 +387,9 @@ export function InlineSkillInput(props: Props) {
               skillPresentation(t, token).title,
             ),
           }).range(token.from, token.to),
-          ...(props.tokens.length === 1 && props.value.trim() === `/${token.name}` && props.placeholder
+          ...(props.tokens.length === 1 &&
+          props.value.trim() === props.value.slice(token.from, token.to) &&
+          props.placeholder
             ? [Decoration.widget({ widget: new HintWidget(props.placeholder), side: 1 }).range(props.value.length)]
             : []),
         ]),

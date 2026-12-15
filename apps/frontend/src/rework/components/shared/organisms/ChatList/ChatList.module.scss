@@ -36,6 +36,12 @@
   font: var(--font-body-small);
 }
 
+.chatListActions {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-3xs);
+}
+
 .chatListItems {
   display: flex;
   flex-direction: column;
