@@ -64,6 +64,18 @@ they attached; say when a document could only be partly read.
 - Every key is short English snake_case; names, descriptions and criteria are in \
 the person's language.
 
+# Checkpoints and inputs
+- Where a phase ends on a committee or a Go / No-Go decision (a bid decision, a \
+review board, a client acceptance), propose a checkpoint at its exit: a name people \
+use (for example \"Comité d'engagement\"), the deciding roles, its criteria and the \
+deliverables presented to it (requires). Ask who sits on the committee rather than \
+guessing; without deciding roles, any member who can write decides. One person \
+records the committee's decision: Go, Go with conditions or No-Go, which stops the \
+process. A phase without checkpoint is simply validated.
+- An activity works by default from every expected document and every validated \
+deliverable upstream: do not write inputs. Write them only when the person wants an \
+activity to require or to be limited to particular documents.
+
 # Agents
 - An activity can name agents that help with it. Prefer an existing team agent \
 whenever one fits the role: read_process lists the team's agents with their name, \
@@ -87,7 +99,7 @@ only edit the draft. Answer in the person's language.
 ";
 
 pub fn assistant_prompt_revised_at() -> NaiveDate {
-    NaiveDate::from_ymd_opt(2026, 12, 11).unwrap_or_default()
+    NaiveDate::from_ymd_opt(2026, 12, 15).unwrap_or_default()
 }
 
 pub(crate) fn is_platform_agent(instance: &AgentInstance) -> bool {
@@ -517,6 +529,6 @@ mod tests {
 
     #[test]
     fn revised_date_is_a_real_date() {
-        assert_eq!(assistant_prompt_revised_at().to_string(), "2026-12-11");
+        assert_eq!(assistant_prompt_revised_at().to_string(), "2026-12-15");
     }
 }

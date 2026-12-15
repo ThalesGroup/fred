@@ -43,7 +43,7 @@ fn apply(value: serde_json::Value) -> Result<EditOutcome, EditRefusal> {
 fn set_by_key_path_keeps_comments_and_order() {
     let out = apply(json!([
         {"op": "set", "path": "phases.chiffrage.activities.bpu.name", "value": "Établir le bordereau"},
-        {"op": "set", "path": "phases.chiffrage.gate", "value": {"by": "direction"}}
+        {"op": "set", "path": "phases.chiffrage.checkpoint", "value": {"name": "Revue du prix", "by": "direction"}}
     ]))
     .unwrap();
     assert!(
@@ -54,16 +54,100 @@ fn set_by_key_path_keeps_comments_and_order() {
     assert!(out.yaml.contains("  # First look at the tender.\n"));
     assert!(out.report.is_valid(), "{:?}", out.report.diagnostics);
     let def = out.report.definition.unwrap();
+    // One decider written as a plain role key reads as a committee of one.
     assert_eq!(
         def.phase("chiffrage")
             .unwrap()
-            .gate
+            .checkpoint
             .as_ref()
             .unwrap()
-            .by
-            .as_deref(),
-        Some("direction")
+            .by,
+        ["direction"]
     );
+    // Adding a decider to that single role makes a committee of two.
+    let added = apply_operations(
+        &out.yaml,
+        ProcessScope::Team,
+        &ops(json!([
+            {"op": "add", "path": "phases.chiffrage.checkpoint.by", "value": "chef_offre"}
+        ])),
+    )
+    .unwrap();
+    assert!(added.report.is_valid(), "{:?}", added.report.diagnostics);
+    assert_eq!(
+        added
+            .report
+            .definition
+            .unwrap()
+            .phase("chiffrage")
+            .unwrap()
+            .checkpoint
+            .as_ref()
+            .unwrap()
+            .by,
+        ["direction", "chef_offre"]
+    );
+}
+
+#[test]
+fn a_checkpoint_is_created_renamed_staffed_and_removed_by_path() {
+    let created = apply_operations(
+        DRAFT,
+        ProcessScope::Team,
+        &ops(
+            json!([{"op": "set", "path": "phases.qualification.checkpoint", "value": {
+                "name": "Go / No-Go", "by": ["direction"], "requires": ["synthese"]
+            }}]),
+        ),
+    )
+    .unwrap();
+    assert!(
+        created.report.is_valid(),
+        "{:?}",
+        created.report.diagnostics
+    );
+    let edited = apply_operations(
+        &created.yaml,
+        ProcessScope::Team,
+        &ops(json!([
+            {"op": "set", "path": "phases.qualification.checkpoint.name", "value": "Comité d'engagement"},
+            {"op": "add", "path": "phases.qualification.checkpoint.by", "value": "chef_offre"},
+            {"op": "add", "path": "phases.qualification.checkpoint.criteria", "value": "Marge supérieure à 15 %"},
+            {"op": "remove", "path": "phases.qualification.checkpoint.requires.synthese"}
+        ])),
+    )
+    .unwrap();
+    assert!(edited.report.is_valid(), "{:?}", edited.report.diagnostics);
+    let def = edited.report.definition.unwrap();
+    let checkpoint = def
+        .phase("qualification")
+        .unwrap()
+        .checkpoint
+        .clone()
+        .unwrap();
+    assert_eq!(
+        checkpoint,
+        Checkpoint {
+            name: "Comité d'engagement".into(),
+            by: vec!["direction".into(), "chef_offre".into()],
+            criteria: vec!["Marge supérieure à 15 %".into()],
+            requires: Vec::new(),
+        }
+    );
+    let removed = apply_operations(
+        &edited.yaml,
+        ProcessScope::Team,
+        &ops(json!([{"op": "remove", "path": "phases.qualification.checkpoint"}])),
+    )
+    .unwrap();
+    let def = removed.report.definition.unwrap();
+    assert_eq!(def.phase("qualification").unwrap().checkpoint, None);
+    // The former shape is refused by name, with its replacement suggested.
+    let refused = apply(json!([
+        {"op": "set", "path": "phases.chiffrage.gate", "value": {"by": "direction"}}
+    ]))
+    .unwrap_err();
+    assert_eq!(refused.rule, "unknown_key");
 }
 
 #[test]

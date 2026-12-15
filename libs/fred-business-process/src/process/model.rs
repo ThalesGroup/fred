@@ -79,32 +79,48 @@ pub struct Phase {
     pub context: Option<String>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub optional: bool,
+    /// The decision point at the phase's exit; without one, any member who can write
+    /// validates the phase.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub gate: Option<Gate>,
+    pub checkpoint: Option<Checkpoint>,
     pub activities: Vec<Activity>,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum GateType {
-    #[default]
-    Approval,
-    GoNoGo,
-}
-
+/// The decision point at a phase's exit: a committee decides Go, Go with conditions or
+/// No-Go, and one person records the decision on its behalf.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
-pub struct Gate {
-    #[serde(rename = "type", default)]
-    pub kind: GateType,
-    /// Role key; absent means every project member who can write decides.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub by: Option<String>,
+pub struct Checkpoint {
+    /// What people call the decision, e.g. "Comité d'engagement".
+    pub name: String,
+    /// Role keys of the deciders, one or a list; none means every project member who
+    /// can write decides.
+    #[serde(
+        default,
+        deserialize_with = "one_or_many",
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    pub by: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub criteria: Vec<String>,
-    /// Deliverable or expected document keys that must be linked.
+    /// Deliverable or expected document keys presented to the deciders: they must be
+    /// linked before a Go.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub requires: Vec<String>,
+}
+
+/// `by: role` or `by: [role, other]`, as `agent:` accepts one reference or a list.
+fn one_or_many<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Vec<String>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum OneOrMany {
+        One(String),
+        Many(Vec<String>),
+    }
+    Ok(match OneOrMany::deserialize(deserializer)? {
+        OneOrMany::One(one) => vec![one],
+        OneOrMany::Many(many) => many,
+    })
 }
 
 fn yes() -> bool {
@@ -215,8 +231,8 @@ impl ProcessDefinition {
     pub fn validating_roles(&self) -> std::collections::BTreeSet<&str> {
         let mut roles = std::collections::BTreeSet::new();
         for phase in &self.phases {
-            if let Some(by) = phase.gate.as_ref().and_then(|g| g.by.as_deref()) {
-                roles.insert(by);
+            if let Some(checkpoint) = &phase.checkpoint {
+                roles.extend(checkpoint.by.iter().map(String::as_str));
             }
             for activity in &phase.activities {
                 if let Some(by) = activity.review_by.as_deref() {
@@ -259,6 +275,25 @@ impl ProcessDefinition {
         }
         found.remove(key);
         found
+    }
+
+    /// The activities whose deliverables an activity works from when it declares no
+    /// `inputs`: the other activities of its phase and those of every phase it needs,
+    /// directly or not, in process order.
+    pub fn upstream_activities<'a>(
+        &'a self,
+        phase: &'a Phase,
+        activity: &'a str,
+    ) -> impl Iterator<Item = &'a Activity> + 'a {
+        let upstream = self.upstream(&phase.key);
+        self.activities().filter_map(move |(p, a)| {
+            let before = if p.key == phase.key {
+                a.key != activity
+            } else {
+                upstream.contains(&p.key)
+            };
+            before.then_some(a)
+        })
     }
 
     /// Every agent reference of an activity, with its YAML path.

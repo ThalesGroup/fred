@@ -555,10 +555,14 @@ async fn execute(
                 target: Some(deliverable_key.clone()),
                 comment: None,
                 document_id: Some(document_id.to_string()),
+                decision: None,
             };
-            crate::process::act(state, person, space, row.id, &request, None, attempt)
-                .await
-                .map_err(link_refusal)?;
+            let names = std::collections::HashMap::new();
+            crate::process::act(
+                state, person, space, row.id, &request, None, &names, attempt,
+            )
+            .await
+            .map_err(link_refusal)?;
         }
         ActionRequest::DocumentCopy { folder_id, copy } => {
             transfer(

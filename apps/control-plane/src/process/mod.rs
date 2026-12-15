@@ -365,12 +365,30 @@ pub struct ProcessActionRequest {
     pub action: ActionKind,
     /// Activity, phase or deliverable key; omitted for `complete_process`.
     pub target: Option<String>,
-    /// Required for `decide_no_go` and `reopen_phase`.
+    /// Required for `skip_activity`, `decide_no_go` and `reopen_phase`.
     #[schema(max_length = 4000)]
     pub comment: Option<String>,
-    /// For `link_deliverable`: a document of this project; omitted removes the link.
+    /// A document of this project. For `link_deliverable`, omitted removes the link; for a
+    /// checkpoint decision, its minutes.
     pub document_id: Option<Uuid>,
+    /// Required for `decide_go`, `decide_go_with_conditions` and `decide_no_go`.
+    pub decision: Option<CheckpointDecisionRequest>,
     pub expected_state_revision: i32,
+}
+
+/// A checkpoint's decision, recorded by one person on behalf of its committee.
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CheckpointDecisionRequest {
+    /// The day the committee decided; never after today.
+    pub decided_on: chrono::NaiveDate,
+    /// Required for `decide_go_with_conditions`.
+    #[schema(max_length = 4000)]
+    pub conditions: Option<String>,
+    /// Project members who took part, by user id; at most 50.
+    #[serde(default)]
+    #[schema(max_items = 50)]
+    pub participants: Vec<String>,
 }
 
 fn require_kind(space: &Space, kind: SpaceKind) -> AppResult<()> {

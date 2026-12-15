@@ -466,9 +466,10 @@ impl Checker<'_> {
             if let Some(context) = &phase.context {
                 self.text(format!("{at}.context"), context, Some(MAX_CONTEXT_CHARS));
             }
-            if let Some(gate) = &phase.gate {
-                for (c, criterion) in gate.criteria.iter().enumerate() {
-                    self.text(format!("{at}.gate.criteria[{c}]"), criterion, None);
+            if let Some(checkpoint) = &phase.checkpoint {
+                self.name(format!("{at}.checkpoint.name"), &checkpoint.name);
+                for (c, criterion) in checkpoint.criteria.iter().enumerate() {
+                    self.text(format!("{at}.checkpoint.criteria[{c}]"), criterion, None);
                 }
             }
             if phase.activities.len() > MAX_ACTIVITIES_PER_PHASE {
@@ -583,14 +584,14 @@ impl Checker<'_> {
                     );
                 }
             }
-            if let Some(gate) = &phase.gate {
-                if let Some(by) = &gate.by {
-                    role(self, format!("phases[{p}].gate.by"), by);
+            if let Some(checkpoint) = &phase.checkpoint {
+                for (b, by) in checkpoint.by.iter().enumerate() {
+                    role(self, format!("phases[{p}].checkpoint.by[{b}]"), by);
                 }
-                for (r, key) in gate.requires.iter().enumerate() {
+                for (r, key) in checkpoint.requires.iter().enumerate() {
                     if !documents.contains(&key.as_str()) {
                         self.unknown(
-                            format!("phases[{p}].gate.requires[{r}]"),
+                            format!("phases[{p}].checkpoint.requires[{r}]"),
                             "deliverable or expected document",
                             key,
                             documents.iter().copied(),
@@ -758,15 +759,15 @@ impl Checker<'_> {
                     }
                 }
             }
-            if let Some(gate) = &phase.gate {
-                for (r, key) in gate.requires.iter().enumerate() {
+            if let Some(checkpoint) = &phase.checkpoint {
+                for (r, key) in checkpoint.requires.iter().enumerate() {
                     let Some((producer, activity)) = def.producer(key) else {
                         continue;
                     };
                     let reachable = producer.key == phase.key || upstream.contains(&producer.key);
                     if !reachable || !activity.required {
                         self.error(
-                            format!("phases[{p}].gate.requires[{r}]"),
+                            format!("phases[{p}].checkpoint.requires[{r}]"),
                             "requires_unavailable",
                             format!(
                                 "`{key}` must be produced in this phase or upstream by a required activity."
@@ -782,19 +783,27 @@ impl Checker<'_> {
         let mut used_roles = BTreeSet::new();
         let mut consumed = BTreeSet::new();
         for phase in &def.phases {
-            if let Some(gate) = &phase.gate {
-                used_roles.extend(gate.by.as_deref());
-                consumed.extend(gate.requires.iter().map(String::as_str));
+            if let Some(checkpoint) = &phase.checkpoint {
+                used_roles.extend(checkpoint.by.iter().map(String::as_str));
+                consumed.extend(checkpoint.requires.iter().map(String::as_str));
             }
             for activity in &phase.activities {
                 used_roles.extend(activity.review_by.as_deref());
-                consumed.extend(
-                    activity
-                        .inputs
-                        .iter()
-                        .filter_map(|i| i.strip_prefix("deliverable:")),
-                );
                 consumed.extend(activity.updates.iter().map(String::as_str));
+                if activity.inputs.is_empty() {
+                    // Without declared inputs, it works from what upstream produces.
+                    consumed.extend(
+                        def.upstream_activities(phase, &activity.key)
+                            .flat_map(|a| a.deliverables.iter().map(|d| d.key.as_str())),
+                    );
+                } else {
+                    consumed.extend(
+                        activity
+                            .inputs
+                            .iter()
+                            .filter_map(|i| i.strip_prefix("deliverable:")),
+                    );
+                }
             }
         }
         if let Some(completion) = &def.completion {
@@ -833,11 +842,14 @@ impl Checker<'_> {
         let mut optional_inputs = BTreeMap::new();
         for (p, phase) in def.phases.iter().enumerate() {
             let produces = phase.activities.iter().any(|a| !a.deliverables.is_empty());
-            if !produces && phase.gate.is_none() {
+            if !produces && phase.checkpoint.is_none() {
                 self.warn(
                     format!("phases[{p}]"),
                     "phase_without_output",
-                    format!("Phase `{}` has neither deliverable nor gate.", phase.key),
+                    format!(
+                        "Phase `{}` has neither deliverable nor checkpoint.",
+                        phase.key
+                    ),
                 );
             }
             for (a, activity) in phase.activities.iter().enumerate() {

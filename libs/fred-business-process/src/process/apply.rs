@@ -55,7 +55,11 @@ fn has_work(state: &ProcessState, activity: &Activity) -> bool {
 fn decided(state: &ProcessState, phase: &Phase) -> bool {
     matches!(
         phase_status(state, phase),
-        PhaseStatus::Validated | PhaseStatus::Go | PhaseStatus::NoGo | PhaseStatus::Skipped
+        PhaseStatus::Validated
+            | PhaseStatus::Go
+            | PhaseStatus::GoWithConditions
+            | PhaseStatus::NoGo
+            | PhaseStatus::Skipped
     )
 }
 

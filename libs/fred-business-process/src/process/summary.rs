@@ -127,7 +127,7 @@ fn compare(all: &mut Vec<DraftChange>, before: &ProcessDefinition, after: &Proce
                     || old.needs != phase.needs
                     || old.context != phase.context
                     || old.optional != phase.optional
-                    || old.gate != phase.gate
+                    || old.checkpoint != phase.checkpoint
                 {
                     push(all, "phase_changed", &phase.name, position);
                 }

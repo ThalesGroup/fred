@@ -40,7 +40,7 @@ phases:
             name: Synthèse du DCE
             description: Critères de notation, dates clés et exigences du DCE, sur une page.
         review_by: direction
-    gate: { type: go_no_go, by: direction, requires: [synthese_dce] }
+    checkpoint: { name: Go / No-Go, by: direction, requires: [synthese_dce] }
   - key: memoire
     name: Mémoire technique
     description: Rédiger la réponse technique point par point, avec nos références.
@@ -57,8 +57,9 @@ phases:
             name: Mémoire technique
             description: Réponse point par point au CCTP, prête à déposer.
         review_by: chef_offre
-    gate:
-      by: direction
+    checkpoint:
+      name: Revue du mémoire
+      by: [direction, chef_offre]
       criteria: [Toutes les exigences du CCTP sont traitées]
       requires: [memoire]
   - key: chiffrage
@@ -74,7 +75,7 @@ phases:
             name: Offre financière
             description: Bordereau de prix unitaires chiffré et prix global.
         review_by: direction
-    gate: { by: direction, criteria: [Prix cohérent avec la marge] }
+    checkpoint: { name: Validation du prix, by: direction, criteria: [Prix cohérent avec la marge] }
   - key: depot
     name: Relecture et dépôt
     description: Finaliser le dossier et le déposer avant la date limite.

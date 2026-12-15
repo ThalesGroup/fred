@@ -48,18 +48,20 @@ phases:                            # at least one, 30 at most
     needs: [other_phase]           # optional: phases that come before (no cycle)
     context: ...                   # optional guidance, 4000 characters at most
     optional: true                 # optional, default false
-    gate:                          # optional: a decision closes the phase
-      type: approval               # approval | go_no_go
-      by: bid_manager              # role key; absent: any member who can write
+    checkpoint:                    # optional decision point at the phase's exit: a
+                                   # committee decides Go, Go with conditions or No-Go
+      name: Comité d'engagement
+      by: [bid_manager, sales_director]  # deciding role keys, one or a list; absent:
+                                   # any member who can write
       criteria: [Budget validé]
-      requires: [summary]          # deliverable or expected document keys
+      requires: [summary]          # deliverables or expected documents presented to it
     activities:                    # 30 at most per phase, at least one required
       - key: analyse_tender
         name: Analyser le DCE
         description: ...
         review_by: bid_manager     # optional role key
         agent: team/analyst        # or a list; organization/, team/, project/ or process/<agents key>
-        inputs: [expected:tender_file, deliverable:summary]   # document:<uuid> in a project only
+        inputs: [expected:tender_file, deliverable:summary]   # optional, see below
         deliverables:
           - { key: summary, name: Synthèse }
         updates: [summary]         # deliverables of earlier activities it revises
@@ -70,8 +72,12 @@ completion:                        # optional
   criteria: [...]
   deliverables: [summary]
 
-An input refers to a deliverable of an upstream phase or an expected document. \
-Text values hold no template markers ({{, {%, ${).
+Without `inputs`, an activity works from every expected document and every validated \
+deliverable upstream (the phases it needs, the other activities of its phase): leave \
+`inputs` out unless the person wants an activity to require or narrow its documents. A \
+declared input refers to a deliverable of an upstream phase, an expected document, or \
+in a project `document:<uuid>`. Without `checkpoint`, any member who can write \
+validates the phase. Text values hold no template markers ({{, {%, ${).
 
 Operations (edit_process): a path is a key path from the root. List items are named \
 by their key (phases.qualification.activities.analyse_tender.name), by their text in a \
@@ -319,6 +325,22 @@ fn apply_one(doc: &mut Document, operation: &ProcessOperation) -> Result<(), Edi
                     doc.get_path_mut(&list)
                         .and_then(|mut node| node.insert_at(index, value).map(|_| ()))
                         .map_err(|e| edit_error(e, path))?;
+                }
+                // `agent` and a checkpoint's `by` take one value or a list: adding to the
+                // single value turns it into a list of both.
+                Some(NodeKind::Scalar) if value.is_string() => {
+                    let existing = doc
+                        .get_path(&list)
+                        .and_then(|node| node.as_str().map(|text| text.into_owned()))
+                        .ok_or_else(|| {
+                            refusal("invalid_operation", path, "This is not a list.".into())
+                        })?;
+                    let both = if before.as_deref() == Some(existing.as_str()) {
+                        vec![value.clone(), serde_json::Value::String(existing)]
+                    } else {
+                        vec![serde_json::Value::String(existing), value.clone()]
+                    };
+                    doc.set_path(&list, both).map_err(|e| edit_error(e, path))?;
                 }
                 Some(_) => {
                     return Err(refusal(

@@ -19,7 +19,8 @@
 //! the pages become visible once the Wiki is enabled.
 //!
 //! Each activity page ends with a follow-up section where the platform appends
-//! one dated line per validation or reopening, in the action's transaction.
+//! one dated line per validation or reopening, in the action's transaction; a phase
+//! page gets one per decision of its checkpoint and per reopening of that decision.
 //! People write above it; the platform never changes a line it did not write,
 //! and re-creates the heading at the end of the page when someone removed it.
 //! The log never vetoes a decision: when the page would exceed its size limit,
@@ -34,9 +35,11 @@
 //! would create or rename, and gives anything it would create a placeholder id
 //! under which nothing lives yet.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use fred_business_process::process::{ProcessDefinition, ProcessState};
+use fred_business_process::process::{
+    ActionKind, CheckpointRecord, ProcessDefinition, ProcessState,
+};
 use sqlx::{PgConnection, types::Json as SqlJson};
 use uuid::Uuid;
 
@@ -53,8 +56,22 @@ struct Words {
     /// How every line the platform writes in the follow-up section starts.
     validated: &'static str,
     reopened: &'static str,
+    decided: &'static str,
     by: &'static str,
     linked: &'static str,
+    /// A checkpoint decision: its outcomes, then its parts after the outcome.
+    go: &'static str,
+    go_with_conditions: &'static str,
+    no_go: &'static str,
+    recorded_by: &'static str,
+    conditions: &'static str,
+    participants: &'static str,
+    comment: &'static str,
+    minutes: &'static str,
+    /// Before the outcome, the language's way.
+    colon: &'static str,
+    /// Separates the parts of a line.
+    then: &'static str,
     /// A PostgreSQL `to_char` pattern.
     date: &'static str,
 }
@@ -65,8 +82,19 @@ const FRENCH: Words = Words {
     follow_up: "## Suivi automatique",
     validated: "- Validée le ",
     reopened: "- Rouverte le ",
+    decided: "- Décision du ",
     by: " par ",
     linked: " — livrables : ",
+    go: "Go",
+    go_with_conditions: "Go sous conditions",
+    no_go: "No-Go",
+    recorded_by: ", enregistrée par ",
+    conditions: "conditions : ",
+    participants: "participants : ",
+    comment: "commentaire : ",
+    minutes: "compte rendu : ",
+    colon: " : ",
+    then: " — ",
     date: "DD/MM/YYYY",
 };
 
@@ -76,8 +104,19 @@ const ENGLISH: Words = Words {
     follow_up: "## Automatic follow-up",
     validated: "- Validated on ",
     reopened: "- Reopened on ",
+    decided: "- Decision of ",
     by: " by ",
     linked: " — deliverables: ",
+    go: "Go",
+    go_with_conditions: "Go with conditions",
+    no_go: "No-Go",
+    recorded_by: ", recorded by ",
+    conditions: "conditions: ",
+    participants: "participants: ",
+    comment: "comment: ",
+    minutes: "minutes: ",
+    colon: ": ",
+    then: " — ",
     date: "YYYY-MM-DD",
 };
 
@@ -94,7 +133,9 @@ fn words(language: Language) -> &'static Words {
 
 impl Words {
     fn is_platform_line(&self, line: &str) -> bool {
-        line.starts_with(self.validated) || line.starts_with(self.reopened)
+        [self.validated, self.reopened, self.decided]
+            .iter()
+            .any(|start| line.starts_with(start))
     }
 }
 
@@ -501,14 +542,32 @@ async fn page(
     Ok(Some(id))
 }
 
-/// What the follow-up line of an activity records.
-pub(super) enum FollowUp {
+/// What a follow-up line records: an activity's validation or reopening, a checkpoint's
+/// decision or the reopening of its phase.
+pub(super) enum FollowUp<'a> {
     Validated,
     Reopened,
+    Decided {
+        /// The checkpoint's name.
+        checkpoint: &'a str,
+        action: ActionKind,
+        record: &'a CheckpointRecord,
+        /// Participants' display names by user id; an unknown one is left out.
+        names: &'a HashMap<String, String>,
+    },
 }
 
-/// Appends the action's line to the activity's page, which is created when
-/// missing; returns the page map to store. `author` is the person's display name.
+/// The page a follow-up line goes to. Phase and activity keys are separate namespaces,
+/// so the caller says which one it means.
+#[derive(Clone, Copy)]
+pub(super) enum FollowUpPage<'a> {
+    Activity(&'a str),
+    Phase(&'a str),
+}
+
+/// Appends the action's line to the page of `target`, an activity or a phase, which is
+/// created when missing; returns the page map to store. `author` is the person's
+/// display name.
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn follow_up(
     conn: &mut PgConnection,
@@ -519,40 +578,88 @@ pub(super) async fn follow_up(
     def: &ProcessDefinition,
     state: &ProcessState,
     mapped: &ProcessWikiPages,
-    activity: &str,
-    event: FollowUp,
+    target: FollowUpPage<'_>,
+    event: FollowUp<'_>,
 ) -> AppResult<ProcessWikiPages> {
-    let pages = pages(conn, space, person, def, mapped, &[activity]).await?;
-    // A Wiki file holding the page title leaves the activity without a page.
-    let Some(&page) = pages.activities.get(activity) else {
+    let (activity, open): (_, &[&str]) = match &target {
+        FollowUpPage::Activity(key) => {
+            (def.activity(key).map(|(_, a)| a), std::slice::from_ref(key))
+        }
+        FollowUpPage::Phase(_) => (None, &[]),
+    };
+    let pages = pages(conn, space, person, def, mapped, open).await?;
+    // A Wiki file holding the page title leaves the activity or phase without a page.
+    let page = match target {
+        FollowUpPage::Activity(key) => pages.activities.get(key),
+        FollowUpPage::Phase(key) => pages.phases.get(key),
+    };
+    let Some(&page) = page else {
         return Ok(pages);
     };
     let words = words(language);
-    // The day in the follow-up time zone, written the process's language's way.
-    let date: String = sqlx::query_scalar("select to_char(clock_timestamp() at time zone $1, $2)")
-        .bind(FOLLOW_UP_TIME_ZONE)
-        .bind(words.date)
-        .fetch_one(&mut *conn)
-        .await?;
-    let linked: Vec<&str> = match event {
-        FollowUp::Reopened => Vec::new(),
-        FollowUp::Validated => def
-            .activity(activity)
-            .map(|(_, a)| {
-                a.deliverables
-                    .iter()
-                    .filter(|d| {
-                        state
-                            .deliverables
-                            .get(&d.key)
-                            .is_some_and(|link| link.document_id.is_some())
-                    })
-                    .map(|d| d.name.trim())
-                    .collect()
-            })
-            .unwrap_or_default(),
+    // The day in the follow-up time zone, written the process's language's way; a
+    // decision is dated by the day its committee decided.
+    let decided_on = match &event {
+        FollowUp::Decided { record, .. } => Some(record.decided_on.as_str()),
+        _ => None,
     };
-    let line = follow_up_line(words, &event, &date, author, &linked);
+    let date: String = sqlx::query_scalar(
+        "select to_char(coalesce($3::date, (clock_timestamp() at time zone $1)::date), $2)",
+    )
+    .bind(FOLLOW_UP_TIME_ZONE)
+    .bind(words.date)
+    .bind(decided_on)
+    .fetch_one(&mut *conn)
+    .await?;
+    let linked: Vec<&str> = match (&event, activity) {
+        (FollowUp::Validated, Some(activity)) => activity
+            .deliverables
+            .iter()
+            .filter(|d| {
+                state
+                    .deliverables
+                    .get(&d.key)
+                    .is_some_and(|link| link.document_id.is_some())
+            })
+            .map(|d| d.name.trim())
+            .collect(),
+        _ => Vec::new(),
+    };
+    let minutes: Option<String> = match &event {
+        FollowUp::Decided { record, .. } => match record
+            .minutes_document_id
+            .as_deref()
+            .and_then(|id| Uuid::parse_str(id).ok())
+        {
+            Some(id) => {
+                sqlx::query_scalar("select name from document where id = $1 and space_id = $2")
+                    .bind(id)
+                    .bind(space)
+                    .fetch_optional(&mut *conn)
+                    .await?
+            }
+            None => None,
+        },
+        _ => None,
+    };
+    let line = match &event {
+        FollowUp::Decided {
+            checkpoint,
+            action,
+            record,
+            names,
+        } => decision_line(
+            words,
+            checkpoint,
+            *action,
+            record,
+            &date,
+            author,
+            names,
+            minutes.as_deref(),
+        ),
+        _ => follow_up_line(words, &event, &date, author, &linked),
+    };
     let edited = crate::wiki::edit_page_in_transaction(conn, space, person, page, |content| {
         follow_up_within(words, content, &line, crate::wiki::MAX_PAGE_CHARS)
     })
@@ -571,19 +678,71 @@ pub(super) async fn follow_up(
 /// The line recording `event` on `date`, with the deliverables linked when validated.
 fn follow_up_line(
     words: &Words,
-    event: &FollowUp,
+    event: &FollowUp<'_>,
     date: &str,
     author: &str,
     linked: &[&str],
 ) -> String {
     let start = match event {
-        FollowUp::Validated => words.validated,
         FollowUp::Reopened => words.reopened,
+        _ => words.validated,
     };
     let mut line = format!("{start}{date}{}{author}", words.by);
     if !linked.is_empty() {
         line.push_str(words.linked);
         line.push_str(&linked.join(", "));
+    }
+    line
+}
+
+/// The line recording a checkpoint's decision: its day and name, the outcome and who
+/// recorded it, then its conditions, participants, comment and minutes when given.
+#[allow(clippy::too_many_arguments)]
+fn decision_line(
+    words: &Words,
+    checkpoint: &str,
+    action: ActionKind,
+    record: &CheckpointRecord,
+    date: &str,
+    author: &str,
+    names: &HashMap<String, String>,
+    minutes: Option<&str>,
+) -> String {
+    let outcome = match action {
+        ActionKind::DecideGoWithConditions => words.go_with_conditions,
+        ActionKind::DecideNoGo => words.no_go,
+        _ => words.go,
+    };
+    // One line: a line break in a person's text would split it.
+    let flat = |text: &str| text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut line = format!(
+        "{}{date} ({}){}{outcome}{}{author}",
+        words.decided,
+        flat(checkpoint),
+        words.colon,
+        words.recorded_by
+    );
+    let participants: Vec<&str> = record
+        .participants
+        .iter()
+        .filter_map(|id| names.get(id).map(String::as_str))
+        .collect();
+    let parts = [
+        record
+            .conditions
+            .as_deref()
+            .map(|c| format!("{}{}", words.conditions, flat(c))),
+        (!participants.is_empty())
+            .then(|| format!("{}{}", words.participants, participants.join(", "))),
+        record
+            .comment
+            .as_deref()
+            .map(|c| format!("{}{}", words.comment, flat(c))),
+        minutes.map(|m| format!("{}{}", words.minutes, flat(m))),
+    ];
+    for part in parts.into_iter().flatten() {
+        line.push_str(words.then);
+        line.push_str(&part);
     }
     line
 }
@@ -798,9 +957,56 @@ fn keep(
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashMap;
+
+    use fred_business_process::process::{ActionKind, CheckpointRecord};
+
     use super::{
-        ENGLISH, FRENCH, FollowUp, append_follow_up, follow_up_line, follow_up_within, strip_number,
+        ENGLISH, FRENCH, FollowUp, append_follow_up, decision_line, follow_up_line,
+        follow_up_within, strip_number,
     };
+
+    #[test]
+    fn decision_lines_say_the_outcome_and_its_details_in_one_line() {
+        let record = CheckpointRecord {
+            recorded_by: "u1".into(),
+            decided_on: "2026-12-14".into(),
+            conditions: Some("Marge\nminimale 18 %".into()),
+            participants: vec!["u1".into(), "u2".into(), "gone".into()],
+            comment: Some("Accord du comité".into()),
+            minutes_document_id: Some("doc".into()),
+        };
+        let names = HashMap::from([
+            ("u1".to_owned(), "Camille".to_owned()),
+            ("u2".to_owned(), "Dominique".to_owned()),
+        ]);
+        let line = |words, action| {
+            decision_line(
+                words,
+                "Go / No-Go",
+                action,
+                &record,
+                "14/12/2026",
+                "Camille",
+                &names,
+                Some("CR.docx"),
+            )
+        };
+        assert_eq!(
+            line(&FRENCH, ActionKind::DecideGoWithConditions),
+            "- Décision du 14/12/2026 (Go / No-Go) : Go sous conditions, enregistrée par Camille \
+             — conditions : Marge minimale 18 % — participants : Camille, Dominique \
+             — commentaire : Accord du comité — compte rendu : CR.docx"
+        );
+        assert!(
+            line(&ENGLISH, ActionKind::DecideNoGo).starts_with(
+                "- Decision of 14/12/2026 (Go / No-Go): No-Go, recorded by Camille — "
+            )
+        );
+        for words in [&FRENCH, &ENGLISH] {
+            assert!(words.is_platform_line(&line(words, ActionKind::DecideGo)));
+        }
+    }
 
     #[test]
     fn follow_up_lines_are_written_in_the_process_language() {

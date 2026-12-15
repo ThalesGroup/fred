@@ -32,7 +32,7 @@ phases:
         deliverables: [{ key: synthese_dce, name: Synthèse du DCE }]
         context: Relever les critères de notation et les dates clés.
         review_by: direction
-    gate: { type: go_no_go, by: direction, requires: [synthese_dce] }
+    checkpoint: { name: Go / No-Go, by: direction, requires: [synthese_dce] }
   - key: memoire
     name: Mémoire technique
     needs: [qualification]
@@ -44,8 +44,9 @@ phases:
         inputs: [deliverable:synthese_dce, expected:dce]
         deliverables: [{ key: memoire, name: Mémoire technique }]
         review_by: chef_offre
-    gate:
-      by: direction
+    checkpoint:
+      name: Revue du mémoire
+      by: [direction, chef_offre]
       criteria: [Toutes les exigences du CCTP sont traitées]
       requires: [memoire]
   - key: chiffrage
@@ -56,7 +57,7 @@ phases:
         name: Établir le BPU
         deliverables: [{ key: offre_financiere, name: Offre financière }]
         review_by: direction
-    gate: { by: direction, criteria: [Prix cohérent avec la marge] }
+    checkpoint: { name: Validation du prix, by: direction, criteria: [Prix cohérent avec la marge] }
   - key: depot
     name: Relecture et dépôt
     needs: [memoire, chiffrage]
@@ -100,7 +101,7 @@ phases:
       - key: extra
         name: Extra
         required: false
-    gate: { by: lead, requires: [note] }
+    checkpoint: { name: Revue, by: lead, requires: [note] }
   - key: two
     name: Two
     needs: [one]
@@ -109,7 +110,7 @@ phases:
       - key: use
         name: Use
         inputs: [deliverable:note]
-    gate: { type: go_no_go }
+    checkpoint: { name: Go }
 ";
 
 fn errors(report: &ProcessReport) -> Vec<&ProcessDiagnostic> {
@@ -227,11 +228,24 @@ fn blocking_rules() {
         ),
         (
             SMALL.replace(
-                "gate: { type: go_no_go }",
-                "gate: { type: go_no_go, requires: [ghost] }",
+                "checkpoint: { name: Go }",
+                "checkpoint: { name: Go, requires: [ghost] }",
             ),
             "unknown_reference",
-            "phases[1].gate.requires[0]",
+            "phases[1].checkpoint.requires[0]",
+        ),
+        (
+            SMALL.replace(
+                "checkpoint: { name: Go }",
+                "checkpoint: { name: Go, by: [lead, ghost] }",
+            ),
+            "unknown_reference",
+            "phases[1].checkpoint.by[1]",
+        ),
+        (
+            SMALL.replace("checkpoint: { name: Go }", "checkpoint: { name: ' ' }"),
+            "empty_name",
+            "phases[1].checkpoint.name",
         ),
         (
             SMALL.replace(
@@ -239,7 +253,7 @@ fn blocking_rules() {
                 "        review_by: lead\n        required: false\n",
             ),
             "requires_unavailable",
-            "phases[0].gate.requires[0]",
+            "phases[0].checkpoint.requires[0]",
         ),
         (
             SMALL.replace(
@@ -329,7 +343,7 @@ fn warnings() {
             "roles:\n  - { key: lead, name: Lead }\n",
             "roles:\n  - { key: lead, name: Lead }\n  - { key: idle, name: Idle }\nagents:\n  - { key: bot, name: Bot, mission: Help }\n",
         )
-        .replace("    gate: { type: go_no_go }\n", "")
+        .replace("    checkpoint: { name: Go }\n", "")
         .replace(
             "        required: false\n",
             "        required: false\n        deliverables: [{ key: opt, name: Opt }]\n",
@@ -351,21 +365,72 @@ fn warnings() {
         message.ends_with("is optional: this input may be missing."),
         "{message}"
     );
-    let unconsumed = SMALL.replace("        inputs: [deliverable:note]\n", "");
-    let unconsumed = unconsumed.replace("requires: [note]", "") + "completion: { by: lead }\n";
+    // Without declared inputs, an activity works from what upstream produces: only a
+    // deliverable nothing downstream receives, requires or keeps is unused.
+    let implicit = SMALL
+        .replace("        inputs: [deliverable:note]\n", "")
+        .replace(", requires: [note]", "")
+        + "completion: { by: lead }\n";
+    let report = parse_process(&implicit, ProcessScope::Team);
+    assert!(
+        report
+            .diagnostics
+            .iter()
+            .all(|d| d.rule != "unused_deliverable"),
+        "{:#?}",
+        report.diagnostics
+    );
+    let unconsumed = implicit.replace(
+        "        name: Use\n",
+        "        name: Use\n        deliverables: [{ key: last, name: Last }]\n",
+    );
     let report = parse_process(&unconsumed, ProcessScope::Team);
     assert_eq!(
         find(&report, "unused_deliverable").path,
-        "phases[0].activities[0].deliverables[0]"
+        "phases[1].activities[0].deliverables[0]"
+    );
+    // Declared inputs narrow what an activity receives.
+    let narrowed = unconsumed
+        .replace(
+            "phases:\n",
+            "expected:\n  - { key: brief, name: Brief }\nphases:\n",
+        )
+        .replace(
+            "        name: Use\n",
+            "        name: Use\n        inputs: [expected:brief]\n",
+        )
+        .replace(
+            "        name: Extra\n",
+            "        name: Extra\n        inputs: [expected:brief]\n",
+        );
+    let report = parse_process(&narrowed, ProcessScope::Team);
+    assert!(
+        report
+            .diagnostics
+            .iter()
+            .any(|d| d.rule == "unused_deliverable"
+                && d.path == "phases[0].activities[0].deliverables[0]"),
+        "{:#?}",
+        report.diagnostics
     );
 }
 
 fn act(action: ActionKind, target: &str) -> ProcessAction {
+    let decision = matches!(
+        action,
+        ActionKind::DecideGo | ActionKind::DecideGoWithConditions | ActionKind::DecideNoGo
+    )
+    .then(|| DecisionDetails {
+        decided_on: "2026-12-15".into(),
+        conditions: None,
+        participants: Vec::new(),
+    });
     ProcessAction {
         action,
         target: Some(target.into()),
         comment: None,
         document_id: None,
+        decision,
     }
 }
 
@@ -435,7 +500,8 @@ fn lifecycle_with_roles_and_reopening() {
         RefusalKind::Forbidden
     );
     state = apply_action(&def, &state, &validate, &boss).unwrap();
-    // The gate requires the linked synthesis, and the go_no_go gate refuses approval.
+    // The checkpoint requires the linked synthesis, and a checkpoint is decided, never
+    // validated.
     let go = act(ActionKind::DecideGo, "qualification");
     assert_eq!(
         apply_action(&def, &state, &go, &boss).unwrap_err().kind,
@@ -467,11 +533,40 @@ fn lifecycle_with_roles_and_reopening() {
         RefusalKind::Invalid,
         "No-Go requires a comment"
     );
+    let mut undated = go.clone();
+    undated.decision = None;
+    assert_eq!(
+        apply_action(&def, &state, &undated, &boss)
+            .unwrap_err()
+            .kind,
+        RefusalKind::Invalid,
+        "A decision states its day"
+    );
+    let mut go = go;
+    go.comment = Some("  Bonne chance  ".into());
+    go.document_id = Some("minutes".into());
+    go.decision = Some(DecisionDetails {
+        decided_on: "2026-12-14".into(),
+        conditions: Some("ignored on a plain Go".into()),
+        participants: vec!["b".into(), "a".into(), "b".into()],
+    });
     state = apply_action(&def, &state, &go, &boss).unwrap();
     let view = derive_view(&def, &state, &boss);
     assert_eq!(view.phases[0].status, PhaseStatus::Go);
     assert_eq!(view.phases[1].status, PhaseStatus::Ready);
     assert_eq!((view.phases_done, view.phases_total), (1, 4));
+    // One person records the committee's decision; there is no vote per member.
+    assert_eq!(
+        view.phases[0].checkpoint,
+        Some(CheckpointRecord {
+            recorded_by: "boss".into(),
+            decided_on: "2026-12-14".into(),
+            conditions: None,
+            participants: vec!["a".into(), "b".into()],
+            comment: Some("Bonne chance".into()),
+            minutes_document_id: Some("minutes".into()),
+        })
+    );
 
     // Work in `memoire`, validate it, then reopen `qualification`: dependents lock again.
     state = apply_action(
@@ -497,13 +592,43 @@ fn lifecycle_with_roles_and_reopening() {
     let mut link = act(ActionKind::LinkDeliverable, "memoire");
     link.document_id = Some("doc-2".into());
     state = apply_action(&def, &state, &link, &member).unwrap();
-    state = apply_action(
-        &def,
-        &state,
-        &act(ActionKind::ValidatePhase, "memoire"),
-        &boss,
-    )
-    .unwrap();
+    // A committee: any of its roles records the decision; conditions are owed.
+    let writer = BTreeSet::from(["chef_offre".to_owned()]);
+    let writer = Actor {
+        user: "writer",
+        roles: &writer,
+        is_owner: false,
+    };
+    let mut conditional = act(ActionKind::DecideGoWithConditions, "memoire");
+    assert_eq!(
+        apply_action(&def, &state, &conditional, &writer)
+            .unwrap_err()
+            .kind,
+        RefusalKind::Invalid,
+        "A Go with conditions states them"
+    );
+    if let Some(details) = conditional.decision.as_mut() {
+        details.conditions = Some("Relire la partie sécurité".into());
+    }
+    let refused = apply_action(&def, &state, &conditional, &member).unwrap_err();
+    assert_eq!(refused.kind, RefusalKind::Forbidden);
+    assert_eq!(
+        refused.denial.map(|d| d.roles),
+        Some(vec!["direction".to_owned(), "chef_offre".to_owned()])
+    );
+    state = apply_action(&def, &state, &conditional, &writer).unwrap();
+    let view = derive_view(&def, &state, &boss);
+    assert_eq!(view.phases[1].status, PhaseStatus::GoWithConditions);
+    assert_eq!(
+        view.phases[1]
+            .checkpoint
+            .as_ref()
+            .and_then(|c| c.conditions.as_deref()),
+        Some("Relire la partie sécurité")
+    );
+    // A Go with conditions opens the next phases like a Go.
+    assert_eq!(view.phases[3].status, PhaseStatus::Locked);
+    assert_eq!(view.phases_done, 2);
     let mut reopen = act(ActionKind::ReopenPhase, "qualification");
     assert_eq!(
         apply_action(&def, &state, &reopen, &boss).unwrap_err().kind,
@@ -525,17 +650,14 @@ fn lifecycle_with_roles_and_reopening() {
     let view = derive_view(&def, &state, &boss);
     assert_eq!(view.phases[0].status, PhaseStatus::InProgress);
     assert_eq!(view.phases[1].status, PhaseStatus::Locked);
-    // Work is kept: the activity stays validated.
+    // Reopening drops the decisions and their records; work is kept.
+    assert_eq!(view.phases[0].checkpoint, None);
+    assert_eq!(view.phases[1].checkpoint, None);
     assert_eq!(view.phases[1].activities[0].status, ActivityStatus::Done);
     assert_eq!(
-        apply_action(
-            &def,
-            &state,
-            &act(ActionKind::ValidatePhase, "memoire"),
-            &boss
-        )
-        .unwrap_err()
-        .kind,
+        apply_action(&def, &state, &act(ActionKind::DecideGo, "memoire"), &boss)
+            .unwrap_err()
+            .kind,
         RefusalKind::Conflict
     );
 }
@@ -578,7 +700,7 @@ fn completion_and_no_go_are_final() {
     let mut link = act(ActionKind::LinkDeliverable, "note");
     link.document_id = Some("doc".into());
     state = apply_action(&def, &state, &link, &lead).unwrap();
-    state = apply_action(&def, &state, &act(ActionKind::ValidatePhase, "one"), &lead).unwrap();
+    state = apply_action(&def, &state, &act(ActionKind::DecideGo, "one"), &lead).unwrap();
     let skipped = apply_action(&def, &state, &act(ActionKind::SkipPhase, "two"), &lead).unwrap();
     assert_eq!(process_status(&def, &skipped), ProcessStatus::Done);
     state = apply_action(&def, &state, &act(ActionKind::FinishActivity, "use"), &lead).unwrap();
@@ -644,6 +766,7 @@ fn adjustments_are_classified() {
         "one".into(),
         PhaseState {
             decision: Some(PhaseDecision::Validated),
+            ..PhaseState::default()
         },
     );
     let plan = diff_for_apply(&applied, &draft, &state);
@@ -654,6 +777,7 @@ fn adjustments_are_classified() {
         "one".into(),
         PhaseState {
             decision: Some(PhaseDecision::Validated),
+            ..PhaseState::default()
         },
     );
     working = apply_action(
@@ -665,7 +789,7 @@ fn adjustments_are_classified() {
     .unwrap();
     let with_need = definition(&SMALL.replace(
         "  - key: two\n    name: Two\n    needs: [one]\n",
-        "  - key: zero\n    name: Zero\n    activities: [{ key: z, name: Z }]\n    gate: {}\n  - key: two\n    name: Two\n    needs: [one, zero]\n",
+        "  - key: zero\n    name: Zero\n    activities: [{ key: z, name: Z }]\n  - key: two\n    name: Two\n    needs: [one, zero]\n",
     ));
     let plan = diff_for_apply(&applied, &with_need, &working);
     assert!(rules(&plan.to_confirm).contains(&"needs_added_relocks".to_owned()));
@@ -757,7 +881,7 @@ fn any_activity_can_be_skipped_with_a_reason() {
     let skipped = apply_action(&def, &state, &skip, &boss).unwrap();
     let view = derive_view(&def, &skipped, &boss);
     assert_eq!(view.phases[0].activities[0].status, ActivityStatus::Skipped);
-    // Its deliverable is no longer owed: the gate's `requires` lets Go through.
+    // Its deliverable is no longer owed: the checkpoint's `requires` lets Go through.
     assert!(view.phases[0].actions.contains(&ActionKind::DecideGo));
 }
 
@@ -905,21 +1029,23 @@ fn skipping_and_reopening_belong_to_the_deciding_role_or_an_owner() {
             phase.into(),
             PhaseState {
                 decision: Some(PhaseDecision::Validated),
+                ..PhaseState::default()
             },
         );
     }
     apply_action(&def, &decided, &skip, &member).unwrap();
 
-    // An optional phase is skipped by its gate's role or an owner.
+    // An optional phase is skipped by its checkpoint's roles or an owner.
     let small = definition(&SMALL.replace(
-        "    gate: { type: go_no_go }\n",
-        "    gate: { type: go_no_go, by: lead }\n",
+        "    checkpoint: { name: Go }\n",
+        "    checkpoint: { name: Go, by: lead }\n",
     ));
     let mut one_done = ProcessState::default();
     one_done.phases.insert(
         "one".into(),
         PhaseState {
             decision: Some(PhaseDecision::Validated),
+            ..PhaseState::default()
         },
     );
     let skip_two = act(ActionKind::SkipPhase, "two");
@@ -969,7 +1095,7 @@ fn links_of_a_decided_phase_are_frozen_until_it_reopens() {
         &lead,
     )
     .unwrap();
-    state = apply_action(&def, &state, &act(ActionKind::ValidatePhase, "one"), &lead).unwrap();
+    state = apply_action(&def, &state, &act(ActionKind::DecideGo, "one"), &lead).unwrap();
     let unlink = act(ActionKind::LinkDeliverable, "note");
     for request in [&unlink, &link] {
         assert_eq!(
@@ -998,6 +1124,7 @@ fn a_finished_process_only_takes_a_reopening() {
             phase.into(),
             PhaseState {
                 decision: Some(PhaseDecision::Validated),
+                ..PhaseState::default()
             },
         );
     }
@@ -1026,6 +1153,7 @@ fn a_skipped_phase_changes_only_once_reopened() {
         "two".into(),
         PhaseState {
             decision: Some(PhaseDecision::Skipped),
+            ..PhaseState::default()
         },
     );
     let required = definition(&SMALL.replace("    optional: true\n", ""));
@@ -1052,6 +1180,7 @@ fn facts_of_removed_keys_do_not_come_back() {
         "gone_phase".into(),
         PhaseState {
             decision: Some(PhaseDecision::Skipped),
+            ..PhaseState::default()
         },
     );
     let next = reconcile_state(&def, &state);
@@ -1081,7 +1210,7 @@ fn the_view_says_what_the_person_can_do_and_why_not() {
     };
     let role = |reason, role: &str| ActionDenial {
         reason,
-        role: Some(role.into()),
+        roles: vec![role.into()],
         phase: None,
     };
     let denied_of = |denied: &[DeniedAction], action| {
@@ -1125,7 +1254,7 @@ fn the_view_says_what_the_person_can_do_and_why_not() {
     let draft = &derive_view(&def, &state, &lead).phases[0].activities[0];
     assert!(draft.actions.contains(&ActionKind::ValidateActivity));
 
-    // The gate's role decides; a denied decision is listed, never offered.
+    // The checkpoint's roles decide; a denied decision is listed, never offered.
     state = apply_action(
         &def,
         &state,
@@ -1137,23 +1266,31 @@ fn the_view_says_what_the_person_can_do_and_why_not() {
     link.document_id = Some("doc".into());
     state = apply_action(&def, &state, &link, &member).unwrap();
     let view = derive_view(&def, &state, &member);
-    assert!(!view.phases[0].actions.contains(&ActionKind::ValidatePhase));
-    assert_eq!(
-        denied_of(&view.phases[0].denied, ActionKind::ValidatePhase),
-        Some(role(DenialReason::RoleRequired, "lead"))
-    );
+    assert!(!view.phases[0].actions.contains(&ActionKind::DecideGo));
+    for decision in [
+        ActionKind::DecideGo,
+        ActionKind::DecideGoWithConditions,
+        ActionKind::DecideNoGo,
+    ] {
+        assert_eq!(
+            denied_of(&view.phases[0].denied, decision),
+            Some(role(DenialReason::RoleRequired, "lead"))
+        );
+    }
+    // A checkpoint is decided, never validated.
+    assert!(denied_of(&view.phases[0].denied, ActionKind::ValidatePhase).is_none());
     assert_eq!(view.deliverables[0].link_denied, None);
     // What the state refuses is neither offered nor denied: it is not a role matter.
     assert!(denied_of(&view.phases[1].denied, ActionKind::DecideGo).is_none());
 
     // A decided phase freezes its deliverables and reopens for its role or an owner.
-    state = apply_action(&def, &state, &act(ActionKind::ValidatePhase, "one"), &lead).unwrap();
+    state = apply_action(&def, &state, &act(ActionKind::DecideGo, "one"), &lead).unwrap();
     let view = derive_view(&def, &state, &member);
     assert_eq!(
         view.deliverables[0].link_denied,
         Some(ActionDenial {
             reason: DenialReason::PhaseDecided,
-            role: None,
+            roles: Vec::new(),
             phase: Some("one".into()),
         })
     );
@@ -1175,10 +1312,98 @@ fn the_view_says_what_the_person_can_do_and_why_not() {
         view.deliverables[0].link_denied,
         Some(ActionDenial {
             reason: DenialReason::ProcessFinished,
-            role: None,
+            roles: Vec::new(),
             phase: None,
         })
     );
     assert!(view.phases[1].activities[0].actions.is_empty());
     assert!(view.phases[0].actions.contains(&ActionKind::ReopenPhase));
+}
+
+#[test]
+fn inputs_are_every_validated_upstream_deliverable_unless_declared() {
+    let lead_roles = BTreeSet::from(["lead".to_owned()]);
+    let lead = Actor {
+        user: "lead",
+        roles: &lead_roles,
+        is_owner: false,
+    };
+    let implicit = definition(
+        &SMALL
+            .replace("        inputs: [deliverable:note]\n", "")
+            .replace(
+                "phases:\n",
+                "expected:\n  - { key: brief, name: Brief }\nphases:\n",
+            ),
+    );
+    let declared = definition(SMALL);
+    let inputs = |def: &ProcessDefinition, state: &ProcessState, phase: usize, activity: usize| {
+        derive_view(def, state, &lead).phases[phase].activities[activity]
+            .inputs
+            .iter()
+            .map(|i| (i.reference.clone(), i.available, i.document_id.clone()))
+            .collect::<Vec<_>>()
+    };
+    let mut state = ProcessState::default();
+    assert!(inputs(&implicit, &state, 1, 0).is_empty());
+    // A declared input is listed while missing: it is owed.
+    assert_eq!(
+        inputs(&declared, &state, 1, 0),
+        [("deliverable:note".to_owned(), false, None)]
+    );
+    for (key, document) in [("brief", "doc-brief"), ("note", "doc-note")] {
+        let mut link = act(ActionKind::LinkDeliverable, key);
+        link.document_id = Some(document.into());
+        state = apply_action(&implicit, &state, &link, &lead).unwrap();
+    }
+    // A linked deliverable counts once its activity is validated; expected documents
+    // count once linked.
+    let brief = (
+        "expected:brief".to_owned(),
+        true,
+        Some("doc-brief".to_owned()),
+    );
+    assert_eq!(
+        inputs(&implicit, &state, 1, 0),
+        std::slice::from_ref(&brief)
+    );
+    // A declared deliverable shows its document once linked, still unavailable.
+    assert_eq!(
+        inputs(&declared, &state, 1, 0),
+        [(
+            "deliverable:note".to_owned(),
+            false,
+            Some("doc-note".to_owned())
+        )]
+    );
+    state = apply_action(
+        &implicit,
+        &state,
+        &act(ActionKind::FinishActivity, "draft"),
+        &lead,
+    )
+    .unwrap();
+    state = apply_action(
+        &implicit,
+        &state,
+        &act(ActionKind::ValidateActivity, "draft"),
+        &lead,
+    )
+    .unwrap();
+    let note = (
+        "deliverable:note".to_owned(),
+        true,
+        Some("doc-note".to_owned()),
+    );
+    assert_eq!(
+        inputs(&implicit, &state, 1, 0),
+        [brief.clone(), note.clone()]
+    );
+    // The other activities of the phase receive it too, never its own activity.
+    assert_eq!(
+        inputs(&implicit, &state, 0, 1),
+        [brief.clone(), note.clone()]
+    );
+    assert_eq!(inputs(&implicit, &state, 0, 0), [brief]);
+    assert_eq!(inputs(&declared, &state, 1, 0), [note]);
 }

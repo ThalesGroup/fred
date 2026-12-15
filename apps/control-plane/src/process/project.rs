@@ -6,7 +6,7 @@
 //! decision), checked against the expected state revision, and journaled with a
 //! snapshot. Process roles decide; Write on the project is required in addition.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 
 use axum::{
     Json,
@@ -33,6 +33,10 @@ use crate::{
 };
 
 const JOURNAL_SIZE: i64 = 50;
+/// Characters of a comment or of a decision's conditions.
+const MAX_TEXT_CHARS: usize = 4000;
+/// People listed as taking part in one decision.
+const MAX_PARTICIPANTS: usize = 50;
 
 #[derive(sqlx::FromRow)]
 pub(super) struct InstanceRow {
@@ -60,9 +64,26 @@ macro_rules! select_instance {
     };
 }
 
+/// The project documents the state points to: deliverable links and decision minutes.
+fn linked_documents(state: &ProcessState) -> Vec<Uuid> {
+    state
+        .deliverables
+        .values()
+        .filter_map(|d| d.document_id.as_deref())
+        .chain(
+            state
+                .phases
+                .values()
+                .filter_map(|p| p.checkpoint.as_ref()?.minutes_document_id.as_deref()),
+        )
+        .filter_map(|id| Uuid::parse_str(id).ok())
+        .collect()
+}
+
 /// The project's instance. A link to a document deleted since, or no longer a
 /// document of the project, no longer counts: its deliverable reads as not
-/// linked, while past decisions and the journal stay as they were.
+/// linked and a decision as without minutes, while past decisions and the journal
+/// stay as they were.
 pub(super) async fn load(
     conn: &mut PgConnection,
     space_id: Uuid,
@@ -78,13 +99,7 @@ pub(super) async fn load(
         .fetch_optional(&mut *conn)
         .await?
         .ok_or(AppError::NotFound)?;
-    let linked: Vec<Uuid> = row
-        .state
-        .deliverables
-        .values()
-        .filter_map(|d| d.document_id.as_deref())
-        .filter_map(|id| Uuid::parse_str(id).ok())
-        .collect();
+    let linked = linked_documents(&row.state);
     if !linked.is_empty() {
         let live: BTreeSet<Uuid> = sqlx::query_scalar(
             "select id from document where id = any($1) and space_id = $2
@@ -96,12 +111,24 @@ pub(super) async fn load(
         .await?
         .into_iter()
         .collect();
-        row.state.0.deliverables.retain(|_, link| {
-            link.document_id
-                .as_deref()
+        let alive = |id: &Option<String>| {
+            id.as_deref()
                 .and_then(|id| Uuid::parse_str(id).ok())
                 .is_some_and(|id| live.contains(&id))
-        });
+        };
+        let state = &mut row.state.0;
+        state
+            .deliverables
+            .retain(|_, link| alive(&link.document_id));
+        for record in state
+            .phases
+            .values_mut()
+            .filter_map(|p| p.checkpoint.as_mut())
+        {
+            if !alive(&record.minutes_document_id) {
+                record.minutes_document_id = None;
+            }
+        }
     }
     Ok(row)
 }
@@ -290,13 +317,7 @@ async fn view(s: &AppState, user: &CurrentUser, space: &Space) -> AppResult<Proj
     .bind(JOURNAL_SIZE)
     .fetch_all(&mut *conn)
     .await?;
-    let linked: Vec<Uuid> = row
-        .state
-        .deliverables
-        .values()
-        .filter_map(|d| d.document_id.as_deref())
-        .filter_map(|id| Uuid::parse_str(id).ok())
-        .collect();
+    let linked = linked_documents(&row.state);
     let linked_documents: Vec<LinkedDocument> = sqlx::query_as(
         "select id, name from document
              where id = any($1) and space_id = $2 and deletion_id is null",
@@ -955,9 +976,10 @@ fn named(
             .find(|p| p.key == key)
             .map_or(key, |p| p.name.clone())
     };
+    let roles: Vec<String> = denial.roles.into_iter().map(role).collect();
     crate::agent_actions::AgentActionDenial {
         reason: denial.reason,
-        role: denial.role.map(role),
+        role: (!roles.is_empty()).then(|| roles.join(", ")),
         phase: denial.phase.map(phase),
     }
 }
@@ -988,21 +1010,60 @@ pub(super) async fn act_on_project_process(
     ApiJson(body): ApiJson<ProcessActionRequest>,
 ) -> AppResult<Json<ProjectProcess>> {
     let user = person.token();
-    let comment = body
-        .comment
-        .as_deref()
-        .map(str::trim)
-        .filter(|c| !c.is_empty());
-    if comment.is_some_and(|c| c.chars().count() > 4000) {
-        return Err(AppError::Unprocessable(
-            "A comment holds at most 4000 characters.".into(),
-        ));
-    }
+    let text = |value: Option<&str>, what: &str| -> AppResult<Option<String>> {
+        let value = value.map(str::trim).filter(|v| !v.is_empty());
+        if value.is_some_and(|v| v.chars().count() > MAX_TEXT_CHARS) {
+            return Err(AppError::Unprocessable(format!(
+                "{what} holds at most {MAX_TEXT_CHARS} characters."
+            )));
+        }
+        Ok(value.map(str::to_owned))
+    };
+    let comment = text(body.comment.as_deref(), "A comment")?;
+    let decision = body
+        .decision
+        .map(|decision| -> AppResult<bp::DecisionDetails> {
+            // A day ahead leaves room for the time zones of the people recording.
+            let latest = chrono::Utc::now().date_naive() + chrono::Days::new(1);
+            if decision.decided_on > latest {
+                return Err(AppError::Unprocessable(
+                    "A decision is recorded once taken: its day cannot be in the future.".into(),
+                ));
+            }
+            let participants: BTreeSet<String> = decision
+                .participants
+                .iter()
+                .map(|p| p.trim().to_owned())
+                .filter(|p| !p.is_empty())
+                .collect();
+            if participants.len() > MAX_PARTICIPANTS {
+                return Err(AppError::Unprocessable(format!(
+                    "A decision lists at most {MAX_PARTICIPANTS} participants."
+                )));
+            }
+            Ok(bp::DecisionDetails {
+                decided_on: decision.decided_on.format("%Y-%m-%d").to_string(),
+                conditions: text(decision.conditions.as_deref(), "Conditions")?,
+                participants: participants.into_iter().collect(),
+            })
+        })
+        .transpose()?;
+    // Names for the Wiki follow-up line, read before the transaction: the directory may
+    // be remote.
+    let names = match &decision {
+        Some(details) if !details.participants.is_empty() => {
+            crate::api::organization_directory(&s)?
+                .display_names(details.participants.iter().cloned().collect())
+                .await?
+        }
+        _ => HashMap::new(),
+    };
     let request = bp::ProcessAction {
         action: body.action,
         target: body.target,
-        comment: comment.map(str::to_owned),
+        comment,
         document_id: body.document_id.map(|id| id.to_string()),
+        decision,
     };
     let expected = Some(body.expected_state_revision);
     let space = act(
@@ -1012,6 +1073,7 @@ pub(super) async fn act_on_project_process(
         body.request_id,
         &request,
         expected,
+        &names,
         (),
     )
     .await
@@ -1020,7 +1082,9 @@ pub(super) async fn act_on_project_process(
 }
 
 /// One decision of `person` on project `space_id`'s process, in its own transaction with
-/// Write on the space, `join` included.
+/// Write on the space, `join` included. `names` are the display names of a checkpoint
+/// decision's participants, for its Wiki follow-up line.
+#[allow(clippy::too_many_arguments)]
 pub(crate) async fn act(
     s: &AppState,
     person: &crate::authorization::HumanActor,
@@ -1028,6 +1092,7 @@ pub(crate) async fn act(
     request_id: Uuid,
     request: &bp::ProcessAction,
     expected_revision: Option<i32>,
+    names: &HashMap<String, String>,
     mut join: impl crate::spaces::Join<()>,
 ) -> Result<Space, Refused> {
     let (mut tx, space) = mutation(s, person.token(), space_id).await?;
@@ -1039,6 +1104,7 @@ pub(crate) async fn act(
         request_id,
         request,
         expected_revision,
+        names,
     )
     .await?;
     let joined = join.written(&mut tx, &()).await?;
@@ -1060,6 +1126,7 @@ async fn act_in_transaction(
     request_id: Uuid,
     request: &bp::ProcessAction,
     expected_revision: Option<i32>,
+    names: &HashMap<String, String>,
 ) -> Result<(), Refused> {
     let row = load(&mut *tx, space.id, true).await?;
     let kind = request.event_kind();
@@ -1106,6 +1173,16 @@ async fn act_in_transaction(
             .into());
         }
     }
+    // Who took part in a decision are members of the project.
+    for participant in request.decision.iter().flat_map(|d| &d.participants) {
+        let facts = authorization::load_facts(&mut *tx, participant, space.id).await?;
+        if authorization::decide(&facts, SpacePermission::Read).is_err() {
+            return Err(AppError::Unprocessable(
+                "A participant of a decision is a member of the project.".into(),
+            )
+            .into());
+        }
+    }
     let user = person.token();
     let (roles, is_owner) = self::person(&mut *tx, &row, &user.uid, space.id).await?;
     let actor = bp::Actor {
@@ -1141,25 +1218,79 @@ async fn act_in_transaction(
         .await?;
         corpus::store(&mut *tx, space.id, None, &pages).await?;
     }
-    let follow_up = match request.action {
-        ActionKind::ValidateActivity => Some(corpus::FollowUp::Validated),
-        ActionKind::ReopenActivity => Some(corpus::FollowUp::Reopened),
-        _ => None,
-    };
-    if let (Some(event), Some(activity)) = (follow_up, request.target.as_deref()) {
-        let pages = corpus::follow_up(
-            &mut *tx,
-            space.id,
-            &user.uid,
-            &display_name(user),
-            row.language,
-            &def,
-            &state,
-            &row.wiki_pages,
-            activity,
-            event,
-        )
-        .await?;
+    let target_key = request.target.as_deref().unwrap_or_default();
+    // An activity's validation and reopening go on its page; a checkpoint's decision and
+    // its cancellation on its phase's page.
+    let mut follow_ups: Vec<(corpus::FollowUpPage<'_>, corpus::FollowUp<'_>)> = Vec::new();
+    match request.action {
+        ActionKind::ValidateActivity => follow_ups.push((
+            corpus::FollowUpPage::Activity(target_key),
+            corpus::FollowUp::Validated,
+        )),
+        ActionKind::ReopenActivity => follow_ups.push((
+            corpus::FollowUpPage::Activity(target_key),
+            corpus::FollowUp::Reopened,
+        )),
+        ActionKind::DecideGo | ActionKind::DecideGoWithConditions | ActionKind::DecideNoGo => {
+            let checkpoint = def
+                .phase(target_key)
+                .and_then(|phase| phase.checkpoint.as_ref());
+            let record = state
+                .phases
+                .get(target_key)
+                .and_then(|p| p.checkpoint.as_ref());
+            if let (Some(checkpoint), Some(record)) = (checkpoint, record) {
+                follow_ups.push((
+                    corpus::FollowUpPage::Phase(target_key),
+                    corpus::FollowUp::Decided {
+                        checkpoint: &checkpoint.name,
+                        action: request.action,
+                        record,
+                        names,
+                    },
+                ));
+            }
+        }
+        // Reopening a phase cancels its checkpoint's decision and those of the phases
+        // after it, which reopen with it: each page says so.
+        ActionKind::ReopenPhase => {
+            for phase in &def.phases {
+                let cleared = row
+                    .state
+                    .phases
+                    .get(&phase.key)
+                    .is_some_and(|p| p.checkpoint.is_some())
+                    && state
+                        .phases
+                        .get(&phase.key)
+                        .is_none_or(|p| p.checkpoint.is_none());
+                if cleared {
+                    follow_ups.push((
+                        corpus::FollowUpPage::Phase(&phase.key),
+                        corpus::FollowUp::Reopened,
+                    ));
+                }
+            }
+        }
+        _ => {}
+    }
+    if !follow_ups.is_empty() {
+        let mut pages = row.wiki_pages.0.clone();
+        for (page, event) in follow_ups {
+            pages = corpus::follow_up(
+                &mut *tx,
+                space.id,
+                &user.uid,
+                &display_name(user),
+                row.language,
+                &def,
+                &state,
+                &pages,
+                page,
+                event,
+            )
+            .await?;
+        }
         corpus::store(&mut *tx, space.id, None, &pages).await?;
     }
     let target = request.target.as_deref().map(|t| truncate(t, 64));

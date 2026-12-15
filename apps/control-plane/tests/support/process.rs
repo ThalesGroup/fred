@@ -1547,12 +1547,14 @@ async fn process_project_tools_follow_the_conversation_and_the_person() {
         read["structuredContent"]["phases"][0]["activities"][0]["deliverables"][0]["document"]["name"],
         "synthese.pdf"
     );
-    // A later activity's input resolves through the same link, under its prefixed key.
+    // A later activity's declared input resolves through the same link, under its
+    // prefixed key; it is available once its activity is validated.
     let input = &read["structuredContent"]["phases"][1]["activities"][0]["inputs"][0];
     assert_eq!(input["key"], "deliverable:synthese_dce", "{read:?}");
     assert_eq!(input["name"], "Synthèse du DCE");
     assert_eq!(input["document"]["name"], "synthese.pdf");
-    assert_eq!(input["available"], true);
+    assert_eq!(input["available"], false);
+    assert_eq!(input["produced_by"], "1.1");
     // Removing the link is journaled as its own event.
     let current = call(
         "editor",
@@ -1678,7 +1680,7 @@ phases:
         name: Draft
         deliverables: [{ key: note, name: Note }]
         review_by: lead
-    gate: { by: lead, requires: [note] }
+    checkpoint: { name: Revue, by: lead, requires: [note] }
   - key: two
     name: Two
     needs: [one]
@@ -1687,7 +1689,7 @@ phases:
       - key: use
         name: Use
         agent: process/helper
-    gate: { by: lead }
+    checkpoint: { name: Go, by: lead }
 ";
     // A project writer who does not read the team links none of its agents.
     let associated = call(
@@ -1850,8 +1852,43 @@ phases:
             .0,
         200
     );
-    let decided = act("lead", "validate_phase", "one", json!({})).await;
+    // The checkpoint's decision: one person records it with its day, participants
+    // who are project members, and its minutes.
+    let decision = |participants: Value, minutes: Option<Uuid>| {
+        json!({"decision": {"decided_on": "2026-12-14", "participants": participants},
+            "document_id": minutes})
+    };
+    let stranger = act("lead", "decide_go", "one", decision(json!(["ghost"]), None)).await;
+    assert_eq!(stranger.0, 422, "{stranger:?}");
+    let undated = act("lead", "decide_go", "one", json!({})).await;
+    assert_eq!(undated.0, 422, "{undated:?}");
+    let decided = act(
+        "lead",
+        "decide_go",
+        "one",
+        decision(json!(["lead"]), Some(first)),
+    )
+    .await;
     assert_eq!(decided.0, 200, "{decided:?}");
+    let record = &decided.1["view"]["phases"][0]["checkpoint"];
+    assert_eq!(record["recorded_by"], "lead", "{decided:?}");
+    assert_eq!(record["participants"], json!(["lead"]));
+    assert_eq!(record["minutes_document_id"], first.to_string());
+    // The decision is written on the phase's page, not on an activity's.
+    let phase_page = decided.1["wiki_pages"]["phases"]["one"].clone();
+    let phase_page = Uuid::parse_str(phase_page.as_str().unwrap()).unwrap();
+    let phase_text: String = sqlx::query_scalar(
+        "select r.content_md from wiki_page p join wiki_revision r on r.revision_id = p.current_revision_id
+         where p.page_id = $1",
+    )
+    .bind(phase_page)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert!(
+        phase_text.contains("(Revue)") && phase_text.contains("Go"),
+        "{phase_text}"
+    );
     for document in [None, Some(second)] {
         let frozen = act("lead", "link_deliverable", "note", link(document)).await;
         assert_eq!(frozen.0, 409, "{frozen:?}");
@@ -1876,12 +1913,16 @@ phases:
         .unwrap()
         .clone();
     assert_eq!(note["document_id"], Value::Null, "{read:?}");
-    // The past decision stays.
-    assert_eq!(read.1["view"]["phases"][0]["status"], "validated");
-    // 1. Reopening the phase is the lead's or the Owner's; then the gate wants a live link.
+    // The past decision stays, without the minutes deleted since.
+    assert_eq!(read.1["view"]["phases"][0]["status"], "go");
+    let record = &read.1["view"]["phases"][0]["checkpoint"];
+    assert_eq!(record["minutes_document_id"], Value::Null, "{read:?}");
+    assert_eq!(record["decided_on"], "2026-12-14");
+    // 1. Reopening the phase is the lead's or the Owner's; then the checkpoint wants a
+    // live link.
     assert_eq!(act("editor", "reopen_phase", "one", reason()).await.0, 403);
     assert_eq!(act("boss", "reopen_phase", "one", reason()).await.0, 200);
-    let refused = act("lead", "validate_phase", "one", json!({})).await;
+    let refused = act("lead", "decide_go", "one", decision(json!([]), None)).await;
     assert_eq!(refused.0, 409, "{refused:?}");
     assert_eq!(
         act("lead", "link_deliverable", "note", link(Some(second)))
@@ -1889,7 +1930,12 @@ phases:
             .0,
         200
     );
-    assert_eq!(act("lead", "validate_phase", "one", json!({})).await.0, 200);
+    assert_eq!(
+        act("lead", "decide_go", "one", decision(json!([]), None))
+            .await
+            .0,
+        200
+    );
 
     // 1 and 4. Skipping the optional phase is the lead's; the process is then done
     // and refuses every change but a reopening.
@@ -2014,7 +2060,7 @@ phases:
         name: Draft
         deliverables: [{ key: note, name: Note }]
         review_by: lead
-    gate: { by: lead, requires: [note] }
+    checkpoint: { name: Revue, by: lead, requires: [note] }
   - key: two
     name: Two
     needs: [one]
@@ -2022,7 +2068,7 @@ phases:
     activities:
       - key: use
         name: Use
-    gate: { by: lead }
+    checkpoint: { name: Go, by: lead }
 ";
     let associated = call(
         "editor",
@@ -2219,8 +2265,8 @@ phases:
     assert_eq!(
         draft["denied"],
         json!([
-            {"action": "validate_activity", "denial": {"reason": "role_required", "role": "lead", "phase": null}},
-            {"action": "reopen_activity", "denial": {"reason": "decider_required", "role": "lead", "phase": null}},
+            {"action": "validate_activity", "denial": {"reason": "role_required", "roles": ["lead"], "phase": null}},
+            {"action": "reopen_activity", "denial": {"reason": "decider_required", "roles": ["lead"], "phase": null}},
         ])
     );
     let lead_view = call("lead", "GET", instance.clone(), Value::Null).await.1["view"].clone();
@@ -2236,7 +2282,13 @@ phases:
         json!({"document_id": first}),
     )
     .await;
-    act("lead", "validate_phase", "one", json!({})).await;
+    act(
+        "lead",
+        "decide_go",
+        "one",
+        json!({"decision": {"decided_on": "2026-12-14"}}),
+    )
+    .await;
     let view = call("editor", "GET", instance.clone(), Value::Null).await.1["view"].clone();
     let note = view["deliverables"]
         .as_array()
@@ -2247,11 +2299,11 @@ phases:
         .clone();
     assert_eq!(
         note["link_denied"],
-        json!({"reason": "phase_decided", "role": null, "phase": "one"})
+        json!({"reason": "phase_decided", "roles": [], "phase": "one"})
     );
     assert_eq!(
         view["phases"][0]["denied"],
-        json!([{"action": "reopen_phase", "denial": {"reason": "decider_required", "role": "lead", "phase": null}}])
+        json!([{"action": "reopen_phase", "denial": {"reason": "decider_required", "roles": ["lead"], "phase": null}}])
     );
 
     // 4. What the agent reads says why a link is refused (agent_actions proposes it).
