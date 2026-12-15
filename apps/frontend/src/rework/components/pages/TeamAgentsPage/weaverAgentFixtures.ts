@@ -23,6 +23,7 @@ export const TEMPLATE: AgentTemplateSummary = {
   supports_capabilities: true,
   supports_managed_mcp: true,
   supports_hitl: true,
+  supports_conversation_fork: false,
   team_instantiable: true,
   default_tuning_fields: [
     { key: "temperature", type: "number", title: "Temperature", default: 0.8 },

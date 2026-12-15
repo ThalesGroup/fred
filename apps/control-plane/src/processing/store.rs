@@ -418,6 +418,9 @@ impl Processing {
             )
             .await;
         }
+        if let Some(tx) = crate::sessions::fork::processing_writer(&self.originals, r).await? {
+            return Ok(tx);
+        }
         let mut tx =
             crate::documents::authorized_mutation(&self.pool, &r.actor, r.space_id, r.session_id)
                 .await

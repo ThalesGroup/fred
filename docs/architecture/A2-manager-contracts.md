@@ -39,6 +39,14 @@ versioned-resource system: skills copy their package at admission, while prompt
 [marketplace publications](06-resources.md#publishing-a-prompt) freeze submitted
 content. Historical labels describe the selection; they never authorize a new call.
 
+Fork provenance and readiness remain conversation data in
+[`session_metadata`](../../apps/control-plane/migrations/0003_session_fork.sql),
+including the preparation attempt fence (A15 R1). `session_fork_delivery` stores
+only Temporal delivery observations (A15 R2); it is not an authority for readiness.
+The [CP preparation contract](../../apps/control-plane/README.md#conversation-metadata-and-browser-preparation-m5a)
+requires a complete runtime capability advertisement before reservation. These
+structures and API contracts do not establish an integrated fork journey.
+
 ## Control-plane SQL catalogue
 
 Control Plane owns its PostgreSQL schema; object storage holds binary content.
@@ -56,6 +64,7 @@ are outside this catalogue.
 | `prompt`, `prompt_category`, `prompt_favorite` | Space-owned definitions and categories; caller preferences. |
 | `marketplace_entry`, `marketplace_proposal`, `marketplace_installation` | Frozen packages, catalogue decisions and independent-installation receipts; see the [backend contract](../../apps/control-plane/README.md#local-marketplace-api). |
 | `agent_instance`, `session_metadata` | Assistant configuration and placement of private conversations. |
+| `conversation_trace_consent` | Personal consent provenance (`owner` or `manual`, actor and private external reference). External consent requires direct organization observation; the writer verifies the runtime boundary and serializes consent versions. The reference is absent from diagnostic responses, exports and audit logs. Session retirement revokes consent through the existing lifecycle. This implemented contract does not establish deployed journey acceptance. |
 | `agent_memory_note` | Shared notes of one agent instance; forgotten and revised notes stay as history, the instance's deletion removes them. Sessions are provenance only. |
 | `agent_memory_proposal` | A member's pending remember, edit or forget, then its decision; an approved one records the resulting note, authored by the proposer. Removed with the instance. |
 | `runtime_catalog`, `capability_source`, `capability_offer`, template/capability policies | Pod, managed MCP and application offers; shared organization and local authorization ceilings. |
@@ -126,6 +135,8 @@ application path writes it yet.
 | 1. Immutability | `powerpoint_file` | `powerpoint_file_identity` / `protect_powerpoint_file` | BEFORE INSERT OR UPDATE / ROW | PowerPoint identity and terminal retirement; live upload owner |
 | 1. Immutability | `powerpoint_file` | `template_scope` / `protect_template_scope` | BEFORE UPDATE / ROW | a template receipt keeps its capability and bounded library slot |
 | 1. Immutability | `prompt` | `prompt_definition` / `protect_prompt_definition` | BEFORE INSERT OR UPDATE / ROW | prompt identity and creation provenance |
+| 1. Immutability | `session_fork_file` | `session_fork_file_coherence` / `protect_session_fork_file` | BEFORE INSERT OR UPDATE / ROW | exact copy receipts belong only to their pending target conversation |
+| 1. Immutability | `session_metadata` | `session_fork_lifecycle` / `protect_session_fork` | BEFORE UPDATE / ROW | fork provenance and completed preparation survive independently of delivery |
 | 1. Immutability | `session_metadata` | `session_identity_not_reused` / `forbid_session_recreation` | BEFORE INSERT / ROW | retired conversation identifiers cannot be reused |
 | 1. Immutability | `space` | `space_immutable` / `forbid_space_move` | BEFORE UPDATE / ROW | space identity and hierarchy |
 | 1. Immutability | `wiki_revision` | `wiki_revision_immutable` / `protect_wiki_revision` | BEFORE INSERT OR UPDATE / ROW | wiki revision content and provenance; conversation provenance only through a draft of its owner's live conversation; file revisions copy a catalogue output or an authenticated editable-document or workspace export; only acceptance clears the proposed parent |

@@ -148,5 +148,8 @@ describe("sourceRepositoryLabel", () => {
     expect(sourceRepositoryLabel("manager:space:folder")).toBeUndefined();
     expect(sourceRepositoryLabel("Team library")).toBe("Team library");
     expect(sourceRepositoryLabel(null)).toBeUndefined();
+    expect(sourceRepositoryLabel("manual")).toBeUndefined();
+    expect(sourceRepositoryLabel("manuals repository")).toBe("manuals repository");
+    expect(sourceRepositoryLabel("  ")).toBeUndefined();
   });
 });

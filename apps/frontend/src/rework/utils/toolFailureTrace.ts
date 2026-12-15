@@ -15,47 +15,15 @@
 import {
   asFailedSqlQueryResult,
   isCancelledByUser,
-  toolArgs,
   toolName,
   toolResultContent,
   toolResultFailure,
-  toolSlug,
   textOf,
   type TraceEntry,
 } from "./traceUtils";
-import { isTabularQueryTool, tabularToolKind } from "./tabularTrace";
+import { isTabularQueryTool } from "./tabularTrace";
+import { toolPreview, toolRequestFacts } from "./toolDetailProjection";
 import { isLocalExchangeId } from "../core/hooks/chatSseUtils";
-
-const ARGUMENTS: Record<string, string[]> = {
-  read_conversation_file: ["document_id", "workspace_path"],
-  publish_conversation_file: ["workspace_path", "path", "expected_content_id", "request_key"],
-  list_tabular_documents: [],
-  describe_tabular_documents: ["document_uids", "table_names"],
-  get_tabular_document_markdown: ["document_uid"],
-  get_tabular_documents_schemas: ["document_uids"],
-  query_tabular_documents: ["dataset_uids", "sql", "max_rows"],
-  search_tabular_values: ["dataset_uids", "keyword", "max_rows_per_table", "max_matching_tables"],
-};
-
-function displayArgument(value: unknown, budget = { remaining: 20000 }): unknown {
-  if (typeof value === "string") {
-    const redacted = value
-      .replace(/https?:\/\/[^\s'"<>]+/gi, "[URL redacted]")
-      .replace(/Bearer\s+[^\s'"<>]+/gi, "Bearer [redacted]");
-    const preview = redacted.slice(0, budget.remaining);
-    budget.remaining -= preview.length;
-    return redacted.length > preview.length ? `${preview} [truncated]` : preview;
-  }
-  if (Array.isArray(value)) {
-    const preview: unknown[] = [];
-    for (const item of value.slice(0, 1000)) {
-      if (budget.remaining === 0) break;
-      preview.push(typeof item === "string" ? displayArgument(item, budget) : "[invalid argument type]");
-    }
-    return value.length > preview.length ? [...preview, "[truncated]"] : preview;
-  }
-  return value === null || typeof value === "number" || typeof value === "boolean" ? value : "[invalid argument type]";
-}
 
 /** Project the recorded failure, business arguments and safe diagnoses.
  *
@@ -67,26 +35,9 @@ export function toolFailureDetail(entry: Extract<TraceEntry, { kind: "combo" }>)
   const failure = entry.result ? toolResultFailure(entry.result) : null;
   if (!entry.result || !failure) return null;
   const name = toolName(entry.call);
-  const slug = toolSlug(name);
   const query = isTabularQueryTool(name);
-  const tabular = query || tabularToolKind(name) !== null;
   const conversationFile = ["read_conversation_file", "publish_conversation_file"].includes(name);
-  const args = toolArgs(entry.call);
-  const budget = { remaining: 20000 };
-  const displayed =
-    tabular || conversationFile
-      ? Object.fromEntries(
-          (ARGUMENTS[slug] ?? [])
-            .filter((key) => key in args)
-            .map((key) => [
-              key,
-              displayArgument(
-                args[key],
-                key === "sql" && typeof args[key] === "string" ? { remaining: Infinity } : budget,
-              ),
-            ]),
-        )
-      : null;
+  const displayed = Object.fromEntries(toolRequestFacts(entry).map(({ label, value }) => [label, value]));
   const sqlFailure = query ? asFailedSqlQueryResult(entry) : null;
   // A refusal by the person is a decision, not an incident to report.
   const declined = isCancelledByUser(entry);
@@ -101,9 +52,9 @@ export function toolFailureDetail(entry: Extract<TraceEntry, { kind: "combo" }>)
     // Conversation-file failures carry Fred's own recovery sentence; an
     // unexpected one may carry an uncaught exception text instead.
     error: sqlFailure?.error
-      ? String(displayArgument(sqlFailure.error))
+      ? toolPreview(sqlFailure.error)
       : conversationFile && failure.code !== "unexpected"
-        ? String(displayArgument(toolResultContent(entry.result).trim()))
+        ? toolPreview(toolResultContent(entry.result).trim())
         : null,
   };
 }

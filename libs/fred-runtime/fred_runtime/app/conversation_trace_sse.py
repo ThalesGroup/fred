@@ -29,6 +29,7 @@ from fred_core.conversation_trace import (
     TraceSseEvent,
     TraceSseKind,
     TraceSseLane,
+    TraceSseRelay,
 )
 from fred_sdk.contracts.runtime import RuntimeEventKind
 from pydantic import BaseModel, Field
@@ -174,6 +175,8 @@ class RecordedSseLane:
     _provider_offset: int = 0
     _provider_terminal: bool = False
     _missing_blocks: frozenset[str] = field(default_factory=frozenset)
+    _relay_counts_ms: dict[int, int] = field(default_factory=dict)
+    _relay_pair_count: int = 0
 
     def _seal_page(self) -> None:
         if not self.frames:
@@ -297,9 +300,9 @@ class RecordedSseLane:
             self._record_pending(at_ms)
         self._line_has_data = False
 
-    def feed(self, data: bytes, now: float) -> None:
+    def feed(self, data: bytes, now: float) -> int | None:
         if not data:
-            return
+            return None
         at = self.clock.at(now)
         self._pending_at = at
         start = 0
@@ -320,6 +323,26 @@ class RecordedSseLane:
         if start < len(data):
             self._line_has_data = True
             self._append(data, start, len(data))
+        return at
+
+    def record_relay(self, delay_ms: int, *, retain: bool) -> None:
+        self._relay_pair_count = min(_MAX_NUMBER, self._relay_pair_count + 1)
+        if retain:
+            self._relay_counts_ms[delay_ms] = self._relay_counts_ms.get(delay_ms, 0) + 1
+
+    def has_relay_source(self, index: int, received_ms: int) -> bool:
+        if received_ms < self.started_ms:
+            return False
+        if 0 <= index < self.frame_count:
+            return self.last_event_ms is not None and received_ms <= self.last_event_ms
+        # A blank line ending in CR is complete while the recorder waits for an
+        # optional LF to preserve the original frame bytes.
+        return (
+            index == self.frame_count
+            and self._pending_cr_at == received_ms
+            and not self._line_has_data
+            and self._pending_size > 0
+        )
 
     def finish(self, now: float, ending: TraceSseEnding) -> None:
         if self.end_ms is not None:
@@ -376,4 +399,11 @@ class RecordedSseLane:
             ),
             frame_count=self.frame_count,
             page_starts_ms=self._page_starts if stored else [],
+            relay=(
+                TraceSseRelay(
+                    counts_ms=self._relay_counts_ms, pair_count=self._relay_pair_count
+                )
+                if self._relay_pair_count
+                else None
+            ),
         )

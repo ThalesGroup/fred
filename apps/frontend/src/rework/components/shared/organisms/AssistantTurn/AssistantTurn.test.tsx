@@ -144,3 +144,34 @@ describe("AssistantTurn × pendingToolCallIds forwarding", () => {
     expect(html).toContain('data-pending-tool-call-ids="c1,c2,c3"');
   });
 });
+
+it("keeps one filename card per cited chunk with full provenance", () => {
+  const source = {
+    uid: "same-doc",
+    title: "Anonymous template",
+    file_name: "very-long-report.PDF",
+    score: 0.9,
+    folder_path: "Research / Annual reports",
+    author: "Not on the card",
+  };
+  const html = renderToStaticMarkup(
+    <AssistantTurn
+      text="answer"
+      uiParts={[]}
+      isStreaming={false}
+      traceMessages={[]}
+      tokenUsage={null}
+      sources={[
+        { ...source, content: "First chunk" },
+        { ...source, content: "Second chunk" },
+        { ...source, uid: "attachment", content: "Attached chunk", is_attachment: true, folder_path: null },
+      ]}
+    />,
+  );
+  expect(html.match(/aria-label="very-long-report.PDF"/g)).toHaveLength(3);
+  expect(html.match(/Research \/ Annual reports/g)).toHaveLength(2);
+  expect(html).toContain("chatbot.sourceDetails.attachment");
+  expect(html).not.toContain("Anonymous template");
+  expect(html).not.toContain("Not on the card");
+  expect(html).toMatch(/>very-long-report<\/span><span[^>]*>\.PDF</);
+});

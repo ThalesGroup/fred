@@ -532,6 +532,29 @@ def test_the_flag_on_with_user_authentication_builds_a_workload_token_provider()
     runtime.ensure_usable()
 
 
+@pytest.mark.parametrize("act_for_people", [False, True])
+@pytest.mark.asyncio
+async def test_workload_provider_is_built_once_independently_of_delegation(
+    monkeypatch, act_for_people
+):
+    from fred_runtime.common import outbound_credentials
+
+    provider = FakeWorkloadTokens()
+    security = security_configuration(act_for_people=act_for_people, user_enabled=True)
+    builds = []
+
+    def build(configuration):
+        builds.append(configuration)
+        return provider
+
+    monkeypatch.setattr(outbound_credentials, "build_workload_token_provider", build)
+    runtime = build_delegation_runtime(security, user_authentication_enabled=True)
+    assert runtime.enabled is act_for_people
+    assert builds == [security]
+    assert runtime.workload_token_provider is provider
+    assert await runtime.workload_token_lease() == await provider.get_token_lease()
+
+
 def test_accepting_delegated_calls_without_acting_for_people_refuses_to_start():
     with pytest.raises(DelegationConfigurationError) as raised:
         build_delegation_runtime(

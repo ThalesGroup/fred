@@ -213,3 +213,33 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+
+.toolFacts {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-xs);
+  margin: 0;
+}
+
+.toolFact {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  gap: var(--spacing-s);
+  font: var(--font-body-small);
+  overflow-wrap: anywhere;
+}
+
+.toolFact dt {
+  color: var(--on-surface-retreat);
+}
+
+.toolFact dd {
+  margin: 0;
+  white-space: pre-wrap;
+}
+
+.toolExcerpt {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

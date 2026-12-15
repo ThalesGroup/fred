@@ -1058,10 +1058,30 @@ class FredKnowledgeSearchToolInvoker(ToolInvokerPort):
         if handler is not None:
             if tool_ref != request.tool_ref:
                 request = request.model_copy(update={"tool_ref": tool_ref})
-            result = handler(request)
-            if inspect.isawaitable(result):
-                return await result
-            return result
+            try:
+                result = handler(request)
+                return await result if inspect.isawaitable(result) else result
+            except (DocumentPortCallError, httpx.HTTPStatusError) as exc:
+                run_stop = unwrap_run_stop_error(exc)
+                if run_stop is not None:
+                    raise run_stop from None
+                status = (
+                    exc.response.status_code
+                    if isinstance(exc, httpx.HTTPStatusError)
+                    else exc.status_code
+                )
+                if status != 403:
+                    raise
+                return ToolInvocationResult(
+                    tool_ref=tool_ref,
+                    failure=reported_failure(FredService.KNOWLEDGE_FLOW, status, None),
+                    blocks=(
+                        ToolContentBlock(
+                            kind=ToolContentKind.TEXT,
+                            text="Access to the requested resource was refused.",
+                        ),
+                    ),
+                )
         spec = get_builtin_tool_spec(request.tool_ref)
         if spec is not None and spec.backend == BuiltinToolBackend.LOCAL:
             return spec.invoke_local(request.payload)
@@ -1133,6 +1153,8 @@ class FredKnowledgeSearchToolInvoker(ToolInvokerPort):
             "title",
             "content",
             "file_name",
+            "folder_path",
+            "is_attachment",
             "page",
             "section",
             "score",
@@ -1479,9 +1501,9 @@ class DocumentSearchAdapter(DocumentSearchPort):
                 search_policy=search_policy or get_search_policy(runtime_context),
                 rerank=rerank,
             )
+            hits = await repair_table_hits(list(hits), chunks)
         except Exception as exc:
             raise _wrap_document_port_error(exc) from exc
-        hits = await repair_table_hits(list(hits), chunks)
         return DocumentSearchResult(hits=tuple(hits))
 
 
@@ -1886,6 +1908,7 @@ def _document_source(document_uid: str, context: DocumentAccessContext) -> LinkP
             file_name=attachment.name,
             mime=attachment.mime,
             document_uid=uid,
+            content_id=str(attachment.content_id),
         )
     return LinkPart(
         kind=LinkKind.citation,
@@ -2289,8 +2312,14 @@ class FredWorkspaceFs(WorkspaceFsPort):
                 timeout=360.0,
                 **kwargs,
             ) as response:
-                if response.status_code in (401, 403):
+                if response.status_code == 401:
                     raise AuthorityLostError()
+                if response.status_code == 403:
+                    raise httpx.HTTPStatusError(
+                        "Access to the requested resource was refused.",
+                        request=response.request,
+                        response=response,
+                    )
                 response.raise_for_status()
                 length = response.headers.get("content-length")
                 if length is not None and int(length) > max_bytes:
@@ -3136,14 +3165,14 @@ async def _session_bound_request_kwargs(
 
 def _raise_for_control_plane_status(response: httpx.Response, delegated: bool) -> None:
     if delegated and (
-        response.status_code in (401, 403)
+        response.status_code == 401
         or (
             response.status_code == 503
             and response.headers.get(DENIAL_CAUSE_HEADER)
             == ACCOUNT_STATUS_UNAVAILABLE_CAUSE
         )
     ):
-        # Refused authority ends the run under this same identity.
+        # Credential failures end the run; resource refusals stay with the tool.
         raise AuthorityLostError()
     response.raise_for_status()
 
@@ -3660,9 +3689,12 @@ def _wrap_team_wiki_error(exc: Exception) -> TeamWikiPortError:
     detail = ""
     if isinstance(exc, httpx.HTTPStatusError):
         status_code = exc.response.status_code
-        # The server's own `detail` is what makes the failure actionable — "the
-        # rules page cannot be changed by an agent", "this page changed while
-        # the proposal was waiting". `str(exc)` carries only the status and the
+        if status_code == 403:
+            return TeamWikiPortError(
+                "Access to the requested resource was refused.", status_code=403
+            )
+        # Outside a refusal, the server detail makes the failure actionable,
+        # e.g. "this page changed while the proposal was waiting". `str(exc)` carries only the status and the
         # URL, so the reason never reached the model without this.
         try:
             body = exc.response.json()
@@ -3832,6 +3864,10 @@ def _wrap_memory_error(exc: Exception) -> MemoryPortError:
     code: str | None = None
     if isinstance(exc, httpx.HTTPStatusError):
         status_code = exc.response.status_code
+        if status_code == 403:
+            return MemoryPortError(
+                "Access to the requested resource was refused.", status_code=403
+            )
         try:
             body = exc.response.json()
             detail = str(body.get("detail") or "").strip()

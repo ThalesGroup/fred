@@ -1045,3 +1045,114 @@ def test_copy_tabular_binding_resets_private_folder_ids(tabular_capability):
     [control] = tabular_capability.chat_controls(copied)
     assert control.params.bound_library_ids == []
     assert config.model_dump()["chat_options.bound_library_ids"] == [str(UUID(int=201))]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("trusted", [False, True])
+@pytest.mark.parametrize("cause", [None, "account_suspended"])
+async def test_connected_tools_preserve_http_403_and_reuse_credentials(
+    monkeypatch, trusted, cause
+):
+    from typing import cast
+
+    from conftest import admitted_provider
+    from fastmcp import Client, FastMCP
+    from fastmcp.utilities.asgi_transport import StreamingASGITransport
+    from fred_runtime.common.context_aware_tool import ContextAwareTool
+    from fred_runtime.common.structures import AgentSettingsLike
+    from starlette.responses import JSONResponse
+
+    server = FastMCP("Test")
+
+    @server.tool(name="search", description="Find")
+    async def search():
+        return "ok"
+
+    app = server.http_app(
+        path="/api/mcp/tabular", stateless_http=True, json_response=True
+    )
+    seen = []
+
+    async def receive(scope, receive, send):
+        headers = dict(scope.get("headers", []))
+        if headers.get(b"mcp-method") == b"tools/call":
+            seen.append(headers)
+            if len(seen) == 1:
+                await JSONResponse(
+                    {"detail": "synthetic-secret private body"},
+                    status_code=403,
+                    headers={"X-Fred-Denial-Cause": cause} if cause else None,
+                )(scope, receive, send)
+                return
+        await app(scope, receive, send)
+
+    original_init = httpx2.AsyncClient.__init__
+
+    def initialize(self, **kwargs):
+        kwargs["transport"] = StreamingASGITransport(receive)
+        kwargs["trust_env"] = False
+        original_init(self, **kwargs)
+
+    monkeypatch.setattr(httpx2.AsyncClient, "__init__", initialize)
+    monkeypatch.setattr(managed_mcp, "Client", Client)
+    url = "https://tools.invalid/api/mcp/tabular"
+    monkeypatch.setenv("FRED_TEST_MCP_KEY", "synthetic-secret")
+    admitted = (
+        McpTabularBinding(url=url)
+        if trusted
+        else binding(url=url, auth={"kind": "bearer", "credential_binding": "provider"})
+    )
+    credentials = (
+        []
+        if trusted
+        else [
+            McpCredentialBinding(
+                credential_binding="provider",
+                url=url,
+                secret_env="FRED_TEST_MCP_KEY",  # pragma: allowlist secret - test environment variable name
+            )
+        ]
+    )
+    async with app.lifespan(app):
+        if isinstance(admitted, McpConnectionBinding):
+            from fastmcp.client.transports import StreamableHttpTransport
+
+            async with Client(
+                StreamableHttpTransport(
+                    url, httpx_client_factory=managed_mcp._client_factory({})
+                )
+            ) as publisher:
+                observed = await publisher.list_tools_mcp()
+            admitted = admitted.model_copy(
+                update={
+                    "tools": tuple(
+                        managed_mcp._contract(tool) for tool in observed.tools
+                    )
+                }
+            )
+        tools = await managed_mcp.connect(
+            [admitted],
+            credentials,
+            knowledge_flow_url="https://tools.invalid/api",
+            provider=admitted_provider(StaticWorkloadTokens()),
+            document_context=lambda: "{}",
+        )
+        wrapper = ContextAwareTool(
+            base_tool=tools[0],
+            context_provider=lambda: None,
+            agent_settings_provider=lambda: cast(
+                AgentSettingsLike,
+                SimpleNamespace(
+                    id="agent-a", team_id=None, tuning=None, active_mcp_servers=()
+                ),
+            ),
+        )
+        call = {"type": "tool_call", "id": "call-1", "name": wrapper.name, "args": {}}
+        result = await wrapper.ainvoke(call)
+        assert result.artifact.failure.status == 403
+        assert "synthetic-secret" not in str(result)
+        assert "private body" not in str(result)
+        successful = await wrapper.ainvoke({**call, "id": "call-2"})
+        assert successful.status == "success"
+        assert len(seen) == 2
+        assert seen[0][b"authorization"] == seen[1][b"authorization"]

@@ -1581,3 +1581,80 @@ async def test_refused_calls_are_invalid_arguments_with_actionable_model_text(
     assert "cause=unknown_tool" in logged
     assert "cause=invalid_arguments" in logged
     assert '"x"' not in logged and "'x'" not in logged
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status", [401, 403])
+@pytest.mark.parametrize("operation", ["snapshot", "write"])
+async def test_workspace_refusal_is_a_failed_tool_with_a_later_success(
+    monkeypatch, status, operation
+):
+    from types import SimpleNamespace
+
+    import httpx
+    from conftest import StaticWorkloadTokens, admitted_provider
+    from fred_runtime.integrations.v2_runtime import adapters
+
+    seen = []
+
+    def receive(request):
+        seen.append(request)
+        if status == 401 or len(seen) == 1:
+            return httpx.Response(status, text="private workspace detail")
+        return httpx.Response(
+            200,
+            json={
+                "current_content_id": "before",
+                "document_id": "file",
+                "content_id": "after",
+            },
+        )
+
+    store, kpi = _install_recording_kpi_writer()
+    tracer = _RecordingTracer()
+    bound = _binding()
+    middleware = ToolObservabilityMiddleware(kpi=kpi, binding=bound, tracer=tracer)
+    request = _request(name="publish_document", tool_obj=None)
+    async with httpx.AsyncClient(transport=httpx.MockTransport(receive)) as client:
+        monkeypatch.setattr(
+            adapters,
+            "get_runtime_context",
+            lambda: SimpleNamespace(
+                config=SimpleNamespace(
+                    control_plane_http_client=client,
+                    control_plane_url="https://cp.invalid",
+                )
+            ),
+        )
+        workspace = adapters.FredWorkspaceFs(
+            binding=bound, credentials=admitted_provider(StaticWorkloadTokens())
+        )
+
+        async def handler(req):
+            path = "outputs/session-1/result.pptx"
+            if operation == "snapshot":
+                await workspace.snapshot(path)
+            else:
+                await workspace.write(path, b"deck", expected_content_id=None)
+            return ToolMessage(content="published", tool_call_id=req.tool_call["id"])
+
+        if status == 401:
+            with pytest.raises(AuthorityLostError):
+                await middleware.awrap_tool_call(request, handler)
+            assert (
+                len(seen) == 2
+            )  # Credential recovery, then stop; no transport replay.
+            return
+        result = await middleware.awrap_tool_call(request, handler)
+        assert isinstance(result, ToolMessage)
+        assert result.status == "error" and result.tool_call_id == "call-1"
+        assert result.artifact.failure.status == 403
+        assert "private workspace detail" not in str(result)
+        assert len(seen) == 1
+        assert _latency_event(store).dims["status"] == "error"
+        assert len(_failed_events(store)) == 1
+        assert tracer.spans[0][2].attributes["status"] == "error"
+        successful = await middleware.awrap_tool_call(request, handler)
+        assert isinstance(successful, ToolMessage) and successful.status == "success"
+        assert len(seen) == 2
+        assert seen[0].headers["authorization"] == seen[1].headers["authorization"]

@@ -29,7 +29,6 @@ from pydantic import (
     model_validator,
 )
 from pydantic.alias_generators import to_camel
-from pydantic.json_schema import SkipJsonSchema
 
 from fred_core.history.history_schema import ChatMessage, TraceFailureCategory
 
@@ -50,7 +49,6 @@ TRACE_BINDING_WORKLOAD_HEADER = "X-Fred-Trace-Workload-Authorization"
 TRACE_SEGMENT_HEADER = "X-Fred-Trace-Segment"
 TRACE_RESUME_HEADER = "X-Fred-Trace-Resume"
 TRACE_ADMISSION_STATUS_HEADER = "X-Fred-Trace-Admission-Status"
-TRACE_CONTENT_POLICY_HEADER = "X-Fred-Trace-Content-Policy"
 
 
 class TraceOutcome(StrEnum):
@@ -278,6 +276,7 @@ class TraceMaskedAccess(BaseModel):
 TRACE_SSE_PAGE_FRAMES = 256
 TRACE_MAX_SSE_SEGMENTS = 8
 TRACE_SSE_FRAME_BYTES = 64 * 1024
+TRACE_MAX_SSE_RELAY_SAMPLES = 2048
 TRACE_HEADER_VALUE_BYTES = 256
 
 
@@ -336,6 +335,22 @@ class TraceSseFrameIndexPage(BaseModel):
     ]
 
 
+class TraceSseRelay(BaseModel):
+    counts_ms: Annotated[
+        dict[TraceRank, Annotated[int, Field(gt=0, le=TRACE_MAX_SSE_RELAY_SAMPLES)]],
+        Field(max_length=TRACE_MAX_SSE_RELAY_SAMPLES),
+    ]
+    pair_count: Annotated[int, Field(gt=0, lt=2**31)]
+
+    @model_validator(mode="after")
+    def _check_counts(self) -> TraceSseRelay:
+        if sum(self.counts_ms.values()) > min(
+            self.pair_count, TRACE_MAX_SSE_RELAY_SAMPLES
+        ):
+            raise ValueError("Invalid SSE relay sample count")
+        return self
+
+
 class TraceSseLane(BaseModel):
     ref: EvidenceReference
     started_ms: TraceRank
@@ -348,6 +363,7 @@ class TraceSseLane(BaseModel):
     ending: TraceSseEnding
     frame_count: TraceRank
     page_starts_ms: list[TraceRank] = Field(default_factory=list)
+    relay: TraceSseRelay | None = None
 
 
 class TraceSseSegment(BaseModel):
@@ -367,6 +383,17 @@ class TraceSseSegment(BaseModel):
     def _check_lanes(self) -> TraceSseSegment:
         if not self.lanes:
             raise ValueError("SSE segment must contain a lane")
+        if self.outgoing is not None and self.outgoing.relay is not None:
+            raise ValueError("SSE relay samples belong to the provider lane")
+        if (
+            sum(
+                sum(lane.relay.counts_ms.values())
+                for lane in self.provider
+                if lane.relay is not None
+            )
+            > TRACE_MAX_SSE_RELAY_SAMPLES
+        ):
+            raise ValueError("SSE segment exceeds the relay sample limit")
         return self
 
 
@@ -591,8 +618,7 @@ class TraceFinalizationFacts(BaseModel):
 
     outcome: TraceOutcome
     failure_category: TraceFailureCategory | None = None
-    # Transported as an optional header so older trace ingestion still works.
-    content_policy_blocked: SkipJsonSchema[bool] = Field(default=False, exclude=True)
+    content_policy_blocked: bool = False
     support_error_ref: TraceId | None = None
     duration_ms: Annotated[int, Field(ge=0, le=2**31 - 1)]
     turn_number: Annotated[int, Field(ge=1, lt=2**31)] | None = None

@@ -40,7 +40,17 @@ function truncateForLabel(text: string): string {
  * `text` and `restated` are supplied rather than derived here: the row is trimmed
  * of what earlier reasoning rows already said, which only `traceRows` can know.
  */
-export function ReasoningRow({ entry, text, restated }: { entry: TraceEntry; text: string; restated: boolean }) {
+export function ReasoningRow({
+  entry,
+  text,
+  restated,
+  selected,
+}: {
+  entry: TraceEntry;
+  text: string;
+  restated: boolean;
+  selected?: boolean;
+}) {
   const { t } = useTranslation();
   const { openTrace } = useTraceDrawer();
 
@@ -70,6 +80,7 @@ export function ReasoningRow({ entry, text, restated }: { entry: TraceEntry; tex
   const Row = openTrace ? "button" : "div";
   return (
     <Row
+      aria-current={selected || undefined}
       {...(openTrace ? { type: "button" as const, onClick: () => openTrace(entry) } : {})}
       className={`${styles.row} ${openTrace ? "" : styles.inert}`}
       aria-label={openTrace ? spokenLabel || t("rework.chatTrace.openReasoning") : undefined}

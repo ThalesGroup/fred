@@ -18,13 +18,15 @@ capability's own table, so any replica and any later turn reads it."""
 
 from __future__ import annotations
 
+import json
 from abc import ABC, abstractmethod
 from collections.abc import Callable
 from datetime import datetime, timezone
 from typing import Dict, Optional, Tuple
 
 from fred_core.history.postgres_history_store import dialect_insert
-from sqlalchemy import DateTime, String, Text, select
+from fred_sdk.contracts.capability.fork import CapabilityForkState
+from sqlalchemy import DateTime, String, Text, insert, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -44,6 +46,7 @@ class DeckPlanRow(PptBuilderBase):
     session_id: Mapped[str] = mapped_column(String(128), primary_key=True)
     agent_instance_id: Mapped[str] = mapped_column(String(128), primary_key=True)
     plan_json: Mapped[str] = mapped_column(Text, nullable=False)
+    fork_state_json: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False
     )
@@ -55,7 +58,63 @@ class DeckPlanStore(ABC):
         """The stored plan JSON, or None."""
 
     @abstractmethod
-    async def put(self, session_id: str, instance_id: str, plan_json: str) -> None: ...
+    async def put(
+        self,
+        session_id: str,
+        instance_id: str,
+        plan_json: str,
+        snapshot: CapabilityForkState | None = None,
+    ) -> None: ...
+
+    @abstractmethod
+    async def snapshot(
+        self, session_id: str, instance_id: str, *, required: bool = True
+    ) -> CapabilityForkState | None: ...
+
+
+def _snapshot(
+    plan: str, manifest: str | None, required: bool
+) -> CapabilityForkState | None:
+    if manifest is None:
+        if not required:
+            return None
+        raise ValueError("ppt_builder_editing_state_unavailable")
+    value = CapabilityForkState.model_validate_json(manifest)
+    return CapabilityForkState(
+        state={**value.state, "plan": json.loads(plan)}, objects=value.objects
+    )
+
+
+def _values(plan: str, snapshot: CapabilityForkState | None) -> dict:
+    manifest = (
+        None
+        if snapshot is None
+        else snapshot.model_copy(
+            update={"state": {k: v for k, v in snapshot.state.items() if k != "plan"}}
+        ).model_dump_json()
+    )
+    return {
+        "plan_json": plan,
+        "fork_state_json": manifest,
+        "updated_at": datetime.now(timezone.utc),
+    }
+
+
+async def restore_plan(
+    session: AsyncSession,
+    session_id: str,
+    instance_id: str,
+    plan: str,
+    snapshot: CapabilityForkState,
+) -> None:
+    # The caller owns the transaction, including history, checkpoints and receipt.
+    await session.execute(
+        insert(DeckPlanRow).values(
+            session_id=session_id,
+            agent_instance_id=instance_id,
+            **_values(plan, snapshot),
+        )
+    )
 
 
 class SqlDeckPlanStore(DeckPlanStore):
@@ -78,8 +137,27 @@ class SqlDeckPlanStore(DeckPlanStore):
                 )
             ).scalar_one_or_none()
 
-    async def put(self, session_id: str, instance_id: str, plan_json: str) -> None:
-        values = {"plan_json": plan_json, "updated_at": datetime.now(timezone.utc)}
+    async def snapshot(
+        self, session_id: str, instance_id: str, *, required: bool = True
+    ) -> CapabilityForkState | None:
+        async with self._sessionmaker() as session:
+            row = (
+                await session.execute(
+                    select(DeckPlanRow.plan_json, DeckPlanRow.fork_state_json).where(
+                        *self._key(session_id, instance_id)
+                    )
+                )
+            ).one_or_none()
+        return None if row is None else _snapshot(row[0], row[1], required)
+
+    async def put(
+        self,
+        session_id: str,
+        instance_id: str,
+        plan_json: str,
+        snapshot: CapabilityForkState | None = None,
+    ) -> None:
+        values = _values(plan_json, snapshot)
         async with self._sessionmaker() as session:
             async with session.begin():
                 await session.execute(
@@ -99,12 +177,32 @@ class MemoryDeckPlanStore(DeckPlanStore):
 
     def __init__(self) -> None:
         self.plans: Dict[Tuple[str, str], str] = {}
+        self.snapshots: dict[tuple[str, str], str | None] = {}
 
     async def get(self, session_id: str, instance_id: str) -> Optional[str]:
         return self.plans.get((session_id, instance_id))
 
-    async def put(self, session_id: str, instance_id: str, plan_json: str) -> None:
+    async def snapshot(
+        self, session_id: str, instance_id: str, *, required: bool = True
+    ) -> CapabilityForkState | None:
+        key = (session_id, instance_id)
+        return (
+            None
+            if key not in self.plans
+            else _snapshot(self.plans[key], self.snapshots.get(key), required)
+        )
+
+    async def put(
+        self,
+        session_id: str,
+        instance_id: str,
+        plan_json: str,
+        snapshot: CapabilityForkState | None = None,
+    ) -> None:
         self.plans[(session_id, instance_id)] = plan_json
+        self.snapshots[(session_id, instance_id)] = _values(plan_json, snapshot)[
+            "fork_state_json"
+        ]
 
 
 _provider: Callable[[], DeckPlanStore] | None = None

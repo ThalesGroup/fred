@@ -24,3 +24,21 @@ class PrepareCapability:
                 maximum_attempts=3,
             ),
         )
+
+
+@workflow.defn(name="PrepareConversationFork")
+class PrepareConversationFork:
+    @workflow.run
+    async def run(self, submission: dict[str, str]) -> None:
+        await workflow.execute_activity(
+            "prepare_conversation_fork",
+            submission,
+            start_to_close_timeout=timedelta(minutes=25),
+            schedule_to_close_timeout=timedelta(hours=2),
+            heartbeat_timeout=timedelta(seconds=90),
+            retry_policy=RetryPolicy(
+                initial_interval=timedelta(seconds=95),
+                maximum_interval=timedelta(minutes=2),
+                maximum_attempts=3,
+            ),
+        )

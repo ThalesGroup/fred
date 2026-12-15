@@ -74,6 +74,7 @@ function baseProps(): Omit<
         default_capability_ids: [],
         default_tuning_fields: [],
         supports_hitl: false,
+        supports_conversation_fork: false,
         supports_managed_mcp: true,
         tags: [],
         team_instantiable: true,

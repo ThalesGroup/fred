@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """The workspace port transports admitted context, conditional writes and preview identity."""
 
+import traceback
 from types import SimpleNamespace
 from typing import cast
 
@@ -304,3 +305,50 @@ async def test_a_team_agent_publishes_in_the_space_it_runs_in(workspace):
     assert requests[0].url.path == (
         "/control-plane/v1/spaces/space/sessions/conversation/files"
     )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("operation", ["snapshot", "write"])
+async def test_refusal_message_is_safe_for_consumers_that_catch_http_errors(
+    workspace, monkeypatch, operation
+):
+    writer, requests = workspace
+    client = adapters.get_runtime_context().config.control_plane_http_client
+    assert client is not None
+    send = client.send
+
+    async def refuse(*args, **kwargs):
+        response = await send(*args, **kwargs)
+        return httpx.Response(
+            403, request=response.request, text="private receiver detail"
+        )
+
+    monkeypatch.setattr(client, "send", refuse)
+    path = "outputs/conversation/deck.pptx"
+    with pytest.raises(httpx.HTTPStatusError) as failure:
+        if operation == "snapshot":
+            await writer.snapshot(path)
+        else:
+            await writer.write(path, b"deck", expected_content_id=None)
+    error = failure.value
+    assert error.response.status_code == 403
+    assert str(error) == "Access to the requested resource was refused."
+    assert error.__cause__ is None and error.__context__ is None
+    diagnostic = "".join(traceback.format_exception(error))
+    for private in (
+        "control-plane-backend",
+        "private receiver detail",
+        "alice",
+        "run-7",
+        "agent-a",
+    ):
+        assert private not in diagnostic
+    assert error.request.url.host == "control-plane-backend"
+    assert error.request.url.params["person"] == "alice"
+    assert error.request.url.params["run"] == "run-7"
+    assert error.request.url.params["agent"] == "agent-a"
+    assert len(requests) == 1
+    monkeypatch.setattr(client, "send", send)
+    artifact = await writer.write(path, b"deck", expected_content_id=None)
+    assert artifact.content_id == "after"
+    assert requests[0].headers["authorization"] == requests[1].headers["authorization"]

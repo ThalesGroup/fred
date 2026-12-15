@@ -37,6 +37,7 @@ from fred_core.conversation_trace import (
 )
 from fred_core.history.history_schema import Channel, ToolResultPart
 from fred_core.history.postgres_history_store import PostgresHistoryStore
+from pydantic import Field
 from sqlalchemy.exc import SQLAlchemyError
 
 from fred_runtime.app.context import PodApplicationContext
@@ -254,8 +255,16 @@ async def list_trace_history_turns(
     after_exchange: Annotated[str, Query(max_length=255)] = "",
     exchange_id: Annotated[str | None, Query(min_length=1, max_length=255)] = None,
     latest_only: bool = False,
+    exchange_ids: Annotated[
+        list[Annotated[str, Field(min_length=1, max_length=255)]] | None,
+        Query(max_length=101),
+    ] = None,
 ) -> list[TraceHistoryBoundary]:
     response.headers["Cache-Control"] = "no-store"
+    if exchange_ids is not None and (
+        exchange_id is not None or latest_only or after_rank != -1 or after_exchange
+    ):
+        raise HTTPException(422, "Conflicting trace boundary filters")
     access = await _access(container, request, session_id)
     store = _history(container)
     if store is None:
@@ -269,6 +278,7 @@ async def list_trace_history_turns(
         access.owner_id,
         limit=limit,
         after=after,
+        exchange_ids=exchange_ids,
     )
 
 

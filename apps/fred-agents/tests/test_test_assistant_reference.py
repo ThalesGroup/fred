@@ -325,10 +325,24 @@ async def test_geo_scenario_emits_points_and_zone_as_two_typed_maps() -> None:
         "Point",
         "Polygon",
     ]
+    assert [feature["geometry"]["coordinates"] for feature in zone_features[:5]] == [
+        [5.900, 43.107],
+        [5.935, 43.127],
+        [5.970, 43.107],
+        [5.952, 43.076],
+        [5.915, 43.076],
+    ]
+    # The boundary orders the vertices counterclockwise, independently of
+    # the marker order, and closes the zone without dropping a vertex.
     ring = zone_features[-1]["geometry"]["coordinates"][0]
     assert ring == [
-        feature["geometry"]["coordinates"] for feature in zone_features[:5]
-    ] + [zone_features[0]["geometry"]["coordinates"]]
+        [5.952, 43.076],
+        [5.970, 43.107],
+        [5.935, 43.127],
+        [5.900, 43.107],
+        [5.915, 43.076],
+        [5.952, 43.076],
+    ]
     assert len({tuple(coordinates) for coordinates in ring[:-1]}) == 5
 
 

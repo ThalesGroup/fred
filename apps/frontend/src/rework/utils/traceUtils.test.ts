@@ -27,7 +27,6 @@ import {
   asSqlQueryResult,
   conversationFileFacts,
   formatLatencyMs,
-  genericToolPayload,
   groupTraceEntries,
   humanizeToolName,
   isDocumentTreeTool,
@@ -369,7 +368,6 @@ describe("managed MCP display names", () => {
 
   it.each([label, "production_par_eolienne"])("uses %s for the row and detail action", (displayName) => {
     expect(entryLabel(entry(displayName))).toBe(displayName);
-    expect(genericToolPayload(entry(displayName)).action).toBe(displayName);
     expect(entry(displayName).call.parts[0]).toMatchObject({ name });
   });
 
@@ -420,7 +418,7 @@ describe("categorized tool labels", () => {
     ]);
     if (entry.kind !== "combo") throw new Error("Expected paired tool messages");
     const detail = toolFailureDetail(entry);
-    expect(detail?.arguments).toEqual({ document_uids: ["invalid-id"] });
+    expect(detail?.arguments).toEqual({ document_uids: "invalid-id" });
     expect(detail?.status).toBe(401);
     expect(detail?.message).toBe("La demande d'authentification a été refusée.");
     for (const field of Object.keys(en.rework.chatTrace.failure)) {
@@ -442,7 +440,6 @@ describe("categorized tool labels", () => {
     const entry = { kind: "combo" as const, call: toolCallMsg("c1", "wiki_search") };
     const t = (key: string): string => instances[language].t(key);
     expect(entryLabel(entry, t)).toBe(expected);
-    expect(genericToolPayload(entry, t).action).toBe(expected);
   });
 
   it("has matching French and English labels for each tool source", () => {
@@ -496,7 +493,6 @@ describe("categorized tool labels", () => {
   ])("renders the localized label for %s", (name, expected) => {
     const entry = { kind: "combo" as const, call: toolCallMsg("c1", name) };
     expect(entryLabel(entry, translate)).toBe(expected);
-    expect(genericToolPayload(entry, translate).action).toBe(expected);
   });
 
   it.each([

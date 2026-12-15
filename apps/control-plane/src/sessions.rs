@@ -7,6 +7,7 @@
 
 mod attachments;
 mod children;
+pub(crate) mod fork;
 pub(crate) mod title;
 pub(crate) mod usage;
 
@@ -73,6 +74,11 @@ pub(crate) struct SessionRecord {
     agent_disabled: bool,
     parent_session_id: Option<Uuid>,
     agent_space_id: Uuid,
+    fork_source_session_id: Option<Uuid>,
+    fork_source_exchange_id: Option<String>,
+    fork_state: Option<fork::ForkState>,
+    fork_error: Option<String>,
+    fork_warnings: Vec<String>,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -102,13 +108,17 @@ pub struct SessionDetails {
     /// Space owning the agent: this conversation's space or an ancestor's (a project's
     /// team). The agent always runs in the conversation's space.
     pub agent_space_id: Uuid,
+    /// Preparation is visible, but only a ready fork permits conversation use.
+    #[schema(required = true)]
+    pub fork: Option<fork::ForkDetails>,
 }
 
 const SELECT: &str = "select s.session_id, s.user_id, s.space_id, s.agent_instance_id,
     s.agent_configuration_revision, a.configuration_revision as current_agent_configuration_revision,
     s.template_id, s.runtime_id, coalesce(a.display_name, s.agent_display_name) as agent_display_name,
     s.title, s.created_at, s.updated_at, a.agent_instance_id is null as agent_deleted,
-    coalesce(not a.enabled, false) as agent_disabled, s.parent_session_id, s.agent_space_id
+    coalesce(not a.enabled, false) as agent_disabled, s.parent_session_id, s.agent_space_id, s.fork_source_session_id,
+    s.fork_source_exchange_id, s.fork_state, s.fork_error, s.fork_warnings
     from session_metadata s left join agent_instance a
     on a.agent_instance_id = s.agent_instance_id and a.space_id = s.agent_space_id
     where s.space_id = $1 and s.user_id = $2 and ($3::uuid is null or s.session_id = $3)
@@ -149,7 +159,7 @@ pub(crate) async fn require_owner(
     session_id: Uuid,
 ) -> AppResult<Space> {
     let space = authorization::authorize(pool, actor, space_id, Permission::Read).await?;
-    owned(pool, space_id, actor, session_id).await?;
+    fork::require_ready(&owned(pool, space_id, actor, session_id).await?)?;
     Ok(space)
 }
 
@@ -172,6 +182,7 @@ pub(crate) async fn lock_owner(
     .fetch_optional(&mut *tx)
     .await?
     .ok_or(AppError::NotFound)?;
+    fork::require_ready(&owned(&mut *tx, space_id, actor, session_id).await?)?;
     Ok(tx)
 }
 
@@ -189,6 +200,7 @@ pub(crate) async fn require_association(
     let session_id = Uuid::parse_str(session_id)
         .map_err(|_| AppError::Unprocessable("Invalid session identifier.".into()))?;
     let record = owned(&mut *conn, space_id, subject, session_id).await?;
+    fork::require_ready(&record)?;
     if record.agent_space_id != instance.space_id {
         return Err(association_conflict());
     }
@@ -221,7 +233,9 @@ fn details(state: &AppState, record: SessionRecord, base: &str) -> SessionDetail
     };
     let messages_url =
         base.map(|base| format!("{base}/agents/sessions/{}/messages", record.session_id));
+    let fork = fork::details(&record);
     SessionDetails {
+        fork,
         session_id: record.session_id,
         space_id: record.space_id,
         agent_instance_id: record.agent_instance_id,
@@ -252,6 +266,7 @@ pub fn routes() -> utoipa_axum::router::OpenApiRouter<AppState> {
         .routes(utoipa_axum::routes!(delete_session))
         .merge(attachments::routes())
         .merge(children::routes())
+        .merge(fork::routes())
         .merge(title::routes())
         .merge(usage::routes())
 }
@@ -316,6 +331,9 @@ async fn create_session(
     // A retry returns the original row, including its title/activity. It cannot
     // seize another owner's ID, move a session or revive a deleted one.
     let record = owned(&mut *tx, space_id, &user.uid, body.session_id).await?;
+    if record.fork_state.is_some() {
+        return Err(association_conflict());
+    }
     if record.agent_instance_id != body.agent_instance_id {
         return Err(association_conflict());
     }

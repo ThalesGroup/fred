@@ -19,6 +19,8 @@ import type { SearchPolicyName } from "../../../../slices/legacyKnowledgeFlow/kn
 import type { ChatControlDescriptor, PreparationModels } from "../../../../slices/controlPlane/controlPlaneOpenApi";
 import { modelChoiceKey, offerLabel } from "../../../features/capabilities/modelChoice";
 
+import type { ChatMessage } from "../../../../slices/runtime/runtimeOpenApi";
+
 type RagScope = "corpus_only" | "hybrid" | "general_only";
 
 interface ComposerState {
@@ -256,6 +258,39 @@ export function useComposerSettings(
     [scopedSession, discardDraft],
   );
 
+  const restoreForkSettings = useCallback(
+    (saved: NonNullable<ChatMessage["metadata"]>["fork_settings"], models: PreparationModels | undefined) => {
+      // Browser choices made on this copy take precedence on later visits.
+      if (!saved || userEditedRef.current || hasStoredChoices(sessionIdRef.current)) return;
+      const choice = saved.model_choice ? modelChoiceKey(saved.model_choice) : null;
+      const offer = models?.offers.find((entry) => modelChoiceKey(entry.key) === choice);
+      const initial = {
+        ...stateRef.current,
+        chatProfileId: choice,
+        chatModelLabel: offer ? offerLabel(offer) : choice,
+        reasoning: saved.reasoning ?? stateRef.current.reasoning,
+        askUser: saved.ask_user ?? stateRef.current.askUser,
+        searchPolicy: saved.search_policy ?? stateRef.current.searchPolicy,
+        ragScope: saved.search_rag_scope ?? stateRef.current.ragScope,
+        documentSelection:
+          saved.selected_document_libraries_ids != null || saved.selected_document_uids != null
+            ? {
+                folderIds: saved.selected_document_libraries_ids ?? [],
+                documentIds: saved.selected_document_uids ?? [],
+              }
+            : null,
+      };
+      const dropped = choice && !offer?.permitted ? initial.chatModelLabel : null;
+      const checked = dropped ? { ...initial, chatProfileId: null, chatModelLabel: null, reasoning: false } : initial;
+      stateRef.current = checked;
+      restoredChoicesRef.current = true;
+      writeStorage(sessionIdRef.current, checked, true);
+      setState(checked);
+      if (dropped) onChoiceDroppedRef.current?.(dropped);
+    },
+    [],
+  );
+
   const setSearchPolicy = useCallback((p: SearchPolicyName) => update({ searchPolicy: p }), [update]);
 
   const setRagScope = useCallback((s: RagScope) => update({ ragScope: s }), [update]);
@@ -285,6 +320,7 @@ export function useComposerSettings(
   );
 
   return {
+    restoreForkSettings,
     agentConfigurationRevision: state.agentConfigurationRevision,
     acceptPreparation,
     searchPolicy: state.searchPolicy,

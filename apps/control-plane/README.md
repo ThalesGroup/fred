@@ -960,6 +960,64 @@ establish a k3d/integration-validated journey. Paths below are relative to the C
 | `DELETE /spaces/{space_id}/sessions/{session_id}` | Retire the owned session immediately and create its retained deletion receipt. Effective erasure follows the lifecycle policy. |
 | `POST /spaces/{space_id}/agent-instances/{agent_instance_id}/prepare-execution?session_id=...` | Admission, space Read, template Use, instance/source state and optional private association checks; public runtime/history routes and browser-safe model facts. |
 
+`POST /spaces/{space_id}/sessions/{source_id}/forks` accepts
+`{session_id, source_exchange_id}`. It reserves one private conversation, copies
+its title without automatic retitling, and returns 202 while preparation is pending.
+An identical request replays the reservation; after failure it starts a new attempt.
+A completed replay does not need the source conversation. New reservations require
+current agent access and configuration and a discovered template advertising
+`supports_conversation_fork`; absence means false. They also require the existing
+preparation workload identity and storage installation. The native preparation
+worker implements the copy protocol. The native API advertises support when its
+existing durable storage, scheduler and workload connection are configured. The
+chat action also requires a reply with a committed runtime anchor.
+
+Session detail/list responses retain incomplete forks with `fork.state` equal to
+`pending`, `ready` or `failed`, source provenance, a bounded error and warnings.
+Ordinary conversations return `fork=null`. Execution, history and attachment access
+refuse incomplete forks; metadata and deletion remain available. Provenance,
+readiness and the attempt fence belong to `session_metadata` data. Only Temporal
+observations and delivery deadlines live in `session_fork_delivery` state. A ready
+fork therefore remains readable without its delivery row or its original session.
+Fork provenance does not use delegated-call `parent_session_id` and never cascades
+source deletion to the copy.
+
+The existing preparation dispatcher delivers `PrepareConversationFork` on the
+installation/runtime preparation queue. Its payload contains only target and attempt
+identifiers. The authenticated worker obtains canonical context from
+`GET /session-forks/{session_id}/work?attempt_id=...` and confirms through
+`POST /session-forks/{session_id}/confirm` with `{attempt_id, error, warnings}`.
+A null error attests **complete** preparation: independent files, quotas,
+re-ingestion and resource/reference copies must be complete before acknowledgement;
+a runtime SQL copy receipt alone is insufficient. Missing source files become
+warnings. The worker must fence target writes using the runtime's existing active
+turn mechanism and honour retirement. Late/superseded callbacks cannot revive a
+conversation. Retry preserves its pinned agent revision; a changed revision needs
+a new fork. Work responses derive `files_ready`, `files_error` and `file_warnings`
+from existing copy receipts, documents and processing state. Confirmation checks
+the same readiness under the target locks: source attachments need their exact
+published content and a retrievable generation; deliverables need their exact
+live content. A failed ingestion or deleted copy refuses completion. Retrying a
+failed fork reuses `Processing::admit` for failed attachment ingestions without
+recopying their bytes. These local contracts do not establish a deployed UI journey.
+
+The same owning workload calls `POST /session-forks/{session_id}/files` with
+`{attempt_id, source_document_id, source_content_id}`. It copies only the exact
+published conversation content, with independent quota and verified bytes through
+`document_upload`. Attachments start a new `fast` processing request; deliverables
+use `fork/<source-document>/<source-content>/<name>`. An exact preview request
+first copies its primary version, then attaches the preview to that copy. If only
+the preview bytes are missing, its receipt retains the exact copied primary IDs. The
+receipt reports `copied` with target document/content IDs and path, or `unavailable`
+with `source_unavailable` for a missing source/version/object. Storage outages are
+retryable errors; a settled failed upload is retried through the existing journal.
+Reservation and publication require the current pending attempt. Completed receipts
+remain replayable after source deletion, including after the fork becomes ready.
+`session_fork_file` is target-owned data, not a delivery observation; source UUIDs
+are provenance and carry no cascading foreign keys. The native preparation worker
+uses this endpoint. The browser follows canonical session state, keeps sending
+disabled until ready, and retries failed preparation through the same reservation.
+
 Admission and current space Read apply to all operations. Session ownership is
 always the authenticated subject; space membership, Write/Manage and platform roles
 grant no access to another person's sessions. A foreign/unknown session is 404;

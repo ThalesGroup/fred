@@ -320,6 +320,8 @@ pub struct AgentTemplateSummary {
     pub supports_managed_mcp: bool,
     /// Owning pod advertises durable, single-use human-interrupt resume support.
     pub supports_hitl: bool,
+    /// Complete conversation preparation, including independent files and resource copies.
+    pub supports_conversation_fork: bool,
     pub default_capability_ids: Vec<String>,
 }
 
@@ -350,6 +352,8 @@ struct TemplateFormMetadata {
     supports_capabilities: bool,
     #[serde(default)]
     supports_hitl: bool,
+    #[serde(default)]
+    supports_conversation_fork: bool,
     #[serde(default)]
     supports_managed_mcp: bool,
     #[serde(default)]
@@ -427,6 +431,7 @@ fn template_summary(
         supports_managed_mcp: metadata.supports_managed_mcp
             && matches!(template.kind.as_str(), "react" | "deep" | "graph"),
         supports_hitl: metadata.supports_hitl,
+        supports_conversation_fork: metadata.supports_conversation_fork,
         default_capability_ids: metadata.default_capability_ids,
     }))
 }

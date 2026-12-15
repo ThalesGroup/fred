@@ -4,13 +4,15 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const { prepare, onError, onTurnStarted } = vi.hoisted(() => ({
+const { prepare, onError, onTurnStarted, recordStop } = vi.hoisted(() => ({
+  recordStop: vi.fn(async () => ({ data: undefined })),
   prepare: vi.fn(),
   onError: vi.fn(),
   onTurnStarted: vi.fn(),
 }));
 vi.mock("../../../slices/controlPlane/controlPlaneOpenApi", () => ({
   usePrepareExecutionMutation: () => [prepare],
+  useRecordChatStreamStopMutation: () => [recordStop],
 }));
 vi.mock("../../../security/KeycloakService", () => ({
   KeyCloakService: {
@@ -87,6 +89,7 @@ describe("Weaver execution context and HTTP diagnostics", () => {
   beforeEach(async () => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true;
     prepare.mockReset();
+    recordStop.mockClear();
     prepare.mockImplementation(() => ({ unwrap: async () => preparation }));
     onError.mockClear();
     onTurnStarted.mockClear();
@@ -338,4 +341,59 @@ describe("Weaver execution context and HTTP diagnostics", () => {
     expect(displayed).not.toContain("private-token");
     expect(JSON.stringify(vi.mocked(console.error).mock.calls)).not.toContain("private-input");
   });
+  it.each(["pending", "stream", "terminal", "disconnected"])(
+    "annotates only an explicit Stop on an active %s segment",
+    async (phase) => {
+      const fetchMock = vi.fn((_url: unknown, init?: RequestInit) => {
+        if (phase === "pending")
+          return new Promise<Response>((_resolve, reject) => {
+            init?.signal?.addEventListener("abort", () => reject(new DOMException("Stopped", "AbortError")), {
+              once: true,
+            });
+          });
+        if (phase === "stream")
+          return Promise.resolve(
+            new Response(
+              new ReadableStream({
+                start(controller) {
+                  init?.signal?.addEventListener(
+                    "abort",
+                    () => controller.error(new DOMException("Stopped", "AbortError")),
+                    { once: true },
+                  );
+                },
+              }),
+              { headers: { "content-type": "text/event-stream" } },
+            ),
+          );
+        return Promise.resolve(
+          new Response(
+            phase === "terminal"
+              ? 'data: {"kind":"final","sequence":1,"content":"Done","finish_reason":"stop"}\n\n'
+              : "",
+            { headers: { "content-type": "text/event-stream" } },
+          ),
+        );
+      });
+      vi.stubGlobal("fetch", fetchMock);
+      let sending: ReturnType<typeof latest.send>;
+      await act(async () => {
+        sending = latest.send("bonjour", "saved-session");
+        await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
+        if (phase === "terminal" || phase === "disconnected") await sending;
+      });
+      const init = fetchMock.mock.calls[0][1]!;
+      const segmentId = new Headers(init.headers).get("X-Fred-Chat-Trace-Segment");
+      expect(segmentId).toMatch(/^[a-f0-9-]{36}$/);
+      expect(recordStop).not.toHaveBeenCalled();
+      await act(async () => {
+        latest.abort();
+        await sending;
+      });
+      if (phase === "pending" || phase === "stream") {
+        expect(init.signal?.aborted).toBe(true);
+        expect(recordStop).toHaveBeenCalledExactlyOnceWith({ spaceId, sessionId: "saved-session", segmentId });
+      } else expect(recordStop).not.toHaveBeenCalled();
+    },
+  );
 });

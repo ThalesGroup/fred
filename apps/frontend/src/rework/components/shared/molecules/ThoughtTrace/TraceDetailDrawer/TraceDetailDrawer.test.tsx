@@ -341,7 +341,8 @@ describe("TraceDetailDrawer safe tabular diagnostics", () => {
   it.each([42, null])("keeps invalid SQL arguments inspectable: %s", (sql) => {
     const entry = webEntry("query_tabular_documents", { sql }, "", INVALID);
     const html = renderToStaticMarkup(<TraceDetailDrawer entry={entry} onClose={() => undefined} />);
-    expect(html).toContain(`&quot;sql&quot;: ${String(sql)}`);
+    expect(html).toContain("rework.chatTrace.toolDetail.fields.sql");
+    expect(html).toContain(sql === null ? "rework.chatTrace.toolDetail.noValue" : ">42<");
   });
 
   it.each([
@@ -385,7 +386,7 @@ describe("TraceDetailDrawer safe tabular diagnostics", () => {
         },
       ];
     const html = renderToStaticMarkup(<TraceDetailDrawer entry={entry} onClose={() => undefined} />);
-    expect(html).toContain("Call arguments:");
+    expect(html).toContain("rework.chatTrace.toolDetail.request");
     expect(html).toContain("invalid-workbook.xlsx");
     expect(html).toContain("table_names");
     expect(html).toContain("Commandes");
@@ -411,7 +412,7 @@ describe("TraceDetailDrawer safe tabular diagnostics", () => {
       const entry = tabularEntry("list_tabular_documents", content, UNEXPECTED);
       const html = renderToStaticMarkup(<TraceDetailDrawer entry={entry} onClose={() => undefined} />);
       expect(html).toContain("failed unexpectedly");
-      expect(html).toContain("{}");
+      expect(html).not.toContain('data-language="json"');
       expect(html).not.toContain("private exception");
       expect(html).not.toContain("internal.example");
     },
@@ -819,7 +820,7 @@ describe("TraceDetailDrawer tabular tools", () => {
       expect(html).toContain(
         entry.result?.parts.some((part) => part.type === "tool_result" && part.failure)
           ? "failed unexpectedly"
-          : "action",
+          : "rework.chatTrace.toolDetail.messages.noResultDetails",
       );
     }
     const failed = renderToStaticMarkup(
@@ -1083,4 +1084,48 @@ describe("TraceDetailDrawer conversation filesystem", () => {
     expect(html).not.toContain("&quot;action&quot;");
     expect(html).not.toContain("Confidential");
   });
+});
+
+it("uses filename cards for every search chunk, keeping full paths and attachment origins", () => {
+  const base = {
+    uid: "same-doc",
+    title: "Anonymous template",
+    file_name: "report.PDF",
+    content: "First chunk",
+    score: 0.9,
+  };
+  const entry = tabularEntry("search_documents", {
+    query: "report",
+    hits: [
+      { ...base, folder_path: "Research / Reports", repository: "manual" },
+      { ...base, content: "Second chunk", is_attachment: true },
+      { ...base, uid: "segment", type: "document-segment", title: "Section 4", file_name: "preview.md" },
+    ],
+  });
+  const html = renderToStaticMarkup(<TraceDetailDrawer entry={entry} onClose={() => undefined} />);
+  expect(html.match(/title="report.PDF"/g)).toHaveLength(2);
+  expect(html).toContain("First chunk");
+  expect(html).toContain("Second chunk");
+  expect(html).toContain("Research / Reports");
+  expect(html).toContain("chatbot.sourceDetails.attachment");
+  expect(html).toContain("Section 4");
+  expect(html).not.toContain("preview.md");
+  expect(html).not.toContain("Anonymous template");
+  expect(html).not.toContain("manual");
+});
+
+describe("recorded tool details without an approved result", () => {
+  it.each([undefined, { code: "not_approved" } as ToolFailure])(
+    "does not render proposed inputs in the drawer or title: %s",
+    (failure) => {
+      const entry = webEntry("read_file", { file_path: "PENDING_INPUT_SECRET.txt" }, "", failure ?? null);
+      if (!failure) delete entry.result;
+      const html = renderToStaticMarkup(<TraceDetailDrawer entry={entry} onClose={() => undefined} />);
+      expect(html).not.toContain("PENDING_INPUT_SECRET");
+      expect(html).not.toContain("file_path");
+      expect(html).toContain(
+        failure ? "rework.chatTrace.failure.declined" : "rework.chatTrace.toolDetail.messages.pending",
+      );
+    },
+  );
 });

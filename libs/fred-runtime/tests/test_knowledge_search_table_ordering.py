@@ -26,10 +26,12 @@ from uuid import UUID
 
 import fred_runtime.common.table_hits as table_hits
 import fred_runtime.integrations.v2_runtime.adapters as adapters_module
+import httpx
 import pytest
 from fred_core.documents.selection import DocumentScope
 from fred_core.documents.transport import DocumentAccessContext
 from fred_core.store.vector_search import VectorSearchHit
+from fred_runtime.runtime_support.authority import AuthorityLostError
 from fred_sdk.contracts.context import (
     BoundRuntimeContext,
     PortableContext,
@@ -459,3 +461,27 @@ async def test_a_failed_trace_summary_is_an_unexpected_failure(
         )
 
     assert result.failure == ToolFailure(code=ToolFailureCode.unexpected)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("terminal", [False, True])
+async def test_table_completion_never_hides_a_refusal_or_run_stop(terminal):
+    hits = [
+        _hit("d1", f"{HEADER}\n| a | 1 |", chunk_index=1),
+        _hit("d1", f"{HEADER}\n| c | 3 |", chunk_index=3),
+    ]
+    request = httpx.Request("GET", "http://kf.invalid/chunks")
+    error = (
+        AuthorityLostError()
+        if terminal
+        else httpx.HTTPStatusError(
+            "refused", request=request, response=httpx.Response(403, request=request)
+        )
+    )
+
+    async def fetch(**kwargs):
+        raise error
+
+    with pytest.raises(type(error)) as raised:
+        await table_hits.repair_table_hits(hits, fetch)
+    assert raised.value is error

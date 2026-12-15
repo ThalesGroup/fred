@@ -159,12 +159,15 @@ async def test_v2_mount_redacts_receiver_refusal(monkeypatch) -> None:
     async with app.router.lifespan_context(app):
         async with httpx2.AsyncClient(transport=httpx2.ASGITransport(app=app), base_url="http://test") as client:
             response = await _request(client, "tools/call", {"name": "refused", "arguments": {}})
+            allowed = await _request(client, "tools/call", {"name": "echo", "arguments": {}})
     assert response.status_code == 200
     result = response.json()["result"]
     assert result["isError"] is True
-    assert result["content"] == [{"type": "text", "text": "Tool access was refused."}]
+    assert "Status code: 403" in result["content"][0]["text"]
     assert result.get("structuredContent") is None
     assert "private receiver body" not in response.text
+    assert allowed.json()["result"]["isError"] is False
+    assert allowed.json()["result"]["structuredContent"]["person"] == "trusted"
 
 
 @pytest.mark.asyncio
@@ -212,7 +215,7 @@ async def test_v2_inner_request_uses_admitted_context_and_fresh_request_id(monke
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("status", "marked", "authority_lost"),
-    [(403, False, True), (503, True, True), (503, False, False)],
+    [(401, False, True), (403, False, False), (403, True, False), (503, True, True), (503, False, False)],
 )
 async def test_v2_mount_classifies_only_receiver_authority_refusals(monkeypatch, status: int, marked: bool, authority_lost: bool) -> None:
     app = FastAPI()

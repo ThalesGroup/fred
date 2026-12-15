@@ -226,7 +226,9 @@ def create_managed_app(
             binding_transform(data)
         return httpx.Response(resolver_status, json=data)
 
-    def initialize(container):
+    def initialize(container, *, workload_token_provider=None):
+        # Match the bootstrap contract while mocking only the HTTP transport;
+        # capture tests inject their diagnostic client explicitly.
         container._control_plane_http_client = httpx.AsyncClient(
             transport=httpx.MockTransport(resolve)
         )

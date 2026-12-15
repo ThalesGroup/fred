@@ -45,18 +45,23 @@ from __future__ import annotations
 import logging
 import time
 from collections.abc import Awaitable, Callable, Sequence
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from functools import partial
 from typing import TYPE_CHECKING, Any, List
 
 from pydantic import JsonValue, TypeAdapter, ValidationError
 from sqlalchemy import (
+    LargeBinary,
     MetaData,
+    Text,
     and_,
     case,
+    cast,
     delete,
     exists,
     func,
+    insert,
     literal,
     or_,
     select,
@@ -73,6 +78,7 @@ from fred_core.history.history_models import (
 )
 from fred_core.history.history_schema import (
     Channel,
+    ChatForkSettings,
     ChatMessage,
     ChatMetadata,
     MessagePart,
@@ -221,6 +227,27 @@ async def create_history_schema(engine: AsyncEngine) -> None:
         await conn.run_sync(history_metadata().create_all)
 
 
+@dataclass(frozen=True)
+class HistoryForkAnchor:
+    """Private committed runtime position and inert composer choices of a reply."""
+
+    thread_id: str
+    checkpoint_id: str
+    settings: dict[str, JsonValue]
+    checkpoint_ns: str = ""
+    files: list[dict[str, str]] | None = None
+    capabilities: dict[str, JsonValue] | None = None
+
+
+@dataclass(frozen=True)
+class HistoryForkReply:
+    rank: int
+    anchor: HistoryForkAnchor | None
+    copied_from: str | None
+    resources_hash: str | None = None
+    warnings: tuple[str, ...] | None = None
+
+
 class PostgresHistoryStore(BaseHistoryStore):
     """
     Postgres-backed implementation of ``BaseHistoryStore``.
@@ -255,6 +282,248 @@ class PostgresHistoryStore(BaseHistoryStore):
         self._sessions = make_session_factory(engine)
         self._trace_sql = BoundedSqlWork(trace_sql_slots)
 
+    async def fork_reply(
+        self,
+        session: AsyncSession,
+        session_id: str,
+        exchange_id: str,
+        association: dict[str, str],
+        max_settings_bytes: int,
+    ) -> HistoryForkReply | None:
+        """Check storage coherence only; the caller owns product authorization."""
+        h = SessionHistoryRow
+        size = (
+            func.octet_length(cast(h.fork_settings_json, Text))
+            if self._engine.dialect.name == "postgresql"
+            else func.length(cast(h.fork_settings_json, LargeBinary))
+        )
+        size = size + func.coalesce(
+            func.octet_length(cast(h.fork_files_json, Text))
+            if self._engine.dialect.name == "postgresql"
+            else func.length(cast(h.fork_files_json, LargeBinary)),
+            0,
+        )
+        size = size + func.coalesce(
+            func.octet_length(cast(h.fork_capabilities_json, Text))
+            if self._engine.dialect.name == "postgresql"
+            else func.length(cast(h.fork_capabilities_json, LargeBinary)),
+            0,
+        )
+        rows = (
+            await session.execute(
+                select(
+                    h.rank,
+                    h.user_id,
+                    h.space_id,
+                    h.agent_instance_id,
+                    h.fork_checkpoint_thread_id,
+                    h.fork_checkpoint_ns,
+                    h.fork_checkpoint_id,
+                    h.fork_copy_source_session_id,
+                    h.fork_copy_resources_hash,
+                    h.fork_copy_warnings_json,
+                    case((size <= max_settings_bytes, h.fork_capabilities_json)).label(
+                        "fork_capabilities_json"
+                    ),
+                    case((size <= max_settings_bytes, h.fork_files_json)).label(
+                        "fork_files_json"
+                    ),
+                    (size > max_settings_bytes).label("oversized"),
+                    case((size <= max_settings_bytes, h.fork_settings_json)).label(
+                        "fork_settings_json"
+                    ),
+                )
+                .where(
+                    h.session_id == session_id,
+                    h.exchange_id == exchange_id,
+                    h.role == "assistant",
+                    h.channel == "final",
+                )
+                .limit(2)
+                .with_for_update(read=True, nowait=True)
+            )
+        ).all()
+        if not rows:
+            return None
+        if len(rows) != 1:
+            raise ValueError("fork_reply_ambiguous")
+        row = rows[0]
+        if row.oversized:
+            raise ValueError("fork_settings_copy_limit")
+        if (row.user_id, row.space_id, row.agent_instance_id) != (
+            association["subject_id"],
+            association["space_id"],
+            association["instance_id"],
+        ):
+            raise ValueError("fork_history_scope_mismatch")
+        anchor = None
+        if (
+            row.fork_checkpoint_thread_id is not None
+            and row.fork_checkpoint_ns == ""
+            and row.fork_checkpoint_id is not None
+            and row.fork_settings_json is not None
+        ):
+            anchor = HistoryForkAnchor(
+                row.fork_checkpoint_thread_id,
+                row.fork_checkpoint_id,
+                row.fork_settings_json,
+                files=row.fork_files_json,
+                capabilities=row.fork_capabilities_json,
+            )
+        return HistoryForkReply(
+            row.rank,
+            anchor,
+            row.fork_copy_source_session_id,
+            row.fork_copy_resources_hash,
+            tuple(row.fork_copy_warnings_json)
+            if row.fork_copy_warnings_json is not None
+            else None,
+        )
+
+    async def copy_fork_prefix(
+        self,
+        session: AsyncSession,
+        *,
+        source: str,
+        target: str,
+        association: dict[str, str],
+        final_rank: int,
+        target_thread: str,
+        checkpoints: list[str],
+        max_rows: int,
+        max_bytes: int,
+        read_only: bool = False,
+        read_rows: bool = False,
+        max_value_bytes: int | None = None,
+    ) -> Sequence[Any]:
+        """Copy one bounded prefix in the caller's checkpoint transaction."""
+        table = SessionHistoryRow.__table__
+        h = table.c
+        prefix = (
+            (h.session_id == source)
+            & h.rank.between(0, final_rank)
+            & (h.delivery_state.is_distinct_from("pending"))
+        )
+
+        def size(col):
+            return (
+                func.octet_length(cast(col, Text))
+                if self._engine.dialect.name == "postgresql"
+                else func.length(cast(col, LargeBinary))
+            )
+
+        candidates = (
+            select(
+                (
+                    func.coalesce(size(h.parts_json), 0)
+                    + func.coalesce(size(h.metadata_json), 0)
+                    + func.coalesce(size(h.fork_settings_json), 0)
+                    + func.coalesce(size(h.fork_files_json), 0)
+                    + func.coalesce(size(h.fork_capabilities_json), 0)
+                ).label("size"),
+                case(
+                    (
+                        (h.user_id.is_distinct_from(association["subject_id"]))
+                        | h.space_id.is_distinct_from(association["space_id"])
+                        | h.agent_instance_id.is_distinct_from(
+                            association["instance_id"]
+                        ),
+                        1,
+                    ),
+                    else_=0,
+                ).label("conflict"),
+            )
+            .where(prefix)
+            .limit(max_rows + 1)
+            .subquery()
+        )
+        count, total, conflict = (
+            await session.execute(
+                select(
+                    func.count(),
+                    func.coalesce(func.sum(candidates.c.size), 0),
+                    func.max(candidates.c.conflict),
+                )
+            )
+        ).one()
+        if count > max_rows or total > max_bytes:
+            raise ValueError("fork_history_copy_limit")
+        if conflict:
+            raise ValueError("fork_history_scope_mismatch")
+        if (
+            max_value_bytes is not None
+            and await session.scalar(
+                select(h.rank)
+                .where(
+                    prefix,
+                    (
+                        func.coalesce(size(h.parts_json), 0)
+                        + func.coalesce(size(h.metadata_json), 0)
+                        + func.coalesce(size(h.fork_files_json), 0)
+                        + func.coalesce(size(h.fork_capabilities_json), 0)
+                    )
+                    > max_value_bytes,
+                )
+                .limit(1)
+            )
+            is not None
+        ):
+            raise ValueError("fork_resource_decode_limit")
+        rows = (
+            (
+                await session.execute(
+                    select(
+                        h.rank,
+                        h.parts_json,
+                        h.metadata_json,
+                        h.fork_files_json,
+                        h.fork_capabilities_json,
+                        h.fork_checkpoint_id,
+                    )
+                    .where(prefix)
+                    .order_by(h.rank)
+                )
+            ).all()
+            if read_only or read_rows
+            else []
+        )
+        if read_only:
+            return rows
+        metadata = (
+            h.metadata_json.op("-")("support_error_ref").op("-")(
+                "trace_failure_category"
+            )
+            if self._engine.dialect.name == "postgresql"
+            else func.json_remove(
+                h.metadata_json, "$.support_error_ref", "$.trace_failure_category"
+            )
+        )
+        retained = h.fork_checkpoint_id.in_(checkpoints) & (
+            h.fork_checkpoint_thread_id == target_thread.replace(target, source, 1)
+        )
+        replacements = {
+            "session_id": literal(target),
+            "metadata_json": metadata,
+            "fork_copy_resources_hash": literal(None),
+            "fork_copy_warnings_json": literal(None),
+            "fork_copy_source_session_id": case(
+                (h.rank == final_rank, literal(source))
+            ),
+            "fork_checkpoint_thread_id": case((retained, literal(target_thread))),
+            "fork_checkpoint_ns": case((retained, literal(""))),
+            "fork_checkpoint_id": case((retained, h.fork_checkpoint_id)),
+        }
+        await session.execute(
+            insert(SessionHistoryRow).from_select(
+                [column.name for column in table.columns],
+                select(
+                    *(replacements.get(column.name, column) for column in table.columns)
+                ).where(prefix),
+            )
+        )
+
+        return rows
+
     # ------------------------------------------------------------------
     # Write
     # ------------------------------------------------------------------
@@ -267,6 +536,8 @@ class PostgresHistoryStore(BaseHistoryStore):
         space_id: str | None = None,
         agent_instance_id: str | None = None,
         session: AsyncSession | None = None,
+        *,
+        fork_anchor: HistoryForkAnchor | None = None,
     ) -> None:
         """
         Persist a batch of messages for one turn.
@@ -286,6 +557,12 @@ class PostgresHistoryStore(BaseHistoryStore):
         """
         if not messages:
             return
+        if fork_anchor is not None and (
+            messages[-1].role != Role.assistant
+            or messages[-1].channel != Channel.final
+            or messages[-1].metadata.finish_reason not in (None, "stop")
+        ):
+            raise ValueError("A runtime anchor requires a successful final reply")
         rows = []
         for msg in messages:
             parts, metadata = _serialize_history_payload(msg.parts or [], msg.metadata)
@@ -304,7 +581,22 @@ class PostgresHistoryStore(BaseHistoryStore):
                     "agent_instance_id": agent_instance_id,
                     "parts_json": parts,
                     "metadata_json": metadata,
+                    "fork_checkpoint_thread_id": None,
+                    "fork_checkpoint_ns": None,
+                    "fork_checkpoint_id": None,
+                    "fork_settings_json": None,
+                    "fork_files_json": None,
+                    "fork_capabilities_json": None,
                 }
+            )
+        if fork_anchor is not None:
+            rows[-1].update(
+                fork_checkpoint_thread_id=fork_anchor.thread_id,
+                fork_checkpoint_ns=fork_anchor.checkpoint_ns,
+                fork_checkpoint_id=fork_anchor.checkpoint_id,
+                fork_settings_json=fork_anchor.settings,
+                fork_files_json=fork_anchor.files,
+                fork_capabilities_json=fork_anchor.capabilities,
             )
         stmt = dialect_insert(self._engine)(SessionHistoryRow).values(rows)
         upsert_stmt = stmt.on_conflict_do_update(
@@ -317,8 +609,17 @@ class PostgresHistoryStore(BaseHistoryStore):
                     "timestamp",
                     "space_id",
                     "agent_instance_id",
+                    "fork_checkpoint_thread_id",
+                    "fork_checkpoint_ns",
+                    "fork_checkpoint_id",
+                    "fork_settings_json",
+                    "fork_files_json",
+                    "fork_capabilities_json",
                 ]
             },
+            # Anchored replies are immutable, including after checkpoint deletion.
+            # A retried or generic save cannot change their text or runtime position.
+            where=SessionHistoryRow.fork_settings_json.is_(None),
         )
         pool_wait_start = time.monotonic()
         async with use_session(self._sessions, session) as s:
@@ -387,6 +688,23 @@ class PostgresHistoryStore(BaseHistoryStore):
                     metadata = ChatMetadata.model_validate(md_raw)
                 except ValidationError:
                     metadata = ChatMetadata()
+                metadata.forkable = False
+                metadata.fork_settings = None
+                if row.role == "assistant" and row.channel == "final":
+                    if row.fork_settings_json is not None:
+                        try:
+                            metadata.fork_settings = ChatForkSettings.model_validate(
+                                row.fork_settings_json
+                            )
+                        except ValidationError:
+                            pass  # Keep the reply readable, without offering a fork.
+                    metadata.forkable = (
+                        metadata.fork_settings is not None
+                        and row.fork_checkpoint_thread_id is not None
+                        and row.fork_checkpoint_ns == ""
+                        and row.fork_checkpoint_id is not None
+                        and metadata.finish_reason in (None, "stop")
+                    )
                 # The persisted target identifies the graph thread on history reads.
                 if row.channel == Channel.hitl_request.value and row.agent_instance_id:
                     metadata.agent_id = row.agent_instance_id
@@ -475,6 +793,7 @@ class PostgresHistoryStore(BaseHistoryStore):
         *,
         limit: int,
         after: tuple[int, str] | None,
+        exchange_ids: list[str] | None = None,
     ) -> list[TraceHistoryBoundary]:
         from fred_core.conversation_trace import TraceHistoryBoundary
 
@@ -485,6 +804,8 @@ class PostgresHistoryStore(BaseHistoryStore):
             .order_by(turns.c.turn_number)
             .limit(limit)
         )
+        if exchange_ids is not None:
+            query = query.where(turns.c.exchange_id.in_(exchange_ids))
         if after is not None:
             rank, exchange_id = after
             query = query.where(

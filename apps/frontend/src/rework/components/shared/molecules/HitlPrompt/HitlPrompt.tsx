@@ -20,7 +20,7 @@ import Icon from "@shared/atoms/Icon/Icon";
 import IconButton from "@shared/atoms/IconButton/IconButton";
 import TextArea from "@shared/atoms/TextArea/TextArea";
 import { CharacterLimitNotice } from "@shared/atoms/CharacterLimitNotice/CharacterLimitNotice";
-import { MarkdownRenderer } from "@shared/molecules/MarkdownRenderer/MarkdownRenderer";
+import { MarkdownRenderer, MarkdownImageLabel } from "@shared/molecules/MarkdownRenderer/MarkdownRenderer";
 import { countUnicodeCodePoints } from "@core/utils/chatInput";
 import type { HitlRequestPart, HitlResponsePart } from "../../../../../slices/runtime/runtimeOpenApi";
 import type { RuntimeAwaitingHumanEvent } from "@hooks/useChatSse";
@@ -335,7 +335,13 @@ export function HitlPrompt({
           {title && !hasQuestionTabs && <p className={styles.title}>{title}</p>}
           {question && (
             <div className={styles.question}>
-              <MarkdownRenderer text={question} externalImagesAsLinks />
+              <MarkdownRenderer
+                text={question}
+                externalImagesAsLinks
+                localLinksAsText={readonly}
+                diagramsAsCode={readonly}
+                imageRenderer={readonly ? MarkdownImageLabel : undefined}
+              />
             </div>
           )}
         </div>

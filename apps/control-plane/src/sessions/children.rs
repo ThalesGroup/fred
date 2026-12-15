@@ -113,6 +113,7 @@ async fn create_child_session(
     let Some((caller_agent, grandparent)) = parent else {
         return Err(AppError::NotFound);
     };
+    super::fork::require_ready(&owned(&mut *tx, space_id, &person, parent_id).await?)?;
     if grandparent.is_some() {
         return Err(AppError::problem(
             StatusCode::CONFLICT,

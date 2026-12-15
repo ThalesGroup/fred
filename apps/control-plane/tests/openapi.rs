@@ -369,6 +369,10 @@ fn all_registered_routes_have_a_unique_operation_and_auth_contract() {
         "post /spaces/{space_id}/sessions/{session_id}/generated-title",
         "post /spaces/{space_id}/sessions/{session_id}/exchanges/{exchange_id}/usage",
         "post /spaces/{space_id}/sessions/{session_id}/children",
+        "post /spaces/{space_id}/sessions/{session_id}/forks",
+        "get /session-forks/{session_id}/work",
+        "post /session-forks/{session_id}/confirm",
+        "post /session-forks/{session_id}/files",
         "post /spaces/{space_id}/sessions/{session_id}/attachments",
         "get /spaces/{space_id}/sessions/{session_id}/attachments",
         "get /spaces/{space_id}/sessions/{session_id}/files",
@@ -443,6 +447,7 @@ fn all_registered_routes_have_a_unique_operation_and_auth_contract() {
         "get /admin/conversation-traces/{session_id}/history-access",
         "get /admin/conversation-traces/{session_id}/http-access",
         "get /admin/conversation-traces/{session_id}/model-access",
+        "get /admin/conversation-traces/{session_id}/masked-access",
         "get /admin/conversation-traces/{session_id}/sse-access",
         "get /admin/conversation-traces/{session_id}/sse-header-access",
         "get /admin/conversation-traces/{session_id}/tool-access",
@@ -451,14 +456,17 @@ fn all_registered_routes_have_a_unique_operation_and_auth_contract() {
         "get /organizations/{organization_id}/conversation-traces/settings",
         "get /organizations/{organization_id}/conversation-traces/teams",
         "get /organizations/{organization_id}/conversation-traces/{session_id}",
+        "get /organizations/{organization_id}/conversation-traces/{session_id}/failures",
         "get /organizations/{organization_id}/conversation-traces/{session_id}/history/{exchange_id}",
         "get /organizations/{organization_id}/conversation-traces/{session_id}/http/{exchange_id}",
         "get /organizations/{organization_id}/conversation-traces/{session_id}/http/{exchange_id}/{ref}",
+        "get /organizations/{organization_id}/conversation-traces/{session_id}/masked/{exchange_id}/{kind}",
         "get /organizations/{organization_id}/conversation-traces/{session_id}/model/{exchange_id}",
         "get /organizations/{organization_id}/conversation-traces/{session_id}/model/{exchange_id}/{ref}",
         "get /organizations/{organization_id}/conversation-traces/{session_id}/spans/{exchange_id}",
         "get /organizations/{organization_id}/conversation-traces/{session_id}/sse-frames/{exchange_id}/{ref}/{page}",
         "get /organizations/{organization_id}/conversation-traces/{session_id}/sse-headers/{exchange_id}/{ref}",
+        "get /organizations/{organization_id}/conversation-traces/{session_id}/sse-index/{exchange_id}/{ref}/{page}",
         "get /organizations/{organization_id}/conversation-traces/{session_id}/sse/{exchange_id}",
         "get /organizations/{organization_id}/conversation-traces/{session_id}/sse/{exchange_id}/{ref}/{index}",
         "get /organizations/{organization_id}/conversation-traces/{session_id}/tool/{exchange_id}",
@@ -477,8 +485,10 @@ fn all_registered_routes_have_a_unique_operation_and_auth_contract() {
         "put /internal/runtimes/{runtime_id}/conversation-traces/{capture_id}",
         "put /internal/runtimes/{runtime_id}/conversation-traces/{capture_id}/publications/{publication_id}",
         "put /organizations/{organization_id}/conversation-traces/settings",
+        "put /organizations/{organization_id}/conversation-traces/{session_id}/consent",
         "put /spaces/{space_id}/sessions/{session_id}/trace-consent",
         "put /spaces/{space_id}/sessions/{session_id}/trace-incident/{error_ref}",
+        "put /spaces/{space_id}/sessions/{session_id}/trace-stop/{segment_id}",
         "put /spaces/{space_id}/word-template-library",
         "put /spaces/{space_id}/word-template-library/uploads",
     ]
@@ -666,6 +676,11 @@ fn upload_and_empty_responses_match_the_http_contract() {
                         assert_eq!(
                             response["content"]["application/json"]["schema"]["$ref"],
                             "#/components/schemas/KnowledgeBaseRun"
+                        );
+                    } else if status == "202" && operation["operationId"] == "create_session_fork" {
+                        assert_eq!(
+                            response["content"]["application/json"]["schema"]["$ref"],
+                            "#/components/schemas/SessionDetails"
                         );
                     } else if status == "202"
                         && matches!(
@@ -1643,5 +1658,75 @@ fn wiki_search_contract_is_bounded_and_has_no_source_body() {
         schemas["WikiSearchResult"]["properties"]
             .get("truncated")
             .is_some()
+    );
+}
+
+#[test]
+fn fork_file_copy_requires_exact_ids_and_publishes_typed_terminal_receipts() {
+    let api = schema();
+    let operation = &api["paths"]["/control-plane/v1/session-forks/{session_id}/files"]["post"];
+    assert_eq!(operation["operationId"], "copy_session_fork_file");
+    assert_eq!(
+        operation["responses"]["200"]["content"]["application/json"]["schema"]["$ref"],
+        "#/components/schemas/ForkFile"
+    );
+    let schemas = &api["components"]["schemas"];
+    let request = &schemas["ForkFileRequest"];
+    assert_eq!(request["additionalProperties"], false);
+    for id in ["attempt_id", "source_document_id", "source_content_id"] {
+        assert!(request["required"].as_array().unwrap().contains(&json!(id)));
+        assert_eq!(request["properties"][id]["format"], "uuid");
+    }
+    assert_eq!(
+        schemas["ForkFileStatus"]["enum"],
+        json!(["copied", "unavailable"])
+    );
+    assert_eq!(
+        schemas["RuntimeAttachment"]["properties"]["content_id"]["format"],
+        "uuid"
+    );
+    assert!(
+        schemas["RuntimeAttachment"]["required"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("content_id"))
+    );
+}
+
+#[test]
+fn fork_work_includes_required_readiness_without_a_nested_wire_object() {
+    let api = schema();
+    let operation = &api["paths"]["/control-plane/v1/session-forks/{session_id}/work"]["get"];
+    assert_eq!(
+        operation["responses"]["200"]["content"]["application/json"]["schema"]["$ref"],
+        "#/components/schemas/ForkWork"
+    );
+    let schemas = &api["components"]["schemas"];
+    let work = schemas["ForkWork"]["allOf"].as_array().unwrap();
+    assert!(
+        work.iter()
+            .any(|part| part["$ref"] == "#/components/schemas/Readiness")
+    );
+    assert!(
+        work.iter()
+            .all(|part| part["properties"].get("files").is_none())
+    );
+    let readiness = &schemas["Readiness"];
+    for field in ["files_ready", "files_error", "file_warnings"] {
+        assert!(
+            readiness["required"]
+                .as_array()
+                .unwrap()
+                .contains(&json!(field))
+        );
+    }
+    assert_eq!(readiness["properties"]["files_ready"]["type"], "boolean");
+    assert_eq!(
+        readiness["properties"]["files_error"]["type"],
+        json!(["string", "null"])
+    );
+    assert_eq!(
+        readiness["properties"]["file_warnings"]["items"]["type"],
+        "string"
     );
 }

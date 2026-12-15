@@ -315,6 +315,11 @@ and model policy. The pod enforces that context locally for the admitted turn;
 policy changes are observed at the next admission, not by per-model-call refresh.
 Cancellation and closed-run checks remain effective within the turn.
 
+A resource call refused with HTTP 403 stays refused but does not revoke the
+admitted turn. The existing [tool clients](../../libs/fred-runtime/README.md#fred_runtimecommon--knowledge-flow--mcp-clients)
+return a sanitized tool failure; they neither retry the denial nor refresh
+admission. Authentication failures and independent runtime stops remain separate.
+
 The Python SDK carries the admitted space explicitly in `RuntimeContext`,
 `PortableContext` and `CapabilityIdentity`; `team_id` is ancestry only. The in-thread update store
 checks that space against the conversation history when accepting a message or

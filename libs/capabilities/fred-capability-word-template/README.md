@@ -107,6 +107,14 @@ root removes these records and rejects late inserts. Prepared library originals
 live separately in `_preparations` and capability object storage; retirement is
 acknowledged through the preparation workflow.
 
+Reply capture retains a private editing manifest (base, authored operation log,
+analysis and image identifiers). Binary objects are addressed by SHA-256 in the
+conversation's existing capability namespace. Restore writes the existing Word
+tables inside the runtime's fork transaction, retaining undo without consulting
+the source's current state or its prepared library. Only materialized editing
+state is captured; capture never selects or prepares a template. These internal
+hooks do not activate the fork worker or UI.
+
 This is a fresh Weaver installation, not a migration of Swift session data.
 Apply the package Alembic tree with `make db-upgrade`; check its head with
 `make db-check-heads`. See the repository's [Swift merge contract](../../../docs/SWIFT_WEAVER_MERGES.md).

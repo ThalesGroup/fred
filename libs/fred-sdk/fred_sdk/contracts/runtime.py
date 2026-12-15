@@ -502,6 +502,8 @@ class NodeErrorRuntimeEvent(RuntimeEventBase):
 
 
 class FinalRuntimeEvent(RuntimeEventBase):
+    # The HTTP boundary sets this only after the reply and its anchor commit.
+    forkable: bool = False
     kind: Literal[RuntimeEventKind.FINAL] = RuntimeEventKind.FINAL
     content: str = Field(default="")
     sources: tuple[VectorSearchHit, ...] = ()

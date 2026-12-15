@@ -89,3 +89,16 @@ describe("readOnce", () => {
     await expect(read).rejects.toEqual({ status: 404 });
   });
 });
+
+it("cancels a pending one-shot request and rejects its protected response", async () => {
+  const { api, store } = setup();
+  const controller = new AbortController();
+  const read = readOnce(
+    (options) => store.dispatch(api.endpoints.prompt.initiate(undefined, options)),
+    controller.signal,
+  );
+  controller.abort();
+  await expect(read).rejects.toMatchObject({ name: "AbortError" });
+  expect(await store.dispatch(api.util.getRunningQueriesThunk())).toHaveLength(0);
+  store.dispatch(api.util.resetApiState());
+});

@@ -39,6 +39,24 @@ const PAGES: OrganizationAdminPage[] = [
     requires: "admin",
   },
   {
+    to: "/admin/conversation-traces",
+    labelKey: "rework.admin.conversationTraces.title",
+    icon: { category: "outlined", type: "search", filled: false },
+    requires: "conversationTraces",
+  },
+  {
+    to: "/admin/conversation-traces/settings",
+    labelKey: "rework.admin.conversationTraces.captureSettings",
+    icon: { category: "outlined", type: "tune", filled: false },
+    requires: "conversationTraceSettings",
+  },
+  {
+    to: "/admin/observers",
+    labelKey: "rework.admin.conversationTraces.observers",
+    icon: { category: "outlined", type: "groups", filled: false },
+    requires: "conversationTraceSettings",
+  },
+  {
     to: "/admin/analytics",
     labelKey: "rework.sidebar.admin.menu.analytics",
     icon: { category: "outlined", type: "analytics", filled: false },

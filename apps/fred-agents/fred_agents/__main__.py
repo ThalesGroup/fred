@@ -40,9 +40,14 @@ def main() -> None:
     args = parser.parse_args()
     config = load_agent_pod_config()
     if args.mode == "worker":
+        from fred_capability_writable_document.store import SqlWritableDocumentStore
         from fred_runtime.app.preparation_worker import run_preparation_worker
 
-        asyncio.run(run_preparation_worker(config))
+        asyncio.run(
+            run_preparation_worker(
+                config, restore_writable=SqlWritableDocumentStore.restore_fork_documents
+            )
+        )
         return
     from fred_agents.main import create_app
 

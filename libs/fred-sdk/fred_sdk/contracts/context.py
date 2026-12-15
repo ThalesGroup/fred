@@ -84,6 +84,7 @@ class LinkPart(BaseModel):
     # ^ if this link corresponds to a VectorSearchHit (metadata.sources),
     #   set source_id = hit.id so the UI can cross-highlight.
     document_uid: Optional[str] = None
+    content_id: Optional[str] = None
     file_name: Optional[str] = None
 
 
@@ -979,6 +980,7 @@ class PublishedArtifact(FrozenModel):
             kind=self.link_kind,
             mime=self.mime,
             document_uid=self.document_uid,
+            content_id=self.content_id,
             file_name=self.file_name,
         )
 

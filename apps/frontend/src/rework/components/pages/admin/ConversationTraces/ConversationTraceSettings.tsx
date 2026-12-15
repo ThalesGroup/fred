@@ -43,8 +43,8 @@ export default function ConversationTraceSettings({
   onClose: () => void;
   onFlushed: () => void;
 }) {
-  const { organizationId } = useConversationTraceAccess();
   const { t, i18n } = useTranslation(undefined, { keyPrefix: TRACE_TRANSLATION_PREFIX });
+  const { organizationId } = useConversationTraceAccess();
   const help = useId();
   const [draft, setDraft] = useState<Partial<Record<LimitKey, string>>>({});
   const [saveError, setSaveError] = useState(false);
@@ -174,18 +174,16 @@ export default function ConversationTraceSettings({
   );
 }
 
+/** Capture administration remains available without an observer's content access. */
 export function ConversationTraceSettingsPage() {
-  const { organizationId, canManage } = useConversationTraceAccess();
+  const { organizationId } = useConversationTraceAccess();
   const navigate = useNavigate();
-  const settings = useGetConversationTraceSettingsQuery(
-    { organizationId },
-    { skip: !canManage, refetchOnMountOrArgChange: true },
-  );
+  const settings = useGetConversationTraceSettingsQuery({ organizationId }, { refetchOnMountOrArgChange: true });
   return (
     <ConversationTraceSettings
       key={organizationId}
       settings={settings}
-      onClose={() => navigate("/admin", { replace: true })}
+      onClose={() => navigate("/admin")}
       onFlushed={() => void settings.refetch()}
     />
   );

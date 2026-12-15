@@ -1037,12 +1037,26 @@
     }
   },
   "chatbot": {
+    "fork": {
+      "conversation": "Conversation issue d'une branche",
+      "action": "Créer une branche depuis cette réponse",
+      "pending": "Préparation de la conversation…",
+      "failed": "La conversation n'a pas pu être préparée.",
+      "retry": "Réessayer la préparation",
+      "snapshotUnavailable": "Cette réponse n'est plus disponible pour créer une branche. Choisissez une autre réponse.",
+      "requestFailed": "La branche n'a pas pu être créée. Veuillez réessayer.",
+      "warnings": "Certains fichiers sources sont indisponibles dans cette copie.",
+      "source": "Branche de : {{title}}",
+      "sourceUntitled": "Conversation d'origine",
+      "sourceUnavailable": "Conversation d'origine indisponible"
+    },
     "agentConfigurationChanged": "Depuis que cette conversation a démarré, l'agent a été modifié. Vous ne pouvez plus continuer cette conversation, veuillez commencer une nouvelle conversation pour utiliser la dernière version de l'agent.",
     "artifactLinks": {
       "ariaLabel": "Fichiers générés",
       "downloadAria": "Télécharger {{name}}",
       "downloadFailed": "Téléchargement de {{name}} impossible",
       "fallbackName": "Télécharger",
+      "unavailable": "indisponible",
       "citationAria": "Ouvrir la source « {{name}} » ({{host}}) dans un nouvel onglet"
     },
     "commandTurn": {
@@ -1093,6 +1107,9 @@
     "hideNavPanel": "Masquer le panneau de navigation",
     "showNavPanel": "Afficher le panneau de navigation",
     "sourceDetails": {
+      "attachment": "Pièce jointe",
+      "origin": "Origine",
+      "folder": "Dossier",
       "title": "Document",
       "information": "Informations du document",
       "file": "Fichier",
@@ -1104,6 +1121,7 @@
       "repository": "Dépôt",
       "extract": "Extrait",
       "openDocument": "Ouvrir le document",
+      "unavailable": "Le fichier n'est plus disponible. L'extrait de cette réponse est conservé.",
       "sourceLabel": "Source {{index}} : {{title}}",
       "documentTitle": "Titre"
     },
@@ -2277,7 +2295,11 @@
           "selected": "Résultats sélectionnés",
           "others": "Autres résultats",
           "empty": "Aucun résultat correspondant",
-          "apply": "Appliquer"
+          "apply": "Appliquer",
+          "errors": "Erreurs",
+          "normal": "Fonctionnement normal",
+          "unknown": "Statut indéterminé",
+          "selectAll": "Tout sélectionner"
         },
         "flushCaptures": "Supprimer toutes les captures",
         "flushTitle": "Supprimer toutes les données de diagnostic capturées ?",
@@ -2297,6 +2319,10 @@
           "shared_content": {
             "label": "Export complet",
             "help": "Inclut les éléments complets couverts par le consentement et une copie masquée des autres éléments."
+          },
+          "metadata_only": {
+            "label": "Métadonnées seules",
+            "help": "Identifiants, résultats et durées sans contenu des messages."
           }
         },
         "exportPreparing": "Préparation du ZIP...",
@@ -2368,7 +2394,7 @@
         "supportErrorRef": "Référence de l'erreur pour le support",
         "traceId": "Identifiant de trace",
         "spanId": "Identifiant du segment",
-        "callIds": "Identifiants d'appel",
+        "callIds": "Identifiants des appels ({{count}})",
         "callId": "identifiant d'appel",
         "notFound": "Cette trace de conversation est indisponible.",
         "inspectorError": "Impossible de charger la trace de conversation.",
@@ -2382,8 +2408,7 @@
         "historyUnavailable": "L'historique enregistré est indisponible.",
         "access": {
           "masked": "Masqué",
-          "shared": "Partagé",
-          "local": "Accès local"
+          "shared": "Partagé"
         },
         "historyRoles": {
           "user": "Utilisateur",
@@ -2454,7 +2479,10 @@
             "complete": "Complète",
             "partial": "Partielle",
             "unavailable": "Indisponible"
-          }
+          },
+          "originalArguments": "Arguments d'origine",
+          "sentArguments": "Arguments envoyés",
+          "effectiveArgumentsUnavailable": "Les arguments ne peuvent pas être extraits de cette capture HTTP."
         },
         "model": {
           "input": "Invocation LangChain",
@@ -2488,10 +2516,10 @@
           "evidenceTitle": "Données sur les appels au modèle",
           "langchainTab": "LangChain",
           "title": "Échange HTTP du modèle",
-          "exchangeTab": "Échange HTTP",
+          "exchangeTab": "HTTP",
           "sseTab": "Flux SSE",
           "evidenceTabs": "Données de l'appel au modèle",
-          "modelCall": "Appel du modèle",
+          "modelCall": "Appel LLM",
           "attempt": "Tentative {{number}}",
           "noStatus": "Aucun en-tête de réponse",
           "model": "Modèle effectif",
@@ -2499,7 +2527,7 @@
           "duration": "Durée HTTP",
           "failureStage": "Étape de l'échec",
           "noFailure": "Aucun échec enregistré",
-          "release": "Version de Fred",
+          "release": "Version de la plateforme",
           "checkpointStatus": "Point de reprise du tour",
           "checkpoint": {
             "persisted": "Point de reprise enregistré",
@@ -2516,10 +2544,10 @@
           "hide": "Masquer l'échange HTTP",
           "toolRequest": "Requête HTTP",
           "toolResponse": "Réponse HTTP",
-          "request": "Requête au fournisseur",
+          "request": "Requête HTTP",
           "response": "Réponse du fournisseur",
           "headers": "En-têtes de diagnostic",
-          "downloadOriginal": "Télécharger les octets enregistrés",
+          "downloadOriginal": "Télécharger",
           "downloadPage": "Télécharger cette page",
           "decodedBody": "Corps de la réponse décodé",
           "bodyRange": "Octets {{first, number}}-{{last, number}} sur {{total, number}}",
@@ -2563,12 +2591,35 @@
           "execution": "Exécution",
           "statusBadge": "HTTP {{status}}",
           "captureState": "Capture du tour",
-          "releaseAttempt": "Fred {{release}} / tentative {{attempt}}"
+          "releaseAttempt": "Fred {{release}} / tentative {{attempt}}",
+          "infoTab": "Informations",
+          "turnNumber": "Tour {{number}}",
+          "turnStart": "Début du tour",
+          "callDuration": "Durée de l'appel",
+          "llmGap": "Délai entre appels LLM",
+          "unknownValue": "Indisponible",
+          "capture": "Capture",
+          "captureValue": {
+            "complete": "Complète",
+            "partial": "Incomplète",
+            "unavailable": "Indisponible"
+          },
+          "captureDetails": "Détails de la capture",
+          "missingHttp": "Une partie de l'échange HTTP n'a pas été conservée.",
+          "missingResponseBody": "La lecture du corps de réponse a été interrompue.",
+          "missingResponseHeaders": "Aucun en-tête de réponse reçu.",
+          "missingHttpEvidence": "Échange HTTP non conservé.",
+          "missingLangchain": "Une partie de la capture LangChain n'a pas été conservée.",
+          "missingLangchainEvidence": "Capture LangChain indisponible.",
+          "downloadBody": "Télécharger le corps HTTP enregistré",
+          "openSse": "Ouvrir le flux SSE",
+          "showRawStream": "Flux brut",
+          "hideRawStream": "Masquer le flux brut"
         },
         "sse": {
-          "title": "Chronologie SSE",
-          "provider": "Du fournisseur à Fred",
-          "outgoing": "De Fred au client",
+          "title": "Chronologie du flux",
+          "provider": "Fournisseur",
+          "outgoing": "Interface",
           "unavailable": "Aucune chronologie SSE disponible pour ce tour.",
           "loading": "Chargement des données SSE...",
           "turnElapsed": "Chronologie du tour sur {{duration}}",
@@ -2594,7 +2645,7 @@
           "windowBounds": "{{start}} à {{end}}",
           "dragWindowHelp": "Faites glisser les bords pour redimensionner ou le centre pour déplacer. Les touches fléchées fonctionnent sur chaque commande.",
           "frame": "Contenu de la trame SSE",
-          "viewRaw": "Voir la trame originale",
+          "viewRaw": "Voir le brut",
           "viewJson": "Voir le JSON",
           "download": "Télécharger la trame originale",
           "masked": "Le consentement pour cette partie du tour est nécessaire pour lire la trame originale.",
@@ -2634,7 +2685,33 @@
           "noFramesInRange": "Aucun événement dans cette fenêtre.",
           "framesNotRetained": "Fred a enregistré le résumé du flux. Les événements individuels n'ont pas été conservés.",
           "maskedFrameIndex": "Sélectionnez un événement pour inspecter son contenu masqué.",
-          "frameIndexUnavailable": "Certains événements SSE n'ont pas pu être chargés."
+          "frameIndexUnavailable": "Certains événements SSE n'ont pas pu être chargés.",
+          "legend": "Légende SSE",
+          "relayP95": "P95 du délai de relais",
+          "relayUnavailable": "Indisponible",
+          "relayUnavailableReason": "Cette capture ne contient aucune mesure du délai de relais.",
+          "relayMeasuredHint": "Délai entre la réception d'un fragment du fournisseur et son envoi par le serveur.",
+          "relaySamples_one": "{{count}} paire mesurée",
+          "relaySamples_other": "{{count}} paires mesurées",
+          "relaySampled": "{{count}} / {{total}} paires mesurées",
+          "relayDistribution": "Distribution",
+          "relayDistributionTitle": "Distribution des délais de relais",
+          "relayMinimum": "Minimum",
+          "relayMedian": "Médiane",
+          "relayMaximum": "Maximum",
+          "relayBuckets": "Répartition des paires par délai",
+          "relayDelayColumn": "Délai (ms)",
+          "selectedFrame": "{{source}} - {{frame}}",
+          "frameCount_one": "{{count}} trame enregistrée",
+          "frameCount_other": "{{count}} trames enregistrées",
+          "markerCount_one": "{{count}} marqueur enregistré",
+          "markerCount_other": "{{count}} marqueurs enregistrés",
+          "loadingFrame": "Chargement de la trame sélectionnée...",
+          "rawFrame": "SSE brut",
+          "streamHeaders": "En-têtes du flux",
+          "headersFrom": "{{source}} à {{time}}",
+          "previousHeaders": "Capture d'en-têtes précédente",
+          "nextHeaders": "Capture d'en-têtes suivante"
         },
         "evidence": {
           "captured": "Données enregistrées",
@@ -2683,7 +2760,8 @@
           "enter": "Afficher {{label}} en plein écran",
           "exit": "Quitter le plein écran",
           "text": "Texte",
-          "error": "Le plein écran est indisponible dans cette fenêtre."
+          "error": "Le plein écran est indisponible dans cette fenêtre.",
+          "wrapLines": "Retour à la ligne"
         },
         "toggleTurnCalls": "Afficher ou masquer les appels de {{turn}}",
         "turnEvidenceTabs": "Vues des données du tour",
@@ -2712,6 +2790,100 @@
             "headers": "En-têtes de flux masqués",
             "history": "Historique masqué"
           }
+        },
+        "personalSpace": "Espace personnel",
+        "personalSpaces": "Espaces personnels",
+        "lastRecorded": "Dernier enregistrement",
+        "lastError": "Dernière erreur",
+        "noRecordedError": "Aucune",
+        "recordedTurns": "Nombre de tours enregistrés",
+        "perPage": "Par page",
+        "visibleRange_one": "Affichage {{start, number}} à {{end, number}} sur {{count, number}} conversation",
+        "visibleRange_other": "Affichage {{start, number}} à {{end, number}} sur {{count, number}} conversations",
+        "emptyCount": "0 conversation",
+        "selectAllMatching": "Sélectionner toutes les conversations correspondant aux filtres",
+        "selectionChanged": "Le nombre de conversations a diminué. La sélection a été effacée.",
+        "selectionError": "Impossible de sélectionner les conversations. Réessayez.",
+        "selectionTooLarge": "Trop de conversations à sélectionner. Affinez les filtres et réessayez.",
+        "failures": {
+          "title": "Erreurs et blocages par tour",
+          "close": "Fermer les erreurs et blocages par tour",
+          "unknownTurn": "Tour non numéroté",
+          "empty": "Aucune erreur ni aucun blocage enregistré.",
+          "error": "Impossible de charger les erreurs et blocages par tour."
+        },
+        "overviewUser": "Utilisateur",
+        "agentInstanceId": "Identifiant de l'instance d'agent",
+        "agentIdLabel": "Id de l'agent :",
+        "overviewKind": "Type d'agent {{kind}}",
+        "userId": "Identifiant de l'utilisateur",
+        "contact": {
+          "action": "Contacter l'utilisateur",
+          "language": "Langue du message",
+          "close": "Fermer",
+          "copy": "Copier le message",
+          "copyFailed": "Impossible de copier le message. Sélectionnez-le et copiez-le depuis l'aperçu.",
+          "mail": "Ouvrir un brouillon d'e-mail",
+          "noEmail": "Aucune adresse e-mail n'est disponible pour cet utilisateur. Vous pouvez toujours copier le message.",
+          "adminUnavailable": "Le nom de votre profil est indisponible.",
+          "subject": "Enquête sur une erreur dans {{siteName}}",
+          "greeting": "Bonjour {{userFirstName}},",
+          "greetingGeneric": "Bonjour,",
+          "body": "Je fais partie de l'équipe qui administre {{siteName}} et j'essaie de comprendre une erreur qui s'est produite dans l'une de vos conversations. Pour avancer dans l'enquête, il me serait très utile de pouvoir examiner les échanges qui ont précédé l'erreur. Seriez-vous d'accord pour partager cette conversation avec le support ?\n\nVoici la conversation en question. Vous pouvez ouvrir le lien pour relire les échanges avant de décider si vous souhaitez les partager.\n\n{{chatUrl}}\n\nLe partage est entièrement facultatif. Si la conversation contient des informations ou des documents confidentiels, je comprends tout à fait que vous ne puissiez pas la partager.\n\nMerci d'avance"
+        },
+        "chatLink": "Lien de la conversation",
+        "chatLinkCopyFailed": "Impossible de copier le lien. Sélectionnez-le et copiez-le ci-dessous.",
+        "copyChatLink": "Copier le lien de la conversation",
+        "manual": {
+          "action": "Enregistrer le consentement",
+          "alreadyRecorded": "Consentement déjà enregistré",
+          "description": "Enregistrez l'autorisation donnée par le propriétaire de la conversation en dehors de Fred. Le support pourra lire l'historique enregistré et les traces disponibles jusqu'au tour sélectionné.",
+          "cutoff": "Partager jusqu'au",
+          "chooseCutoff": "Sélectionner un tour",
+          "source": "Source du consentement",
+          "sourceHelp": "Indiquez où vous avez reçu l'autorisation, par exemple lors d'un appel, dans un message Teams ou dans un ticket Jira.",
+          "cancel": "Annuler",
+          "error": "Fred n'a pas pu enregistrer le consentement. Fermez cette fenêtre, vérifiez le tour actuellement partagé et réessayez."
+        },
+        "unidentifiedCall": "Appel non identifié",
+        "historyMore": "Afficher plus de messages",
+        "historyRecordedAt": "Enregistré le {{date}} à {{time}}",
+        "information": "Informations",
+        "captureDetails": "Détails de la capture",
+        "inspectionViews": "Vues de l'inspection",
+        "callDetails": "Détails de l'appel",
+        "turnDetails": "Détails du tour",
+        "overviewConversation": "Conversation",
+        "overviewTitle": "Utilisateur, équipe et {{agent}}",
+        "turnCount_one": "{{count}} tour",
+        "turnCount_other": "{{count}} tours",
+        "timing": {
+          "title": "Chronologie",
+          "turnStart": "Début du tour",
+          "turnEnd": "Fin du tour",
+          "turnDuration": "Durée du tour",
+          "start": "Début",
+          "end": "Fin",
+          "duration": "Durée",
+          "llmGap": "Écart entre appels LLM",
+          "measure": "Durée / écart",
+          "noCalls": "Aucun temps d'appel n'a été enregistré.",
+          "unavailable": "Indisponible",
+          "llm": "LLM",
+          "tool": "Outil",
+          "modelCall": "Appel LLM",
+          "phases": "Phases du flux fournisseur",
+          "silence": "Silence",
+          "reasoning": "Raisonnement",
+          "text": "Réponse finale",
+          "firstTextLabel": "Premier texte",
+          "firstText": "Reçu",
+          "firstOutgoing": "Envoyé",
+          "relativeTime": "Temps relatif",
+          "streamClock": "Horloge du flux",
+          "wallClock": "Horloge du tour",
+          "loadingPhases": "Chargement des phases du flux...",
+          "phasesUnavailable": "Consultez le flux SSE pour voir les temps des trames."
         }
       },
       "capabilities": {
@@ -4055,6 +4227,79 @@
           "timed_out": "N'a pas répondu à temps",
           "busy": "Indisponible pour le moment"
         }
+      },
+      "toolDetail": {
+        "request": "Demande",
+        "result": "Résultat",
+        "preview": "Extrait",
+        "yes": "Oui",
+        "no": "Non",
+        "fields": {
+          "query": "Recherche",
+          "top_k": "Résultats maximum",
+          "offset": "Position de départ",
+          "max_chars": "Caractères maximum",
+          "what_to_extract": "Critère d'extraction",
+          "table_names": "Tableaux",
+          "sql": "Requête",
+          "max_rows": "Lignes maximum",
+          "keyword": "Valeur recherchée",
+          "max_rows_per_table": "Lignes par tableau",
+          "max_matching_tables": "Tableaux maximum",
+          "title": "Titre",
+          "file_name": "Fichier",
+          "language": "Langue",
+          "label": "Modèle",
+          "part": "Parties du document",
+          "changes_template": "Modifie la structure du modèle",
+          "collaborator_asked": "Demandé par vous",
+          "text": "Note",
+          "type": "Type de page",
+          "tag": "Étiquette",
+          "wiki": "Wiki",
+          "path": "Chemin",
+          "parent_path": "Page parente",
+          "subagent_type": "Type d'assistant",
+          "agent_name": "Assistant",
+          "workspace_path": "Fichier de travail",
+          "operation_count": "Nombre de modifications",
+          "sheet_count": "Feuilles",
+          "task_count": "Tâches",
+          "version": "Version",
+          "slide_count": "Diapositives",
+          "item_count": "Éléments correspondants",
+          "chunks_processed": "Blocs de texte traités",
+          "total_chars": "Caractères du document",
+          "read_range": "Caractères lus",
+          "next_offset": "Position suivante",
+          "exit_code": "Code de sortie",
+          "folder": "Dossier",
+          "document_uids": "Références des documents",
+          "dataset_uids": "Références des jeux de données",
+          "document_id": "Référence du document",
+          "expected_content_id": "Version attendue",
+          "request_key": "Référence de la demande",
+          "image_count": "Images",
+          "skill_name": "Compétence"
+        },
+        "messages": {
+          "pending": "En attente du résultat de l'outil. Les paramètres proposés ne sont pas affichés.",
+          "unavailable": "Cet outil n'a pas pu être exécuté car la confirmation était indisponible.",
+          "unknown": "Aucun résultat d'exécution n'a été enregistré pour cette demande de confirmation.",
+          "noResultDetails": "Aucun détail supplémentaire du résultat n'a été enregistré.",
+          "endOfDocument": "La fin du document est atteinte.",
+          "emptyDocument": "Ce document ne contient pas de texte lisible.",
+          "emptyExtraction": "Aucun élément correspondant n'a été trouvé dans le texte traité.",
+          "extractionLimited": "Seuls le début et la fin ont été traités ; une partie centrale peut manquer.",
+          "presentationPlan": "Le plan de présentation a été proposé. Aucun fichier n'a encore été créé.",
+          "presentationUnchanged": "La présentation est inchangée ; aucun nouveau fichier n'a été créé.",
+          "presentationPending": "Aucune présentation n'a encore été créée.",
+          "memory_remembered": "La note a été mémorisée.",
+          "memory_edited": "La note a été mise à jour.",
+          "memory_forgotten": "La note a été oubliée.",
+          "emptyResult": "Aucun résultat trouvé."
+        },
+        "noValue": "Aucune valeur"
       }
     },
     "collapse": "Réduire",
@@ -7340,7 +7585,7 @@
         },
         "profile": {
           "title": "Votre profil",
-          "body": "Retrouvez vos réglages (langue, thème, photo), les nouveautés et les parcours de prise en main dans votre profil. Ouvrez ensuite un agent depuis l'accueil ou une équipe pour découvrir les conversations."
+          "body": "Retrouvez vos réglages (langue, thème, photo), les nouveautés et le menu Découvrir dans votre profil. Ouvrez ensuite un agent depuis l'accueil ou une équipe pour découvrir les conversations."
         },
         "label": "Découvrir la plateforme",
         "summary": "Équipes, accueil, marketplace et aide : se repérer en une minute."
@@ -7368,18 +7613,21 @@
       "gotIt": "Compris",
       "tutorial-menu": {
         "profile": {
-          "title": "Les parcours de prise en main sont disponibles",
-          "body": "Ouvrez votre profil pour découvrir les parcours guidés. De nouveaux parcours seront ajoutés prochainement."
+          "title": "Explorez la plateforme",
+          "body": "Ouvrez votre profil pour accéder à Découvrir. De nouveaux parcours y seront ajoutés prochainement.",
+          "title_newTours": "Du nouveau à explorer",
+          "body_newTours": "De nouveaux parcours sont disponibles. Ouvrez votre profil pour les retrouver dans Découvrir."
         },
         "tutorial": {
-          "title": "Découvrez les parcours",
-          "body": "Cliquez sur Découvrir pour voir les parcours disponibles."
+          "title": "Choisissez quoi explorer",
+          "title_newTours": "Explorez les nouveautés",
+          "body": "Cliquez sur Découvrir pour choisir un parcours."
         }
       },
       "replay-hint": {
         "profile": {
-          "title": "Parcours mis de côté",
-          "body": "Retrouvez les parcours à tout moment dans Découvrir, depuis votre profil."
+          "title": "Explorez à votre rythme",
+          "body": "Vous pouvez revenir à tout moment dans Découvrir, depuis votre profil."
         }
       },
       "close": "Fermer",
@@ -7391,7 +7639,7 @@
         "title": "Que voulez-vous explorer ?",
         "close": "Fermer",
         "restart": "Tout recommencer",
-        "tabsAria": "Parcours de prise en main",
+        "tabsAria": "Sections à explorer",
         "tabs": {
           "starter": "Démarrage",
           "discover": "À découvrir"

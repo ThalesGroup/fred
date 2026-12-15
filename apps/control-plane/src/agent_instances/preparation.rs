@@ -421,6 +421,7 @@ mod tests {
             supports_capabilities: true,
             supports_managed_mcp: false,
             supports_hitl: false,
+            supports_conversation_fork: false,
             default_capability_ids: vec![],
         };
         let urls =
@@ -459,6 +460,7 @@ mod tests {
             supports_capabilities: true,
             supports_managed_mcp: false,
             supports_hitl: false,
+            supports_conversation_fork: false,
             default_capability_ids: vec!["other".into()],
         };
         let saved = |ids: Value| json!({"selected_capability_ids": ids});

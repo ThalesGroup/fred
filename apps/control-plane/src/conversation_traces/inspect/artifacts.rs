@@ -9,6 +9,8 @@ struct AccessQuery {
     exchange_id: String,
     r#ref: String,
     index: Option<i64>,
+    #[serde(default)]
+    metadata_only: bool,
 }
 #[derive(Deserialize, utoipa::IntoParams)]
 #[into_params(parameter_in = Query)]
@@ -44,16 +46,20 @@ pub(super) async fn indexes(
     }
     Ok(out)
 }
-async fn access(
+pub(super) struct IndexedArtifact {
+    pub metadata: Value,
+    pub observed_through_rank: Option<i64>,
+    pub outgoing: bool,
+}
+
+/// Resolve the reference from the capture's own index, never from a caller's hints.
+pub(super) async fn indexed_artifact(
     s: &AppState,
-    actor: &str,
-    c: &Conversation,
+    session: Uuid,
     kind: &str,
     exchange: &str,
     reference: &str,
-    index: Option<i64>,
-) -> AppResult<Value> {
-    observer(s, actor, c.organization_id).await?;
+) -> AppResult<IndexedArtifact> {
     if !valid_id(exchange, 255)
         || reference.len() != 32
         || !reference
@@ -62,41 +68,23 @@ async fn access(
     {
         return Err(AppError::NotFound);
     }
-    let capture = ingest::capture(&s.pool, c.session_id, exchange).await?;
-    let consent = consent(&s.pool, c.session_id).await?;
-    if !covers(consent.as_ref(), exchange, capture.history_rank.into()) {
-        return Err(AppError::Forbidden);
-    }
-    let grant = grant(consent.as_ref())?.ok_or(AppError::Forbidden)?;
-    let base = json!({"grant_id":grant.grant_id,"local_content_access":false});
-    let kind = if kind == "sse-header" { "sse" } else { kind };
-    let items = indexes(s, c.session_id, exchange, kind).await?;
+    let items = indexes(s, session, exchange, kind).await?;
     if kind == "sse" {
         for segment in items {
-            let mut lanes = segment["provider"].as_array().cloned().unwrap_or_default();
-            if !segment["outgoing"].is_null() {
-                lanes.push(segment["outgoing"].clone());
-            }
-            if let Some(lane) = lanes.iter().find(|v| v["ref"] == reference) {
-                if segment["observed_through_rank"]
-                    .as_i64()
-                    .is_none_or(|v| v > grant.cutoff.last_rank)
-                {
-                    return Err(AppError::Forbidden);
+            let lanes = segment["provider"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|lane| (lane, false))
+                .chain(std::iter::once((&segment["outgoing"], true)));
+            for (lane, outgoing) in lanes {
+                if lane["ref"] == reference {
+                    return Ok(IndexedArtifact {
+                        metadata: lane.clone(),
+                        observed_through_rank: segment["observed_through_rank"].as_i64(),
+                        outgoing,
+                    });
                 }
-                let mut result = base;
-                if let Some(index) = index {
-                    if index < 0
-                        || lane["frame_count"].as_i64().is_none_or(|v| index >= v)
-                        || lane["page_starts_ms"].as_array().is_none_or(Vec::is_empty)
-                    {
-                        return Err(AppError::NotFound);
-                    }
-                    result["index"] = json!(index);
-                } else if lane["headers_available"].as_bool() != Some(true) {
-                    return Err(AppError::NotFound);
-                }
-                return Ok(result);
             }
         }
         return Err(AppError::NotFound);
@@ -108,14 +96,66 @@ async fn access(
     if item["completeness"] == "unavailable" {
         return Err(AppError::NotFound);
     }
-    if item["observed_through_rank"]
-        .as_i64()
-        .is_none_or(|v| v > grant.cutoff.last_rank)
-    {
+    Ok(IndexedArtifact {
+        observed_through_rank: item["observed_through_rank"].as_i64(),
+        metadata: item,
+        outgoing: false,
+    })
+}
+
+async fn access(
+    s: &AppState,
+    actor: &str,
+    c: &Conversation,
+    kind: &str,
+    exchange: &str,
+    reference: &str,
+    index: Option<i64>,
+) -> AppResult<Value> {
+    observer(s, actor, c.organization_id).await?;
+    let capture = ingest::capture(&s.pool, c.session_id, exchange).await?;
+    let metadata_only = kind == "sse-index";
+    let grant = if metadata_only {
+        if index.is_none() {
+            return Err(AppError::NotFound);
+        }
+        None
+    } else {
+        let consent = consent(&s.pool, c.session_id).await?;
+        if !covers(consent.as_ref(), exchange, capture.history_rank.into()) {
+            return Err(AppError::Forbidden);
+        }
+        Some(grant(consent.as_ref())?.ok_or(AppError::Forbidden)?)
+    };
+    let kind = if matches!(kind, "sse-header" | "sse-index") {
+        "sse"
+    } else {
+        kind
+    };
+    let artifact = indexed_artifact(s, c.session_id, kind, exchange, reference).await?;
+    if grant.as_ref().is_some_and(|grant| {
+        artifact
+            .observed_through_rank
+            .is_none_or(|v| v > grant.cutoff.last_rank)
+    }) {
         return Err(AppError::Forbidden);
     }
-    let mut result = base;
+    let item = artifact.metadata;
+    let mut result = json!({"grant_id":grant.map(|v|v.grant_id),"local_content_access":false});
     match kind {
+        "sse" => {
+            if let Some(index) = index {
+                if index < 0
+                    || item["frame_count"].as_i64().is_none_or(|v| index >= v)
+                    || item["page_starts_ms"].as_array().is_none_or(Vec::is_empty)
+                {
+                    return Err(AppError::NotFound);
+                }
+                result["index"] = json!(index);
+            } else if item["headers_available"].as_bool() != Some(true) {
+                return Err(AppError::NotFound);
+            }
+        }
         "http" => result["attempt"] = item,
         "model" => {
             result["owner_id"] = json!(c.user_id);
@@ -137,6 +177,11 @@ async fn runtime_access(
     if c.runtime_id != q.runtime_id {
         return Err(AppError::Forbidden);
     }
+    let kind = if kind == "sse" && q.metadata_only {
+        "sse-index"
+    } else {
+        kind
+    };
     access(s, actor, &c, kind, &q.exchange_id, &q.r#ref, q.index).await
 }
 #[allow(clippy::too_many_arguments)]
@@ -158,7 +203,7 @@ pub(super) async fn evidence(
     } else {
         kind
     };
-    let access_index = if kind == "sse-frames" {
+    let access_index = if matches!(kind, "sse-frames" | "sse-index") {
         index.and_then(|v| v.checked_mul(256))
     } else {
         index
@@ -182,17 +227,19 @@ pub(super) async fn evidence(
         result["origins"] = model_origins(s, c.session_id, exchange, reference).await?;
     }
     let fresh = conversation(&s.pool, c.session_id).await?;
-    if permission
-        != access(
-            s,
-            actor,
-            &fresh,
-            permission_kind,
-            exchange,
-            reference,
-            access_index,
-        )
-        .await?
+    if fresh.runtime_id != c.runtime_id
+        || fresh.organization_id != c.organization_id
+        || permission
+            != access(
+                s,
+                actor,
+                &fresh,
+                permission_kind,
+                exchange,
+                reference,
+                access_index,
+            )
+            .await?
     {
         return Err(AppError::Forbidden);
     }
@@ -438,6 +485,31 @@ async fn get_conversation_trace_sse_frame_page(
     )?))
 }
 
+#[utoipa::path(get,path="/organizations/{organization_id}/conversation-traces/{session_id}/sse-index/{exchange_id}/{ref}/{page}",params(("organization_id"=Uuid,Path),("session_id"=Uuid,Path),("exchange_id"=String,Path),("ref"=String,Path),("page"=i64,Path)),responses((status=200,body=TraceSseFrameIndexPage))) ]
+async fn get_conversation_trace_sse_index_page(
+    State(s): State<AppState>,
+    AdmittedUser(user): AdmittedUser,
+    ApiPath((org, session, exchange, reference, index)): ApiPath<(Uuid, Uuid, String, String, i64)>,
+    headers: HeaderMap,
+) -> AppResult<Json<TraceSseFrameIndexPage>> {
+    let c = authorized(&s, &user.uid, org, session).await?;
+    let params = vec![];
+    Ok(Json(decode(
+        evidence(
+            &s,
+            &user.uid,
+            &c,
+            &headers,
+            "sse-index",
+            &exchange,
+            &reference,
+            Some(index),
+            &params,
+        )
+        .await?,
+    )?))
+}
+
 #[utoipa::path(get,path="/organizations/{organization_id}/conversation-traces/{session_id}/sse-headers/{exchange_id}/{ref}",params(("organization_id"=Uuid,Path),("session_id"=Uuid,Path),("exchange_id"=String,Path),("ref"=String,Path)),responses((status=200,body=TraceSseHeaders))) ]
 async fn get_conversation_trace_sse_headers(
     State(s): State<AppState>,
@@ -482,6 +554,7 @@ pub(super) fn routes() -> utoipa_axum::router::OpenApiRouter<AppState> {
         .routes(utoipa_axum::routes!(get_conversation_trace_tool_evidence))
         .routes(utoipa_axum::routes!(get_conversation_trace_sse_frame))
         .routes(utoipa_axum::routes!(get_conversation_trace_sse_frame_page))
+        .routes(utoipa_axum::routes!(get_conversation_trace_sse_index_page))
         .routes(utoipa_axum::routes!(get_conversation_trace_sse_headers))
 }
 

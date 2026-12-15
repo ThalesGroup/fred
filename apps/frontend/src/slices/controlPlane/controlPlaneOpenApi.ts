@@ -26,6 +26,21 @@ const injectedRtkApi = api.injectEndpoints({
           exchange_id: queryArg.exchangeId,
           ref: queryArg.ref,
           index: queryArg.index,
+          metadata_only: queryArg.metadataOnly,
+        },
+      }),
+    }),
+    getConversationTraceMaskedAccess: build.query<
+      GetConversationTraceMaskedAccessApiResponse,
+      GetConversationTraceMaskedAccessApiArg
+    >({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/admin/conversation-traces/${queryArg.sessionId}/masked-access`,
+        params: {
+          runtime_id: queryArg.runtimeId,
+          exchange_id: queryArg.exchangeId,
+          kind: queryArg.kind,
+          ref: queryArg.ref,
         },
       }),
     }),
@@ -40,6 +55,7 @@ const injectedRtkApi = api.injectEndpoints({
           exchange_id: queryArg.exchangeId,
           ref: queryArg.ref,
           index: queryArg.index,
+          metadata_only: queryArg.metadataOnly,
         },
       }),
     }),
@@ -54,6 +70,7 @@ const injectedRtkApi = api.injectEndpoints({
           exchange_id: queryArg.exchangeId,
           ref: queryArg.ref,
           index: queryArg.index,
+          metadata_only: queryArg.metadataOnly,
         },
       }),
     }),
@@ -68,6 +85,7 @@ const injectedRtkApi = api.injectEndpoints({
           exchange_id: queryArg.exchangeId,
           ref: queryArg.ref,
           index: queryArg.index,
+          metadata_only: queryArg.metadataOnly,
         },
       }),
     }),
@@ -82,6 +100,7 @@ const injectedRtkApi = api.injectEndpoints({
           exchange_id: queryArg.exchangeId,
           ref: queryArg.ref,
           index: queryArg.index,
+          metadata_only: queryArg.metadataOnly,
         },
       }),
     }),
@@ -717,18 +736,25 @@ const injectedRtkApi = api.injectEndpoints({
         url: `/control-plane/v1/organizations/${queryArg.organizationId}/conversation-traces`,
         params: {
           failed_only: queryArg.failedOnly,
+          technical_failures_only: queryArg.technicalFailuresOnly,
+          completed_only: queryArg.completedOnly,
           outcomes: queryArg.outcomes,
+          include_content_policy_blocked: queryArg.includeContentPolicyBlocked,
           team_ids: queryArg.teamIds,
+          personal_spaces: queryArg.personalSpaces,
           user_id: queryArg.userId,
           consent: queryArg.consent,
           query: queryArg.query,
           query_outcomes: queryArg.queryOutcomes,
+          query_content_policy_blocked: queryArg.queryContentPolicyBlocked,
           since: queryArg.since,
           until: queryArg.until,
           sort: queryArg.sort,
           direction: queryArg.direction,
           limit: queryArg.limit,
           cursor: queryArg.cursor,
+          include_total: queryArg.includeTotal,
+          selection_only: queryArg.selectionOnly,
         },
       }),
     }),
@@ -787,6 +813,21 @@ const injectedRtkApi = api.injectEndpoints({
         },
       }),
     }),
+    recordTraceConsent: build.mutation<RecordTraceConsentApiResponse, RecordTraceConsentApiArg>({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/organizations/${queryArg.organizationId}/conversation-traces/${queryArg.sessionId}/consent`,
+        method: "PUT",
+        body: queryArg.manualTraceConsentRequest,
+      }),
+    }),
+    listConversationTraceFailures: build.query<
+      ListConversationTraceFailuresApiResponse,
+      ListConversationTraceFailuresApiArg
+    >({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/organizations/${queryArg.organizationId}/conversation-traces/${queryArg.sessionId}/failures`,
+      }),
+    }),
     getConversationTraceHistory: build.query<GetConversationTraceHistoryApiResponse, GetConversationTraceHistoryApiArg>(
       {
         query: (queryArg) => ({
@@ -815,6 +856,20 @@ const injectedRtkApi = api.injectEndpoints({
         params: {
           request_offset: queryArg.requestOffset,
           response_offset: queryArg.responseOffset,
+        },
+      }),
+    }),
+    getConversationTraceMaskedEvidence: build.query<
+      GetConversationTraceMaskedEvidenceApiResponse,
+      GetConversationTraceMaskedEvidenceApiArg
+    >({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/organizations/${queryArg.organizationId}/conversation-traces/${queryArg.sessionId}/masked/${queryArg.exchangeId}/${queryArg.kind}`,
+        params: {
+          ref: queryArg.ref,
+          index: queryArg.index,
+          after_rank: queryArg.afterRank,
+          batch: queryArg.batch,
         },
       }),
     }),
@@ -853,6 +908,14 @@ const injectedRtkApi = api.injectEndpoints({
     >({
       query: (queryArg) => ({
         url: `/control-plane/v1/organizations/${queryArg.organizationId}/conversation-traces/${queryArg.sessionId}/sse-headers/${queryArg.exchangeId}/${queryArg.ref}`,
+      }),
+    }),
+    getConversationTraceSseIndexPage: build.query<
+      GetConversationTraceSseIndexPageApiResponse,
+      GetConversationTraceSseIndexPageApiArg
+    >({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/organizations/${queryArg.organizationId}/conversation-traces/${queryArg.sessionId}/sse-index/${queryArg.exchangeId}/${queryArg.ref}/${queryArg.page}`,
       }),
     }),
     listConversationTraceSseSegments: build.query<
@@ -1024,6 +1087,28 @@ const injectedRtkApi = api.injectEndpoints({
     }),
     powerpointUploadReceipt: build.query<PowerpointUploadReceiptApiResponse, PowerpointUploadReceiptApiArg>({
       query: (queryArg) => ({ url: `/control-plane/v1/powerpoint-uploads/${queryArg.requestKey}` }),
+    }),
+    confirmSessionFork: build.mutation<ConfirmSessionForkApiResponse, ConfirmSessionForkApiArg>({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/session-forks/${queryArg.sessionId}/confirm`,
+        method: "POST",
+        body: queryArg.forkConfirmation,
+      }),
+    }),
+    copySessionForkFile: build.mutation<CopySessionForkFileApiResponse, CopySessionForkFileApiArg>({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/session-forks/${queryArg.sessionId}/files`,
+        method: "POST",
+        body: queryArg.forkFileRequest,
+      }),
+    }),
+    sessionForkContext: build.query<SessionForkContextApiResponse, SessionForkContextApiArg>({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/session-forks/${queryArg.sessionId}/work`,
+        params: {
+          attempt_id: queryArg.attemptId,
+        },
+      }),
     }),
     createSpace: build.mutation<CreateSpaceApiResponse, CreateSpaceApiArg>({
       query: (queryArg) => ({ url: `/control-plane/v1/spaces`, method: "POST", body: queryArg.createSpace }),
@@ -1909,6 +1994,13 @@ const injectedRtkApi = api.injectEndpoints({
         },
       }),
     }),
+    createSessionFork: build.mutation<CreateSessionForkApiResponse, CreateSessionForkApiArg>({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/spaces/${queryArg.spaceId}/sessions/${queryArg.sessionId}/forks`,
+        method: "POST",
+        body: queryArg.forkSessionRequest,
+      }),
+    }),
     recordTitle: build.mutation<RecordTitleApiResponse, RecordTitleApiArg>({
       query: (queryArg) => ({
         url: `/control-plane/v1/spaces/${queryArg.spaceId}/sessions/${queryArg.sessionId}/generated-title`,
@@ -1944,6 +2036,12 @@ const injectedRtkApi = api.injectEndpoints({
         url: `/control-plane/v1/spaces/${queryArg.spaceId}/sessions/${queryArg.sessionId}/trace-incident/${queryArg.errorRef}`,
         method: "PUT",
         body: queryArg.traceConsentRequest,
+      }),
+    }),
+    recordChatStreamStop: build.mutation<RecordChatStreamStopApiResponse, RecordChatStreamStopApiArg>({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/spaces/${queryArg.spaceId}/sessions/${queryArg.sessionId}/trace-stop/${queryArg.segmentId}`,
+        method: "PUT",
       }),
     }),
     listSkills: build.query<ListSkillsApiResponse, ListSkillsApiArg>({
@@ -2315,6 +2413,15 @@ export type GetConversationTraceHttpAccessApiArg = {
   exchangeId: string;
   ref: string;
   index?: number;
+  metadataOnly?: boolean;
+};
+export type GetConversationTraceMaskedAccessApiResponse = /** status 200 undefined */ TraceMaskedAccess;
+export type GetConversationTraceMaskedAccessApiArg = {
+  sessionId: string;
+  runtimeId: string;
+  exchangeId: string;
+  kind: TraceMaskedKind;
+  ref?: string;
 };
 export type GetConversationTraceModelAccessApiResponse = /** status 200 undefined */ TraceModelArtifactAccess;
 export type GetConversationTraceModelAccessApiArg = {
@@ -2323,6 +2430,7 @@ export type GetConversationTraceModelAccessApiArg = {
   exchangeId: string;
   ref: string;
   index?: number;
+  metadataOnly?: boolean;
 };
 export type GetConversationTraceSseAccessApiResponse = /** status 200 undefined */ TraceSseArtifactAccess;
 export type GetConversationTraceSseAccessApiArg = {
@@ -2331,6 +2439,7 @@ export type GetConversationTraceSseAccessApiArg = {
   exchangeId: string;
   ref: string;
   index?: number;
+  metadataOnly?: boolean;
 };
 export type GetConversationTraceSseHeaderAccessApiResponse = /** status 200 undefined */ TraceSseHeaderAccess;
 export type GetConversationTraceSseHeaderAccessApiArg = {
@@ -2339,6 +2448,7 @@ export type GetConversationTraceSseHeaderAccessApiArg = {
   exchangeId: string;
   ref: string;
   index?: number;
+  metadataOnly?: boolean;
 };
 export type GetConversationTraceToolAccessApiResponse = /** status 200 undefined */ TraceToolArtifactAccess;
 export type GetConversationTraceToolAccessApiArg = {
@@ -2347,6 +2457,7 @@ export type GetConversationTraceToolAccessApiArg = {
   exchangeId: string;
   ref: string;
   index?: number;
+  metadataOnly?: boolean;
 };
 export type OrganizationRegistryApiResponse = /** status 200 undefined */ OrganizationPage;
 export type OrganizationRegistryApiArg = {
@@ -2806,18 +2917,25 @@ export type ListConversationTracesApiResponse = /** status 200 undefined */ Conv
 export type ListConversationTracesApiArg = {
   organizationId: string;
   failedOnly?: boolean;
+  technicalFailuresOnly?: boolean;
+  completedOnly?: boolean;
   outcomes?: string[];
+  includeContentPolicyBlocked?: boolean;
   teamIds?: string[];
+  personalSpaces?: boolean;
   userId?: string;
   consent?: TraceConsentFilter;
   query?: string;
   queryOutcomes?: string[];
+  queryContentPolicyBlocked?: boolean;
   since?: string;
   until?: string;
   sort?: TraceCatalogSort;
   direction?: string;
   limit?: number;
   cursor?: string;
+  includeTotal?: boolean;
+  selectionOnly?: boolean;
 };
 export type FlushConversationTraceCapturesApiResponse = /** status 200 undefined */ DeleteConversationTracesResult;
 export type FlushConversationTraceCapturesApiArg = {
@@ -2853,6 +2971,17 @@ export type GetConversationTraceApiArg = {
   limit?: number;
   cursor?: string;
 };
+export type RecordTraceConsentApiResponse = /** status 200 undefined */ TraceConsentState;
+export type RecordTraceConsentApiArg = {
+  organizationId: string;
+  sessionId: string;
+  manualTraceConsentRequest: ManualTraceConsentRequest;
+};
+export type ListConversationTraceFailuresApiResponse = /** status 200 undefined */ TraceCatalogTurnFailure[];
+export type ListConversationTraceFailuresApiArg = {
+  organizationId: string;
+  sessionId: string;
+};
 export type GetConversationTraceHistoryApiResponse = /** status 200 undefined */ TraceHistoryTranscript;
 export type GetConversationTraceHistoryApiArg = {
   organizationId: string;
@@ -2875,6 +3004,17 @@ export type GetConversationTraceHttpEvidenceApiArg = {
   ref: string;
   requestOffset?: number;
   responseOffset?: number;
+};
+export type GetConversationTraceMaskedEvidenceApiResponse = /** status 200 undefined */ TraceMaskedEvidence;
+export type GetConversationTraceMaskedEvidenceApiArg = {
+  organizationId: string;
+  sessionId: string;
+  exchangeId: string;
+  kind: TraceMaskedKind;
+  ref?: string;
+  index?: number;
+  afterRank?: number;
+  batch?: boolean;
 };
 export type ListConversationTraceModelCallsApiResponse = /** status 200 undefined */ TraceModelCall[];
 export type ListConversationTraceModelCallsApiArg = {
@@ -2909,6 +3049,14 @@ export type GetConversationTraceSseHeadersApiArg = {
   sessionId: string;
   exchangeId: string;
   ref: string;
+};
+export type GetConversationTraceSseIndexPageApiResponse = /** status 200 undefined */ TraceSseFrameIndexPage;
+export type GetConversationTraceSseIndexPageApiArg = {
+  organizationId: string;
+  sessionId: string;
+  exchangeId: string;
+  ref: string;
+  page: number;
 };
 export type ListConversationTraceSseSegmentsApiResponse = /** status 200 undefined */ TraceSseSegment[];
 export type ListConversationTraceSseSegmentsApiArg = {
@@ -3042,6 +3190,21 @@ export type StartVectorReindexApiArg = {
 export type PowerpointUploadReceiptApiResponse = /** status 200 undefined */ PowerPointFile;
 export type PowerpointUploadReceiptApiArg = {
   requestKey: string;
+};
+export type ConfirmSessionForkApiResponse = unknown;
+export type ConfirmSessionForkApiArg = {
+  sessionId: string;
+  forkConfirmation: ForkConfirmation;
+};
+export type CopySessionForkFileApiResponse = /** status 200 undefined */ ForkFile;
+export type CopySessionForkFileApiArg = {
+  sessionId: string;
+  forkFileRequest: ForkFileRequest;
+};
+export type SessionForkContextApiResponse = /** status 200 undefined */ ForkWork;
+export type SessionForkContextApiArg = {
+  sessionId: string;
+  attemptId: string;
 };
 export type CreateSpaceApiResponse = /** status 201 Success */ Space;
 export type CreateSpaceApiArg = {
@@ -3811,6 +3974,15 @@ export type PreviewConversationFileApiArg = {
   run?: string;
   agent?: string;
 };
+export type CreateSessionForkApiResponse = /** status 200 undefined */
+  | SessionDetails
+  | /** status 202 undefined */ SessionDetails;
+export type CreateSessionForkApiArg = {
+  spaceId: string;
+  /** Source conversation */
+  sessionId: string;
+  forkSessionRequest: ForkSessionRequest;
+};
 export type RecordTitleApiResponse = unknown;
 export type RecordTitleApiArg = {
   spaceId: string;
@@ -3845,6 +4017,12 @@ export type ShareTraceIncidentApiArg = {
   sessionId: string;
   errorRef: string;
   traceConsentRequest: TraceConsentRequest;
+};
+export type RecordChatStreamStopApiResponse = unknown;
+export type RecordChatStreamStopApiArg = {
+  spaceId: string;
+  sessionId: string;
+  segmentId: string;
 };
 export type ListSkillsApiResponse = /** status 200 undefined */ SpaceSkill[];
 export type ListSkillsApiArg = {
@@ -4172,6 +4350,13 @@ export type TraceHttpArtifactAccess = {
   grant_id?: string | null;
   local_content_access?: boolean;
 };
+export type TraceMaskedAccess = {
+  highest_rank?: number | null;
+  outgoing?: boolean;
+  owner_id: string;
+  remote_tool?: boolean;
+};
+export type TraceMaskedKind = "http" | "model" | "sse" | "sse-headers" | "tool" | "history";
 export type TraceModelArtifactAccess = {
   grant_id?: string | null;
   local_content_access?: boolean;
@@ -5118,11 +5303,13 @@ export type TraceFailureCategory =
   | "timeout_or_connection"
   | "context_limit"
   | "tool_or_capability"
-  | "internal_or_unknown";
+  | "internal_or_unknown"
+  | "content_policy_blocked";
 export type TraceOutcome = "completed" | "failed" | "paused" | "unknown";
 export type TraceFinalizationFacts = {
   call_ids?: string[];
   checkpoint_status: TraceCheckpointStatus;
+  content_policy_blocked?: boolean;
   discarded?: boolean;
   duration_ms: number;
   failure_category?: TraceFailureCategory | null;
@@ -5174,6 +5361,12 @@ export type TraceSseEnding =
   | "transport_error"
   | "http_rejected"
   | "not_sse";
+export type TraceSseRelay = {
+  counts_ms: {
+    [key: string]: number;
+  };
+  pair_count: number;
+};
 export type TraceSseLane = {
   availability: TraceSseAvailability;
   end_ms: number;
@@ -5185,6 +5378,7 @@ export type TraceSseLane = {
   longest_gap?: number[] | null;
   page_starts_ms?: number[];
   ref: string;
+  relay?: TraceSseRelay | null;
   started_ms: number;
 };
 export type TraceSseSegment = {
@@ -5221,6 +5415,7 @@ export type TraceToolCall = {
 export type TraceFinalization = {
   call_ids?: string[];
   checkpoint_status: TraceCheckpointStatus;
+  content_policy_blocked?: boolean;
   degradation?: TraceDegradation | null;
   discarded?: boolean;
   duration_ms: number;
@@ -5571,14 +5766,23 @@ export type CapabilityInventory = {
 };
 export type TraceContentAccess = "masked" | "shared" | "local";
 export type TraceAvailability = "metadata_only" | "captured" | "partial" | "history_only";
+export type TraceChatStreamEnd = "stop_requested" | "disconnected";
 export type ConversationTraceSummary = {
   access: TraceContentAccess;
   agent_display_name: string;
   availability: TraceAvailability;
+  chat_stream_end?: TraceChatStreamEnd | null;
+  content_policy_http_statuses: (number | null)[];
   failure_category?: TraceFailureCategory | null;
+  has_active_consent: boolean;
+  has_diagnostics: boolean;
+  last_error_at?: string | null;
   latest_started_at: string;
   outcome: TraceOutcome;
+  outcomes: string[];
+  recorded_turn_count: number;
   session_id: string;
+  space_kind: SpaceKind;
   support_error_ref?: string | null;
   team_id: string;
   team_name: string;
@@ -5587,19 +5791,26 @@ export type ConversationTraceSummary = {
   user_id?: string | null;
   username?: string | null;
 };
+export type TraceCatalogSelectionEntry = {
+  access: TraceContentAccess;
+  session_id: string;
+};
 export type ConversationTraceCatalog = {
   conversations: ConversationTraceSummary[];
   next_cursor?: string | null;
+  offset?: number | null;
+  selection?: TraceCatalogSelectionEntry[] | null;
+  total?: number | null;
 };
 export type TraceConsentFilter = "all" | "shared" | "masked";
-export type TraceCatalogSort = "latest" | "title" | "user" | "team" | "outcome" | "consent";
+export type TraceCatalogSort = "last_error" | "latest" | "title" | "user" | "team" | "outcome" | "consent";
 export type DeleteConversationTracesResult = {
   removed: number;
 };
 export type DeleteConversationTracesRequest = {
   session_ids: string[];
 };
-export type TraceExportMode = "metadata_only" | "shared_content";
+export type TraceExportMode = "metadata_only" | "masked_content" | "shared_content";
 export type ExportConversationTracesRequest = {
   mode: TraceExportMode;
   session_ids: string[];
@@ -5625,6 +5836,7 @@ export type TraceTeamOption = {
   team_id: string;
 };
 export type TraceReportedFailure = {
+  content_policy_http_status?: number | null;
   failure_category?: TraceFailureCategory | null;
   support_error_ref: string;
 };
@@ -5633,7 +5845,9 @@ export type ConversationTraceTurn = {
   availability: TraceAvailability;
   call_ids: string[];
   capture_status?: string | null;
+  chat_stream_end?: TraceChatStreamEnd | null;
   checkpoint_status: TraceCheckpointStatus;
+  content_policy_http_status?: number | null;
   degradation_reason?: TraceDegradation | null;
   duration_ms?: number | null;
   exchange_id: string;
@@ -5648,17 +5862,51 @@ export type ConversationTraceTurn = {
   turn_number?: number | null;
 };
 export type ConversationTraceDetail = {
+  agent_description?: string | null;
   agent_display_name: string;
+  agent_instance_id?: string | null;
+  agent_kind?: string | null;
+  agent_role?: string | null;
   can_renew_title_consent?: boolean;
   consent_cutoff?: TraceHistoryBoundary | null;
   consent_version?: string | null;
-  local_content_access?: boolean;
+  has_failed_turn: boolean;
   next_cursor?: string | null;
-  retained_after_delete?: boolean;
   session_id: string;
+  space_kind: SpaceKind;
+  team_avatar_image_url?: string | null;
   team_id: string;
+  team_name?: string | null;
   title?: string | null;
   turns: ConversationTraceTurn[];
+  user_avatar_image_url?: string | null;
+  user_display_name?: string | null;
+  user_email?: string | null;
+  user_first_name?: string | null;
+  user_id?: string | null;
+};
+export type TraceConsentGrant = {
+  cutoff: TraceHistoryBoundary;
+  grant_id: string;
+};
+export type TraceConsentState = {
+  available_cutoff?: TraceHistoryBoundary | null;
+  consent?: TraceConsentGrant | null;
+  consent_version?: string | null;
+  history_unavailable?: boolean;
+};
+export type ManualTraceConsentRequest = {
+  exchange_id: string;
+  expected_version?: string | null;
+  last_rank: number;
+  /** Reference to the consent obtained outside Fred; never returned in diagnostics. */
+  source_note: string;
+};
+export type TraceCatalogTurnFailure = {
+  exchange_id: string;
+  http_status?: number | null;
+  outcome: string;
+  turn_number?: number | null;
 };
 export type TraceHistoryPart = {
   text?: string | null;
@@ -5680,6 +5928,13 @@ export type TraceHistoryTranscript = {
   messages: TraceHistoryMessage[];
   next_rank?: number | null;
 };
+export type TraceHttpReplayScheme = "bearer" | "azure_apim" | "unknown";
+export type TraceApimKeyHeader = "Ocp-Apim-Subscription-Key" | "TrustNest-Apim-Subscription-Key";
+export type TraceHttpReplayAuth = {
+  requires_bearer?: boolean;
+  scheme: TraceHttpReplayScheme;
+  subscription_header?: TraceApimKeyHeader | null;
+};
 export type TraceHttpBody = {
   complete: boolean;
   data: string;
@@ -5692,6 +5947,8 @@ export type TraceHttpBody = {
 export type TraceHttpEvidence = {
   bearer_replay?: boolean | null;
   method: string;
+  replay_auth?: TraceHttpReplayAuth | null;
+  replay_requires_url?: boolean;
   request_body?: TraceHttpBody | null;
   request_headers: {
     [key: string]: string;
@@ -5702,6 +5959,35 @@ export type TraceHttpEvidence = {
   };
   target: string;
   version: number;
+};
+export type TraceMaskedPathPart = string | number;
+export type TraceMaskedValueType = "object" | "array" | "string" | "boolean" | "number" | "null";
+export type TraceMaskedField = {
+  invalid_json?: boolean | null;
+  key: string;
+  parent: TraceMaskedPathPart[];
+  position: number;
+  value_type: TraceMaskedValueType;
+};
+export type TraceMaskedDocument = {
+  annotations?: TraceMaskedField[];
+  data: any;
+  unavailable?: boolean;
+};
+export type TraceMaskedHttpEndpoint = {
+  bearer_replay?: boolean;
+  method: string;
+  path_masked?: boolean;
+  replay_auth?: TraceHttpReplayAuth | null;
+  replay_requires_url?: boolean;
+  target: string;
+};
+export type TraceMaskedEvidence = {
+  documents: {
+    [key: string]: TraceMaskedDocument;
+  };
+  http_endpoint?: TraceMaskedHttpEndpoint | null;
+  next_rank?: number | null;
 };
 export type TraceModelCall = {
   call_id: string;
@@ -5768,6 +6054,14 @@ export type TraceSseHeaders = {
   headers: {
     [key: string]: string;
   };
+};
+export type TraceSseFrameMarker = {
+  at_ms: number;
+  kind: TraceSseKind;
+};
+export type TraceSseFrameIndexPage = {
+  frames: TraceSseFrameMarker[];
+  start_index: number;
 };
 export type TraceSseFrame = {
   data: string;
@@ -6174,6 +6468,51 @@ export type PowerPointFile = {
   space_id: string;
   /** Stored means attached in CP, not prepared or activated in the pod. */
   status: PowerPointFileStatus;
+};
+export type ForkConfirmation = {
+  attempt_id: string;
+  /** Null attests the COMPLETE preparation, not just a runtime checkpoint copy. */
+  error?: string | null;
+  warnings?: string[];
+};
+export type ForkFileStatus = "copied" | "unavailable";
+export type ForkFile = {
+  source_content_id: string;
+  source_document_id: string;
+  source_primary_content_id?: string | null;
+  /** `copied` or `unavailable`; storage failures remain retryable HTTP errors. */
+  status: ForkFileStatus;
+  target_content_id?: string | null;
+  target_document_id?: string | null;
+  target_path?: string | null;
+  target_primary_content_id?: string | null;
+  target_primary_document_id?: string | null;
+  unavailable_code?: string | null;
+};
+export type ForkFileRequest = {
+  attempt_id: string;
+  source_content_id: string;
+  source_document_id: string;
+};
+export type Readiness = {
+  file_warnings: string[];
+  files_error: string | null;
+  files_ready: boolean;
+};
+export type ForkState = "pending" | "ready" | "failed";
+export type ForkWork = Readiness & {
+  agent_configuration_revision: number;
+  agent_instance_id: string;
+  attempt_id: string;
+  installation_id: string;
+  runtime_id: string;
+  session_id: string;
+  source_exchange_id: string;
+  source_session_id: string;
+  space_id: string;
+  state: ForkState;
+  subject_id: string;
+  template_id: string;
 };
 export type CreateSpaceMember = {
   /** Owner, editor, analyst or member. */
@@ -6914,6 +7253,7 @@ export type RuntimeAgent = {
   template_key: string;
 };
 export type RuntimeAttachment = {
+  content_id: string;
   document_id: string;
   mime: string;
   name: string;
@@ -7054,6 +7394,8 @@ export type AgentTemplateSummary = {
   source_runtime_id: string;
   status: AgentTemplateStatus;
   supports_capabilities: boolean;
+  /** Complete conversation preparation, including independent files and resource copies. */
+  supports_conversation_fork: boolean;
   /** Owning pod advertises durable, single-use human-interrupt resume support. */
   supports_hitl: boolean;
   supports_managed_mcp: boolean;
@@ -7587,6 +7929,13 @@ export type UpdatePromptRequest = {
   /** Omitted/null keeps the value; a nonblank string replaces it verbatim. */
   text?: string | null;
 };
+export type ForkDetails = {
+  error: string | null;
+  source_exchange_id: string;
+  source_session_id: string;
+  state: ForkState;
+  warnings: string[];
+};
 export type SessionDetails = {
   agent_configuration_changed: boolean;
   agent_configuration_revision: number;
@@ -7599,6 +7948,7 @@ export type SessionDetails = {
     team). The agent always runs in the conversation's space. */
   agent_space_id: string;
   created_at: string;
+  fork: ForkDetails | null;
   /** Public history destination, independent of instance/template execution state.
     Null if this runtime has no enabled, platform-approved public route. */
   messages_url: string | null;
@@ -7683,21 +8033,15 @@ export type FileWriteTarget = {
   /** Null means create; a write must submit this value unchanged after rendering. */
   current_content_id?: string | null;
 };
+export type ForkSessionRequest = {
+  session_id: string;
+  source_exchange_id: string;
+};
 export type GeneratedTitle = {
   agent_instance_id: string;
   attempt_id: string;
   subject_id: string;
   title: string;
-};
-export type TraceConsentGrant = {
-  cutoff: TraceHistoryBoundary;
-  grant_id: string;
-};
-export type TraceConsentState = {
-  available_cutoff?: TraceHistoryBoundary | null;
-  consent?: TraceConsentGrant | null;
-  consent_version?: string | null;
-  history_unavailable?: boolean;
 };
 export type TraceConsentRequest = {
   exchange_id: string;
@@ -8035,6 +8379,8 @@ export const {
   useLazyGetConversationTraceHistoryAccessQuery,
   useGetConversationTraceHttpAccessQuery,
   useLazyGetConversationTraceHttpAccessQuery,
+  useGetConversationTraceMaskedAccessQuery,
+  useLazyGetConversationTraceMaskedAccessQuery,
   useGetConversationTraceModelAccessQuery,
   useLazyGetConversationTraceModelAccessQuery,
   useGetConversationTraceSseAccessQuery,
@@ -8184,12 +8530,17 @@ export const {
   useLazyListConversationTraceTeamsQuery,
   useGetConversationTraceQuery,
   useLazyGetConversationTraceQuery,
+  useRecordTraceConsentMutation,
+  useListConversationTraceFailuresQuery,
+  useLazyListConversationTraceFailuresQuery,
   useGetConversationTraceHistoryQuery,
   useLazyGetConversationTraceHistoryQuery,
   useListConversationTraceHttpAttemptsQuery,
   useLazyListConversationTraceHttpAttemptsQuery,
   useGetConversationTraceHttpEvidenceQuery,
   useLazyGetConversationTraceHttpEvidenceQuery,
+  useGetConversationTraceMaskedEvidenceQuery,
+  useLazyGetConversationTraceMaskedEvidenceQuery,
   useListConversationTraceModelCallsQuery,
   useLazyListConversationTraceModelCallsQuery,
   useGetConversationTraceModelEvidenceQuery,
@@ -8200,6 +8551,8 @@ export const {
   useLazyGetConversationTraceSseFramePageQuery,
   useGetConversationTraceSseHeadersQuery,
   useLazyGetConversationTraceSseHeadersQuery,
+  useGetConversationTraceSseIndexPageQuery,
+  useLazyGetConversationTraceSseIndexPageQuery,
   useListConversationTraceSseSegmentsQuery,
   useLazyListConversationTraceSseSegmentsQuery,
   useGetConversationTraceSseFrameQuery,
@@ -8238,6 +8591,10 @@ export const {
   useStartVectorReindexMutation,
   usePowerpointUploadReceiptQuery,
   useLazyPowerpointUploadReceiptQuery,
+  useConfirmSessionForkMutation,
+  useCopySessionForkFileMutation,
+  useSessionForkContextQuery,
+  useLazySessionForkContextQuery,
   useCreateSpaceMutation,
   useDeleteSpaceMutation,
   useUpdateTeamParametersMutation,
@@ -8415,6 +8772,7 @@ export const {
   useLazyDownloadConversationFileQuery,
   usePreviewConversationFileQuery,
   useLazyPreviewConversationFileQuery,
+  useCreateSessionForkMutation,
   useRecordTitleMutation,
   useGetTraceConsentQuery,
   useLazyGetTraceConsentQuery,
@@ -8423,6 +8781,7 @@ export const {
   useGetTraceIncidentOfferQuery,
   useLazyGetTraceIncidentOfferQuery,
   useShareTraceIncidentMutation,
+  useRecordChatStreamStopMutation,
   useListSkillsQuery,
   useLazyListSkillsQuery,
   useCreateSkillMutation,

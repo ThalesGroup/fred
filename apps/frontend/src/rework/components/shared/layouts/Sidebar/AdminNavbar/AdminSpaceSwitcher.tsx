@@ -24,7 +24,7 @@ import styles from "./AdminSpaceSwitcher.module.css";
 export type AdminSpace = "platform" | "organization";
 
 // Membership goes without saying: every role holder is a member.
-const SHOWN_ROLES: Role[] = ["organization_admin", "owner", "analyst", "editor"];
+const SHOWN_ROLES: Role[] = ["organization_admin", "organization_observer", "owner", "analyst", "editor"];
 // "/admin" opens the organization's first page the person can manage.
 const SPACE_HOME: Record<AdminSpace, string> = { platform: "/admin/organizations", organization: "/admin" };
 
@@ -35,6 +35,7 @@ export default function AdminSpaceSwitcher({
   organizations,
   organizationId,
   onSelectOrganization,
+  organizationHome,
   platformAdmin,
 }: {
   current: AdminSpace;
@@ -43,6 +44,8 @@ export default function AdminSpaceSwitcher({
   organizations: MySpace[];
   organizationId?: string;
   onSelectOrganization: (id: string) => void;
+  /** Keep a scoped surface in its own guarded area when its organization changes. */
+  organizationHome?: (organization: MySpace) => string;
   platformAdmin: boolean;
 }) {
   const { t } = useTranslation();
@@ -79,11 +82,13 @@ export default function AdminSpaceSwitcher({
     setOpen(false);
     triggerRef.current?.focus();
     if (id) onSelectOrganization(id);
-    if (space !== current) navigate(SPACE_HOME[space]);
+    const selected = organizations.find((organization) => organization.id === id);
+    const destination =
+      space === "organization" && selected && organizationHome ? organizationHome(selected) : SPACE_HOME[space];
+    if (space !== current) navigate(destination);
     // Supervision handles a denied decision in place. Other pages may require
     // Owner, so re-enter through the landing guard when their context changes.
-    else if (id && id !== organizationId && pathname.replace(/\/$/, "") !== "/admin/supervision")
-      navigate(SPACE_HOME.organization);
+    else if (id && id !== organizationId && pathname.replace(/\/$/, "") !== "/admin/supervision") navigate(destination);
   };
   // Menu keys, kept local until the shared focus handoff reaches this base.
   const onMenuKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {

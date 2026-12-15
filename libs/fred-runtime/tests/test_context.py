@@ -22,7 +22,10 @@ from typing import cast
 
 import httpx
 import pytest
+from conftest import StaticWorkloadTokens
 from fastapi import FastAPI, Request
+from fred_core.security.delegation import DelegationConfig
+from fred_runtime.app.config import LocalRuntimeFilesystemConfig
 from fred_runtime.app.container import build_pod_container
 from fred_runtime.app.context import PodApplicationContext
 from fred_runtime.app.dependencies import (
@@ -30,6 +33,7 @@ from fred_runtime.app.dependencies import (
     get_pod_configuration,
     get_pod_container_from_app,
 )
+from fred_runtime.common.outbound_credentials import DelegationRuntime, RunRecord
 
 
 def test_build_pod_container_returns_context_with_configuration(minimal_config) -> None:
@@ -88,6 +92,7 @@ def test_pod_context_control_plane_client_is_reused_across_calls(
     second = container.get_control_plane_http_client()
 
     assert first is second
+    assert container.conversation_trace_client is None
 
 
 def test_pod_context_control_plane_client_has_explicit_bounded_timeout_and_pool(
@@ -480,12 +485,89 @@ async def test_cancelled_sql_startup_retains_engine_for_shutdown(
 
 
 @pytest.mark.asyncio
-async def test_weaver_does_not_initialize_capture_with_control_plane(minimal_config):
+@pytest.mark.parametrize("act_for_people", [None, False, True])
+async def test_capture_uses_shared_workload_identity_after_run_teardown_and_closes(
+    minimal_config, tmp_path, monkeypatch, act_for_people
+):
+    from fred_runtime.app import context as context_module
+
     minimal_config.platform.control_plane_url = "http://control-plane.invalid"
+    minimal_config.storage.object_store = LocalRuntimeFilesystemConfig(
+        root=str(tmp_path)
+    )
+    minimal_config.security.m2m.enabled = act_for_people is not None
+    minimal_config.security.user.enabled = act_for_people is not None
+    provider = StaticWorkloadTokens() if act_for_people is not None else None
+    delegation = DelegationRuntime(
+        config=DelegationConfig(act_for_people=bool(act_for_people)),
+        token_provider=provider,
+    )
+    requests: list[httpx.Request] = []
+    cleanup_started = asyncio.Event()
+    attempts = 0
+
+    def control_plane(request: httpx.Request) -> httpx.Response:
+        nonlocal attempts
+        requests.append(request)
+        assert not request.url.query
+        if request.url.path.endswith("/cleanup"):
+            cleanup_started.set()
+            return httpx.Response(200, content=b"null")
+        attempts += 1
+        return httpx.Response(401 if provider is not None and attempts == 1 else 204)
+
+    close_calls = 0
+
+    class OwnedClient(httpx.AsyncClient):
+        async def aclose(self) -> None:
+            nonlocal close_calls
+            close_calls += 1
+            await super().aclose()
+
+    monkeypatch.setattr(
+        context_module.httpx,
+        "AsyncClient",
+        lambda **kwargs: OwnedClient(
+            transport=httpx.MockTransport(control_plane), **kwargs
+        ),
+    )
     container = PodApplicationContext(minimal_config)
-    container.initialize_control_plane_client()
+    container.initialize_kpi_writer()
+    container.initialize_control_plane_client(
+        workload_token_provider=delegation.workload_token_provider
+    )
+    capture = container.conversation_trace_client
+    assert capture is not None
+    http = container.get_control_plane_http_client()
+    assert capture._client is http
+    assert capture._kpi is container.get_kpi_writer()
     try:
-        assert container.conversation_trace_client is None
-        assert not container.get_control_plane_http_client().is_closed
+        await container.initialize_filesystem()
+        await asyncio.wait_for(cleanup_started.wait(), 1)
+        assert capture.artifacts is not None
+        delegation.records.admit(RunRecord("run", "person", "agent"))
+        delegation.records.discard("run")
+        before = await delegation.workload_token_lease()
+        assert await capture._commit_index(
+            "http://control-plane.invalid/finalize", "{}", timeout=1
+        )
+        after = await delegation.workload_token_lease()
+        if provider is not None:
+            assert before is not None and after is not None
+            assert after.generation == before.generation + 1
+            assert attempts == 2
+        else:
+            assert before is after is None
+            assert attempts == 1
+        assert all(
+            request.headers.get("authorization")
+            == ("Bearer workload-token" if provider is not None else None)
+            for request in requests
+        )
     finally:
         await container.shutdown()
+    assert http.is_closed
+    assert close_calls == 1
+    assert capture._cleanup_task is not None and capture._cleanup_task.done()
+    with pytest.raises(TimeoutError, match="storage is closing"):
+        await capture.read_model("session", "ref")

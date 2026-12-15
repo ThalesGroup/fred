@@ -19,6 +19,11 @@ use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt};
 
 use super::config::ContentConfig;
 
+/// A definitive absent object, distinct from a timeout or storage service outage.
+#[derive(Debug, thiserror::Error)]
+#[error("original content is missing")]
+pub(crate) struct MissingObject;
+
 #[derive(Clone)]
 pub struct ObjectStore {
     client: Client,
@@ -303,7 +308,13 @@ impl ObjectStore {
             .key(key)
             .send()
             .await
-            .map_err(|_| anyhow::anyhow!("original content is unavailable"))
+            .map_err(|error| {
+                if error.as_service_error().is_some_and(|e| e.is_no_such_key()) {
+                    MissingObject.into()
+                } else {
+                    anyhow::anyhow!("original content is unavailable")
+                }
+            })
     }
 
     pub async fn get_range(

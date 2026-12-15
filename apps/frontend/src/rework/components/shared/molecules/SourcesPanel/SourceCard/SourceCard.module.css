@@ -79,3 +79,10 @@ a.card:hover,
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
+
+.origin {
+  margin: 0;
+  color: var(--on-surface-retreat);
+  font: var(--font-label-small);
+  overflow-wrap: anywhere;
+}

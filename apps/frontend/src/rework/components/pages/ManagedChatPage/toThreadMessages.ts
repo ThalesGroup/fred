@@ -558,6 +558,9 @@ export function toThreadMessages(
         id: `${eid}:assistant`,
         role: "assistant",
         text: finalMessages.map((m) => textOf(m)).join(""),
+        forkExchangeId: finalMessages.find(
+          (message) => message.role === "assistant" && message.channel === "final" && message.metadata?.forkable,
+        )?.exchange_id,
         isStreaming:
           isStreaming && isLast && !finalMessages.some((m) => Array.isArray(m.metadata?.extras?.steered_reply_for)),
         traceMessages,

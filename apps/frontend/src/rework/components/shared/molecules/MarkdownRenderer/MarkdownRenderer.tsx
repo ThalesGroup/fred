@@ -16,6 +16,7 @@ import { Tooltip } from "@shared/atoms/Tooltip/Tooltip";
 import { forwardRef, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import ReactMarkdown, { defaultUrlTransform } from "react-markdown";
+import { safeHttpUrl } from "@rework/utils/externalUrl";
 import { isSafeRootPath, resolveSourceHref } from "@rework/utils/frontendPath";
 import rehypeKatex from "rehype-katex";
 import rehypeSanitize, { defaultSchema } from "rehype-sanitize";
@@ -28,6 +29,11 @@ import styles from "./MarkdownRenderer.module.css";
 import { markdownSyntaxPlugins } from "./markdownSyntax";
 import { makeReclaimUnknownDirectives } from "./markdownDirectives";
 import { getStreamingMarkdownState, type PendingStreamingFence } from "./streamingGuard";
+
+/** Preserve the recorded label without fetching an image in a diagnostic replay. */
+export function MarkdownImageLabel({ alt }: { alt?: string }) {
+  return <span>{alt}</span>;
+}
 
 interface MarkdownRendererProps {
   text: string;
@@ -256,7 +262,8 @@ export const MarkdownRenderer = forwardRef<HTMLDivElement, MarkdownRendererProps
       ...(localLinksAsText
         ? {
             a: ({ href, children, title }: { href?: string; children?: React.ReactNode; title?: string }) =>
-              href && /^(?:https?:\/\/|mailto:)/i.test(href) ? (
+              href &&
+              (/^mailto:/i.test(href) || (safeHttpUrl(href) && new URL(href).origin !== window.location.origin)) ? (
                 <Tooltip content={title} asChild>
                   <a href={href} target="_blank" rel="noopener noreferrer">
                     {children}

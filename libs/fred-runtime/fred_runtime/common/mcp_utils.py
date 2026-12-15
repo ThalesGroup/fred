@@ -150,12 +150,16 @@ def _mcp_http_client_factory(
         max_redirects=1,
         event_hooks={
             "request": [mcp_trace_request],
-            "response": [mcp_trace_response, _reject_mcp_redirect],
+            "response": [mcp_trace_response, _check_mcp_response],
         },
     )
 
 
-async def _reject_mcp_redirect(response: httpx2.Response) -> None:
+async def _check_mcp_response(response: httpx2.Response) -> None:
+    # Preserve refusals before the MCP SDK turns HTTP errors into generic errors.
+    if response.status_code == 403:
+        await response.aclose()
+        response.raise_for_status()
     if response.has_redirect_location:
         raise httpx2.TooManyRedirects(
             "MCP HTTP redirect refused.", request=response.request

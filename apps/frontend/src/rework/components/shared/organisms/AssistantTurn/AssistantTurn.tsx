@@ -49,6 +49,11 @@ interface AssistantTurnProps {
    *  it per message told the reader nothing they could act on. */
   marginalTokenUsage?: TokenUsage | null;
   isStreaming: boolean;
+  forkExchangeId?: string;
+  onFork?: (exchangeId: string) => void;
+  forkBusy?: boolean;
+  /** Keep replayed file references inert; conversation grants do not authorize owner files. */
+  localLinksAsText?: boolean;
   /** call_ids of every tool call currently gated behind an unanswered HITL prompt, if any — see statusForEntry(). */
   pendingToolCallIds?: readonly string[] | null;
 }
@@ -65,7 +70,11 @@ export const AssistantTurn = memo(function AssistantTurn({
   tokenUsage,
   marginalTokenUsage,
   isStreaming,
+  forkExchangeId,
+  onFork,
+  forkBusy = false,
   pendingToolCallIds,
+  localLinksAsText = false,
 }: AssistantTurnProps) {
   const { t } = useTranslation();
   const [activeSourceIndex, setActiveSourceIndex] = useState<number | null>(null);
@@ -114,8 +123,19 @@ export const AssistantTurn = memo(function AssistantTurn({
         label: copied ? t("chatbot.copyMessage.copied") : t("chatbot.copyMessage.response"),
         onClick: copyAction,
       },
+      ...(onFork && forkExchangeId
+        ? [
+            {
+              id: "fork",
+              icon: "fork_right" as const,
+              label: t("chatbot.fork.action"),
+              onClick: () => onFork(forkExchangeId),
+              disabled: forkBusy,
+            },
+          ]
+        : []),
     ],
-    [copied, copyAction, t],
+    [copied, copyAction, t, onFork, forkExchangeId, forkBusy],
   );
 
   const hasContent = traceMessages.length > 0 || text.length > 0 || uiParts.length > 0 || isStreaming;
@@ -147,7 +167,8 @@ export const AssistantTurn = memo(function AssistantTurn({
         text={text}
         isStreaming={isStreaming}
         uiParts={artifactParts}
-        onSourceClick={uiSources.length > 0 ? setActiveSourceIndex : undefined}
+        localLinksAsText={localLinksAsText}
+        onSourceClick={!localLinksAsText && uiSources.length > 0 ? setActiveSourceIndex : undefined}
       />
 
       {!isStreaming && uiSources.length > 0 && (
@@ -158,10 +179,14 @@ export const AssistantTurn = memo(function AssistantTurn({
                 key={src.id}
                 source={src}
                 index={i + 1}
-                onClick={() => {
-                  setActiveSourceIndex(i + 1);
-                  setSelected({ source: sources[i], index: i + 1 });
-                }}
+                onClick={
+                  localLinksAsText
+                    ? undefined
+                    : () => {
+                        setActiveSourceIndex(i + 1);
+                        setSelected({ source: sources[i], index: i + 1 });
+                      }
+                }
               />
             ))}
           </HorizontalScrollRow>
@@ -170,7 +195,7 @@ export const AssistantTurn = memo(function AssistantTurn({
 
       {!isStreaming && visibleParts.length > 0 && <UiParts parts={visibleParts} />}
 
-      {!isStreaming && text && (
+      {!isStreaming && (text || (onFork && forkExchangeId)) && (
         <div className={styles.footer}>
           <ActionBar actions={actions} alwaysVisible />
           {/* Marginal by default; the billed total only when the marginal

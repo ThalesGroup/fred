@@ -17,7 +17,14 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 
-const h = vi.hoisted(() => ({ supervision: false, platformAdmin: false, owner: false, navigate: vi.fn() }));
+const h = vi.hoisted(() => ({
+  supervision: false,
+  platformAdmin: false,
+  owner: false,
+  traceReader: false,
+  traceAdmin: false,
+  navigate: vi.fn(),
+}));
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 vi.mock("react-router-dom", () => ({ useNavigate: () => h.navigate, useLocation: () => ({ pathname: "/home" }) }));
 vi.mock("@core/hooks/useOrganizationSupervisionAccess", () => ({
@@ -25,6 +32,9 @@ vi.mock("@core/hooks/useOrganizationSupervisionAccess", () => ({
 }));
 vi.mock("@core/hooks/useManagerPlatformAdmin", () => ({
   useManagerPlatformAdmin: () => ({ isAdmin: h.platformAdmin }),
+}));
+vi.mock("@core/hooks/useConversationTraceAccess", () => ({
+  useConversationTraceAccess: () => ({ canRead: h.traceReader, canManage: h.traceAdmin }),
 }));
 vi.mock("@core/hooks/useOrganizationOwner", () => ({ useOrganizationOwner: () => ({ isOwner: h.owner }) }));
 vi.mock("@hooks/useUserCapabilities.ts", () => ({ useUserCapabilities: () => ({ canAdmin: false }) }));
@@ -42,13 +52,16 @@ it("stays hidden without any admin-tier role", () => {
   expect(render().textContent).toBe("");
 });
 
-it.each(["supervision", "platformAdmin", "owner"] as const)("opens the console for a %s role", (role) => {
-  h.supervision = h.platformAdmin = h.owner = false;
-  h[role] = true;
-  const onClose = vi.fn();
-  const item = render(onClose).querySelector("button")!;
-  expect(item.textContent).toContain("rework.mainNav.adminConsole");
-  act(() => item.click());
-  expect(onClose).toHaveBeenCalled();
-  expect(h.navigate).toHaveBeenCalledWith("/admin");
-});
+it.each(["supervision", "platformAdmin", "owner", "traceReader", "traceAdmin"] as const)(
+  "opens the console for a %s role",
+  (role) => {
+    h.supervision = h.platformAdmin = h.owner = h.traceReader = h.traceAdmin = false;
+    h[role] = true;
+    const onClose = vi.fn();
+    const item = render(onClose).querySelector("button")!;
+    expect(item.textContent).toContain("rework.mainNav.adminConsole");
+    act(() => item.click());
+    expect(onClose).toHaveBeenCalled();
+    expect(h.navigate).toHaveBeenCalledWith("/admin");
+  },
+);

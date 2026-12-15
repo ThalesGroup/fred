@@ -172,6 +172,7 @@ vi.mock("./ConversationThread/ConversationThread", () => ({
   ConversationThread: (props: {
     messages: ThreadMessage[];
     maxChatInputChars?: number;
+    traceConsentSpaceId?: string;
     hitlFreeText: string;
     onHitlFreeTextChange: unknown;
     isLoading?: boolean;
@@ -182,6 +183,7 @@ vi.mock("./ConversationThread/ConversationThread", () => ({
     return (
       <div
         data-testid="thread"
+        data-trace-space={props.traceConsentSpaceId}
         data-character-limit={props.maxChatInputChars}
         data-hitl-draft={props.hitlFreeText}
         data-has-hitl-change-handler={typeof props.onHitlFreeTextChange === "function"}
@@ -1022,29 +1024,21 @@ describe("ManagedChatPage restores a panel behind the conversation", () => {
   it.each([
     ["an owner", ["owner"], true],
     ["a member of a shared team", ["member"], false],
-  ])(
-    "offers %s full reasoning without trace sharing and preserves the raw debug permission",
-    (_label, roles, showRaw) => {
-      spaceRoles.current = roles;
-      try {
-        mount();
-        expect(rail.footerLaunchers.map((l) => l.key)).toEqual(
-          showRaw ? ["full-reasoning", "debug"] : ["full-reasoning"],
-        );
-        const debugDrawer = container.querySelector('[data-testid="debug-drawer"]');
-        if (showRaw) {
-          expect(debugDrawer?.getAttribute("data-show-raw")).toBe("true");
-          expect(debugDrawer?.getAttribute("data-sharing")).toBe("false");
-        } else {
-          expect(debugDrawer).toBeNull();
-        }
-        // The glyph a reasoning row carries in the chain of thought.
-        expect(rail.footerLaunchers[0]).toMatchObject({ icon: "lightbulb" });
-      } finally {
-        spaceRoles.current = [];
-      }
-    },
-  );
+  ])("offers %s support sharing and preserves the raw debug permission", (_label, roles, showRaw) => {
+    spaceRoles.current = roles;
+    try {
+      mount();
+      expect(rail.footerLaunchers.map((l) => l.key)).toEqual(["full-reasoning", "debug"]);
+      const debugDrawer = container.querySelector('[data-testid="debug-drawer"]');
+      expect(debugDrawer?.getAttribute("data-show-raw")).toBe(String(showRaw));
+      expect(debugDrawer?.getAttribute("data-sharing")).toBe("true");
+      expect(container.querySelector('[data-testid="thread"]')?.getAttribute("data-trace-space")).toBe("team-1");
+      // The glyph a reasoning row carries in the chain of thought.
+      expect(rail.footerLaunchers[0]).toMatchObject({ icon: "lightbulb" });
+    } finally {
+      spaceRoles.current = [];
+    }
+  });
 
   it("offers the business context first, only when a level has one, and shows the filled levels", () => {
     contextChain.current = [

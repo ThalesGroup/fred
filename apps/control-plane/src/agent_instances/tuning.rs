@@ -708,6 +708,7 @@ mod tests {
             supports_capabilities: true,
             supports_managed_mcp: false,
             supports_hitl: false,
+            supports_conversation_fork: false,
             default_capability_ids: vec![],
         };
         (platform, template)

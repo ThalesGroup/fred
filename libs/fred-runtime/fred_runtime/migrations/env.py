@@ -24,7 +24,16 @@ from fred_core.history.history_models import (
 )
 from fred_core.sql import make_alembic_env
 from fred_core.sql.alembic_env import _build_url
-from sqlalchemy import Column, Computed, ForeignKey, Index, MetaData, Table, Uuid
+from sqlalchemy import (
+    Column,
+    Computed,
+    ForeignKey,
+    ForeignKeyConstraint,
+    Index,
+    MetaData,
+    Table,
+    Uuid,
+)
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from fred_runtime.app.config_loader import load_agent_pod_config
@@ -103,6 +112,17 @@ if _build_url(_postgres_config).startswith("postgresql"):
             "control_plane.session_metadata.session_id",
             ondelete="CASCADE",
             name="session_active_turn_root_fk",
+        )
+    )
+    _runtime_metadata.tables["session_history"].append_constraint(
+        ForeignKeyConstraint(
+            ["fork_checkpoint_thread_id", "fork_checkpoint_ns", "fork_checkpoint_id"],
+            [
+                f"v2_langgraph_checkpoint.{key}"
+                for key in ("thread_id", "checkpoint_ns", "checkpoint_id")
+            ],
+            name="session_history_fork_checkpoint_fk",
+            ondelete="SET NULL",
         )
     )
     _fences.to_metadata(_runtime_metadata)

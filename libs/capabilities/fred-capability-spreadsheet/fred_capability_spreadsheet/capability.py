@@ -155,6 +155,7 @@ class SpreadsheetPreviewPart(BaseModel):
     document_id: str
     content_id: str
     preview_id: str
+    preview_content_id: str | None = None
     file_name: str
     xlsx_download_url: str
     preview_url: str
@@ -251,6 +252,7 @@ async def _preview_part(
         document_id=published.document_uid or published.key,
         content_id=published.content_id,
         preview_id=published.key,
+        preview_content_id=stored.content_id,
         file_name=f"{visible_name}.xlsx",
         xlsx_download_url=published.href,
         preview_url=stored.href,
@@ -498,6 +500,7 @@ def _build_tool(ctx: CapabilityContext[EmptyModel, EmptyModel]) -> BaseTool:
                 kind=LinkKind.download,
                 mime=XLSX_CONTENT_TYPE,
                 document_uid=published.document_uid,
+                content_id=published.content_id,
                 file_name=output_file_name,
             )
         text = _created_text(

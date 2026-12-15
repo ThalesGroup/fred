@@ -25,7 +25,7 @@ import {
   previewTabularRows as previewRows,
 } from "../../../../../utils/tabularTrace";
 import { CodeBlock } from "../../CodeBlock/CodeBlock";
-import { MarkdownRenderer } from "../../MarkdownRenderer/MarkdownRenderer";
+import { MarkdownRenderer, MarkdownImageLabel } from "../../MarkdownRenderer/MarkdownRenderer";
 import styles from "./TraceDetailDrawer.module.css";
 import tabularStyles from "./TabularToolDetail.module.css";
 
@@ -159,7 +159,15 @@ function DocumentsDetail({ data }: { data: Extract<TabularTraceResult, { kind: "
   );
 }
 
-function CatalogContent({ content: fullContent, documentName }: { content: string; documentName?: string | null }) {
+function CatalogContent({
+  content: fullContent,
+  documentName,
+  localLinksAsText,
+}: {
+  content: string;
+  documentName?: string | null;
+  localLinksAsText: boolean;
+}) {
   const { t } = useTranslation();
   const [showAll, setShowAll] = useState(false);
   const lines = useMemo(() => {
@@ -181,7 +189,15 @@ function CatalogContent({ content: fullContent, documentName }: { content: strin
       </p>
       {content.trim() ? (
         <div className={tabularStyles.catalogMarkdown}>
-          <MarkdownRenderer text={content} fullWidth compact externalImagesAsLinks />
+          <MarkdownRenderer
+            text={content}
+            fullWidth
+            compact
+            externalImagesAsLinks
+            localLinksAsText={localLinksAsText}
+            diagramsAsCode={localLinksAsText}
+            imageRenderer={localLinksAsText ? MarkdownImageLabel : undefined}
+          />
         </div>
       ) : (
         <p className={styles.metaInfo}>{t("rework.chatTrace.tabular.emptyCatalog")}</p>
@@ -213,18 +229,26 @@ function CatalogContent({ content: fullContent, documentName }: { content: strin
 function MarkdownDetail({
   data,
   documentName,
+  localLinksAsText,
 }: {
   data: Extract<TabularTraceResult, { kind: "markdown" }>;
   documentName?: string | null;
+  localLinksAsText: boolean;
 }) {
   return (
     <div className={styles.detail}>
-      <CatalogContent content={data.content} documentName={documentName} />
+      <CatalogContent content={data.content} documentName={documentName} localLinksAsText={localLinksAsText} />
     </div>
   );
 }
 
-function SchemasDetail({ data }: { data: Extract<TabularTraceResult, { kind: "schemas" | "descriptions" }> }) {
+function SchemasDetail({
+  data,
+  localLinksAsText,
+}: {
+  data: Extract<TabularTraceResult, { kind: "schemas" | "descriptions" }>;
+  localLinksAsText: boolean;
+}) {
   const { t } = useTranslation();
   return (
     <div className={styles.detail}>
@@ -245,7 +269,11 @@ function SchemasDetail({ data }: { data: Extract<TabularTraceResult, { kind: "sc
               <div className={tabularStyles.schemaDocumentContent}>
                 {"markdown" in document && typeof document.markdown === "string" && (
                   <div className={tabularStyles.catalogSection}>
-                    <CatalogContent content={document.markdown} documentName={document.document_name} />
+                    <CatalogContent
+                      content={document.markdown}
+                      documentName={document.document_name}
+                      localLinksAsText={localLinksAsText}
+                    />
                   </div>
                 )}
                 {document.tables.length === 0 ? (
@@ -371,15 +399,23 @@ function SearchDetail({ data }: { data: Extract<TabularTraceResult, { kind: "sea
   );
 }
 
-export function TabularToolDetail({ data, documentName }: { data: TabularTraceResult; documentName?: string | null }) {
+export function TabularToolDetail({
+  data,
+  documentName,
+  localLinksAsText = false,
+}: {
+  data: TabularTraceResult;
+  documentName?: string | null;
+  localLinksAsText?: boolean;
+}) {
   switch (data.kind) {
     case "documents":
       return <DocumentsDetail data={data} />;
     case "markdown":
-      return <MarkdownDetail data={data} documentName={documentName} />;
+      return <MarkdownDetail data={data} documentName={documentName} localLinksAsText={localLinksAsText} />;
     case "schemas":
     case "descriptions":
-      return <SchemasDetail data={data} />;
+      return <SchemasDetail data={data} localLinksAsText={localLinksAsText} />;
     case "search":
       return <SearchDetail data={data} />;
   }

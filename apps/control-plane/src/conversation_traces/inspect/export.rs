@@ -21,8 +21,10 @@ impl Archive {
     fn add(&mut self, path: String, value: Value) -> AppResult<()> {
         let data = serde_json::to_vec(&value).map_err(|e| AppError::Internal(e.into()))?;
         if self.files.len() >= 4096 || self.bytes + data.len() > 64 * 1024 * 1024 {
-            return Err(AppError::Unprocessable(
-                "Trace export exceeds archive limits".into(),
+            return Err(AppError::problem(
+                StatusCode::PAYLOAD_TOO_LARGE,
+                "trace_export_too_large",
+                "Trace export exceeds archive limits",
             ));
         }
         self.bytes += data.len();
@@ -30,7 +32,7 @@ impl Archive {
         Ok(())
     }
 }
-#[utoipa::path(post,path="/organizations/{organization_id}/conversation-traces/export",params(("organization_id"=Uuid,Path)),request_body=ExportConversationTracesRequest,responses((status=200,body=String,content_type="application/zip")))]
+#[utoipa::path(post,path="/organizations/{organization_id}/conversation-traces/export",params(("organization_id"=Uuid,Path)),request_body=ExportConversationTracesRequest,responses((status=200,body=String,content_type="application/zip"),(status=413,description="trace_export_too_large",body=crate::error::ErrorBody),(status=429,description="trace_export_busy",body=crate::error::ErrorBody),(status=503,description="trace_export_timeout",body=crate::error::ErrorBody)))]
 async fn export_conversation_traces(
     State(s): State<AppState>,
     AdmittedUser(user): AdmittedUser,
@@ -44,16 +46,25 @@ async fn export_conversation_traces(
             "Select 1 to 100 conversations".into(),
         ));
     }
-    let permit = EXPORTS
-        .clone()
-        .try_acquire_owned()
-        .map_err(|_| AppError::Unavailable("Trace exports busy".into()))?;
+    let permit = EXPORTS.clone().try_acquire_owned().map_err(|_| {
+        AppError::problem(
+            StatusCode::TOO_MANY_REQUESTS,
+            "trace_export_busy",
+            "Trace exports busy",
+        )
+    })?;
     let (archive, states) = tokio::time::timeout(
         std::time::Duration::from_secs(90),
         build(&s, &user.uid, org, &headers, body),
     )
     .await
-    .map_err(|_| AppError::Unavailable("Trace export timeout".into()))??;
+    .map_err(|_| {
+        AppError::problem(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "trace_export_timeout",
+            "Trace export timeout",
+        )
+    })??;
     let data = tokio::task::spawn_blocking(move || -> AppResult<Vec<u8>> {
         let _permit = permit;
         let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
@@ -89,7 +100,6 @@ async fn export_conversation_traces(
                 header::CONTENT_DISPOSITION,
                 "attachment; filename=conversation-traces.zip",
             ),
-            (header::CACHE_CONTROL, "no-store"),
         ],
         data,
     )
@@ -129,13 +139,16 @@ async fn build(
                     cursor,
                 },
                 headers,
+                false,
             )
             .await?;
             for turn in &page.turns {
                 turn_count += 1;
                 if turn_count > 1000 {
-                    return Err(AppError::Unprocessable(
-                        "Trace export exceeds turn limit".into(),
+                    return Err(AppError::problem(
+                        StatusCode::PAYLOAD_TOO_LARGE,
+                        "trace_export_too_large",
+                        "Trace export exceeds turn limit",
                     ));
                 }
                 let prefix = format!("{session}/{}", turn.exchange_id);
@@ -184,6 +197,20 @@ async fn build(
                         page += 1;
                     }
                 }
+                if !shared && body.mode != TraceExportMode::MetadataOnly {
+                    add_masked(
+                        &mut archive,
+                        s,
+                        actor,
+                        &c,
+                        headers,
+                        &turn.exchange_id,
+                        TraceMaskedKind::History,
+                        None,
+                        1,
+                    )
+                    .await?;
+                }
                 for kind in ["spans", "http", "model", "tool", "sse"] {
                     let items = match artifacts::indexes(s, session, &turn.exchange_id, kind).await
                     {
@@ -196,10 +223,16 @@ async fn build(
                         spans.extend(items);
                         continue;
                     }
-                    if !shared {
+                    if body.mode == TraceExportMode::MetadataOnly {
                         continue;
                     }
                     for item in items {
+                        let full = shared
+                            && item["observed_through_rank"].as_i64().is_some_and(|rank| {
+                                page.consent_cutoff
+                                    .as_ref()
+                                    .is_some_and(|cutoff| rank <= cutoff.last_rank)
+                            });
                         if kind == "sse" {
                             let mut lanes =
                                 item["provider"].as_array().cloned().unwrap_or_default();
@@ -208,6 +241,36 @@ async fn build(
                             }
                             for lane in lanes {
                                 let reference = lane["ref"].as_str().ok_or(AppError::NotFound)?;
+                                if !full {
+                                    if lane["headers_available"].as_bool() == Some(true) {
+                                        add_masked(
+                                            &mut archive,
+                                            s,
+                                            actor,
+                                            &c,
+                                            headers,
+                                            &turn.exchange_id,
+                                            TraceMaskedKind::SseHeaders,
+                                            Some(reference),
+                                            1,
+                                        )
+                                        .await?;
+                                    }
+                                    let frames = lane["frame_count"].as_i64().unwrap_or(0);
+                                    add_masked(
+                                        &mut archive,
+                                        s,
+                                        actor,
+                                        &c,
+                                        headers,
+                                        &turn.exchange_id,
+                                        TraceMaskedKind::Sse,
+                                        Some(reference),
+                                        (frames + 255) / 256,
+                                    )
+                                    .await?;
+                                    continue;
+                                }
                                 if lane["headers_available"].as_bool() == Some(true) {
                                     add_evidence(
                                         &mut archive,
@@ -242,6 +305,21 @@ async fn build(
                             }
                         } else {
                             let reference = item["ref"].as_str().ok_or(AppError::NotFound)?;
+                            if !full {
+                                add_masked(
+                                    &mut archive,
+                                    s,
+                                    actor,
+                                    &c,
+                                    headers,
+                                    &turn.exchange_id,
+                                    decode(json!(kind))?,
+                                    Some(reference),
+                                    1,
+                                )
+                                .await?;
+                                continue;
+                            }
                             if kind == "http" {
                                 let mut request = 0;
                                 let mut response = 0;
@@ -320,12 +398,13 @@ async fn build(
                     cursor: None,
                 },
                 headers,
+                false,
             )
             .await?,
         )?;
         metadata["turns"] = wire(all_turns)?;
         metadata["next_cursor"] = Value::Null;
-        if body.mode == TraceExportMode::MetadataOnly {
+        if body.mode != TraceExportMode::SharedContent {
             metadata["title"] = Value::Null;
         }
         summaries.push(metadata);
@@ -375,9 +454,90 @@ async fn add_evidence(
     )
 }
 
+/// Export the runtime's bounded projection, including its masking annotations.
+#[allow(clippy::too_many_arguments)]
+async fn add_masked(
+    archive: &mut Archive,
+    s: &AppState,
+    actor: &str,
+    c: &Conversation,
+    headers: &HeaderMap,
+    exchange: &str,
+    kind: TraceMaskedKind,
+    reference: Option<&str>,
+    pages: i64,
+) -> AppResult<()> {
+    let mut after = -1;
+    let mut page = 0;
+    while page < pages || kind == TraceMaskedKind::History {
+        let result = masked::evidence(
+            s,
+            actor,
+            c,
+            headers,
+            exchange,
+            kind,
+            masked::EvidenceQuery {
+                r#ref: reference.map(str::to_owned),
+                index: Some(page),
+                after_rank: Some(after),
+                batch: Some(kind == TraceMaskedKind::Sse),
+            },
+        )
+        .await;
+        let result = export_result(result.and_then(wire))?;
+        let next = result["next_rank"].as_i64();
+        archive.add(
+            format!(
+                "{}/{exchange}/{}/{}-{page}.masked.json",
+                c.session_id,
+                kind.as_str(),
+                reference.unwrap_or("history")
+            ),
+            result,
+        )?;
+        if kind == TraceMaskedKind::History {
+            let Some(next) = next else {
+                break;
+            };
+            if next <= after {
+                return Err(AppError::Unavailable(
+                    "Invalid masked history pagination".into(),
+                ));
+            }
+            after = next;
+        }
+        page += 1;
+    }
+    Ok(())
+}
+
 async fn export_state(s: &AppState, session: Uuid) -> AppResult<Value> {
     let current = consent(&s.pool, session).await?;
     let captures:Value=sqlx::query_scalar("select coalesce(jsonb_agg(id order by id),'[]'::jsonb) from conversation_trace where session_id=$1 and not retired and expires_at>clock_timestamp()")
         .bind(session).fetch_one(&s.pool).await?;
     Ok(json!({"consent":wire(grant(current.as_ref())?)?,"captures":captures}))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn archive_bound_is_a_structured_payload_too_large_error() {
+        let mut archive = Archive {
+            files: vec![],
+            bytes: 64 * 1024 * 1024,
+        };
+        let error = archive.add("manifest.json".into(), json!({})).unwrap_err();
+        assert!(matches!(
+            error,
+            AppError::Problem {
+                status: StatusCode::PAYLOAD_TOO_LARGE,
+                code: "trace_export_too_large",
+                ..
+            }
+        ));
+        assert!(archive.files.is_empty());
+    }
 }

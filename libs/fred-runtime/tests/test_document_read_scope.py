@@ -127,6 +127,7 @@ async def _patch_client(monkeypatch: pytest.MonkeyPatch):
             session=str(UUID(int=301)),
             attachments=[
                 dict(
+                    content_id="00000000-0000-0000-0000-000000000901",
                     document_id=str(UUID(int=401)),
                     name="notes.pdf",
                     mime="application/pdf",

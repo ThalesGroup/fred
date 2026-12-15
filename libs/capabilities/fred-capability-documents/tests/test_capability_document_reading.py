@@ -322,7 +322,10 @@ async def test_extract_makes_one_server_side_call_and_returns_the_list() -> None
 
     # Exactly one server-side call — no agent-side paging loop.
     assert port.calls == [{"document_uid": _DOC, "instruction": "requirements"}]
-    assert msg.content == "- req A\n- req B\n- req C"
+    assert msg.content == (
+        "- req A\n- req B\n- req C\n\n"
+        "[Document extraction: 3 matching items in 5 processed text chunks.]"
+    )
     assert msg.artifact.blocks[0].text == msg.content
     assert msg.artifact.blocks[0].data == {"document_uid": _DOC}
     assert msg.artifact.is_error is False
@@ -331,7 +334,9 @@ async def test_extract_makes_one_server_side_call_and_returns_the_list() -> None
 @pytest.mark.asyncio
 async def test_extract_reports_empty_result_clearly() -> None:
     port = _FakeExtractionPort(
-        DocumentExtractionResult(document_uid=_DOC, extraction="", item_count=0)
+        DocumentExtractionResult(
+            document_uid=_DOC, extraction="", item_count=0, chunks_processed=3
+        )
     )
     cap = DocumentExtractCapability()
     ctx = build_capability_context(
@@ -344,6 +349,8 @@ async def test_extract_reports_empty_result_clearly() -> None:
         {"document_uid": _DOC, "what_to_extract": "penalties"},
     )
     assert "No items matching" in msg.content and "penalties" in msg.content
+    assert "0 matching items in 3 processed text chunks" in msg.content
+    assert msg.artifact.blocks[0].text == msg.content
 
 
 @pytest.mark.asyncio

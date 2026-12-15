@@ -134,7 +134,17 @@ _RAG_SCOPES = ("corpus_only", "hybrid", "general_only")
 # internal to the agent, never repeated to the end user (each tool docstring
 # says so).
 _LLM_FIELDS = frozenset(
-    {"uid", "title", "content", "file_name", "page", "section", "score"}
+    {
+        "uid",
+        "title",
+        "content",
+        "file_name",
+        "folder_path",
+        "is_attachment",
+        "page",
+        "section",
+        "score",
+    }
 )
 
 _KF_SERVICE = "Knowledge Flow"

@@ -260,3 +260,21 @@ describe("result text never classifies", () => {
     expect(host.querySelector('[aria-label="error"]')).toBeNull();
   });
 });
+
+describe("unapproved row inputs", () => {
+  it.each([
+    ["read_skill_file", { skill_id: "skill", path: "PENDING_INPUT_SECRET.md" }],
+    ["web_search", { query: "PENDING_INPUT_SECRET" }],
+    ["fetch_url", { url: "https://example.test/PENDING_INPUT_SECRET" }],
+  ] as const)("hides %s inputs in visible text and the accessible row name", async (name, args) => {
+    for (const failure of [null, { code: "not_approved" } as ToolFailure]) {
+      const value = entry(name, "", failure, args);
+      if (!failure) delete value.result;
+      await act(async () => root.render(<TraceEntryRow entry={value} />));
+      expect(host.textContent).not.toContain("PENDING_INPUT_SECRET");
+      const row = host.querySelector('[role="button"]');
+      expect(row).not.toBeNull();
+      expect(row?.getAttribute("aria-label")).not.toContain("PENDING_INPUT_SECRET");
+    }
+  });
+});

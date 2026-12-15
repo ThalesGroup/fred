@@ -55,9 +55,41 @@ function hit(overrides: Partial<VectorSearchHit> = {}): VectorSearchHit {
 describe("hitToSource", () => {
   it("keeps managed routing metadata out of the source card", () => {
     const source = hit({ repository: "manager:space-id:folder-id", file_path: "internal/object" });
-    expect(hitToSource(source, 0).domain).toBe("Fred");
+    expect(hitToSource(source, 0).domain).toBeUndefined();
     expect(source.repository).toBe("manager:space-id:folder-id");
   });
+  it("uses the uploaded name and full authoritative folder path", () => {
+    const src = hitToSource(
+      hit({
+        file_name: "report.PDF",
+        title: "Template title",
+        folder_path: "Research/Annual reports",
+        tag_full_paths: ["Legacy/path"],
+      }),
+      0,
+    );
+    expect(src.title).toBe("report.PDF");
+    expect(src.isFileName).toBe(true);
+    expect(src.domain).toBe("Research/Annual reports");
+  });
+
+  it("keeps meaningful segment titles and does not infer attachment provenance", () => {
+    const src = hitToSource(
+      hit({
+        type: "document-segment",
+        file_name: "internal.md",
+        title: "Decision paragraph",
+        file_path: "fast_ingest",
+      }),
+      0,
+    );
+    expect(src.title).toBe("Decision paragraph");
+    expect(src.isFileName).toBe(false);
+    expect(src.isAttachment).toBe(false);
+    expect(src.domain).toBeUndefined();
+    expect(hitToSource(hit({ is_attachment: true }), 0).isAttachment).toBe(true);
+  });
+
   it("maps uid + index to a stable id", () => {
     const src = hitToSource(hit(), 0);
     expect(src.id).toBe("doc-1-0");
@@ -68,14 +100,14 @@ describe("hitToSource", () => {
     expect(src.domain).toBe("my-repo");
   });
 
-  it("falls back to first path segment when repository is absent", () => {
+  it("does not expose a storage path when repository is absent", () => {
     const src = hitToSource(hit({ repository: undefined, file_path: "org/project/file.md" }), 0);
-    expect(src.domain).toBe("org");
+    expect(src.domain).toBeUndefined();
   });
 
-  it("falls back to 'document' when both repository and file_path are absent", () => {
+  it("omits unknown provenance", () => {
     const src = hitToSource(hit({ repository: undefined, file_path: undefined }), 0);
-    expect(src.domain).toBe("document");
+    expect(src.domain).toBeUndefined();
   });
 
   it("prefers citation_url over repo_url for url", () => {

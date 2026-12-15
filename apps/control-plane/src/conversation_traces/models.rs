@@ -45,6 +45,8 @@ pub struct TraceHistoryIncident {
     pub cutoff: TraceHistoryBoundary,
     pub support_error_ref: String,
     pub failure_category: Option<TraceFailureCategory>,
+    #[serde(default)]
+    pub content_policy_blocked: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
@@ -153,10 +155,127 @@ pub struct TraceHttpEvidence {
     pub method: String,
     pub target: String,
     pub bearer_replay: Option<bool>,
+    pub replay_auth: Option<TraceHttpReplayAuth>,
+    #[serde(default)]
+    pub replay_requires_url: bool,
     pub request_headers: std::collections::BTreeMap<String, String>,
     pub response_headers: std::collections::BTreeMap<String, String>,
     pub request_body: Option<TraceHttpBody>,
     pub response_body: Option<TraceHttpBody>,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, ToSchema, PartialEq, Eq)]
+#[serde(rename_all = "kebab-case")]
+pub enum TraceMaskedKind {
+    Http,
+    Model,
+    Sse,
+    SseHeaders,
+    Tool,
+    History,
+}
+
+impl TraceMaskedKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Http => "http",
+            Self::Model => "model",
+            Self::Sse => "sse",
+            Self::SseHeaders => "sse-headers",
+            Self::Tool => "tool",
+            Self::History => "history",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(untagged)]
+pub enum TraceMaskedPathPart {
+    Key(String),
+    Index(i64),
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum TraceMaskedValueType {
+    Object,
+    Array,
+    String,
+    Boolean,
+    Number,
+    Null,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct TraceMaskedField {
+    pub parent: Vec<TraceMaskedPathPart>,
+    pub key: String,
+    pub value_type: TraceMaskedValueType,
+    pub position: i64,
+    pub invalid_json: Option<bool>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct TraceMaskedDocument {
+    pub data: Value,
+    #[serde(default)]
+    pub annotations: Vec<TraceMaskedField>,
+    #[serde(default)]
+    pub unavailable: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum TraceHttpReplayScheme {
+    Bearer,
+    AzureApim,
+    Unknown,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub enum TraceApimKeyHeader {
+    #[serde(rename = "Ocp-Apim-Subscription-Key")]
+    Ocp,
+    #[serde(rename = "TrustNest-Apim-Subscription-Key")]
+    TrustNest,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct TraceHttpReplayAuth {
+    pub scheme: TraceHttpReplayScheme,
+    pub subscription_header: Option<TraceApimKeyHeader>,
+    #[serde(default)]
+    pub requires_bearer: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct TraceMaskedHttpEndpoint {
+    pub method: String,
+    pub target: String,
+    #[serde(default)]
+    pub path_masked: bool,
+    #[serde(default)]
+    pub bearer_replay: bool,
+    pub replay_auth: Option<TraceHttpReplayAuth>,
+    #[serde(default)]
+    pub replay_requires_url: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct TraceMaskedEvidence {
+    pub documents: std::collections::BTreeMap<String, TraceMaskedDocument>,
+    pub next_rank: Option<i64>,
+    pub http_endpoint: Option<TraceMaskedHttpEndpoint>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema, PartialEq, Eq)]
+pub struct TraceMaskedAccess {
+    pub owner_id: String,
+    #[serde(default)]
+    pub remote_tool: bool,
+    #[serde(default)]
+    pub outgoing: bool,
+    pub highest_rank: Option<i64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema, PartialEq, Eq)]
@@ -229,6 +348,25 @@ pub struct TraceSseFramePage {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct TraceSseFrameMarker {
+    pub at_ms: i64,
+    pub kind: TraceSseKind,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct TraceSseFrameIndexPage {
+    pub start_index: i64,
+    #[schema(max_items = 256)]
+    pub frames: Vec<TraceSseFrameMarker>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct TraceSseRelay {
+    pub counts_ms: std::collections::BTreeMap<i64, i64>,
+    pub pair_count: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub struct TraceSseLane {
     pub r#ref: String,
     pub started_ms: i64,
@@ -243,6 +381,7 @@ pub struct TraceSseLane {
     pub frame_count: i64,
     #[serde(default)]
     pub page_starts_ms: Vec<i64>,
+    pub relay: Option<TraceSseRelay>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
@@ -521,6 +660,8 @@ pub enum TraceCheckpointStatus {
 pub struct TraceFinalizationFacts {
     pub outcome: TraceOutcome,
     pub failure_category: Option<TraceFailureCategory>,
+    #[serde(default)]
+    pub content_policy_blocked: bool,
     pub support_error_ref: Option<String>,
     pub duration_ms: i64,
     pub turn_number: Option<i64>,
@@ -569,6 +710,8 @@ pub struct TraceAdmissionReconciliation {
 pub struct TraceFinalization {
     pub outcome: TraceOutcome,
     pub failure_category: Option<TraceFailureCategory>,
+    #[serde(default)]
+    pub content_policy_blocked: bool,
     pub support_error_ref: Option<String>,
     pub duration_ms: i64,
     pub turn_number: Option<i64>,
@@ -632,6 +775,8 @@ pub struct DeleteConversationTracesResult {
 pub enum TraceExportMode {
     #[serde(rename = "metadata_only")]
     MetadataOnly,
+    #[serde(rename = "masked_content")]
+    MaskedContent,
     #[serde(rename = "shared_content")]
     SharedContent,
 }
@@ -647,6 +792,17 @@ pub struct TraceConsentRequest {
     pub exchange_id: String,
     pub last_rank: i64,
     pub expected_version: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ManualTraceConsentRequest {
+    pub exchange_id: String,
+    pub last_rank: i64,
+    pub expected_version: Option<String>,
+    /// Reference to the consent obtained outside Fred; never returned in diagnostics.
+    #[schema(min_length = 1, max_length = 2000)]
+    pub source_note: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
@@ -695,6 +851,8 @@ pub enum TraceConsentFilter {
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema, PartialEq, Eq)]
 pub enum TraceCatalogSort {
+    #[serde(rename = "last_error")]
+    LastError,
     #[serde(rename = "latest")]
     Latest,
     #[serde(rename = "title")]
@@ -731,18 +889,51 @@ pub struct ConversationTraceSummary {
     pub failure_category: Option<TraceFailureCategory>,
     pub availability: TraceAvailability,
     pub support_error_ref: Option<String>,
+    pub has_active_consent: bool,
+    pub last_error_at: Option<DateTime<Utc>>,
+    pub has_diagnostics: bool,
+    pub recorded_turn_count: i64,
+    pub chat_stream_end: Option<TraceChatStreamEnd>,
+    pub outcomes: Vec<String>,
+    pub content_policy_http_statuses: Vec<Option<i64>>,
+    pub space_kind: crate::domain::SpaceKind,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub struct ConversationTraceCatalog {
     pub conversations: Vec<ConversationTraceSummary>,
     pub next_cursor: Option<String>,
+    pub total: Option<i64>,
+    pub offset: Option<i64>,
+    pub selection: Option<Vec<TraceCatalogSelectionEntry>>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct TraceCatalogSelectionEntry {
+    pub session_id: String,
+    pub access: TraceContentAccess,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct TraceCatalogTurnFailure {
+    pub exchange_id: String,
+    pub turn_number: Option<i64>,
+    pub outcome: String,
+    pub http_status: Option<i64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum TraceChatStreamEnd {
+    StopRequested,
+    Disconnected,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub struct TraceReportedFailure {
     pub support_error_ref: String,
     pub failure_category: Option<TraceFailureCategory>,
+    pub content_policy_http_status: Option<i64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
@@ -765,6 +956,8 @@ pub struct ConversationTraceTurn {
     pub support_error_ref: Option<String>,
     #[serde(default)]
     pub reported_failures: Vec<TraceReportedFailure>,
+    pub content_policy_http_status: Option<i64>,
+    pub chat_stream_end: Option<TraceChatStreamEnd>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
@@ -779,10 +972,19 @@ pub struct ConversationTraceDetail {
     pub consent_version: Option<String>,
     #[serde(default)]
     pub can_renew_title_consent: bool,
-    #[serde(default)]
-    pub local_content_access: bool,
-    #[serde(default)]
-    pub retained_after_delete: bool,
+    pub team_name: Option<String>,
+    pub team_avatar_image_url: Option<String>,
+    pub agent_instance_id: Option<String>,
+    pub agent_kind: Option<String>,
+    pub agent_role: Option<String>,
+    pub agent_description: Option<String>,
+    pub user_id: Option<String>,
+    pub user_display_name: Option<String>,
+    pub user_first_name: Option<String>,
+    pub user_email: Option<String>,
+    pub user_avatar_image_url: Option<String>,
+    pub has_failed_turn: bool,
+    pub space_kind: crate::domain::SpaceKind,
 }
 
 /// The inspector preserves the runtime history contract, including extension parts.
@@ -822,4 +1024,5 @@ pub enum TraceFailureCategory {
     ContextLimit,
     ToolOrCapability,
     InternalOrUnknown,
+    ContentPolicyBlocked,
 }

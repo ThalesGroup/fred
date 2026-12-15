@@ -73,6 +73,11 @@ Ask again: a network or processing hiccup is enough to interrupt an answer. If
 the request is very broad, split it. An interruption that repeats across
 **every** agent points to a platform incident; try again later.
 
+If one tool reports **Access refused**, that operation stays blocked, but the
+agent can continue with the information or other tools it can use. Ask the
+resource owner about the missing access; repeating the refused call does not
+grant permission.
+
 ## My attachment is refused
 
 Check the format. Check too that the agent actually has the **Attachments**

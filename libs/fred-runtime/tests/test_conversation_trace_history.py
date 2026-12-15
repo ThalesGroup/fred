@@ -200,6 +200,39 @@ async def test_runtime_serves_only_history_at_the_active_boundary(monkeypatch):
             ).status_code == 403
             revoke_on_recheck = False
             current = revoked
+            # An organization observer can verify an external-consent boundary
+            # without acquiring any transcript access or returning message content.
+            boundaries = await client.get(
+                base, params={"exchange_id": "first"}, headers=reader
+            )
+            assert boundaries.status_code == 200
+            assert boundaries.json()[0]["exchange_id"] == "first"
+            assert boundaries.json()[0]["last_rank"] == 4
+            batch = await client.get(
+                base,
+                params=[
+                    ("exchange_ids", "first"),
+                    ("exchange_ids", "missing"),
+                    ("limit", "101"),
+                ],
+                headers=reader,
+            )
+            assert batch.status_code == 200
+            assert batch.json() == boundaries.json()
+            assert "Shared question" not in batch.text
+            assert (
+                await client.get(
+                    base,
+                    params=[("exchange_ids", "first"), ("latest_only", "true")],
+                    headers=reader,
+                )
+            ).status_code == 422
+            assert (
+                await client.get(
+                    base, params={"exchange_ids": ["first"] * 102}, headers=reader
+                )
+            ).status_code == 422
+            assert "Shared question" not in boundaries.text
             assert (
                 await client.get(f"{base}/first", headers=reader)
             ).status_code == 403
@@ -372,3 +405,58 @@ async def test_slow_incident_write_leaves_the_saved_error_fallback(monkeypatch):
         if proof_cleanup.is_set():
             await asyncio.wait_for(proof_closed.wait(), timeout=1)
         await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_masked_model_route_projects_content_without_a_grant_and_rechecks_access():
+    from fred_core.conversation_trace import (
+        TraceMaskedAccess,
+        TraceMaskedKind,
+        TraceModelEvidence,
+    )
+
+    access = TraceMaskedAccess(owner_id="owner")
+    client = SimpleNamespace(
+        artifacts=object(),
+        masked_access=AsyncMock(return_value=access),
+        read_model=AsyncMock(
+            return_value=TraceModelEvidence.model_validate(
+                {
+                    "input": {
+                        "messages": [{"role": "user", "content": "Private prompt"}]
+                    },
+                    "output": None,
+                    "output_state": "absent",
+                }
+            )
+        ),
+    )
+
+    async def caller():
+        return KeycloakUser(uid="observer", username="observer", roles=[])
+
+    app = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[_trace_person] = caller
+    app.dependency_overrides[get_pod_container] = lambda: SimpleNamespace(
+        conversation_trace_client=client
+    )
+    reference = "1" * 32
+    path = f"/agents/sessions/session/trace-masked/exchange/model?ref={reference}"
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    ) as http:
+        response = await http.get(path, headers={"Authorization": "Bearer observer"})
+        assert response.status_code == 200
+        assert response.headers["cache-control"] == "no-store"
+        assert "Private prompt" not in response.text
+        assert response.json()["documents"]["model"]["unavailable"] is False
+        assert client.masked_access.await_count == 2
+        client.masked_access.assert_awaited_with(
+            "session", "exchange", TraceMaskedKind.MODEL, reference, "Bearer observer"
+        )
+
+        client.masked_access.side_effect = [access, HTTPException(403)]
+        response = await http.get(path, headers={"Authorization": "Bearer observer"})
+        assert response.status_code == 403
+        assert "Private prompt" not in response.text

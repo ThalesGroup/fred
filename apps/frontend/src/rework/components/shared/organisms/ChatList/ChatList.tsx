@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
 import { useFrontendProperties } from "../../../../../hooks/useFrontendProperties";
@@ -59,9 +59,14 @@ export default function ChatList({ teamId, spaceId }: ChatListProps) {
   const [deleteSession] = useDeleteSessionMutation();
   const [groupByAgent, setGroupByAgent] = useState(false);
 
+  const [forkPending, setForkPending] = useState(false);
   const { currentData, isFetching, error, isError, refetch } = useListSessionsQuery(
     { spaceId: spaceId ?? "" },
-    { ...crossSessionRefreshOptions(!spaceId), refetchOnMountOrArgChange: true },
+    {
+      ...crossSessionRefreshOptions(!spaceId),
+      ...(forkPending ? { pollingInterval: 2000 } : {}),
+      refetchOnMountOrArgChange: true,
+    },
   );
   useRefetchOnWindowFocus(refetch, !spaceId);
   // Only a read with nothing to show loads: a refetch keeps the list on screen.
@@ -69,6 +74,10 @@ export default function ChatList({ teamId, spaceId }: ChatListProps) {
   // A refusal hides the retained list; a failed poll keeps it.
   const refused = [401, 403, 404].includes(Number((error as { status?: unknown } | undefined)?.status));
   const managedSessions = !spaceId || refused ? [] : (currentData ?? []);
+  useEffect(
+    () => setForkPending(managedSessions.some((session) => session.fork?.state === "pending")),
+    [managedSessions],
+  );
   const agentName = (session: Session) =>
     session.agent_display_name || t("rework.sidebar.chatList.unknownAgent", { agentsNicknameSingular });
   const agentDeleted = (id: string) =>
@@ -110,6 +119,7 @@ export default function ChatList({ teamId, spaceId }: ChatListProps) {
         sessionId={session.session_id}
         href={href}
         label={label}
+        forkState={session.fork?.state}
         agentName={showAgentName ? agentName(session) : undefined}
         agentTooltipName={agentName(session)}
         agentDeleted={agentDeleted(session.agent_instance_id)}

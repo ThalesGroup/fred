@@ -37,6 +37,16 @@ class PreparationResult(BaseModel):
     error: str | None = Field(default=None, max_length=2000)
 
 
+class CapabilityObjectNamespace(Protocol):
+    """Binary subset of the existing conversation filesystem namespace."""
+
+    async def read_bytes(self, path: str) -> bytes: ...
+
+    async def write_bytes(self, path: str, content: bytes) -> None: ...
+
+    async def exists(self, path: str) -> bool: ...
+
+
 class CapabilityObjects(Protocol):
     """The pod's object store, confined to one capability's own namespace.
 
@@ -47,6 +57,10 @@ class CapabilityObjects(Protocol):
 
     async def check(self) -> None:
         """Raise when the store cannot answer, before any write is attempted."""
+        ...
+
+    def conversation(self, session_id: str) -> CapabilityObjectNamespace:
+        """Private capability namespace of a trusted conversation, fenced for purge."""
         ...
 
     async def read(self, path: str) -> bytes:

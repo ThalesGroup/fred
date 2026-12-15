@@ -54,6 +54,7 @@ fn report_outage(degraded: &mut bool, error_code: &'static str, error: &anyhow::
 }
 
 pub async fn tick(pool: &PgPool, config: &TemporalConfig, client: &Client) -> Result<()> {
+    crate::sessions::fork::dispatch::tick(pool, config, client).await?;
     fail(
         pool,
         None,
@@ -121,6 +122,15 @@ pub async fn run(pool: PgPool, config: TemporalConfig) {
     let mut degraded = false;
     loop {
         interval.tick().await;
+        if crate::sessions::fork::dispatch::expire(&pool)
+            .await
+            .is_err()
+        {
+            tracing::warn!(
+                error_code = "fork_expiration_retry",
+                "Conversation preparation expiration will retry"
+            );
+        }
         let _ = fail(
             &pool,
             None,
@@ -128,7 +138,7 @@ pub async fn run(pool: PgPool, config: TemporalConfig) {
         )
         .await;
         let pending = sqlx::query_scalar::<_, bool>(
-            "select exists(select 1 from capability_preparation where state='pending')",
+            "select exists(select 1 from capability_preparation where state='pending') or exists(select 1 from session_fork_delivery d join session_metadata s using(session_id) where s.fork_state='pending' and s.deletion_id is null)",
         )
         .fetch_one(&pool)
         .await

@@ -22,7 +22,7 @@ import { useAssistantCopyInterception } from "@hooks/useAssistantCopyInterceptio
 import type { CommandDescriptor } from "../../../../../slices/runtime/runtimeOpenApi";
 import type { ThreadMessage } from "@rework/types/thread";
 import type { SessionAttachment } from "@rework/types/attachments";
-import { isInlineHttpFailure } from "@rework/utils/traceUtils";
+import { chatFailureMessages, isInlineHttpFailure } from "@rework/utils/traceUtils";
 import { HitlPrompt, type HitlQuestionState } from "@shared/molecules/HitlPrompt/HitlPrompt.tsx";
 import { HitlAnswerSummary } from "@shared/molecules/HitlAnswerSummary/HitlAnswerSummary";
 import { UserTurn } from "@shared/organisms/UserTurn/UserTurn";
@@ -30,11 +30,15 @@ import { AssistantTurn } from "@shared/organisms/AssistantTurn/AssistantTurn";
 import { ChatMessagesArea } from "@shared/organisms/ChatMessagesArea/ChatMessagesArea";
 import type { SkillSummary } from "../../../../../slices/controlPlane/controlPlaneOpenApi";
 import { hitlResponseKey } from "../toThreadMessages";
+import { TraceIncidentShare } from "../TraceIncidentShare";
 import { ContentPolicyNotice, TechnicalFailureNotice } from "./ContentPolicyNotice";
 import type { MentionableAgent } from "@rework/utils/agentMentions";
 
 interface ConversationThreadProps {
   readOnly?: boolean;
+  onFork?: (exchangeId: string) => void;
+  forkBusy?: boolean;
+  traceConsentSpaceId?: string;
   onRetryHitlAvailability?: () => void;
   onRetryPendingMessage?: (messageId: string) => void;
   messages: ThreadMessage[];
@@ -77,6 +81,9 @@ interface ConversationThreadProps {
 // character typed, with cost scaling with conversation length (#2221).
 export const ConversationThread = memo(function ConversationThread({
   readOnly = false,
+  onFork,
+  forkBusy,
+  traceConsentSpaceId,
   onRetryHitlAvailability,
   onRetryPendingMessage,
   messages,
@@ -180,18 +187,16 @@ export const ConversationThread = memo(function ConversationThread({
             />
           );
         }
-        let policyError: (typeof msg.traceMessages)[number] | undefined;
-        for (const message of msg.traceMessages) {
-          if (message.channel === "error" && message.metadata?.content_notice) policyError = message;
-        }
-        const terminalError = policyError?.metadata?.support_error_ref
-          ? policyError
-          : msg.traceMessages.find((message) => message.channel === "error" && message.metadata?.support_error_ref);
+        const { policyError, terminalError } = chatFailureMessages(msg.traceMessages);
+        const errorRef = terminalError?.metadata?.support_error_ref;
         const contentNotice = policyError?.metadata?.content_notice;
         return (
           <Fragment key={msg.id}>
             <AssistantTurn
               text={msg.text}
+              forkExchangeId={msg.forkExchangeId}
+              onFork={onFork}
+              forkBusy={forkBusy}
               traceMessages={
                 policyError ? msg.traceMessages.filter((message) => message !== policyError) : msg.traceMessages
               }
@@ -214,6 +219,15 @@ export const ConversationThread = memo(function ConversationThread({
             )}
             {!contentNotice && terminalError && isInlineHttpFailure(terminalError.metadata?.trace_failure_category) && (
               <TechnicalFailureNotice category={terminalError.metadata?.trace_failure_category} />
+            )}
+            {traceConsentSpaceId && terminalError?.session_id && errorRef && (
+              <TraceIncidentShare
+                key={errorRef}
+                spaceId={traceConsentSpaceId}
+                sessionId={terminalError.session_id}
+                errorRef={errorRef}
+                turnPending={isStreaming}
+              />
             )}
           </Fragment>
         );

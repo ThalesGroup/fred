@@ -29,11 +29,20 @@ interface WebResearchToolDetailProps {
   target: string;
   /** Null while the call is still running. */
   result: WebResearchTraceResult | null;
+  localLinksAsText?: boolean;
 }
 
-function ExternalLink({ url, children }: { url: string; children: ReactNode }) {
+function ExternalLink({
+  url,
+  children,
+  localLinksAsText,
+}: {
+  url: string;
+  children: ReactNode;
+  localLinksAsText: boolean;
+}) {
   const href = safeHttpUrl(url);
-  if (!href) return <span>{children}</span>;
+  if (!href || (localLinksAsText && new URL(href).origin === window.location.origin)) return <span>{children}</span>;
   return (
     <a href={href} target="_blank" rel="noopener noreferrer" className={webStyles.link}>
       {children}
@@ -50,13 +59,15 @@ function useErrorText(): (code: string) => string {
     });
 }
 
-function PageItem({ page }: { page: WebResearchPage }) {
+function PageItem({ page, localLinksAsText }: { page: WebResearchPage; localLinksAsText: boolean }) {
   const { t } = useTranslation();
   const errorText = useErrorText();
   const host = hostOf(page.url);
   return (
     <li className={webStyles.page}>
-      <ExternalLink url={page.url}>{page.title || host}</ExternalLink>
+      <ExternalLink url={page.url} localLinksAsText={localLinksAsText}>
+        {page.title || host}
+      </ExternalLink>
       <span className={webStyles.host}>{host}</span>
       {page.errorCode ? (
         <span className={webStyles.pageError}>{errorText(page.errorCode)}</span>
@@ -77,7 +88,7 @@ function PageItem({ page }: { page: WebResearchPage }) {
 }
 
 /** Curated view for native web research: what was searched or read, then each page found. */
-export function WebResearchToolDetail({ kind, target, result }: WebResearchToolDetailProps) {
+export function WebResearchToolDetail({ kind, target, result, localLinksAsText = false }: WebResearchToolDetailProps) {
   const { t } = useTranslation();
   const errorText = useErrorText();
   return (
@@ -88,7 +99,9 @@ export function WebResearchToolDetail({ kind, target, result }: WebResearchToolD
             {t(kind === "fetchUrl" ? "rework.chatTrace.webResearch.page" : "rework.chatTrace.webResearch.query")}
           </p>
           {kind === "fetchUrl" ? (
-            <ExternalLink url={target}>{target}</ExternalLink>
+            <ExternalLink url={target} localLinksAsText={localLinksAsText}>
+              {target}
+            </ExternalLink>
           ) : (
             <p className={webStyles.query}>{target}</p>
           )}
@@ -124,7 +137,7 @@ export function WebResearchToolDetail({ kind, target, result }: WebResearchToolD
           ) : (
             <ol className={webStyles.pages}>
               {result.pages.map((page, index) => (
-                <PageItem key={`${index}-${page.url}`} page={page} />
+                <PageItem key={`${index}-${page.url}`} page={page} localLinksAsText={localLinksAsText} />
               ))}
             </ol>
           )}

@@ -289,3 +289,48 @@ it("starts a new draft from current defaults without restoring prior choices", (
   expect(latest.agentConfigurationRevision).toBe(4);
   expect(latest.documentSelection?.folderIds).toEqual(["library"]);
 });
+
+it("restores copied settings, constrains the RAG scope, and preserves later choices on reload", () => {
+  const controls = [
+    { capability_id: "search", widget: "rag_scope", params: { options: ["general_only"], default: "general_only" } },
+  ];
+  render("copy", models, controls);
+  act(() => latest.acceptPreparation(9, controls));
+  act(() =>
+    latest.restoreForkSettings(
+      {
+        model_choice: first,
+        reasoning: true,
+        ask_user: false,
+        search_policy: "semantic",
+        search_rag_scope: "corpus_only",
+        selected_document_uids: ["doc"],
+      },
+      models,
+    ),
+  );
+  expect(latest.chatProfileId).toBe(modelChoiceKey(first));
+  expect(latest.reasoning).toBe(true);
+  expect(latest.askUser).toBe(false);
+  expect(latest.searchPolicy).toBe("semantic");
+  expect(latest.ragScope).toBe("general_only");
+  expect(latest.documentSelection).toEqual({ folderIds: [], documentIds: ["doc"] });
+  expect(latest.agentConfigurationRevision).toBe(9);
+  act(() => latest.setReasoning(false));
+  act(() => latest.reset("copy", controls));
+  act(() => latest.restoreForkSettings({ reasoning: true }, models));
+  expect(latest.reasoning).toBe(false);
+});
+
+it.each(["removed", "denied"])("falls back visibly when the copied model is %s", (kind) => {
+  const dropped = vi.fn();
+  const facts = {
+    ...models,
+    offers: kind === "removed" ? [] : models.offers.map((row) => ({ ...row, permitted: false })),
+  };
+  act(() => root.render(<Host session="copy" facts={facts} controls={[]} onChoiceDropped={dropped} />));
+  act(() => latest.restoreForkSettings({ model_choice: first, reasoning: true }, facts));
+  expect(latest.chatProfileId).toBeNull();
+  expect(latest.reasoning).toBe(false);
+  expect(dropped).toHaveBeenCalledTimes(1);
+});

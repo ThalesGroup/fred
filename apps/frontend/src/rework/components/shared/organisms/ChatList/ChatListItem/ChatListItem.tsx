@@ -13,6 +13,8 @@
 // limitations under the License.
 
 import { DeleteIconButton } from "@shared/atoms/DeleteIconButton/DeleteIconButton.tsx";
+import Icon from "@shared/atoms/Icon/Icon";
+import type { ForkState } from "../../../../../../slices/controlPlane/controlPlaneOpenApi";
 import { ThinkingDots } from "@shared/atoms/ThinkingDots/ThinkingDots";
 import { useSessionUnread, useTurnStatus } from "@core/hooks/backgroundTurns";
 import React, { useId } from "react";
@@ -24,6 +26,7 @@ import styles from "./ChatListItem.module.scss";
 
 interface ChatListItemProps {
   sessionId: string;
+  forkState?: ForkState;
   href: string;
   label: string;
   agentName?: string;
@@ -35,6 +38,7 @@ interface ChatListItemProps {
 
 export function ChatListItem({
   sessionId,
+  forkState,
   href,
   label,
   agentName,
@@ -62,6 +66,7 @@ export function ChatListItem({
     >
       <div className={styles.chatDescription} data-read-only={agentDeleted}>
         <div className={styles.title} data-unread={unread}>
+          {forkState && <Icon category="outlined" type="fork_right" accessibleName={t("chatbot.fork.conversation")} />}
           {label}
           {unread && <span className={styles.accessibleStatus}>{t("rework.sidebar.chatList.unread")}</span>}
         </div>
@@ -78,14 +83,19 @@ export function ChatListItem({
             {dateLabel && <span className={styles.dateLabel}>{dateLabel}</span>}
           </div>
         )}
+        {forkState && forkState !== "ready" && (
+          <span className={styles.awaitingInput}>{t(`chatbot.fork.${forkState}`)}</span>
+        )}
         {turnStatus === "awaiting_input" && !agentDeleted && (
           <span className={styles.awaitingInput}>{t("rework.sidebar.chatList.awaitingInput")}</span>
         )}
       </div>
-      {turnStatus === "running" && (
+      {(turnStatus === "running" || forkState === "pending") && (
         <span className={styles.turnStatus}>
           <ThinkingDots size="small" />
-          <span className={styles.accessibleStatus}>{t("rework.sidebar.chatList.answering")}</span>
+          <span className={styles.accessibleStatus}>
+            {t(forkState === "pending" ? "chatbot.fork.pending" : "rework.sidebar.chatList.answering")}
+          </span>
         </span>
       )}
       {unread && turnStatus === null && (

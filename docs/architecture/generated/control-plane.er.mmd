@@ -157,6 +157,8 @@ erDiagram
 "control_plane.agent_memory_proposal" }o--|| "control_plane.agent_memory_note" : "note_id, agent_instance_id"
 "control_plane.business_process_workspace" |o--|| "control_plane.space" : "space_id"
 "control_plane.business_process_workspace_decision" }o--|| "control_plane.business_process_workspace" : "space_id"
+"control_plane.session_fork_delivery" |o--|| "control_plane.session_metadata" : "session_id"
+"control_plane.session_fork_file" }o--|| "control_plane.session_metadata" : "target_session_id"
 
 "control_plane.deletion" {
   uuid id
@@ -755,6 +757,12 @@ erDiagram
   uuid title_attempt
   uuid parent_session_id
   text parent_exchange_id
+  uuid fork_source_session_id
+  text fork_source_exchange_id
+  text fork_state
+  uuid fork_attempt_id
+  text fork_error
+  text__ fork_warnings
 }
 "control_plane.embedded_agent_conversation" {
   uuid session_id FK
@@ -815,6 +823,9 @@ erDiagram
   jsonb incidents
   timestamp_with_time_zone updated_at
   timestamp_with_time_zone expires_at
+  text actor_subject
+  text source
+  text source_note
 }
 "control_plane.conversation_trace_object" {
   varchar_32_ ref
@@ -1238,4 +1249,25 @@ erDiagram
   boolean available
   text encrypted_credential
   uuid corpus_generation
+}
+"control_plane.session_fork_delivery" {
+  uuid session_id FK
+  timestamp_with_time_zone deadline_at
+  timestamp_with_time_zone due_at
+  uuid dispatch_owner
+  timestamp_with_time_zone dispatch_until
+  timestamp_with_time_zone delivered_at
+  text run_id
+}
+"control_plane.session_fork_file" {
+  uuid target_session_id FK
+  uuid source_document_id
+  uuid source_content_id
+  uuid upload_id
+  uuid target_document_id
+  uuid target_content_id
+  text target_path
+  uuid source_primary_content_id
+  uuid target_primary_content_id
+  text unavailable_code
 }

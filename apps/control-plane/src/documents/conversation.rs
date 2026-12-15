@@ -135,7 +135,7 @@ impl<'a> BoundWriter<'a> {
     async fn transaction(&self, storage: &Storage) -> AppResult<Transaction<'static, Postgres>> {
         let mut tx = crate::spaces::storage_transaction(&storage.pool, self.space, true).await?;
         // One conversation's bounded inventory is coordinated here; unrelated users proceed.
-        sqlx::query_scalar::<_, Uuid>("select m.session_id from session_metadata m join space s on s.id=m.space_id where m.session_id=$1 and m.space_id=$2 and m.user_id=$3 and m.agent_instance_id=$4 and m.deletion_id is null and s.deletion_id is null for update of m")
+        sqlx::query_scalar::<_, Uuid>("select m.session_id from session_metadata m join space s on s.id=m.space_id where m.session_id=$1 and m.space_id=$2 and m.user_id=$3 and m.agent_instance_id=$4 and m.deletion_id is null and (m.fork_state is null or m.fork_state='ready') and s.deletion_id is null for update of m")
             .bind(self.session).bind(self.space).bind(self.person).bind(self.agent)
             .fetch_optional(&mut *tx).await?.ok_or(AppError::NotFound)?;
         Ok(tx)
@@ -216,12 +216,12 @@ async fn file_write_target(
 }
 
 #[derive(sqlx::FromRow)]
-struct Attempt {
-    id: Uuid,
-    target_document_id: Uuid,
-    content_id: Option<Uuid>,
-    status: String,
-    object_key: String,
+pub(crate) struct OutputAttempt {
+    pub(crate) id: Uuid,
+    pub(crate) target_document_id: Uuid,
+    pub(crate) content_id: Option<Uuid>,
+    pub(crate) status: String,
+    pub(crate) object_key: String,
     session_id: Uuid,
     space_id: Uuid,
     parent_path: String,
@@ -311,6 +311,17 @@ async fn write_conversation_file(
     outcome.map(Json)
 }
 
+/// Placement is checked by the owning domain before entering the shared journal primitives.
+pub(crate) struct OutputWrite<'a> {
+    pub person: &'a str,
+    pub space: Uuid,
+    pub session: Uuid,
+    pub parent: &'a str,
+    pub name: &'a str,
+    pub expected_content_id: Option<Uuid>,
+    pub source_content_id: Option<Uuid>,
+}
+
 impl Storage {
     async fn reserve_output(
         &self,
@@ -320,20 +331,49 @@ impl Storage {
         parent: &str,
         name: &str,
         file: &upload::Spool,
-    ) -> AppResult<Attempt> {
+    ) -> AppResult<OutputAttempt> {
         let mut tx = writer.transaction(self).await?;
-        let purpose = if query.source_content_id.is_some() {
+        let row = self
+            .reserve_output_tx(
+                &mut tx,
+                &OutputWrite {
+                    person: writer.person,
+                    space: writer.space,
+                    session: writer.session,
+                    parent,
+                    name,
+                    expected_content_id: query.expected_content_id,
+                    source_content_id: query.source_content_id,
+                },
+                key,
+                &file.metadata(),
+            )
+            .await?;
+        tx.commit().await?;
+        Ok(row)
+    }
+
+    pub(crate) async fn reserve_output_tx(
+        &self,
+        tx: &mut Transaction<'_, Postgres>,
+        writer: &OutputWrite<'_>,
+        key: Uuid,
+        file: &super::models::FileMetadata,
+    ) -> AppResult<OutputAttempt> {
+        let parent = writer.parent;
+        let name = writer.name;
+        let purpose = if writer.source_content_id.is_some() {
             "preview"
         } else {
             "output"
         };
-        let expected = query.source_content_id.or(query.expected_content_id);
-        let prior: Option<Attempt> = sqlx::query_as(
+        let expected = writer.source_content_id.or(writer.expected_content_id);
+        let prior: Option<OutputAttempt> = sqlx::query_as(
             "select * from document_upload where actor=$1 and request_key=$2 and purpose<>'source'",
         )
         .bind(writer.person)
         .bind(key)
-        .fetch_optional(&mut *tx)
+        .fetch_optional(&mut **tx)
         .await?;
         if let Some(prior) = prior {
             if prior.session_id != writer.session
@@ -342,7 +382,7 @@ impl Storage {
                 || prior.name != name
                 || prior.mime != file.mime
                 || prior.size != file.size
-                || prior.sha256 != file.sha256()
+                || prior.sha256 != file.sha256
                 || prior.purpose != purpose
                 || prior.expected_content_id != expected
             {
@@ -364,13 +404,13 @@ impl Storage {
             "select * from space where id=$1 and deletion_id is null",
         )
         .bind(writer.space)
-        .fetch_one(&mut *tx)
+        .fetch_one(&mut **tx)
         .await?
         .into();
         let (owner, _) = self.quota(&placement)?;
-        self.ensure_budgets(&mut tx, &placement).await?;
+        self.ensure_budgets(tx, &placement).await?;
         let existing: Option<(Uuid,Option<Uuid>)> = sqlx::query_as("select id,current_content_id from document where space_id=$1 and session_id=$2 and parent_path=$3 and name=$4 and purpose='output' and deletion_id is null for update")
-            .bind(writer.space).bind(writer.session).bind(parent).bind(name).fetch_optional(&mut *tx).await?;
+            .bind(writer.space).bind(writer.session).bind(parent).bind(name).fetch_optional(&mut **tx).await?;
         if existing.and_then(|r| r.1) != expected || (purpose == "preview" && expected.is_none()) {
             return Err(conflict(
                 "content_changed",
@@ -383,14 +423,14 @@ impl Storage {
             let id = Uuid::new_v4();
             // The database runs local and organization used-byte accounting.
             sqlx::query("insert into document(id,space_id,session_id,name,parent_path,purpose,created_by,quota_owner) values($1,$2,$3,$4,$5,'output',$6,$7)")
-                .bind(id).bind(writer.space).bind(writer.session).bind(name).bind(parent).bind(writer.person).bind(owner).execute(&mut *tx).await?;
+                .bind(id).bind(writer.space).bind(writer.session).bind(name).bind(parent).bind(writer.person).bind(owner).execute(&mut **tx).await?;
             id
         };
         let old_size: i64 = sqlx::query_scalar(
             "select coalesce((select size from document_content where id=$1),0)",
         )
         .bind(expected)
-        .fetch_one(&mut *tx)
+        .fetch_one(&mut **tx)
         .await?;
         let reserved = if purpose == "preview" {
             0
@@ -398,9 +438,9 @@ impl Storage {
             (file.size - old_size).max(0)
         };
         let (count,bytes):(i64,i64) = sqlx::query_as("select count(*),coalesce(sum(c.size),0)::bigint from document d left join document_content c on c.id=d.current_content_id where d.session_id=$1 and d.purpose='output' and d.deletion_id is null and (d.current_content_id is not null or d.id=$2 or exists(select 1 from document_upload u where u.target_document_id=d.id and u.status='pending'))")
-            .bind(writer.session).bind(doc).fetch_one(&mut *tx).await?;
+            .bind(writer.session).bind(doc).fetch_one(&mut **tx).await?;
         let pending: i64 = sqlx::query_scalar("select coalesce(sum(reserved_bytes),0)::bigint from document_upload where session_id=$1 and purpose='output' and status='pending'")
-            .bind(writer.session).fetch_one(&mut *tx).await?;
+            .bind(writer.session).fetch_one(&mut **tx).await?;
         if count > i64::from(self.config.limits.conversation_files)
             || reserved
                 > self
@@ -411,7 +451,7 @@ impl Storage {
         {
             return Err(invalid("The conversation deliverable budget is exhausted"));
         }
-        self.require_cleanup_capacity(&mut *tx).await?;
+        self.require_cleanup_capacity(&mut **tx).await?;
         let id = Uuid::new_v4();
         let object_key = format!("{}{id}/input/{}", self.prefix, file.name);
         if object_key.len() > 1024 {
@@ -421,8 +461,7 @@ impl Storage {
         }
         // The database runs local and organization reservation accounting.
         let row=sqlx::query_as("insert into document_upload(id,request_key,actor,organization_id,space_id,session_id,quota_owner,name,parent_path,mime,size,sha256,object_key,status,expires_at,put_pending,target_document_id,expected_content_id,purpose,reserved_bytes) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,'pending',clock_timestamp()+make_interval(secs=>$14),true,$15,$16,$17,$18) returning *")
-            .bind(id).bind(key).bind(writer.person).bind(placement.organization).bind(writer.space).bind(writer.session).bind(owner).bind(name).bind(parent).bind(&file.mime).bind(file.size).bind(file.sha256()).bind(object_key).bind(self.config.limits.lease_seconds() as f64).bind(doc).bind(expected).bind(purpose).bind(reserved).fetch_one(&mut *tx).await?;
-        tx.commit().await?;
+            .bind(id).bind(key).bind(writer.person).bind(placement.organization).bind(writer.space).bind(writer.session).bind(owner).bind(name).bind(parent).bind(&file.mime).bind(file.size).bind(&file.sha256).bind(object_key).bind(self.config.limits.lease_seconds() as f64).bind(doc).bind(expected).bind(purpose).bind(reserved).fetch_one(&mut **tx).await?;
         Ok(row)
     }
 
@@ -430,11 +469,24 @@ impl Storage {
         &self,
         writer: &BoundWriter<'_>,
         query: &WriteQuery,
-        attempt: &Attempt,
+        attempt: &OutputAttempt,
     ) -> AppResult<FileWrite> {
         let mut tx = writer.transaction(self).await?;
+        let result = self
+            .publish_output_tx(&mut tx, query.source_content_id, attempt)
+            .await?;
+        tx.commit().await?;
+        Ok(result)
+    }
+
+    pub(crate) async fn publish_output_tx(
+        &self,
+        tx: &mut Transaction<'_, Postgres>,
+        source_content_id: Option<Uuid>,
+        attempt: &OutputAttempt,
+    ) -> AppResult<FileWrite> {
         let current: Option<Uuid> = sqlx::query_scalar("select current_content_id from document where id=$1 and deletion_id is null for update")
-            .bind(attempt.target_document_id).fetch_one(&mut *tx).await?;
+            .bind(attempt.target_document_id).fetch_one(&mut **tx).await?;
         if current != attempt.expected_content_id {
             return Err(conflict(
                 "content_changed",
@@ -443,7 +495,7 @@ impl Storage {
         }
         // The database runs local and organization reservation accounting.
         let count=sqlx::query("update document_upload set status='stored',completed_at=clock_timestamp() where id=$1 and status='pending' and not put_pending and expires_at>clock_timestamp()")
-            .bind(attempt.id).execute(&mut *tx).await?.rows_affected();
+            .bind(attempt.id).execute(&mut **tx).await?.rows_affected();
         if count != 1 {
             return Err(conflict(
                 "upload_expired",
@@ -451,19 +503,18 @@ impl Storage {
             ));
         }
         sqlx::query("insert into document_content(id,document_id,kind,source_content_id,object_key,mime,size,sha256,published_at) values($1,$2,$3,$4,$5,$6,$7,$8,clock_timestamp())")
-            .bind(attempt.id).bind(attempt.target_document_id).bind(if query.source_content_id.is_some() {"preview"} else {"primary"}).bind(query.source_content_id)
-            .bind(&attempt.object_key).bind(&attempt.mime).bind(attempt.size).bind(&attempt.sha256).execute(&mut *tx).await?;
-        if query.source_content_id.is_none() {
+            .bind(attempt.id).bind(attempt.target_document_id).bind(if source_content_id.is_some() {"preview"} else {"primary"}).bind(source_content_id)
+            .bind(&attempt.object_key).bind(&attempt.mime).bind(attempt.size).bind(&attempt.sha256).execute(&mut **tx).await?;
+        if source_content_id.is_none() {
             // The database adjusts used storage bytes and schedules obsolete content cleanup.
-            sqlx::query("update document set current_content_id=$2,updated_at=clock_timestamp() where id=$1").bind(attempt.target_document_id).bind(attempt.id).execute(&mut *tx).await?;
+            sqlx::query("update document set current_content_id=$2,updated_at=clock_timestamp() where id=$1").bind(attempt.target_document_id).bind(attempt.id).execute(&mut **tx).await?;
         }
         // The database runs local and organization reservation accounting.
         sqlx::query("update document_upload set content_id=$2 where id=$1")
             .bind(attempt.id)
             .bind(attempt.id)
-            .execute(&mut *tx)
+            .execute(&mut **tx)
             .await?;
-        tx.commit().await?;
         Ok(FileWrite {
             document_id: attempt.target_document_id,
             content_id: attempt.id,

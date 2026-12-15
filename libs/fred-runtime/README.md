@@ -87,6 +87,9 @@ instance, template and runtime; the local owner must match the authenticated
 person and the runtime must match this pod. Request query IDs confer no authority.
 The metadata response omits the person ID: its owner-scoped query is the
 Control Plane proof of that same bearer person's ownership.
+When metadata identifies a fork, private reads require its state to be `ready`;
+pending, failed or malformed fork metadata returns the same unavailable response.
+Control Plane metadata remains readable for fork status and sidebar display.
 
 No executable instance, template discovery, preparation or M4 resolver is involved.
 An instance's removal/disablement or an unusable template therefore does not deny
@@ -258,6 +261,13 @@ HTTP clients that connect agent tools to the Fred platform services:
 | `kf_workspace_client`         | Workspace and library management                                        |
 | `mcp_runtime` / `mcp_toolkit` | MCP server lifecycle and tool injection                                 |
 | `context_aware_tool`          | Tool base class that propagates the runtime context (user, team, token) |
+
+During tool execution, an HTTP 403 is a refused tool result, not a loss of the
+admitted turn. The operation remains blocked; another call can run with the same
+credentials and its existing resource checks. REST, outer MCP transport and native
+adapters use this rule regardless of denial headers, without exposing response
+bodies or retrying the refused operation. Admission, MCP discovery, HTTP 401,
+credential renewal and independent runtime stops retain their existing behavior.
 
 ---
 
@@ -510,6 +520,65 @@ before starting the pod: Alembic owns PostgreSQL history, pending chat updates a
 initializes its standalone checkpoint tables separately. No data conversion
 from team ancestry is provided. The unused history-to-owner backfill helper has
 been removed; invocation writes supply retention metadata directly.
+
+Successful final replies from managed SQL turns retain their exact committed root
+checkpoint, selected composer settings, exact admitted attachment versions and
+capability-owned editor manifests in private history columns when that checkpoint
+is still available. The history transaction uses the existing active-turn fence, independently of
+diagnostic collection. PostgreSQL enforces the checkpoint reference; deleting
+that checkpoint clears the reference without deleting the transcript. These
+columns prepare runtime continuation for conversation branching. Saved settings
+describe prior choices and grant no authority to a later turn.
+
+An internal SQL copy primitive preserves the selected checkpoint ancestry and
+transcript prefix atomically, with a private commit receipt for retries after
+source deletion. Its bounded resource plan reads only retained typed references;
+explicit Control Plane copy results remap history and checkpoints in that same
+transaction. Admitted attachments include uncited files. Retained writable-document
+cards reconstruct independent Markdown records; arbitrary prose and tool arguments
+remain unchanged. The receipt binds the complete mappings and retained cards.
+Unversioned legacy references can be unavailable; shared Drive references retain
+their current authorization. Word Template and PowerPoint Builder capture their
+materialized editing state at reply finalization. Their immutable binary assets
+use private conversation namespaces, deduplicated by digest within each namespace,
+and the existing object write fence and purge. Object transfers precede the SQL
+transaction; restoration uses the capability's own stores in that transaction.
+All retained reply manifests travel with the prefix so earlier replies can be
+forked again. Capture failure preserves the transcript but withholds its fork
+anchor.
+
+The existing preparation worker also runs `PrepareConversationFork`. It reads
+canonical work from Control Plane, takes the existing target active-turn lease,
+copies exact files and capability objects, then commits history, checkpoints and
+editing state in one SQL transaction. No model or tool runs during preparation.
+Its private receipt retains bounded warnings, so a restarted worker can verify
+the target and reconfirm after source erasure without reconstructing the plan.
+Control Plane's derived file readiness must also pass: copied attachments need a
+published, retrievable generation before the conversation can become ready.
+Missing sources produce warnings; quota refusal, invalid snapshots and failed
+ingestion refuse completion. An explicit retry reuses file receipts and retries
+failed ingestion. Retirement and superseded attempts never reopen the target.
+
+This worker shares the existing Temporal queue, workload identity, HTTP transport,
+heartbeat and two-activity concurrency bound with capability preparation. The
+native `fred_agents --mode worker` entrypoint supplies the existing writable-document
+restore function. The native API opts into fork support through application
+composition; it advertises support only with the existing scheduler, Control Plane
+connection, workload identity and durable SQL stores available. Extension pods do
+not advertise this worker contract by default.
+
+History projects `metadata.forkable` and typed `metadata.fork_settings` from the
+private reply anchor. A final streaming event advertises eligibility only after
+history commits. Capture or persistence failure leaves the reply non-forkable.
+Private checkpoint IDs and editor manifests never enter these public fields.
+The saved composer choices grant no authority: a new turn uses current Control
+Plane admission, model offers and resource access. Local checks do not replace
+deployed end-to-end reception.
+
+Each private capability namespace is bounded to 128 MiB and 10,000 objects;
+manifests are bounded to 8 MiB. Fork preparation also bounds the union of retained
+objects across the copied prefix to 128 MiB. These limits can make a capture or
+copy unavailable; they never authorize substituting a newer editor state.
 
 ## Control Plane managed MCP
 

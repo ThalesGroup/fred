@@ -23,6 +23,7 @@ import { useWorkingOrganization } from "@core/hooks/useWorkingOrganization";
 import { isOrganizationAdminRoute } from "@core/utils/adminRoutes";
 import SpaceUpLink from "../SpaceUpLink/SpaceUpLink.tsx";
 import { useOrganizationSupervisionAccess } from "@core/hooks/useOrganizationSupervisionAccess";
+import { useConversationTraceAccess } from "@core/hooks/useConversationTraceAccess";
 import { useOrganizationOwner } from "@core/hooks/useOrganizationOwner";
 import { useManagerPlatformAdmin } from "@core/hooks/useManagerPlatformAdmin";
 import { useSelfTestAccess } from "@core/hooks/useSelfTestAccess";
@@ -40,9 +41,15 @@ function BusinessAdminNavbar() {
   const { pathname } = useLocation();
   const capabilities = useUserCapabilities(isOrganizationAdminRoute(pathname));
   const organization = useOrganizationOwner();
+  const trace = useConversationTraceAccess();
   const supervision = useOrganizationSupervisionAccess();
   const pages = organizationOwnerPages({
-    capabilities: { ...capabilities, canManageFeatures: organization.isOwner },
+    capabilities: {
+      ...capabilities,
+      canManageFeatures: organization.isOwner,
+      canManageConversationTraces: trace.canRead,
+      canConfigureConversationTraces: trace.canManage,
+    },
     supervision: supervision.offered,
     platformAccessEnabled: !!getConfig()?.platform_access_enabled,
   });
@@ -80,7 +87,18 @@ function BackToOrganization() {
 function AdminSpaceHeader({ current }: { current: AdminSpace }) {
   const { t } = useTranslation();
   const manager = useManagerPlatformAdmin();
-  const { organization, organizations, selectOrganization } = useOrganizationSupervisionAccess();
+  const supervision = useOrganizationSupervisionAccess();
+  const working = useWorkingOrganization();
+  const { pathname } = useLocation();
+  const traceRoute = /^\/admin\/(conversation-traces|observers)(\/|$)/.test(pathname);
+  const { organization, organizations, selectOrganization } = traceRoute
+    ? {
+        ...working,
+        organizations: working.memberships.isError
+          ? []
+          : (working.memberships.currentData?.filter((space) => space.kind === "organization") ?? []),
+      }
+    : supervision;
   // Small line: the section; big line: whose administration.
   const identity: SpaceHeaderProps = {
     eyebrow: t("rework.sidebar.admin.title"),
@@ -94,6 +112,16 @@ function AdminSpaceHeader({ current }: { current: AdminSpace }) {
         organizations={organizations}
         organizationId={organization?.id}
         onSelectOrganization={selectOrganization}
+        organizationHome={
+          traceRoute
+            ? (selected) =>
+                selected.roles.includes("organization_observer")
+                  ? "/admin/conversation-traces"
+                  : selected.roles.includes("organization_admin")
+                    ? "/admin/conversation-traces/settings"
+                    : "/unauthorized"
+            : undefined
+        }
         platformAdmin={manager.isAdmin}
       />
     );

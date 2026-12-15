@@ -9,13 +9,17 @@ import json
 from collections.abc import AsyncGenerator, AsyncIterator, Generator, Iterator
 from contextlib import aclosing, closing
 from typing import cast
+from unittest.mock import Mock
 
 import httpx
 import pytest
 from fred_core.common import ModelConfiguration
 from fred_core.model import http_clients
 from fred_core.model.factory import get_model
+from fred_core.model.http_capture import HttpAttempt, active_http_capture
+from fred_core.model.sse_relay import RelayFrameOrigin, get_relay_frame_origin
 from fred_core.model.streamed_tool_call_ids import _ToolCallEvents
+from langchain_core.load import dumps
 from langchain_core.messages import AIMessageChunk, HumanMessage, ToolMessage
 from langchain_openai import ChatOpenAI
 from openai import _base_client as openai_client
@@ -182,6 +186,82 @@ def test_intermediate_usage_is_ignored_and_final_usage_is_preserved() -> None:
     assert "usage" not in json.loads(first.removeprefix(b"data: "))
     assert "usage" not in json.loads(second.removeprefix(b"data: "))
     assert json.loads(final.removeprefix(b"data: "))["usage"] == final_usage
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("provider", ["openai", "azure-openai"])
+async def test_relay_origin_follows_sdk_frames_with_fragmentation_and_read_ahead(
+    upstream: _Upstream,
+    monkeypatch: pytest.MonkeyPatch,
+    provider: str,
+) -> None:
+    repeated = _event({"content": "same"}).replace(b"\n", b"\r\n")
+    final = _event(
+        {"content": "done"},
+        "stop",
+        usage={"prompt_tokens": 10, "completion_tokens": 3, "total_tokens": 13},
+    )
+    upstream.parts = (
+        b": heartbeat\r\n\r\n" + repeated[:-1],
+        repeated[-1:] + repeated + final + b"data: [DONE]\n\n",
+    )
+
+    def begin(request: httpx.Request) -> Mock:
+        prompt = json.loads(request.content)["messages"][-1]["content"]
+        attempt = Mock(spec=HttpAttempt, ref=prompt)
+        attempt.sse_chunk.side_effect = (101, 202) if prompt == "first" else (303, 404)
+        return attempt
+
+    capture = Mock()
+    capture.begin.side_effect = begin
+    if provider == "azure-openai":
+        monkeypatch.setenv("AZURE_OPENAI_API_KEY", "test-key")
+        model = get_model(
+            ModelConfiguration(
+                provider=provider,
+                name="mistral-medium-test",
+                settings={
+                    "azure_endpoint": "https://azure.example",
+                    "azure_openai_api_version": "2024-06-01",
+                    "stream_chunk_timeout": 2,
+                },
+            )
+        )
+    else:
+        model = _model(stream_chunk_timeout=2)
+
+    async def consume(prompt: str):
+        return [chunk async for chunk in model.astream(prompt)]
+
+    token = active_http_capture.set(capture)
+    try:
+        first, second = await asyncio.gather(consume("first"), consume("second"))
+    finally:
+        active_http_capture.reset(token)
+
+    for chunks, ref, timestamps in (
+        (first, "first", (101, 202, 202)),
+        (second, "second", (303, 404, 404)),
+    ):
+        text = [chunk for chunk in chunks if chunk.content]
+        assert [chunk.content for chunk in text] == ["same", "same", "done"]
+        assert [get_relay_frame_origin(chunk) for chunk in text] == [
+            RelayFrameOrigin(ref, index, at)
+            for index, at in enumerate(timestamps, start=1)
+        ]
+        assert not any(
+            get_relay_frame_origin(chunk) for chunk in chunks if not chunk.content
+        )
+        assert "_fred_relay_frame_origin" not in text[0].model_dump()
+        assert "_fred_relay_frame_origin" not in dumps(text[0])
+
+    uncaptured = await consume("uncaptured")
+    assert [chunk.content for chunk in uncaptured if chunk.content] == [
+        "same",
+        "same",
+        "done",
+    ]
+    assert not any(get_relay_frame_origin(chunk) for chunk in uncaptured)
 
 
 @pytest.mark.parametrize("done", [False, True])

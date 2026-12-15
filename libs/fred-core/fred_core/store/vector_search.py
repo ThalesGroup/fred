@@ -58,6 +58,9 @@ class VectorSearchHit(BaseModel):
 
     # Identity
     uid: str = Field(..., description="Document UID")
+    unavailable: bool = (
+        False  # Historical citation retained without an actionable file.
+    )
     title: str
     author: Optional[str] = None
     created: Optional[str] = None
@@ -65,6 +68,12 @@ class VectorSearchHit(BaseModel):
 
     # File/source
     file_name: Optional[str] = None
+    folder_path: Optional[str] = Field(
+        default=None, description="Current human-readable corpus folder path, from SQL"
+    )
+    is_attachment: bool = Field(
+        default=False, description="Verified source belongs to the conversation"
+    )
     file_path: Optional[str] = None
     repository: Optional[str] = None
     pull_location: Optional[str] = None

@@ -1037,12 +1037,26 @@
     }
   },
   "chatbot": {
+    "fork": {
+      "conversation": "Branched conversation",
+      "action": "Branch from this reply",
+      "pending": "Preparing conversation…",
+      "failed": "The conversation could not be prepared.",
+      "retry": "Retry preparation",
+      "snapshotUnavailable": "This reply is no longer available for branching. Choose another reply.",
+      "requestFailed": "Could not create the branch. Please try again.",
+      "warnings": "Some source files are unavailable in this copy.",
+      "source": "Branched from: {{title}}",
+      "sourceUntitled": "Original conversation",
+      "sourceUnavailable": "Original conversation unavailable"
+    },
     "agentConfigurationChanged": "The agent has been modified since this conversation started. You can no longer continue this conversation. Please start a new conversation to use the latest version of the agent.",
     "artifactLinks": {
       "ariaLabel": "Generated files",
       "downloadAria": "Download {{name}}",
       "downloadFailed": "Could not download {{name}}",
       "fallbackName": "Download",
+      "unavailable": "unavailable",
       "citationAria": "Open source “{{name}}” ({{host}}) in a new tab"
     },
     "commandTurn": {
@@ -1093,6 +1107,9 @@
     "hideNavPanel": "Hide navigation panel",
     "showNavPanel": "Show navigation panel",
     "sourceDetails": {
+      "attachment": "Attachment",
+      "origin": "Origin",
+      "folder": "Folder",
       "title": "Document",
       "information": "Document information",
       "file": "File",
@@ -1104,6 +1121,7 @@
       "repository": "Repository",
       "extract": "Extract",
       "openDocument": "Open document",
+      "unavailable": "The file is no longer available. The excerpt from this reply is preserved.",
       "sourceLabel": "Source {{index}}: {{title}}",
       "documentTitle": "Title"
     },
@@ -2277,7 +2295,11 @@
           "selected": "Selected outcomes",
           "others": "Other outcomes",
           "empty": "No matching outcomes",
-          "apply": "Apply"
+          "apply": "Apply",
+          "errors": "Errors",
+          "normal": "Normal operation",
+          "unknown": "Undetermined status",
+          "selectAll": "Select all"
         },
         "flushCaptures": "Delete all captures",
         "flushTitle": "Delete all captured diagnostics?",
@@ -2297,6 +2319,10 @@
           "shared_content": {
             "label": "Full export",
             "help": "Includes full evidence where consent covers it and masked copies elsewhere."
+          },
+          "metadata_only": {
+            "label": "Metadata only",
+            "help": "Identifiers, outcomes and timings without message content."
           }
         },
         "exportPreparing": "Preparing ZIP...",
@@ -2368,7 +2394,7 @@
         "supportErrorRef": "Support error reference",
         "traceId": "Trace ID",
         "spanId": "Span ID",
-        "callIds": "Call identifiers",
+        "callIds": "Call IDs ({{count}})",
         "callId": "call ID",
         "notFound": "This conversation trace is unavailable.",
         "inspectorError": "The conversation trace could not be loaded.",
@@ -2382,8 +2408,7 @@
         "historyUnavailable": "Saved history is unavailable.",
         "access": {
           "masked": "Masked",
-          "shared": "Shared",
-          "local": "Local access"
+          "shared": "Shared"
         },
         "historyRoles": {
           "user": "User",
@@ -2454,7 +2479,10 @@
             "complete": "Complete",
             "partial": "Partial",
             "unavailable": "Unavailable"
-          }
+          },
+          "originalArguments": "Original arguments",
+          "sentArguments": "Sent arguments",
+          "effectiveArgumentsUnavailable": "The arguments could not be extracted from this HTTP capture."
         },
         "model": {
           "input": "LangChain invocation",
@@ -2488,10 +2516,10 @@
           "evidenceTitle": "Model call evidence",
           "langchainTab": "LangChain",
           "title": "Model HTTP exchange",
-          "exchangeTab": "HTTP exchange",
+          "exchangeTab": "HTTP",
           "sseTab": "SSE stream",
           "evidenceTabs": "Model call evidence",
-          "modelCall": "Model call",
+          "modelCall": "LLM call",
           "attempt": "Attempt {{number}}",
           "noStatus": "No response headers",
           "model": "Effective model",
@@ -2499,7 +2527,7 @@
           "duration": "HTTP duration",
           "failureStage": "Failure stage",
           "noFailure": "None recorded",
-          "release": "Fred release",
+          "release": "Platform release",
           "checkpointStatus": "Turn checkpoint",
           "checkpoint": {
             "persisted": "Checkpoint saved",
@@ -2516,10 +2544,10 @@
           "hide": "Hide HTTP exchange",
           "toolRequest": "HTTP request",
           "toolResponse": "HTTP response",
-          "request": "Provider request",
+          "request": "HTTP request",
           "response": "Provider response",
           "headers": "Diagnostic headers",
-          "downloadOriginal": "Download recorded bytes",
+          "downloadOriginal": "Download",
           "downloadPage": "Download this page",
           "decodedBody": "Decoded response body",
           "bodyRange": "Bytes {{first, number}}-{{last, number}} of {{total, number}}",
@@ -2563,12 +2591,35 @@
           "execution": "Execution",
           "statusBadge": "HTTP {{status}}",
           "captureState": "Turn capture",
-          "releaseAttempt": "Fred {{release}} / attempt {{attempt}}"
+          "releaseAttempt": "Fred {{release}} / attempt {{attempt}}",
+          "infoTab": "Information",
+          "turnNumber": "Turn {{number}}",
+          "turnStart": "Turn start",
+          "callDuration": "Call duration",
+          "llmGap": "Gap between LLM calls",
+          "unknownValue": "Unavailable",
+          "capture": "Capture",
+          "captureValue": {
+            "complete": "Complete",
+            "partial": "Incomplete",
+            "unavailable": "Unavailable"
+          },
+          "captureDetails": "Capture details",
+          "missingHttp": "Part of the HTTP exchange was not retained.",
+          "missingResponseBody": "Reading the response body was interrupted.",
+          "missingResponseHeaders": "No response headers received.",
+          "missingHttpEvidence": "HTTP exchange not retained.",
+          "missingLangchain": "Part of the LangChain capture was not retained.",
+          "missingLangchainEvidence": "LangChain capture unavailable.",
+          "downloadBody": "Download recorded HTTP body",
+          "openSse": "Open SSE stream",
+          "showRawStream": "Raw stream",
+          "hideRawStream": "Hide raw stream"
         },
         "sse": {
-          "title": "SSE timeline",
-          "provider": "Provider to Fred",
-          "outgoing": "Fred to client",
+          "title": "Stream timeline",
+          "provider": "Provider",
+          "outgoing": "Interface",
           "unavailable": "No SSE timeline is available for this turn.",
           "loading": "Loading SSE evidence...",
           "turnElapsed": "Turn clock spans {{duration}}",
@@ -2594,7 +2645,7 @@
           "windowBounds": "{{start}} to {{end}}",
           "dragWindowHelp": "Drag the edges to resize or the middle to pan. The arrow keys work on each control.",
           "frame": "SSE frame content",
-          "viewRaw": "View original frame",
+          "viewRaw": "View raw",
           "viewJson": "View JSON",
           "download": "Download original frame",
           "masked": "Reading the original frame requires consent for this part of the turn.",
@@ -2634,7 +2685,33 @@
           "noFramesInRange": "No events in this time window.",
           "framesNotRetained": "Fred recorded the stream summary. Individual events were not retained.",
           "maskedFrameIndex": "Select an event to inspect its masked payload.",
-          "frameIndexUnavailable": "Some SSE events could not be loaded."
+          "frameIndexUnavailable": "Some SSE events could not be loaded.",
+          "legend": "SSE legend",
+          "relayP95": "Relay latency P95",
+          "relayUnavailable": "Unavailable",
+          "relayUnavailableReason": "This capture contains no relay latency measurements.",
+          "relayMeasuredHint": "Time between receiving a provider fragment and sending it from the server.",
+          "relaySamples_one": "{{count}} pair measured",
+          "relaySamples_other": "{{count}} pairs measured",
+          "relaySampled": "{{count}} of {{total}} pairs measured",
+          "relayDistribution": "Distribution",
+          "relayDistributionTitle": "Relay latency distribution",
+          "relayMinimum": "Minimum",
+          "relayMedian": "Median",
+          "relayMaximum": "Maximum",
+          "relayBuckets": "Distribution of measured pairs by latency",
+          "relayDelayColumn": "Latency (ms)",
+          "selectedFrame": "{{source}} - {{frame}}",
+          "frameCount_one": "{{count}} recorded frame",
+          "frameCount_other": "{{count}} recorded frames",
+          "markerCount_one": "{{count}} recorded marker",
+          "markerCount_other": "{{count}} recorded markers",
+          "loadingFrame": "Loading the selected frame...",
+          "rawFrame": "Raw SSE",
+          "streamHeaders": "Stream headers",
+          "headersFrom": "{{source}} at {{time}}",
+          "previousHeaders": "Previous header capture",
+          "nextHeaders": "Next header capture"
         },
         "evidence": {
           "captured": "Evidence captured",
@@ -2683,7 +2760,8 @@
           "enter": "View {{label}} fullscreen",
           "exit": "Exit fullscreen",
           "text": "Text",
-          "error": "Fullscreen is unavailable in this browser window."
+          "error": "Fullscreen is unavailable in this browser window.",
+          "wrapLines": "Wrap lines"
         },
         "toggleTurnCalls": "Toggle calls for {{turn}}",
         "turnEvidenceTabs": "Turn evidence views",
@@ -2712,6 +2790,100 @@
             "headers": "Masked stream headers",
             "history": "Masked history"
           }
+        },
+        "personalSpace": "Personal space",
+        "personalSpaces": "Personal spaces",
+        "lastRecorded": "Last recording",
+        "lastError": "Last error",
+        "noRecordedError": "None",
+        "recordedTurns": "Number of recorded turns",
+        "perPage": "Per page",
+        "visibleRange_one": "Showing {{start, number}} to {{end, number}} of {{count, number}} conversation",
+        "visibleRange_other": "Showing {{start, number}} to {{end, number}} of {{count, number}} conversations",
+        "emptyCount": "0 conversations",
+        "selectAllMatching": "Select all matching conversations",
+        "selectionChanged": "The conversation count decreased. The selection was cleared.",
+        "selectionError": "Could not select the conversations. Try again.",
+        "selectionTooLarge": "Too many conversations to select. Narrow the filters and try again.",
+        "failures": {
+          "title": "Errors and blocks by turn",
+          "close": "Close errors and blocks by turn",
+          "unknownTurn": "Unnumbered turn",
+          "empty": "No errors or blocks recorded.",
+          "error": "Could not load errors and blocks by turn."
+        },
+        "overviewUser": "User",
+        "agentInstanceId": "Agent instance ID",
+        "agentIdLabel": "Agent ID:",
+        "overviewKind": "Agent kind {{kind}}",
+        "userId": "User ID",
+        "contact": {
+          "action": "Contact user",
+          "language": "Message language",
+          "close": "Close",
+          "copy": "Copy message",
+          "copyFailed": "Couldn't copy the message. Select and copy it from the preview.",
+          "mail": "Open email draft",
+          "noEmail": "No email address is available for this user. You can still copy the message.",
+          "adminUnavailable": "Your profile name is unavailable.",
+          "subject": "Investigating an error in {{siteName}}",
+          "greeting": "Hello {{userFirstName}},",
+          "greetingGeneric": "Hello,",
+          "body": "I'm part of the team that administers {{siteName}}, and I'm looking into an error that occurred in one of your conversations. It would really help me understand what happened if I could review the messages leading up to the error. Would you be comfortable sharing this conversation with support?\n\nHere's the conversation I mean. You can open the link and review it before deciding whether to share it.\n\n{{chatUrl}}\n\nSharing is entirely optional. If the conversation contains confidential information or documents, I completely understand if you can't share it.\n\nThanks in advance"
+        },
+        "chatLink": "Chat link",
+        "chatLinkCopyFailed": "Couldn't copy the chat link. Select and copy it below.",
+        "copyChatLink": "Copy chat link",
+        "manual": {
+          "action": "Record consent",
+          "alreadyRecorded": "Consent already recorded",
+          "description": "Record permission the conversation owner gave outside Fred. Support will be able to read saved history and any available traces through the selected turn.",
+          "cutoff": "Share through",
+          "chooseCutoff": "Select a turn",
+          "source": "Consent source",
+          "sourceHelp": "Describe where you received permission, such as a call, Teams message, or Jira ticket.",
+          "cancel": "Cancel",
+          "error": "Fred could not record consent. Close this dialog, check the current cutoff, and try again."
+        },
+        "unidentifiedCall": "Unidentified call",
+        "historyMore": "Show more messages",
+        "historyRecordedAt": "Recorded on {{date}} at {{time}}",
+        "information": "Information",
+        "captureDetails": "Capture details",
+        "inspectionViews": "Inspector views",
+        "callDetails": "Call details",
+        "turnDetails": "Turn details",
+        "overviewConversation": "Conversation",
+        "overviewTitle": "User, team and {{agent}}",
+        "turnCount_one": "{{count}} turn",
+        "turnCount_other": "{{count}} turns",
+        "timing": {
+          "title": "Timeline",
+          "turnStart": "Turn start",
+          "turnEnd": "Turn end",
+          "turnDuration": "Turn duration",
+          "start": "Start",
+          "end": "End",
+          "duration": "Duration",
+          "llmGap": "Gap between LLM calls",
+          "measure": "Duration / gap",
+          "noCalls": "No call timing was captured.",
+          "unavailable": "Unavailable",
+          "llm": "LLM",
+          "tool": "Tool",
+          "modelCall": "LLM call",
+          "phases": "Provider stream phases",
+          "silence": "Silence",
+          "reasoning": "Reasoning",
+          "text": "Final response",
+          "firstTextLabel": "First text",
+          "firstText": "Received",
+          "firstOutgoing": "Sent",
+          "relativeTime": "Relative time",
+          "streamClock": "Stream clock",
+          "wallClock": "Turn clock",
+          "loadingPhases": "Loading stream phases...",
+          "phasesUnavailable": "Open SSE stream for frame timings."
         }
       },
       "capabilities": {
@@ -4055,6 +4227,79 @@
           "timed_out": "Took too long to answer",
           "busy": "Unavailable right now"
         }
+      },
+      "toolDetail": {
+        "request": "Request",
+        "result": "Result",
+        "preview": "Excerpt",
+        "yes": "Yes",
+        "no": "No",
+        "fields": {
+          "query": "Search",
+          "top_k": "Maximum results",
+          "offset": "Start position",
+          "max_chars": "Maximum characters",
+          "what_to_extract": "Extraction criterion",
+          "table_names": "Tables",
+          "sql": "Query",
+          "max_rows": "Maximum rows",
+          "keyword": "Value searched",
+          "max_rows_per_table": "Rows per table",
+          "max_matching_tables": "Maximum tables",
+          "title": "Title",
+          "file_name": "File",
+          "language": "Language",
+          "label": "Template",
+          "part": "Document parts",
+          "changes_template": "Changes the template structure",
+          "collaborator_asked": "Requested by you",
+          "text": "Note",
+          "type": "Page type",
+          "tag": "Tag",
+          "wiki": "Wiki",
+          "path": "Path",
+          "parent_path": "Parent page",
+          "subagent_type": "Assistant type",
+          "agent_name": "Assistant",
+          "workspace_path": "Workspace file",
+          "operation_count": "Number of changes",
+          "sheet_count": "Sheets",
+          "task_count": "Tasks",
+          "version": "Version",
+          "slide_count": "Slides",
+          "item_count": "Matching items",
+          "chunks_processed": "Text chunks processed",
+          "total_chars": "Document characters",
+          "read_range": "Characters read",
+          "next_offset": "Next position",
+          "exit_code": "Exit code",
+          "folder": "Folder",
+          "document_uids": "Document references",
+          "dataset_uids": "Dataset references",
+          "document_id": "Document reference",
+          "expected_content_id": "Expected version",
+          "request_key": "Request reference",
+          "image_count": "Images",
+          "skill_name": "Skill"
+        },
+        "messages": {
+          "pending": "Waiting for the tool result. Proposed inputs are not displayed.",
+          "unavailable": "This tool could not run because approval was unavailable.",
+          "unknown": "No execution result was recorded for this approval request.",
+          "noResultDetails": "No additional result details were recorded.",
+          "endOfDocument": "End of document reached.",
+          "emptyDocument": "This document has no readable text.",
+          "emptyExtraction": "No matching items were found in the processed text.",
+          "extractionLimited": "Only the beginning and end were processed; some middle content may be missing.",
+          "presentationPlan": "The presentation plan was proposed. No file was built yet.",
+          "presentationUnchanged": "The presentation is unchanged; no new file was built.",
+          "presentationPending": "No presentation was built yet.",
+          "memory_remembered": "The note was remembered.",
+          "memory_edited": "The note was updated.",
+          "memory_forgotten": "The note was forgotten.",
+          "emptyResult": "No results were found."
+        },
+        "noValue": "No value"
       }
     },
     "collapse": "Collapse",
@@ -7368,18 +7613,21 @@
       "gotIt": "Got it",
       "tutorial-menu": {
         "profile": {
-          "title": "The platform guide is available",
-          "body": "Open your profile to find the guided tours. More tours will be added soon."
+          "title": "Explore the platform",
+          "body": "Open your profile to find Discover. More tours will be added soon.",
+          "title_newTours": "Something new to explore",
+          "body_newTours": "New tours are available. Open your profile to find them under Discover."
         },
         "tutorial": {
-          "title": "Explore the guided tours",
-          "body": "Click Discover to see the available tours."
+          "title": "Choose what to explore",
+          "title_newTours": "Explore what's new",
+          "body": "Click Discover to choose a tour."
         }
       },
       "replay-hint": {
         "profile": {
-          "title": "Tour set aside",
-          "body": "Find the tours anytime in your profile under Discover."
+          "title": "Explore at your own pace",
+          "body": "You can return to Discover anytime from your profile."
         }
       },
       "close": "Close",
@@ -7391,7 +7639,7 @@
         "title": "What would you like to explore?",
         "close": "Close",
         "restart": "Start over",
-        "tabsAria": "Platform guide tours",
+        "tabsAria": "Sections to explore",
         "tabs": {
           "starter": "Getting started",
           "discover": "Discover"

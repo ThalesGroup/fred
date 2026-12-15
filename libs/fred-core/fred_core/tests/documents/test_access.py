@@ -12,13 +12,14 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Search scope and candidate verification decisions, on rows built in memory.
+"""Offline visibility decisions and optional disposable PostgreSQL provenance check.
 
-The SQL schema belongs to the Control Plane migrations; no database is used here.
+The production SQL schema belongs to the Control Plane migrations.
 """
 
 from __future__ import annotations
 
+import os
 from typing import Any, cast
 from unittest.mock import AsyncMock, MagicMock
 from uuid import UUID, uuid4, uuid5
@@ -26,6 +27,7 @@ from uuid import UUID, uuid4, uuid5
 import pytest
 from fred_core.documents.access import (
     Candidate,
+    DocumentProvenance,
     PublishedArtifact,
     SearchScope,
     filter_candidates,
@@ -36,7 +38,8 @@ from fred_core.documents.access import (
 )
 from fred_core.documents.selection import DocumentScope
 from fred_core.documents.transport import DocumentAccessContext
-from sqlalchemy.ext.asyncio import AsyncConnection
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncConnection, create_async_engine
 
 ORG, TEAM, PROJECT, PERSONAL = uuid4(), uuid4(), uuid4(), uuid4()
 
@@ -61,6 +64,8 @@ def chunk(ordinal: int, generation: UUID = GENERATION) -> str:
 def document(**changes: Any) -> dict[str, Any]:
     row = {
         "id": uuid4(),
+        "name": "current.pdf",
+        "folder_path": None,
         "space_id": TEAM,
         "session_id": None,
         "visible": True,
@@ -101,7 +106,7 @@ async def test_attachment_rejection_is_reported_without_an_extra_query(caplog) -
     with caplog.at_level("INFO", logger="fred_core.documents.access"):
         assert (
             await verify_candidates(conn, SCOPE, [Candidate(str(row["id"]), chunk(2))])
-            == []
+            == {}
         )
     conn.execute.assert_awaited_once()
     record = next(
@@ -162,7 +167,7 @@ async def test_database_failure_is_not_an_empty_result() -> None:
 async def test_no_valid_document_reads_nothing() -> None:
     conn = cast(AsyncConnection, FailingConnection())
     assert (
-        await verify_candidates(conn, SCOPE, [Candidate("not-a-uuid", chunk(0))]) == []
+        await verify_candidates(conn, SCOPE, [Candidate("not-a-uuid", chunk(0))]) == {}
     )
 
 
@@ -604,3 +609,94 @@ async def test_published_chunk_ids_uses_current_generation_lazily(monkeypatch):
     assert next(ids) == chunk(0)
     assert generated == ["0"]
     assert conn.execute.call_args.args[1] == {"document_ids": [row["id"]]}
+
+
+@pytest.mark.integration
+@pytest.mark.integration_postgres
+@pytest.mark.asyncio
+async def test_verified_provenance_uses_current_complete_same_space_folder_names():
+    """Use an empty disposable database; the cp_read fixture is rolled back."""
+    dsn = os.environ.get("FRED_PG_DSN")
+    if not dsn:
+        pytest.skip("Set FRED_PG_DSN to an empty disposable PostgreSQL database")
+    engine = create_async_engine(dsn)
+    parent, leaf, foreign, broken, missing = [uuid4() for _ in range(5)]
+    rows = [
+        document(folder_id=leaf),
+        document(folder_id=None),
+        attachment(),
+        document(folder_id=foreign),
+        document(folder_id=broken),
+        document(folder_id=leaf, visible=False),
+        document(folder_id=leaf, space_id=PROJECT),
+    ]
+    candidates = [Candidate(str(row["id"]), chunk(2)) for row in rows]
+    scope = attachment_scope(rows[2]["id"])
+    try:
+        async with engine.connect() as conn:
+            transaction = await conn.begin()
+            try:
+                # Fails safely if cp_read already exists: never modify a live projection.
+                await conn.execute(text("CREATE SCHEMA cp_read"))
+                await conn.execute(
+                    text(
+                        "CREATE TABLE cp_read.folder_path(id uuid PRIMARY KEY, space_id uuid, path text, name text)"
+                    )
+                )
+                await conn.execute(
+                    text(
+                        "CREATE TABLE cp_read.document_visibility(document_id uuid PRIMARY KEY, folder_id uuid, space_id uuid,"
+                        " conversation_id uuid, conversation_owner text, visible boolean, rejection_reasons text[],"
+                        " generation_id uuid, vector_ordinals integer[], name text)"
+                    )
+                )
+                for id, space_id, path, name in (
+                    (leaf, TEAM, f"/{parent}/{leaf}/", "Guides"),
+                    (parent, TEAM, f"/{parent}/", "Engineering"),
+                    (foreign, PROJECT, f"/{foreign}/", "Private"),
+                    (broken, TEAM, f"/{missing}/{broken}/", "Incomplete"),
+                ):
+                    await conn.execute(
+                        text(
+                            "INSERT INTO cp_read.folder_path VALUES (:id, :space_id, :path, :name)"
+                        ),
+                        dict(id=id, space_id=space_id, path=path, name=name),
+                    )
+                for row in rows:
+                    await conn.execute(
+                        text(
+                            "INSERT INTO cp_read.document_visibility VALUES"
+                            " (:id, :folder_id, :space_id, :session_id, :session_user_id, :visible,"
+                            " :rejection_reasons, :generation_id, :vector_ordinals, :name)"
+                        ),
+                        {"session_user_id": None, **row},
+                    )
+                verified = await verify_candidates(
+                    conn, scope, [*candidates, Candidate(str(rows[0]["id"]), chunk(1))]
+                )
+                assert list(verified) == candidates[:5]
+                assert verified[candidates[0]] == DocumentProvenance(
+                    "current.pdf", "Engineering / Guides", False
+                )
+                assert verified[candidates[1]] == DocumentProvenance(
+                    "current.pdf", None, False
+                )
+                assert verified[candidates[2]] == DocumentProvenance(
+                    "current.pdf", None, True
+                )
+                assert (
+                    verified[candidates[3]].folder_path is None
+                )  # Cross-space folder cannot leak its name.
+                assert (
+                    verified[candidates[4]].folder_path is None
+                )  # Missing ancestor cannot invent a partial path.
+                await conn.execute(
+                    text("UPDATE cp_read.folder_path SET name='Renamed' WHERE id=:id"),
+                    {"id": parent},
+                )
+                verified = await verify_candidates(conn, scope, candidates[:1])
+                assert verified[candidates[0]].folder_path == "Renamed / Guides"
+            finally:
+                await transaction.rollback()
+    finally:
+        await engine.dispose()

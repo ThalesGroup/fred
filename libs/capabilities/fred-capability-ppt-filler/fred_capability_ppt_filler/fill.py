@@ -206,6 +206,7 @@ class PptPreviewPart(BaseModel):
     """
 
     type: Literal["ppt_preview"] = "ppt_preview"
+    content_id: str | None = None
     preview_id: str  # stable id for this deck within the session (storage key)
     title: str
     pdf_download_url: str  # conversation-owned href for the preview PDF
@@ -974,6 +975,7 @@ def build_fill_tools(
                 pdf_download_url=pdf_download_url,
                 version=preview_version,
                 pptx_download_url=pptx_artifact.href,
+                content_id=pptx_artifact.content_id,
                 file_name=pptx_artifact.file_name,
             )
             artifact = ToolInvocationResult(
@@ -994,6 +996,7 @@ def build_fill_tools(
             kind=LinkKind.download,
             mime=_PPTX_CONTENT_TYPE,
             document_uid=pptx_artifact.document_uid,
+            content_id=pptx_artifact.content_id,
             file_name=pptx_artifact.file_name,
         )
         artifact = ToolInvocationResult(

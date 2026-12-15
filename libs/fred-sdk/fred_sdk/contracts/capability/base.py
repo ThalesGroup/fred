@@ -62,12 +62,14 @@ from langchain.agents.middleware import AgentMiddleware
 from pydantic import BaseModel, ConfigDict
 
 from .context import CapabilityContext, CapabilityIdentity, EmptyModel, SaveContext
+from .fork import CapabilityForkState
 from .hitl import HitlSpec
 from .manifest import CapabilityManifest, ChatControlSpec, UploadedFile
 from .preparation import CapabilityObjects, PreparationContext, PreparationResult
 
 if TYPE_CHECKING:
     from langchain_core.tools import BaseTool
+    from sqlalchemy.ext.asyncio import AsyncSession
 
 ConfigT = TypeVar("ConfigT", bound=BaseModel)
 StoredT = TypeVar("StoredT", bound=BaseModel)
@@ -165,6 +167,24 @@ class AgentCapability(ABC, Generic[ConfigT, StoredT, TurnOptionsT]):
     def bind_objects(self, objects: CapabilityObjects) -> None:
         """Receive this capability's object namespace at pod startup. Default: unused."""
         del objects
+
+    async def capture_fork_state(
+        self, session_id: str, user_id: str, agent_instance_id: str
+    ) -> CapabilityForkState | None:
+        """Capture coherent private state, then persist its objects outside SQL."""
+        return None
+
+    async def restore_fork_state(
+        self,
+        session: AsyncSession,
+        session_id: str,
+        user_id: str,
+        agent_instance_id: str,
+        snapshot: CapabilityForkState,
+        object_bytes: Mapping[str, bytes],
+    ) -> None:
+        """Restore into the caller's transaction; no external I/O is allowed."""
+        raise NotImplementedError("This capability has no editable fork state")
 
     def chat_controls(self, config: StoredT) -> list[ChatControlSpec]:
         """

@@ -87,6 +87,7 @@ from fred_core.diagnostics import install_gc_diagnostics
 from fred_core.documents.selection import DocumentScope
 from fred_core.history.history_schema import (
     Channel,
+    ChatForkSettings,
     ChatMessage,
     CommandDescriptor,
     ContentNotice,
@@ -96,7 +97,10 @@ from fred_core.history.history_schema import (
     TextPart,
     TraceFailureCategory,
 )
-from fred_core.history.postgres_history_store import PostgresHistoryStore
+from fred_core.history.postgres_history_store import (
+    HistoryForkAnchor,
+    PostgresHistoryStore,
+)
 from fred_core.kpi import KPIMiddleware
 from fred_core.kpi.kpi_runtime_stage_metric import (
     record_runtime_stage_metric,
@@ -116,6 +120,7 @@ from fred_core.logs.http import (
 )
 from fred_core.logs.log_setup import log_setup
 from fred_core.logs.propagation import outbound_context_headers
+from fred_core.model.sse_relay import RelayFrameOrigin, get_relay_frame_origin
 from fred_core.security.delegation import (
     AssertedUser,
     DelegationGrant,
@@ -312,6 +317,7 @@ from fred_runtime.runtime_support.authority import (
 )
 from fred_runtime.runtime_support.checkpoints import (
     CheckpointWriteObservation,
+    active_checkpoint_write,
     checkpoint_config,
     checkpoint_interruption_id,
     checkpoint_namespace,
@@ -924,9 +930,14 @@ class LocalRegistryAgentInvoker(AgentInvokerPort):
         the platform ends must be able to cancel work already in flight, and
         `cancel_children()` can only reach a task."""
 
-        child = asyncio.create_task(
-            self._consume_child(definition, execute_request, request, credentials)
-        )
+        # A local child must never replace its parent's reply checkpoint.
+        checkpoint_token = active_checkpoint_write.set(None)
+        try:
+            child = asyncio.create_task(
+                self._consume_child(definition, execute_request, request, credentials)
+            )
+        finally:
+            active_checkpoint_write.reset(checkpoint_token)
         register_run_child(cast(asyncio.Task[object], child))
         try:
             return await child
@@ -1362,6 +1373,7 @@ class _AgentExecuteRequest(BaseModel):
 
     _turn_authority: TurnAuthority | None = PrivateAttr(default=None)
     _active_turn: ActiveTurn | None = PrivateAttr(default=None)
+    _checkpoint_write: CheckpointWriteObservation | None = PrivateAttr(default=None)
     _title_task: asyncio.Task[str | None] | None = PrivateAttr(default=None)
     # Stamp only after the resume claim starts; HTTP admission alone is not an answer.
     _hitl_resume_started: bool = PrivateAttr(default=False)
@@ -1505,6 +1517,7 @@ class _AgentTemplateSummary(BaseModel):
     supports_managed_mcp: bool = False
     # Managed resume needs the native interrupt protocol and durable single-use claims.
     supports_hitl: bool
+    supports_conversation_fork: bool = False
     # This template's declared default capability ids (RFC §2), verbatim from
     # `definition.default_mcp_servers` — MCP-derived and native ids alike, no
     # filtering. `available_mcp_servers` above stays MCP-only (it carries full
@@ -3425,6 +3438,16 @@ async def _rank_runtime_event(
     return payload
 
 
+class _RelayedRuntimePayload(dict[str, Any]):
+    """Carry frame timing without exposing it in the serialized event."""
+
+    __slots__ = ("origin",)
+
+    def __init__(self, payload: dict[str, Any], origin: RelayFrameOrigin) -> None:
+        super().__init__(payload)
+        self.origin: RelayFrameOrigin | None = origin
+
+
 class _TurnEventExpander:
     def __init__(
         self,
@@ -3479,6 +3502,9 @@ async def _write_turn_history(
     prewritten_initial: bool = False,
     active_turn: ActiveTurn | None = None,
     observe_saved_rank: bool = False,
+    fork_anchor: HistoryForkAnchor | None = None,
+    supports_conversation_fork: bool = False,
+    capability_registry: CapabilityRegistry | None = None,
 ) -> int | None:
     """
     Persist one agent turn to the history store.
@@ -3527,6 +3553,11 @@ async def _write_turn_history(
         make_user_text,
     )
     from fred_core.store.vector_search import VectorSearchHit
+
+    # Executors cannot advertise persistence; only this committed write can.
+    for payload in payloads:
+        if payload.get("kind") == "final":
+            payload["forkable"] = False
 
     if _ran_no_turn(payloads):
         if prewritten_initial and isinstance(history_store, PostgresHistoryStore):
@@ -4001,6 +4032,31 @@ async def _write_turn_history(
 
     if not messages:
         return delivered_rank
+    if messages[-1].role != Role.assistant or messages[-1].channel != Channel.final:
+        fork_anchor = None
+
+    if (
+        fork_anchor is not None
+        and capability_registry is not None
+        and agent_instance_id is not None
+    ):
+        from fred_runtime.runtime_support.conversation_fork_capabilities import (
+            capture_capability_fork,
+        )
+
+        try:
+            if active_turn is not None:
+                active_turn.check()
+            snapshots = await capture_capability_fork(
+                capability_registry, session_id, user_id, agent_instance_id
+            )
+            fork_anchor = replace(fork_anchor, capabilities=snapshots)
+        except Exception as exc:
+            logger.warning(
+                "event=fork_capability_capture outcome=unavailable error_type=%s",
+                type(exc).__name__,
+            )
+            fork_anchor = None
 
     terminal_rank = None
     if agent_instance_id is not None and isinstance(
@@ -4036,6 +4092,12 @@ async def _write_turn_history(
             if not isinstance(history_store, PostgresHistoryStore):
                 raise RuntimeError("Active turns require transactional history")
             async with active_turn.writing() as sql:
+                if fork_anchor is not None:
+                    checkpointer = get_runtime_context().config.checkpointer
+                    if not isinstance(
+                        checkpointer, FredSqlCheckpointer
+                    ) or not await checkpointer.lock_reply_checkpoint(fork_anchor, sql):
+                        fork_anchor = None
                 await history_store.save(
                     session_id=session_id,
                     messages=messages,
@@ -4043,6 +4105,7 @@ async def _write_turn_history(
                     space_id=space_id,
                     agent_instance_id=agent_instance_id,
                     session=sql,
+                    fork_anchor=fork_anchor,
                 )
         else:
             await history_store.save(
@@ -4071,6 +4134,15 @@ async def _write_turn_history(
         ):
             return terminal_rank
         return None
+    if (
+        supports_conversation_fork
+        and active_turn is not None
+        and fork_anchor is not None
+    ):
+        for payload in reversed(payloads):
+            if payload.get("kind") == "final":
+                payload["forkable"] = True
+                break
     # This batch belongs to this segment even if another pod resumes the exchange.
     if observe_saved_rank:
         return max(max(message.rank for message in messages), delivered_rank or 0)
@@ -4377,6 +4449,23 @@ async def _take_active_turn(
         )
     request._active_turn = lease
     lease.start()
+    if request.agent_instance_id and isinstance(
+        get_runtime_context().config.checkpointer, FredSqlCheckpointer
+    ):
+        request._checkpoint_write = CheckpointWriteObservation(
+            graph_thread_id(session_id, request.agent_instance_id)
+            if isinstance(definition, GraphAgentDefinition)
+            else session_id,
+            files=[
+                {
+                    "document_id": str(item.document_id),
+                    "content_id": str(item.content_id),
+                }
+                for item in request._turn_authority.binding.attachments
+            ]
+            if request._turn_authority is not None
+            else None,
+        )
 
 
 async def _resolve_exchange_id(
@@ -4424,6 +4513,7 @@ async def _admit_managed_turn_capture(
     resuming: bool,
     eligible: bool | None = None,
     segment_id: UUID | None = None,
+    checkpoint_write: CheckpointWriteObservation | None = None,
 ) -> ManagedTurnCapture | None:
     if not session_id or not instance_id:
         return None
@@ -4457,13 +4547,8 @@ async def _admit_managed_turn_capture(
         checkpointer = get_runtime_context().config.checkpointer
         if checkpointer is None:
             capture.checkpoint_status = TraceCheckpointStatus.UNCONFIGURED
-        elif isinstance(checkpointer, FredSqlCheckpointer):
-            thread_id = (
-                graph_thread_id(session_id, instance_id)
-                if isinstance(definition, GraphAgentDefinition)
-                else session_id
-            )
-            capture.checkpoint_write = CheckpointWriteObservation(thread_id)
+        elif checkpoint_write is not None:
+            capture.checkpoint_write = checkpoint_write
             capture.checkpoint_status = TraceCheckpointStatus.NOT_OBSERVED
     return capture
 
@@ -4488,6 +4573,7 @@ async def _stream(
     prewritten_initial: bool = False,
     on_start: Callable[[], None] | None = None,
     chat_stream: _ManagedChatStream | None = None,
+    supports_conversation_fork: bool = False,
     response_start: asyncio.Future[tuple[float, list[tuple[bytes, bytes]]]]
     | None = None,
 ) -> AsyncGenerator[str, None]:
@@ -4539,6 +4625,7 @@ async def _stream(
             history_store=history_store,
             resuming=request.resume_payload is not None,
             eligible=trace_eligible,
+            checkpoint_write=request._checkpoint_write,
             segment_id=chat_stream.trace_segment_id
             if chat_stream is not None
             else None,
@@ -4567,6 +4654,8 @@ async def _stream(
             steering_enabled=bool(request.agent_instance_id),
         )
         events = capture.iterate(payloads) if capture is not None else payloads
+        if request._checkpoint_write is not None:
+            events = request._checkpoint_write.iterate(events)
         try:
             if capture is not None and capture.http is not None:
                 at, headers = turn_start, None
@@ -4583,6 +4672,9 @@ async def _stream(
                 on_start()
             async for runtime_payload in events:
                 for payload in expander.expand(runtime_payload):
+                    origin = None
+                    if isinstance(payload, _RelayedRuntimePayload):
+                        origin, payload.origin = payload.origin, None
                     payload = await _rank_runtime_event(
                         payload,
                         ranker,
@@ -4614,7 +4706,9 @@ async def _stream(
                         yield frame
                         if capture is not None and capture.http is not None:
                             capture.http.emit(
-                                frame.encode("utf-8"), str(payload.get("kind", ""))
+                                frame.encode("utf-8"),
+                                str(payload.get("kind", "")),
+                                origin,
                             )
         finally:
             await complete_cleanup(payloads.aclose())
@@ -4632,6 +4726,7 @@ async def _stream(
                             skill_invocations=ctx.get("skills"),
                             payloads=collected,
                             history_store=history_store,
+                            capability_registry=capability_registry,
                             space_id=space_id,
                             agent_instance_id=request.agent_instance_id,
                             exchange_id=exchange_id,
@@ -4644,6 +4739,10 @@ async def _stream(
                             prewritten_initial=prewritten_initial,
                             active_turn=request._active_turn,
                             observe_saved_rank=capture is not None,
+                            supports_conversation_fork=supports_conversation_fork,
+                            fork_anchor=request._checkpoint_write.fork_anchor()
+                            if request._checkpoint_write is not None
+                            else None,
                         )
                     )
                 except ActiveTurnLost as exc:
@@ -5762,6 +5861,24 @@ async def _iterate_runtime_event_payloads_inner(
 
     current_turn().check_context(runtime_context, definition.agent_id)
 
+    if request._checkpoint_write is not None:
+        # Typed composer data only, never the context envelope or authority.
+        settings = runtime_context.model_dump(
+            mode="json",
+            include=set(ChatForkSettings.model_fields),
+        )
+        selection = current_turn().binding.inference.selection
+        settings["model_choice"] = selection.key.model_dump(mode="json")
+        settings["reasoning_effort"] = selection.options.reasoning_effort
+        if request.turn_options and capability_registry is not None:
+            settings["turn_options"] = {
+                cap_id: capability_registry.capability(cap_id)
+                .TurnOptionsModel.model_validate(options)
+                .model_dump(mode="json")
+                for cap_id, options in request.turn_options.items()
+            }
+        request._checkpoint_write.settings = settings
+
     runtime: ReActRuntime | DeepAgentRuntime | GraphRuntime | None = None
     error_phase = "capability_setup"
     owner_token = set_owner_execution(owns_run_record)
@@ -6063,7 +6180,11 @@ def _event_payload(event: RuntimeEvent, language: str | None) -> dict[str, Any]:
         event = event.model_copy(
             update={"failure": describe_failure(event.failure, language)}
         )
-    return event.model_dump(mode="json")
+    payload = event.model_dump(mode="json")
+    if payload.get("kind") == "final":
+        payload["forkable"] = False
+    origin = get_relay_frame_origin(event)
+    return _RelayedRuntimePayload(payload, origin) if origin else payload
 
 
 def _terminal_execute_payload(
@@ -6152,6 +6273,7 @@ def _build_agent_router(
     security_enabled: bool,
     max_chat_input_chars: int,
     base_url: str = "",
+    supports_conversation_fork: bool = False,
 ) -> APIRouter:
     """
     Build the FastAPI router for agent execution.
@@ -6166,6 +6288,17 @@ def _build_agent_router(
     from fred_runtime.app.security import current_user, current_user_or_service
 
     router = APIRouter(prefix="/agents", tags=["Agents"])
+
+    def fork_supported() -> bool:
+        storage = get_runtime_context().config
+        credentials = get_delegation_runtime()
+        return (
+            supports_conversation_fork
+            and credentials is not None
+            and credentials.workload_token_provider is not None
+            and isinstance(storage.checkpointer, FredSqlCheckpointer)
+            and isinstance(storage.history_store, PostgresHistoryStore)
+        )
 
     # Admission for non-execute routes that do not need user injection.
     _auth_deps = [Depends(current_user)] if security_enabled else []
@@ -6405,6 +6538,10 @@ def _build_agent_router(
                 )
                 and isinstance(
                     get_runtime_context().config.checkpointer, FredSqlCheckpointer
+                ),
+                supports_conversation_fork=fork_supported()
+                and isinstance(
+                    definition, (ReActAgentDefinition, GraphAgentDefinition)
                 ),
                 default_capability_ids=[
                     ref.id for ref in definition.default_mcp_servers
@@ -6871,6 +7008,9 @@ def _build_agent_router(
             raise HTTPException(status_code=503, detail="History storage unavailable")
         response.headers["Cache-Control"] = "no-store"
         messages = await history_store.get(session_id=session_id, user_id=person.uid)
+        if not fork_supported():
+            for message in messages:
+                message.metadata.forkable = False
         return await _annotate_hitl_availability(messages)
 
     async def readable_workspace(
@@ -7558,6 +7698,7 @@ def _build_agent_router(
                     history_store=history_store,
                     resuming=internal_req.resume_payload is not None,
                     eligible=target.trace_eligible,
+                    checkpoint_write=internal_req._checkpoint_write,
                 )
                 if capture is not None and capture.http is not None:
                     capture.http.start_execution(
@@ -7591,6 +7732,8 @@ def _build_agent_router(
                     if capture is not None
                     else runtime_events
                 )
+                if internal_req._checkpoint_write is not None:
+                    events = internal_req._checkpoint_write.iterate(events)
                 async for runtime_payload in events:
                     for payload in expander.expand(runtime_payload):
                         payloads.append(
@@ -7630,6 +7773,7 @@ def _build_agent_router(
                             ),
                             payloads=payloads,
                             history_store=history_store,
+                            capability_registry=_capability_registry_of(http_request),
                             space_id=(internal_req.context or {}).get("space_id"),
                             agent_instance_id=request.agent_instance_id,
                             exchange_id=exchange_id,
@@ -7641,7 +7785,11 @@ def _build_agent_router(
                             pending_message_id=request.pending_message_id,
                             prewritten_initial=prewritten_initial,
                             active_turn=internal_req._active_turn,
+                            supports_conversation_fork=fork_supported(),
                             observe_saved_rank=capture is not None,
+                            fork_anchor=internal_req._checkpoint_write.fork_anchor()
+                            if internal_req._checkpoint_write is not None
+                            else None,
                         )
                     except ActiveTurnLost as exc:
                         payloads.append(
@@ -7762,7 +7910,7 @@ def _build_agent_router(
                 _discard_run_record(target.credential_provider)
                 raise
             try:
-                async for runtime_payload in _iterate_runtime_event_payloads(
+                events = _iterate_runtime_event_payloads(
                     target.definition,
                     internal_req,
                     access_token=None
@@ -7778,7 +7926,10 @@ def _build_agent_router(
                     credential_provider=target.credential_provider,
                     owns_run_record=True,
                     steering_enabled=bool(internal_req.agent_instance_id),
-                ):
+                )
+                if internal_req._checkpoint_write is not None:
+                    events = internal_req._checkpoint_write.iterate(events)
+                async for runtime_payload in events:
                     for payload in expander.expand(runtime_payload):
                         payloads.append(
                             await _rank_runtime_event(
@@ -7814,6 +7965,7 @@ def _build_agent_router(
                             ),
                             payloads=payloads,
                             history_store=history_store,
+                            capability_registry=_capability_registry_of(http_request),
                             space_id=(internal_req.context or {}).get("space_id"),
                             agent_instance_id=request.agent_instance_id,
                             exchange_id=exchange_id,
@@ -7825,6 +7977,10 @@ def _build_agent_router(
                             pending_message_id=request.pending_message_id,
                             prewritten_initial=prewritten_initial,
                             active_turn=internal_req._active_turn,
+                            supports_conversation_fork=fork_supported(),
+                            fork_anchor=internal_req._checkpoint_write.fork_anchor()
+                            if internal_req._checkpoint_write is not None
+                            else None,
                         )
                     except ActiveTurnLost as exc:
                         payloads.append(
@@ -8102,6 +8258,7 @@ def _build_agent_router(
             prewritten_initial=prewritten_initial,
             on_start=mark_stream_started,
             chat_stream=chat_stream,
+            supports_conversation_fork=fork_supported(),
             response_start=response_start,
         )
         response = _RunStreamingResponse(
@@ -8126,6 +8283,7 @@ def create_agent_app(
     config: AgentPodConfig,
     extra_routers: list[APIRouter] | None = None,
     model_provider: ModelProvider | None = None,
+    supports_conversation_fork: bool = False,
 ) -> FastAPI:
     """
     Create a ready-to-serve FastAPI app for a Fred agent pod.
@@ -8251,7 +8409,9 @@ def create_agent_app(
         container = build_pod_container(config)
         try:
             container.initialize_kpi_writer()
-            container.initialize_control_plane_client()
+            container.initialize_control_plane_client(
+                workload_token_provider=delegation.workload_token_provider
+            )
             bootstrap_observability(
                 config.observability, kpi_writer=container.get_kpi_writer()
             )
@@ -8277,7 +8437,9 @@ def create_agent_app(
                     "Custom inference adapters are not connected to Weaver"
                 )
             await container.initialize_filesystem()
-            bind_capability_objects(capability_registry, container.get_filesystem())
+            bind_capability_objects(
+                capability_registry, container.get_filesystem(), container.session_fence
+            )
             turn_messages.configure(
                 cast(PostgresHistoryStore | None, container.get_history_store())
             )
@@ -8423,6 +8585,9 @@ def create_agent_app(
             security_enabled=security_enabled,
             max_chat_input_chars=config.app.max_chat_input_chars,
             base_url=base_url,
+            supports_conversation_fork=supports_conversation_fork
+            and config.scheduler.enabled
+            and bool(config.platform.control_plane_url),
         )
     )
     api_router.include_router(conversation_trace_history_router)

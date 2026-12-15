@@ -1793,11 +1793,13 @@ async fn runtime_binding_lists_all_eligible_conversation_attachments() {
             .collect::<Vec<_>>(),
         expected
     );
-    assert!(
-        files
-            .iter()
-            .all(|f| f["name"].is_string() && f["mime"].is_string())
-    );
+    assert!(files.iter().all(|f| {
+        f["name"].is_string()
+            && f["mime"].is_string()
+            && f["content_id"]
+                .as_str()
+                .is_some_and(|id| Uuid::parse_str(id).is_ok())
+    }));
     let repeated = request(&app, &identity, Some("alice"), "GET", &resolve, Value::Null).await;
     assert_eq!(first.1["attachments"], repeated.1["attachments"]);
     let no_conversation = request(

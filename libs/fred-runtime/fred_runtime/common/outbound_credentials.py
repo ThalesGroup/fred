@@ -290,6 +290,11 @@ class DelegationRuntime:
         return await provider.get_token_lease()
 
     @property
+    def workload_token_provider(self) -> M2MTokenProvider | None:
+        """Share the pod identity with services that outlive an admitted run."""
+        return self._token_provider
+
+    @property
     def enabled(self) -> bool:
         """True when this pod's outgoing calls act for people."""
         return self._enabled
@@ -334,9 +339,7 @@ def build_delegation_runtime(
 
     return DelegationRuntime(
         config=config,
-        token_provider=build_workload_token_provider(security)
-        if config.act_for_people
-        else None,
+        token_provider=build_workload_token_provider(security),
     )
 
 

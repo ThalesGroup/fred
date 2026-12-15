@@ -1559,14 +1559,18 @@ def test_a_run_stop_in_prompt_composition_cancels_the_other_read(
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("token_status", "wiki_status", "stop_type"),
-    [(200, 403, AuthorityLostError), (503, 200, DelegationUnavailableError)],
-    ids=["refused", "acquisition-failed"],
+    [
+        (200, 401, AuthorityLostError),
+        (503, 200, DelegationUnavailableError),
+        (200, 403, None),
+    ],
+    ids=["refused-credentials", "acquisition-failed", "refused-operation"],
 )
 async def test_the_runtime_adapter_stop_ends_the_tool_call(
     monkeypatch: pytest.MonkeyPatch,
     token_status: int,
     wiki_status: int,
-    stop_type: type[RunStopError],
+    stop_type: type[RunStopError] | None,
 ) -> None:
     """The runtime's own adapter over a real delegated provider; only the
     identity provider and the control plane answer locally."""
@@ -1604,6 +1608,8 @@ async def test_the_runtime_adapter_stop_ends_the_tool_call(
 
     def _control_plane(request: httpx.Request) -> httpx.Response:
         received.append(request)
+        if wiki_status == 403 and len(received) > 1:
+            return httpx.Response(200, json={"pages": []})
         return httpx.Response(wiki_status, text=UPSTREAM_MARKER)
 
     async with httpx.AsyncClient(
@@ -1616,13 +1622,24 @@ async def test_the_runtime_adapter_stop_ends_the_tool_call(
             credentials=runtime.provider_for(run_id="run-1", agent_id="a-1"),
         )
         tool = _tools(adapter)["wiki_list_pages"]
-        with pytest.raises(stop_type) as raised:
-            await tool.ainvoke(
-                {"type": "tool_call", "name": tool.name, "args": {}, "id": "c1"}
+        call = {"type": "tool_call", "name": tool.name, "args": {}, "id": "c1"}
+        if stop_type is not None:
+            with pytest.raises(stop_type) as raised:
+                await tool.ainvoke(call)
+            assert UPSTREAM_MARKER not in str(raised.value)
+        else:
+            result = await tool.ainvoke(call)
+            assert result.artifact.is_error
+            assert result.artifact.failure.status == 403
+            assert UPSTREAM_MARKER not in str(result)
+            successful = await tool.ainvoke({**call, "id": "c2"})
+            assert not successful.artifact.is_error
+            assert (
+                received[0].headers["authorization"]
+                == received[1].headers["authorization"]
             )
 
-    assert UPSTREAM_MARKER not in str(raised.value)
-    assert len(received) == (1 if wiki_status == 403 else 0)
+    assert len(received) == (0 if token_status == 503 else 2)
 
 
 def test_proposal_tools_describe_the_native_format_without_parsing_it() -> None:
@@ -3186,3 +3203,22 @@ def test_the_compiled_agent_asks_only_for_a_draft(
         assert interrupts == []
         (refusal,) = tool_messages
         assert "already published in the wiki, not a draft" in str(refusal.content)
+
+
+@pytest.mark.asyncio
+async def test_prompt_403_does_not_hide_a_concurrent_run_stop(monkeypatch):
+    port = _FakePort()
+    stop = AuthorityLostError()
+
+    async def read_rules():
+        raise TeamWikiPortError("refused", status_code=403)
+
+    async def list_pages():
+        await asyncio.sleep(0)
+        raise stop
+
+    monkeypatch.setattr(port, "read_rules", read_rules)
+    monkeypatch.setattr(port, "list_pages", list_pages)
+    with pytest.raises(AuthorityLostError) as raised:
+        await _TeamWikiPromptMiddleware(port, can_write=False)._compose()
+    assert raised.value is stop

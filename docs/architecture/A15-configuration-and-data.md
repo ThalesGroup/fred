@@ -1,7 +1,7 @@
 # A15. Configuration and data classes
 
 Every Control Plane table belongs to exactly one class. The class is the first word
-of the table's SQL comment in the [baseline migration](../../apps/control-plane/migrations/0001_schema.sql),
+of the table's SQL comment in the [schema migrations](../../apps/control-plane/migrations/),
 its single source; the catalogue below is generated from it. The class says how a
 table's rows are treated when an organization's configuration is separated from its
 data. [Resources and ownership](06-resources.md) explains who owns each resource;
@@ -51,6 +51,13 @@ A table holds the columns of one class. Three rules decide where a column belong
   its `kb_service`. An application's presentation is authored
   in `application.metadata`.
 - The Wiki is `data`, including its `__rules__` page.
+- `session_fork_file` is `data`: an exact copied identity or terminal unavailability
+  belongs to the target conversation, survives source removal and is independent of
+  `session_fork_delivery` observations. Its pending upload reference follows R1.
+- Private editor manifests in runtime history and their conversation-owned objects
+  are conversation data. They retain the selected reply's Word/PowerPoint editing
+  inputs, not diagnostics or configuration authority; conversation erasure removes
+  them through the existing SQL ownership and object write fence.
 
 ## A15.4. Anchors and references
 
@@ -80,8 +87,8 @@ catalogue.
 | --- | --- |
 | `configuration` (29) | `agent_instance`, `agent_template_policy`, `application`, `application_service`, `conversation_trace_settings`, `kb_instance`, `kb_service`, `mcp_connection`, `organization_capability`, `organization_home_agent`, `organization_home_settings`, `organization_model_catalog`, `organization_model_metadata`, `organization_model_permission`, `organization_model_policy`, `organization_model_scope`, `organization_model_source`, `organization_powerpoint_settings`, `organization_prompt_settings`, `prompt`, `prompt_category`, `skill`, `space`, `space_capability_permission`, `space_capability_policy`, `space_context`, `space_model_policy`, `space_model_setting`, `space_role_grant` |
 | `platform` (11) | `capability_offer`, `capability_source`, `document_storage`, `kb_definition`, `model_offer`, `model_source`, `platform_bootstrap`, `platform_role_grant`, `platform_ui_settings`, `runtime_catalog`, `runtime_template_capability` |
-| `data` (20) | `agent_memory_note`, `agent_memory_proposal`, `artifact`, `avatar`, `business_process_workspace`, `business_process_workspace_decision`, `conversation_trace`, `conversation_trace_model_origin`, `conversation_trace_segment`, `document`, `document_content`, `embedded_agent_conversation`, `folder`, `generation`, `model_usage`, `powerpoint_file`, `session_metadata`, `wiki_page`, `wiki_page_index`, `wiki_revision` |
-| `state` (20) | `capability_preparation`, `conversation_trace_object`, `deletion`, `document_move`, `document_processing`, `document_storage_inventory`, `document_upload`, `kb_run`, `kb_schedule`, `kb_source_document`, `marketplace_entry`, `marketplace_installation`, `marketplace_proposal`, `marketplace_proposal_original`, `mcp_connection_observation`, `model_source_observation`, `organization_model_initialization`, `organization_vector_reindex`, `storage_budget`, `vector_corpus_retirement` |
+| `data` (21) | `agent_memory_note`, `agent_memory_proposal`, `artifact`, `avatar`, `business_process_workspace`, `business_process_workspace_decision`, `conversation_trace`, `conversation_trace_model_origin`, `conversation_trace_segment`, `document`, `document_content`, `embedded_agent_conversation`, `folder`, `generation`, `model_usage`, `powerpoint_file`, `session_fork_file`, `session_metadata`, `wiki_page`, `wiki_page_index`, `wiki_revision` |
+| `state` (21) | `capability_preparation`, `conversation_trace_object`, `deletion`, `document_move`, `document_processing`, `document_storage_inventory`, `document_upload`, `kb_run`, `kb_schedule`, `kb_source_document`, `marketplace_entry`, `marketplace_installation`, `marketplace_proposal`, `marketplace_proposal_original`, `mcp_connection_observation`, `model_source_observation`, `organization_model_initialization`, `organization_vector_reindex`, `session_fork_delivery`, `storage_budget`, `vector_corpus_retirement` |
 | `personal` (6) | `conversation_trace_consent`, `prompt_favorite`, `terms_acceptance`, `user_context`, `user_identity`, `users_preferences` |
 | `secret` (2) | `organization_model_credential`, `team_join_link` |
 

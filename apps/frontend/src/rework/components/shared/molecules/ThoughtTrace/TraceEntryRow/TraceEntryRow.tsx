@@ -36,6 +36,7 @@ import styles from "./TraceEntryRow.module.css";
 import { skillPresentation } from "@rework/utils/skillPresentation";
 
 interface TraceEntryRowProps {
+  selected?: boolean;
   entry: TraceEntry;
   /** 1-based activity step number. Null for ordinary notes/errors. */
   index?: number | null;
@@ -48,7 +49,13 @@ function DotStatus({ status }: { status: TraceStatus }) {
   return <span className={`${styles.dot} ${styles[`dot_${status}`]}`} aria-label={status} />;
 }
 
-export function TraceEntryRow({ entry, index = null, pendingToolCallIds, hitlAnswerSummary }: TraceEntryRowProps) {
+export function TraceEntryRow({
+  entry,
+  index = null,
+  pendingToolCallIds,
+  hitlAnswerSummary,
+  selected,
+}: TraceEntryRowProps) {
   const { t } = useTranslation();
   const { openTrace, entries, openDelegation } = useTraceDrawer();
   const status = statusForEntry(entry, pendingToolCallIds);
@@ -63,6 +70,7 @@ export function TraceEntryRow({ entry, index = null, pendingToolCallIds, hitlAns
       <Tooltip content={skillDisplay.description || skill.name} asChild>
         <SkillRow
           {...(openTrace ? { type: "button" as const, onClick: () => openTrace(entry) } : {})}
+          aria-current={selected || undefined}
           className={`${styles.row} ${styles.skillRow} ${openTrace ? "" : styles.inert}`}
           aria-label={openTrace ? `${index !== null ? `${index}. ` : ""}${label}: ${skillDisplay.title}` : undefined}
         >
@@ -120,6 +128,7 @@ export function TraceEntryRow({ entry, index = null, pendingToolCallIds, hitlAns
 
   return (
     <div
+      aria-current={selected || undefined}
       className={`${styles.row} ${hitlAnswerSummary || failureText ? styles.hasAnswer : ""} ${open ? "" : styles.inert}`}
       role={open ? "button" : undefined}
       tabIndex={open ? 0 : undefined}

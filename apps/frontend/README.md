@@ -476,6 +476,23 @@ Assistant messages are rendered by `rework/components/shared/molecules/MarkdownR
 | Collapsible sections                               | `:::details[Title] … :::`              |
 | Citation badges                                    | `[1]`, `[2]`, … linked to source cards |
 
+Citation cards and search-tool details prefer the uploaded filename, preserving
+its extension when shortened. The shared detail dialog retains the full filename,
+embedded title, author and passage when available. Each retrieved chunk keeps its
+own card. Folder paths and attachment labels come from the search contract; storage
+references are not display locations. Saved citations without these fields retain
+their available metadata rather than guessing their origin.
+
+### Recorded tool details
+
+The execution drawer reads recorded calls and results, including saved conversations
+and admin replay. Known tools expose bounded, localized business facts through
+`toolDetailProjection`; successful and failed calls share the same input allowlist.
+Existing source, document, SQL, web and artifact views keep their own renderers.
+Calls awaiting approval expose no input details. Unknown tools show a readable
+status fallback rather than arbitrary arguments or raw provider responses. Opening
+the drawer never runs the tool again.
+
 ### SSE transport
 
 `rework/core/hooks/useChatSse.ts` handles the full SSE lifecycle:
@@ -589,6 +606,26 @@ the separate Rust [monitor](../monitor/README.md), via `/monitor/v1/status`.
 Vite proxies `/monitor` to `VITE_BACKEND_URL_MONITOR` (default port 8223); the
 production image uses `FRONTEND_MONITOR_UPSTREAM`. The server also enforces the
 platform-admin permission; hiding the navigation item is not an access boundary.
+
+## Conversation forks
+
+Completed replies with a durable native anchor offer a Branch action. It reserves
+and opens an independent conversation in the same space with the same agent and
+copied title. The original conversation is unchanged, including when a later turn
+is still running. Pending forks remain visible in the conversation list with an
+accessible preparing indicator; canonical session polling survives navigation and
+reload. History and sending remain blocked until ready. Failed preparation has an
+explicit retry, and unavailable files appear as warnings.
+
+The provenance link uses the normal source metadata read and becomes unavailable
+text when that read is refused. No checkpoint identifiers or message deep links
+are exposed. The existing composer restores saved choices, validates them against
+current controls and model offers, and reports a fallback to the recommended model
+when necessary. A fork's first new turn does not regenerate its copied title.
+
+`node tests/fork-browser.mjs` exercises the real chat and list components in
+Chromium with isolated HTTP fixtures. It does not call deployed services and does
+not replace the operator's end-to-end reception.
 
 ## Weaver conversation titles
 

@@ -335,10 +335,10 @@ async def batch_check_basis(docs: Documents, active: Active) -> CheckBasis | Non
     (an edit never starts an analysis); None when the base is unreadable."""
     try:
         base = await docs.base_doc(active.base)
-        analysis = (
+        analysis = await stored_analysis(f"{docs.session_id}:{base.sha256}") or (
             active.entry.analysis
             if active.entry is not None and active.entry.analysis is not None
-            else await stored_analysis(f"{docs.session_id}:{base.sha256}")
+            else None
         )
         return await cached_check_basis(base, analysis)
     except Exception:  # noqa: BLE001 - the check must never fail an applied edit

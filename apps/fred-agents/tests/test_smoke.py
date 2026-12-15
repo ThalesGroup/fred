@@ -237,7 +237,7 @@ def _build_offline_agents_app(
             200, json=_runtime_binding(request, template_id).model_dump(mode="json")
         )
 
-    def initialize(container):
+    def initialize(container, *, workload_token_provider=None):
         container._control_plane_http_client = httpx.AsyncClient(
             transport=httpx.MockTransport(resolve)
         )

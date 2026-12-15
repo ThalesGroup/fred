@@ -80,6 +80,7 @@ export const materialIcons = [
   "radio_button_unchecked",
   "folder",
   "account_tree",
+  "fork_right",
   "web",
   "delete",
   "delete_sweep",

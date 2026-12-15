@@ -104,7 +104,9 @@ async def case(monkeypatch, tmp_path):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("instance_state", [None, "agent_deleted", "agent_disabled"])
-async def test_owned_empty_history_uses_person_metadata_api(case, instance_state):
+@pytest.mark.parametrize("fork", [None, {"state": "ready"}])
+async def test_owned_empty_history_uses_person_metadata_api(case, instance_state, fork):
+    case.metadata["fork"] = fork
     if instance_state:
         case.metadata[instance_state] = True
     response = await case.client.get(f"/agents/sessions/{SESSION}/messages")
@@ -120,15 +122,70 @@ async def test_owned_empty_history_uses_person_metadata_api(case, instance_state
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("fork", [None, {"state": "ready"}])
 @pytest.mark.parametrize(
     "field",
     ["session_id", "space_id", "agent_instance_id", "template_id", "runtime_id"],
 )
-async def test_control_plane_provenance_mismatch_precedes_content(case, field):
+async def test_control_plane_provenance_mismatch_precedes_content(case, field, fork):
+    case.metadata["fork"] = fork
     case.metadata[field] = "different"
     response = await case.client.get(f"/agents/sessions/{SESSION}/messages")
     assert response.status_code == 404
     case.store.get.assert_not_called()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "fork",
+    [
+        {"state": "pending"},
+        {"state": "failed"},
+        {"state": "unknown"},
+        {},
+        {"state": None},
+        {"state": ["ready"]},
+        "ready",
+        [],
+        False,
+    ],
+)
+@pytest.mark.parametrize(
+    "path",
+    [
+        f"/agents/sessions/{SESSION}/messages",
+        f"/agents/checkpoints/{SESSION}",
+        f"/agents/sessions/{SESSION}/workspace/files",
+        f"/agents/sessions/{SESSION}/workspace/content?path=report.md",
+    ],
+)
+async def test_unready_fork_never_reads_private_content(case, monkeypatch, fork, path):
+    case.metadata["fork"] = fork
+    read = AsyncMock(wraps=case.filesystem.read)
+    listing = AsyncMock(wraps=case.filesystem.list)
+    monkeypatch.setattr(case.filesystem, "read", read)
+    monkeypatch.setattr(case.filesystem, "list", listing)
+    response = await case.client.get(path)
+    assert response.status_code == 404
+    assert response.json() == {"detail": "Conversation unavailable"}
+    assert response.headers["Cache-Control"] == "no-store"
+    assert len(case.calls) == 1
+    case.store.get.assert_not_called()
+    case.checkpointer._ensure_tables.assert_not_called()
+    read.assert_not_awaited()
+    listing.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("path", ["/agents/sessions", "/agents/checkpoints"])
+@pytest.mark.parametrize("state", ["pending", "failed"])
+async def test_unready_fork_is_omitted_from_private_indexes(case, path, state):
+    case.metadata["fork"] = {"state": state}
+    response = await case.client.get(path)
+    assert response.status_code == 200
+    assert response.json() == []
+    case.store.get.assert_not_called()
+    case.checkpointer._ensure_tables.assert_not_called()
 
 
 @pytest.mark.asyncio

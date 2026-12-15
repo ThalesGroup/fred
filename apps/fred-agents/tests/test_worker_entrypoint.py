@@ -42,7 +42,11 @@ def test_api_is_the_default_and_worker_never_starts_http(monkeypatch, tmp_path, 
     monkeypatch.setattr(preparation_worker, "run_preparation_worker", worker)
     entrypoint.main()
     if mode == "worker":
-        worker.assert_awaited_once_with(config)
+        from fred_capability_writable_document.store import SqlWritableDocumentStore
+
+        worker.assert_awaited_once_with(
+            config, restore_writable=SqlWritableDocumentStore.restore_fork_documents
+        )
         http.assert_not_called()
     else:
         http.assert_called_once()

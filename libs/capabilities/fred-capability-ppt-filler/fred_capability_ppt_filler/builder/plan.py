@@ -1326,6 +1326,16 @@ class DeckPlan(BaseModel):
         return _xml_safe(value)
 
 
+def image_ids(plan: DeckPlan) -> set[str]:
+    ids: set[str] = set()
+    for slide in plan.slides:
+        if slide.image:
+            ids.add(slide.image)
+        ids.update(i for i in slide.images if i)
+        ids.update(item.image for item in slide.items if item.image)
+    return ids
+
+
 def has_content(slide: SlidePlan) -> bool:
     return bool(
         (slide.title and slide.title.strip())

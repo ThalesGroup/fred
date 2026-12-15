@@ -263,6 +263,9 @@ export const enhancedControlPlaneApi = controlPlaneApi.enhanceEndpoints({
       invalidatesTags: (_result, error, { sessionId }) =>
         error ? [] : [{ type: "ConversationTraceConsent", id: sessionId }, "ConversationTraceCatalog"],
     },
+    recordTraceConsent: {
+      invalidatesTags: invalidateTraceConsentChange,
+    },
     revokeTraceConsent: {
       invalidatesTags: invalidateTraceConsentChange,
     },
@@ -291,7 +294,40 @@ export const enhancedControlPlaneApi = controlPlaneApi.enhanceEndpoints({
     flushConversationTraceCaptures: {
       invalidatesTags: (_result, error) => (error ? [] : ["ConversationTraceCatalog", "ConversationTraceConsent"]),
     },
+    getConversationTraceMaskedEvidence: {
+      keepUnusedDataFor: 0,
+      providesTags: (_result, _error, { sessionId }) => [{ type: "ConversationTraceConsent", id: sessionId }],
+    },
+    getConversationTraceSseIndexPage: {
+      keepUnusedDataFor: 0,
+      providesTags: (_result, _error, { sessionId }) => [{ type: "ConversationTraceConsent", id: sessionId }],
+    },
+    listConversationTraceFailures: {
+      keepUnusedDataFor: 0,
+      providesTags: (_result, _error, { sessionId }) => [{ type: "ConversationTraceConsent", id: sessionId }],
+    },
+    listConversationTraceHttpAttempts: {
+      keepUnusedDataFor: 0,
+      providesTags: (_result, _error, { sessionId }) => [{ type: "ConversationTraceConsent", id: sessionId }],
+    },
+    listConversationTraceModelCalls: {
+      keepUnusedDataFor: 0,
+      providesTags: (_result, _error, { sessionId }) => [{ type: "ConversationTraceConsent", id: sessionId }],
+    },
+    listConversationTraceToolCalls: {
+      keepUnusedDataFor: 0,
+      providesTags: (_result, _error, { sessionId }) => [{ type: "ConversationTraceConsent", id: sessionId }],
+    },
+    listConversationTraceSpans: {
+      keepUnusedDataFor: 0,
+      providesTags: (_result, _error, { sessionId }) => [{ type: "ConversationTraceConsent", id: sessionId }],
+    },
+    listConversationTraceSseSegments: {
+      keepUnusedDataFor: 0,
+      providesTags: (_result, _error, { sessionId }) => [{ type: "ConversationTraceConsent", id: sessionId }],
+    },
     getConversationTrace: {
+      keepUnusedDataFor: 0,
       providesTags: (_result, _error, { sessionId }) => [{ type: "ConversationTraceConsent", id: sessionId }],
     },
     getConversationTraceHistory: {
@@ -804,6 +840,13 @@ export const enhancedControlPlaneApi = controlPlaneApi.enhanceEndpoints({
       keepUnusedDataFor: 0,
       providesTags: (_result, _error, { spaceId, sessionId }) => [{ type: "Sessions", id: `${spaceId}:${sessionId}` }],
     },
+    createSessionFork: {
+      extraOptions: { retryUnauthorized: false },
+      invalidatesTags: (_result, _error, { spaceId, forkSessionRequest }) => [
+        { type: "Sessions", id: spaceId },
+        { type: "Sessions", id: `${spaceId}:${forkSessionRequest.session_id}` },
+      ],
+    },
     createSession: {
       extraOptions: { retryUnauthorized: false },
       invalidatesTags: (_result, error, { spaceId }) => (error ? [] : [{ type: "Sessions", id: spaceId }]),
@@ -1098,6 +1141,7 @@ export const enhancedControlPlaneApi = controlPlaneApi.enhanceEndpoints({
 });
 
 export const {
+  useRecordTraceConsentMutation,
   useGetConversationTraceHistoryQuery,
   useGetTraceConsentQuery,
   useRevokeTraceConsentMutation,
@@ -1189,6 +1233,7 @@ export const {
   useListSessionsQuery,
   useGetSessionQuery,
   useCreateSessionMutation,
+  useCreateSessionForkMutation,
   useUpdateSessionMutation,
   useDeleteSessionMutation,
   usePrepareExecutionMutation,

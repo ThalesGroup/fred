@@ -39,6 +39,7 @@ from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from typing import Any, cast
 
+from fred_core.history.postgres_history_store import HistoryForkAnchor
 from fred_core.kpi.base_kpi_writer import BaseKPIWriter
 from fred_core.kpi.kpi_persist_metric import record_persist_metrics
 from fred_core.kpi.kpi_phase_metric import phase_timer
@@ -83,7 +84,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.engine import Connection
-from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, AsyncSession
 from sqlalchemy.sql import func
 
 from fred_runtime.runtime_support.checkpoints import active_checkpoint_write
@@ -717,7 +718,10 @@ class FredSqlCheckpointer(BaseCheckpointSaver[str]):
                 and observation.thread_id == thread_id
                 and not checkpoint_ns
             ):
-                observation.persisted = True
+                step = metadata.get("step")
+                observation.committed(
+                    checkpoint_id, step if isinstance(step, int) else None
+                )
             # Best-effort owner/age index write — see _record_thread_owner.
             # MUST run after the checkpoint transaction commits (its own tx) and
             # MUST NEVER raise: a failed owner write cannot fail a user's turn.
@@ -730,6 +734,28 @@ class FredSqlCheckpointer(BaseCheckpointSaver[str]):
                 checkpoint_ns=checkpoint_ns,
                 checkpoint_id=checkpoint_id,
             )
+
+    async def lock_reply_checkpoint(
+        self, anchor: HistoryForkAnchor, session: AsyncSession
+    ) -> bool:
+        """Keep the exact state alive until the reply transaction commits.
+
+        A checkpoint purge before this lock merely disables the anchor. A purge
+        after it waits for history, then the FK clears the anchor, not the text.
+        """
+        table = self.checkpoints_table
+        return (
+            await session.scalar(
+                select(table.c.checkpoint_id)
+                .where(
+                    table.c.thread_id == anchor.thread_id,
+                    table.c.checkpoint_ns == anchor.checkpoint_ns,
+                    table.c.checkpoint_id == anchor.checkpoint_id,
+                )
+                .with_for_update(read=True, key_share=True)
+            )
+            is not None
+        )
 
     def put_writes(
         self,

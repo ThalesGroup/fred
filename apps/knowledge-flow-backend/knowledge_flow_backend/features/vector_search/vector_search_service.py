@@ -25,7 +25,7 @@ from uuid import UUID
 from fastapi import HTTPException
 from fred_core import KeycloakUser
 from fred_core.common.platform_failure import PlatformFailure
-from fred_core.documents.access import Candidate, SearchScope, published_chunk_ids, resolve_scope, verify_candidates
+from fred_core.documents.access import Candidate, DocumentProvenance, SearchScope, published_chunk_ids, resolve_scope, verify_candidates
 from fred_core.documents.transport import DocumentAccessContext
 from fred_core.kpi import BaseKPIWriter, KPIActor
 from fred_core.security.delegation import AssertedUser
@@ -207,7 +207,7 @@ class VectorSearchService:
         doc: Document,
         score: float,
         rank: int,
-        user: KeycloakUser | AssertedUser,
+        provenance: DocumentProvenance,
     ) -> VectorSearchHit:
         """
         Convert a LangChain Document + score into a VectorSearchHit UI DTO.
@@ -247,12 +247,14 @@ class VectorSearchService:
             chunk_kind=md.get("chunk_kind"),
             # identity
             uid=uid,
-            title=md.get("title") or md.get("document_name") or "Unknown",
+            title=md.get("title") or provenance.name,
             author=md.get("author"),
             created=md.get("created"),
             modified=md.get("modified"),
             # file/source
-            file_name=md.get("document_name"),
+            file_name=provenance.name,
+            folder_path=provenance.folder_path,
+            is_attachment=provenance.is_attachment,
             file_path=md.get("source") or md.get("file_path"),
             repository=md.get("repository"),
             pull_location=md.get("pull_location"),
@@ -611,9 +613,9 @@ class VectorSearchService:
         pairs = [(Candidate(document_uid=str(md.get("document_uid") or ""), chunk_uid=str(md.get("chunk_uid") or "")), doc, score) for doc, score in documents if (md := doc.metadata or {})]
         engine = ApplicationContext.get_instance().get_pg_async_engine()
         async with engine.connect() as conn:
-            visible = set(await verify_candidates(conn, scope, [candidate for candidate, _, _ in pairs]))
-        kept = [(doc, score) for candidate, doc, score in pairs if candidate in visible]
-        return [await self._to_hit(doc, score, rank, user) for rank, (doc, score) in enumerate(kept, 1)]
+            visible = await verify_candidates(conn, scope, [candidate for candidate, _, _ in pairs])
+        kept = [(doc, score, visible[candidate]) for candidate, doc, score in pairs if candidate in visible]
+        return [await self._to_hit(doc, score, rank, provenance) for rank, (doc, score, provenance) in enumerate(kept, 1)]
 
     async def rerank_documents(self, question: str, documents: List[VectorSearchHit], top_r: int) -> List[VectorSearchHit]:
         """

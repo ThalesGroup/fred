@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import { useEffect, useState } from "react";
 import { useGetSessionQuery } from "../../../../slices/controlPlane/controlPlaneApiEnhancements";
 import { crossSessionRefreshOptions, useRefetchOnWindowFocus } from "@core/hooks/crossSessionRefresh";
 
@@ -24,10 +25,15 @@ export function useConversationAvailability(
   sessionId: string | null,
   locallyCreated: boolean,
 ) {
+  const [forkPending, setForkPending] = useState(false);
   const skip = !spaceId || !sessionId || locallyCreated;
   const query = useGetSessionQuery(
     { spaceId, sessionId: sessionId ?? "" },
-    { ...crossSessionRefreshOptions(skip), refetchOnMountOrArgChange: true },
+    {
+      ...crossSessionRefreshOptions(skip),
+      ...(forkPending ? { pollingInterval: 2000 } : {}),
+      refetchOnMountOrArgChange: true,
+    },
   );
   useRefetchOnWindowFocus(query.refetch, skip);
   // RTK retains currentData after errors: a refusal must hide that snapshot, a transient failure must not.
@@ -36,10 +42,12 @@ export function useConversationAvailability(
     !!query.currentData &&
     (query.currentData.space_id !== spaceId || query.currentData.agent_instance_id !== agentInstanceId);
   const sessionData = !skip && !refused && !mismatch ? query.currentData : undefined;
+  useEffect(() => setForkPending(sessionData?.fork?.state === "pending"), [sessionData]);
   const isReadOnly = sessionData?.agent_deleted === true;
   const executionDisabled =
     !spaceId ||
     isReadOnly ||
+    Boolean(sessionData?.fork && sessionData.fork.state !== "ready") ||
     sessionData?.agent_disabled === true ||
     Boolean(sessionId && !locallyCreated && (!sessionData || sessionData.agent_instance_id !== agentInstanceId));
   return {

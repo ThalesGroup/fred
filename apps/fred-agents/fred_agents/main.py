@@ -53,4 +53,5 @@ def create_app(config: AgentPodConfig | None = None) -> FastAPI:
     return create_agent_app(
         registry=REGISTRY,
         config=resolved_config,
+        supports_conversation_fork=True,
     )

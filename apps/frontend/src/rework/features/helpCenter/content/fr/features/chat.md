@@ -95,6 +95,16 @@ peut pas rejoindre une réponse en cours. Un agent réglé **Sur demande** ne pe
 être sollicité que si vous le mentionnez. Voir
 [Les capacités](/help/fr/features/capabilities#solliciter-d-autres-agents).
 
+## Comprendre une étape d'outil
+
+Ouvrez une étape dans la trace d'exécution pour voir ce que l'outil a consulté ou
+produit : par exemple un document, une recherche, un tableau ou un fichier généré.
+Les détails disponibles dépendent de ce que l'outil a enregistré. Les résultats
+en attente, vides ou en erreur sont distingués ; un résultat vide ne signifie pas
+un échec. Ces détails restent consultables après réouverture de la conversation.
+Un outil non reconnu peut afficher seulement son nom et son état. Ouvrir une étape
+ne relance pas l'outil.
+
 ## Relire l'échange avec un autre agent
 
 Quand l'agent en a sollicité un autre, la trace d'exécution montre une étape

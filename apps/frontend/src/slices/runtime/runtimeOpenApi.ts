@@ -229,6 +229,7 @@ const injectedRtkApi = api.injectEndpoints({
           after_exchange: queryArg.afterExchange,
           exchange_id: queryArg.exchangeId,
           latest_only: queryArg.latestOnly,
+          exchange_ids: queryArg.exchangeIds,
         },
       }),
     }),
@@ -545,6 +546,7 @@ export type ListTraceHistoryTurnsApiArg = {
   afterExchange?: string;
   exchangeId?: string | null;
   latestOnly?: boolean;
+  exchangeIds?: string[] | null;
 };
 export type GetTraceHistoryTranscriptApiResponse = /** status 200 Successful Response */ TraceHistoryTranscript;
 export type GetTraceHistoryTranscriptApiArg = {
@@ -1217,7 +1219,11 @@ export type VectorSearchHit = {
   embedding_model?: string | null;
   file_name?: string | null;
   file_path?: string | null;
+  /** Current human-readable corpus folder path, from SQL */
+  folder_path?: string | null;
   has_visual_evidence?: boolean | null;
+  /** Verified source belongs to the conversation */
+  is_attachment?: boolean;
   language?: string | null;
   license?: string | null;
   mime_type?: string | null;
@@ -1245,6 +1251,7 @@ export type VectorSearchHit = {
   type?: string | null;
   /** Document UID */
   uid: string;
+  unavailable?: boolean;
   vector_index?: string | null;
   viewer_fragment?: string | null;
 };
@@ -1290,6 +1297,7 @@ export type GeoPart = {
 };
 export type LinkKind = "citation" | "download" | "external" | "dashboard" | "related" | "view";
 export type LinkPart = {
+  content_id?: string | null;
   document_uid?: string | null;
   file_name?: string | null;
   href?: string | null;
@@ -1401,6 +1409,7 @@ export type FinalRuntimeEvent = {
   content?: string;
   context_tokens?: number | null;
   finish_reason?: FinishReason | null;
+  forkable?: boolean;
   kind?: "final";
   model_name?: string | null;
   rank?: number | null;
@@ -1620,6 +1629,29 @@ export type CommandDescriptor = {
   prompts?: CommandPromptDescriptor[] | null;
   [key: string]: any;
 };
+export type ChatForkModelChoice = {
+  source_id: string;
+  upstream_model_id: string;
+};
+export type JsonValue = any;
+export type ChatForkSettings = {
+  ask_user?: boolean | null;
+  deep_search?: boolean | null;
+  include_corpus_scope?: boolean | null;
+  include_session_scope?: boolean | null;
+  model_choice?: ChatForkModelChoice | null;
+  reasoning?: boolean | null;
+  reasoning_effort?: ("none" | "low" | "medium" | "high") | null;
+  search_policy?: ("strict" | "hybrid" | "semantic") | null;
+  search_rag_scope?: ("corpus_only" | "hybrid" | "general_only") | null;
+  selected_document_libraries_ids?: string[] | null;
+  selected_document_uids?: string[] | null;
+  turn_options?: {
+    [key: string]: {
+      [key: string]: JsonValue;
+    };
+  } | null;
+};
 export type ChatTokenUsage = {
   cache_creation_tokens?: number;
   cache_read_tokens?: number;
@@ -1636,6 +1668,8 @@ export type ChatMetadata = {
   content_policy_reason?: "thales_data_protection" | null;
   context_tokens?: number | null;
   finish_reason?: FinishReason | null;
+  fork_settings?: ChatForkSettings | null;
+  forkable?: boolean;
   latency_ms?: number | null;
   mentions?: Mention[] | null;
   model?: string | null;
@@ -1796,7 +1830,6 @@ export type TraceMaskedField = {
   position: number;
   value_type: "object" | "array" | "string" | "boolean" | "number" | "null";
 };
-export type JsonValue = any;
 export type TraceMaskedDocument = {
   annotations?: TraceMaskedField[];
   data: JsonValue;
@@ -1982,6 +2015,7 @@ export type AgentTemplateSummary = {
   kind: ExecutionCategory;
   max_chat_input_chars: number;
   supports_capabilities?: boolean;
+  supports_conversation_fork?: boolean;
   supports_hitl: boolean;
   supports_managed_mcp?: boolean;
   template_agent_id: string;

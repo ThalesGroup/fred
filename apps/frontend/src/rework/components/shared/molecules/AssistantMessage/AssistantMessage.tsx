@@ -17,7 +17,7 @@ import { forwardRef, useMemo, type AnchorHTMLAttributes } from "react";
 import type { RawUiPart } from "@rework/types/parts";
 import { MessageBubble } from "@shared/atoms/MessageBubble/MessageBubble";
 import { ThinkingDots } from "@shared/atoms/ThinkingDots/ThinkingDots";
-import { MarkdownRenderer } from "../MarkdownRenderer/MarkdownRenderer";
+import { MarkdownRenderer, MarkdownImageLabel } from "../MarkdownRenderer/MarkdownRenderer";
 import { ArtifactLinkChip, conversationArtifactForHref } from "../ArtifactLinks/ArtifactLinkChip";
 
 interface AssistantMessageProps {
@@ -25,13 +25,14 @@ interface AssistantMessageProps {
   isStreaming: boolean;
   onSourceClick?: (index: number) => void;
   uiParts?: readonly RawUiPart[];
+  localLinksAsText?: boolean;
 }
 
 // Forwards to MarkdownRenderer's root so a caller (AssistantTurn's copy
 // button) can read the rendered content directly instead of querying the DOM
 // for it. Stays null while only ThinkingDots is rendered — same as before.
 export const AssistantMessage = forwardRef<HTMLDivElement, AssistantMessageProps>(function AssistantMessage(
-  { text, isStreaming, onSourceClick, uiParts },
+  { text, isStreaming, onSourceClick, uiParts, localLinksAsText = false },
   ref,
 ) {
   const linkRenderer = useMemo(() => {
@@ -61,6 +62,9 @@ export const AssistantMessage = forwardRef<HTMLDivElement, AssistantMessageProps
           onSourceClick={onSourceClick}
           streaming={isStreaming}
           linkRenderer={linkRenderer}
+          localLinksAsText={localLinksAsText}
+          diagramsAsCode={localLinksAsText}
+          imageRenderer={localLinksAsText ? MarkdownImageLabel : undefined}
           externalImagesAsLinks
         />
       ) : (

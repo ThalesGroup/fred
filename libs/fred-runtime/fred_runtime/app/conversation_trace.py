@@ -37,7 +37,6 @@ from fred_core.conversation_trace import (
     MAX_TRACE_CALL_IDS,
     MAX_TRACE_SPANS,
     TRACE_ADMISSION_STATUS_HEADER,
-    TRACE_CONTENT_POLICY_HEADER,
     TRACE_RESUME_HEADER,
     TRACE_SEGMENT_HEADER,
     TRACE_SSE_PAGE_FRAMES,
@@ -754,14 +753,12 @@ class ConversationTraceClient:
                     url,
                     payload,
                     timeout=1,
-                    content_policy_blocked=result.content_policy_blocked,
                 )
                 if committed is None and not result.discarded:
                     committed = await self._commit_index(
                         url,
                         payload,
                         timeout=1,
-                        content_policy_blocked=result.content_policy_blocked,
                     )
                 if committed is False or (result.discarded and committed is None):
                     retry_admission = (url, payload)
@@ -776,7 +773,6 @@ class ConversationTraceClient:
                 committed = await self._commit_index(
                     *retry_admission,
                     timeout=1,
-                    content_policy_blocked=result.content_policy_blocked,
                 )
         self._metric("facts", _finalization_status(committed))
 
@@ -831,7 +827,6 @@ class ConversationTraceClient:
             await self.artifacts.close()
         self._snapshots.close()
         self._serialization_pool.shutdown(wait=False, cancel_futures=True)
-        await self._client.aclose()
 
     async def _reserve(
         self, capture_id: str, reservation: TraceStorageReservation
@@ -1448,7 +1443,6 @@ class ConversationTraceClient:
                 url,
                 payload,
                 timeout=0.75,
-                content_policy_blocked=result.content_policy_blocked,
             )
         except Exception:
             logger.debug("event=conversation_trace.finalization_unavailable")
@@ -1460,25 +1454,17 @@ class ConversationTraceClient:
         payload: str,
         *,
         timeout: float,
-        content_policy_blocked: bool = False,
     ) -> bool | None:
         try:
             with anyio.fail_after(timeout):
-                headers = {"Content-Type": "application/json"}
-                if content_policy_blocked:
-                    headers[TRACE_CONTENT_POLICY_HEADER] = "true"
-
-                async def put(body: str) -> httpx.Response:
-                    return await self._client.put(
-                        url,
-                        content=body,
-                        headers=headers,
-                        auth=self._auth
-                        if self._auth is not None
-                        else httpx.USE_CLIENT_DEFAULT,
-                    )
-
-                response = await put(payload)
+                response = await self._client.put(
+                    url,
+                    content=payload,
+                    headers={"Content-Type": "application/json"},
+                    auth=self._auth
+                    if self._auth is not None
+                    else httpx.USE_CLIENT_DEFAULT,
+                )
                 if response.status_code == 409:
                     return False
                 response.raise_for_status()

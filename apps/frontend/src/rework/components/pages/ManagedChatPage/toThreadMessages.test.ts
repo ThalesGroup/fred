@@ -1053,3 +1053,20 @@ describe("attachments on user messages", () => {
     expect(placed(messages, [file("late", "2026-10-09T10:10:00Z")])).toEqual([undefined]);
   });
 });
+
+it("offers only a durable final answer while a later exchange is streaming", () => {
+  const rows = toThreadMessages(
+    [
+      msg({ metadata: { forkable: true } }),
+      msg({ exchange_id: "later", role: "user" }),
+      msg({ exchange_id: "later", channel: "thought" }),
+    ],
+    true,
+  );
+  expect(rows.find((row) => row.id === "e1:assistant")).toMatchObject({ forkExchangeId: "e1", isStreaming: false });
+  expect(rows.find((row) => row.id === "later:assistant")?.forkExchangeId).toBeUndefined();
+  expect(toThreadMessages([msg({ metadata: {} })], false)[0]?.forkExchangeId).toBeUndefined();
+  expect(
+    toThreadMessages([msg({ channel: "error", metadata: { forkable: true } })], false)[0]?.forkExchangeId,
+  ).toBeUndefined();
+});

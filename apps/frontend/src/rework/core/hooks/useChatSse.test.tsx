@@ -127,6 +127,7 @@ function mockMutationResult<T>(promise: Promise<T>): Promise<T> & { unwrap: () =
 }
 
 vi.mock("../../../slices/controlPlane/controlPlaneOpenApi", () => ({
+  useRecordChatStreamStopMutation: () => [() => Promise.resolve({ data: undefined })],
   usePrepareExecutionMutation: () => [
     (args: unknown) => {
       prepareExecutionCalls.push(args);
@@ -650,12 +651,22 @@ describe("useChatSse — send() ordering barrier and prepare-execution failure h
     const live = details(latest.messages);
     expect(live).toHaveLength(2);
     expect(live[0]).toMatchObject({
-      arguments: { document_uids: ["bad-id"] },
+      arguments: { document_uids: "bad-id" },
       message: "Authentication was refused.",
       status: 401,
     });
     expect(live[1]).toBeNull();
-    expect(details(JSON.parse(JSON.stringify(latest.messages)))).toEqual(live);
+    const reloaded: typeof latest.messages = JSON.parse(JSON.stringify(latest.messages));
+    expect(details(reloaded)).toEqual(live);
+    for (const messages of [latest.messages, reloaded]) {
+      expect(messages.flatMap((message) => message.parts)).toContainEqual(
+        expect.objectContaining({
+          type: "tool_call",
+          call_id: "failed-call",
+          args: { document_uids: ["bad-id"] },
+        }),
+      );
+    }
     fetchSpy.mockRestore();
   });
 
@@ -990,6 +1001,23 @@ describe("useChatSse — send() ordering barrier and prepare-execution failure h
       streamController.close();
       await sendPromise;
     });
+    fetchSpy.mockRestore();
+  });
+
+  it.each([true, false])("retains the durable fork marker from the final frame (%s)", async (forkable) => {
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(
+        new Response(`data: ${JSON.stringify({ kind: "final", content: "done", forkable })}\n\n`, { status: 200 }),
+      );
+    mount();
+    await act(async () => {
+      await latest.send("question", "session-1");
+    });
+    expect(
+      latest.messages.find((message) => message.role === "assistant" && message.channel === "final")?.metadata
+        ?.forkable,
+    ).toBe(forkable);
     fetchSpy.mockRestore();
   });
 

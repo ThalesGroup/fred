@@ -63,7 +63,12 @@ def test_attachment_binding_requires_conversation_and_is_immutable():
     value = resolved_binding().model_dump(mode="json")
     assert value["attachments"] == []
     value["attachments"] = [
-        dict(document_id=str(UUID(int=400)), name="data.csv", mime="text/csv")
+        dict(
+            content_id="00000000-0000-0000-0000-000000000901",
+            document_id=str(UUID(int=400)),
+            name="data.csv",
+            mime="text/csv",
+        )
     ]
     with pytest.raises(ValidationError, match="conversation"):
         WeaverRuntimeBinding.model_validate(value)
@@ -89,6 +94,7 @@ def test_browser_runtime_contract_has_no_attachment_authority():
             "attachment_ids": ["outside"],
             "attachments": [
                 {
+                    "content_id": "00000000-0000-0000-0000-000000000901",
                     "document_id": "outside",
                     "name": "forged.pdf",
                     "mime": "application/pdf",
