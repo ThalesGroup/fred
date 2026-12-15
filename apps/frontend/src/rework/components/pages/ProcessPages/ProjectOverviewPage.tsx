@@ -69,7 +69,7 @@ import {
   toRoleHolders,
   toViewState,
 } from "./processApi";
-import { parseProcessYaml, activityNumbers } from "./processYaml";
+import { parseProcessYaml, workItems } from "./processYaml";
 import type { ProcessActionInput, ProcessDiagnostic, ResolvedProcessAgent } from "./processTypes";
 import { TYPING_PAUSE_MS, useDraftAutosave } from "./useDraftAutosave";
 import styles from "./ProcessPages.module.css";
@@ -333,7 +333,7 @@ export default function ProjectOverviewPage() {
       .unwrap()
       .then((next) => {
         store(next);
-        const pageId = next.wiki_pages.activities?.[activityKey];
+        const pageId = next.wiki_pages.work?.[activityKey];
         if (pageId) void openWikiPage(pageId);
       })
       .catch(failure(t("rework.processes.errors.wikiPage")));
@@ -344,16 +344,20 @@ export default function ProjectOverviewPage() {
   // Opening it puts an activity still to do in progress, silently: the chat opens either way.
   const launchAgent = (activityKey: string, agent: ResolvedProcessAgent) => {
     if (!agent.agent_instance_id) return;
-    const view = process?.view.phases.flatMap((phase) => phase.activities).find((item) => item.key === activityKey);
+    const view = process?.view.work.find((item) => item.key === activityKey);
     if (view?.status === "todo") {
       runAction({ action: "start_activity", target: activityKey }, undefined, (error) =>
         console.debug(`[ProjectOverviewPage] start_activity ${activityKey} not recorded`, error),
       );
     }
-    const activity = applied?.phases.flatMap((phase) => phase.activities).find((item) => item.key === activityKey);
-    const number = applied ? activityNumbers(applied).get(activityKey) : undefined;
+    // A leaf phase is worked on as an activity is, and named as a phase.
+    const item = applied ? workItems(applied).find(({ work }) => work.key === activityKey) : undefined;
     const draft =
-      activity && number ? t("rework.processes.project.chatDraft", { number, name: activity.name }) : undefined;
+      item &&
+      t(item.ancestors.length ? "rework.processes.project.chatDraft" : "rework.processes.project.chatDraftPhase", {
+        number: item.number,
+        name: item.work.name,
+      });
     navigate(
       `/team/${spaceId}/managed-chat/${agent.agent_instance_id}`,
       draft ? { state: initialPromptState(draft, { draft: true }) } : undefined,
@@ -655,7 +659,7 @@ export default function ProjectOverviewPage() {
           deliverableName={labels.get(linking.key) ?? linking.key}
           folderId={
             linking.inputsOf
-              ? process.folders?.activities?.[linking.inputsOf]?.inputs_folder_id
+              ? (process.folders?.work?.[linking.inputsOf]?.inputs_folder_id ?? undefined)
               : applied
                 ? deliverableFolderId(applied, process.folders, linking.key)
                 : undefined

@@ -4310,6 +4310,7 @@
           },
           "projectProcess": {
             "read_process_state": "Lecture du processus du projet",
+            "read_process_element": "Lecture d’un élément du processus",
             "file_deliverable": "Rangement d’un livrable",
             "propose_deliverable_link": "Proposition de lien vers un livrable"
           },
@@ -8589,7 +8590,7 @@
         "noView": "Corrigez le YAML pour afficher la vue.",
         "yamlLabel": "YAML du processus",
         "roles": "Rôles",
-        "unordered": "Dans une phase, les activités n'ont pas d'ordre.",
+        "unordered": "Dans une phase, les activités n’ont pas d’ordre, sauf celles marquées « Après ».",
         "parallel": "En parallèle",
         "phase": "Phase {{number}}",
         "activity": "Activité",
@@ -8731,6 +8732,7 @@
         },
         "process": "Processus",
         "chatDraft": "Activité {{number}} « {{name}} » : ",
+        "chatDraftPhase": "Phase {{number}} « {{name}} » : ",
         "adjust": "Ajuster processus",
         "closeEditor": "Fermer l'éditeur",
         "noMember": "sans membre",
@@ -8779,7 +8781,12 @@
         "createWikiPage": "Créer la page wiki",
         "inputPending": "Relié, en attente de la fin de son activité",
         "stopped": "Processus arrêté",
-        "stoppedBy": "Le point de décision « {{checkpoint}} » a conclu à un No-Go : les phases qui suivent restent verrouillées."
+        "stoppedBy": "Le point de décision « {{checkpoint}} » a conclu à un No-Go : les phases qui suivent restent verrouillées.",
+        "guidance": "Consignes",
+        "owner": "Pilote : {{role}}",
+        "contributors": "Contributeurs : {{roles}}",
+        "after": "Après {{numbers}}",
+        "phaseWork": "Travail de la phase"
       },
       "checkpoint": {
         "title": "Point de décision",
@@ -8821,7 +8828,8 @@
       "phaseStatus": {
         "todo": "À faire",
         "in_progress": "En cours",
-        "done": "Terminée"
+        "done": "Terminée",
+        "skipped": "Ignorée"
       },
       "activityStatus": {
         "todo": "À faire",
@@ -8850,7 +8858,7 @@
         "checkpoint_changed": "Point de décision modifié",
         "agent_changed": "Agent conseillé modifié",
         "agent_specified": "Agent spécifié",
-        "context_changed": "Contexte modifié",
+        "guidance_changed": "Consignes modifiées",
         "label_changed": "Libellé modifié",
         "deliverable_added": "Livrable ajouté",
         "deliverable_removed": "Livrable retiré",

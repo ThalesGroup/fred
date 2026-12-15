@@ -14,6 +14,8 @@ export interface ProcessRole {
   key: string;
   name: string;
   description?: string;
+  /** Markdown: the role's responsibilities in the process. */
+  guidance?: string;
 }
 
 export interface ProcessExpectedDocument {
@@ -48,6 +50,8 @@ export interface ProcessCheckpoint {
   key: string;
   name: string;
   description?: string;
+  /** Markdown: how the committee prepares and decides. */
+  guidance?: string;
   /** The phases whose work it decides on. */
   needs: string[];
   /** Decider roles; empty means any writer of the project. One role or a list in the YAML. */
@@ -58,29 +62,42 @@ export interface ProcessCheckpoint {
   deliverables: ProcessDeliverable[];
 }
 
-export interface ProcessActivity {
+/**
+ * What a phase and an activity share. A work item with activities is a parent: its
+ * status comes from them and it carries no agent, inputs nor deliverables. One
+ * without is a leaf, the only kind a person acts on (a phase can be one).
+ */
+export interface ProcessWork {
   key: string;
   name: string;
+  /** One or two sentences for the card. */
   description?: string;
+  /** Markdown: the full know-how an agent and a person read before working. */
+  guidance?: string;
+  /** A phase: the phases and checkpoints before it. An activity: the activities beside
+   *  it that come first, an order to follow, never a lock. */
+  needs: string[];
+  /** Role key accountable for the work. */
+  owner?: string;
+  /** Role keys that take part. */
+  contributors: string[];
   /** `agent` accepts a string or a list in the YAML; always a list here. */
   agent: string[];
-  /** Declared inputs narrow what the activity receives; empty means every deliverable
-   *  of a done upstream activity and expected document, computed by the server. */
+  /** Declared inputs narrow what the leaf receives; empty means every deliverable of
+   *  done work upstream and expected document, computed by the server. */
   inputs: string[];
   deliverables: ProcessDeliverable[];
   updates: string[];
-  context?: string;
+  /** Two levels at most under a phase. */
+  activities: ProcessActivity[];
+}
+
+export interface ProcessActivity extends ProcessWork {
   required: boolean;
 }
 
-export interface ProcessPhase {
-  key: string;
-  name: string;
-  description?: string;
-  needs: string[];
-  context?: string;
+export interface ProcessPhase extends ProcessWork {
   optional: boolean;
-  activities: ProcessActivity[];
 }
 
 export interface ProcessCompletion {
@@ -93,6 +110,8 @@ export interface ProcessDefinition {
   key: string;
   name: string;
   description?: string;
+  /** Markdown: what applies to the whole process. */
+  guidance?: string;
   roles: ProcessRole[];
   expected: ProcessExpectedDocument[];
   agents: ProcessAgentSpec[];
@@ -139,33 +158,31 @@ function toDeliverables(value: unknown): ProcessDeliverable[] {
   });
 }
 
-function toActivity(value: unknown): ProcessActivity {
-  const { key, name, item } = named(value);
-  const agent = oneOrMany(item.agent);
+function toWork(item: Record<string, unknown>, key: string, name: string): ProcessWork {
   return {
     key,
     name,
     description: asText(item.description),
-    agent,
+    guidance: asText(item.guidance),
+    needs: asTexts(item.needs),
+    owner: asText(item.owner),
+    contributors: asTexts(item.contributors),
+    agent: oneOrMany(item.agent),
     inputs: asTexts(item.inputs),
     deliverables: toDeliverables(item.deliverables),
     updates: asTexts(item.updates),
-    context: asText(item.context),
-    required: item.required !== false,
+    activities: asList(item.activities).map(toActivity),
   };
+}
+
+function toActivity(value: unknown): ProcessActivity {
+  const { key, name, item } = named(value);
+  return { ...toWork(item, key, name), required: item.required !== false };
 }
 
 function toPhase(value: unknown): ProcessPhase {
   const { key, name, item } = named(value);
-  return {
-    key,
-    name,
-    description: asText(item.description),
-    needs: asTexts(item.needs),
-    context: asText(item.context),
-    optional: item.optional === true,
-    activities: asList(item.activities).map(toActivity),
-  };
+  return { ...toWork(item, key, name), optional: item.optional === true };
 }
 
 function toCheckpoint(value: unknown): ProcessCheckpoint {
@@ -174,6 +191,7 @@ function toCheckpoint(value: unknown): ProcessCheckpoint {
     key,
     name,
     description: asText(item.description),
+    guidance: asText(item.guidance),
     needs: asTexts(item.needs),
     by: oneOrMany(item.by),
     criteria: asTexts(item.criteria),
@@ -203,9 +221,15 @@ export function parseProcessYaml(text: string): ProcessParseResult {
       key: asText(data.key) ?? "",
       name: asText(data.name) ?? "",
       description: asText(data.description),
+      guidance: asText(data.guidance),
       roles: asList(data.roles).map((entry) => {
         const role = named(entry);
-        return { key: role.key, name: role.name, description: asText(role.item.description) };
+        return {
+          key: role.key,
+          name: role.name,
+          description: asText(role.item.description),
+          guidance: asText(role.item.guidance),
+        };
       }),
       expected: asList(data.expected).map((entry) => {
         const expected = named(entry);
@@ -274,18 +298,47 @@ export function flowColumns(definition: ProcessDefinition): ProcessStep[][] {
   return columns.filter(Boolean);
 }
 
-/**
- * Each activity's number, "phase.activity" in YAML order (1.2 is the second
- * activity of the first phase). A project stays on its process version, so the
- * numbers hold for its whole life; people and agents can use them to point at an
- * activity without its exact name.
- */
-export function activityNumbers(definition: ProcessDefinition): Map<string, string> {
-  return new Map(
-    definition.phases.flatMap((phase, p) =>
-      phase.activities.map((activity, a) => [activity.key, `${p + 1}.${a + 1}`] as const),
-    ),
-  );
+/** A phase or an activity in its place in the process. */
+export interface ProcessWorkItem {
+  work: ProcessWork;
+  /** `1`, `1.2`, `1.2.1`, in YAML order. A project stays on its process version, so
+   *  the numbers hold for its whole life; people and agents use them to point at work. */
+  number: string;
+  /** The phase it belongs to (itself for a phase). */
+  phase: ProcessPhase;
+  /** Its parents, the phase first; empty for a phase. */
+  ancestors: ProcessWork[];
+  /** An optional activity, or one under an optional activity. */
+  required: boolean;
+}
+
+export const isLeaf = (work: ProcessWork) => work.activities.length === 0;
+
+/** Every phase and activity, depth first in process order. */
+export function workItems(definition: ProcessDefinition): ProcessWorkItem[] {
+  const items: ProcessWorkItem[] = [];
+  const visit = (
+    work: ProcessWork,
+    number: string,
+    phase: ProcessPhase,
+    ancestors: ProcessWork[],
+    required: boolean,
+  ) => {
+    items.push({ work, number, phase, ancestors, required });
+    work.activities.forEach((activity, index) =>
+      visit(activity, `${number}.${index + 1}`, phase, [...ancestors, work], required && activity.required),
+    );
+  };
+  definition.phases.forEach((phase, index) => visit(phase, `${index + 1}`, phase, [], true));
+  return items;
+}
+
+/** The leaves: the work a person acts on, in process order. */
+export const leafItems = (definition: ProcessDefinition) => workItems(definition).filter((item) => isLeaf(item.work));
+
+/** Each phase's and activity's number, by key. */
+export function workNumbers(definition: ProcessDefinition): Map<string, string> {
+  return new Map(workItems(definition).map((item) => [item.work.key, item.number]));
 }
 
 /** Resolves an activity's agent ref: from the given directory, else a `process/` entry of the YAML. */
@@ -355,13 +408,21 @@ function phases(document: Document): YAMLMap[] {
   return mapsOf(document.get("phases"));
 }
 
+/** Every activity, at any depth, depth first. */
 function activities(document: Document): YAMLMap[] {
-  return phases(document).flatMap((phase) => mapsOf(phase.get("activities")));
+  const nested = (map: YAMLMap): YAMLMap[] =>
+    mapsOf(map.get("activities")).flatMap((activity) => [activity, ...nested(activity)]);
+  return phases(document).flatMap(nested);
 }
 
-/** What produces deliverables: the activities, then the checkpoints. */
+/** Every phase and activity: what can carry an agent, inputs and deliverables. */
+function work(document: Document): YAMLMap[] {
+  return [...phases(document), ...activities(document)];
+}
+
+/** What produces deliverables: the phases and activities, then the checkpoints. */
 function producers(document: Document): YAMLMap[] {
-  return [...activities(document), ...mapsOf(document.get("checkpoints"))];
+  return [...work(document), ...mapsOf(document.get("checkpoints"))];
 }
 
 function findNode(document: Document, target: ProcessNodeRef): YAMLMap | undefined {
@@ -451,8 +512,9 @@ export function addCheckpoint(text: string, afterPhase: string, name: string): s
   const checkpointName = name.trim();
   return edit(text, (document) => {
     if (!checkpointName || !findByKey(document.get("phases"), afterPhase)) return false;
+    // Keys are unique across phases, activities and checkpoints.
     const taken = new Set(
-      [...phases(document), ...mapsOf(document.get("checkpoints"))].map(keyOf).filter((key) => key !== undefined),
+      [...work(document), ...mapsOf(document.get("checkpoints"))].map(keyOf).filter((key) => key !== undefined),
     );
     let key = `${afterPhase}_review`;
     for (let n = 2; taken.has(key); n += 1) key = `${afterPhase}_review_${n}`;
@@ -504,7 +566,7 @@ export function setCheckpointBy(text: string, checkpointKey: string, roleKeys: s
 /** Removes one advised agent; a list left with one entry becomes a scalar, an empty one disappears. */
 export function removeAgentRef(text: string, activityKey: string, ref: string): string {
   return edit(text, (document) => {
-    const activity = activities(document).find((map) => keyOf(map) === activityKey);
+    const activity = work(document).find((map) => keyOf(map) === activityKey);
     if (!activity) return false;
     const agent: unknown = activity.get("agent", true);
     if (isScalar(agent)) return agent.value === ref ? activity.delete("agent") : false;
@@ -546,7 +608,7 @@ export function removeDeliverable(text: string, producerKey: string, deliverable
 
 /** Drops every reference to a deliverable: inputs, updates, checkpoint requires, completion. */
 function pruneDeliverable(document: Document, deliverableKey: string) {
-  for (const other of activities(document)) {
+  for (const other of work(document)) {
     pruneList(other, "inputs", `deliverable:${deliverableKey}`);
     pruneList(other, "updates", deliverableKey);
   }

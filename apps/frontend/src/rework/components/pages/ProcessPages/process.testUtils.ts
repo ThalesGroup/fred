@@ -39,7 +39,7 @@ phases:
   - key: memoire
     name: Mémoire technique
     needs: [go_no_go]
-    context: Répondre point par point au CCTP, citer nos références.
+    guidance: Répondre point par point au CCTP, citer nos références.
     activities:
       - key: rediger
         name: Rédiger le mémoire
@@ -84,6 +84,45 @@ completion:
   deliverables: [synthese_dce, memoire, offre_financiere]
 `;
 
+// Nested activities, a phase without activities, guidance, owner, contributors and
+// an order between activities.
+export const NESTED_EXAMPLE_YAML = `schema: 2
+key: capture
+name: Capture
+guidance: |
+  ## Rules
+  Every decision is written down.
+roles:
+  - { key: capture_lead, name: Capture lead, guidance: Owns the capture plan. }
+  - { key: sales, name: Sales }
+phases:
+  - key: qualify
+    name: Qualify
+    owner: capture_lead
+    activities:
+      - key: customer
+        name: Know the customer
+        owner: sales
+        contributors: [capture_lead]
+        activities:
+          - key: map_people
+            name: Map the people
+            deliverables: [{ key: org_chart, name: Org chart }]
+          - key: meet
+            name: Meet them
+            needs: [map_people]
+            agent: team/notes
+      - key: review
+        name: Capture review
+        required: false
+        guidance: Thirty minutes, every two weeks.
+  - key: submit
+    name: Submit
+    needs: [qualify]
+    agent: team/submitter
+    deliverables: [{ key: offer, name: Offer }]
+`;
+
 // Demo data around the example, shaped like the view props.
 
 export const DEMO_AGENTS: Record<string, ResolvedProcessAgent> = {
@@ -107,14 +146,30 @@ export const DEMO_AGENTS: Record<string, ResolvedProcessAgent> = {
   },
 };
 
+type WorkState = ProcessViewState["work"][string];
+const leaf = (number: string, status: WorkState["status"]): WorkState => ({
+  number,
+  status,
+  after: [],
+  done: 0,
+  total: 0,
+  actions: [],
+  inputs: [],
+});
+const parent = (number: string, status: WorkState["status"], done: number, total: number): WorkState => ({
+  ...leaf(number, status),
+  done,
+  total,
+});
+
 export const DEMO_VIEW_STATE: ProcessViewState = {
   status: "running",
   current_phase: "memoire",
   phases: {
-    qualification: { status: "done", done: 1, total: 1, locked_by: [] },
-    memoire: { status: "in_progress", done: 0, total: 1, locked_by: [] },
-    chiffrage: { status: "done", done: 1, total: 1, locked_by: [] },
-    depot: { status: "todo", done: 0, total: 3, locked_by: ["revue_offre"] },
+    qualification: { locked_by: [] },
+    memoire: { locked_by: [] },
+    chiffrage: { locked_by: [] },
+    depot: { locked_by: ["revue_offre"] },
   },
   checkpoints: {
     go_no_go: {
@@ -130,34 +185,35 @@ export const DEMO_VIEW_STATE: ProcessViewState = {
     },
     revue_offre: { status: "pending", actions: [], missing: ["memoire"] },
   },
-  activities: {
+  work: {
+    qualification: { ...parent("1", "done", 1, 1) },
     analyser_dce: {
-      status: "done",
+      ...leaf("1.1", "done"),
       actions: ["reopen_activity"],
       inputs: [{ reference: "expected:dce", available: false, document_id: null }],
     },
+    memoire: { ...parent("2", "in_progress", 0, 1) },
     rediger: {
-      status: "in_progress",
+      ...leaf("2.1", "in_progress"),
       actions: ["finish_activity", "skip_activity"],
       inputs: [
         { reference: "deliverable:synthese_dce", available: true, document_id: "doc-1" },
         { reference: "expected:dce", available: false, document_id: null },
       ],
     },
-    bpu: { status: "done", actions: ["reopen_activity"], inputs: [] },
+    chiffrage: { ...parent("3", "done", 1, 1) },
+    bpu: { ...leaf("3.1", "done"), actions: ["reopen_activity"] },
+    depot: { ...parent("4", "todo", 0, 3) },
     verifier_ccap: {
-      status: "todo",
-      actions: [],
+      ...leaf("4.1", "todo"),
       inputs: [{ reference: "expected:dce", available: false, document_id: null }],
     },
     relire: {
-      status: "todo",
-      actions: [],
+      ...leaf("4.2", "todo"),
       inputs: [{ reference: "deliverable:note_juridique", available: false, document_id: null }],
     },
     deposer: {
-      status: "todo",
-      actions: [],
+      ...leaf("4.3", "todo"),
       inputs: [
         { reference: "deliverable:memoire", available: false, document_id: null },
         { reference: "deliverable:offre_financiere", available: true, document_id: "doc-2" },

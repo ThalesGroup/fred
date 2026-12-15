@@ -17,7 +17,7 @@ import Icon from "@shared/atoms/Icon/Icon";
 import StatusBadge, { type StatusBadgeTone } from "@shared/atoms/StatusBadge/StatusBadge";
 import TextArea from "@shared/atoms/TextArea/TextArea";
 import TextInput from "@shared/atoms/TextInput/TextInput";
-import { ProcessItem, ProcessItemGroup } from "./ProcessItem";
+import { ProcessGuidance, ProcessItem, ProcessItemGroup } from "./ProcessItem";
 import type { ProcessCheckpoint, ProcessDeliverable } from "./processYaml";
 import type { ProcessActionInput, ProcessCheckpointAction, ProcessViewState } from "./processTypes";
 import styles from "./CheckpointDetail.module.css";
@@ -235,6 +235,7 @@ export function CheckpointDetail({
           {notices}
         </div>
       </div>
+      <ProcessGuidance text={checkpoint.guidance} />
 
       <div className={styles.cards}>
         <section className={styles.card} aria-label={t("rework.processes.checkpoint.what")}>

@@ -6,6 +6,8 @@ import { useTranslation } from "react-i18next";
 import Chip from "@shared/atoms/Chip/Chip";
 import Icon from "@shared/atoms/Icon/Icon";
 import IconButton from "@shared/atoms/IconButton/IconButton";
+import { ExpandableInfoContainer } from "@shared/molecules/ExpandableInfoContainer/ExpandableInfoContainer";
+import { MarkdownRenderer } from "@shared/molecules/MarkdownRenderer/MarkdownRenderer";
 import AgentChatButton from "@shared/organisms/AgentCard/AgentChatButton";
 import { resolveAgentIcon } from "@shared/utils/agentIcon";
 import type { IconType } from "@shared/utils/Type";
@@ -141,5 +143,19 @@ export function ProcessAgentCard({ agent, onChat }: { agent: ResolvedProcessAgen
         )}
       </span>
     </div>
+  );
+}
+
+/**
+ * The guidance of a process, phase, activity or checkpoint: the full know-how in
+ * Markdown, closed until asked for so cards stay short. Nothing without guidance.
+ */
+export function ProcessGuidance({ text }: { text?: string | null }) {
+  const { t } = useTranslation();
+  if (!text?.trim()) return null;
+  return (
+    <ExpandableInfoContainer color="neutral" icon="notes" title={t("rework.processes.project.guidance")}>
+      <MarkdownRenderer text={text} compact linksInNewTab externalImagesAsLinks />
+    </ExpandableInfoContainer>
   );
 }

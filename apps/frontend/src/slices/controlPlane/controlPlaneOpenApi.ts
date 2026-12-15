@@ -5012,8 +5012,9 @@ export type AgentActionKind =
   | "process.link_deliverable";
 export type FilledDeliverable = {
   activity_name?: string | null;
-  /** The number of the activity that produces it, e.g. `1.2`: the second activity of
-    phase 1. None for a checkpoint's deliverable or a document the project brings. */
+  /** The number of the phase or activity that produces it, e.g. `1.2`: the second
+    activity of phase 1. None for a checkpoint's deliverable or a document the
+    project brings. */
   activity_number?: string | null;
   /** The checkpoint that produces it, such as its minutes. */
   checkpoint_name?: string | null;
@@ -8780,27 +8781,23 @@ export type ProcessDiagnostic = {
   /** Closest valid values, for an unknown reference. */
   suggestions: string[];
 };
-export type ActivityFolders = {
-  /** The deliverables folder: `Livrables` or `Deliverables`. */
-  deliverables_folder_id: string;
+export type WorkFolders = {
+  /** A leaf's deliverables folder: `Livrables` or `Deliverables`. None for a parent. */
+  deliverables_folder_id: string | null;
   folder_id: string;
-  /** The inputs folder: `Entrants` or `Inputs`. */
-  inputs_folder_id: string;
+  /** A leaf's inputs folder: `Entrants` or `Inputs`. None for a parent. */
+  inputs_folder_id: string | null;
 };
 export type ProcessFolders = {
-  /** Activity key -> its folders. */
-  activities?: {
-    [key: string]: ActivityFolders;
-  };
   /** Checkpoint key -> the folder of its deliverables. */
   checkpoints?: {
     [key: string]: string;
   };
   /** The folder holding the checkpoints' folders, once one has deliverables. */
   decisions_folder_id: string | null;
-  /** Phase key -> its folder. */
-  phases?: {
-    [key: string]: string;
+  /** Phase or activity key -> its folders; keys are unique across the process. */
+  work?: {
+    [key: string]: WorkFolders;
   };
 };
 export type ProcessEventEntry = {
@@ -8850,7 +8847,7 @@ export type CheckpointView = {
   actions: ActionKind[];
   denied: DeniedAction[];
   key: string;
-  /** Its `requires` not linked yet, except those of a skipped activity: shown to the
+  /** Its `requires` not linked yet, except those of a skipped leaf: shown to the
     committee, never in its way. */
   missing: string[];
   record: CheckpointRecord | null;
@@ -8864,36 +8861,40 @@ export type DeliverableView = {
   is_final: boolean;
   key: string;
 };
+export type PhaseView = {
+  key: string;
+  /** Checkpoints it comes after, directly or through other phases, not decided Go
+    nor Go with conditions, in process order. While any is listed the phase is
+    locked with all its activities: none can be started, finished, skipped or
+    reopened, nor their deliverables linked. */
+  locked_by: string[];
+};
 export type InputView = {
   /** It can be worked from now: an expected document linked, a deliverable linked
-    and its activity done. A `document:` input is available while it lives. */
+    and its leaf done or its checkpoint decided. A `document:` input is available while it lives. */
   available: boolean;
   document_id: string | null;
   /** `expected:<key>`, `deliverable:<key>` or `document:<id>`. */
   reference: string;
 };
-export type ProcessActivityStatus = "todo" | "in_progress" | "done" | "skipped";
-export type ActivityView = {
-  /** What the person can do on it now: any member who can write can. */
+export type ProcessWorkStatus = "todo" | "in_progress" | "done" | "skipped";
+export type WorkView = {
+  /** What the person can do on a leaf now: any member who can write can. A parent
+    has none: its status comes from its activities. */
   actions: ActionKind[];
-  /** The documents it works from: its declared `inputs`, available or not, else every
-    available one (see `activity_inputs`). */
+  /** The numbers of the activities beside it it comes after (its `needs`): the
+    order the work is meant to follow, never a lock. */
+  after: string[];
+  /** The documents a leaf works from: its declared `inputs`, available or not, else
+    every available one (see `work_inputs`). None for a parent. */
   inputs: InputView[];
   key: string;
-  status: ProcessActivityStatus;
-};
-export type PhaseStatus = "todo" | "in_progress" | "done";
-export type PhaseView = {
-  activities: ActivityView[];
-  key: string;
-  /** Checkpoints it comes after, directly or through other phases, not decided Go
-    nor Go with conditions, in process order. While any is listed the phase is
-    locked: its activities cannot be started, finished, skipped or reopened, nor
-    their deliverables linked. */
-  locked_by: string[];
+  /** `1`, `1.2`, `1.2.1`: its place in the process, in YAML order. */
+  number: string;
+  /** Its required activities done or skipped, and how many it has; 0 and 0 for a leaf. */
   required_done: number;
   required_total: number;
-  status: PhaseStatus;
+  status: ProcessWorkStatus;
 };
 export type ProcessView = {
   checkpoints: CheckpointView[];
@@ -8901,22 +8902,20 @@ export type ProcessView = {
   current_phase: string | null;
   deliverables: DeliverableView[];
   phases: PhaseView[];
-  /** Phases done. */
+  /** Phases done or skipped. */
   phases_done: number;
   /** Phases owed: an optional phase nobody started is not. */
   phases_total: number;
   status: ProcessStatus;
+  /** Every phase and activity, depth first in process order. */
+  work: WorkView[];
 };
 export type ProcessWikiPages = {
-  /** Activity key -> its page. */
-  activities?: {
-    [key: string]: string;
-  };
-  /** Phase key -> its page. */
-  phases?: {
-    [key: string]: string;
-  };
   root_page_id: string | null;
+  /** Phase or activity key -> its page. */
+  work?: {
+    [key: string]: string;
+  };
 };
 export type ProjectProcess = {
   /** Agents advised by the applied revision. */
@@ -8931,8 +8930,8 @@ export type ProjectProcess = {
   draft_revision: number;
   draft_valid: boolean;
   draft_yaml: string;
-  /** The process's Resources folders that still exist, by phase, activity and
-    checkpoint key. */
+  /** The process's Resources folders that still exist, by phase or activity key and
+    by checkpoint key. */
   folders: ProcessFolders;
   /** Latest 50 events, newest first. */
   journal: ProcessEventEntry[];
@@ -8947,7 +8946,7 @@ export type ProjectProcess = {
   status: ProcessStatus;
   /** Statuses derived from the applied revision and the stored facts. */
   view: ProcessView;
-  /** The process's Wiki pages that still exist, by phase and activity key. */
+  /** The process's Wiki pages that still exist, by phase or activity key. */
   wiki_pages: ProcessWikiPages;
 };
 export type ProcessSource = {
@@ -8997,7 +8996,7 @@ export type ProcessActionRequest = {
   expected_state_revision: number;
   /** Idempotency key: a retry with the same id returns the current process. */
   request_id: string;
-  /** Activity, checkpoint or deliverable key. */
+  /** Leaf (an activity, or a phase without activities), checkpoint or deliverable key. */
   target?: string | null;
 };
 export type ApplyProcessRequest = {
@@ -9055,6 +9054,8 @@ export type ProcessApplyPreview = {
 };
 export type ProcessRole = {
   description?: string | null;
+  /** What the role does and answers for, in Markdown: see `Work::guidance`. */
+  guidance?: string | null;
   key: string;
   name: string;
 };

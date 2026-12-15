@@ -4,7 +4,8 @@
 // The project's process (F2): a band of phase cards, left to right with
 // parallel phases stacked, checkpoint diamonds standing where the phases they
 // decide on converge, ending on a "Fin" card; under it, the selected phase's
-// activities, or the selected checkpoint's detail and decision. The process guides
+// activities (a parent activity holds its own), or, for a phase without
+// activities, its own work; else the selected checkpoint's detail and decision. The process guides
 // and shares progress; only a checkpoint not decided Go locks the phases after it.
 // Statuses and possible actions come from the server's derived view; this component
 // only draws them and emits the action a person clicks.
@@ -20,27 +21,28 @@ import { Tooltip } from "@shared/atoms/Tooltip/Tooltip";
 import { Dialog } from "@shared/molecules/Dialog/Dialog";
 import ServiceNotice from "@shared/molecules/ServiceNotice/ServiceNotice";
 import { CheckpointDetail, CheckpointDiamond, checkpointState } from "./CheckpointDetail";
-import { ProcessAgentCard, ProcessItem, ProcessItemGroup } from "./ProcessItem";
+import { ProcessAgentCard, ProcessGuidance, ProcessItem, ProcessItemGroup } from "./ProcessItem";
 import { ProcessRoleLine, ProcessRoleTag, UnassignedRoleNotice, type ProcessRoleEditing } from "./ProcessRoleAssign";
 import { decidingRoles } from "./processApi";
 import {
   flowColumns,
+  isLeaf,
   resolveAgent,
-  type ProcessActivity,
+  workItems,
   type ProcessCheckpoint,
   type ProcessDefinition,
   type ProcessPhase,
   type ProcessStep,
-  activityNumbers,
+  type ProcessWork,
+  type ProcessWorkItem,
 } from "./processYaml";
 import type {
   ActionDenial,
   ProcessActionInput,
   ProcessActivityAction,
-  ProcessActivityStatus,
   ProcessCheckpointAction,
-  ProcessPhaseStatus,
   ProcessStatus,
+  ProcessWorkStatus,
   ProcessViewState,
   ResolvedProcessAgent,
 } from "./processTypes";
@@ -64,7 +66,7 @@ export interface ProjectProcessViewProps {
   onAction: (action: ProcessActionInput, onDone?: () => void) => void;
   /** Opens the editor on the project's draft. */
   onAdjust?: () => void;
-  /** Opens the chat of the activity's agent, as the Agents page does. */
+  /** Opens the chat of the agent of a leaf (an activity or a phase without activities). */
   onLaunchAgent?: (activityKey: string, agent: ResolvedProcessAgent) => void;
   /** Links a document to a deliverable (of an activity or a checkpoint) or an expected
    *  document; `inputsOf` names the activity whose inputs folder the picker opens on,
@@ -75,17 +77,12 @@ export interface ProjectProcessViewProps {
   onOpenDocument?: (documentId: string, fileName?: string) => void;
   /** Opens a phase or activity page of the project wiki. */
   onOpenWikiPage?: (pageId: string) => void;
-  /** Creates an activity's wiki page, then opens it. */
+  /** Creates a phase's or an activity's wiki page, then opens it. */
   onCreateActivityPage?: (activityKey: string) => void;
 }
 
 const END = "__end__";
-const PHASE_TONES: Record<ProcessPhaseStatus, StatusBadgeTone> = {
-  todo: "neutral",
-  in_progress: "info",
-  done: "success",
-};
-const ACTIVITY_TONES: Record<ProcessActivityStatus, StatusBadgeTone> = {
+const WORK_TONES: Record<ProcessWorkStatus, StatusBadgeTone> = {
   todo: "neutral",
   in_progress: "info",
   done: "success",
@@ -96,8 +93,16 @@ const PROCESS_TONES: Record<ProcessStatus, StatusBadgeTone> = {
   done: "success",
   no_go: "error",
 };
-const NO_ACTIVITY_VIEW: ProcessViewState["activities"][string] = { status: "todo", actions: [], inputs: [] };
-/** An activity's buttons, from what the server offers; starting is never a button. */
+const NO_WORK_VIEW: ProcessViewState["work"][string] = {
+  number: "",
+  status: "todo",
+  after: [],
+  done: 0,
+  total: 0,
+  actions: [],
+  inputs: [],
+};
+/** A leaf's buttons, from what the server offers; starting is never a button. */
 const ACTIVITY_BUTTONS: { action: ProcessActivityAction; variant: "text" | "filled" | "outlined"; icon?: IconProps }[] =
   [
     { action: "skip_activity", variant: "text", icon: { category: "outlined", type: "block" } },
@@ -150,8 +155,10 @@ export function ProjectProcessView({
     if (event?.detail === 0) setFocusDetail(true);
   };
 
-  const number = new Map(definition.phases.map((phase, index) => [phase.key, index + 1]));
-  const activityNumber = activityNumbers(definition);
+  const items = workItems(definition);
+  const itemOf = new Map(items.map((item) => [item.work.key, item]));
+  const number = (key: string) => itemOf.get(key)?.number;
+  const workView = (key: string) => state.work[key] ?? NO_WORK_VIEW;
   const roleName = (key?: string) => definition.roles.find((role) => role.key === key)?.name ?? key;
   const roleNames = (keys: string[]) =>
     keys.length ? keys.map((key) => roleName(key)).join(", ") : t("rework.processes.editor.everyone");
@@ -165,7 +172,7 @@ export function ProjectProcessView({
       <UnassignedRoleNotice role={{ key, name: roleName(key) ?? key }} editing={editing} />
     ) : null;
   const deliverables = new Map(
-    [...definition.phases.flatMap((phase) => phase.activities), ...definition.checkpoints]
+    [...items.map((item) => item.work), ...definition.checkpoints]
       .flatMap((producer) => producer.deliverables)
       .map((item) => [item.key, item]),
   );
@@ -187,7 +194,8 @@ export function ProjectProcessView({
   const phaseName = (key?: string | null) => definition.phases.find((phase) => phase.key === key)?.name ?? key;
   const checkpointName = (key: string) =>
     definition.checkpoints.find((checkpoint) => checkpoint.key === key)?.name ?? key;
-  // The checkpoints not decided Go that keep a phase locked; none for a workable phase.
+  // The checkpoints not decided Go that keep a phase locked, with all its work; none
+  // for a workable phase.
   const lockedBy = (phase: ProcessPhase) => state.phases[phase.key]?.locked_by ?? [];
   // Why the server says this person cannot take a checkpoint action now.
   const denialText = (denial: ActionDenial) =>
@@ -202,8 +210,8 @@ export function ProjectProcessView({
   );
 
   const renderPhaseCard = (phase: ProcessPhase) => {
-    const view = state.phases[phase.key];
-    const status = view?.status ?? "todo";
+    const view = workView(phase.key);
+    const status = view.status;
     const locks = lockedBy(phase);
     const locked = t("rework.processes.project.locked", { names: locks.map(checkpointName).join(", ") });
     return (
@@ -216,7 +224,7 @@ export function ProjectProcessView({
         onClick={(event) => select(phase.key, event)}
       >
         <span className={styles.cardHead}>
-          <span className={styles.kicker}>{t("rework.processes.editor.phase", { number: number.get(phase.key) })}</span>
+          <span className={styles.kicker}>{t("rework.processes.editor.phase", { number: number(phase.key) })}</span>
           {locks.length > 0 ? (
             // A locked phase: a small lock, the decision it waits for in the tooltip.
             <Tooltip text={locked} asChild>
@@ -225,66 +233,78 @@ export function ProjectProcessView({
               </span>
             </Tooltip>
           ) : (
-            <StatusBadge label={t(`rework.processes.phaseStatus.${status}`)} tone={PHASE_TONES[status]} />
+            <StatusBadge label={t(`rework.processes.phaseStatus.${status}`)} tone={WORK_TONES[status]} />
           )}
         </span>
         <span className={styles.cardName}>{phase.name}</span>
-        <ProgressBar
-          theme={view?.status === "done" ? "success" : "primary"}
-          current={view?.done ?? 0}
-          max={Math.max(view?.total ?? 1, 1)}
-          aria-label={t("rework.processes.project.progress", { done: view?.done ?? 0, total: view?.total ?? 0 })}
-        />
+        {/* A phase without activities has no progress to count: its status says it all. */}
+        {!isLeaf(phase) && (
+          <ProgressBar
+            theme={status === "done" ? "success" : "primary"}
+            current={view.done}
+            max={Math.max(view.total, 1)}
+            aria-label={t("rework.processes.project.progress", { done: view.done, total: view.total })}
+          />
+        )}
       </button>
     );
   };
 
-  // An activity of a locked phase can be read, never worked on: no buttons, no agent,
-  // no link.
-  const renderActivity = (activity: ProcessActivity, locked: boolean) => {
-    const view = state.activities[activity.key] ?? NO_ACTIVITY_VIEW;
-    const buttons = readOnly ? [] : ACTIVITY_BUTTONS.filter(({ action }) => view.actions.includes(action));
-    const resolved = activity.agent.map((ref) => resolveAgent(ref, agents, definition.agents));
-    // Any writer can talk to the activity's agent, whatever its state, once unlocked.
-    const canWork = !readOnly && !locked;
-    const wikiPage = view.wiki_page_id;
+  // Who carries a piece of work, lightly, and the work beside it that comes first.
+  // Nothing shows when the YAML names neither.
+  const renderWorkMeta = (work: ProcessWork) => {
+    const view = workView(work.key);
+    const people = [
+      work.owner && t("rework.processes.project.owner", { role: roleName(work.owner) }),
+      work.contributors.length > 0 &&
+        t("rework.processes.project.contributors", { roles: work.contributors.map(roleName).join(", ") }),
+    ].filter(Boolean);
     return (
-      <article key={activity.key} className={styles.activity} aria-label={activity.name}>
-        <div className={styles.activityTitle}>
-          <span className={styles.cardHead}>
-            <span className={styles.kicker}>
-              {t("rework.processes.editor.activityNumber", { number: activityNumber.get(activity.key) })}
-              {!activity.required && ` · ${t("rework.processes.editor.optional")}`}
-            </span>
-            <StatusBadge
-              label={t(`rework.processes.activityStatus.${view.status}`)}
-              tone={ACTIVITY_TONES[view.status]}
-            />
-          </span>
-          <span className={styles.activityName}>{activity.name}</span>
-          {activity.description && <span className={styles.description}>{activity.description}</span>}
-          {wikiPage && onOpenWikiPage ? (
-            <button type="button" className={styles.textAction} onClick={() => onOpenWikiPage(wikiPage)}>
-              {t("rework.processes.project.wikiPage")}
-            </button>
-          ) : (
-            !wikiPage &&
-            onCreateActivityPage &&
-            !readOnly && (
-              <button
-                type="button"
-                className={styles.textAction}
-                disabled={busy}
-                onClick={() => onCreateActivityPage(activity.key)}
-              >
-                {t("rework.processes.project.createWikiPage")}
-              </button>
-            )
-          )}
-        </div>
-        {activity.inputs.length > 0 && (
+      <>
+        {people.length > 0 && <span className={styles.meta}>{people.join(" · ")}</span>}
+        {view.after.length > 0 && (
+          <span className={styles.meta}>{t("rework.processes.project.after", { numbers: view.after.join(", ") })}</span>
+        )}
+      </>
+    );
+  };
+
+  // A phase's or an activity's wiki page: open it, or create it for a writer.
+  const renderWikiAction = (work: ProcessWork) => {
+    const wikiPage = workView(work.key).wiki_page_id;
+    if (wikiPage && onOpenWikiPage)
+      return (
+        <button type="button" className={styles.textAction} onClick={() => onOpenWikiPage(wikiPage)}>
+          {t("rework.processes.project.wikiPage")}
+        </button>
+      );
+    if (wikiPage || !onCreateActivityPage || readOnly) return null;
+    return (
+      <button
+        type="button"
+        className={styles.textAction}
+        disabled={busy}
+        onClick={() => onCreateActivityPage(work.key)}
+      >
+        {t("rework.processes.project.createWikiPage")}
+      </button>
+    );
+  };
+
+  // What a person works on in a leaf: its inputs, agents and deliverables, then its
+  // buttons. A leaf of a locked phase can be read, never worked on: no buttons, no
+  // agent, no link.
+  const renderLeafBody = (work: ProcessWork, locked: boolean) => {
+    const view = workView(work.key);
+    const buttons = readOnly ? [] : ACTIVITY_BUTTONS.filter(({ action }) => view.actions.includes(action));
+    const resolved = work.agent.map((ref) => resolveAgent(ref, agents, definition.agents));
+    // Any writer can talk to the leaf's agent, whatever its state, once unlocked.
+    const canWork = !readOnly && !locked;
+    return (
+      <>
+        {work.inputs.length > 0 && (
           // Only declared inputs show: they narrow and require what the activity works
-          // from. Without them the agent receives every deliverable of a done upstream activity.
+          // from. Without them the agent receives every deliverable of a done upstream work.
           <ProcessItemGroup label={t("rework.processes.project.inputs")}>
             {view.inputs.map((input) => {
               const { name, fileName } = resolveInput(input.reference);
@@ -319,27 +339,25 @@ export function ProjectProcessView({
                     !documentId &&
                     onLinkDeliverable &&
                     canWork &&
-                    linkButton(false, () => onLinkDeliverable(key, kind === "expected" ? activity.key : undefined))}
+                    linkButton(false, () => onLinkDeliverable(key, kind === "expected" ? work.key : undefined))}
                 </ProcessItem>
               );
             })}
           </ProcessItemGroup>
         )}
-        {(resolved.length > 0 || activity.deliverables.length > 0) && (
+        {(resolved.length > 0 || work.deliverables.length > 0) && (
           <div className={styles.resources}>
             <ProcessItemGroup label={t("rework.processes.editor.agents", { count: resolved.length })}>
               {resolved.map((agent) => (
                 <ProcessAgentCard
                   key={agent.ref}
                   agent={agent}
-                  onChat={onLaunchAgent && canWork ? () => onLaunchAgent(activity.key, agent) : undefined}
+                  onChat={onLaunchAgent && canWork ? () => onLaunchAgent(work.key, agent) : undefined}
                 />
               ))}
             </ProcessItemGroup>
-            <ProcessItemGroup
-              label={t("rework.processes.project.deliverables", { count: activity.deliverables.length })}
-            >
-              {activity.deliverables.map((deliverable) => {
+            <ProcessItemGroup label={t("rework.processes.project.deliverables", { count: work.deliverables.length })}>
+              {work.deliverables.map((deliverable) => {
                 const link = state.deliverables[deliverable.key];
                 const linked = !!link?.document_id;
                 return (
@@ -380,11 +398,50 @@ export function ProjectProcessView({
                 variant={variant}
                 icon={icon}
                 disabled={busy}
-                onClick={() => act({ action, target: activity.key })}
+                onClick={() => act({ action, target: work.key })}
               >
                 {t(`rework.processes.actions.${action}`)}
               </Button>
             ))}
+          </div>
+        )}
+      </>
+    );
+  };
+
+  // An activity's card. A parent holds its activities' cards, in the process's
+  // order; its status comes from them, so it has no buttons of its own.
+  const renderActivity = (item: ProcessWorkItem, locked: boolean, nested = false) => {
+    const work = item.work;
+    const view = workView(work.key);
+    return (
+      <article
+        key={work.key}
+        className={nested ? `${styles.activity} ${styles.nested}` : styles.activity}
+        aria-label={`${item.number} ${work.name}`}
+      >
+        <div className={styles.activityTitle}>
+          <span className={styles.cardHead}>
+            <span className={styles.kicker}>
+              {t("rework.processes.editor.activityNumber", { number: item.number })}
+              {"required" in work && !work.required && ` · ${t("rework.processes.editor.optional")}`}
+            </span>
+            <StatusBadge label={t(`rework.processes.activityStatus.${view.status}`)} tone={WORK_TONES[view.status]} />
+          </span>
+          <span className={styles.activityName}>{work.name}</span>
+          {work.description && <span className={styles.description}>{work.description}</span>}
+          {renderWorkMeta(work)}
+          {renderWikiAction(work)}
+        </div>
+        <ProcessGuidance text={work.guidance} />
+        {isLeaf(work) ? (
+          renderLeafBody(work, locked)
+        ) : (
+          <div className={styles.children}>
+            {work.activities.map((child) => {
+              const childItem = itemOf.get(child.key);
+              return childItem ? renderActivity(childItem, locked, true) : null;
+            })}
           </div>
         )}
       </article>
@@ -449,7 +506,6 @@ export function ProjectProcessView({
   // once the phase is done. Each opens its checkpoint's detail.
   const selectedPhase = definition.phases.find((phase) => phase.key === selected);
   const selectedCheckpoint = definition.checkpoints.find((checkpoint) => checkpoint.key === selected);
-  const phaseWikiPage = selectedPhase ? state.phases[selectedPhase.key]?.wiki_page_id : null;
   const finals = definition.completion?.deliverables.length
     ? definition.completion.deliverables
     : [...deliverables.keys()];
@@ -511,6 +567,8 @@ export function ProjectProcessView({
           )}
         </span>
       </section>
+
+      <ProcessGuidance text={definition.guidance} />
 
       {/* A No-Go stops the process: the phases after it stay locked until the decision is reopened. */}
       {state.status === "no_go" && (
@@ -583,24 +641,23 @@ export function ProjectProcessView({
         <section className={styles.detail} aria-label={selectedPhase.name}>
           <div className={styles.detailHead}>
             <span className={styles.phaseNumber} aria-hidden="true">
-              {number.get(selectedPhase.key)}
+              {number(selectedPhase.key)}
             </span>
             <div className={styles.detailTitle}>
               <span className={styles.kicker}>
-                {t("rework.processes.project.phaseActivities", { number: number.get(selectedPhase.key) })}
+                {isLeaf(selectedPhase)
+                  ? t("rework.processes.editor.phase", { number: number(selectedPhase.key) })
+                  : t("rework.processes.project.phaseActivities", { number: number(selectedPhase.key) })}
               </span>
               {/* The wiki page follows the title on its line, to keep the head short. */}
               <span className={styles.phaseTitleLine}>
                 <h2 ref={detailTitle} tabIndex={-1} className={styles.phaseName}>
                   {selectedPhase.name}
                 </h2>
-                {phaseWikiPage && onOpenWikiPage && (
-                  <button type="button" className={styles.textAction} onClick={() => onOpenWikiPage(phaseWikiPage)}>
-                    {t("rework.processes.project.wikiPage")}
-                  </button>
-                )}
+                {renderWikiAction(selectedPhase)}
               </span>
               {selectedPhase.description && <span className={styles.description}>{selectedPhase.description}</span>}
+              {renderWorkMeta(selectedPhase)}
               {/* A checkpoint still to decide after this phase waits for its deciders. */}
               {unassignedDeciders(
                 definition.checkpoints.filter(
@@ -610,10 +667,28 @@ export function ProjectProcessView({
               )}
             </div>
           </div>
-          <div className={styles.activities}>
-            {/* The process's own order: a status change never moves a card. */}
-            {selectedPhase.activities.map((activity) => renderActivity(activity, lockedBy(selectedPhase).length > 0))}
-          </div>
+          <ProcessGuidance text={selectedPhase.guidance} />
+          {isLeaf(selectedPhase) ? (
+            // A phase without activities is worked on as one activity is.
+            <div className={styles.activity}>
+              <span className={styles.cardHead}>
+                <span className={styles.kicker}>{t("rework.processes.project.phaseWork")}</span>
+                <StatusBadge
+                  label={t(`rework.processes.phaseStatus.${workView(selectedPhase.key).status}`)}
+                  tone={WORK_TONES[workView(selectedPhase.key).status]}
+                />
+              </span>
+              {renderLeafBody(selectedPhase, lockedBy(selectedPhase).length > 0)}
+            </div>
+          ) : (
+            <div className={styles.activities}>
+              {/* The process's own order: a status change never moves a card. */}
+              {selectedPhase.activities.map((activity) => {
+                const item = itemOf.get(activity.key);
+                return item ? renderActivity(item, lockedBy(selectedPhase).length > 0) : null;
+              })}
+            </div>
+          )}
         </section>
       ) : selectedCheckpoint ? (
         <section className={styles.detail} aria-label={selectedCheckpoint.name}>

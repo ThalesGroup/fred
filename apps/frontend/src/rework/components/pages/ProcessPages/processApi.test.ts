@@ -43,35 +43,51 @@ it("maps the server view: actions, locks, missing deliverables and inputs", () =
         denied: [{ action: "decide_go", denial: { reason: "decider_required", roles: ["lead"] } }],
       },
     ],
-    phases: [
+    phases: [{ key: "p1", locked_by: ["c0"] }],
+    work: [
       {
         key: "p1",
+        number: "1",
         status: "in_progress",
+        after: [],
         required_done: 1,
         required_total: 2,
-        locked_by: ["c0"],
-        activities: [
-          {
-            key: "a1",
-            status: "done",
-            actions: ["reopen_activity", "decide_go"],
-            inputs: [{ reference: "expected:brief", available: true, document_id: "doc-b" }],
-          },
-        ],
+        actions: [],
+        inputs: [],
+      },
+      {
+        key: "a1",
+        number: "1.1",
+        status: "done",
+        after: [],
+        required_done: 0,
+        required_total: 0,
+        actions: ["reopen_activity", "decide_go"],
+        inputs: [{ reference: "expected:brief", available: true, document_id: "doc-b" }],
+      },
+      {
+        key: "a2",
+        number: "1.2",
+        status: "todo",
+        after: ["1.1"],
+        required_done: 0,
+        required_total: 0,
+        actions: ["skip_activity"],
+        inputs: [],
       },
     ],
   };
   const documents = [{ id: "doc-m", name: "Minutes.docx" }];
   const state = toViewState(view, documents, {
     root_page_id: "root",
-    phases: { p1: "page-p1" },
-    activities: {},
+    work: { p1: "page-p1" },
   });
-  expect(state.phases.p1).toEqual({
+  expect(state.phases.p1).toEqual({ locked_by: ["c0"] });
+  expect(state.work.p1).toMatchObject({
+    number: "1",
     status: "in_progress",
     done: 1,
     total: 2,
-    locked_by: ["c0"],
     wiki_page_id: "page-p1",
   });
   // A checkpoint keeps only its own actions and says what is missing.
@@ -82,19 +98,25 @@ it("maps the server view: actions, locks, missing deliverables and inputs", () =
     missing: ["d"],
     record: expect.objectContaining({ conditions: "Margin above 18%" }),
   });
-  expect(state.activities.a1).toEqual({
+  // A leaf keeps only its own actions; its order beside the others comes as numbers.
+  expect(state.work.a1).toEqual({
+    number: "1.1",
     status: "done",
+    after: [],
+    done: 0,
+    total: 0,
     actions: ["reopen_activity"],
     wiki_page_id: null,
     inputs: [{ reference: "expected:brief", available: true, document_id: "doc-b" }],
   });
+  expect(state.work.a2.after).toEqual(["1.1"]);
   expect(state.deliverables.d).toEqual({ document_id: null, document_name: null });
 });
 
-it("finds the deliverables folder of the activity or checkpoint producing a deliverable", () => {
+it("finds the deliverables folder of the leaf or checkpoint producing a deliverable", () => {
   const folders = {
-    phases: {},
-    activities: {
+    work: {
+      qualification: { folder_id: "f-q", inputs_folder_id: null, deliverables_folder_id: null },
       analyser_dce: { folder_id: "f-a", inputs_folder_id: "f-a-in", deliverables_folder_id: "f-a-out" },
     },
     decisions_folder_id: "f-d",

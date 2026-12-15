@@ -44,6 +44,7 @@ const projectProcess = () => ({
     phases_done: 0,
     phases_total: 0,
     phases: [],
+    work: [],
     deliverables: [],
     checkpoints: [],
   },
@@ -248,28 +249,29 @@ it("reopens a draft left in conflict even when its first reload failed", async (
 
 it("starts an activity still to do when its agent opens, silently, and never one already done", async () => {
   const process = projectProcess();
-  const activity = (key: string, status: "todo" | "done", actions: string[]) => ({ key, status, actions, inputs: [] });
+  const work = (key: string, number: string, status: "todo" | "done", actions: string[]) => ({
+    key,
+    number,
+    status,
+    after: [],
+    required_done: 0,
+    required_total: 0,
+    actions,
+    inputs: [],
+  });
   cached.current = {
     ...process,
     view: {
       ...process.view,
       phases: [
-        {
-          key: "memoire",
-          status: "todo",
-          required_done: 0,
-          required_total: 1,
-          locked_by: [],
-          activities: [activity("rediger", "todo", ["finish_activity", "skip_activity"])],
-        },
-        {
-          key: "chiffrage",
-          status: "done",
-          required_done: 1,
-          required_total: 1,
-          locked_by: [],
-          activities: [activity("bpu", "done", ["reopen_activity"])],
-        },
+        { key: "memoire", locked_by: [] },
+        { key: "chiffrage", locked_by: [] },
+      ],
+      work: [
+        work("memoire", "1", "todo", []),
+        work("rediger", "1.1", "todo", ["finish_activity", "skip_activity"]),
+        work("chiffrage", "2", "done", []),
+        work("bpu", "2.1", "done", ["reopen_activity"]),
       ],
     },
   };

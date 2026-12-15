@@ -2,9 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from "vitest";
-import { SPEC_EXAMPLE_YAML } from "./process.testUtils";
+import { NESTED_EXAMPLE_YAML, SPEC_EXAMPLE_YAML } from "./process.testUtils";
 import {
-  activityNumbers,
   applyProcessEdit,
   flowColumns,
   parseProcessYaml,
@@ -16,6 +15,8 @@ import {
   setCheckpointBy,
   setDescription,
   setName,
+  workItems,
+  workNumbers,
   type ProcessDefinition,
 } from "./processYaml";
 
@@ -104,12 +105,49 @@ describe("flowColumns", () => {
   });
 });
 
-describe("activityNumbers", () => {
-  it("numbers activities by phase then position, in YAML order", () => {
-    const numbers = activityNumbers(definitionOf(SPEC_EXAMPLE_YAML));
+describe("work items", () => {
+  it("reads nested activities, a phase without activities and the new texts", () => {
+    const definition = definitionOf(NESTED_EXAMPLE_YAML);
+    expect(definition.guidance).toContain("Every decision");
+    expect(definition.roles[0].guidance).toBe("Owns the capture plan.");
+    const [qualify, submit] = definition.phases;
+    expect(qualify.owner).toBe("capture_lead");
+    expect(qualify.activities[0].contributors).toEqual(["capture_lead"]);
+    expect(qualify.activities[0].activities.map((item) => item.key)).toEqual(["map_people", "meet"]);
+    expect(qualify.activities[0].activities[1].needs).toEqual(["map_people"]);
+    expect(qualify.activities[1]).toMatchObject({ required: false, guidance: "Thirty minutes, every two weeks." });
+    expect(submit).toMatchObject({ agent: ["team/submitter"], activities: [] });
+    expect(submit.deliverables.map((item) => item.key)).toEqual(["offer"]);
+  });
+
+  it("numbers every phase and activity in YAML order, depth first", () => {
+    const items = workItems(definitionOf(NESTED_EXAMPLE_YAML));
+    expect(items.map((item) => `${item.number} ${item.work.key}`)).toEqual([
+      "1 qualify",
+      "1.1 customer",
+      "1.1.1 map_people",
+      "1.1.2 meet",
+      "1.2 review",
+      "2 submit",
+    ]);
+    expect(items.find((item) => item.work.key === "meet")?.ancestors.map((work) => work.key)).toEqual([
+      "qualify",
+      "customer",
+    ]);
+    const numbers = workNumbers(definitionOf(SPEC_EXAMPLE_YAML));
     expect(numbers.get("analyser_dce")).toBe("1.1");
-    expect(numbers.get("bpu")).toBe("3.1");
+    expect(numbers.get("chiffrage")).toBe("3");
     expect(numbers.get("relire")).toBe("4.2");
+  });
+
+  it("edits nested activities and a phase without activities", () => {
+    const withoutChart = removeDeliverable(NESTED_EXAMPLE_YAML, "map_people", "org_chart");
+    expect(withoutChart).not.toContain("org_chart");
+    const withoutAgent = removeAgentRef(NESTED_EXAMPLE_YAML, "submit", "team/submitter");
+    expect(phase(withoutAgent, "submit")?.agent).toEqual([]);
+    expect(setName(NESTED_EXAMPLE_YAML, { kind: "activity", key: "meet" }, "Meet everyone")).toContain(
+      "name: Meet everyone",
+    );
   });
 });
 

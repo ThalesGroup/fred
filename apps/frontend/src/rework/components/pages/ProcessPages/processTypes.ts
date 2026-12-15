@@ -11,14 +11,13 @@ import type {
   CheckpointRecord,
   CheckpointStatus,
   InputView,
-  PhaseStatus,
-  ProcessActivityStatus,
   ProcessCorpusPlan,
   ProcessDiagnostic,
   ProcessStatus,
+  ProcessWorkStatus,
 } from "../../../../slices/controlPlane/controlPlaneOpenApi";
 
-export type { CheckpointRecord, CheckpointStatus, InputView, ProcessActivityStatus, ProcessDiagnostic, ProcessStatus };
+export type { CheckpointRecord, CheckpointStatus, InputView, ProcessDiagnostic, ProcessStatus, ProcessWorkStatus };
 
 /** Where an advised agent comes from; `to_create` is a `process/<key>` entry not created yet. */
 export type ProcessAgentOrigin = "organization" | "team" | "project" | "to_create";
@@ -87,8 +86,6 @@ export interface ProcessMember {
 /** `{role_key: [user_id]}` */
 export type ProcessRoleAssignments = Record<string, string[]>;
 
-export type ProcessPhaseStatus = PhaseStatus;
-
 export type ProcessActivityAction = Extract<
   ActionKind,
   "start_activity" | "finish_activity" | "skip_activity" | "reopen_activity"
@@ -113,15 +110,9 @@ export interface ProcessViewState {
   phases: Record<
     string,
     {
-      status: ProcessPhaseStatus;
-      /** Required activities done or skipped, over required activities. */
-      done: number;
-      total: number;
       /** Checkpoints before it, directly or not, not decided Go: while any is listed the
-       *  phase is locked and its activities are not interactive. */
+       *  phase is locked and none of its work is interactive. */
       locked_by: string[];
-      /** The phase's page in the project wiki, while it exists. */
-      wiki_page_id?: string | null;
     }
   >;
   checkpoints: Record<
@@ -137,16 +128,26 @@ export interface ProcessViewState {
       record?: CheckpointRecord | null;
     }
   >;
-  activities: Record<
+  /** Every phase and activity, by key. */
+  work: Record<
     string,
     {
-      status: ProcessActivityStatus;
-      /** What any writer can do on it now; `start_activity` is sent by opening its agent. */
+      /** `1`, `1.2`, `1.2.1`, in YAML order. */
+      number: string;
+      /** A leaf's own status; a parent's comes from its activities. */
+      status: ProcessWorkStatus;
+      /** The numbers of the activities beside it it comes after: an order, never a lock. */
+      after: string[];
+      /** Required activities done or skipped, over required activities; 0 and 0 for a leaf. */
+      done: number;
+      total: number;
+      /** What any writer can do on a leaf now; `start_activity` is sent by opening its
+       *  agent. A parent has none. */
       actions: ProcessActivityAction[];
-      /** What the activity works from: its declared inputs, else every deliverable of a
-       *  done upstream activity and linked expected document (computed by the server). */
+      /** What a leaf works from: its declared inputs, else every deliverable of done
+       *  work upstream and linked expected document (computed by the server). */
       inputs: InputView[];
-      /** The activity's page in the project wiki, once created. */
+      /** Its page in the project wiki, while it exists. */
       wiki_page_id?: string | null;
     }
   >;
@@ -162,7 +163,7 @@ export interface ProcessViewState {
 /** What the project view asks the page to send; the page adds request id and state revision. */
 export interface ProcessActionInput {
   action: ProcessActionKind;
-  /** Activity, checkpoint or deliverable key. */
+  /** Leaf, checkpoint or deliverable key. */
   target: string;
   comment?: string;
   /** For `link_deliverable`: a project document; absent removes the link. */

@@ -249,3 +249,14 @@
   color: var(--on-surface);
   font: var(--font-body-small);
 }
+
+/* A parent activity's own activities, under its title. */
+.children {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-xs);
+}
+
+.children > .activity {
+  border: 1px solid var(--outline-variant);
+}

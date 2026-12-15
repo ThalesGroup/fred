@@ -20,7 +20,7 @@ import type {
   ResolvedAgent,
   SpaceMember,
 } from "../../../../slices/controlPlane/controlPlaneOpenApi";
-import type { ProcessDefinition } from "./processYaml";
+import { workItems, type ProcessDefinition } from "./processYaml";
 import type {
   AvailableProcess,
   ProcessActivityAction,
@@ -114,18 +114,7 @@ export function toViewState(
   return {
     status: view.status,
     current_phase: view.current_phase,
-    phases: Object.fromEntries(
-      view.phases.map((phase) => [
-        phase.key,
-        {
-          status: phase.status,
-          done: phase.required_done,
-          total: phase.required_total,
-          locked_by: phase.locked_by ?? [],
-          wiki_page_id: wikiPages?.phases?.[phase.key] ?? null,
-        },
-      ]),
-    ),
+    phases: Object.fromEntries(view.phases.map((phase) => [phase.key, { locked_by: phase.locked_by ?? [] }])),
     checkpoints: Object.fromEntries(
       (view.checkpoints ?? []).map((checkpoint) => [
         checkpoint.key,
@@ -138,18 +127,20 @@ export function toViewState(
         },
       ]),
     ),
-    activities: Object.fromEntries(
-      view.phases.flatMap((phase) =>
-        phase.activities.map((activity) => [
-          activity.key,
-          {
-            status: activity.status,
-            actions: only(ACTIVITY_ACTIONS, activity.actions),
-            inputs: activity.inputs ?? [],
-            wiki_page_id: wikiPages?.activities?.[activity.key] ?? null,
-          },
-        ]),
-      ),
+    work: Object.fromEntries(
+      view.work.map((item) => [
+        item.key,
+        {
+          number: item.number,
+          status: item.status,
+          after: item.after ?? [],
+          done: item.required_done,
+          total: item.required_total,
+          actions: only(ACTIVITY_ACTIONS, item.actions),
+          inputs: item.inputs ?? [],
+          wiki_page_id: wikiPages?.work?.[item.key] ?? null,
+        },
+      ]),
     ),
     deliverables: Object.fromEntries(
       view.deliverables.map((deliverable) => [
@@ -164,8 +155,8 @@ export function toViewState(
 }
 
 /**
- * The deliverables folder of the activity or checkpoint that produces a deliverable,
- * in the project's Resources. Absent for a process associated before the folders existed.
+ * The deliverables folder of the leaf or checkpoint that produces a deliverable, in
+ * the project's Resources. Absent for a process associated before the folders existed.
  */
 export function deliverableFolderId(
   definition: ProcessDefinition,
@@ -174,8 +165,8 @@ export function deliverableFolderId(
 ): string | undefined {
   const produces = (item: { deliverables: { key: string }[] }) =>
     item.deliverables.some((deliverable) => deliverable.key === deliverableKey);
-  const activity = definition.phases.flatMap((phase) => phase.activities).find(produces);
-  if (activity) return folders?.activities?.[activity.key]?.deliverables_folder_id;
+  const leaf = workItems(definition).find((item) => produces(item.work));
+  if (leaf) return folders?.work?.[leaf.work.key]?.deliverables_folder_id ?? undefined;
   const checkpoint = definition.checkpoints.find(produces);
   return checkpoint ? folders?.checkpoints?.[checkpoint.key] : undefined;
 }
@@ -193,12 +184,9 @@ export function processLabels(...definitions: (ProcessDefinition | undefined)[])
       labels.set(checkpoint.key, checkpoint.name);
       for (const deliverable of checkpoint.deliverables) labels.set(deliverable.key, deliverable.name);
     }
-    for (const phase of definition.phases) {
-      labels.set(phase.key, phase.name);
-      for (const activity of phase.activities) {
-        labels.set(activity.key, activity.name);
-        for (const deliverable of activity.deliverables) labels.set(deliverable.key, deliverable.name);
-      }
+    for (const { work } of workItems(definition)) {
+      labels.set(work.key, work.name);
+      for (const deliverable of work.deliverables) labels.set(deliverable.key, deliverable.name);
     }
   }
   return labels;
@@ -298,8 +286,8 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stri
 
 /**
  * What a new version changes compared with the latest published one: roles,
- * phases, activities, deliverables and specified agents, by key. A first
- * version has no previous text and lists nothing.
+ * phases, activities at any depth, deliverables and specified agents, by key. A
+ * first version has no previous text and lists nothing.
  */
 export function diffProcesses(before: ProcessDefinition | undefined, after: ProcessDefinition): ProcessChange[] {
   if (!before) return [];
@@ -321,28 +309,45 @@ export function diffProcesses(before: ProcessDefinition | undefined, after: Proc
   };
 
   if (before.name !== after.name || before.description !== after.description) push("label_changed", after.name);
-  compare(before.roles, after.roles, "role_added", "role_removed");
+  if (before.guidance !== after.guidance) push("guidance_changed", after.name);
+  compare(before.roles, after.roles, "role_added", "role_removed", (old, updated) => {
+    if (!same(old, updated)) push("process_changed", updated.name);
+  });
   compare(before.agents, after.agents, "agent_specified", "agent_removed", (old, updated) => {
     if (!same(old, updated)) push("agent_spec_changed", updated.name);
-  });
-  compare(before.phases, after.phases, "phase_added", "phase_removed", (old, updated) => {
-    if (old.name !== updated.name || old.description !== updated.description) push("label_changed", updated.name);
-    if (!same([...old.needs].sort(), [...updated.needs].sort())) push("needs_changed", updated.name);
-    if (old.optional !== updated.optional) push("phase_changed", updated.name);
-    if (old.context !== updated.context) push("context_changed", updated.name);
   });
   compare(before.checkpoints, after.checkpoints, "checkpoint_added", "checkpoint_removed", (old, updated) => {
     if (!same(old, updated)) push("checkpoint_changed", updated.name);
   });
-  const activities = (definition: ProcessDefinition) => definition.phases.flatMap((phase) => phase.activities);
-  compare(activities(before), activities(after), "activity_added", "activity_removed", (old, updated) => {
-    if (old.name !== updated.name) push("activity_renamed", updated.name);
-    else if (old.description !== updated.description) push("label_changed", updated.name);
-    if (old.required !== updated.required) push("required_changed", updated.name);
-    if (!same(old.agent, updated.agent)) push("agent_changed", updated.name);
-    if (old.context !== updated.context) push("context_changed", updated.name);
-    if (!same(old.inputs, updated.inputs) || !same(old.updates, updated.updates)) push("inputs_changed", updated.name);
-    compare(old.deliverables, updated.deliverables, "deliverable_added", "deliverable_removed");
-  });
+  const work = (definition: ProcessDefinition) =>
+    workItems(definition).map((item) => ({
+      ...item,
+      key: item.work.key,
+      name: item.work.name,
+      kind: item.ancestors.length === 0 ? "phase" : "activity",
+      parent: item.ancestors[item.ancestors.length - 1]?.key,
+    }));
+  const old = byKey(work(before));
+  const next = byKey(work(after));
+  for (const item of next.values()) {
+    const previous = old.get(item.key);
+    if (!previous) {
+      push(`${item.kind}_added`, item.name);
+      continue;
+    }
+    const [was, is] = [previous.work, item.work];
+    if (was.name !== is.name) push(`${item.kind}_renamed`, is.name);
+    else if (was.description !== is.description) push("label_changed", is.name);
+    if (previous.parent !== item.parent) push("activity_moved", is.name);
+    if (!same([...was.needs].sort(), [...is.needs].sort())) push("needs_changed", is.name);
+    if (was.guidance !== is.guidance) push("guidance_changed", is.name);
+    if (was.owner !== is.owner || !same(was.contributors, is.contributors)) push(`${item.kind}_changed`, is.name);
+    if ("optional" in was && "optional" in is && was.optional !== is.optional) push("phase_changed", is.name);
+    if ("required" in was && "required" in is && was.required !== is.required) push("required_changed", is.name);
+    if (!same(was.agent, is.agent)) push("agent_changed", is.name);
+    if (!same(was.inputs, is.inputs) || !same(was.updates, is.updates)) push("inputs_changed", is.name);
+    compare(was.deliverables, is.deliverables, "deliverable_added", "deliverable_removed");
+  }
+  for (const item of old.values()) if (!next.has(item.key)) push(`${item.kind}_removed`, item.name);
   return changes;
 }

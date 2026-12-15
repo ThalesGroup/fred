@@ -453,6 +453,19 @@
   min-width: 0;
 }
 
+/* A parent activity's own activities, one under the other in the process's order. */
+.children {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-s);
+}
+
+/* Inside its parent's card: the inner cards' border, the same surface so the
+   agents and deliverables cards keep their contrast. */
+.nested {
+  border-color: var(--outline-variant);
+}
+
 .activityTitle {
   display: flex;
   flex-direction: column;

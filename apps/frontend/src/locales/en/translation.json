@@ -4310,6 +4310,7 @@
           },
           "projectProcess": {
             "read_process_state": "Reading the project process",
+            "read_process_element": "Reading a process element",
             "file_deliverable": "Filing a deliverable",
             "propose_deliverable_link": "Proposing a deliverable link"
           },
@@ -8589,7 +8590,7 @@
         "noView": "Fix the YAML to show the view.",
         "yamlLabel": "Process YAML",
         "roles": "Roles",
-        "unordered": "Within a phase, activities have no order.",
+        "unordered": "Within a phase, activities have no order, except those marked “After”.",
         "parallel": "In parallel",
         "phase": "Phase {{number}}",
         "activity": "Activity",
@@ -8731,6 +8732,7 @@
         },
         "process": "Process",
         "chatDraft": "Activity {{number}} “{{name}}”: ",
+        "chatDraftPhase": "Phase {{number}} “{{name}}”: ",
         "adjust": "Adjust process",
         "closeEditor": "Close the editor",
         "noMember": "no member",
@@ -8779,7 +8781,12 @@
         "createWikiPage": "Create the wiki page",
         "inputPending": "Linked, waiting for its activity to finish",
         "stopped": "Process stopped",
-        "stoppedBy": "The decision point “{{checkpoint}}” ended in a No-Go: the phases after it stay locked."
+        "stoppedBy": "The decision point “{{checkpoint}}” ended in a No-Go: the phases after it stay locked.",
+        "guidance": "Guidance",
+        "owner": "Lead: {{role}}",
+        "contributors": "Contributors: {{roles}}",
+        "after": "After {{numbers}}",
+        "phaseWork": "Phase work"
       },
       "checkpoint": {
         "title": "Decision point",
@@ -8821,7 +8828,8 @@
       "phaseStatus": {
         "todo": "To do",
         "in_progress": "In progress",
-        "done": "Done"
+        "done": "Done",
+        "skipped": "Skipped"
       },
       "activityStatus": {
         "todo": "To do",
@@ -8850,7 +8858,7 @@
         "checkpoint_changed": "Decision point changed",
         "agent_changed": "Advised agent changed",
         "agent_specified": "Agent specified",
-        "context_changed": "Context changed",
+        "guidance_changed": "Guidance changed",
         "label_changed": "Label changed",
         "deliverable_added": "Deliverable added",
         "deliverable_removed": "Deliverable removed",

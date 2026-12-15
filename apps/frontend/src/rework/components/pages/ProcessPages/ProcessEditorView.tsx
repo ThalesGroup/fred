@@ -16,14 +16,16 @@ import { ProcessAgentBrief } from "./ProcessAgentBrief";
 import { ProcessAgentChip, ProcessItem, ProcessItemGroup } from "./ProcessItem";
 import {
   flowColumns,
+  isLeaf,
   resolveAgent,
-  type ProcessActivity,
+  workItems,
   type ProcessCheckpoint,
   type ProcessDefinition,
   type ProcessPhase,
   type ProcessStep,
   type ProcessViewEdit,
-  activityNumbers,
+  type ProcessWork,
+  type ProcessWorkItem,
 } from "./processYaml";
 import type { ResolvedProcessAgent } from "./processTypes";
 import styles from "./ProcessEditorView.module.css";
@@ -47,13 +49,15 @@ export function ProcessEditorView({ definition, agents, readOnly = false, onEdit
     ...definition.phases.map((phase) => [phase.key, phase.name] as const),
     ...definition.checkpoints.map((checkpoint) => [checkpoint.key, checkpoint.name] as const),
   ]);
+  const items = workItems(definition);
+  const itemOf = new Map(items.map((item) => [item.work.key, item]));
   const deliverableName = new Map(
-    [...definition.phases.flatMap((phase) => phase.activities), ...definition.checkpoints].flatMap((producer) =>
+    [...items.map((item) => item.work), ...definition.checkpoints].flatMap((producer) =>
       producer.deliverables.map((item) => [item.key, item.name] as const),
     ),
   );
-  const number = new Map(definition.phases.map((phase, index) => [phase.key, index + 1]));
-  const activityNumber = activityNumbers(definition);
+  const number = (key: string) => itemOf.get(key)?.number;
+  const roleName = (key: string) => definition.roles.find((role) => role.key === key)?.name ?? key;
   // The brief of a `process/` agent to create; a team agent reference has none.
   const briefs = new Map<string, string>(
     definition.agents.flatMap((spec) =>
@@ -61,69 +65,97 @@ export function ProcessEditorView({ definition, agents, readOnly = false, onEdit
     ),
   );
 
-  const renderActivity = (activity: ProcessActivity) => {
-    const resolved = activity.agent.map((ref) => resolveAgent(ref, agents, definition.agents));
+  // Who carries the work and, for an activity, the ones beside it that come first.
+  const renderWorkMeta = (work: ProcessWork, ordered: boolean, className = styles.description) => {
+    const people = [
+      work.owner && t("rework.processes.project.owner", { role: roleName(work.owner) }),
+      work.contributors.length > 0 &&
+        t("rework.processes.project.contributors", { roles: work.contributors.map(roleName).join(", ") }),
+      ordered &&
+        work.needs.length > 0 &&
+        t("rework.processes.project.after", { numbers: work.needs.map((key) => number(key) ?? key).join(", ") }),
+    ].filter(Boolean);
+    return people.length > 0 ? <span className={className}>{people.join(" · ")}</span> : null;
+  };
+
+  // A leaf's advised agents and deliverables.
+  const renderResources = (work: ProcessWork) => {
+    const resolved = work.agent.map((ref) => resolveAgent(ref, agents, definition.agents));
+    if (resolved.length === 0 && work.deliverables.length === 0) return null;
     return (
-      <article key={activity.key} className={styles.activity} aria-label={activity.name}>
+      <div className={styles.activityBody}>
+        <ProcessItemGroup label={t("rework.processes.editor.agents", { count: resolved.length })}>
+          {resolved.map((agent) => (
+            <ProcessItem
+              key={agent.ref}
+              icon="smart_toy"
+              name={agent.display_name}
+              chip={<ProcessAgentChip agent={agent} context="editor" />}
+              secondary={agent.description}
+              removeLabel={t("rework.processes.editor.remove", { name: agent.display_name })}
+              onRemove={
+                readOnly ? undefined : () => onEdit({ kind: "remove_agent", activityKey: work.key, ref: agent.ref })
+              }
+            >
+              {briefs.has(agent.ref) && (
+                <ProcessAgentBrief name={agent.display_name} brief={briefs.get(agent.ref) ?? ""} />
+              )}
+            </ProcessItem>
+          ))}
+        </ProcessItemGroup>
+        <ProcessItemGroup label={t("rework.processes.editor.deliverables")}>
+          {work.deliverables.map((deliverable) => (
+            <ProcessItem
+              key={deliverable.key}
+              icon="description"
+              name={deliverable.name}
+              secondary={deliverable.description}
+              removeLabel={t("rework.processes.editor.remove", { name: deliverable.name })}
+              onRemove={
+                readOnly
+                  ? undefined
+                  : () =>
+                      onEdit({
+                        kind: "remove_deliverable",
+                        producerKey: work.key,
+                        deliverableKey: deliverable.key,
+                      })
+              }
+            />
+          ))}
+        </ProcessItemGroup>
+      </div>
+    );
+  };
+
+  // An activity, and under it the activities it holds, in the process's order.
+  const renderActivity = (item: ProcessWorkItem) => {
+    const work = item.work;
+    return (
+      <article key={work.key} className={styles.activity} aria-label={`${item.number} ${work.name}`}>
         <div className={styles.activityHead}>
           <div className={styles.activityTitle}>
             <span className={`${styles.kicker} ${styles.levelKicker}`}>
-              {t("rework.processes.editor.activityNumber", { number: activityNumber.get(activity.key) })}
-              {!activity.required && ` · ${t("rework.processes.editor.optional")}`}
+              {t("rework.processes.editor.activityNumber", { number: item.number })}
+              {"required" in work && !work.required && ` · ${t("rework.processes.editor.optional")}`}
             </span>
-            <span className={styles.activityName}>{activity.name}</span>
-            {activity.description && <span className={styles.activityDescription}>{activity.description}</span>}
+            <span className={styles.activityName}>{work.name}</span>
+            {work.description && <span className={styles.activityDescription}>{work.description}</span>}
+            {renderWorkMeta(work, true)}
           </div>
         </div>
-        {(resolved.length > 0 || activity.deliverables.length > 0) && (
-          <div className={styles.activityBody}>
-            <ProcessItemGroup label={t("rework.processes.editor.agents", { count: resolved.length })}>
-              {resolved.map((agent) => (
-                <ProcessItem
-                  key={agent.ref}
-                  icon="smart_toy"
-                  name={agent.display_name}
-                  chip={<ProcessAgentChip agent={agent} context="editor" />}
-                  secondary={agent.description}
-                  removeLabel={t("rework.processes.editor.remove", { name: agent.display_name })}
-                  onRemove={
-                    readOnly
-                      ? undefined
-                      : () => onEdit({ kind: "remove_agent", activityKey: activity.key, ref: agent.ref })
-                  }
-                >
-                  {briefs.has(agent.ref) && (
-                    <ProcessAgentBrief name={agent.display_name} brief={briefs.get(agent.ref) ?? ""} />
-                  )}
-                </ProcessItem>
-              ))}
-            </ProcessItemGroup>
-            <ProcessItemGroup label={t("rework.processes.editor.deliverables")}>
-              {activity.deliverables.map((deliverable) => (
-                <ProcessItem
-                  key={deliverable.key}
-                  icon="description"
-                  name={deliverable.name}
-                  secondary={deliverable.description}
-                  removeLabel={t("rework.processes.editor.remove", { name: deliverable.name })}
-                  onRemove={
-                    readOnly
-                      ? undefined
-                      : () =>
-                          onEdit({
-                            kind: "remove_deliverable",
-                            producerKey: activity.key,
-                            deliverableKey: deliverable.key,
-                          })
-                  }
-                />
-              ))}
-            </ProcessItemGroup>
-          </div>
-        )}
+        {isLeaf(work) ? renderResources(work) : renderChildren(work)}
       </article>
     );
   };
+  const renderChildren = (work: ProcessWork) => (
+    <div className={styles.children}>
+      {work.activities.map((activity) => {
+        const item = itemOf.get(activity.key);
+        return item ? renderActivity(item) : null;
+      })}
+    </div>
+  );
 
   // After a phase no checkpoint decides on: a way to put one right after it.
   const renderAddCheckpoint = (phase: ProcessPhase) =>
@@ -260,11 +292,11 @@ export function ProcessEditorView({ definition, agents, readOnly = false, onEdit
     <section key={phase.key} className={styles.phase} aria-label={phase.name}>
       <div className={styles.phaseHead}>
         <span className={styles.phaseNumber} aria-hidden="true">
-          {number.get(phase.key)}
+          {number(phase.key)}
         </span>
         <span className={styles.phaseTitle}>
           <span className={`${styles.kicker} ${styles.levelKicker}`}>
-            {t("rework.processes.editor.phase", { number: number.get(phase.key) })}
+            {t("rework.processes.editor.phase", { number: number(phase.key) })}
             {phase.optional && ` · ${t("rework.processes.editor.optional")}`}
           </span>
           <span className={styles.phaseName}>{phase.name}</span>
@@ -277,9 +309,11 @@ export function ProcessEditorView({ definition, agents, readOnly = false, onEdit
               })}
         </span>
         {phase.description && <span className={styles.phaseDescription}>{phase.description}</span>}
+        {renderWorkMeta(phase, false, styles.phaseDescription)}
       </div>
       <div className={styles.phaseBody}>
-        {phase.activities.map(renderActivity)}
+        {/* A phase without activities carries its own agents and deliverables. */}
+        {isLeaf(phase) ? renderResources(phase) : renderChildren(phase)}
         {renderAddCheckpoint(phase)}
       </div>
     </section>
