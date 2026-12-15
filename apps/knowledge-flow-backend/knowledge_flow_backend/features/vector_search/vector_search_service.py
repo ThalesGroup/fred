@@ -19,6 +19,7 @@ import logging
 from collections.abc import Sequence
 from datetime import datetime, timezone
 from itertools import batched
+from pathlib import PurePath
 from typing import Any, List, Optional, Protocol, cast, runtime_checkable
 from uuid import UUID
 
@@ -235,6 +236,13 @@ class VectorSearchService:
         chunk_id = md.get("chunk_id")
         citation_url = f"{preview_url}#chunk={chunk_id}" if chunk_id else preview_at_url
 
+        # Control Plane owns the name; chunks keep the one indexed before any rename.
+        indexed_name = md.get("document_name")
+        title = md.get("title")
+        if indexed_name and title == PurePath(indexed_name).stem:
+            # A title equal to the indexed name's stem came from that name, not the file.
+            title = PurePath(provenance.name).stem
+
         return VectorSearchHit(
             # content/chunk
             content=doc.page_content,
@@ -247,7 +255,7 @@ class VectorSearchService:
             chunk_kind=md.get("chunk_kind"),
             # identity
             uid=uid,
-            title=md.get("title") or provenance.name,
+            title=title or provenance.name,
             author=md.get("author"),
             created=md.get("created"),
             modified=md.get("modified"),

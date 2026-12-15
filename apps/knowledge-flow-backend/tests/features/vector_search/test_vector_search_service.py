@@ -12,7 +12,7 @@ from uuid import UUID, uuid5
 import pytest
 from fastapi import APIRouter, FastAPI, HTTPException
 from fastapi.testclient import TestClient
-from fred_core.documents.access import SearchScope
+from fred_core.documents.access import DocumentProvenance, SearchScope
 from fred_core.documents.selection import DocumentScope
 from fred_core.documents.transport import DOCUMENT_CONTEXT_HEADER, DocumentAccessContext
 from fred_core.security.delegation import AssertedUser
@@ -246,3 +246,16 @@ async def test_the_question_is_embedded_only_with_the_locked_corpus_model(monkey
     with pytest.raises(HTTPException) as failure:
         await service._corpus(scope)
     assert failure.value.detail == "corpus_model_unavailable"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("title", "expected"),
+    [("scan001", "Contrat Dupont"), ("Annual report", "Annual report"), (None, "Contrat Dupont.pdf")],
+)
+async def test_a_title_derived_from_the_indexed_name_follows_a_rename(title, expected):
+    """A rename does not rewrite chunks: a title taken from the old name follows the current one."""
+    service = module.VectorSearchService.__new__(module.VectorSearchService)
+    metadata = {"document_uid": str(DOC), "document_name": "scan001.pdf"} | ({"title": title} if title else {})
+    hit = await service._to_hit(Document(page_content="text", metadata=metadata), 0.5, 1, DocumentProvenance("Contrat Dupont.pdf", None, False))
+    assert (hit.file_name, hit.title) == ("Contrat Dupont.pdf", expected)
