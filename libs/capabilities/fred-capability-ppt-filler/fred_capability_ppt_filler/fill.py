@@ -433,7 +433,10 @@ def _collect_image_fetch_candidates(
 
 
 async def _prefetch_image_bytes(
-    document_uids: set[str], services: RuntimeServices
+    document_uids: set[str],
+    services: RuntimeServices,
+    *,
+    byte_budget: int = MAX_PREFETCHED_IMAGE_BYTES,
 ) -> Dict[str, object]:
     """Fetch every candidate document's raw bytes concurrently, bounded (#2183).
 
@@ -454,14 +457,14 @@ async def _prefetch_image_bytes(
     async def _fetch_one(document_uid: str) -> Tuple[str, object]:
         nonlocal fetched_bytes
         async with semaphore:
-            if fetched_bytes > MAX_PREFETCHED_IMAGE_BYTES:
+            if fetched_bytes >= byte_budget:
                 return document_uid, ImageBudgetError(_BYTES_OVER)
             try:
                 raw_blob = await port.fetch_raw(document_uid)
             except Exception as exc:  # noqa: BLE001 - surfaced per-key below
                 return document_uid, exc
             fetched_bytes += len(raw_blob.content)
-            if fetched_bytes > MAX_PREFETCHED_IMAGE_BYTES:
+            if fetched_bytes > byte_budget:
                 return document_uid, ImageBudgetError(_BYTES_OVER)
             return document_uid, raw_blob.content
 

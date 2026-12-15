@@ -937,9 +937,13 @@
         "rejected_other": "{{count}} files ignored",
         "none": "No image library",
         "noneWithOwnTemplate": "No images (own template without a ZIP)",
-        "platformApplies_one": "Platform images: {{count}}",
-        "platformApplies_other": "Platform images: {{count}}",
-        "uploadError": "The image ZIP could not be uploaded"
+        "savedLibrary": "Agent image library",
+        "platformApplies": "Uses the platform library when available",
+        "replacement": "Replacement ZIP",
+        "discardReplacement": "Discard the replacement ZIP",
+        "uploadError": "The image ZIP could not be uploaded",
+        "removeError": "The image ZIP could not be removed",
+        "loadError": "The image library could not be loaded."
       }
     }
   },

@@ -937,9 +937,13 @@
         "rejected_other": "{{count}} fichiers ignorés",
         "none": "Aucune bibliothèque d'images",
         "noneWithOwnTemplate": "Aucune image (gabarit propre sans ZIP)",
-        "platformApplies_one": "Images de la plateforme : {{count}}",
-        "platformApplies_other": "Images de la plateforme : {{count}}",
-        "uploadError": "Le ZIP d'images n'a pas pu être déposé"
+        "savedLibrary": "Bibliothèque d'images de l'agent",
+        "platformApplies": "Utilise la bibliothèque de la plateforme si elle est disponible",
+        "replacement": "ZIP de remplacement",
+        "discardReplacement": "Retirer le ZIP de remplacement",
+        "uploadError": "Le ZIP d'images n'a pas pu être déposé",
+        "removeError": "Le ZIP d'images n'a pas pu être retiré",
+        "loadError": "La bibliothèque d'images n'a pas pu être chargée."
       }
     }
   },

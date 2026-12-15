@@ -747,6 +747,15 @@ class CapabilityPreparationManager(ABC):
     ) -> Mapping[str, Any]:
         pass
 
+    async def discard_platform_revision(
+        self, capability_id: str, slot_key: str, preparation_id: str, *, candidate: bool
+    ) -> Mapping[str, Any]:
+        from fastapi import HTTPException
+
+        raise HTTPException(
+            status_code=501, detail="Platform revision removal is unavailable"
+        )
+
     @abstractmethod
     async def set_platform_settings(
         self, capability_id: str, slot_key: str, settings: Mapping[str, Any]
@@ -845,6 +854,10 @@ class WorkspaceFsPort(ABC):
     @abstractmethod
     def bind(self, binding: BoundRuntimeContext) -> None:
         """Refresh the verified team, agent and user context for this run."""
+
+    async def read(self, path: str) -> bytes:
+        """Read a previously published output in the current agent/user workspace."""
+        raise FileNotFoundError(path)
 
     @abstractmethod
     async def write(

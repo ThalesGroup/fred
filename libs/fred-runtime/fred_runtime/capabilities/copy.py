@@ -165,7 +165,14 @@ async def prepare_capability_copy(
     if request.preparation_assets is not None:
         if request.asset_files is not None:
             raise CapabilityCopyRejectedError("Ambiguous copy assets")
-        uploads = _decode_preparation_assets(capability, request.preparation_assets)
+        originals = request.preparation_assets
+        spec = manifest.preparation
+        if spec is not None and len(spec.asset_slots) > 1 and spec.asset_sha256_field:
+            selected_slots = asset_keys(stored)
+            originals = [
+                asset for asset in originals if asset.slot_key in selected_slots
+            ]
+        uploads = _decode_preparation_assets(capability, originals)
     else:
         keys_by_slot = asset_keys(stored)
         if request.asset_files is not None:

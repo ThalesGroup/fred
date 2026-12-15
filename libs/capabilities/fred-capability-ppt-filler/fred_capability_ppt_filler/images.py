@@ -81,12 +81,17 @@ def prepare_picture(image_bytes: bytes) -> Tuple[bytes, int, int]:
 
 
 def has_transparency(image_bytes: bytes) -> bool:
-    """Pictograms and logos carry an alpha channel, photos do not (header only)."""
+    """Whether at least one pixel is transparent."""
     try:
         with open_picture(image_bytes) as image:
-            return image.mode in ("RGBA", "LA", "PA") or "transparency" in image.info
-    except NotAnImageError:
+            if "A" in image.getbands():
+                return image.getchannel("A").getextrema()[0] < 255
+            if "transparency" in image.info:
+                alpha = image.convert("RGBA").getchannel("A")
+                return alpha.getextrema()[0] < 255
+    except (OSError, ValueError):
         return False
+    return False
 
 
 def fit_inside_box(

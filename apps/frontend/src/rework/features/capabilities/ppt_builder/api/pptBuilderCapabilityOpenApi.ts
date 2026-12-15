@@ -1,6 +1,12 @@
 import { pptBuilderCapabilityApi as api } from "./pptBuilderCapabilityApi";
 const injectedRtkApi = api.injectEndpoints({
   endpoints: (build) => ({
+    getPptBuilderImagesAvailable: build.query<
+      GetPptBuilderImagesAvailableApiResponse,
+      GetPptBuilderImagesAvailableApiArg
+    >({
+      query: () => ({ url: `/images/available` }),
+    }),
     getPptBuilderPlatformImages: build.query<GetPptBuilderPlatformImagesApiResponse, GetPptBuilderPlatformImagesApiArg>(
       {
         query: () => ({ url: `/platform/images` }),
@@ -16,7 +22,14 @@ const injectedRtkApi = api.injectEndpoints({
       DeletePptBuilderPlatformImagesApiResponse,
       DeletePptBuilderPlatformImagesApiArg
     >({
-      query: () => ({ url: `/platform/images`, method: "DELETE" }),
+      query: (queryArg) => ({
+        url: `/platform/images`,
+        method: "DELETE",
+        params: {
+          preparation_id: queryArg.preparationId,
+          candidate: queryArg.candidate,
+        },
+      }),
     }),
     getPptBuilderAgentImages: build.query<GetPptBuilderAgentImagesApiResponse, GetPptBuilderAgentImagesApiArg>({
       query: (queryArg) => ({
@@ -95,14 +108,22 @@ const injectedRtkApi = api.injectEndpoints({
   overrideExisting: false,
 });
 export { injectedRtkApi as pptBuilderCapabilityApi };
-export type GetPptBuilderPlatformImagesApiResponse = /** status 200 Successful Response */ ImageLibraryResponse;
+export type GetPptBuilderImagesAvailableApiResponse = /** status 200 Successful Response */ boolean;
+export type GetPptBuilderImagesAvailableApiArg = void;
+export type GetPptBuilderPlatformImagesApiResponse =
+  /** status 200 Successful Response */ PlatformImageLibrariesResponse;
 export type GetPptBuilderPlatformImagesApiArg = void;
-export type PutPptBuilderPlatformImagesApiResponse = /** status 200 Successful Response */ ImageLibraryResponse;
+export type PutPptBuilderPlatformImagesApiResponse =
+  /** status 200 Successful Response */ PlatformImageLibrariesResponse;
 export type PutPptBuilderPlatformImagesApiArg = {
   bodyPutPptBuilderPlatformImages: BodyPutPptBuilderPlatformImages;
 };
-export type DeletePptBuilderPlatformImagesApiResponse = /** status 200 Successful Response */ ImageLibraryResponse;
-export type DeletePptBuilderPlatformImagesApiArg = void;
+export type DeletePptBuilderPlatformImagesApiResponse =
+  /** status 200 Successful Response */ PlatformImageLibrariesResponse;
+export type DeletePptBuilderPlatformImagesApiArg = {
+  preparationId: string;
+  candidate?: boolean;
+};
 export type GetPptBuilderAgentImagesApiResponse = /** status 200 Successful Response */ ImageLibraryResponse;
 export type GetPptBuilderAgentImagesApiArg = {
   instanceId: string;
@@ -148,6 +169,8 @@ export type LibraryImage = {
   category?: string | null;
   /** Name of the image in the pack. */
   member: string;
+  pack?: string;
+  sha256?: string | null;
   /** The sanitised SVG in the pack, when rasterised. */
   source?: string | null;
   width: number;
@@ -161,9 +184,14 @@ export type ImageLibraryResponse = {
   images?: LibraryImage[];
   rejected?: RejectedImage[];
   rejected_count?: number;
-  state?: string | null;
   error?: string | null;
+  preparation_id?: string | null;
+  state?: string | null;
   filename?: string | null;
+};
+export type PlatformImageLibrariesResponse = {
+  active?: ImageLibraryResponse | null;
+  candidate?: ImageLibraryResponse | null;
 };
 export type ValidationError = {
   loc: (string | number)[];
@@ -361,6 +389,8 @@ export type AnalyzeResult = {
   dropped_overrides?: string[];
 };
 export const {
+  useGetPptBuilderImagesAvailableQuery,
+  useLazyGetPptBuilderImagesAvailableQuery,
   useGetPptBuilderPlatformImagesQuery,
   useLazyGetPptBuilderPlatformImagesQuery,
   usePutPptBuilderPlatformImagesMutation,

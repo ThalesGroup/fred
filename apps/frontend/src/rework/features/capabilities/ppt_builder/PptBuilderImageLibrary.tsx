@@ -32,8 +32,10 @@ import { CAPABILITY_ID } from "./api/pptBuilderCapabilityApi";
 import {
   useDeletePptBuilderPlatformImagesMutation,
   useGetPptBuilderAgentImagesQuery,
+  useGetPptBuilderImagesAvailableQuery,
   useGetPptBuilderPlatformImagesQuery,
   type ImageLibraryResponse,
+  type PlatformImageLibrariesResponse,
 } from "./api/pptBuilderCapabilityOpenApi";
 import styles from "./PptBuilderTemplatePanel.module.css";
 
@@ -49,12 +51,23 @@ interface LibraryProps {
   disabled: boolean;
   /** The chip when no library of this level is in place. */
   fallback: string;
+  heading?: string;
+  removeLabel?: string;
   stagedName?: string;
   onPick?: (file: File) => void;
   onRemove?: () => void;
 }
 
-function ImageLibrary({ library, disabled, fallback, stagedName, onPick, onRemove }: LibraryProps) {
+function ImageLibrary({
+  library,
+  disabled,
+  fallback,
+  heading,
+  removeLabel,
+  stagedName,
+  onPick,
+  onRemove,
+}: LibraryProps) {
   const { t } = useTranslation();
   const inputRef = useRef<HTMLInputElement | null>(null);
   const name = stagedName ?? library?.filename ?? null;
@@ -62,7 +75,7 @@ function ImageLibrary({ library, disabled, fallback, stagedName, onPick, onRemov
   const rejected = library?.rejected ?? [];
   return (
     <div className={styles.settingCard}>
-      <p className={styles.summary}>{t(`${K}.title`)}</p>
+      <p className={styles.summary}>{heading ?? t(`${K}.title`)}</p>
       <div className={styles.uploadRow}>
         {onPick && (
           <>
@@ -83,6 +96,7 @@ function ImageLibrary({ library, disabled, fallback, stagedName, onPick, onRemov
               color="primary"
               variant="outlined"
               size="small"
+              type="button"
               disabled={disabled}
               icon={{ category: "outlined", type: "upload" }}
               onClick={() => inputRef.current?.click()}
@@ -94,8 +108,8 @@ function ImageLibrary({ library, disabled, fallback, stagedName, onPick, onRemov
         <Chip
           label={name ?? fallback}
           leading={<Icon category="outlined" type="image" />}
-          onRemove={name && onRemove && !disabled ? onRemove : undefined}
-          removeAriaLabel={t(`${K}.remove`)}
+          onRemove={onRemove && !disabled ? onRemove : undefined}
+          removeAriaLabel={removeLabel ?? t(`${K}.remove`)}
         />
       </div>
       {stagedName ? (
@@ -136,7 +150,7 @@ function ImageLibrary({ library, disabled, fallback, stagedName, onPick, onRemov
 }
 
 // Multipart upload: the sanctioned raw-fetch exception, typed with the generated response.
-async function uploadPlatformImages(baseUrl: string, file: File): Promise<ImageLibraryResponse> {
+async function uploadPlatformImages(baseUrl: string, file: File): Promise<PlatformImageLibrariesResponse> {
   const form = new FormData();
   form.append("file", file);
   const response = await fetch(`${baseUrl}/platform/images`, {
@@ -149,7 +163,7 @@ async function uploadPlatformImages(baseUrl: string, file: File): Promise<ImageL
     const body = (await response.json().catch(() => null)) as { detail?: unknown } | null;
     throw new Error(typeof body?.detail === "string" ? body.detail : "");
   }
-  return (await response.json()) as ImageLibraryResponse;
+  return (await response.json()) as PlatformImageLibrariesResponse;
 }
 
 export function PptBuilderPlatformImages({ canManage }: { canManage: boolean }) {
@@ -159,15 +173,18 @@ export function PptBuilderPlatformImages({ canManage }: { canManage: boolean }) 
   const baseUrl = useSelector((state: { capabilityRouting: CapabilityRoutingState }) =>
     selectCapabilityBaseUrl(state, CAPABILITY_ID),
   );
+  const { data: available } = useGetPptBuilderImagesAvailableQuery(undefined, { skip: !routed || !canManage });
   const [polling, setPolling] = useState(false);
   const query = useGetPptBuilderPlatformImagesQuery(undefined, {
-    skip: !routed,
+    skip: !routed || !canManage || !available,
     pollingInterval: polling ? POLL_MS : 0,
   });
   const [reset, { isLoading: resetting }] = useDeletePptBuilderPlatformImagesMutation();
   const [uploading, setUploading] = useState(false);
-  if (polling !== preparing(query.data)) setPolling(preparing(query.data));
-  if (query.isError) return null; // no shared preparation on this server
+  const active = query.data?.active ?? undefined;
+  const candidate = query.data?.candidate ?? undefined;
+  if (polling !== preparing(candidate)) setPolling(preparing(candidate));
+  if (!routed || !canManage || !available) return null;
 
   const handlePick = async (file: File) => {
     if (!baseUrl) return;
@@ -182,14 +199,39 @@ export function PptBuilderPlatformImages({ canManage }: { canManage: boolean }) 
     }
   };
 
+  const handleRemove = async (library: ImageLibraryResponse, isCandidate: boolean) => {
+    if (!library.preparation_id) return;
+    try {
+      await reset({ preparationId: library.preparation_id, candidate: isCandidate }).unwrap();
+    } catch {
+      showError({ summary: t(`${K}.removeError`) });
+    } finally {
+      await query.refetch();
+    }
+  };
+
+  const disabled = uploading || resetting;
   return (
-    <ImageLibrary
-      library={query.data}
-      disabled={!canManage || uploading || resetting}
-      fallback={t(`${K}.none`)}
-      onPick={canManage ? (file) => void handlePick(file) : undefined}
-      onRemove={canManage ? () => void reset().then(() => query.refetch()) : undefined}
-    />
+    <>
+      {query.isError && <p role="alert">{t(`${K}.loadError`)}</p>}
+      <ImageLibrary
+        library={active}
+        disabled={disabled || query.isLoading}
+        fallback={t(`${K}.none`)}
+        onPick={(file) => void handlePick(file)}
+        onRemove={active && !candidate ? () => void handleRemove(active, false) : undefined}
+      />
+      {candidate && (
+        <ImageLibrary
+          heading={t(`${K}.replacement`)}
+          library={candidate}
+          disabled={disabled}
+          fallback={t(`${K}.none`)}
+          removeLabel={t(`${K}.discardReplacement`)}
+          onRemove={() => void handleRemove(candidate, true)}
+        />
+      )}
+    </>
   );
 }
 
@@ -211,30 +253,37 @@ export function PptBuilderAgentImages(props: AgentProps) {
   const routed = useCapabilityRouted(CAPABILITY_ID);
   const saved = typeof configValues[IMAGES_SHA_KEY] === "string";
   const staged = assetFiles[IMAGES_SLOT];
+  const { data: available } = useGetPptBuilderImagesAvailableQuery(undefined, { skip: !routed });
   const [polling, setPolling] = useState(false);
   const own = useGetPptBuilderAgentImagesQuery(
     { instanceId: agentInstanceId ?? "", teamId: teamId ?? "" },
-    { skip: !routed || !saved || !agentInstanceId || !teamId, pollingInterval: polling ? POLL_MS : 0 },
+    { skip: !available || !saved || !agentInstanceId || !teamId, pollingInterval: polling ? POLL_MS : 0 },
   );
-  const platform = useGetPptBuilderPlatformImagesQuery(undefined, {
-    skip: !routed || saved || !!staged || props.ownTemplate,
-  });
-  if (polling !== preparing(own.data)) setPolling(preparing(own.data));
-  if (own.isError || platform.isError) return null; // no shared preparation on this server
+  if (polling !== preparing(own.currentData)) setPolling(preparing(own.currentData));
+  if (!routed || !available) return null;
 
-  const fallback = props.ownTemplate
-    ? t(`${K}.noneWithOwnTemplate`)
-    : t(`${K}.platformApplies`, { count: platform.data?.images?.length ?? 0 });
+  const fallback = saved
+    ? t(`${K}.savedLibrary`)
+    : props.ownTemplate
+      ? t(`${K}.noneWithOwnTemplate`)
+      : t(`${K}.platformApplies`);
   return (
-    <ImageLibrary
-      library={saved && !staged ? own.data : undefined}
-      disabled={props.disabled}
-      fallback={fallback}
-      stagedName={staged instanceof File ? staged.name : undefined}
-      onPick={(file) => props.onAssetFileChange(IMAGES_SLOT, file)}
-      onRemove={() =>
-        staged ? props.onAssetFileChange(IMAGES_SLOT, null) : props.onConfigChange(IMAGES_SHA_KEY, null)
-      }
-    />
+    <>
+      {own.isError && <p role="alert">{t(`${K}.loadError`)}</p>}
+      <ImageLibrary
+        library={saved && !staged ? own.currentData : undefined}
+        disabled={props.disabled}
+        fallback={fallback}
+        stagedName={staged instanceof File ? staged.name : undefined}
+        onPick={(file) => props.onAssetFileChange(IMAGES_SLOT, file)}
+        onRemove={
+          staged
+            ? () => props.onAssetFileChange(IMAGES_SLOT, null)
+            : saved
+              ? () => props.onConfigChange(IMAGES_SHA_KEY, null)
+              : undefined
+        }
+      />
+    </>
   );
 }

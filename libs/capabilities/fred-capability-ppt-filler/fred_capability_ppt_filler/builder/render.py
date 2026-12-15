@@ -39,6 +39,7 @@ from typing import (
 from fred_core.conversion.office_author import set_office_author
 from fred_pod.security.structure import KeycloakUser
 from pptx.oxml.ns import qn
+from pptx.oxml.xmlchemy import OxmlElement
 from pptx.parts.chart import ChartPart
 from pptx.shapes.picture import Picture
 from pptx.util import Emu
@@ -1610,6 +1611,7 @@ class _Renderer:
         self.palette = charts.example_palette(presentation)
         self.report = checks.DeckReport()
         self._originals: Dict[int, Dict[str, str]] = {}
+        self._transparency: Dict[bytes, bool] = {}
         # An intent note's text → (its line in the report, the slides it concerns).
         self._intents: Dict[str, Tuple[int, List[int]]] = {}
         self.language = "en"
@@ -2434,7 +2436,9 @@ class _Renderer:
         A transparent picture (pictogram, logo) is fitted whole instead."""
         image_bytes, img_w, img_h = prepared
         shape = cast(Any, placed.shape)
-        whole = has_transparency(image_bytes)
+        if image_bytes not in self._transparency:
+            self._transparency[image_bytes] = has_transparency(image_bytes)
+        whole = self._transparency[image_bytes]
         if shape.is_placeholder and hasattr(shape, "insert_picture"):
             own = shape._element.spPr.find(qn("a:xfrm"))
             picture = shape.insert_picture(io.BytesIO(image_bytes))  # cropped to fill
@@ -2469,7 +2473,7 @@ class _Renderer:
         else:
             _crop_to_fill(picture._element, (img_w, img_h), frame)
         geometry = shape._element.find(f"{qn('p:spPr')}/{qn('a:prstGeom')}")
-        if geometry is not None:
+        if geometry is not None and not whole:
             own = picture._element.spPr.find(qn("a:prstGeom"))
             own.addprevious(copy.deepcopy(geometry))
             own.getparent().remove(own)
@@ -2500,6 +2504,19 @@ def _fit_whole(picture: Any, image: Tuple[int, int]) -> None:
         return
     box = fit_inside_box(*image, *frame)
     picture.left, picture.top, picture.width, picture.height = (Emu(v) for v in box)
+    properties = picture._element.spPr
+    for tag in ("a:prstGeom", "a:custGeom"):
+        geometry = properties.find(qn(tag))
+        if geometry is not None:
+            properties.remove(geometry)
+    rectangle = OxmlElement("a:prstGeom")
+    rectangle.set("prst", "rect")
+    rectangle.append(OxmlElement("a:avLst"))
+    transform = properties.find(qn("a:xfrm"))
+    if transform is None:
+        properties.insert(0, rectangle)
+    else:
+        transform.addnext(rectangle)
 
 
 def _crop_to_fill(pic: Any, image: Tuple[int, int], frame: Tuple[int, int]) -> None:

@@ -1315,6 +1315,8 @@ class DeckPlan(BaseModel):
     show_takeaways: bool = False
     # The deck as a file holds it, not a plan still under revision.
     delivered: SkipJsonSchema[bool] = False
+    office_version_path: SkipJsonSchema[Optional[str]] = None
+    library_image_hashes: SkipJsonSchema[Dict[str, str]] = Field(default_factory=dict)
     # Shown to the user as an outline, waiting for their answer.
     proposed: SkipJsonSchema[bool] = False
     # The user asked for no closing slide: the build adds none to this deck.

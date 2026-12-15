@@ -17,6 +17,7 @@ by ``list_images_in_folder`` without a folder and placed by its path."""
 
 from __future__ import annotations
 
+import hashlib
 import io
 import json
 import zipfile
@@ -28,6 +29,8 @@ from uuid import uuid4
 import pytest
 from builder_decks import build_showcase_template
 from deck_builders import png_bytes
+from fred_capability_ppt_filler.builder import capability as capability_mod
+from fred_capability_ppt_filler.builder import image_library as image_library_mod
 from fred_capability_ppt_filler.builder import tools as tools_mod
 from fred_capability_ppt_filler.builder.analysis import analyze_template
 from fred_capability_ppt_filler.builder.capability import (
@@ -91,7 +94,7 @@ LIBRARY = _zip(
 
 
 def test_a_zip_becomes_a_catalogue_and_a_pack_with_a_report():
-    catalog, pack = prepare_image_library(LIBRARY)
+    catalog, packs = prepare_image_library(LIBRARY)
     assert [(i.path, i.category) for i in catalog.images] == [
         ("pictos/securite", "pictos"),
         ("logo", None),
@@ -101,7 +104,7 @@ def test_a_zip_becomes_a_catalogue_and_a_pack_with_a_report():
     assert set(rejected) == {"pictos/securite.jpeg", "pictos/faux.png", "notes.txt"}
     assert "same path" in rejected["pictos/securite.jpeg"]
     assert catalog.rejected_count == 3
-    with zipfile.ZipFile(io.BytesIO(pack)) as archive:
+    with zipfile.ZipFile(io.BytesIO(packs[PACK_FILE])) as archive:
         assert archive.read(catalog.images[0].member) == png_bytes(20, 10)
 
 
@@ -164,12 +167,56 @@ async def test_prepare_writes_the_catalogue_and_the_pack():
 
 
 @pytest.mark.asyncio
-async def test_a_library_without_any_usable_image_fails_its_preparation():
+async def test_platform_rejection_keeps_the_ignored_file_report():
     work, assets = _work(_zip({"notes.txt": b"hello"}))
-    with pytest.raises(ValueError, match="no usable JPEG, PNG or SVG"):
-        await PptBuilderCapability().prepare(
-            PreparationContext(work=work, assets=assets, artifacts=_Artifacts())
-        )
+    artifacts = _Artifacts()
+    result = await PptBuilderCapability().prepare(
+        PreparationContext(work=work, assets=assets, artifacts=artifacts)
+    )
+    assert (
+        result.failure_detail
+        == "The image library holds no usable JPEG, PNG or SVG image"
+    )
+    catalog = ImageCatalog.model_validate_json(artifacts.data[result.reference])
+    assert [entry.name for entry in catalog.rejected] == ["notes.txt"]
+    assert list(artifacts.data) == [result.reference]
+
+
+@pytest.mark.asyncio
+async def test_an_unreadable_agent_zip_leaves_its_valid_template_ready(monkeypatch):
+    template = build_showcase_template()
+    work, _ = _work(b"an incomplete archive")
+    template_asset = PreparationAsset(
+        asset_id=uuid4(),
+        slot_key="template",
+        filename="template.pptx",
+        sha256=hashlib.sha256(template).hexdigest(),
+        size=len(template),
+    )
+    work = work.model_copy(
+        update={
+            "owner_kind": "agent",
+            "assets": (template_asset, *work.assets),
+            "config": {"use_vision": False},
+        }
+    )
+    assets = SimpleNamespace(
+        read=AsyncMock(side_effect=[b"an incomplete archive", template])
+    )
+    artifacts = _Artifacts()
+    monkeypatch.setattr(
+        capability_mod, "convert_office_bytes_to_pdf", AsyncMock(return_value=None)
+    )
+    result = await PptBuilderCapability().prepare(
+        PreparationContext(work=work, assets=assets, artifacts=artifacts)
+    )
+
+    assert result.reference.endswith("inventory.json")
+    assert result.failure_detail is None
+    catalog = ImageCatalog.model_validate_json(
+        artifacts.data[result.reference.replace("inventory.json", CATALOG_FILE)]
+    )
+    assert catalog.error == "The image library is not a readable ZIP file"
 
 
 class _Bound:
@@ -179,8 +226,8 @@ class _Bound:
         self, key: str = PLATFORM_IMAGES_KEY, library: bytes = LIBRARY
     ) -> None:
         self.key = key
-        catalog, pack = prepare_image_library(library)
-        self.files = {CATALOG_FILE: catalog.model_dump_json().encode(), PACK_FILE: pack}
+        catalog, packs = prepare_image_library(library)
+        self.files = {CATALOG_FILE: catalog.model_dump_json().encode(), **packs}
         self.reads: list[str] = []
 
     def has_result(self, capability_id: str) -> bool:
@@ -232,6 +279,21 @@ async def test_list_images_without_a_folder_returns_the_catalogue():
     )
     # The pack is read only when a deck places an image.
     assert bound.reads == [CATALOG_FILE]
+
+
+@pytest.mark.asyncio
+async def test_lookup_reads_only_the_requested_pack(monkeypatch):
+    first, second = png_bytes(20, 10), png_bytes(20, 11)
+    monkeypatch.setattr(
+        image_library_mod, "_PACK_TARGET_BYTES", max(len(first), len(second))
+    )
+    bound = _Bound(library=_zip({"first.png": first, "second.png": second}))
+    library = image_library_mod.ImageLibrary(bound, PLATFORM_IMAGES_KEY)
+
+    wanted = await library.lookup({"second"})
+    assert await library.read(wanted) == {"second": second}
+    assert bound.reads == [CATALOG_FILE, wanted["second"].pack]
+    assert wanted["second"].pack != PACK_FILE
 
 
 @pytest.mark.asyncio
@@ -289,14 +351,41 @@ def test_an_svg_is_sanitised_and_rasterised_with_its_source_kept():
         "pictos/alerte.svg": svg,
         "long.svg": svg.replace(b"0 0 10 20", b"0 0 1 99"),
     }
-    catalog, pack = prepare_image_library(_zip(entries))
+    catalog, packs = prepare_image_library(_zip(entries))
     (image,) = catalog.images
     assert (image.path, image.width, image.height) == ("pictos/alerte", 512, 1024)
     assert [r.name for r in catalog.rejected] == ["long.svg"]
-    with zipfile.ZipFile(io.BytesIO(pack)) as archive:
+    with zipfile.ZipFile(io.BytesIO(packs[image.pack])) as archive:
         assert archive.read(image.member).startswith(b"\x89PNG")
         source = archive.read(cast(str, image.source))
     assert b"script" not in source and b"onload" not in source and b"evil" not in source
+
+
+def test_svg_keeps_local_quoted_gradients_and_fits_its_viewport():
+    from PIL import Image
+
+    svg = b"""<svg xmlns="http://www.w3.org/2000/svg" width="50" height="100" viewBox="0 0 100 50">
+      <defs><linearGradient id="brand"><stop offset="0" stop-color="red"/></linearGradient></defs>
+      <rect width="100" height="50" fill="url('#brand')"/></svg>"""
+    catalog, packs = prepare_image_library(_zip({"brand.svg": svg}))
+    (entry,) = catalog.images
+    assert (entry.width, entry.height) == (512, 1024)
+    with zipfile.ZipFile(io.BytesIO(packs[entry.pack])) as pack:
+        with Image.open(io.BytesIO(pack.read(entry.member))) as rendered:
+            assert rendered.convert("RGB").getpixel((256, 512)) == (255, 0, 0)
+
+
+def test_truncated_jpeg_is_reported():
+    catalog, _ = prepare_image_library(_zip({"photo.jpg": _jpeg()[:-10]}))
+    assert not catalog.images
+    assert [entry.name for entry in catalog.rejected] == ["photo.jpg"]
+
+
+def test_invalid_png_end_chunk_is_reported():
+    png = png_bytes(20, 10)
+    catalog, _ = prepare_image_library(_zip({"picture.png": png[:-1] + b"\x00"}))
+    assert not catalog.images
+    assert [entry.name for entry in catalog.rejected] == ["picture.png"]
 
 
 @pytest.mark.asyncio
@@ -363,20 +452,25 @@ async def test_a_large_library_lists_a_page_and_is_searched_by_keyword(monkeypat
     assert "No image matches" in await tool.coroutine(query="cadenas")
 
 
-def _rgba_square() -> bytes:
+def _rgba_square(alpha: int = 0, color: tuple[int, int, int] = (0, 0, 0)) -> bytes:
     from PIL import Image
 
     buffer = io.BytesIO()
-    Image.new("RGBA", (40, 40), (0, 0, 0, 0)).save(buffer, format="PNG")
+    Image.new("RGBA", (40, 40), (*color, alpha)).save(buffer, format="PNG")
     return buffer.getvalue()
 
 
 @pytest.mark.parametrize(
-    ("picture", "whole"), [(_rgba_square(), True), (_jpeg(), False)]
+    ("name", "picture", "whole"),
+    [
+        ("picto.png", _rgba_square(), True),
+        ("photo.jpg", _jpeg(), False),
+        ("opaque.png", _rgba_square(255), False),
+    ],
 )
 @pytest.mark.asyncio
 async def test_a_pictogram_is_fitted_whole_and_a_photo_fills_its_frame(
-    monkeypatch, picture: bytes, whole: bool
+    monkeypatch, name: str, picture: bytes, whole: bool
 ):
     async def _no_pdf(_bytes: bytes, *, suffix: str, **_options):
         return None
@@ -386,7 +480,7 @@ async def test_a_pictogram_is_fitted_whole_and_a_photo_fills_its_frame(
     inventory = analyze_template(template).inventory
     assert inventory is not None
     workspace = FakeWorkspace()
-    bound = _Bound(library=_zip({"picto.png" if whole else "photo.jpg": picture}))
+    bound = _Bound(library=_zip({name: picture}))
 
     async def load() -> bytes:
         return template
@@ -395,7 +489,6 @@ async def test_a_pictogram_is_fitted_whole_and_a_photo_fills_its_frame(
         t.name: cast(Any, t)
         for t in build_builder_tools(_ctx(bound, workspace=workspace), load, inventory)
     }
-    name = "picto" if whole else "photo"
     text, result = await tools[BUILD_TOOL_NAME].coroutine(
         slides=[
             {"title": "Kick-off", "subtitle": "Team"},
@@ -411,3 +504,50 @@ async def test_a_pictogram_is_fitted_whole_and_a_photo_fills_its_frame(
     assert cropped is not whole
     if whole:
         assert abs(shape.width - shape.height) <= 1
+
+
+@pytest.mark.asyncio
+async def test_edit_keeps_library_picture_after_a_replacement(monkeypatch):
+    from PIL import Image
+
+    monkeypatch.setattr(
+        tools_mod, "convert_office_bytes_to_pdf", AsyncMock(return_value=None)
+    )
+    template = build_showcase_template()
+    inventory = analyze_template(template).inventory
+    assert inventory is not None
+    workspace = FakeWorkspace()
+
+    async def load() -> bytes:
+        return template
+
+    def build(color: tuple[int, int, int]):
+        bound = _Bound(library=_zip({"logo.png": _rgba_square(255, color)}))
+        return next(
+            tool.coroutine
+            for tool in build_builder_tools(
+                _ctx(bound, workspace=workspace), load, inventory
+            )
+            if tool.name == BUILD_TOOL_NAME
+        )
+
+    text, result = await build((255, 0, 0))(
+        slides=[
+            {"title": "Kick-off", "subtitle": "Team"},
+            {"title": "Safe", "image": "logo"},
+        ],
+    )
+    assert not result.is_error, text
+    text, result = await build((0, 0, 255))(
+        changes=[{"op": "edit", "slide": 1, "field": "title", "value": "New title"}],
+    )
+    assert not result.is_error, text
+    deck = Presentation(io.BytesIO(workspace.writes[-1]["content"]))
+    (shape,) = [
+        shape
+        for slide in deck.slides
+        for shape in slide.shapes
+        if shape.shape_type == 13
+    ]
+    with Image.open(io.BytesIO(shape.image.blob)) as image:
+        assert image.convert("RGB").getpixel((0, 0)) == (255, 0, 0)
