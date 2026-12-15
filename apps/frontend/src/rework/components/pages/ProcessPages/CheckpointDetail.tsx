@@ -13,15 +13,13 @@ import { useEffect, useRef, useState, type ReactNode, type Ref } from "react";
 import { useTranslation } from "react-i18next";
 import Button from "@shared/atoms/Button/Button";
 import ButtonGroup from "@shared/atoms/ButtonGroup/ButtonGroup";
-import Chip from "@shared/atoms/Chip/Chip";
 import Icon from "@shared/atoms/Icon/Icon";
 import StatusBadge, { type StatusBadgeTone } from "@shared/atoms/StatusBadge/StatusBadge";
 import TextArea from "@shared/atoms/TextArea/TextArea";
 import TextInput from "@shared/atoms/TextInput/TextInput";
-import Select from "@shared/molecules/Select/Select";
 import { ProcessItem, ProcessItemGroup } from "./ProcessItem";
 import type { ProcessCheckpoint, ProcessDeliverable } from "./processYaml";
-import type { ProcessActionInput, ProcessCheckpointAction, ProcessMember, ProcessViewState } from "./processTypes";
+import type { ProcessActionInput, ProcessCheckpointAction, ProcessViewState } from "./processTypes";
 import styles from "./CheckpointDetail.module.css";
 
 type Outcome = Exclude<ProcessCheckpointAction, "reopen_checkpoint">;
@@ -65,8 +63,6 @@ export interface CheckpointDetailProps {
   deliverableName: (key: string) => string;
   holders: (roleKey: string) => string[];
   personName: (id: string) => string;
-  /** Project members who can take part in a decision. */
-  members: ProcessMember[];
   /** Why this person cannot take the action now; undefined when they can. */
   whyNot: (action: ProcessCheckpointAction) => string | undefined;
   /** Under the title: what a deciding role without a member waits for. */
@@ -92,7 +88,6 @@ export function CheckpointDetail({
   deliverableName,
   holders,
   personName,
-  members,
   whyNot,
   notices,
   readOnly,
@@ -128,7 +123,6 @@ export function CheckpointDetail({
   const [outcome, setOutcome] = useState<Outcome>("decide_go");
   const [decidedOn, setDecidedOn] = useState(today);
   const [conditions, setConditions] = useState("");
-  const [participants, setParticipants] = useState<string[]>([]);
   const [comment, setComment] = useState("");
 
   const reason = whyNot(reopening ? "reopen_checkpoint" : outcome);
@@ -144,7 +138,6 @@ export function CheckpointDetail({
     ? checkpoint.by.map(roleName).join(", ")
     : t("rework.processes.editor.everyone");
   const named = (ids: string[]) => ids.map(personName).join(", ");
-  const free = members.filter((member) => !participants.includes(member.id));
 
   // The form stays as typed on a refusal; a recorded decision redraws the detail.
   const submit = () =>
@@ -158,7 +151,6 @@ export function CheckpointDetail({
             decision: {
               decided_on: decidedOn,
               conditions: outcome === "decide_go_with_conditions" ? conditions.trim() : undefined,
-              participants,
             },
           },
       () => setReopening(false),
@@ -293,12 +285,6 @@ export function CheckpointDetail({
                   <span className={styles.text}>{record.conditions}</span>
                 </span>
               )}
-              {record.participants.length > 0 && (
-                <span className={styles.line}>
-                  <span className={styles.label}>{t("rework.processes.checkpoint.participants")}</span>
-                  <span className={styles.text}>{named(record.participants)}</span>
-                </span>
-              )}
               {record.comment && (
                 <span className={styles.line}>
                   <span className={styles.label}>{t("rework.processes.project.comment")}</span>
@@ -368,31 +354,6 @@ export function CheckpointDetail({
                   onChange={(event) => setConditions(event.target.value)}
                 />
               )}
-              <div className={styles.group}>
-                <span className={styles.label}>{t("rework.processes.checkpoint.participants")}</span>
-                {participants.length > 0 && (
-                  <div className={styles.chips}>
-                    {participants.map((id) => (
-                      <Chip
-                        key={id}
-                        label={personName(id)}
-                        onRemove={() => setParticipants(participants.filter((item) => item !== id))}
-                        removeAriaLabel={t("rework.processes.associate.removeMember", { name: personName(id) })}
-                      />
-                    ))}
-                  </div>
-                )}
-                {free.length > 0 && (
-                  <Select<string>
-                    size="xs"
-                    compact
-                    placeholder={t("rework.processes.checkpoint.addParticipant")}
-                    ariaLabel={t("rework.processes.checkpoint.addParticipant")}
-                    options={free.map((member) => ({ value: member.id, key: member.id, label: member.name }))}
-                    onChange={(id) => setParticipants([...participants, id])}
-                  />
-                )}
-              </div>
               <TextArea
                 label={t("rework.processes.project.comment")}
                 value={comment}

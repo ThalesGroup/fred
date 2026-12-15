@@ -101,8 +101,7 @@ s'affiche sous les phases, à la place de celui d'une phase :
 - la **décision** : une seule personne l'enregistre pour le comité, sans vote
   de chaque membre. Elle choisit **Go**, **Go sous conditions** (les
   conditions sont alors obligatoires) ou **No-Go** (un commentaire est alors
-  obligatoire), indique la date, et peut ajouter les **participants** parmi
-  les membres du projet et un commentaire.
+  obligatoire), indique la date et peut ajouter un commentaire.
 
 Le comité décide quand il se réunit, à tout moment. Tant qu'un point de
 décision n'est pas décidé **Go** ou **Go sous conditions**, les phases qui le

@@ -446,7 +446,6 @@ fn act(action: ActionKind, target: &str) -> ProcessAction {
     .then(|| DecisionDetails {
         decided_on: "2026-12-15".into(),
         conditions: None,
-        participants: Vec::new(),
     });
     ProcessAction {
         action,
@@ -632,7 +631,6 @@ fn checkpoints_lock_the_work_after_them_until_a_go() {
         decision: Some(DecisionDetails {
             decided_on: "2026-12-14".into(),
             conditions: Some("ignored on a plain Go".into()),
-            participants: vec!["b".into(), "a".into(), "b".into()],
         }),
         ..go
     };
@@ -649,7 +647,6 @@ fn checkpoints_lock_the_work_after_them_until_a_go() {
             recorded_by: "boss".into(),
             decided_on: "2026-12-14".into(),
             conditions: None,
-            participants: vec!["a".into(), "b".into()],
             comment: Some("Bonne chance".into()),
         })
     );
@@ -1665,4 +1662,26 @@ phases:
     assert_eq!(view.checkpoints[1].status, CheckpointStatus::Go);
     assert_eq!(view.phases[1].status, PhaseStatus::Done);
     assert_eq!(view.current_phase.as_deref(), Some("three"));
+}
+
+#[test]
+fn a_decision_stored_with_participants_still_reads() {
+    // Decisions once listed their participants: the key is ignored on reading and
+    // dropped on the next write.
+    let stored = serde_json::json!({
+        "checkpoints": {"go_no_go": {"decision": "go", "record": {
+            "recorded_by": "boss", "decided_on": "2026-12-14", "conditions": null,
+            "participants": ["a", "b"], "comment": "Bonne chance"
+        }}}
+    });
+    let state: ProcessState = serde_json::from_value(stored).unwrap();
+    let record = &state.checkpoints["go_no_go"].record;
+    assert_eq!(record.recorded_by, "boss");
+    assert_eq!(record.comment.as_deref(), Some("Bonne chance"));
+    let written = serde_json::to_value(&state).unwrap();
+    assert!(
+        written["checkpoints"]["go_no_go"]["record"]
+            .get("participants")
+            .is_none()
+    );
 }

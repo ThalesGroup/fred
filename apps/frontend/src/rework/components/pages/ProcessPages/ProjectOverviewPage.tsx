@@ -202,8 +202,6 @@ export default function ProjectOverviewPage() {
     [members.currentData],
   );
   const personName = (subject: string) => memberNames.get(subject) ?? subject;
-  // Anyone who can read the project can take part in a checkpoint decision.
-  const participants = useMemo(() => (members.currentData?.items ?? []).map(toMember), [members.currentData]);
   const applied = useMemo(
     () => (process ? parseProcessYaml(process.applied_yaml).definition : undefined),
     [process?.applied_yaml],
@@ -247,7 +245,6 @@ export default function ProjectOverviewPage() {
           ? {
               decided_on: input.decision.decided_on,
               conditions: input.decision.conditions ?? null,
-              participants: input.decision.participants,
             }
           : null,
         expected_state_revision: process.state_revision,
@@ -560,7 +557,6 @@ export default function ProjectOverviewPage() {
           onOpenDocument={(documentUid, fileName) => setReading({ documentUid, fileName })}
           onOpenWikiPage={(pageId) => void openWikiPage(pageId)}
           onCreateActivityPage={createActivityPage}
-          members={participants}
         />
       </>
     );

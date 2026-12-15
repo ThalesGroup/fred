@@ -467,10 +467,6 @@ it("selects a checkpoint as a phase, shows its detail under the band and records
         agents={DEMO_AGENTS}
         roleAssignments={{ direction: ["u2"] }}
         personName={(id) => (id === "u1" ? "Camille L." : "Dominique R.")}
-        members={[
-          { id: "u1", name: "Camille L." },
-          { id: "u2", name: "Dominique R." },
-        ]}
         onAction={onAction}
         onLinkDeliverable={onLinkDeliverable}
       />,
@@ -523,7 +519,7 @@ it("selects a checkpoint as a phase, shows its detail under the band and records
     expect.objectContaining({
       action: "decide_go",
       target: "revue_offre",
-      decision: expect.objectContaining({ participants: [] }),
+      decision: { decided_on: expect.any(String), conditions: undefined },
     }),
     expect.any(Function),
   );
@@ -554,7 +550,7 @@ it("draws one diamond where parallel phases converge, each phase linked to it", 
   expect(next?.textContent).toContain("Revue de l'offre");
 });
 
-it("shows a recorded decision with its conditions and participants", () => {
+it("shows a recorded decision with its conditions and who recorded it", () => {
   const state = {
     ...DEMO_VIEW_STATE,
     checkpoints: {
@@ -567,7 +563,6 @@ it("shows a recorded decision with its conditions and participants", () => {
           recorded_by: "u2",
           decided_on: "2026-12-14",
           conditions: "Marge minimale 18 %",
-          participants: ["u1", "u2"],
           comment: null,
         },
       },
@@ -594,7 +589,7 @@ it("shows a recorded decision with its conditions and participants", () => {
   );
   const detail = container.querySelector<HTMLElement>('section[aria-label="Go / No-Go"]')!;
   expect(detail.textContent).toContain("Marge minimale 18 %");
-  expect(detail.textContent).toContain("Camille L., Dominique R.");
+  expect(detail.textContent).toContain("Dominique R.");
   // A decided checkpoint shows its record, not the form.
   expect(detail.querySelector('[role="radio"]')).toBeNull();
 });

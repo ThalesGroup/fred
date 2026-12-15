@@ -163,12 +163,6 @@
   padding-left: var(--spacing-m);
 }
 
-.chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--spacing-2xs);
-}
-
 .textAction {
   align-self: flex-start;
   cursor: pointer;

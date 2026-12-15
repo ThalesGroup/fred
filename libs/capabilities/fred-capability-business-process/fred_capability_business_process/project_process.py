@@ -42,8 +42,8 @@ A checkpoint is a named decision point between phases, listed on its own: the
 phases it waits for (needs), its deciders, criteria, the deliverables it presents
 and those still missing, its own deliverables (such as its minutes) with their
 deliverables_folder, its status and your_actions, and once taken its decision
-(Go, Go with conditions or No-Go) with its day, conditions, participants and
-comment. Its committee decides whenever it meets. Until it is decided Go or Go
+(Go, Go with conditions or No-Go) with its day, who recorded it, its conditions
+and comment. Its committee decides whenever it meets. Until it is decided Go or Go
 with conditions, the phases after it are locked: their locked_by names it, and
 nobody can start, finish, skip or reopen their activities nor link their
 deliverables. A No-Go stops the process and keeps them locked. When asked to work

@@ -1938,9 +1938,9 @@ checkpoints:
             .bind(document).bind(project).bind(livrables).bind(name).bind(team).execute(&pool).await.unwrap();
     }
     let link = |document: Option<Uuid>| json!({"document_id": document});
-    // The checkpoint's decision: one person records it with its day and participants
-    // who are project members; its minutes are one of its deliverables.
-    let decision = |participants: Value| json!({"decision": {"decided_on": "2026-12-14", "participants": participants}});
+    // The checkpoint's decision: one person records it with its day; its minutes are
+    // one of its deliverables.
+    let decision = || json!({"decision": {"decided_on": "2026-12-14"}});
     let read = call("editor", "GET", instance.clone(), Value::Null).await;
     assert_eq!(
         read.1["view"]["checkpoints"][0]["missing"],
@@ -2001,22 +2001,28 @@ checkpoints:
         "lead",
         "decide_go",
         "review",
-        json!({"decision": {"decided_on": "2026-12-14", "participants": []},
-            "document_id": second}),
+        json!({"decision": {"decided_on": "2026-12-14"}, "document_id": second}),
     )
     .await;
     assert_eq!(with_document.0, 422, "{with_document:?}");
     let minutes = act("lead", "link_deliverable", "minutes", link(Some(second))).await;
     assert_eq!(minutes.0, 200, "{minutes:?}");
-    let stranger = act("lead", "decide_go", "review", decision(json!(["ghost"]))).await;
-    assert_eq!(stranger.0, 422, "{stranger:?}");
+    // A decision lists no participants: it is not an attendance sheet.
+    let attended = act(
+        "lead",
+        "decide_go",
+        "review",
+        json!({"decision": {"decided_on": "2026-12-14", "participants": ["lead"]}}),
+    )
+    .await;
+    assert_eq!(attended.0, 422, "{attended:?}");
     let undated = act("lead", "decide_go", "review", json!({})).await;
     assert_eq!(undated.0, 422, "{undated:?}");
-    let decided = act("lead", "decide_go", "review", decision(json!(["lead"]))).await;
+    let decided = act("lead", "decide_go", "review", decision()).await;
     assert_eq!(decided.0, 200, "{decided:?}");
     let record = &decided.1["view"]["checkpoints"][0]["record"];
     assert_eq!(record["recorded_by"], "lead", "{decided:?}");
-    assert_eq!(record["participants"], json!(["lead"]));
+    assert!(record.get("participants").is_none(), "{decided:?}");
     assert!(record.get("minutes_document_id").is_none(), "{decided:?}");
     assert_eq!(
         decided.1["view"]["phases"][1]["locked_by"],
@@ -2099,22 +2105,12 @@ checkpoints:
         act("editor", "start_activity", "use", json!({})).await.0,
         409
     );
-    assert_eq!(
-        act("lead", "decide_go", "review", decision(json!([])))
-            .await
-            .0,
-        200
-    );
+    assert_eq!(act("lead", "decide_go", "review", decision()).await.0, 200);
 
     // 1 and 4. The optional phase nobody started is not owed; the last checkpoint is
     // the lead's. A done process still takes work and changes.
-    assert_eq!(
-        act("editor", "decide_go", "go", decision(json!([])))
-            .await
-            .0,
-        403
-    );
-    let done = act("lead", "decide_go", "go", decision(json!([]))).await;
+    assert_eq!(act("editor", "decide_go", "go", decision()).await.0, 403);
+    let done = act("lead", "decide_go", "go", decision()).await;
     assert_eq!(done.0, 200, "{done:?}");
     assert_eq!(done.1["status"], "done");
     let started = act("editor", "start_activity", "use", json!({})).await;

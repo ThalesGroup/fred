@@ -8798,8 +8798,6 @@
         "decision": "Decision",
         "recordedBy": "Decision of {{date}}, recorded by {{name}}",
         "conditions": "Conditions",
-        "participants": "Participants",
-        "addParticipant": "Add a participant",
         "form": "Decision to record",
         "outcome": "Decision outcome",
         "decidedOn": "Decision date",

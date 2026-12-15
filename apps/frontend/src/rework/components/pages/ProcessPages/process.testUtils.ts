@@ -125,7 +125,6 @@ export const DEMO_VIEW_STATE: ProcessViewState = {
         recorded_by: "Camille L.",
         decided_on: "2026-12-14",
         conditions: null,
-        participants: [],
         comment: null,
       },
     },

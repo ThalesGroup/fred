@@ -58,8 +58,7 @@ Behavior changes:
   filed), then done or skipped by any writer; there is no activity or phase validation
   and no frozen link.
 - A named checkpoint sits between phases and is the only recorded decision: one person
-  records Go, Go with conditions or No-Go at any time, with its day, participants and
-  comment; missing required deliverables are listed, never blocking; a No-Go marks the
+  records Go, Go with conditions or No-Go at any time, with its day and comment; missing required deliverables are listed, never blocking; a No-Go marks the
   process stopped; the decision is written in the Wiki follow-up of the phases it waits
   for, and can be reopened with a reason.
 - Until a checkpoint is decided Go or Go with conditions, the phases after it, directly

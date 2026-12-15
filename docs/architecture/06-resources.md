@@ -162,8 +162,7 @@ checkpoints holding each phase (`locked_by`). A phase following another without
 a checkpoint is never locked; checkpoints themselves and expected documents are
 never locked. One person records the committee's decision, with no vote per
 member: Go, Go with conditions (conditions required) or No-Go (comment
-required), the day, optional participants who must read the project and a
-comment; the minutes are one of the checkpoint's deliverables, linked like any
+required), the day and a comment; the minutes are one of the checkpoint's deliverables, linked like any
 other. The record is a fact of the checkpoint in the instance state, written
 with the state revision. A No-Go marks the process stopped (`no_go`) and keeps
 the phases after it locked. Reopening a checkpoint, with a reason, clears that

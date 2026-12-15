@@ -209,9 +209,6 @@ struct DecisionState {
     recorded_by: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     conditions: Option<String>,
-    /// Who took part, by name when known.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    participants: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     comment: Option<String>,
 }
@@ -390,7 +387,7 @@ async fn person_names(state: &AppState, people: BTreeSet<String>) -> HashMap<Str
             .await
     };
     names.await.unwrap_or_else(|error| {
-        tracing::warn!(%error, "process decision participants' names unavailable");
+        tracing::warn!(%error, "process decision recorders' names unavailable");
         HashMap::new()
     })
 }
@@ -514,13 +511,12 @@ async fn read_state(state: &AppState, bound: &Conversation) -> AppResult<Process
         .chain(input_documents.filter_map(|id| Uuid::parse_str(id).ok()))
         .collect();
     let names = document_names(state, opened.space.id, &ids).await?;
-    // People named in decisions, by name when the directory knows them.
+    // Who recorded the decisions, by name when the directory knows them.
     let people: BTreeSet<String> = view
         .checkpoints
         .iter()
         .filter_map(|c| c.record.as_ref())
-        .flat_map(|r| r.participants.iter().chain([&r.recorded_by]))
-        .cloned()
+        .map(|r| r.recorded_by.clone())
         .collect();
     let people = person_names(state, people).await;
     let person = |id: &String| people.get(id).cloned().unwrap_or_else(|| id.clone());
@@ -603,7 +599,6 @@ async fn read_state(state: &AppState, bound: &Conversation) -> AppResult<Process
                     decided_on: record.decided_on.clone(),
                     recorded_by: person(&record.recorded_by),
                     conditions: record.conditions.clone(),
-                    participants: record.participants.iter().map(person).collect(),
                     comment: record.comment.clone(),
                 })
             }),

@@ -548,12 +548,9 @@ async fn execute(
                 document_id: Some(document_id.to_string()),
                 decision: None,
             };
-            let names = std::collections::HashMap::new();
-            crate::process::act(
-                state, person, space, row.id, &request, None, &names, attempt,
-            )
-            .await
-            .map_err(link_refusal)?;
+            crate::process::act(state, person, space, row.id, &request, None, attempt)
+                .await
+                .map_err(link_refusal)?;
         }
         ActionRequest::DocumentCopy { folder_id, copy } => {
             transfer(

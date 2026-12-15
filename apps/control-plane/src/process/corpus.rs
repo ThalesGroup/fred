@@ -38,7 +38,7 @@
 //! would create or rename, and gives anything it would create a placeholder id
 //! under which nothing lives yet.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet};
 
 use fred_business_process::process::{
     self as bp, ActionKind, CheckpointRecord, ProcessDefinition, ProcessState,
@@ -73,7 +73,6 @@ struct Words {
     no_go: &'static str,
     recorded_by: &'static str,
     conditions: &'static str,
-    participants: &'static str,
     comment: &'static str,
     /// Before the outcome, the language's way.
     colon: &'static str,
@@ -100,7 +99,6 @@ const FRENCH: Words = Words {
     no_go: "No-Go",
     recorded_by: ", enregistrée par ",
     conditions: "conditions : ",
-    participants: "participants : ",
     comment: "commentaire : ",
     colon: " : ",
     then: " — ",
@@ -124,7 +122,6 @@ const ENGLISH: Words = Words {
     no_go: "No-Go",
     recorded_by: ", recorded by ",
     conditions: "conditions: ",
-    participants: "participants: ",
     comment: "comment: ",
     colon: ": ",
     then: " — ",
@@ -601,8 +598,6 @@ pub(super) enum FollowUp<'a> {
         checkpoint: &'a bp::Checkpoint,
         action: ActionKind,
         record: &'a CheckpointRecord,
-        /// Participants' display names by user id; an unknown one is left out.
-        names: &'a HashMap<String, String>,
     },
 }
 
@@ -681,7 +676,6 @@ pub(super) async fn follow_up(
             checkpoint,
             action,
             record,
-            names,
         } => decision_line(
             words,
             &checkpoint.name,
@@ -689,7 +683,6 @@ pub(super) async fn follow_up(
             record,
             &date,
             author,
-            names,
             &linked,
         ),
         _ => follow_up_line(words, &event, &date, author, &linked),
@@ -739,9 +732,8 @@ fn follow_up_line(
 }
 
 /// The line recording a checkpoint's decision: its day and name, the outcome and who
-/// recorded it, then its conditions, participants, comment and the checkpoint's
-/// deliverables linked, when given.
-#[allow(clippy::too_many_arguments)]
+/// recorded it, then its conditions, comment and the checkpoint's deliverables linked,
+/// when given.
 fn decision_line(
     words: &Words,
     checkpoint: &str,
@@ -749,7 +741,6 @@ fn decision_line(
     record: &CheckpointRecord,
     date: &str,
     author: &str,
-    names: &HashMap<String, String>,
     linked: &[&str],
 ) -> String {
     let outcome = match action {
@@ -766,18 +757,11 @@ fn decision_line(
         words.colon,
         words.recorded_by
     );
-    let participants: Vec<&str> = record
-        .participants
-        .iter()
-        .filter_map(|id| names.get(id).map(String::as_str))
-        .collect();
     let parts = [
         record
             .conditions
             .as_deref()
             .map(|c| format!("{}{}", words.conditions, flat(c))),
-        (!participants.is_empty())
-            .then(|| format!("{}{}", words.participants, participants.join(", "))),
         record
             .comment
             .as_deref()
@@ -1017,8 +1001,6 @@ fn keep(
 
 #[cfg(test)]
 mod tests {
-    use std::collections::HashMap;
-
     use fred_business_process::process::{ActionKind, CheckpointRecord};
 
     use super::{
@@ -1032,13 +1014,8 @@ mod tests {
             recorded_by: "u1".into(),
             decided_on: "2026-12-14".into(),
             conditions: Some("Marge\nminimale 18 %".into()),
-            participants: vec!["u1".into(), "u2".into(), "gone".into()],
             comment: Some("Accord du comité".into()),
         };
-        let names = HashMap::from([
-            ("u1".to_owned(), "Camille".to_owned()),
-            ("u2".to_owned(), "Dominique".to_owned()),
-        ]);
         let line = |words, action| {
             decision_line(
                 words,
@@ -1047,15 +1024,14 @@ mod tests {
                 &record,
                 "14/12/2026",
                 "Camille",
-                &names,
                 &["Compte rendu\ndu comité"],
             )
         };
         assert_eq!(
             line(&FRENCH, ActionKind::DecideGoWithConditions),
             "- Décision du 14/12/2026 (Go / No-Go) : Go sous conditions, enregistrée par Camille \
-             — conditions : Marge minimale 18 % — participants : Camille, Dominique \
-             — commentaire : Accord du comité — livrables : Compte rendu du comité"
+             — conditions : Marge minimale 18 % — commentaire : Accord du comité \
+             — livrables : Compte rendu du comité"
         );
         assert!(
             line(&ENGLISH, ActionKind::DecideNoGo).starts_with(

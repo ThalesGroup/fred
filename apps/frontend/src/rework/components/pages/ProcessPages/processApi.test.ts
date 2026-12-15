@@ -37,7 +37,6 @@ it("maps the server view: actions, locks, missing deliverables and inputs", () =
           recorded_by: "u1",
           decided_on: "2026-12-14",
           conditions: "Margin above 18%",
-          participants: ["u1"],
           comment: null,
         },
         actions: ["reopen_checkpoint", "finish_activity"],

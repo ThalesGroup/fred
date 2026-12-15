@@ -37,7 +37,6 @@ const JOURNAL_SIZE: i64 = 50;
 /// Characters of a comment or of a decision's conditions.
 const MAX_TEXT_CHARS: usize = 4000;
 /// People listed as taking part in one decision.
-const MAX_PARTICIPANTS: usize = 50;
 
 #[derive(sqlx::FromRow)]
 pub(super) struct InstanceRow {
@@ -1004,34 +1003,12 @@ pub(super) async fn act_on_project_process(
                     "A decision is recorded once taken: its day cannot be in the future.".into(),
                 ));
             }
-            let participants: BTreeSet<String> = decision
-                .participants
-                .iter()
-                .map(|p| p.trim().to_owned())
-                .filter(|p| !p.is_empty())
-                .collect();
-            if participants.len() > MAX_PARTICIPANTS {
-                return Err(AppError::Unprocessable(format!(
-                    "A decision lists at most {MAX_PARTICIPANTS} participants."
-                )));
-            }
             Ok(bp::DecisionDetails {
                 decided_on: decision.decided_on.format("%Y-%m-%d").to_string(),
                 conditions: text(decision.conditions.as_deref(), "Conditions")?,
-                participants: participants.into_iter().collect(),
             })
         })
         .transpose()?;
-    // Names for the Wiki follow-up line, read before the transaction: the directory may
-    // be remote.
-    let names = match &decision {
-        Some(details) if !details.participants.is_empty() => {
-            crate::api::organization_directory(&s)?
-                .display_names(details.participants.iter().cloned().collect())
-                .await?
-        }
-        _ => HashMap::new(),
-    };
     let request = bp::ProcessAction {
         action: body.action,
         target: body.target,
@@ -1047,7 +1024,6 @@ pub(super) async fn act_on_project_process(
         body.request_id,
         &request,
         expected,
-        &names,
         (),
     )
     .await?;
@@ -1055,9 +1031,7 @@ pub(super) async fn act_on_project_process(
 }
 
 /// One action of `person` on project `space_id`'s process, in its own transaction with
-/// Write on the space, `join` included. `names` are the display names of a checkpoint
-/// decision's participants, for its Wiki follow-up line.
-#[allow(clippy::too_many_arguments)]
+/// Write on the space, `join` included.
 pub(crate) async fn act(
     s: &AppState,
     person: &crate::authorization::HumanActor,
@@ -1065,7 +1039,6 @@ pub(crate) async fn act(
     request_id: Uuid,
     request: &bp::ProcessAction,
     expected_revision: Option<i32>,
-    names: &HashMap<String, String>,
     mut join: impl crate::spaces::Join<()>,
 ) -> AppResult<Space> {
     let (mut tx, space) = mutation(s, person.token(), space_id).await?;
@@ -1077,7 +1050,6 @@ pub(crate) async fn act(
         request_id,
         request,
         expected_revision,
-        names,
     )
     .await?;
     let joined = join.written(&mut tx, &()).await?;
@@ -1098,7 +1070,6 @@ async fn act_in_transaction(
     request_id: Uuid,
     request: &bp::ProcessAction,
     expected_revision: Option<i32>,
-    names: &HashMap<String, String>,
 ) -> AppResult<()> {
     let row = load(&mut *tx, space.id, true).await?;
     let kind = request.event_kind();
@@ -1143,15 +1114,6 @@ async fn act_in_transaction(
         if !found {
             return Err(AppError::Unprocessable(
                 "The document is not a document of this project.".into(),
-            ));
-        }
-    }
-    // Who took part in a decision are members of the project.
-    for participant in request.decision.iter().flat_map(|d| &d.participants) {
-        let facts = authorization::load_facts(&mut *tx, participant, space.id).await?;
-        if authorization::decide(&facts, SpacePermission::Read).is_err() {
-            return Err(AppError::Unprocessable(
-                "A participant of a decision is a member of the project.".into(),
             ));
         }
     }
@@ -1221,7 +1183,6 @@ async fn act_in_transaction(
                             checkpoint,
                             action: request.action,
                             record: &decided.record,
-                            names,
                         },
                     ));
                 }

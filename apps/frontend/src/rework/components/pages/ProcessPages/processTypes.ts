@@ -172,7 +172,5 @@ export interface ProcessActionInput {
     /** YYYY-MM-DD */
     decided_on: string;
     conditions?: string;
-    /** Project members' ids. */
-    participants: string[];
   };
 }

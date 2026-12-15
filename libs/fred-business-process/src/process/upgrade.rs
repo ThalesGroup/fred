@@ -176,7 +176,6 @@ pub fn upgrade_gate_state(
             "recorded_by": decided.recorded_by,
             "decided_on": decided.decided_on,
             "conditions": null,
-            "participants": [],
             "comment": decided.comment,
         });
         next["phases"][&gate.phase] = json!({ "decision": phase });

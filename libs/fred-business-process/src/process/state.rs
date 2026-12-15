@@ -63,7 +63,8 @@ pub enum CheckpointDecision {
 }
 
 /// A checkpoint's decision, taken by its committee and recorded by one person on its
-/// behalf. There is no vote per member.
+/// behalf. There is no vote per member. Records stored before decisions stopped listing
+/// their participants still hold a `participants` key: reading ignores it.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 pub struct CheckpointRecord {
     /// The person who recorded the decision.
@@ -74,10 +75,6 @@ pub struct CheckpointRecord {
     #[serde(default)]
     #[schema(required = true)]
     pub conditions: Option<String>,
-    /// Project members who took part in the decision.
-    #[serde(default)]
-    #[schema(required = true)]
-    pub participants: Vec<String>,
     #[serde(default)]
     #[schema(required = true)]
     pub comment: Option<String>,
@@ -308,7 +305,6 @@ pub struct DecisionDetails {
     /// `YYYY-MM-DD`.
     pub decided_on: String,
     pub conditions: Option<String>,
-    pub participants: Vec<String>,
 }
 
 impl ProcessAction {
@@ -986,16 +982,12 @@ pub fn apply_action(
                     .filter(|v| !v.is_empty())
                     .map(str::to_owned)
             };
-            let mut participants = details.participants;
-            participants.sort();
-            participants.dedup();
             let record = CheckpointRecord {
                 recorded_by: actor.user.to_owned(),
                 decided_on: details.decided_on,
                 conditions: (request.action == A::DecideGoWithConditions)
                     .then(|| text(details.conditions.as_deref()))
                     .flatten(),
-                participants,
                 comment: text(request.comment.as_deref()),
             };
             next.checkpoints

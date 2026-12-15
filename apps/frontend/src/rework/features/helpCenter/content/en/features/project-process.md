@@ -96,8 +96,8 @@ for: its detail shows under the phases, in place of a phase's:
   can write when none is given);
 - the **decision**: one person records it for the committee, without each
   member voting. They choose **Go**, **Go with conditions** (conditions are
-  then required) or **No-Go** (a comment is then required), give the date,
-  and can add the **participants** among the project members and a comment.
+  then required) or **No-Go** (a comment is then required), give the date
+  and can add a comment.
 
 The committee decides when it meets, at any time. Until a decision point is
 decided **Go** or **Go with conditions**, the phases after it are **locked**:

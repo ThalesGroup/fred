@@ -8842,8 +8842,6 @@ export type CheckpointRecord = {
   conditions: string | null;
   /** The day the committee decided, `YYYY-MM-DD`. */
   decided_on: string;
-  /** Project members who took part in the decision. */
-  participants: string[];
   /** The person who recorded the decision. */
   recorded_by: string;
 };
@@ -8988,8 +8986,6 @@ export type CheckpointDecisionRequest = {
   conditions?: string | null;
   /** The day the committee decided; never after today. */
   decided_on: string;
-  /** Project members who took part, by user id; at most 50. */
-  participants?: string[];
 };
 export type ProcessActionRequest = {
   action: ActionKind;

@@ -394,10 +394,6 @@ pub struct CheckpointDecisionRequest {
     /// Required for `decide_go_with_conditions`.
     #[schema(max_length = 4000)]
     pub conditions: Option<String>,
-    /// Project members who took part, by user id; at most 50.
-    #[serde(default)]
-    #[schema(max_items = 50)]
-    pub participants: Vec<String>,
 }
 
 fn require_kind(space: &Space, kind: SpaceKind) -> AppResult<()> {

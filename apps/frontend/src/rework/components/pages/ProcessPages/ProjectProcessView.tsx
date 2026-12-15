@@ -39,7 +39,6 @@ import type {
   ProcessActivityAction,
   ProcessActivityStatus,
   ProcessCheckpointAction,
-  ProcessMember,
   ProcessPhaseStatus,
   ProcessStatus,
   ProcessViewState,
@@ -78,8 +77,6 @@ export interface ProjectProcessViewProps {
   onOpenWikiPage?: (pageId: string) => void;
   /** Creates an activity's wiki page, then opens it. */
   onCreateActivityPage?: (activityKey: string) => void;
-  /** Project members who can take part in a checkpoint decision. */
-  members?: ProcessMember[];
 }
 
 const END = "__end__";
@@ -125,7 +122,6 @@ export function ProjectProcessView({
   onOpenDocument,
   onOpenWikiPage,
   onCreateActivityPage,
-  members = [],
 }: ProjectProcessViewProps) {
   const { t } = useTranslation();
   const columns = flowColumns(definition);
@@ -651,7 +647,6 @@ export function ProjectProcessView({
             deliverableName={(key) => deliverables.get(key)?.name ?? key}
             holders={holders}
             personName={personName}
-            members={members}
             whyNot={(action) => whyNotAtCheckpoint(selectedCheckpoint, action)}
             notices={
               state.checkpoints[selectedCheckpoint.key]?.record ? undefined : unassignedDeciders([selectedCheckpoint])
