@@ -60,17 +60,15 @@
 .roles {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--spacing-2xs) var(--spacing-xs);
+  gap: var(--spacing-2xs) var(--spacing-m);
   margin-top: var(--spacing-xs);
 }
 
-/* Role on top, holder below: narrow enough for every role to fit on one line. */
+/* Role on top, holder below, on the card's own surface: narrow enough for every
+ * role to fit on one line. */
 .roleTag {
   display: inline-flex;
   flex-direction: column;
-  border-radius: var(--radius-s);
-  background-color: var(--surface-container-high);
-  padding: var(--spacing-3xs) var(--spacing-xs);
   color: var(--on-surface);
   font: var(--font-label-medium);
 }
@@ -417,21 +415,24 @@
   font: var(--font-title-large);
 }
 
+/* The phase's title, then its wiki page link on the same line. */
+.phaseTitleLine {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--spacing-2xs) var(--spacing-s);
+  min-width: 0;
+}
+
+.phaseTitleLine .textAction {
+  align-self: baseline;
+}
+
 /* A detail opened from the keyboard takes the focus on its title. */
 .phaseName:focus-visible,
 .activityName:focus-visible {
   outline: 2px solid var(--primary);
   border-radius: var(--radius-xs);
-}
-
-/* A phase's own buttons: the checkpoints that decide on it. */
-.phaseActions {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  align-items: center;
-  gap: var(--spacing-xs);
-  margin-left: auto;
 }
 
 /* An activity's inputs: a document opens on click, a missing one says so. */
@@ -497,8 +498,6 @@
   align-items: center;
   gap: var(--spacing-xs);
   margin-top: auto;
-  border-top: 1px solid var(--outline-variant);
-  padding-top: var(--spacing-s);
 }
 
 .activityFoot > :only-child {

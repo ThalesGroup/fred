@@ -363,8 +363,17 @@ it("opens the wiki pages of a phase and an activity, and creates a missing activ
   );
   const byText = (label: string) =>
     [...container.querySelectorAll<HTMLButtonElement>("button")].filter((button) => button.textContent === label);
-  // The phase has its page; the activity "rediger" has none yet.
+  // The phase has its page, linked right after its title; the activity "rediger" has
+  // none yet.
   expect(byText("rework.processes.project.wikiPage")).toHaveLength(1);
+  expect(byText("rework.processes.project.wikiPage")[0].parentElement?.querySelector("h2")?.textContent).toBe(
+    "Mémoire technique",
+  );
+  // The checkpoint after the phase is reached from the band, not from the phase's detail.
+  const phaseDetail = container.querySelector<HTMLElement>('section[aria-label="Mémoire technique"]')!;
+  expect(
+    [...phaseDetail.querySelectorAll("button")].some((button) => button.textContent?.includes("Revue de l'offre")),
+  ).toBe(false);
   act(() => byText("rework.processes.project.wikiPage")[0].click());
   expect(onOpenWikiPage).toHaveBeenCalledWith("page-phase");
   act(() => byText("rework.processes.project.createWikiPage")[0].click());
@@ -499,7 +508,10 @@ it("selects a checkpoint as a phase, shows its detail under the band and records
       .click(),
   );
   expect(onLinkDeliverable).toHaveBeenCalledWith("cr_revue");
-  const outcome = [...detail.querySelectorAll<HTMLButtonElement>('[role="radio"]')].find(
+  // A Go, with conditions or not, reads as success; a No-Go as an error.
+  const outcomes = [...detail.querySelectorAll<HTMLButtonElement>('[role="radio"]')];
+  expect(outcomes.map((button) => button.dataset.selectedColor)).toEqual(["success", "success", "error"]);
+  const outcome = outcomes.find(
     (button) => button.textContent === "rework.processes.actions.decide_go_with_conditions",
   );
   act(() => outcome?.click());

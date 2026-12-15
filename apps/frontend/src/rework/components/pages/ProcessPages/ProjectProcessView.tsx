@@ -447,28 +447,6 @@ export function ProjectProcessView({
 
   // Under a phase's title, the checkpoints that decide on it; one to take stands out
   // once the phase is done. Each opens its checkpoint's detail.
-  const renderPhaseActions = (phase: ProcessPhase) => {
-    const after = definition.checkpoints.filter((checkpoint) => checkpoint.needs.includes(phase.key));
-    if (readOnly || after.length === 0) return null;
-    const done = state.phases[phase.key]?.status === "done";
-    return (
-      <span className={styles.phaseActions}>
-        {after.map((checkpoint) => (
-          <Button
-            key={checkpoint.key}
-            size="small"
-            color="primary"
-            variant={done && state.checkpoints[checkpoint.key]?.status === "pending" ? "filled" : "outlined"}
-            icon={{ category: "outlined", type: "gavel" }}
-            onClick={(event) => select(checkpoint.key, event)}
-          >
-            {checkpoint.name}
-          </Button>
-        ))}
-      </span>
-    );
-  };
-
   const selectedPhase = definition.phases.find((phase) => phase.key === selected);
   const selectedCheckpoint = definition.checkpoints.find((checkpoint) => checkpoint.key === selected);
   const phaseWikiPage = selectedPhase ? state.phases[selectedPhase.key]?.wiki_page_id : null;
@@ -611,15 +589,18 @@ export function ProjectProcessView({
               <span className={styles.kicker}>
                 {t("rework.processes.project.phaseActivities", { number: number.get(selectedPhase.key) })}
               </span>
-              <h2 ref={detailTitle} tabIndex={-1} className={styles.phaseName}>
-                {selectedPhase.name}
-              </h2>
+              {/* The wiki page follows the title on its line, to keep the head short. */}
+              <span className={styles.phaseTitleLine}>
+                <h2 ref={detailTitle} tabIndex={-1} className={styles.phaseName}>
+                  {selectedPhase.name}
+                </h2>
+                {phaseWikiPage && onOpenWikiPage && (
+                  <button type="button" className={styles.textAction} onClick={() => onOpenWikiPage(phaseWikiPage)}>
+                    {t("rework.processes.project.wikiPage")}
+                  </button>
+                )}
+              </span>
               {selectedPhase.description && <span className={styles.description}>{selectedPhase.description}</span>}
-              {phaseWikiPage && onOpenWikiPage && (
-                <button type="button" className={styles.textAction} onClick={() => onOpenWikiPage(phaseWikiPage)}>
-                  {t("rework.processes.project.wikiPage")}
-                </button>
-              )}
               {/* A checkpoint still to decide after this phase waits for its deciders. */}
               {unassignedDeciders(
                 definition.checkpoints.filter(
@@ -628,7 +609,6 @@ export function ProjectProcessView({
                 ),
               )}
             </div>
-            {renderPhaseActions(selectedPhase)}
           </div>
           <div className={styles.activities}>
             {/* The process's own order: a status change never moves a card. */}

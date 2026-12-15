@@ -24,6 +24,12 @@ import styles from "./CheckpointDetail.module.css";
 
 type Outcome = Exclude<ProcessCheckpointAction, "reopen_checkpoint">;
 const OUTCOMES: Outcome[] = ["decide_go", "decide_go_with_conditions", "decide_no_go"];
+/** A Go, with conditions or not, opens the phases after the checkpoint; a No-Go stops. */
+const OUTCOME_COLORS: Record<Outcome, "success" | "error"> = {
+  decide_go: "success",
+  decide_go_with_conditions: "success",
+  decide_no_go: "error",
+};
 /** The diamond's and the badge's state: upcoming until a decision is recorded. */
 export type CheckpointState = "upcoming" | "go" | "go_with_conditions" | "no_go";
 export const CHECKPOINT_TONES: Record<CheckpointState, StatusBadgeTone> = {
@@ -318,7 +324,7 @@ export function CheckpointDetail({
             <>
               <ButtonGroup
                 size="small"
-                color="primary"
+                color="success"
                 variant="radio"
                 fullWidth
                 aria-label={t("rework.processes.checkpoint.outcome")}
@@ -326,7 +332,8 @@ export function CheckpointDetail({
                 onSelectedIndexChange={(index) => setOutcome(OUTCOMES[index])}
                 items={OUTCOMES.map((item) => ({
                   label: t(`rework.processes.actions.${item}`),
-                  selectedColor: item === "decide_go" ? "success" : item === "decide_no_go" ? "error" : undefined,
+                  color: OUTCOME_COLORS[item],
+                  selectedColor: OUTCOME_COLORS[item],
                 }))}
               />
               {missing.length > 0 && (
@@ -339,6 +346,7 @@ export function CheckpointDetail({
               )}
               <TextInput
                 type="date"
+                size="small"
                 label={t("rework.processes.checkpoint.decidedOn")}
                 value={decidedOn}
                 max={today()}
@@ -382,15 +390,7 @@ export function CheckpointDetail({
               {deciding || reopening ? (
                 <Button
                   size="small"
-                  color={
-                    reopening
-                      ? "primary"
-                      : outcome === "decide_no_go"
-                        ? "error"
-                        : outcome === "decide_go"
-                          ? "success"
-                          : "primary"
-                  }
+                  color="primary"
                   variant="filled"
                   disabled={busy || !!reason || !!missingText}
                   disabledReason={reason ?? missingText}

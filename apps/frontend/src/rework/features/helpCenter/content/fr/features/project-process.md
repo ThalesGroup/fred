@@ -87,9 +87,8 @@ le processus enregistre. Il apparaît comme un losange, avec son nom dessous,
 entre les phases qu'il attend et celles qui le suivent : gris tant qu'il n'est
 pas décidé, vert pour un **Go**, orange pour un **Go sous conditions**, rouge
 pour un **No-Go**. Quand plusieurs phases sont menées en parallèle, leurs
-liens se rejoignent sur un seul point de décision. Cliquez le losange, ou le
-bouton du même nom sous le titre d'une phase qu'il attend : son détail
-s'affiche sous les phases, à la place de celui d'une phase :
+liens se rejoignent sur un seul point de décision. Cliquez le losange : son
+détail s'affiche sous les phases, à la place de celui d'une phase :
 
 - sa description, les **critères** à vérifier et les **entrants**, les
   livrables que le comité examine, avec ceux qui ne sont pas encore reliés :

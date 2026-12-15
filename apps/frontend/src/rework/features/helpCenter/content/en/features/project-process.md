@@ -84,8 +84,7 @@ records. It shows as a diamond, with its name underneath, between the phases
 it waits for and those that follow it: grey until it is decided, green for a
 **Go**, orange for a **Go with conditions**, red for a **No-Go**. When several
 phases run in parallel, their links meet at a single decision point. Click the
-diamond, or the button of the same name under the title of a phase it waits
-for: its detail shows under the phases, in place of a phase's:
+diamond: its detail shows under the phases, in place of a phase's:
 
 - its description, the **criteria** to check and the **inputs**, the
   deliverables the committee examines, with those not linked yet: a pointer
