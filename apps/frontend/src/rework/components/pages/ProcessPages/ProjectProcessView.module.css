@@ -192,16 +192,67 @@
   flex: 1;
 }
 
-/* A checkpoint step: the diamond on the link's line, its name under it. The empty
-   first row matches the name's row, so the diamond stays on the line of the links. */
-.checkpointStep {
+/* Parallel steps: a bar on each side of the column joins their links, from the first
+   step's middle to the last one's, so they fan out from the previous step and
+   converge on the next. Each slot draws its share, across the column's gap too. */
+.parallel {
+  position: relative;
+}
+
+.parallel::before,
+.parallel::after {
+  position: absolute;
+  top: calc(var(--spacing-xs) / -2);
+  bottom: calc(var(--spacing-xs) / -2);
+  background-color: var(--outline-variant);
+  width: 1px;
+  content: "";
+}
+
+.parallel::before {
+  left: 0;
+}
+
+.parallel::after {
+  right: 0;
+}
+
+.parallel:first-child::before,
+.parallel:first-child::after {
+  top: 50%;
+}
+
+.parallel:last-child::before,
+.parallel:last-child::after {
+  bottom: 50%;
+}
+
+/* A checkpoint: one card holding its diamond and its short name. The empty first row
+   matches the name's row, so the diamond stays on the line of the links. */
+.checkpointNode {
   display: grid;
   grid-template-rows: 1fr auto 1fr;
   flex: none;
+  justify-items: center;
+  gap: var(--spacing-3xs);
+  cursor: pointer;
+  border: none;
+  border-radius: var(--radius-s);
+  background: none;
+  padding: var(--spacing-3xs) var(--spacing-2xs);
   max-width: 120px;
+  color: var(--on-surface-retreat);
 }
 
-.checkpointLine {
+.checkpointNode:hover {
+  background-color: var(--state-on-surface-hover);
+}
+
+.checkpointNode:focus-visible {
+  outline: 2px solid var(--primary);
+}
+
+.checkpointMark {
   display: flex;
   grid-row: 2;
   align-items: center;
@@ -210,75 +261,18 @@
 .checkpointName {
   grid-row: 3;
   align-self: start;
+  max-width: 100%;
   overflow: hidden;
-  color: var(--on-surface-retreat);
   font: var(--font-label-small);
   text-align: center;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-/* The checkpoint: a diamond on the link after its phase. The button stays square
-   so its focus ring is not turned; the shape inside is. */
-.checkpointNode {
+/* A locked phase: a small lock where its status would be. */
+.lock {
   display: flex;
-  flex: none;
-  justify-content: center;
-  align-items: center;
-  cursor: pointer;
-  border: none;
-  border-radius: var(--radius-s);
-  background: none;
-  padding: var(--spacing-3xs);
-  width: var(--spacing-xl);
-  height: var(--spacing-xl);
-}
-
-.checkpointNode:focus-visible {
-  outline: 2px solid var(--primary);
-}
-
-.diamond {
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  transform: rotate(45deg);
-  box-sizing: border-box;
-  border: 1px solid var(--outline);
-  border-radius: var(--radius-xs);
-  background-color: var(--surface-container);
-  width: var(--spacing-m);
-  height: var(--spacing-m);
-  color: var(--on-surface);
-  font-size: 0.75rem;
-}
-
-/* The mark inside stays upright. */
-.diamond > * {
-  transform: rotate(-45deg);
-  font-size: inherit;
-}
-
-.checkpointNode:hover .diamond {
-  background-color: var(--surface-container-high);
-}
-
-.checkpointNode[data-state="go"] .diamond {
-  border-color: var(--success);
-  background-color: var(--success-container);
-  color: var(--on-success-container);
-}
-
-.checkpointNode[data-state="go_with_conditions"] .diamond {
-  border-color: var(--warning);
-  background-color: var(--warning-container);
-  color: var(--on-warning-container);
-}
-
-.checkpointNode[data-state="no_go"] .diamond {
-  border-color: var(--error);
-  background-color: var(--error-container);
-  color: var(--on-error-container);
+  color: var(--on-surface-retreat);
 }
 
 .phaseCard {
@@ -364,7 +358,8 @@
   white-space: nowrap;
 }
 
-/* The selected phase as one card holding its activities' cards. */
+/* The selected phase as one card holding its activities' cards, or the selected
+   checkpoint's detail. */
 .detail {
   display: flex;
   flex-direction: column;
@@ -410,6 +405,13 @@
   font: var(--font-title-large);
 }
 
+/* A detail opened from the keyboard takes the focus on its title. */
+.phaseName:focus-visible,
+.activityName:focus-visible {
+  outline: 2px solid var(--primary);
+  border-radius: var(--radius-xs);
+}
+
 /* A phase's own buttons: the checkpoints that decide on it. */
 .phaseActions {
   display: flex;
@@ -445,6 +447,7 @@
 }
 
 .activityName {
+  margin: 0;
   color: var(--on-surface);
   font: var(--font-title-medium);
 }

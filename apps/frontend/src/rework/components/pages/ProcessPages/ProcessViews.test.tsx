@@ -136,7 +136,8 @@ it("offers only Reopen once an activity is done, and no action row to a reader",
   expect(card().querySelectorAll("button")).toHaveLength(0);
 });
 
-it("marks a phase whose decision is awaited, and says a No-Go stopped the process", () => {
+it("locks a phase until its checkpoint's Go, and says a No-Go stopped the process", () => {
+  const onLinkDeliverable = vi.fn();
   const state = {
     ...DEMO_VIEW_STATE,
     status: "no_go" as const,
@@ -153,20 +154,40 @@ it("marks a phase whose decision is awaited, and says a No-Go stopped the proces
         agents={DEMO_AGENTS}
         roleAssignments={{}}
         onAction={vi.fn()}
+        onLinkDeliverable={onLinkDeliverable}
+        onUnlinkDeliverable={vi.fn()}
       />,
     ),
   );
-  const depot = [...container.querySelectorAll("button[aria-pressed]")].find((button) =>
+  const depot = [...container.querySelectorAll<HTMLButtonElement>("button[aria-pressed]")].find((button) =>
     button.textContent?.includes("Relecture et dépôt"),
+  )!;
+  // A lock in place of the status, naming the decision it waits for.
+  expect(depot.querySelector('[role="img"]')?.getAttribute("aria-label")).toBe(
+    "rework.processes.project.locked:Revue de l'offre",
   );
-  expect(depot?.textContent).toContain("rework.processes.project.decisionAwaited");
+  expect(container.textContent).not.toContain("decisionAwaited");
   expect(container.textContent).toContain("rework.processes.project.stopped");
   expect(container.textContent).toContain("rework.processes.project.stoppedBy:Go / No-Go");
-  // The process guides: no completion button at its end.
+  // A locked phase still opens; its activities are read, never worked on: no link.
+  act(() => depot.click());
+  const detail = container.querySelector<HTMLElement>('section[aria-label="Relecture et dépôt"]')!;
+  expect(detail.textContent).toContain("Vérifier les clauses du CCAP");
+  expect(detail.textContent).not.toContain("rework.processes.project.linkDocument");
+  // A phase that is not locked offers the link.
+  act(() =>
+    [...container.querySelectorAll<HTMLButtonElement>("button[aria-pressed]")]
+      .find((button) => button.textContent?.includes("Qualification"))!
+      .click(),
+  );
+  expect(container.textContent).toContain("rework.processes.project.unlinkDocument");
+  // The process guides: no completion button at its end, and no status on its card.
   act(() =>
     container.querySelector<HTMLButtonElement>('button[aria-label^="rework.processes.project.end ·"]')?.click(),
   );
   expect(container.textContent).not.toContain("complete_process");
+  const end = container.querySelector<HTMLElement>('section[aria-label="rework.processes.project.endName"]')!;
+  expect(end.textContent).not.toContain("rework.processes.processStatus");
 });
 
 it("links an input from its tile, in the activity's inputs folder for an expected document", () => {
@@ -428,8 +449,9 @@ it("edits a checkpoint as its own item: its deciders, its removal and a new one"
   });
 });
 
-it("draws a diamond per checkpoint and records a decision from its dialog", () => {
+it("selects a checkpoint as a phase, shows its detail under the band and records a decision", () => {
   const onAction = vi.fn();
+  const onLinkDeliverable = vi.fn();
   const state = {
     ...DEMO_VIEW_STATE,
     checkpoints: {
@@ -450,32 +472,48 @@ it("draws a diamond per checkpoint and records a decision from its dialog", () =
           { id: "u2", name: "Dominique R." },
         ]}
         onAction={onAction}
+        onLinkDeliverable={onLinkDeliverable}
       />,
     ),
   );
-  const diamonds = [...container.querySelectorAll<HTMLButtonElement>('button[aria-haspopup="dialog"]')];
-  expect(diamonds.map((button) => button.getAttribute("aria-label"))).toEqual([
+  const checkpoints = [...container.querySelectorAll<HTMLButtonElement>("button[aria-pressed]")].filter((button) =>
+    button.getAttribute("aria-label")?.includes("rework.processes.checkpoint.state."),
+  );
+  expect(checkpoints.map((button) => button.getAttribute("aria-label"))).toEqual([
     "Go / No-Go · rework.processes.checkpoint.state.go",
     "Revue de l'offre · rework.processes.checkpoint.state.upcoming",
   ]);
-  const trigger = diamonds[1];
-  act(() => trigger.click());
-  const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
-  expect(dialog.textContent).toContain("Prix cohérent avec la marge");
-  expect(dialog.contains(document.activeElement)).toBe(true);
+  // The diamond and the name sit in one card that selects the checkpoint.
+  expect(checkpoints[1].textContent).toContain("Revue de l'offre");
+  act(() => checkpoints[1].dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 0 })));
+  expect(checkpoints[1].getAttribute("aria-pressed")).toBe("true");
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+  const detail = container.querySelector<HTMLElement>('section[aria-label="Revue de l\'offre"]')!;
+  // Opened from the keyboard, the detail takes the focus on its title.
+  expect(document.activeElement?.tagName).toBe("H2");
+  expect(detail.contains(document.activeElement)).toBe(true);
+  expect(detail.textContent).toContain("Prix cohérent avec la marge");
   // A deliverable not linked yet is told, never in the way.
-  expect(dialog.textContent).toContain("rework.processes.checkpoint.missing:Mémoire technique");
-  const outcome = [...dialog.querySelectorAll<HTMLButtonElement>('[role="radio"]')].find(
+  expect(detail.textContent).toContain("rework.processes.checkpoint.missing:Mémoire technique");
+  // The checkpoint's own deliverable is linked like an activity's.
+  expect(detail.textContent).toContain("Compte rendu de la revue");
+  act(() =>
+    [...detail.querySelectorAll<HTMLButtonElement>("button")]
+      .find((button) => button.textContent === "rework.processes.project.linkDocument")!
+      .click(),
+  );
+  expect(onLinkDeliverable).toHaveBeenCalledWith("cr_revue");
+  const outcome = [...detail.querySelectorAll<HTMLButtonElement>('[role="radio"]')].find(
     (button) => button.textContent === "rework.processes.actions.decide_go_with_conditions",
   );
   act(() => outcome?.click());
   const confirm = () =>
-    [...dialog.querySelectorAll<HTMLButtonElement>("button")].find(
+    [...detail.querySelectorAll<HTMLButtonElement>("button")].find(
       (button) => button.textContent === "rework.processes.checkpoint.record",
     )!;
   // The Go with conditions is not offered by the server here, and has no conditions yet.
   expect(confirm().disabled).toBe(true);
-  const go = [...dialog.querySelectorAll<HTMLButtonElement>('[role="radio"]')].find(
+  const go = [...detail.querySelectorAll<HTMLButtonElement>('[role="radio"]')].find(
     (button) => button.textContent === "rework.processes.actions.decide_go",
   );
   act(() => go?.click());
@@ -489,6 +527,31 @@ it("draws a diamond per checkpoint and records a decision from its dialog", () =
     }),
     expect.any(Function),
   );
+});
+
+it("draws one diamond where parallel phases converge, each phase linked to it", () => {
+  act(() =>
+    root.render(
+      <ProjectProcessView
+        definition={definition}
+        state={DEMO_VIEW_STATE}
+        agents={DEMO_AGENTS}
+        roleAssignments={{}}
+        onAction={vi.fn()}
+      />,
+    ),
+  );
+  const memoire = [...container.querySelectorAll<HTMLButtonElement>("button[aria-pressed]")].find((button) =>
+    button.textContent?.includes("Mémoire technique"),
+  )!;
+  const column = memoire.closest("span")!.parentElement!;
+  // Both parallel phases stand in one column, each in a slot with its own links.
+  expect(column.children).toHaveLength(2);
+  expect(column.textContent).toContain("Chiffrage");
+  // The next column holds the one checkpoint both converge on.
+  const next = column.nextElementSibling?.nextElementSibling;
+  expect(next?.querySelectorAll("button")).toHaveLength(1);
+  expect(next?.textContent).toContain("Revue de l'offre");
 });
 
 it("shows a recorded decision with its conditions and participants", () => {
@@ -506,7 +569,6 @@ it("shows a recorded decision with its conditions and participants", () => {
           conditions: "Marge minimale 18 %",
           participants: ["u1", "u2"],
           comment: null,
-          minutes_document_id: null,
         },
       },
     },
@@ -530,9 +592,9 @@ it("shows a recorded decision with its conditions and participants", () => {
       )
       ?.click(),
   );
-  const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
-  expect(dialog.textContent).toContain("Marge minimale 18 %");
-  expect(dialog.textContent).toContain("Camille L., Dominique R.");
+  const detail = container.querySelector<HTMLElement>('section[aria-label="Go / No-Go"]')!;
+  expect(detail.textContent).toContain("Marge minimale 18 %");
+  expect(detail.textContent).toContain("Camille L., Dominique R.");
   // A decided checkpoint shows its record, not the form.
-  expect(dialog.querySelector('[role="radio"]')).toBeNull();
+  expect(detail.querySelector('[role="radio"]')).toBeNull();
 });

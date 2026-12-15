@@ -259,7 +259,7 @@ it("starts an activity still to do when its agent opens, silently, and never one
           status: "todo",
           required_done: 0,
           required_total: 1,
-          awaited: [],
+          locked_by: [],
           activities: [activity("rediger", "todo", ["finish_activity", "skip_activity"])],
         },
         {
@@ -267,7 +267,7 @@ it("starts an activity still to do when its agent opens, silently, and never one
           status: "done",
           required_done: 1,
           required_total: 1,
-          awaited: [],
+          locked_by: [],
           activities: [activity("bpu", "done", ["reopen_activity"])],
         },
       ],

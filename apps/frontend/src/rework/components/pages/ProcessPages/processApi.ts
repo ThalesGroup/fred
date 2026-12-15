@@ -121,7 +121,7 @@ export function toViewState(
           status: phase.status,
           done: phase.required_done,
           total: phase.required_total,
-          awaited: phase.awaited ?? [],
+          locked_by: phase.locked_by ?? [],
           wiki_page_id: wikiPages?.phases?.[phase.key] ?? null,
         },
       ]),
@@ -135,9 +135,6 @@ export function toViewState(
           denied: onlyDenied(CHECKPOINT_ACTIONS, checkpoint.denied),
           missing: checkpoint.missing ?? [],
           record: checkpoint.record ?? null,
-          minutes_name: checkpoint.record?.minutes_document_id
-            ? (documentNames.get(checkpoint.record.minutes_document_id) ?? null)
-            : null,
         },
       ]),
     ),
@@ -167,18 +164,20 @@ export function toViewState(
 }
 
 /**
- * The deliverables folder of the activity that produces a deliverable, in the
- * project's Resources. Absent for a process associated before the folders existed.
+ * The deliverables folder of the activity or checkpoint that produces a deliverable,
+ * in the project's Resources. Absent for a process associated before the folders existed.
  */
 export function deliverableFolderId(
   definition: ProcessDefinition,
   folders: ProcessFolders | undefined,
   deliverableKey: string,
 ): string | undefined {
-  const activity = definition.phases
-    .flatMap((phase) => phase.activities)
-    .find((item) => item.deliverables.some((deliverable) => deliverable.key === deliverableKey));
-  return activity ? folders?.activities?.[activity.key]?.deliverables_folder_id : undefined;
+  const produces = (item: { deliverables: { key: string }[] }) =>
+    item.deliverables.some((deliverable) => deliverable.key === deliverableKey);
+  const activity = definition.phases.flatMap((phase) => phase.activities).find(produces);
+  if (activity) return folders?.activities?.[activity.key]?.deliverables_folder_id;
+  const checkpoint = definition.checkpoints.find(produces);
+  return checkpoint ? folders?.checkpoints?.[checkpoint.key] : undefined;
 }
 
 /** Business names of a process's keys (phases, activities, deliverables, agents, roles). */
@@ -190,7 +189,10 @@ export function processLabels(...definitions: (ProcessDefinition | undefined)[])
     for (const role of definition.roles) labels.set(role.key, role.name);
     for (const agent of definition.agents) labels.set(agent.key, agent.name);
     for (const document of definition.expected) labels.set(document.key, document.name);
-    for (const checkpoint of definition.checkpoints) labels.set(checkpoint.key, checkpoint.name);
+    for (const checkpoint of definition.checkpoints) {
+      labels.set(checkpoint.key, checkpoint.name);
+      for (const deliverable of checkpoint.deliverables) labels.set(deliverable.key, deliverable.name);
+    }
     for (const phase of definition.phases) {
       labels.set(phase.key, phase.name);
       for (const activity of phase.activities) {

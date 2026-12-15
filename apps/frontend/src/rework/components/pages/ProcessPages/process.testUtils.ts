@@ -78,6 +78,7 @@ checkpoints:
     by: [direction, chef_offre]
     criteria: [Toutes les exigences du CCTP sont traitées, Prix cohérent avec la marge]
     requires: [memoire, offre_financiere]
+    deliverables: [{ key: cr_revue, name: Compte rendu de la revue }]
 completion:
   criteria: [Dépôt confirmé par la plateforme acheteur]
   deliverables: [synthese_dce, memoire, offre_financiere]
@@ -110,10 +111,10 @@ export const DEMO_VIEW_STATE: ProcessViewState = {
   status: "running",
   current_phase: "memoire",
   phases: {
-    qualification: { status: "done", done: 1, total: 1, awaited: [] },
-    memoire: { status: "in_progress", done: 0, total: 1, awaited: [] },
-    chiffrage: { status: "done", done: 1, total: 1, awaited: [] },
-    depot: { status: "todo", done: 0, total: 3, awaited: ["revue_offre"] },
+    qualification: { status: "done", done: 1, total: 1, locked_by: [] },
+    memoire: { status: "in_progress", done: 0, total: 1, locked_by: [] },
+    chiffrage: { status: "done", done: 1, total: 1, locked_by: [] },
+    depot: { status: "todo", done: 0, total: 3, locked_by: ["revue_offre"] },
   },
   checkpoints: {
     go_no_go: {
@@ -126,7 +127,6 @@ export const DEMO_VIEW_STATE: ProcessViewState = {
         conditions: null,
         participants: [],
         comment: null,
-        minutes_document_id: null,
       },
     },
     revue_offre: { status: "pending", actions: [], missing: ["memoire"] },
@@ -148,17 +148,17 @@ export const DEMO_VIEW_STATE: ProcessViewState = {
     bpu: { status: "done", actions: ["reopen_activity"], inputs: [] },
     verifier_ccap: {
       status: "todo",
-      actions: ["finish_activity", "skip_activity"],
+      actions: [],
       inputs: [{ reference: "expected:dce", available: false, document_id: null }],
     },
     relire: {
       status: "todo",
-      actions: ["finish_activity", "skip_activity"],
+      actions: [],
       inputs: [{ reference: "deliverable:note_juridique", available: false, document_id: null }],
     },
     deposer: {
       status: "todo",
-      actions: ["finish_activity", "skip_activity"],
+      actions: [],
       inputs: [
         { reference: "deliverable:memoire", available: false, document_id: null },
         { reference: "deliverable:offre_financiere", available: true, document_id: "doc-2" },

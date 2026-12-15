@@ -48,11 +48,16 @@ describe("parseProcessYaml", () => {
       by: ["direction"],
       criteria: [],
       requires: ["synthese_dce"],
+      deliverables: [],
     });
     // A committee is a list of roles, deciding on the work of several phases.
     expect(definition.checkpoints[1].by).toEqual(["direction", "chef_offre"]);
     expect(definition.checkpoints[1].needs).toEqual(["memoire", "chiffrage"]);
     expect(definition.completion?.deliverables).toEqual(["synthese_dce", "memoire", "offre_financiere"]);
+    // A checkpoint files deliverables of its own, its minutes for one.
+    expect(definition.checkpoints[1].deliverables).toEqual([
+      { key: "cr_revue", name: "Compte rendu de la revue", description: undefined },
+    ]);
   });
 
   it("normalizes a single agent to a list and keeps defaults", () => {
@@ -196,6 +201,17 @@ describe("edit helpers", () => {
     expect(checkpoint(next, "revue_offre")?.requires).toEqual(["offre_financiere"]);
     expect(definition.completion?.deliverables).toEqual(["synthese_dce", "offre_financiere"]);
     expect(next).toContain("# spécifié ci-dessus");
+    // Removing a checkpoint removes the references to its own deliverables too.
+    const required = SPEC_EXAMPLE_YAML.replace(
+      "deliverables: [synthese_dce, memoire, offre_financiere]",
+      "deliverables: [synthese_dce, memoire, offre_financiere, cr_revue]",
+    );
+    const withoutReview = definitionOf(removeCheckpoint(required, "revue_offre"));
+    expect(withoutReview.completion?.deliverables).toEqual(["synthese_dce", "memoire", "offre_financiere"]);
+    // A checkpoint's own deliverable goes the same way.
+    expect(
+      checkpoint(removeDeliverable(SPEC_EXAMPLE_YAML, "revue_offre", "cr_revue"), "revue_offre")?.deliverables,
+    ).toEqual([]);
   });
 
   it("applies a view edit through the dispatcher", () => {

@@ -42,7 +42,8 @@ export interface ProcessDeliverable {
 }
 
 /** A decision point of its own between phases: a committee decides Go, Go with
- *  conditions or No-Go, usually once its phases are done but at any time. */
+ *  conditions or No-Go, usually once its phases are done but at any time. The phases
+ *  after it stay locked until a Go. */
 export interface ProcessCheckpoint {
   key: string;
   name: string;
@@ -53,6 +54,8 @@ export interface ProcessCheckpoint {
   by: string[];
   criteria: string[];
   requires: string[];
+  /** What the decision produces, such as its minutes. */
+  deliverables: ProcessDeliverable[];
 }
 
 export interface ProcessActivity {
@@ -129,6 +132,13 @@ const named = (value: unknown) => {
   return { key: asText(item.key) ?? "", name: asText(item.name) ?? asText(item.key) ?? "", item };
 };
 
+function toDeliverables(value: unknown): ProcessDeliverable[] {
+  return asList(value).map((entry) => {
+    const deliverable = named(entry);
+    return { key: deliverable.key, name: deliverable.name, description: asText(deliverable.item.description) };
+  });
+}
+
 function toActivity(value: unknown): ProcessActivity {
   const { key, name, item } = named(value);
   const agent = oneOrMany(item.agent);
@@ -138,10 +148,7 @@ function toActivity(value: unknown): ProcessActivity {
     description: asText(item.description),
     agent,
     inputs: asTexts(item.inputs),
-    deliverables: asList(item.deliverables).map((entry) => {
-      const deliverable = named(entry);
-      return { key: deliverable.key, name: deliverable.name, description: asText(deliverable.item.description) };
-    }),
+    deliverables: toDeliverables(item.deliverables),
     updates: asTexts(item.updates),
     context: asText(item.context),
     required: item.required !== false,
@@ -171,6 +178,7 @@ function toCheckpoint(value: unknown): ProcessCheckpoint {
     by: oneOrMany(item.by),
     criteria: asTexts(item.criteria),
     requires: asTexts(item.requires),
+    deliverables: toDeliverables(item.deliverables),
   };
 }
 
@@ -328,7 +336,8 @@ export type ProcessViewEdit =
   | { kind: "remove_checkpoint"; checkpointKey: string }
   | { kind: "set_checkpoint_by"; checkpointKey: string; roleKeys: string[] }
   | { kind: "remove_agent"; activityKey: string; ref: string }
-  | { kind: "remove_deliverable"; activityKey: string; deliverableKey: string };
+  /** `producerKey`: the activity or checkpoint producing the deliverable. */
+  | { kind: "remove_deliverable"; producerKey: string; deliverableKey: string };
 
 // No folded long labels. Flow collections are written `[a, b]` / `{key: a}`:
 // the library has one padding setting for both, so the first view edit
@@ -350,6 +359,11 @@ function activities(document: Document): YAMLMap[] {
   return phases(document).flatMap((phase) => mapsOf(phase.get("activities")));
 }
 
+/** What produces deliverables: the activities, then the checkpoints. */
+function producers(document: Document): YAMLMap[] {
+  return [...activities(document), ...mapsOf(document.get("checkpoints"))];
+}
+
 function findNode(document: Document, target: ProcessNodeRef): YAMLMap | undefined {
   switch (target.kind) {
     case "process":
@@ -363,8 +377,8 @@ function findNode(document: Document, target: ProcessNodeRef): YAMLMap | undefin
     case "activity":
       return activities(document).find((map) => keyOf(map) === target.key);
     case "deliverable":
-      return activities(document)
-        .map((activity) => findByKey(activity.get("deliverables"), target.key))
+      return producers(document)
+        .map((producer) => findByKey(producer.get("deliverables"), target.key))
         .find(Boolean);
   }
 }
@@ -451,16 +465,21 @@ export function addCheckpoint(text: string, afterPhase: string, name: string): s
   });
 }
 
-/** Removes a checkpoint: the phases that needed it need its phases again. */
+/** Removes a checkpoint: the phases that needed it need its phases again, and nothing
+ *  refers to its deliverables any more. */
 export function removeCheckpoint(text: string, checkpointKey: string): string {
   return edit(text, (document) => {
     const list = document.get("checkpoints", true);
     const checkpoint = findByKey(list, checkpointKey);
-    if (!isSeq(list) || !checkpoint) return false;
+    if (!isSeq(list) || !isMap(checkpoint)) return false;
     const needs = referenceItems(checkpoint, "needs").map((item) => String(item.value));
+    const owned = mapsOf(checkpoint.get("deliverables"))
+      .map(keyOf)
+      .filter((key) => key !== undefined);
     repoint(document, checkpointKey, needs);
     list.items = list.items.filter((item) => item !== checkpoint);
     if (list.items.length === 0) (document.contents as YAMLMap).delete("checkpoints");
+    for (const key of owned) pruneDeliverable(document, key);
     return true;
   });
 }
@@ -511,24 +530,29 @@ function pruneList(map: YAMLMap, field: string, value: string) {
  * Removes a deliverable and the references to it (inputs, updates, checkpoint
  * requires, completion deliverables), so the view never leaves a dangling key.
  */
-export function removeDeliverable(text: string, activityKey: string, deliverableKey: string): string {
+export function removeDeliverable(text: string, producerKey: string, deliverableKey: string): string {
   return edit(text, (document) => {
-    const activity = activities(document).find((map) => keyOf(map) === activityKey);
-    const list = activity?.get("deliverables", true);
-    if (!activity || !isSeq(list)) return false;
+    const producer = producers(document).find((map) => keyOf(map) === producerKey);
+    const list = producer?.get("deliverables", true);
+    if (!producer || !isSeq(list)) return false;
     const kept = list.items.filter((item) => !(isMap(item) && keyOf(item) === deliverableKey));
     if (kept.length === list.items.length) return false;
-    if (kept.length === 0) activity.delete("deliverables");
+    if (kept.length === 0) producer.delete("deliverables");
     else list.items = kept;
-    for (const other of activities(document)) {
-      pruneList(other, "inputs", `deliverable:${deliverableKey}`);
-      pruneList(other, "updates", deliverableKey);
-    }
-    for (const checkpoint of mapsOf(document.get("checkpoints"))) pruneList(checkpoint, "requires", deliverableKey);
-    const completion = document.get("completion");
-    if (isMap(completion)) pruneList(completion, "deliverables", deliverableKey);
+    pruneDeliverable(document, deliverableKey);
     return true;
   });
+}
+
+/** Drops every reference to a deliverable: inputs, updates, checkpoint requires, completion. */
+function pruneDeliverable(document: Document, deliverableKey: string) {
+  for (const other of activities(document)) {
+    pruneList(other, "inputs", `deliverable:${deliverableKey}`);
+    pruneList(other, "updates", deliverableKey);
+  }
+  for (const checkpoint of mapsOf(document.get("checkpoints"))) pruneList(checkpoint, "requires", deliverableKey);
+  const completion = document.get("completion");
+  if (isMap(completion)) pruneList(completion, "deliverables", deliverableKey);
 }
 
 /** Applies an edit emitted by the Vue tab. */
@@ -547,6 +571,6 @@ export function applyProcessEdit(text: string, change: ProcessViewEdit): string 
     case "remove_agent":
       return removeAgentRef(text, change.activityKey, change.ref);
     case "remove_deliverable":
-      return removeDeliverable(text, change.activityKey, change.deliverableKey);
+      return removeDeliverable(text, change.producerKey, change.deliverableKey);
   }
 }

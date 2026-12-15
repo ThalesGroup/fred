@@ -131,13 +131,15 @@ export function AgentActionCard({ actionId, summaryId, onDecide }: AgentActionCa
       </span>
       <div className={styles.content}>
         <span id={summaryId} className={styles.question}>
-          {t(`rework.agentActions.${action.kind}.summary`, {
+          {t(`rework.agentActions.${action.kind}.${preview.link?.checkpoint_name ? "summaryCheckpoint" : "summary"}`, {
             name: preview.name,
             newName: preview.new_name,
             folder: place(preview.folder.path),
             destination: preview.destination && place(preview.destination.path),
             space,
-            activity: preview.link && `${preview.link.activity_number} ${preview.link.activity_name}`,
+            activity:
+              preview.link && `${preview.link.activity_number ?? ""} ${preview.link.activity_name ?? ""}`.trim(),
+            checkpoint: preview.link?.checkpoint_name,
             deliverable: preview.link?.deliverable_name,
           })}
         </span>

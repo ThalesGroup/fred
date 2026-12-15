@@ -8735,7 +8735,7 @@
         "closeEditor": "Fermer l'éditeur",
         "noMember": "sans membre",
         "phases": "Phases",
-        "phasesHint": "Cliquez une phase pour voir ses activités · défile horizontalement",
+        "phasesHint": "Cliquez une phase ou un point de décision pour voir son détail · défile horizontalement",
         "progress": "{{done}} activité(s) sur {{total}} terminée(s)",
         "end": "Fin",
         "endName": "Processus terminé",
@@ -8754,6 +8754,7 @@
         "linkConfirm": "Relier",
         "linkExpected": "Livrable attendu : {{name}}",
         "deletesDeliverable": "« {{name}} » est le livrable « {{deliverable}} » de l'activité {{activity}} : une fois supprimé, ce livrable n'a plus de document relié.",
+        "deletesCheckpointDeliverable": "« {{name}} » est le livrable « {{deliverable}} » du point de décision « {{checkpoint}} » : une fois supprimé, ce livrable n'a plus de document relié.",
         "deletesExpected": "« {{name}} » est le document attendu « {{deliverable}} » du processus : une fois supprimé, il n'a plus de document relié.",
         "linkSearch": "Rechercher un document",
         "linkClearSearch": "Effacer la recherche",
@@ -8770,16 +8771,15 @@
         "linkHint": "Double-clic pour relier directement.",
         "decidedBy": "Réservé au rôle {{role}}",
         "deciderOnly": "Réservé au rôle {{role}} ou au Responsable du projet",
-        "noGoConfirm": "Un No-Go arrête le processus. Le travail du projet reste ouvert, et la décision pourra être rouverte.",
+        "noGoConfirm": "Un No-Go arrête le processus : les phases qui suivent restent verrouillées. La décision pourra être rouverte.",
+        "locked": "Verrouillée tant que « {{names}} » n'a pas conclu à un Go",
         "openDocument": "Ouvrir le document",
         "inputMissing": "Ce document n'est pas encore associé",
         "wikiPage": "Page wiki",
         "createWikiPage": "Créer la page wiki",
         "inputPending": "Relié, en attente de la fin de son activité",
-        "decisionAwaited": "Décision attendue",
-        "decisionAwaitedFor": "Décision attendue : {{names}}",
         "stopped": "Processus arrêté",
-        "stoppedBy": "Le point de décision « {{checkpoint}} » a conclu à un No-Go. Le travail du projet reste ouvert."
+        "stoppedBy": "Le point de décision « {{checkpoint}} » a conclu à un No-Go : les phases qui suivent restent verrouillées."
       },
       "checkpoint": {
         "title": "Point de décision",
@@ -8793,17 +8793,13 @@
         "what": "Ce que vérifie ce point de décision",
         "deciders": "Décideurs",
         "criteria": "Critères",
-        "requires": "Livrables requis",
+        "requires": "Entrants",
         "excused": "Activité ignorée : ce livrable n'est plus attendu",
         "decision": "Décision",
         "recordedBy": "Décision du {{date}}, enregistrée par {{name}}",
         "conditions": "Conditions",
         "participants": "Participants",
         "addParticipant": "Ajouter un participant",
-        "minutes": "Compte rendu",
-        "minutesHint": "Le document du projet qui consigne la décision",
-        "pickMinutes": "Choisir le compte rendu",
-        "changeMinutes": "Changer le compte rendu",
         "form": "Décision à enregistrer",
         "outcome": "Issue de la décision",
         "decidedOn": "Date de la décision",
@@ -8812,7 +8808,7 @@
         "conditionsRequired": "Indiquez les conditions du Go",
         "commentRequired": "Un No-Go demande un commentaire",
         "reopenReason": "Indiquez la raison de la réouverture",
-        "reopenHint": "Rouvrir annule cette décision : le point de décision attend une nouvelle décision. Le travail du projet n’est pas touché.",
+        "reopenHint": "Rouvrir annule cette décision : le point de décision attend une nouvelle décision, et les phases qui suivent sont de nouveau verrouillées.",
         "missing": "Pas encore reliés : {{names}}. Vous pouvez décider quand même."
       },
       "actions": {
@@ -9021,7 +9017,8 @@
           "title": "Relier un livrable",
           "question": "L'agent demande à relier un document à un livrable du processus du projet.",
           "accept": "Relier",
-          "summary": "Relier « {{name}} » au livrable « {{deliverable}} » de l'activité {{activity}}"
+          "summary": "Relier « {{name}} » au livrable « {{deliverable}} » de l'activité {{activity}}",
+          "summaryCheckpoint": "Relier « {{name}} » au livrable « {{deliverable}} » du point de décision « {{checkpoint}} »"
         }
       },
       "source": {

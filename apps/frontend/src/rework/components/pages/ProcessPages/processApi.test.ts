@@ -21,7 +21,7 @@ it("lists what a new version changes, and nothing for a first version", () => {
   expect(kinds).toContain("activity_renamed");
 });
 
-it("maps the server view: actions, awaited decisions, missing deliverables and inputs", () => {
+it("maps the server view: actions, locks, missing deliverables and inputs", () => {
   const view: ProcessView = {
     status: "running",
     current_phase: "p1",
@@ -39,7 +39,6 @@ it("maps the server view: actions, awaited decisions, missing deliverables and i
           conditions: "Margin above 18%",
           participants: ["u1"],
           comment: null,
-          minutes_document_id: "doc-m",
         },
         actions: ["reopen_checkpoint", "finish_activity"],
         denied: [{ action: "decide_go", denial: { reason: "decider_required", roles: ["lead"] } }],
@@ -51,7 +50,7 @@ it("maps the server view: actions, awaited decisions, missing deliverables and i
         status: "in_progress",
         required_done: 1,
         required_total: 2,
-        awaited: ["c0"],
+        locked_by: ["c0"],
         activities: [
           {
             key: "a1",
@@ -73,17 +72,16 @@ it("maps the server view: actions, awaited decisions, missing deliverables and i
     status: "in_progress",
     done: 1,
     total: 2,
-    awaited: ["c0"],
+    locked_by: ["c0"],
     wiki_page_id: "page-p1",
   });
-  // A checkpoint keeps only its own actions, says what is missing and names its minutes.
+  // A checkpoint keeps only its own actions and says what is missing.
   expect(state.checkpoints.c1).toMatchObject({
     status: "go_with_conditions",
     actions: ["reopen_checkpoint"],
     denied: [{ action: "decide_go", denial: { reason: "decider_required", roles: ["lead"] } }],
     missing: ["d"],
     record: expect.objectContaining({ conditions: "Margin above 18%" }),
-    minutes_name: "Minutes.docx",
   });
   expect(state.activities.a1).toEqual({
     status: "done",
@@ -94,14 +92,18 @@ it("maps the server view: actions, awaited decisions, missing deliverables and i
   expect(state.deliverables.d).toEqual({ document_id: null, document_name: null });
 });
 
-it("finds the deliverables folder of the activity producing a deliverable", () => {
+it("finds the deliverables folder of the activity or checkpoint producing a deliverable", () => {
   const folders = {
     phases: {},
     activities: {
       analyser_dce: { folder_id: "f-a", inputs_folder_id: "f-a-in", deliverables_folder_id: "f-a-out" },
     },
+    decisions_folder_id: "f-d",
+    checkpoints: { revue_offre: "f-d-revue" },
   };
   expect(deliverableFolderId(definition, folders, "synthese_dce")).toBe("f-a-out");
+  // A checkpoint's deliverable goes to the checkpoint's folder under Decisions.
+  expect(deliverableFolderId(definition, folders, "cr_revue")).toBe("f-d-revue");
   // An activity without folders (older process) or an unknown deliverable: no folder.
   expect(deliverableFolderId(definition, folders, "memoire")).toBeUndefined();
   expect(deliverableFolderId(definition, folders, "unknown")).toBeUndefined();

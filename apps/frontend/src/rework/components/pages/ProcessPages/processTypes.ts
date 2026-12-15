@@ -117,8 +117,9 @@ export interface ProcessViewState {
       /** Required activities done or skipped, over required activities. */
       done: number;
       total: number;
-      /** Checkpoints before it whose decision is still awaited; the phase stays workable. */
-      awaited: string[];
+      /** Checkpoints before it, directly or not, not decided Go: while any is listed the
+       *  phase is locked and its activities are not interactive. */
+      locked_by: string[];
       /** The phase's page in the project wiki, while it exists. */
       wiki_page_id?: string | null;
     }
@@ -134,8 +135,6 @@ export interface ProcessViewState {
       missing: string[];
       /** The recorded decision, while it stands. */
       record?: CheckpointRecord | null;
-      /** File name of the decision's minutes, while the document exists. */
-      minutes_name?: string | null;
     }
   >;
   activities: Record<
@@ -166,8 +165,7 @@ export interface ProcessActionInput {
   /** Activity, checkpoint or deliverable key. */
   target: string;
   comment?: string;
-  /** For `link_deliverable`: a project document; absent removes the link. For a
-   *  checkpoint decision: its minutes. */
+  /** For `link_deliverable`: a project document; absent removes the link. */
   document_id?: string;
   /** For a checkpoint decision (`decide_*`). */
   decision?: {

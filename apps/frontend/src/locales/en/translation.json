@@ -8735,7 +8735,7 @@
         "closeEditor": "Close the editor",
         "noMember": "no member",
         "phases": "Phases",
-        "phasesHint": "Click a phase to see its activities · scrolls horizontally",
+        "phasesHint": "Click a phase or a decision point to see its detail · scrolls horizontally",
         "progress": "{{done}} of {{total}} activities done",
         "end": "End",
         "endName": "Process complete",
@@ -8754,6 +8754,7 @@
         "linkConfirm": "Link",
         "linkExpected": "Expected deliverable: {{name}}",
         "deletesDeliverable": "“{{name}}” is the deliverable “{{deliverable}}” of activity {{activity}}: once it is deleted, that deliverable has no linked document.",
+        "deletesCheckpointDeliverable": "“{{name}}” is the deliverable “{{deliverable}}” of the decision point “{{checkpoint}}”: once it is deleted, that deliverable has no linked document.",
         "deletesExpected": "“{{name}}” is the expected document “{{deliverable}}” of the process: once it is deleted, it has no linked document.",
         "linkSearch": "Search documents",
         "linkClearSearch": "Clear search",
@@ -8770,16 +8771,15 @@
         "linkHint": "Double-click to link right away.",
         "decidedBy": "Only the {{role}} role can decide",
         "deciderOnly": "Only the {{role}} role or the project Owner can do this",
-        "noGoConfirm": "A No-Go stops the process. The project's work stays open, and the decision can be reopened.",
+        "noGoConfirm": "A No-Go stops the process: the phases after it stay locked. The decision can be reopened.",
+        "locked": "Locked until “{{names}}” ends in a Go",
         "openDocument": "Open the document",
         "inputMissing": "This document is not linked yet",
         "wikiPage": "Wiki page",
         "createWikiPage": "Create the wiki page",
         "inputPending": "Linked, waiting for its activity to finish",
-        "decisionAwaited": "Decision awaited",
-        "decisionAwaitedFor": "Decision awaited: {{names}}",
         "stopped": "Process stopped",
-        "stoppedBy": "The decision point “{{checkpoint}}” ended in a No-Go. The project's work stays open."
+        "stoppedBy": "The decision point “{{checkpoint}}” ended in a No-Go: the phases after it stay locked."
       },
       "checkpoint": {
         "title": "Decision point",
@@ -8793,17 +8793,13 @@
         "what": "What this decision point checks",
         "deciders": "Deciders",
         "criteria": "Criteria",
-        "requires": "Required deliverables",
+        "requires": "Inputs",
         "excused": "Activity skipped: this deliverable is no longer expected",
         "decision": "Decision",
         "recordedBy": "Decision of {{date}}, recorded by {{name}}",
         "conditions": "Conditions",
         "participants": "Participants",
         "addParticipant": "Add a participant",
-        "minutes": "Minutes",
-        "minutesHint": "The project document recording the decision",
-        "pickMinutes": "Choose the minutes",
-        "changeMinutes": "Change the minutes",
         "form": "Decision to record",
         "outcome": "Decision outcome",
         "decidedOn": "Decision date",
@@ -8812,7 +8808,7 @@
         "conditionsRequired": "Enter the conditions of the Go",
         "commentRequired": "A No-Go needs a comment",
         "reopenReason": "Give the reason for reopening",
-        "reopenHint": "Reopening cancels this decision: the decision point waits for a new one. The project's work is untouched.",
+        "reopenHint": "Reopening cancels this decision: the decision point waits for a new one, and the phases after it are locked again.",
         "missing": "Not linked yet: {{names}}. You can still decide."
       },
       "actions": {
@@ -9021,7 +9017,8 @@
           "title": "Link a deliverable",
           "question": "The agent asks to link a document to a deliverable of the project process.",
           "accept": "Link",
-          "summary": "Link “{{name}}” to the deliverable “{{deliverable}}” of activity {{activity}}"
+          "summary": "Link “{{name}}” to the deliverable “{{deliverable}}” of activity {{activity}}",
+          "summaryCheckpoint": "Link “{{name}}” to the deliverable “{{deliverable}}” of the decision point “{{checkpoint}}”"
         }
       },
       "source": {

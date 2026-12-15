@@ -48,8 +48,8 @@ export function ProcessEditorView({ definition, agents, readOnly = false, onEdit
     ...definition.checkpoints.map((checkpoint) => [checkpoint.key, checkpoint.name] as const),
   ]);
   const deliverableName = new Map(
-    definition.phases.flatMap((phase) =>
-      phase.activities.flatMap((activity) => activity.deliverables.map((item) => [item.key, item.name] as const)),
+    [...definition.phases.flatMap((phase) => phase.activities), ...definition.checkpoints].flatMap((producer) =>
+      producer.deliverables.map((item) => [item.key, item.name] as const),
     ),
   );
   const number = new Map(definition.phases.map((phase, index) => [phase.key, index + 1]));
@@ -112,7 +112,7 @@ export function ProcessEditorView({ definition, agents, readOnly = false, onEdit
                       : () =>
                           onEdit({
                             kind: "remove_deliverable",
-                            activityKey: activity.key,
+                            producerKey: activity.key,
                             deliverableKey: deliverable.key,
                           })
                   }
@@ -148,8 +148,8 @@ export function ProcessEditorView({ definition, agents, readOnly = false, onEdit
       </div>
     );
 
-  // A checkpoint between phases: what it decides on, its deciders, criteria and the
-  // documents presented to it.
+  // A checkpoint between phases: what it decides on, its deciders, criteria, the
+  // documents presented to it and those it produces.
   const renderCheckpoint = (checkpoint: ProcessCheckpoint) => {
     const free = roles.filter((role) => !checkpoint.by.includes(role.value));
     const setBy = (roleKeys: string[]) =>
@@ -227,6 +227,29 @@ export function ProcessEditorView({ definition, agents, readOnly = false, onEdit
                 {checkpoint.requires.map((key) => deliverableName.get(key) ?? key).join(", ")}
               </span>
             </>
+          )}
+          {checkpoint.deliverables.length > 0 && (
+            <ProcessItemGroup label={t("rework.processes.editor.deliverables")}>
+              {checkpoint.deliverables.map((deliverable) => (
+                <ProcessItem
+                  key={deliverable.key}
+                  icon="description"
+                  name={deliverable.name}
+                  secondary={deliverable.description}
+                  removeLabel={t("rework.processes.editor.remove", { name: deliverable.name })}
+                  onRemove={
+                    readOnly
+                      ? undefined
+                      : () =>
+                          onEdit({
+                            kind: "remove_deliverable",
+                            producerKey: checkpoint.key,
+                            deliverableKey: deliverable.key,
+                          })
+                  }
+                />
+              ))}
+            </ProcessItemGroup>
           )}
         </div>
       </section>

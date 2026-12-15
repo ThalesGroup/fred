@@ -2,8 +2,8 @@
 // Copyright Thales 2026
 // SPDX-License-Identifier: Apache-2.0
 
-// The process guides and never blocks the work: only a checkpoint decision is reserved
-// to its deciders, shown disabled with the reason; activities and links stay open.
+// Only a checkpoint decision is reserved to its deciders, who read why they cannot
+// record it; the activities of an unlocked phase and their links stay open to writers.
 
 import type { ReactNode } from "react";
 import { act } from "react";
@@ -89,13 +89,14 @@ it("reserves a checkpoint decision to its deciders, with the role, and leaves ac
       )
       ?.click(),
   );
-  const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
-  expect(dialog.textContent).toContain("rework.processes.project.deciderOnly:Direction commerciale");
-  const [record] = [...dialog.querySelectorAll<HTMLButtonElement>("button")].filter(
-    (button) => button.textContent === "rework.processes.checkpoint.record",
-  );
-  expect(record.disabled).toBe(true);
-  act(() => record.click());
+  const detail = container.querySelector<HTMLElement>('section[aria-label="Revue de l\'offre"]')!;
+  // Who may decide reads the reason in place of a form they could not send.
+  expect(detail.textContent).toContain("rework.processes.project.deciderOnly:Direction commerciale");
+  expect(
+    [...detail.querySelectorAll<HTMLButtonElement>("button")].some(
+      (button) => button.textContent === "rework.processes.checkpoint.record",
+    ),
+  ).toBe(false);
   expect(onAction).not.toHaveBeenCalled();
 });
 

@@ -561,17 +561,6 @@ export default function ProjectOverviewPage() {
           onOpenWikiPage={(pageId) => void openWikiPage(pageId)}
           onCreateActivityPage={createActivityPage}
           members={participants}
-          renderDocumentPicker={({ onPick, onCancel }) => (
-            <LinkDeliverableDialog
-              open
-              spaceId={spaceId}
-              title={t("rework.processes.checkpoint.pickMinutes")}
-              deliverableName={t("rework.processes.checkpoint.minutes")}
-              subtitle={t("rework.processes.checkpoint.minutesHint")}
-              onCancel={onCancel}
-              onLink={onPick}
-            />
-          )}
         />
       </>
     );

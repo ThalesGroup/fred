@@ -5013,8 +5013,10 @@ export type AgentActionKind =
 export type FilledDeliverable = {
   activity_name?: string | null;
   /** The number of the activity that produces it, e.g. `1.2`: the second activity of
-    phase 1. None for a document the project brings. */
+    phase 1. None for a checkpoint's deliverable or a document the project brings. */
   activity_number?: string | null;
+  /** The checkpoint that produces it, such as its minutes. */
+  checkpoint_name?: string | null;
   deliverable_key: string;
   deliverable_name: string;
 };
@@ -5025,9 +5027,11 @@ export type AgentActionFolder = {
   path: string;
 };
 export type AgentActionLink = {
-  activity_name: string;
+  activity_name?: string | null;
   /** The activity's number, e.g. `1.2`: the second activity of phase 1. */
-  activity_number: string;
+  activity_number?: string | null;
+  /** The checkpoint producing it, such as its minutes. */
+  checkpoint_name?: string | null;
   deliverable_key: string;
   deliverable_name: string;
 };
@@ -8788,6 +8792,12 @@ export type ProcessFolders = {
   activities?: {
     [key: string]: ActivityFolders;
   };
+  /** Checkpoint key -> the folder of its deliverables. */
+  checkpoints?: {
+    [key: string]: string;
+  };
+  /** The folder holding the checkpoints' folders, once one has deliverables. */
+  decisions_folder_id: string | null;
   /** Phase key -> its folder. */
   phases?: {
     [key: string]: string;
@@ -8832,9 +8842,6 @@ export type CheckpointRecord = {
   conditions: string | null;
   /** The day the committee decided, `YYYY-MM-DD`. */
   decided_on: string;
-  /** A project document holding the minutes. Control Plane drops it once the
-    document is deleted, as it drops a deliverable's link. */
-  minutes_document_id: string | null;
   /** Project members who took part in the decision. */
   participants: string[];
   /** The person who recorded the decision. */
@@ -8880,10 +8887,12 @@ export type ActivityView = {
 export type PhaseStatus = "todo" | "in_progress" | "done";
 export type PhaseView = {
   activities: ActivityView[];
-  /** Checkpoints it comes after whose decision is still awaited; the phase stays
-    workable meanwhile. */
-  awaited: string[];
   key: string;
+  /** Checkpoints it comes after, directly or through other phases, not decided Go
+    nor Go with conditions, in process order. While any is listed the phase is
+    locked: its activities cannot be started, finished, skipped or reopened, nor
+    their deliverables linked. */
+  locked_by: string[];
   required_done: number;
   required_total: number;
   status: PhaseStatus;
@@ -8924,7 +8933,8 @@ export type ProjectProcess = {
   draft_revision: number;
   draft_valid: boolean;
   draft_yaml: string;
-  /** The process's Resources folders that still exist, by phase and activity key. */
+  /** The process's Resources folders that still exist, by phase, activity and
+    checkpoint key. */
   folders: ProcessFolders;
   /** Latest 50 events, newest first. */
   journal: ProcessEventEntry[];
@@ -8986,8 +8996,7 @@ export type ProcessActionRequest = {
   /** Required for `decide_no_go` and `reopen_checkpoint`. */
   comment?: string | null;
   decision?: CheckpointDecisionRequest | null;
-  /** A document of this project. For `link_deliverable`, omitted removes the link; for a
-    checkpoint decision, its minutes. */
+  /** For `link_deliverable`, a document of this project; omitted removes the link. */
   document_id?: string | null;
   expected_state_revision: number;
   /** Idempotency key: a retry with the same id returns the current process. */

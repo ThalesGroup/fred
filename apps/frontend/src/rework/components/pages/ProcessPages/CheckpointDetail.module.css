@@ -1,0 +1,201 @@
+/*
+ * Copyright Thales 2026
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/* The checkpoint's mark: a diamond whose colour carries the decision. */
+.diamond {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  transform: rotate(45deg);
+  box-sizing: border-box;
+  border: 1px solid var(--outline);
+  border-radius: var(--radius-xs);
+  background-color: var(--surface-container);
+  width: var(--spacing-m);
+  height: var(--spacing-m);
+  color: var(--on-surface);
+  font-size: 0.75rem;
+}
+
+/* The mark inside stays upright. */
+.diamond > * {
+  transform: rotate(-45deg);
+  font-size: inherit;
+}
+
+.diamond[data-state="go"] {
+  border-color: var(--success);
+  background-color: var(--success-container);
+  color: var(--on-success-container);
+}
+
+.diamond[data-state="go_with_conditions"] {
+  border-color: var(--warning);
+  background-color: var(--warning-container);
+  color: var(--on-warning-container);
+}
+
+.diamond[data-state="no_go"] {
+  border-color: var(--error);
+  background-color: var(--error-container);
+  color: var(--on-error-container);
+}
+
+/* The header, laid out like a phase's: the diamond in place of the number. */
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--spacing-m) var(--spacing-l);
+}
+
+.mark {
+  display: flex;
+  flex: none;
+  justify-content: center;
+  align-items: center;
+  width: var(--spacing-xl);
+  height: var(--spacing-xl);
+}
+
+.title {
+  display: flex;
+  flex: 1 1 360px;
+  flex-direction: column;
+  gap: var(--spacing-2xs);
+  min-width: 0;
+}
+
+.titleLine {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--spacing-xs);
+}
+
+.name {
+  margin: 0;
+  color: var(--on-surface);
+  font: var(--font-title-large);
+}
+
+.name:focus-visible {
+  outline: 2px solid var(--primary);
+  border-radius: var(--radius-xs);
+}
+
+.kicker {
+  color: var(--on-surface-retreat);
+  font: var(--font-label-small-emphasized);
+  text-transform: uppercase;
+}
+
+.description {
+  color: var(--on-surface-retreat);
+  font: var(--font-body-medium);
+}
+
+/* What it decides on, then the decision: two cards side by side, as activities are. */
+.cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  gap: var(--spacing-m);
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-s);
+  border: 1px solid var(--outline-muted);
+  border-radius: var(--radius-l);
+  background-color: var(--surface-container-high);
+  padding: var(--spacing-m);
+  min-width: 0;
+}
+
+.cardTitle {
+  color: var(--on-surface);
+  font: var(--font-title-medium);
+}
+
+.resources {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: var(--spacing-s) var(--spacing-m);
+}
+
+.group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-xs);
+  min-width: 0;
+}
+
+/* A label and its value on one line, wrapping under it when long. */
+.line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--spacing-3xs) var(--spacing-xs);
+}
+
+.label {
+  color: var(--on-surface-retreat);
+  font: var(--font-label-medium);
+}
+
+.text {
+  color: var(--on-surface);
+  font: var(--font-body-medium);
+}
+
+.meta {
+  color: var(--on-surface-retreat);
+  font: var(--font-body-small);
+}
+
+.criteria {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-3xs);
+  margin: 0;
+  padding-left: var(--spacing-m);
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--spacing-2xs);
+}
+
+.textAction {
+  align-self: flex-start;
+  cursor: pointer;
+  border: none;
+  border-radius: var(--radius-xs);
+  background: none;
+  padding: 0;
+  color: var(--primary);
+  font: var(--font-label-medium);
+}
+
+.textAction:hover {
+  text-decoration: underline;
+}
+
+.textAction:focus-visible {
+  outline: 2px solid var(--primary);
+}
+
+/* The decision's buttons, on the right as an activity's are. */
+.foot {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: var(--spacing-xs);
+  margin-top: auto;
+  border-top: 1px solid var(--outline-variant);
+  padding-top: var(--spacing-s);
+}
