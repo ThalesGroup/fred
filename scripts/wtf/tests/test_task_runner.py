@@ -14,10 +14,14 @@ from pathlib import Path
 
 class TaskRunnerTest(unittest.TestCase):
     def test_interrupt_during_failure_cleanup_reaps_uncooperative_task(self):
-        with tempfile.TemporaryDirectory() as directory:
-            self.exercise_shutdown(Path(directory))
+        for grafana in (False, True):
+            with (
+                self.subTest(grafana=grafana),
+                tempfile.TemporaryDirectory() as directory,
+            ):
+                self.exercise_shutdown(Path(directory), grafana)
 
-    def exercise_shutdown(self, root: Path) -> None:
+    def exercise_shutdown(self, root: Path, grafana: bool) -> None:
         """Send Ctrl+C after failure cleanup has already sent SIGTERM."""
         (root / ".vscode").mkdir()
         (root / "worker.py").write_text(
@@ -42,8 +46,9 @@ class TaskRunnerTest(unittest.TestCase):
                 "command": sys.executable,
                 "args": [
                     "-c",
-                    "import pathlib,time\n"
+                    "import pathlib,subprocess,sys,time\n"
                     "while not pathlib.Path('worker.pid').is_file(): time.sleep(0.01)\n"
+                    "subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])\n"
                     "raise SystemExit(17)",
                 ],
             },
@@ -58,7 +63,7 @@ class TaskRunnerTest(unittest.TestCase):
                 "from wtf.task_runner import read_tasks, run_tasks\n"
                 "root = Path.cwd()\n"
                 "try:\n"
-                "    run_tasks(root, read_tasks(root), 'all')\n"
+                f"    run_tasks(root, read_tasks(root), 'all', grafana_ports={(1, 3002) if grafana else None!r})\n"
                 "except click.ClickException as error:\n"
                 "    error.show()\n"
                 "    raise SystemExit(error.exit_code)\n",

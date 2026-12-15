@@ -1097,7 +1097,16 @@ def setup(vscode: bool, autorun_task: str | None):
 
 @cli.command(name="run")
 @click.argument("task", required=False, shell_complete=complete_vscode_task)
-def run_worktree(task: str | None):
+@click.option("--grafana", is_flag=True, help="Stream output and status to local Grafana.")
+@click.option(
+    "--alloy-port", type=click.IntRange(1, 65535), default=12346,
+    envvar="FRED_WORKTREE_LOG_PORT", show_default=True, help="Local Alloy push port.",
+)
+@click.option(
+    "--grafana-port", type=click.IntRange(1, 65535), default=3002,
+    envvar="GRAFANA_PORT", show_default=True, help="Local Grafana web port.",
+)
+def run_worktree(task: str | None, grafana: bool, alloy_port: int, grafana_port: int):
     """Run the default VS Code task, or a task selected by label. Ctrl+C stops it."""
     worktree = current_worktree(linked_only=False)
     with worktree_lock(worktree.path, "fred-wtf-services", wait=False):
@@ -1108,4 +1117,9 @@ def run_worktree(task: str | None):
                 raise click.ClickException("Run wtf setup before starting services in this worktree.")
             ports = read_ports_md(worktree.path)
             tasks = {label: task_with_ports(spec, ports) for label, spec in tasks.items()}
-        run_tasks(worktree.path, tasks, task)
+        run_tasks(
+            worktree.path,
+            tasks,
+            task,
+            grafana_ports=(alloy_port, grafana_port) if grafana else None,
+        )

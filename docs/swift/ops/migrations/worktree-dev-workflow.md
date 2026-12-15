@@ -27,6 +27,9 @@ Deploy Fred normally. In existing developer scripts, replace `wtf patch-wt` with
 
 Create a linked worktree, run `wtf setup`, and check that `wtf run` follows
 the default VS Code task. Interrupt it and check that its child services exit.
+With the deployment factory's updated local logging stack running, use
+`wtf run --grafana` in two worktrees and verify their log and status filters.
+Stop one run and check that the other keeps reporting its own status.
 
 ## Rollback
 

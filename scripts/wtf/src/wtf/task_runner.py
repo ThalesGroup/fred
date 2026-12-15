@@ -13,6 +13,8 @@ from pathlib import Path
 
 import click
 
+from .grafana import Grafana, State, describe_service
+
 TASKS_PATH = Path(".vscode/tasks.json")
 JSON_STRING = r'"(?:\\.|[^"\\])*"'
 JSON_COMMENT = re.compile(JSON_STRING + r"|//[^\n]*|/\*[\s\S]*?\*/")
@@ -164,10 +166,14 @@ def build_plan(
     return label, plan
 
 
-async def execute_plan(label: str, plan: dict[str, Task]) -> None:
+async def execute_plan(
+    label: str, plan: dict[str, Task], grafana: Grafana | None = None
+) -> None:
     """Supervise task process groups, including descendants left after a task fails."""
     active: dict[str, asyncio.Task] = {}
     processes: dict[int, asyncio.subprocess.Process] = {}
+    captures: list[asyncio.Task] = []
+    monitors: list[asyncio.Task] = []
     loop = asyncio.get_running_loop()
     supervisor = asyncio.current_task()
     assert supervisor is not None
@@ -179,6 +185,7 @@ async def execute_plan(label: str, plan: dict[str, Task]) -> None:
 
     for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
         loop.add_signal_handler(sig, interrupt)
+    publisher = asyncio.create_task(grafana.publish()) if grafana else None
 
     def schedule(name: str) -> asyncio.Task:
         if name not in active:
@@ -196,12 +203,16 @@ async def execute_plan(label: str, plan: dict[str, Task]) -> None:
             return
 
         click.echo(f"Starting {name}")
+        if grafana:
+            grafana.state(name, State.STARTING)
         spawn = asyncio.create_task(
             asyncio.create_subprocess_exec(
                 *task.argv,
                 cwd=task.cwd,
                 env={**os.environ, **task.env},
                 stdin=asyncio.subprocess.DEVNULL,
+                stdout=asyncio.subprocess.PIPE if grafana else None,
+                stderr=asyncio.subprocess.STDOUT if grafana else None,
                 start_new_session=True,
             )
         )
@@ -210,19 +221,35 @@ async def execute_plan(label: str, plan: dict[str, Task]) -> None:
         except asyncio.CancelledError:
             # Await an in-flight spawn so shutdown can find its process group.
             process = await spawn
-            processes[process.pid] = process
+            track(name, process)
             raise
         except OSError as error:
+            if grafana:
+                grafana.state(name, State.FAILED)
             raise click.ClickException(f"Cannot start {name!r}: {error}") from error
 
-        processes[process.pid] = process
-        code = await process.wait()
+        track(name, process)
+        if grafana:
+            # With a pipe, wait() can wait for descendants holding stdout open.
+            while process.returncode is None:
+                await asyncio.sleep(0.1)
+            code = process.returncode
+        else:
+            code = await process.wait()
+        if grafana:
+            grafana.state(name, State.FAILED if code else State.STOPPED)
         try:
             os.killpg(process.pid, 0)
         except ProcessLookupError:
             del processes[process.pid]
         if code:
             raise click.ClickException(f"Task {name!r} exited with status {code}.")
+
+    def track(name: str, process: asyncio.subprocess.Process) -> None:
+        processes[process.pid] = process
+        if grafana and process.stdout is not None:
+            captures.append(asyncio.create_task(grafana.capture(name, process.stdout)))
+            monitors.append(asyncio.create_task(grafana.monitor(name, process)))
 
     def groups_with_processes(groups: set[int], sig: int) -> set[int]:
         remaining = set()
@@ -240,21 +267,52 @@ async def execute_plan(label: str, plan: dict[str, Task]) -> None:
             if not running.done() and not running.cancelling():
                 running.cancel()
         await asyncio.gather(*active.values(), return_exceptions=True)
+        for monitor in monitors:
+            monitor.cancel()
+        await asyncio.gather(*monitors, return_exceptions=True)
         groups = groups_with_processes(set(processes), signal.SIGTERM)
         deadline = loop.time() + 5
         while groups and loop.time() < deadline:
             await asyncio.sleep(0.1)
             groups = groups_with_processes(groups, 0)
         groups_with_processes(groups, signal.SIGKILL)
-        await asyncio.gather(*(process.wait() for process in processes.values()))
+        waits = [process.wait() for process in processes.values()]
+        if grafana and publisher:
+            with suppress(TimeoutError):
+                await asyncio.wait_for(
+                    asyncio.gather(*waits, *captures, return_exceptions=True), timeout=1
+                )
+            for task, state in grafana.states.items():
+                if state != State.FAILED:
+                    grafana.state(task, State.STOPPED)
+            grafana.close()
+            await publisher
+            await asyncio.to_thread(grafana.mirror.join, 0.25)
+        else:
+            await asyncio.gather(*waits)
         for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
             loop.remove_signal_handler(sig)
 
 
-def run_tasks(root: Path, tasks: dict[str, dict], label: str | None) -> None:
+def run_tasks(
+    root: Path,
+    tasks: dict[str, dict],
+    label: str | None,
+    *,
+    grafana_ports: tuple[int, int] | None = None,
+) -> None:
     """Run the chosen VS Code graph until it exits or the terminal is interrupted."""
     selected, plan = build_plan(root, tasks, label)
+    grafana = None
+    if grafana_ports:
+        services = {
+            name: describe_service(name, root, task.cwd, task.argv)
+            for name, task in plan.items()
+            if task.argv
+        }
+        grafana = Grafana(root, *grafana_ports, services)
+        click.echo(f"Grafana dashboard: {grafana.url}")
     try:
-        asyncio.run(execute_plan(selected, plan))
+        asyncio.run(execute_plan(selected, plan, grafana))
     except (KeyboardInterrupt, asyncio.CancelledError):
         click.echo("Stopped Fred tasks.")

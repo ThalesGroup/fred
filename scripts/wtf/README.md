@@ -52,6 +52,30 @@ branch, the environment can use the updated CLI from the main checkout and
 read the reviewed branch's task definitions. If you attach a
 worktree that Git created separately, run `wtf setup` from its terminal once.
 
+## View worktree logs and service status in Grafana
+
+With the deployment factory's local `make logging-up` stack running, use
+`wtf run --grafana` and open the dashboard link printed at startup. The
+`$fred-start` skill uses this mode and opens the filtered dashboard in Codex.
+The dashboard still works when several checkouts run in parallel. Each
+checkout's filter stays the same across runs and branch switches.
+
+The status table uses the launched task graph. It probes the three APIs and
+frontend using the local listener ports from their VS Code tasks. For workers,
+**Running** means their process is alive. It does not confirm job processing.
+If a heartbeat stops, Grafana shows **Offline** after 30 seconds. The
+dashboard has a five-second refresh when opened using the worktree link.
+
+Terminal output continues alongside Grafana. The runner buffers a bounded
+amount of output in memory and keeps running if the collector is unavailable.
+Logs that could not be delivered can be missing from Grafana. Loki retains
+received logs according to the deployment factory's local retention settings.
+Press **Ctrl+C** in the terminal that owns the run to stop that stack.
+
+If you change the ports in the deployment factory, set
+`FRED_WORKTREE_LOG_PORT` and `GRAFANA_PORT` in the shell that launches `wtf`
+or pass `--alloy-port` and `--grafana-port`.
+
 ## Manage worktrees
 
 - `wtf list` shows Git worktrees and their service URLs.
