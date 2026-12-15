@@ -21,14 +21,18 @@ on the right; the **Assistant** button opens it again when it is hidden.
   activities, roles and deliverables, and asks when something is unclear.
 - When a decision (a committee, a Go / No-Go) governs what comes next, the
   assistant proposes a **decision point** between the phases, with its
-  criteria and required deliverables, and asks you who decides it.
+  criteria, its inputs and, when needed, deliverables of its own such as
+  minutes, and asks you who decides it. Phases run in parallel meet at a
+  single decision point. Until it is decided Go, the phases after it stay
+  locked.
 - A review held during a phase, which does not stop what follows, becomes an
   activity named like the meeting instead, for example "Business and
   financial review", whose minutes are its deliverable. Decision points are
   kept for real decisions.
-- It does not list each activity's inputs: an activity receives the
-  deliverables of activities done upstream on its own. Ask it to name inputs when an
-  activity must be limited to some documents or require them.
+- It names inputs only for the first activities, those starting from the
+  expected documents: the others receive the deliverables of the activities
+  done and decision points decided upstream on their own. Ask it to name
+  inputs when an activity must be limited to some documents or require them.
 - Each change shows at once in the view and in the process text. While it
   works, the editor is read-only.
 - The assistant saves the draft even when a rule is broken, then explains

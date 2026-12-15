@@ -23,14 +23,19 @@ masqué.
   quand un point n'est pas clair.
 - Quand une décision (un comité, un Go / No-Go) conditionne la suite,
   l'assistant propose un **point de décision** entre les phases, avec ses
-  critères et les livrables requis, et vous demande qui le décide.
+  critères, ses entrants et, s'il le faut, ses propres livrables comme un
+  compte rendu, et vous demande qui le décide. Des phases menées en parallèle
+  se rejoignent sur un seul point de décision. Tant qu'il n'est pas décidé
+  Go, les phases qui le suivent restent verrouillées.
 - Une revue tenue au cours d'une phase, sans arrêter la suite, devient plutôt
   une activité nommée comme la réunion, par exemple « Revue business et
   financière », dont le compte rendu est le livrable. Les points de décision
   sont réservés aux vraies décisions.
-- Il ne liste pas les entrants de chaque activité : une activité reçoit
-  d'office les livrables des activités terminées en amont. Demandez-lui d'en désigner quand
-  une activité doit se limiter à certains documents ou les exiger.
+- Il ne désigne des entrants qu'aux premières activités, celles qui partent
+  des documents attendus : les autres reçoivent d'office les livrables des
+  activités terminées et des points de décision décidés en amont. Demandez-lui
+  d'en désigner quand une activité doit se limiter à certains documents ou
+  les exiger.
 - Chaque modification apparaît aussitôt dans la vue et dans le texte du
   processus. Pendant qu'il travaille, l'éditeur passe en lecture seule.
 - L'assistant enregistre le brouillon même quand une règle n'est pas

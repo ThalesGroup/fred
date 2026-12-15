@@ -53,17 +53,26 @@ Behavior changes:
   activities, deliverables and journal.
 - A project uses its own agents plus the team agents it has added.
 - An agent's Engagement must be reviewed by a person before the agent can be enabled.
-- A process guides and shares progress; it blocks nothing. Activities go to do, in
-  progress (automatically, when an agent conversation starts from the card or a
-  deliverable is filed), then done or skipped by any writer; there is no activity or
-  phase validation and no frozen link.
+- A process guides and shares progress. Activities go to do, in progress
+  (automatically, when an agent conversation starts from the card or a deliverable is
+  filed), then done or skipped by any writer; there is no activity or phase validation
+  and no frozen link.
 - A named checkpoint sits between phases and is the only recorded decision: one person
-  records Go, Go with conditions or No-Go at any time, with its day, participants,
-  comment and minutes; missing required deliverables are listed, never blocking; a
-  No-Go marks the process stopped; the decision is written in the Wiki follow-up of the
-  phases it waits for, and can be reopened with a reason.
-- An activity receives every deliverable of a done upstream activity and linked expected
-  document; declared `inputs` narrow and require that set.
+  records Go, Go with conditions or No-Go at any time, with its day, participants and
+  comment; missing required deliverables are listed, never blocking; a No-Go marks the
+  process stopped; the decision is written in the Wiki follow-up of the phases it waits
+  for, and can be reopened with a reason.
+- Until a checkpoint is decided Go or Go with conditions, the phases after it, directly
+  or further downstream, are locked: their activities cannot be finished, skipped,
+  started or have deliverables linked, and the API answers 409. A No-Go keeps them
+  locked; reopening a decision locks them again. A phase that follows another without a
+  checkpoint is never locked.
+- A checkpoint may declare its own `deliverables` (its minutes, for one), filed in a
+  folder named after it under a top-level `Decisions` folder created on apply, linked
+  like an activity's and usable by later phases. A decision no longer takes a document.
+- An activity receives every deliverable of a done upstream activity or decided upstream
+  checkpoint and every linked expected document; declared `inputs` narrow and require
+  that set.
 - A pasted YAML with `review_by` or `completion.by` is rejected with a message saying
   the key was retired.
 
@@ -74,7 +83,7 @@ Behavior changes:
 - Add a team agent to a project and start a conversation with it there.
 - Edit an agent's Engagement: the agent cannot be enabled until a person reviews it.
 - Record a Go with conditions on a checkpoint before its phase is done: the phase's Wiki
-  page shows the decision and the following phase no longer reads "decision awaited".
+  page shows the decision and the following phase loses its lock.
 
 These are functional acceptance steps, not a record of completed deployed validation.
 

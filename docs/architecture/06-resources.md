@@ -116,11 +116,11 @@ for the supported journey and limits.
 ## Business processes (schema 2)
 
 A business process is one YAML document with fixed levels: roles, phases with
-the phases or checkpoints they follow (`needs`, guidance only), activities with
-tasks, optional inputs and deliverables, optional checkpoints between phases, and
-optional completion criteria and final deliverables. A process guides people and
-agents and shares progress; it blocks no work, and checkpoints are the only
-decisions it records. The text is the single source:
+the phases or checkpoints they follow (`needs`), activities with tasks, optional
+inputs and deliverables, optional checkpoints between phases, and optional
+completion criteria and final deliverables. A process guides people and agents
+and shares progress; checkpoints are the only decisions it records and the only
+thing that holds work back. The text is the single source:
 Control Plane stores it verbatim, comments included, and validates it on every
 save with the pure `fred-business-process` library (`process` module). An invalid
 draft is saved but cannot be published or applied.
@@ -147,21 +147,28 @@ draft is saved but cannot be published or applied.
 A checkpoint is a named decision point between phases, a top-level entry next
 to the phases sharing their key namespace: the phases it waits for (`needs`,
 required, phases only: two decisions in a row are one decision), its decider
-roles (`by`, one or a list; none means any writer), criteria and required
-deliverables, produced by required activities upstream or expected documents.
-Phases may list checkpoints in their `needs`; validation refuses cycles,
-unknown keys and requirements no upstream required activity produces. A
-checkpoint can be decided at any time: its `requires` are shown to the committee
-with those not linked yet, never in its way, and the phases after a pending
-checkpoint read "decision awaited" while staying workable. One person records
-the committee's decision, with no vote per member: Go, Go with conditions
-(conditions required) or No-Go (comment required), the day, optional
-participants who must read the project, a comment and optional minutes, a live
-project document like a deliverable link. The record is a fact of the
-checkpoint in the instance state, written with the state revision. A No-Go marks
-the process stopped (`no_go`) without closing anything. Reopening a checkpoint,
-with a reason, clears that decision only; the journal and a "decision cancelled"
-Wiki line remain. The process is done once the phases it owes are done (an
+roles (`by`, one or a list; none means any writer), criteria, required
+deliverables (`requires`, produced by required activities or earlier checkpoints
+upstream, or expected documents) and its own `deliverables`, such as its
+minutes. Phases may list checkpoints in their `needs`; parallel phases converge
+on one checkpoint that needs them all. Validation refuses cycles, unknown keys
+and requirements nothing upstream produces. A checkpoint can be decided at any
+time: its `requires` are shown to the committee with those not linked yet, never
+in its way. Until a checkpoint is decided Go or Go with conditions, every phase
+downstream of it through `needs` is locked: the domain refuses finishing,
+skipping, starting, reopening its activities and linking their deliverables
+(409 Conflict, also through the project MCP tools), and the view lists the
+checkpoints holding each phase (`locked_by`). A phase following another without
+a checkpoint is never locked; checkpoints themselves and expected documents are
+never locked. One person records the committee's decision, with no vote per
+member: Go, Go with conditions (conditions required) or No-Go (comment
+required), the day, optional participants who must read the project and a
+comment; the minutes are one of the checkpoint's deliverables, linked like any
+other. The record is a fact of the checkpoint in the instance state, written
+with the state revision. A No-Go marks the process stopped (`no_go`) and keeps
+the phases after it locked. Reopening a checkpoint, with a reason, clears that
+decision only and locks those phases again; the journal and a "decision
+cancelled" Wiki line remain. The process is done once the phases it owes are done (an
 optional phase nobody started is not owed) and every checkpoint is decided.
 
 `initialize-schema` upgrades stored definitions after the migrations, in one
@@ -174,9 +181,9 @@ the phase still reads done. Migration 0012 maps the former `to_validate` status
 to `done`; old journal kinds stay readable. A pasted YAML still holding a retired
 key is rejected by `deny_unknown_fields` with a message saying what changed.
 
-An activity receives every deliverable of a done activity upstream (phases it
-transitively needs, other activities of its phase) and every linked expected
-document. Declared `inputs` narrow that set and require each entry; only they
+An activity receives every deliverable of a done activity or decided checkpoint
+upstream (phases and checkpoints it transitively needs, other activities of its
+phase) and every linked expected document. Declared `inputs` narrow that set and require each entry; only they
 signal a missing input. The `fred-business-process` library computes this once
 for the view, the project MCP tool and the warnings.
 
@@ -205,7 +212,8 @@ platform drops its own oldest lines, never people's text, and otherwise skips
 the line, the journal remaining the record.
 
 What the platform writes in the project's content (each activity's inputs and
-deliverables folders, the follow-up section and its lines) is in the process's
+deliverables folders, the `Decisions` folder holding one folder per checkpoint
+with deliverables, the follow-up section and its lines) is in the process's
 language, French or English. The association fixes it: the language the person
 saved in their preferences, else the one the interface shows them (French when
 their browser's first language is French, English otherwise). It is stored on

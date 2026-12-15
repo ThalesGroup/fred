@@ -31,7 +31,9 @@ rôles**.
 
 L'association crée aussi un dossier par phase et par activité dans les
 documents du projet, chaque activité avec un dossier **Entrants** et un dossier
-**Livrables**, et une page Wiki par phase. Ces dossiers et le suivi dans le
+**Livrables**, et une page Wiki par phase. Quand un point de décision a ses
+propres livrables, comme un compte rendu, ils se rangent dans un dossier à son
+nom, sous **Décisions**. Ces dossiers et le suivi dans le
 Wiki sont écrits dans la langue de la personne qui associe le processus : en
 anglais, les dossiers s'appellent **Inputs** et **Deliverables**. Ils gardent
 cette langue ensuite, quelle que soit la personne qui modifie le processus.
@@ -45,9 +47,11 @@ version publiée par l'équipe ne la change pas.
 
 ## Suivre le processus
 
-Le processus guide le travail et montre où il en est : il ne bloque rien.
-L'onglet **Processus** de la Vue d'ensemble montre les phases dans l'ordre.
-Cliquez une phase pour voir ses activités. Pour chaque activité :
+Le processus guide le travail et montre où il en est. Une seule chose le
+retient : un point de décision pas encore décidé Go verrouille les phases qui
+le suivent (voir plus bas). L'onglet **Processus** de la Vue d'ensemble montre
+les phases dans l'ordre. Cliquez une phase pour voir ses activités. Pour
+chaque activité :
 
 - son état, en haut de la carte : **À faire**, **En cours**, **Terminée** ou
   **Ignorée**. Une activité passe **En cours** d'elle-même, dès qu'on lance
@@ -58,8 +62,9 @@ Cliquez une phase pour voir ses activités. Pour chaque activité :
   terminée ou ignorée n'offre plus que **Rouvrir** ;
 - les **entrants**, quand le processus en désigne : les documents dont
   l'activité a besoin, chacun signalé tant qu'il manque. Sinon, l'agent de
-  l'activité reçoit d'office les livrables des activités terminées en amont et
-  les documents attendus déjà reliés, sans bloc à l'écran ;
+  l'activité reçoit d'office les livrables des activités terminées et des
+  points de décision décidés en amont, et les documents attendus déjà reliés,
+  sans bloc à l'écran ;
 - **Lancer l'agent** : ouvre une conversation avec l'agent conseillé, le
   message déjà commencé par le numéro et le nom de l'activité ;
 - **Page wiki** ou **Créer la page wiki** : la page de l'activité dans le Wiki
@@ -77,35 +82,43 @@ mémoire, est une activité comme les autres : son livrable est le compte rendu.
 ## Les points de décision
 
 Entre deux phases, le processus peut placer un **point de décision**, par
-exemple « Go / No-Go » ou « Revue de l'offre ». C'est la seule décision que
+exemple « Go / No-Go » ou « Comité de dépôt ». C'est la seule décision que
 le processus enregistre. Il apparaît comme un losange, avec son nom dessous,
 entre les phases qu'il attend et celles qui le suivent : gris tant qu'il n'est
 pas décidé, vert pour un **Go**, orange pour un **Go sous conditions**, rouge
-pour un **No-Go**. Un point de décision peut attendre plusieurs phases menées
-en parallèle. Cliquez le losange, ou le bouton du même nom sous le titre d'une
-phase qu'il attend, pour ouvrir son panneau :
+pour un **No-Go**. Quand plusieurs phases sont menées en parallèle, leurs
+liens se rejoignent sur un seul point de décision. Cliquez le losange, ou le
+bouton du même nom sous le titre d'une phase qu'il attend : son détail
+s'affiche sous les phases, à la place de celui d'une phase :
 
-- les **critères** à vérifier et les **livrables requis**, avec ceux qui ne
-  sont pas encore reliés : c'est une indication pour le comité, jamais un
-  obstacle ;
+- sa description, les **critères** à vérifier et les **entrants**, les
+  livrables que le comité examine, avec ceux qui ne sont pas encore reliés :
+  c'est une indication pour le comité, jamais un obstacle ;
+- ses propres **livrables**, par exemple le compte rendu de la réunion,
+  reliés comme ceux d'une activité ;
 - les **décideurs** : les rôles qui peuvent enregistrer la décision (tout
   membre qui peut écrire quand aucun n'est indiqué) ;
 - la **décision** : une seule personne l'enregistre pour le comité, sans vote
   de chaque membre. Elle choisit **Go**, **Go sous conditions** (les
   conditions sont alors obligatoires) ou **No-Go** (un commentaire est alors
   obligatoire), indique la date, et peut ajouter les **participants** parmi
-  les membres du projet, un commentaire et le **compte rendu**, un document
-  du projet.
+  les membres du projet et un commentaire.
 
-Le comité décide quand il se réunit, à tout moment. Tant qu'une décision est
-attendue, les phases qui la suivent affichent **Décision attendue** et restent
-ouvertes au travail. Un No-Go affiche un bandeau **Processus arrêté** ; le
-travail du projet reste ouvert. La décision est aussi écrite dans le **Suivi
+Le comité décide quand il se réunit, à tout moment. Tant qu'un point de
+décision n'est pas décidé **Go** ou **Go sous conditions**, les phases qui le
+suivent sont **verrouillées** : un cadenas remplace leur état, et son
+info-bulle nomme la décision attendue. Une phase verrouillée s'ouvre toujours
+pour lire ses activités, mais on ne peut ni les terminer, ni les ignorer, ni
+lancer leur agent, ni relier leurs livrables. Un No-Go affiche un bandeau
+**Processus arrêté** et les phases suivantes restent verrouillées. Une phase
+qui en suit une autre sans point de décision entre les deux n'est jamais
+verrouillée. La décision est aussi écrite dans le **Suivi
 automatique** de la page Wiki de chaque phase qu'elle attend. Une fois
 décidée, le panneau montre la décision enregistrée et **Rouvrir la
 décision**, avec un motif obligatoire, réservé aux décideurs et au
 **Responsable** du projet. Rouvrir efface la décision, qui reste dans
-l'historique ; le Wiki note qu'elle a été annulée.
+l'historique, et verrouille de nouveau les phases qui suivent ; le Wiki note
+qu'elle a été annulée.
 
 Le processus est terminé quand les phases dues sont terminées et tous les
 points de décision décidés.
@@ -115,7 +128,8 @@ commentaire.
 
 ## Relier les livrables
 
-Chaque activité attend des **livrables**. **Relier un document** ouvre les
+Chaque activité, et chaque point de décision qui en prévoit, attend des
+**livrables**. **Relier un document** ouvre les
 documents du projet, rangés par dossier, avec une recherche ; un double-clic
 relie directement le document choisi. Le document relié s'affiche sous le
 livrable, et **Retirer le lien** le détache sans le supprimer du projet. Un
@@ -126,10 +140,9 @@ produit : une carte vous demande votre accord dans la conversation, et rien
 n'est relié sans lui.
 
 Un document supprimé ne compte plus comme relié. Les décisions déjà prises
-restent dans le journal ; un compte rendu supprimé disparaît de la décision.
-Avant la suppression d'un document relié, la confirmation, dans Documents
-comme sur la carte d'un agent, nomme le livrable et l'activité qu'il laisse
-sans document. Pour remplacer son contenu en gardant le lien, ajoutez-en
+restent dans le journal. Avant la suppression d'un document relié, la
+confirmation, dans Documents comme sur la carte d'un agent, nomme le livrable
+et l'activité ou le point de décision qu'il laisse sans document. Pour remplacer son contenu en gardant le lien, ajoutez-en
 plutôt une nouvelle version depuis **Gérer les versions**.
 
 ## Adapter le processus du projet

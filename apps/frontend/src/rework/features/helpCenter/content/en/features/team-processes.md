@@ -43,10 +43,12 @@ The editor shows the same process in two ways, chosen at the top:
 
 - **View**: the roles, then each phase with its activities, the advised agents and the expected deliverables, and between the phases
   the **decision points**. You can edit it directly: **Add a decision point
-  after this phase**, then pick its deciders; its name, criteria and required
-  deliverables are written in the YAML or with the assistant. The process
-  guides without blocking anything: decision points are the only decisions
-  it records.
+  after this phase**, then pick its deciders; its name, criteria, inputs and
+  deliverables of its own, such as minutes, are written in the YAML or with
+  the assistant. Decision points are the only decisions the process records,
+  and the only thing that holds the work back: until one is decided Go, the
+  phases after it are locked. Phases run in parallel meet at a single
+  decision point.
 - A decision between two phases becomes a decision point. A review held
   during a phase becomes an activity named like the meeting, for example
   "Business and financial review", with the minutes as its deliverable.

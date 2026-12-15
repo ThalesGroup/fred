@@ -46,9 +46,12 @@ L'éditeur montre le même processus de deux façons, à choisir en haut :
   agents conseillés et les livrables attendus, et entre les phases les
   **points de décision**. Elle se modifie directement : **Ajouter un point de
   décision après cette phase**, puis choisissez ses décideurs ; le nom, les
-  critères et les livrables requis s'écrivent dans le YAML ou avec
-  l'assistant. Le processus guide sans rien bloquer : les points de décision
-  sont les seules décisions enregistrées.
+  critères, les entrants et ses propres livrables, comme un compte rendu,
+  s'écrivent dans le YAML ou avec l'assistant. Les points de décision sont
+  les seules décisions enregistrées, et la seule chose qui retient le
+  travail : tant que l'un n'est pas décidé Go, les phases qui le suivent sont
+  verrouillées. Des phases menées en parallèle se rejoignent sur un seul
+  point de décision.
 - Une décision entre deux phases devient un point de décision. Une revue tenue
   au cours d'une phase devient une activité nommée comme la réunion, par
   exemple « Revue business et financière », avec le compte rendu pour

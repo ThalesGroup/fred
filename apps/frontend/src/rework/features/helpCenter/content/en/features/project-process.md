@@ -30,7 +30,9 @@ assigned. Roles can be changed later with **Edit roles**.
 
 Associating also creates a folder per phase and per activity in the project's
 documents, each activity with an **Inputs** and a **Deliverables** folder, and
-a Wiki page per phase. These folders and the Wiki follow-up are written in the
+a Wiki page per phase. When a decision point has deliverables of its own,
+such as minutes, they go in a folder named after it, under **Decisions**.
+These folders and the Wiki follow-up are written in the
 language of the person who associates the process: in French, the folders are
 named **Entrants** and **Livrables**. They keep that language afterwards,
 whoever changes the process. The agents the process plans are
@@ -44,9 +46,10 @@ by the team does not change it.
 
 ## Following the process
 
-The process guides the work and shows where it stands: it blocks nothing. The
-**Process** tab of the Overview shows the phases in order. Click a phase to
-see its activities. For each activity:
+The process guides the work and shows where it stands. Only one thing holds
+it back: a decision point not yet decided Go locks the phases after it (see
+below). The **Process** tab of the Overview shows the phases in order. Click a
+phase to see its activities. For each activity:
 
 - its state, at the top of the card: **To do**, **In progress**, **Done** or
   **Skipped**. An activity moves to **In progress** by itself, as soon as its
@@ -57,8 +60,9 @@ see its activities. For each activity:
   or skipped activity only offers **Reopen**;
 - the **inputs**, when the process names them: the documents the activity
   needs, each flagged while it is missing. Otherwise, the activity's agent
-  receives the deliverables of activities done upstream and the expected
-  documents already linked, with no block on screen;
+  receives the deliverables of the activities done and decision points
+  decided upstream, and the expected documents already linked, with no block
+  on screen;
 - **Launch the agent**: opens a conversation with the advised agent, the
   message already started with the activity's number and name;
 - **Wiki page** or **Create the wiki page**: the activity's page in the
@@ -75,32 +79,39 @@ activity like any other: its deliverable is the minutes.
 ## Decision points
 
 Between two phases, the process can place a **decision point**, for example
-"Go / No-Go" or "Proposal review". It is the only decision the process
+"Go / No-Go" or "Submission committee". It is the only decision the process
 records. It shows as a diamond, with its name underneath, between the phases
 it waits for and those that follow it: grey until it is decided, green for a
-**Go**, orange for a **Go with conditions**, red for a **No-Go**. A decision
-point can wait for several phases run in parallel. Click the diamond, or the
-button of the same name under the title of a phase it waits for, to open its
-panel:
+**Go**, orange for a **Go with conditions**, red for a **No-Go**. When several
+phases run in parallel, their links meet at a single decision point. Click the
+diamond, or the button of the same name under the title of a phase it waits
+for: its detail shows under the phases, in place of a phase's:
 
-- the **criteria** to check and the **required deliverables**, with those not
-  linked yet: a pointer for the committee, never an obstacle;
+- its description, the **criteria** to check and the **inputs**, the
+  deliverables the committee examines, with those not linked yet: a pointer
+  for the committee, never an obstacle;
+- its own **deliverables**, for example the meeting minutes, linked like an
+  activity's;
 - the **deciders**: the roles that can record the decision (any member who
   can write when none is given);
 - the **decision**: one person records it for the committee, without each
   member voting. They choose **Go**, **Go with conditions** (conditions are
   then required) or **No-Go** (a comment is then required), give the date,
-  and can add the **participants** among the project members, a comment and
-  the **minutes**, a project document.
+  and can add the **participants** among the project members and a comment.
 
-The committee decides when it meets, at any time. While a decision is
-awaited, the phases that follow it show **Decision awaited** and stay open to
-work. A No-Go shows a **Process stopped** banner; the project's work stays
-open. The decision is also written in the **Automatic follow-up** of the Wiki
+The committee decides when it meets, at any time. Until a decision point is
+decided **Go** or **Go with conditions**, the phases after it are **locked**:
+a padlock replaces their state, and its tooltip names the decision awaited. A
+locked phase still opens to read its activities, but they cannot be finished,
+skipped, have their agent launched or their deliverables linked. A No-Go shows
+a **Process stopped** banner and the following phases stay locked. A phase
+that follows another with no decision point between them is never locked. The
+decision is also written in the **Automatic follow-up** of the Wiki
 page of each phase it waits for. Once decided, the panel shows the recorded
 decision and **Reopen the decision**, with a required reason, for the deciders
 and the project **Owner**. Reopening clears the decision, which stays in the
-history; the Wiki notes that it was cancelled.
+history, and locks the phases after it again; the Wiki notes that it was
+cancelled.
 
 The process is done once the phases it owes are done and every decision point
 is decided.
@@ -109,7 +120,8 @@ is decided.
 
 ## Linking deliverables
 
-Each activity expects **deliverables**. **Link a document** opens the
+Each activity, and each decision point that plans some, expects
+**deliverables**. **Link a document** opens the
 project's documents, sorted by folder, with a search; a double-click links the
 chosen document right away. The linked document shows under the deliverable,
 and **Unlink** detaches it without deleting it from the project. A link can
@@ -120,9 +132,9 @@ card asks for your agreement in the conversation, and nothing is linked
 without it.
 
 A deleted document no longer counts as linked. Decisions already taken stay
-in the journal; deleted minutes disappear from the decision. Before a linked
-document is deleted, the confirmation, in Documents as on an agent's card,
-names the deliverable and the activity it leaves without a document. To
+in the journal. Before a linked document is deleted, the confirmation, in
+Documents as on an agent's card, names the deliverable and the activity or
+decision point it leaves without a document. To
 replace its content while keeping the link, add a new version from **Manage
 versions** instead.
 
