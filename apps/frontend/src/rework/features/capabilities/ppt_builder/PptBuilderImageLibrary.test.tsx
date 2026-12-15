@@ -58,7 +58,7 @@ vi.mock("@shared/molecules/ConfirmationDialog/ConfirmationDialog", () => ({
     ) : null,
 }));
 
-import { PptBuilderPlatformImages } from "./PptBuilderImageLibrary";
+import { PptBuilderAgentImages, PptBuilderPlatformImages } from "./PptBuilderImageLibrary";
 
 declare global {
   // eslint-disable-next-line no-var
@@ -124,5 +124,25 @@ describe("PptBuilderPlatformImages", () => {
     Object.defineProperty(input, "files", { value: [big] });
     act(() => input.dispatchEvent(new Event("change", { bubbles: true })));
     expect(h.showError).toHaveBeenCalledWith({ summary: `${K}.tooLarge` });
+  });
+});
+
+describe("PptBuilderAgentImages", () => {
+  it("shows the upload limit before the agent has its own ZIP", () => {
+    act(() => {
+      root.render(
+        <PptBuilderAgentImages
+          teamId="t"
+          agentInstanceId="a"
+          disabled={false}
+          configValues={{}}
+          onConfigChange={vi.fn()}
+          assetFiles={{}}
+          onAssetFileChange={vi.fn()}
+          ownTemplate
+        />,
+      );
+    });
+    expect(container.textContent).toContain(`${K}.limit`);
   });
 });

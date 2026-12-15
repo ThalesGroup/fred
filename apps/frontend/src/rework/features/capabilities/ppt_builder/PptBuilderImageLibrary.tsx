@@ -54,12 +54,14 @@ interface LibraryProps {
   /** The chip when no library of this level is in place. */
   fallback: string;
   stagedName?: string;
+  /** The upload limit, when no library of this card says it. */
+  maxBytes?: number;
   onPick?: (file: File) => void;
   onRemove?: () => void;
 }
 
 /** The ZIP in use and its catalogue; a newer upload is shown apart, under it. */
-function ImageLibrary({ library, disabled, fallback, stagedName, onPick, onRemove }: LibraryProps) {
+function ImageLibrary({ library, disabled, fallback, stagedName, onPick, onRemove, ...props }: LibraryProps) {
   const { t } = useTranslation();
   const { showError } = useToast();
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -67,7 +69,7 @@ function ImageLibrary({ library, disabled, fallback, stagedName, onPick, onRemov
   const images = library?.images ?? [];
   const rejected = library?.rejected ?? [];
   const replacement = library?.replacement;
-  const maxBytes = library?.max_upload_bytes;
+  const maxBytes = library?.max_upload_bytes ?? props.maxBytes;
   return (
     <div className={styles.settingCard}>
       <p className={styles.summary}>{t(`${K}.title`)}</p>
@@ -248,9 +250,8 @@ export function PptBuilderAgentImages(props: AgentProps) {
     { instanceId: agentInstanceId ?? "", teamId: teamId ?? "" },
     { skip: !routed || !saved || !agentInstanceId || !teamId, pollingInterval: polling ? POLL_MS : 0 },
   );
-  const platform = useGetPptBuilderPlatformImagesQuery(undefined, {
-    skip: !routed || saved || !!staged || props.ownTemplate,
-  });
+  // Also read for its upload limit, so the card shows it before any agent ZIP.
+  const platform = useGetPptBuilderPlatformImagesQuery(undefined, { skip: !routed });
   if (polling !== preparing(own.data)) setPolling(preparing(own.data));
   if (own.isError || platform.isError) return null; // no shared preparation on this server
 
@@ -263,6 +264,7 @@ export function PptBuilderAgentImages(props: AgentProps) {
       disabled={props.disabled}
       fallback={fallback}
       stagedName={staged instanceof File ? staged.name : undefined}
+      maxBytes={platform.data?.max_upload_bytes}
       onPick={(file) => props.onAssetFileChange(IMAGES_SLOT, file)}
       onRemove={() =>
         staged ? props.onAssetFileChange(IMAGES_SLOT, null) : props.onConfigChange(IMAGES_SHA_KEY, null)
