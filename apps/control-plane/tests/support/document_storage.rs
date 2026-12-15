@@ -278,7 +278,6 @@ impl Documents {
         config.limits.s3_seconds = 5;
         config.limits.idle_seconds = 2;
         config.limits.transfer_seconds = 2;
-        config.limits.downloads = 1;
         config.temp_dir = spool.path().to_str().unwrap().into();
         config.limits.team_bytes = quota;
         config.limits.file_bytes = 1024 * 1024;
@@ -1220,7 +1219,13 @@ async fn document_lost_ack_and_unavailable_provider_keep_durable_outcomes() {
 #[tokio::test]
 #[ignore = "needs disposable PostgreSQL and SeaweedFS"]
 async fn document_slow_consumer_cannot_hold_download_capacity() {
-    let d = Documents::start(1024 * 1024).await;
+    // One download at a time, so a slow consumer would hold all of it; only here, where
+    // concurrent saves elsewhere would otherwise compete for it.
+    let limits = control_plane::documents::config::Limits {
+        downloads: 1,
+        ..Default::default()
+    };
+    let d = Documents::start_with_limits(1024 * 1024, false, limits).await;
     let (status, receipt) = d
         .upload(
             "writer",
