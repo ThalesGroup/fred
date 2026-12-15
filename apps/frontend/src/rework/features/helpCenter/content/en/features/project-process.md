@@ -82,7 +82,7 @@ Between two phases, the process can place a **decision point**, for example
 "Go / No-Go" or "Submission committee". It is the only decision the process
 records. It shows as a diamond, with its name underneath, between the phases
 it waits for and those that follow it: grey until it is decided, green for a
-**Go**, orange for a **Go with conditions**, red for a **No-Go**. When several
+**Go** or a **Go with conditions** (its mark tells them apart), red for a **No-Go**. When several
 phases run in parallel, their links meet at a single decision point. Click the
 diamond: its detail shows under the phases, in place of a phase's:
 

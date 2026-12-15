@@ -35,7 +35,7 @@ export type CheckpointState = "upcoming" | "go" | "go_with_conditions" | "no_go"
 export const CHECKPOINT_TONES: Record<CheckpointState, StatusBadgeTone> = {
   upcoming: "neutral",
   go: "success",
-  go_with_conditions: "warning",
+  go_with_conditions: "success",
   no_go: "error",
 };
 

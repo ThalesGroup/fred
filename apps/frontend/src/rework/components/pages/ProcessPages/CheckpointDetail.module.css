@@ -25,16 +25,11 @@
   font-size: inherit;
 }
 
-.diamond[data-state="go"] {
+.diamond[data-state="go"],
+.diamond[data-state="go_with_conditions"] {
   border-color: var(--success);
   background-color: var(--success-container);
   color: var(--on-success-container);
-}
-
-.diamond[data-state="go_with_conditions"] {
-  border-color: var(--warning);
-  background-color: var(--warning-container);
-  color: var(--on-warning-container);
 }
 
 .diamond[data-state="no_go"] {
