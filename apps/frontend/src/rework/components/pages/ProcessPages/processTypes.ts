@@ -132,8 +132,6 @@ export interface ProcessViewState {
   work: Record<
     string,
     {
-      /** `1`, `1.2`, `1.2.1`, in YAML order. */
-      number: string;
       /** A leaf's own status; a parent's comes from its activities. */
       status: ProcessWorkStatus;
       /** The numbers of the activities beside it it comes after: an order, never a lock. */

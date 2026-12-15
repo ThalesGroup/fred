@@ -94,7 +94,6 @@ const PROCESS_TONES: Record<ProcessStatus, StatusBadgeTone> = {
   no_go: "error",
 };
 const NO_WORK_VIEW: ProcessViewState["work"][string] = {
-  number: "",
   status: "todo",
   after: [],
   done: 0,

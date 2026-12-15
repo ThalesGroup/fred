@@ -131,7 +131,6 @@ export function toViewState(
       view.work.map((item) => [
         item.key,
         {
-          number: item.number,
           status: item.status,
           after: item.after ?? [],
           done: item.required_done,
@@ -311,7 +310,7 @@ export function diffProcesses(before: ProcessDefinition | undefined, after: Proc
   if (before.name !== after.name || before.description !== after.description) push("label_changed", after.name);
   if (before.guidance !== after.guidance) push("guidance_changed", after.name);
   compare(before.roles, after.roles, "role_added", "role_removed", (old, updated) => {
-    if (!same(old, updated)) push("process_changed", updated.name);
+    if (!same(old, updated)) push("role_changed", updated.name);
   });
   compare(before.agents, after.agents, "agent_specified", "agent_removed", (old, updated) => {
     if (!same(old, updated)) push("agent_spec_changed", updated.name);
@@ -338,8 +337,11 @@ export function diffProcesses(before: ProcessDefinition | undefined, after: Proc
     const [was, is] = [previous.work, item.work];
     if (was.name !== is.name) push(`${item.kind}_renamed`, is.name);
     else if (was.description !== is.description) push("label_changed", is.name);
-    if (previous.parent !== item.parent) push("activity_moved", is.name);
-    if (!same([...was.needs].sort(), [...is.needs].sort())) push("needs_changed", is.name);
+    // Another parent, or another level: a phase that becomes an activity is a phase moved.
+    // Across levels `needs`, `optional` and `required` change meaning: the move says it.
+    const sameLevel = previous.kind === item.kind;
+    if (previous.parent !== item.parent) push(`${previous.kind}_moved`, is.name);
+    if (sameLevel && !same([...was.needs].sort(), [...is.needs].sort())) push("needs_changed", is.name);
     if (was.guidance !== is.guidance) push("guidance_changed", is.name);
     if (was.owner !== is.owner || !same(was.contributors, is.contributors)) push(`${item.kind}_changed`, is.name);
     if ("optional" in was && "optional" in is && was.optional !== is.optional) push("phase_changed", is.name);

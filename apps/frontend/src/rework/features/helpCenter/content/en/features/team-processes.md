@@ -56,7 +56,7 @@ The editor shows the same process in two ways, chosen at the top:
   card then says "After 1.2.1". It is a suggested order, never a lock.
 - A phase without activities is worked on as an activity is: it carries its
   own advised agents and deliverables.
-- A phase or an activity can name a **lead** and **contributors** among the
+- A phase or an activity can name an **owner** and **contributors** among the
   process roles; they show on its card.
 - The **description** fits in one or two sentences, for the card. The
   **guidance** holds the whole know-how: what is expected, pitfalls, quality

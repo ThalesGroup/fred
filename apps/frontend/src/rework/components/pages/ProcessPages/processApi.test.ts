@@ -21,6 +21,18 @@ it("lists what a new version changes, and nothing for a first version", () => {
   expect(kinds).toContain("activity_renamed");
 });
 
+it("names a changed role, and a phase that becomes an activity as a phase moved", () => {
+  const next = structuredClone(definition);
+  next.roles[0].name = "Renamed role";
+  const last = next.phases.pop()!;
+  const { optional: _optional, ...work } = last;
+  next.phases[0].activities.push({ ...work, needs: [], required: true });
+  const changes = diffProcesses(definition, next);
+  expect(changes).toContainEqual({ kind: "role_changed", target: "Renamed role" });
+  const moved = changes.filter((change) => change.target === last.name).map((change) => change.kind);
+  expect(moved).toEqual(["phase_moved"]);
+});
+
 it("maps the server view: actions, locks, missing deliverables and inputs", () => {
   const view: ProcessView = {
     status: "running",
@@ -84,7 +96,6 @@ it("maps the server view: actions, locks, missing deliverables and inputs", () =
   });
   expect(state.phases.p1).toEqual({ locked_by: ["c0"] });
   expect(state.work.p1).toMatchObject({
-    number: "1",
     status: "in_progress",
     done: 1,
     total: 2,
@@ -100,7 +111,6 @@ it("maps the server view: actions, locks, missing deliverables and inputs", () =
   });
   // A leaf keeps only its own actions; its order beside the others comes as numbers.
   expect(state.work.a1).toEqual({
-    number: "1.1",
     status: "done",
     after: [],
     done: 0,

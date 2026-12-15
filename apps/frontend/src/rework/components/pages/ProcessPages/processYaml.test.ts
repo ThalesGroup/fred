@@ -16,7 +16,6 @@ import {
   setDescription,
   setName,
   workItems,
-  workNumbers,
   type ProcessDefinition,
 } from "./processYaml";
 
@@ -134,7 +133,7 @@ describe("work items", () => {
       "qualify",
       "customer",
     ]);
-    const numbers = workNumbers(definitionOf(SPEC_EXAMPLE_YAML));
+    const numbers = new Map(workItems(definitionOf(SPEC_EXAMPLE_YAML)).map((item) => [item.work.key, item.number]));
     expect(numbers.get("analyser_dce")).toBe("1.1");
     expect(numbers.get("chiffrage")).toBe("3");
     expect(numbers.get("relire")).toBe("4.2");

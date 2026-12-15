@@ -8783,7 +8783,7 @@
         "stopped": "Processus arrêté",
         "stoppedBy": "Le point de décision « {{checkpoint}} » a conclu à un No-Go : les phases qui suivent restent verrouillées.",
         "guidance": "Consignes",
-        "owner": "Pilote : {{role}}",
+        "owner": "Porteur : {{role}}",
         "contributors": "Contributeurs : {{roles}}",
         "after": "Après {{numbers}}",
         "phaseWork": "Travail de la phase"
@@ -8872,6 +8872,10 @@
         "activity_changed": "Activité modifiée",
         "activity_moved": "Activité déplacée",
         "activity_removed_with_work": "Activité retirée",
+        "role_changed": "Rôle modifié",
+        "phase_moved": "Phase déplacée",
+        "phase_split_with_work": "Phase découpée en activités",
+        "activity_split_with_work": "Activité découpée en activités",
         "deliverable_link_removed": "Livrable retiré",
         "agent_to_create": "Agent à créer",
         "team_agent_added": "Agent de l'équipe ajouté au projet",
@@ -8927,6 +8931,8 @@
       "changeConsequences": {
         "phase_removed_with_work": "Le travail déjà fait dans cette phase sort du processus.",
         "activity_removed_with_work": "Le travail déjà fait sur cette activité sort du processus.",
+        "phase_split_with_work": "Ce qui a été enregistré sur cette phase sort du processus ; ses dossiers gardent leurs documents.",
+        "activity_split_with_work": "Ce qui a été enregistré sur cette activité sort du processus ; ses dossiers gardent leurs documents.",
         "deliverable_link_removed": "Le lien vers le document est retiré ; le document reste dans le projet.",
         "agent_to_create": "Cet agent sera créé dans le projet.",
         "team_agent_unavailable": "Cet agent n'existe plus dans l'équipe : il est retiré du processus.",

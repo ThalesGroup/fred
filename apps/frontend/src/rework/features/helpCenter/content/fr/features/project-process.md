@@ -27,7 +27,8 @@ s'ouvre offre deux possibilités :
 Avant de confirmer, attribuez les **rôles du processus** à des membres du
 projet. Un rôle peut rester sans membre : les décisions qui lui reviennent
 attendront qu'on l'attribue. Les rôles se modifient ensuite avec **Éditer les
-rôles**.
+rôles** ; un rôle qui a des **Consignes** les montre sous son choix de membre,
+repliées.
 
 L'association crée aussi un dossier par phase et par activité dans les
 documents du projet, rangés comme le processus et numérotés comme lui. Chaque
@@ -56,7 +57,7 @@ précédée de son numéro (1.2, 1.2.1). Une activité qui en regroupe d'autres
 montre leurs cartes à l'intérieur de la sienne ; son état vient d'elles et elle
 n'a pas de bouton. Une phase sans activités affiche directement son propre
 travail, comme une activité. Une carte indique aussi, quand le processus les
-nomme, le **pilote** et les **contributeurs**, et « Après 1.1 » pour une
+nomme, le **porteur** et les **contributeurs**, et « Après 1.1 » pour une
 activité qui en suit une autre : un ordre conseillé, jamais un verrou. Les
 **Consignes**, repliées, s'ouvrent d'un clic. Pour chaque activité sans
 activités :

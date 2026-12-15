@@ -10,6 +10,7 @@ import { useTranslation } from "react-i18next";
 import Icon from "@shared/atoms/Icon/Icon";
 import IconButtonMenu from "@shared/molecules/IconButtonMenu/IconButtonMenu";
 import Select, { type SelectOption } from "@shared/molecules/Select/Select";
+import { ProcessGuidance } from "./ProcessItem";
 import type { ProcessMember } from "./processTypes";
 import styles from "./ProjectProcessView.module.css";
 
@@ -53,7 +54,8 @@ export function RoleAddMenu({ role, ids, editing }: RoleAddMenuProps) {
 }
 
 interface ProcessRoleLineProps {
-  role: { key: string; name: string };
+  /** Its guidance, when it has some, shows folded under the dropdown. */
+  role: { key: string; name: string; guidance?: string | null };
   /** The role decides at a checkpoint: without a member, its decisions wait. */
   decides: boolean;
   ids: string[];
@@ -62,7 +64,8 @@ interface ProcessRoleLineProps {
 }
 
 /** One role as a dropdown: the role is the label, its holder the value.
- *  Picking a person replaces the holder; "Personne" leaves the role empty. */
+ *  Picking a person replaces the holder; "Personne" leaves the role empty. Its
+ *  guidance, folded, follows. */
 export function ProcessRoleLine({ role, decides, ids, personName, editing }: ProcessRoleLineProps) {
   const { t } = useTranslation();
   const holder = ids[0] ?? "";
@@ -87,6 +90,7 @@ export function ProcessRoleLine({ role, decides, ids, personName, editing }: Pro
         error={!holder && decides ? t("rework.processes.associate.noMemberDeciding") : undefined}
         onChange={(id) => editing?.onAssign(role.key, id ? [id] : [])}
       />
+      <ProcessGuidance text={role.guidance} />
     </div>
   );
 }

@@ -147,8 +147,7 @@ export const DEMO_AGENTS: Record<string, ResolvedProcessAgent> = {
 };
 
 type WorkState = ProcessViewState["work"][string];
-const leaf = (number: string, status: WorkState["status"]): WorkState => ({
-  number,
+const leaf = (status: WorkState["status"]): WorkState => ({
   status,
   after: [],
   done: 0,
@@ -156,8 +155,8 @@ const leaf = (number: string, status: WorkState["status"]): WorkState => ({
   actions: [],
   inputs: [],
 });
-const parent = (number: string, status: WorkState["status"], done: number, total: number): WorkState => ({
-  ...leaf(number, status),
+const parent = (status: WorkState["status"], done: number, total: number): WorkState => ({
+  ...leaf(status),
   done,
   total,
 });
@@ -186,34 +185,34 @@ export const DEMO_VIEW_STATE: ProcessViewState = {
     revue_offre: { status: "pending", actions: [], missing: ["memoire"] },
   },
   work: {
-    qualification: { ...parent("1", "done", 1, 1) },
+    qualification: { ...parent("done", 1, 1) },
     analyser_dce: {
-      ...leaf("1.1", "done"),
+      ...leaf("done"),
       actions: ["reopen_activity"],
       inputs: [{ reference: "expected:dce", available: false, document_id: null }],
     },
-    memoire: { ...parent("2", "in_progress", 0, 1) },
+    memoire: { ...parent("in_progress", 0, 1) },
     rediger: {
-      ...leaf("2.1", "in_progress"),
+      ...leaf("in_progress"),
       actions: ["finish_activity", "skip_activity"],
       inputs: [
         { reference: "deliverable:synthese_dce", available: true, document_id: "doc-1" },
         { reference: "expected:dce", available: false, document_id: null },
       ],
     },
-    chiffrage: { ...parent("3", "done", 1, 1) },
-    bpu: { ...leaf("3.1", "done"), actions: ["reopen_activity"] },
-    depot: { ...parent("4", "todo", 0, 3) },
+    chiffrage: { ...parent("done", 1, 1) },
+    bpu: { ...leaf("done"), actions: ["reopen_activity"] },
+    depot: { ...parent("todo", 0, 3) },
     verifier_ccap: {
-      ...leaf("4.1", "todo"),
+      ...leaf("todo"),
       inputs: [{ reference: "expected:dce", available: false, document_id: null }],
     },
     relire: {
-      ...leaf("4.2", "todo"),
+      ...leaf("todo"),
       inputs: [{ reference: "deliverable:note_juridique", available: false, document_id: null }],
     },
     deposer: {
-      ...leaf("4.3", "todo"),
+      ...leaf("todo"),
       inputs: [
         { reference: "deliverable:memoire", available: false, document_id: null },
         { reference: "deliverable:offre_financiere", available: true, document_id: "doc-2" },

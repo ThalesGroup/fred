@@ -333,14 +333,6 @@ export function workItems(definition: ProcessDefinition): ProcessWorkItem[] {
   return items;
 }
 
-/** The leaves: the work a person acts on, in process order. */
-export const leafItems = (definition: ProcessDefinition) => workItems(definition).filter((item) => isLeaf(item.work));
-
-/** Each phase's and activity's number, by key. */
-export function workNumbers(definition: ProcessDefinition): Map<string, string> {
-  return new Map(workItems(definition).map((item) => [item.work.key, item.number]));
-}
-
 /** Resolves an activity's agent ref: from the given directory, else a `process/` entry of the YAML. */
 export function resolveAgent(
   ref: string,

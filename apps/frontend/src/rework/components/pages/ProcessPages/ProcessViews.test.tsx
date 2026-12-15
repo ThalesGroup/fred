@@ -608,8 +608,7 @@ it("shows a recorded decision with its conditions and who recorded it", () => {
 });
 
 const nested = parseProcessYaml(NESTED_EXAMPLE_YAML).definition!;
-const work = (number: string, status: ProcessViewState["work"][string]["status"], more = {}) => ({
-  number,
+const work = (status: ProcessViewState["work"][string]["status"], more = {}) => ({
   status,
   after: [],
   done: 0,
@@ -624,12 +623,12 @@ const NESTED_STATE: ProcessViewState = {
   phases: { qualify: { locked_by: [] }, submit: { locked_by: [] } },
   checkpoints: {},
   work: {
-    qualify: work("1", "in_progress", { done: 0, total: 1 }),
-    customer: work("1.1", "in_progress", { done: 1, total: 2 }),
-    map_people: work("1.1.1", "done", { actions: ["reopen_activity"] }),
-    meet: work("1.1.2", "todo", { after: ["1.1.1"], actions: ["skip_activity", "finish_activity"] }),
-    review: work("1.2", "todo", { actions: ["skip_activity", "finish_activity"] }),
-    submit: work("2", "todo", { actions: ["skip_activity", "finish_activity"] }),
+    qualify: work("in_progress", { done: 0, total: 1 }),
+    customer: work("in_progress", { done: 1, total: 2 }),
+    map_people: work("done", { actions: ["reopen_activity"] }),
+    meet: work("todo", { after: ["1.1.1"], actions: ["skip_activity", "finish_activity"] }),
+    review: work("todo", { actions: ["skip_activity", "finish_activity"] }),
+    submit: work("todo", { actions: ["skip_activity", "finish_activity"] }),
   },
   deliverables: {},
 };
@@ -671,6 +670,31 @@ it("draws a parent activity with its own activities, their order and who carries
   const toggle = review.querySelector<HTMLButtonElement>("button[aria-expanded]")!;
   expect(toggle.getAttribute("aria-expanded")).toBe("false");
   expect(toggle.textContent).toContain("rework.processes.project.guidance");
+});
+
+it("shows a role's guidance folded in the roles dialog, and nothing for a role without", () => {
+  act(() =>
+    root.render(
+      <ProjectProcessView
+        definition={nested}
+        state={NESTED_STATE}
+        agents={{}}
+        roleAssignments={{}}
+        roleEditing={{ members: [{ id: "u1", name: "Camille L." }], onAssign: vi.fn() }}
+        onAction={vi.fn()}
+      />,
+    ),
+  );
+  act(() => container.querySelector<HTMLButtonElement>('button[aria-label="rework.processes.roles.edit"]')?.click());
+  const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
+  // Only `capture_lead` has guidance: one folded block, none for `sales`.
+  const toggles = [...dialog.querySelectorAll<HTMLButtonElement>("button[aria-expanded]")].filter((button) =>
+    button.textContent?.includes("rework.processes.project.guidance"),
+  );
+  expect(toggles).toHaveLength(1);
+  expect(toggles[0].getAttribute("aria-expanded")).toBe("false");
+  act(() => toggles[0].click());
+  expect(dialog.textContent).toContain("Owns the capture plan.");
 });
 
 it("works on a phase without activities as on an activity", () => {

@@ -60,7 +60,7 @@ L'éditeur montre le même processus de deux façons, à choisir en haut :
   C'est un ordre conseillé, jamais un verrou.
 - Une phase sans activités se travaille comme une activité : elle porte
   elle-même ses agents conseillés et ses livrables.
-- Une phase ou une activité peut nommer un **pilote** et des
+- Une phase ou une activité peut nommer un **porteur** et des
   **contributeurs**, parmi les rôles du processus ; ils s'affichent sur sa
   carte.
 - La **description** tient en une ou deux phrases, pour la carte. Les

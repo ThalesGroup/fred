@@ -26,7 +26,8 @@ choices:
 
 Before confirming, give the **process roles** to project members. A role may
 stay without a member: the decisions it owns wait until someone is
-assigned. Roles can be changed later with **Edit roles**.
+assigned. Roles can be changed later with **Edit roles**; a role with
+**Guidance** shows it under its member choice, folded.
 
 Associating also creates a folder per phase and per activity in the project's
 documents, arranged and numbered like the process. Each piece of work without
@@ -54,7 +55,7 @@ phase to see its activities, each preceded by its number (1.2, 1.2.1). An
 activity that holds others shows their cards inside its own; its state comes
 from them and it has no button. A phase without activities shows its own work
 directly, as an activity does. When the process names them, a card also shows
-the **lead** and **contributors**, and "After 1.1" for an activity that
+the **owner** and **contributors**, and "After 1.1" for an activity that
 follows another: a suggested order, never a lock. The folded **Guidance**
 opens with a click. For each activity without activities:
 
