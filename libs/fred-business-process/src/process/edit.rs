@@ -19,8 +19,8 @@ pub const MAX_OPERATIONS: usize = 100;
 /// the parser; this text only guides.
 pub const FORMAT_REFERENCE: &str = "\
 Process YAML, schema 2. Every `key` is English snake_case (a-z, 0-9, _ or -, at most 64); \
-phase, checkpoint and activity keys are unique across the whole process, other keys in \
-their list. Names, descriptions, guidance and criteria are written in the team's language.
+group, phase, checkpoint and activity keys are unique across the whole process, other \
+keys in their list. Names, descriptions, guidance and criteria are written in the team's language.
 
 schema: 2
 key: bid_response                  # the process key
@@ -47,6 +47,11 @@ agents:                            # optional: agents the process creates in a p
     name: Relecteur                # of creating one; never with a brief
     mission: ...
     team_agent: legal-reviewer     # the team agent's logical name
+groups:                            # optional: a named frame around phases that follow
+  - key: bid_preparation           # one another; it numbers them and guides them, never
+    name: Préparer l'offre         # orders them (needs alone does)
+    description: ...               # optional
+    guidance: ...                  # optional Markdown: what applies to all its phases
 phases:                            # at least one, 30 at most
   - key: qualification
     name: Qualification
@@ -57,6 +62,7 @@ phases:                            # at least one, 30 at most
     contributors: [expert]         # optional role keys taking part
     needs: [other_phase]           # optional: phases or checkpoints it comes after (no cycle)
     optional: true                 # optional, default false
+    group: bid_preparation         # optional: the group it belongs to
     activities:                    # optional, 30 at most, at least one required
       - key: analyse_tender
         name: Analyser le DCE
@@ -104,7 +110,13 @@ completion:                        # optional
 `description` is the short text of a card; `guidance` holds the know-how an agent and a \
 person read when working on the element. Work nests: a phase holds activities, an \
 activity may hold activities, two levels at most below a phase; numbers follow the \
-order (phase 1, activity 1.2, activity 1.2.1). Activities of one parent run in \
+order (phase 1, activity 1.2, activity 1.2.1). A group takes one number where its first \
+phase is written and its phases the next level (group 3, phases 3.1 and 3.2, activity \
+3.1.2); write a group's phases one after the other. A group holds at least one phase, and \
+its phases follow one another in the flow: no phase outside it comes after one of them \
+and before another; the checkpoints between them stand inside its frame. Propose a group \
+when the person names a stage that spans several phases, or for a long process whose \
+phases fall into a few stages. Activities of one parent run in \
 parallel unless `needs` names the activities beside them they come after: write steps \
 the person describes in order as a chain of `needs`, the earlier step first; this \
 order guides and never locks. Work without activities is a leaf: any \

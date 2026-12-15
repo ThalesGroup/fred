@@ -75,12 +75,18 @@ fn required(item: &WorkItem<'_>) -> bool {
     }
 }
 
-/// What a change of place says: a phase that becomes an activity, an activity that
-/// becomes a phase, or an activity under another parent. None when it stays.
+/// What a change of place says: a phase that becomes an activity or changes group, an
+/// activity that becomes a phase, or an activity under another parent. None when it
+/// stays.
 pub(super) fn moved(old: &WorkItem<'_>, new: &WorkItem<'_>) -> Option<String> {
     let name = &new.work.name;
     match (old.parent(), new.parent()) {
-        (None, None) => None,
+        (None, None) => match (old.group, new.group) {
+            (None, None) => None,
+            (Some(was), Some(is)) if was.key == is.key => None,
+            (_, Some(is)) => Some(format!("Phase `{name}` moves into group `{}`.", is.name)),
+            (Some(was), None) => Some(format!("Phase `{name}` leaves group `{}`.", was.name)),
+        },
         (Some(was), Some(is)) if was.key == is.key => None,
         (None, Some(is)) => Some(format!(
             "Phase `{name}` becomes an activity of `{}`.",
@@ -123,6 +129,31 @@ pub fn diff_for_apply(
                 "process_changed",
                 ".",
                 format!("The process {field} changes."),
+            ));
+        }
+    }
+    // A group frames and numbers phases: nothing recorded depends on it.
+    for group in &draft.groups {
+        match applied.groups.iter().find(|g| g.key == group.key) {
+            None => plan.direct.push(change(
+                "group_added",
+                &group.key,
+                format!("Group `{}` is added.", group.name),
+            )),
+            Some(old) if differs(old, group) => plan.direct.push(change(
+                "group_changed",
+                &group.key,
+                format!("Group `{}` changes.", group.name),
+            )),
+            Some(_) => {}
+        }
+    }
+    for group in &applied.groups {
+        if !draft.groups.iter().any(|g| g.key == group.key) {
+            plan.direct.push(change(
+                "group_removed",
+                &group.key,
+                format!("Group `{}` is removed.", group.name),
             ));
         }
     }

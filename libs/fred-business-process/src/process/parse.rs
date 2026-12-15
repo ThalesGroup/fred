@@ -513,7 +513,93 @@ impl Checker<'_> {
         self.check_references(&tree);
         self.check_cycles(&tree);
         self.check_flow(&tree);
+        self.check_groups(&tree);
         self.check_warnings(&tree);
+    }
+
+    /// A group frames phases that follow one another in the flow: every phase it holds
+    /// exists, it holds at least one, and no phase outside it stands between two of its
+    /// phases through `needs`, so its frame can be drawn around them with the
+    /// checkpoints between them. Its phases written together keep the numbers in order.
+    fn check_groups(&mut self, tree: &WorkTree<'_>) {
+        let def = tree.definition();
+        for (g, group) in def.groups.iter().enumerate() {
+            let Some(laid) = tree.group(&group.key) else {
+                self.error(
+                    format!("groups[{g}]"),
+                    "empty_group",
+                    format!(
+                        "Group `{}` holds no phase: give phases `group: {}`, or remove it.",
+                        group.key, group.key
+                    ),
+                );
+                continue;
+            };
+            let members: BTreeSet<&str> = laid.phases.iter().map(|p| p.key.as_str()).collect();
+            for (p, phase) in def.phases.iter().enumerate() {
+                if members.contains(phase.key.as_str()) {
+                    continue;
+                }
+                let upstream = tree.upstream(&phase.key);
+                let before = members.iter().find(|m| upstream.contains(**m));
+                let after = members
+                    .iter()
+                    .find(|m| tree.upstream(m).contains(phase.key.as_str()));
+                if let (Some(before), Some(after)) = (before, after) {
+                    self.error(
+                        format!("phases[{p}]"),
+                        "group_not_contiguous",
+                        format!(
+                            "Phase `{}` comes after `{before}` and before `{after}`, both in group `{}`: put it in the group too, or take one of them out, so the group's phases follow one another.",
+                            phase.key, group.key
+                        ),
+                    );
+                }
+            }
+            // Written apart, the numbers would jump (3.1, 4, 3.2).
+            let positions: Vec<usize> = def
+                .phases
+                .iter()
+                .enumerate()
+                .filter(|(_, phase)| members.contains(phase.key.as_str()))
+                .map(|(index, _)| index)
+                .collect();
+            if let (Some(first), Some(last)) = (positions.first(), positions.last())
+                && last - first + 1 != positions.len()
+            {
+                let apart = (*first..=*last).find(|index| !positions.contains(index));
+                if let Some(apart) = apart {
+                    self.warn(
+                        format!("phases[{apart}]"),
+                        "group_phases_apart",
+                        format!(
+                            "Phase `{}` is written between phases of group `{}`: write the group's phases one after the other so their numbers follow.",
+                            def.phases[apart].key, group.key
+                        ),
+                    );
+                }
+            }
+        }
+        // A checkpoint stands in one frame at most.
+        for (c, checkpoint) in def.checkpoints.iter().enumerate() {
+            let framing: Vec<&str> = tree
+                .groups()
+                .iter()
+                .filter(|g| g.checkpoints.iter().any(|k| k.key == checkpoint.key))
+                .map(|g| g.group.key.as_str())
+                .collect();
+            if framing.len() > 1 {
+                self.error(
+                    format!("checkpoints[{c}]"),
+                    "group_not_contiguous",
+                    format!(
+                        "Checkpoint `{}` stands between phases of groups `{}`: a checkpoint belongs to one group's run of phases at most.",
+                        checkpoint.key,
+                        framing.join("` and `")
+                    ),
+                );
+            }
+        }
     }
 
     fn check_texts(&mut self, tree: &WorkTree<'_>) {
@@ -576,6 +662,14 @@ impl Checker<'_> {
             for (s, skill) in agent.skills.iter().enumerate() {
                 self.text(format!("agents[{i}].skills[{s}]"), skill, None);
             }
+        }
+        for (g, group) in def.groups.iter().enumerate() {
+            self.name(format!("groups[{g}].name"), &group.name);
+            self.description(
+                format!("groups[{g}].description"),
+                group.description.as_deref(),
+            );
+            self.guidance(format!("groups[{g}].guidance"), group.guidance.as_deref());
         }
         for item in tree.work() {
             self.check_work(item);
@@ -686,13 +780,20 @@ impl Checker<'_> {
                 .enumerate()
                 .map(|(i, r)| (format!("agents[{i}].key"), r.key.as_str())),
         );
-        // Phases, checkpoints and activities at any depth share one namespace: `needs`
-        // cites phases and checkpoints, and anyone designates an element by its key.
+        // Groups, phases, checkpoints and activities at any depth share one namespace:
+        // `needs` cites phases and checkpoints, and anyone designates an element by its
+        // key.
         let work = tree.work();
         self.keys(
-            "phase, checkpoint or activity",
-            work.iter()
-                .map(|item| (format!("{}.key", item.path()), item.work.key.as_str()))
+            "group, phase, checkpoint or activity",
+            def.groups
+                .iter()
+                .enumerate()
+                .map(|(i, g)| (format!("groups[{i}].key"), g.key.as_str()))
+                .chain(
+                    work.iter()
+                        .map(|item| (format!("{}.key", item.path()), item.work.key.as_str())),
+                )
                 .chain(
                     def.checkpoints
                         .iter()
@@ -746,7 +847,18 @@ impl Checker<'_> {
                 this.unknown(path, "role", key, roles.iter().copied());
             }
         };
+        let groups: Vec<&str> = def.groups.iter().map(|g| g.key.as_str()).collect();
         for (p, phase) in def.phases.iter().enumerate() {
+            if let Some(group) = &phase.group
+                && !groups.contains(&group.as_str())
+            {
+                self.unknown(
+                    format!("phases[{p}].group"),
+                    "group",
+                    group,
+                    groups.iter().copied(),
+                );
+            }
             for (n, need) in phase.needs.iter().enumerate() {
                 if !steps.contains(&need.as_str()) {
                     self.unknown(
