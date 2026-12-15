@@ -117,3 +117,26 @@ docker run --rm -it \
   -v "$(pwd)/apps/fred-agents/config:/app/config:ro" \
   fred-agents
 ```
+
+## External MCP OAuth encryption key
+
+A Fernet key is 32 random bytes encoded as URL-safe Base64. Generate a key
+once per deployment from a Python environment with `cryptography` installed.
+
+```bash
+python3 -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode("ascii"))'
+```
+
+Store the output in the deployment secret and inject it as
+`FRED_MCP_OAUTH_ENCRYPTION_KEY` into every replica that shares the OAuth
+database. For local runs, set the variable in `config/.env`.
+`mcp_oauth.encryption_key_env` names the variable in the runtime configuration.
+
+To replace the key and invalidate all MCP OAuth connections for that database,
+stop the replicas using the store and clear the records in
+`runtime_mcp_oauth` before restarting them with the new key. Users then
+authorize their MCP accounts again. Preserving the connections requires
+re-encrypting their stored payloads during the key change.
+
+See the [MCP OAuth operator guide](../../docs/swift/ops/migrations/mcp-oauth.md)
+for catalog and callback configuration.
