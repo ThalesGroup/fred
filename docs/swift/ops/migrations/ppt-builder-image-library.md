@@ -20,7 +20,11 @@ wheel, no system library), used to rasterise SVG files.
 
 No configuration changes are required. When the preparation's vision model is
 available, preparing a library makes one vision call per image (four at a time)
-to describe it; an agent saved with `use_vision` off skips it.
+to describe it; an agent saved with `use_vision` off skips it. A refused call is
+retried after 5, 15, 30 then 60 seconds, within 15 minutes for the whole library:
+a provider quota per minute slows the preparation down instead of leaving images
+undescribed. Knowledge Flow's vision endpoint now answers `429` when the provider
+rate-limits it (it answered `503`).
 
 ## Upgrade
 
@@ -42,5 +46,6 @@ and are ignored by the previous version.
 
 ## Limitations
 
-Without a vision model, images are searched by their file name only. SVG files
+Without a vision model, images are searched by their file name only, like the
+images still undescribed when the 15-minute budget runs out. SVG files
 lose embedded or external images and scripts when sanitised.

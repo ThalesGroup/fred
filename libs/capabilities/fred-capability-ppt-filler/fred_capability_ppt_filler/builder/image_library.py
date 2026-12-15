@@ -29,7 +29,7 @@ import re
 import unicodedata
 import zipfile
 from collections.abc import Mapping
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Literal, Optional, Tuple
 
 import resvg_py
 from fred_sdk.contracts.capability.preparation import PreparationVisionPort
@@ -49,17 +49,48 @@ MAX_PACK_BYTES = 60 * 1024 * 1024
 MAX_IMAGE_BYTES = 20 * 1024 * 1024
 MAX_ENTRIES = 2000
 MAX_REJECTED_LISTED = 200
-MAX_LIBRARY_UPLOAD_BYTES = 64 * 1024 * 1024
-_FORMATS = {".png": "PNG", ".jpg": "JPEG", ".jpeg": "JPEG", ".svg": "SVG"}
+# The preparation admits 50 MB of inputs (its spec's max_input_bytes).
+MAX_LIBRARY_UPLOAD_BYTES = 50 * 1024 * 1024
+_FORMATS = {
+    ".png": "PNG",
+    ".jpg": "JPEG",
+    ".jpeg": "JPEG",
+    ".svg": "SVG",
+    ".webp": "WEBP",
+    ".gif": "GIF",
+}
+# Not embeddable in a deck as such: stored as PNG (a GIF keeps its first frame).
+_CONVERTED = {"WEBP", "GIF"}
 SVG_RASTER_SIDE = 1024
 _SVG_DROPPED_TAGS = {"script", "foreignObject"}
 _EXTERNAL_URL = re.compile(r"url\(\s*['\"]?\s*(?!#)", re.IGNORECASE)
 _IGNORED_PARTS = ("__MACOSX",)
+_SYSTEM_FILES = {"thumbs.db", "desktop.ini"}
+# One image in several formats: the vector source first, then the lossless one.
+_FORMAT_PREFERENCE = {
+    ".svg": 0,
+    ".png": 1,
+    ".jpg": 2,
+    ".jpeg": 2,
+    ".webp": 3,
+    ".gif": 4,
+}
+_DOCTYPE = re.compile(rb"<!DOCTYPE[^\[>]*(?:\[(.*?)\])?\s*>", re.DOTALL)
+_ENTITY = re.compile(
+    rb"<!ENTITY\s+([A-Za-z_][\w.-]*)\s+(?:\"([^\"&<%]{0,2048})\"|'([^'&<%]{0,2048})')\s*>"
+)
+_ENTITY_REF = re.compile(rb"&([A-Za-z_][\w.-]*);")
+MAX_SVG_ENTITIES = 64
 IMAGE_ID_PREFIX = "img_"
 DESCRIBE_CONCURRENCY = 4
 DESCRIBE_TIMEOUT_SECONDS = 90.0
+# Provider quotas refuse calls for a minute at a time: wait them out, within a
+# budget that leaves the preparation (20 min) time to finish.
+DESCRIBE_RETRY_DELAYS = (5.0, 15.0, 30.0, 60.0)
+DESCRIBE_BUDGET_SECONDS = 900.0
 _DESCRIBE_SIDE = 512
-MAX_SEARCH_RESULTS = 5
+# Libraries hold colour variants of one pictogram: room for several pictograms.
+MAX_SEARCH_RESULTS = 10
 _DESCRIBE_PROMPT = (
     "Describe this picture so it can be found by a slide-deck image search. Its file "
     "name is '{path}'. Answer with JSON only: {{\"description\": one short English "
@@ -100,9 +131,23 @@ class LibraryImage(BaseModel):
         return image_id(self.path)
 
 
+RejectionCode = Literal[
+    "unsupported_format",
+    "too_many_images",
+    "file_too_large",
+    "library_too_large",
+    "not_an_image",
+    "unreadable",
+]
+
+
 class RejectedImage(BaseModel):
     name: str
-    reason: str
+    # None in catalogues prepared before the codes: the UI shows the detail.
+    code: Optional[RejectionCode] = Field(
+        default=None, description="Why, for the UI to translate."
+    )
+    reason: str = Field(description="The detail, in English.")
 
 
 class ImageCatalog(BaseModel):
@@ -115,9 +160,13 @@ def _readable(name: str) -> Optional[Tuple[str, str]]:
     """(path without extension, extension) of a ZIP entry, None for a skipped one."""
     normalized = name.replace("\\", "/")
     parts = [part.strip() for part in normalized.split("/") if part.strip()]
-    if not parts or any(
-        part in (".", "..") or part.startswith(".") or part in _IGNORED_PARTS
-        for part in parts
+    if (
+        not parts
+        or parts[-1].lower() in _SYSTEM_FILES
+        or any(
+            part in (".", "..") or part.startswith(".") or part in _IGNORED_PARTS
+            for part in parts
+        )
     ):
         return None
     stem, extension = posixpath.splitext(parts[-1])
@@ -130,10 +179,35 @@ def _key(path: str) -> str:
     return path.strip().strip("/").lower()
 
 
+def _inline_entities(content: bytes) -> bytes:
+    """The SVG with its plain internal entities (Illustrator's namespaces) written
+    out and its DOCTYPE dropped. External, parameter or nested entities are refused."""
+    if b"<!ENTITY" not in content:
+        return content
+    doctype = _DOCTYPE.search(content)
+    if doctype is None:
+        raise NotAnImageError("entity declarations outside a DOCTYPE")
+    subset = doctype.group(1) or b""
+    declared = list(_ENTITY.finditer(subset))
+    leftover = re.sub(rb"<!--.*?-->", b"", _ENTITY.sub(b"", subset), flags=re.DOTALL)
+    if leftover.strip() or len(declared) > MAX_SVG_ENTITIES:
+        raise NotAnImageError("only plain internal entities are allowed")
+    values = {
+        m.group(1): m.group(2) if m.group(2) is not None else m.group(3)
+        for m in declared
+    }
+    body = content[: doctype.start()] + content[doctype.end() :]
+    if b"<!ENTITY" in body:
+        raise NotAnImageError("entity declarations outside the DOCTYPE")
+    inlined = _ENTITY_REF.sub(lambda m: values.get(m.group(1), m.group(0)), body)
+    if len(inlined) > 2 * len(content) + 65_536:
+        raise NotAnImageError("the SVG's entities expand too much")
+    return inlined
+
+
 def sanitize_svg(content: bytes) -> bytes:
     """The SVG without scripts, event handlers nor any external reference."""
-    if b"<!ENTITY" in content:
-        raise NotAnImageError("entity declarations are not allowed")
+    content = _inline_entities(content)
     parser = etree.XMLParser(
         resolve_entities=False, no_network=True, huge_tree=False, remove_pis=True
     )
@@ -207,8 +281,12 @@ def _decoded(raw: bytes, expected: str) -> Tuple[bytes, int, int, Optional[bytes
     with open_picture(raw) as image:
         if image.format != expected:
             raise NotAnImageError(f"not a {expected} file")
-        image.verify()
         width, height = image.size
+        if expected in _CONVERTED:
+            buffer = io.BytesIO()
+            image.convert("RGBA").save(buffer, format="PNG")
+            return buffer.getvalue(), width, height, None
+        image.verify()
     return raw, width, height, None
 
 
@@ -221,62 +299,89 @@ def prepare_image_library(content: bytes) -> Tuple[ImageCatalog, bytes]:
         raise ValueError("The image library is not a readable ZIP file") from exc
     catalog = ImageCatalog()
 
-    def reject(name: str, reason: str) -> None:
+    def reject(name: str, code: RejectionCode, reason: str) -> None:
         catalog.rejected_count += 1
         if len(catalog.rejected) < MAX_REJECTED_LISTED:
-            catalog.rejected.append(RejectedImage(name=name[:255], reason=reason))
+            catalog.rejected.append(
+                RejectedImage(name=name[:255], code=code, reason=reason)
+            )
 
-    seen: set[str] = set()
+    # Group the formats of one image first: its preferred one is tried first.
+    groups: Dict[str, List[Tuple[zipfile.ZipInfo, str, str]]] = {}
+    for info in archive.infolist():
+        readable = None if info.is_dir() else _readable(info.filename)
+        if readable is None:
+            continue
+        path, extension = readable
+        if extension not in _FORMATS:
+            reject(
+                info.filename,
+                "unsupported_format",
+                "unsupported format (JPEG, PNG, SVG, WebP or GIF only)",
+            )
+            continue
+        key = _key(path)
+        if key not in groups and len(groups) >= MAX_ENTRIES:
+            reject(
+                info.filename,
+                "too_many_images",
+                f"more than {MAX_ENTRIES} images in the ZIP",
+            )
+            continue
+        groups.setdefault(key, []).append((info, path, extension))
+
     pack_bytes = 0
     buffer = io.BytesIO()
     with archive, zipfile.ZipFile(buffer, "w", zipfile.ZIP_STORED) as pack:
-        entries = [info for info in archive.infolist() if not info.is_dir()]
-        for index, info in enumerate(entries):
-            readable = _readable(info.filename)
-            if readable is None:
-                continue
-            path, extension = readable
-            if index >= MAX_ENTRIES:
-                reject(info.filename, f"more than {MAX_ENTRIES} files in the ZIP")
-                continue
-            expected = _FORMATS.get(extension)
-            if expected is None:
-                reject(info.filename, "unsupported format (JPEG, PNG or SVG only)")
-                continue
-            if _key(path) in seen:
-                reject(info.filename, "another image has the same path")
-                continue
-            if info.file_size > MAX_IMAGE_BYTES:
-                reject(info.filename, "file larger than 20 MB")
-                continue
-            if pack_bytes + info.file_size > MAX_PACK_BYTES:
-                reject(info.filename, "the library exceeds 60 MB of images")
-                continue
-            try:
-                picture, width, height, source = _decoded(archive.read(info), expected)
-            except NotAnImageError as exc:
-                reject(info.filename, f"not a usable image: {exc}")
-                continue
-            except Exception as exc:  # noqa: BLE001 - one bad entry, not the library
-                reject(info.filename, f"unreadable: {type(exc).__name__}")
-                continue
-            number = f"{len(catalog.images):04d}"
-            member = number + (".png" if source is not None else extension)
-            pack.writestr(member, picture)
-            pack_bytes += len(picture)
-            if source is not None:
-                pack.writestr(number + ".svg", source)
-                pack_bytes += len(source)
-            seen.add(_key(path))
-            catalog.images.append(
-                LibraryImage(
-                    path=path,
-                    member=member,
-                    source=number + ".svg" if source is not None else None,
-                    width=width,
-                    height=height,
+        for candidates in groups.values():
+            candidates.sort(key=lambda candidate: _FORMAT_PREFERENCE[candidate[2]])
+            failures: List[Tuple[str, RejectionCode, str]] = []
+            for info, path, extension in candidates:
+                if info.file_size > MAX_IMAGE_BYTES:
+                    failures.append(
+                        (info.filename, "file_too_large", "file larger than 20 MB")
+                    )
+                    continue
+                if pack_bytes + info.file_size > MAX_PACK_BYTES:
+                    failures.append(
+                        (
+                            info.filename,
+                            "library_too_large",
+                            "the library exceeds 60 MB of images",
+                        )
+                    )
+                    continue
+                try:
+                    picture, width, height, source = _decoded(
+                        archive.read(info), _FORMATS[extension]
+                    )
+                except NotAnImageError as exc:
+                    failures.append((info.filename, "not_an_image", str(exc)))
+                    continue
+                except Exception as exc:  # noqa: BLE001 - one bad entry, not the library
+                    failures.append((info.filename, "unreadable", type(exc).__name__))
+                    continue
+                number = f"{len(catalog.images):04d}"
+                converted = source is not None or _FORMATS[extension] in _CONVERTED
+                member = number + (".png" if converted else extension)
+                pack.writestr(member, picture)
+                pack_bytes += len(picture)
+                if source is not None:
+                    pack.writestr(number + ".svg", source)
+                    pack_bytes += len(source)
+                catalog.images.append(
+                    LibraryImage(
+                        path=path,
+                        member=member,
+                        source=number + ".svg" if source is not None else None,
+                        width=width,
+                        height=height,
+                    )
                 )
-            )
+                failures = []  # another format of it made it: nothing to report
+                break
+            for name, code, reason in failures:
+                reject(name, code, reason)
     return catalog, buffer.getvalue()
 
 
@@ -315,25 +420,55 @@ def _parse_described(answer: str) -> Optional[_Described]:
 
 
 async def describe_images(
-    catalog: ImageCatalog, pack: bytes, vision: PreparationVisionPort
+    catalog: ImageCatalog,
+    pack: bytes,
+    vision: PreparationVisionPort,
+    budget_seconds: float = DESCRIBE_BUDGET_SECONDS,
 ) -> int:
     """Fill each image's description and keywords in place; returns how many were
     described. A failed picture keeps none and is still searchable by its name."""
     semaphore = asyncio.Semaphore(DESCRIBE_CONCURRENCY)
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + budget_seconds
+    out_of_time: List[str] = []
+
+    async def ask(image: LibraryImage) -> Optional[str]:
+        picture = await asyncio.to_thread(_for_vision, pack, image.member)
+        prompt = _DESCRIBE_PROMPT.format(path=image.path)
+        # The slot is held while waiting: a refusing quota slows every call down.
+        for delay in (*DESCRIBE_RETRY_DELAYS, None):
+            if loop.time() >= deadline:
+                out_of_time.append(image.path)
+                return None
+            try:
+                return await asyncio.wait_for(
+                    vision.describe(picture, prompt), DESCRIBE_TIMEOUT_SECONDS
+                )
+            except Exception as exc:  # noqa: BLE001 - one picture, not the library
+                if delay is None or loop.time() + delay >= deadline:
+                    logger.warning(
+                        "Vision description of %s failed: %s: %s",
+                        image.path,
+                        type(exc).__name__,
+                        exc,
+                    )
+                    return None
+                await asyncio.sleep(delay)
+        return None
 
     async def describe(image: LibraryImage) -> bool:
         async with semaphore:
             try:
-                picture = await asyncio.to_thread(_for_vision, pack, image.member)
-                answer = await asyncio.wait_for(
-                    vision.describe(picture, _DESCRIBE_PROMPT.format(path=image.path)),
-                    DESCRIBE_TIMEOUT_SECONDS,
-                )
-            except Exception:  # noqa: BLE001 - one picture, not the library
+                answer = await ask(image)
+            except Exception as exc:  # noqa: BLE001 - its thumbnail, not the library
                 logger.warning(
-                    "Vision description of %s failed", image.path, exc_info=True
+                    "Vision description of %s failed: %s",
+                    image.path,
+                    type(exc).__name__,
                 )
                 return False
+        if answer is None:
+            return False
         described = _parse_described(answer)
         if described is None:
             logger.warning("Vision description of %s is not usable JSON", image.path)
@@ -343,6 +478,12 @@ async def describe_images(
         return True
 
     results = await asyncio.gather(*(describe(i) for i in catalog.images))
+    if out_of_time:
+        logger.warning(
+            "Vision description stopped after %.0f s: %d images left undescribed",
+            budget_seconds,
+            len(out_of_time),
+        )
     return sum(results)
 
 
@@ -359,12 +500,32 @@ def _folded(text: str) -> str:
     return re.sub(r"[\s/_\-.,;:'\"()]+", " ", plain).strip()
 
 
+def _words(query: str) -> List[str]:
+    return [w for w in _folded(query).split() if w not in _STOPWORDS]
+
+
+def _text(image: LibraryImage) -> str:
+    return " ".join(
+        (
+            _folded(image.path),
+            _folded(" ".join(image.keywords)),
+            _folded(image.description or ""),
+        )
+    )
+
+
+def unmatched_words(image: LibraryImage, query: str) -> List[str]:
+    """The query's words this image does not match."""
+    text = _text(image)
+    return [w for w in _words(query) if w not in text]
+
+
 def search(
     images: List[LibraryImage], query: str, limit: int = MAX_SEARCH_RESULTS
 ) -> List[LibraryImage]:
     """The best matches of the query's words: the name and the keywords weigh
     more than the description; no match at all gives an empty list."""
-    words = [w for w in _folded(query).split() if w not in _STOPWORDS]
+    words = _words(query)
     if not words:
         return []
     scored: List[Tuple[int, int, LibraryImage]] = []

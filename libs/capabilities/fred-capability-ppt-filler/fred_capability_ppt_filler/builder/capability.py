@@ -475,38 +475,61 @@ async def start_analysis(
     return sha
 
 
-class ImageLibraryResponse(ImageCatalog):
-    """A prepared image library and the state of its newest upload."""
+class LibraryUpload(BaseModel):
+    """A ZIP not in use yet: being prepared, or failed."""
 
+    filename: str
     state: Optional[str] = None
     error: Optional[str] = None
-    filename: Optional[str] = None
+
+
+class ImageLibraryResponse(ImageCatalog):
+    """The library in use (its catalogue and file) and, apart, a newer upload."""
+
+    filename: Optional[str] = Field(
+        default=None, description="The ZIP of the library in use."
+    )
+    replacement: Optional[LibraryUpload] = None
+    max_upload_bytes: int = MAX_LIBRARY_UPLOAD_BYTES
+
+
+def _zip_name(item: Optional[Mapping[str, Any]]) -> Optional[str]:
+    names = [
+        asset.get("filename")
+        for asset in (item or {}).get("assets", [])
+        if asset.get("slot_key") == IMAGES_SLOT
+    ]
+    return names[0] if names and isinstance(names[0], str) else None
 
 
 async def _library_response(
     reader: CapabilityPreparationReader,
-    active: Optional[Mapping[str, Any]],
-    latest: Optional[Mapping[str, Any]],
+    item: Optional[Mapping[str, Any]],
+    candidate: Optional[Mapping[str, Any]] = None,
 ) -> ImageLibraryResponse:
+    """``item`` is in use once it succeeded; otherwise it is the replacement.
+    ``candidate`` is the platform's newer upload."""
+    active = item if (item or {}).get("state") == "succeeded" else None
+    pending = candidate if active is not None or candidate else item
     catalog = ImageCatalog()
     reference = (active or {}).get("result_reference")
-    if (active or {}).get("state") == "succeeded" and isinstance(reference, str):
+    if isinstance(reference, str):
         try:
             raw = await reader.read_sibling(reference, CATALOG_FILE)
             catalog = ImageCatalog.model_validate_json(raw)
         except FileNotFoundError:
-            pass
-    shown = latest or active or {}
-    names = [
-        asset.get("filename")
-        for asset in shown.get("assets", [])
-        if asset.get("slot_key") == IMAGES_SLOT
-    ]
+            logger.debug("Image catalogue %s is gone: none in use", reference)
+    pending_name = _zip_name(pending)
     return ImageLibraryResponse(
         **catalog.model_dump(),
-        state=shown.get("state") if names else None,
-        error=shown.get("error_detail") if names else None,
-        filename=names[0] if names else None,
+        filename=_zip_name(active),
+        replacement=LibraryUpload(
+            filename=pending_name,
+            state=(pending or {}).get("state"),
+            error=(pending or {}).get("error_detail"),
+        )
+        if pending_name
+        else None,
     )
 
 
@@ -562,7 +585,10 @@ def _build_router() -> APIRouter:
         assert manager is not None
         content = await file.read(MAX_LIBRARY_UPLOAD_BYTES + 1)
         if len(content) > MAX_LIBRARY_UPLOAD_BYTES:
-            raise HTTPException(status_code=413, detail="The ZIP exceeds 64 MB.")
+            raise HTTPException(
+                status_code=413,
+                detail=f"The ZIP exceeds {MAX_LIBRARY_UPLOAD_BYTES // (1024 * 1024)} MB.",
+            )
         await manager.upload_platform_candidate(
             PPT_BUILDER_CAPABILITY_ID,
             IMAGES_SLOT,
@@ -611,7 +637,7 @@ def _build_router() -> APIRouter:
         item = await shared.agent_status(
             team_id, instance_id, PPT_BUILDER_CAPABILITY_ID
         )
-        return await _library_response(shared, item, item)
+        return await _library_response(shared, item)
 
     @router.get(
         "/platform",

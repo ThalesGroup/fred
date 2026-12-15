@@ -97,6 +97,7 @@ from fred_capability_ppt_filler.builder.image_library import (
     IMAGES_SLOT,
     ImageLibrary,
     image_library,
+    unmatched_words,
 )
 from fred_capability_ppt_filler.builder.image_library import (
     search as search_library,
@@ -1491,7 +1492,7 @@ def build_search_images_tool(library: ImageLibrary) -> BaseTool:
                 f"No image matches '{query}'. Try other words, in French or English, or "
                 "build without this image; never make up an image id."
             )
-        return json.dumps(
+        listed = json.dumps(
             [
                 {
                     "id": image.id,
@@ -1502,6 +1503,15 @@ def build_search_images_tool(library: ImageLibrary) -> BaseTool:
             ],
             ensure_ascii=False,
         )
+        # A partial match must not pass for the image asked for.
+        missing = unmatched_words(found[0], query)
+        if missing:
+            return (
+                f"No image matches {', '.join(repr(w) for w in missing)}: these only "
+                "match the other words. Use one only if it fits, else build without "
+                "it or ask the user.\n" + listed
+            )
+        return listed
 
     return StructuredTool.from_function(
         coroutine=_search_images,

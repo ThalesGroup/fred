@@ -173,23 +173,42 @@ export type LibraryImageRead = {
 };
 export type RejectedImage = {
   name: string;
+  /** Why, for the UI to translate. */
+  code?:
+    | (
+        | "unsupported_format"
+        | "too_many_images"
+        | "file_too_large"
+        | "library_too_large"
+        | "not_an_image"
+        | "unreadable"
+      )
+    | null;
+  /** The detail, in English. */
   reason: string;
+};
+export type LibraryUpload = {
+  filename: string;
+  state?: string | null;
+  error?: string | null;
 };
 export type ImageLibraryResponse = {
   images?: LibraryImage[];
   rejected?: RejectedImage[];
   rejected_count?: number;
-  state?: string | null;
-  error?: string | null;
+  /** The ZIP of the library in use. */
   filename?: string | null;
+  replacement?: LibraryUpload | null;
+  max_upload_bytes?: number;
 };
 export type ImageLibraryResponseRead = {
   images?: LibraryImageRead[];
   rejected?: RejectedImage[];
   rejected_count?: number;
-  state?: string | null;
-  error?: string | null;
+  /** The ZIP of the library in use. */
   filename?: string | null;
+  replacement?: LibraryUpload | null;
+  max_upload_bytes?: number;
 };
 export type ValidationError = {
   loc: (string | number)[];
