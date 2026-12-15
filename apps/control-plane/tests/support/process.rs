@@ -819,11 +819,58 @@ async fn process_team_publication_project_instance_and_decisions() {
             Some("23514")
         );
     }
+    // Deleting a team process: an editor's call. The projects that apply it keep
+    // their copy, version and follow-up; the team no longer lists or offers it.
+    assert_eq!(
+        call("reader", "DELETE", base.clone(), Value::Null).await.0,
+        403
+    );
+    let kept = call("editor", "GET", instance.clone(), Value::Null).await;
+    assert_eq!(kept.0, 200, "{kept:?}");
     assert_eq!(
         call("editor", "DELETE", base.clone(), Value::Null).await.0,
         204
     );
-    assert_eq!(call("editor", "GET", base, Value::Null).await.0, 404);
+    assert_eq!(
+        call("editor", "GET", base.clone(), Value::Null).await.0,
+        404
+    );
+    assert_eq!(call("editor", "DELETE", base, Value::Null).await.0, 404);
+    let after = call("editor", "GET", instance.clone(), Value::Null).await;
+    assert_eq!(after.0, 200, "{after:?}");
+    assert_eq!(after.1, kept.1);
+    let listed = call(
+        "editor",
+        "GET",
+        format!("/spaces/{team}/processes"),
+        Value::Null,
+    )
+    .await;
+    assert!(
+        listed
+            .1
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|p| p["id"] != json!(id)),
+        "{listed:?}"
+    );
+    let offered = call(
+        "editor",
+        "GET",
+        format!("{instance}/available"),
+        Value::Null,
+    )
+    .await;
+    assert!(
+        offered
+            .1
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|p| p["definition_id"] != json!(id)),
+        "{offered:?}"
+    );
 }
 
 /// The process assistant: one platform agent per organization, provisioned on
@@ -946,12 +993,34 @@ async fn process_assistant_conversations_edit_their_draft() {
             .0,
         403
     );
+    // A process not created yet: the assistant, with no conversation; a team
+    // conversation still needs its process.
+    let unwritten = call(
+        "editor",
+        "GET",
+        format!("/spaces/{team}/process-assistant"),
+        Value::Null,
+    )
+    .await;
+    assert_eq!(unwritten.0, 200, "{unwritten:?}");
+    assert!(unwritten.1["session_id"].is_null());
     assert_eq!(
         call(
-            "editor",
+            "reader",
             "GET",
             format!("/spaces/{team}/process-assistant"),
             Value::Null
+        )
+        .await
+        .0,
+        403
+    );
+    assert_eq!(
+        call(
+            "editor",
+            "POST",
+            format!("/spaces/{team}/process-assistant/conversations"),
+            json!({"session_id": Uuid::new_v4()}),
         )
         .await
         .0,

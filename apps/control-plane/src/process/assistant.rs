@@ -305,7 +305,7 @@ async fn draft_in(
 #[derive(Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
 pub struct ProcessAssistantQuery {
-    /// The team process; omitted in a project.
+    /// The team process; omitted in a project, or for a team process not created yet.
     pub process_id: Option<Uuid>,
 }
 
@@ -353,6 +353,19 @@ pub(super) async fn get_process_assistant(
     ApiPath(space_id): ApiPath<Uuid>,
     ApiQuery(query): ApiQuery<ProcessAssistantQuery>,
 ) -> AppResult<Json<ProcessAssistant>> {
+    // A team process not written yet has no draft and no conversation: the editor
+    // only needs the assistant, and creates the draft with its first change.
+    if query.process_id.is_none() && !user.is_workload() {
+        let space =
+            authorization::authorize(&s.pool, &user.uid, space_id, Permission::Write).await?;
+        if space.kind == SpaceKind::Team {
+            let agent = ensure_agent(&s, &space).await?;
+            return Ok(Json(ProcessAssistant {
+                agent: summary(agent)?,
+                session_id: None,
+            }));
+        }
+    }
     let (space, draft) = draft_in(&s, &user, space_id, query.process_id).await?;
     let agent = ensure_agent(&s, &space).await?;
     let session_id: Option<Uuid> = sqlx::query_scalar(

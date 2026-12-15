@@ -3,9 +3,10 @@
 
 // The team process editor (F3, E2 when empty): the draft is saved as it is
 // edited, checked by the server on each save, and published as a new
-// immutable version through F5.
+// immutable version through F5. A new process exists only from its first
+// change, typed or asked of the assistant: opening and leaving creates nothing.
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import Button from "@shared/atoms/Button/Button";
@@ -19,6 +20,7 @@ import { useSpaceAccess } from "@core/hooks/useSpaceAccess";
 import type { ProcessDetail } from "../../../../slices/controlPlane/controlPlaneOpenApi";
 import {
   useListAgentInstancesQuery,
+  useProcessCreateMutation,
   useProcessGetQuery,
   useProcessListQuery,
   useProcessPublishMutation,
@@ -29,11 +31,27 @@ import { AssistantToggle, ProcessEditorHead, processEditorStatus } from "./Proce
 import { ProcessEditorPanel } from "./ProcessEditorPanel";
 import { useProcessAssistant } from "./useProcessAssistant";
 import { PublishProcessDialog } from "./PublishProcessDialog";
-import { diffProcesses, errorStatus, instanceDirectory } from "./processApi";
+import { NEW_PROCESS, diffProcesses, errorStatus, instanceDirectory } from "./processApi";
 import { parseProcessYaml } from "./processYaml";
 import type { ProcessDiagnostic } from "./processTypes";
 import { useDraftAutosave } from "./useDraftAutosave";
 import styles from "./ProcessPages.module.css";
+
+/** What the editor shows of a process not created yet. */
+const UNWRITTEN: ProcessDetail = {
+  agents: [],
+  description: null,
+  diagnostics: [],
+  draft_revision: 0,
+  draft_valid: false,
+  draft_yaml: "",
+  id: "",
+  key: null,
+  name: "",
+  published_yaml: null,
+  updated_at: "",
+  versions: [],
+};
 
 export default function ProcessEditorPage() {
   const { teamId = "", processId = "" } = useParams();
@@ -42,10 +60,18 @@ export default function ProcessEditorPage() {
   const { showSuccess, showWarn } = useToast();
   const { notifyApiError } = useApiErrorToast();
   const access = useSpaceAccess(teamId, "write");
-  const query = useProcessGetQuery({ spaceId: teamId, processId }, { refetchOnMountOrArgChange: true });
-  const summary = useProcessListQuery({ spaceId: teamId }).currentData?.find((item) => item.id === processId);
+  const isNew = processId === NEW_PROCESS;
+  const query = useProcessGetQuery({ spaceId: teamId, processId }, { skip: isNew, refetchOnMountOrArgChange: true });
   const teamAgents = useListAgentInstancesQuery({ spaceId: teamId }, { skip: !teamId });
   const [saveDraft] = useProcessSaveDraftMutation();
+  const [createDraft] = useProcessCreateMutation();
+  // The draft's id: the address's, or the one its first change created.
+  const [createdId, setCreatedId] = useState<string | null>(null);
+  const id = isNew ? createdId : processId;
+  const idRef = useRef(id);
+  idRef.current = id;
+  const creation = useRef<Promise<ProcessDetail> | null>(null);
+  const summary = useProcessListQuery({ spaceId: teamId }).currentData?.find((item) => item.id === id);
   const [publish, publication] = useProcessPublishMutation();
   const [info, setInfo] = useState<ProcessDetail | null>(null);
   const [yaml, setYaml] = useState<string | null>(null);
@@ -56,9 +82,41 @@ export default function ProcessEditorPage() {
   const [publishing, setPublishing] = useState(false);
   const [publishError, setPublishError] = useState<string>();
 
+  // Creates the draft once, with the text it starts from.
+  const ensureCreated = (text: string) => {
+    creation.current ??= createDraft({ spaceId: teamId, createProcessRequest: { yaml: text } })
+      .unwrap()
+      .then(
+        (detail) => {
+          setInfo(detail);
+          setCreatedId(detail.id);
+          return detail;
+        },
+        (error: unknown) => {
+          creation.current = null;
+          throw error;
+        },
+      );
+    return creation.current;
+  };
+
   const { engine, status } = useDraftAutosave(
-    (text, base) =>
-      saveDraft({ spaceId: teamId, processId, saveProcessDraftRequest: { yaml: text, base_revision: base } }).unwrap(),
+    async (text, base) => {
+      let target = idRef.current;
+      if (!target) {
+        // The first change creates the draft with it; a later one saves on it.
+        const first = creation.current === null;
+        const created = await ensureCreated(text);
+        if (first) return created;
+        target = created.id;
+        base ||= created.draft_revision;
+      }
+      return saveDraft({
+        spaceId: teamId,
+        processId: target,
+        saveProcessDraftRequest: { yaml: text, base_revision: base },
+      }).unwrap();
+    },
     {
       onSaved: (result) => setChecks({ valid: result.draft_valid, diagnostics: result.diagnostics }),
       onConflict: () => {
@@ -85,11 +143,45 @@ export default function ProcessEditorPage() {
   }
 
   const assistant = useProcessAssistant(engine, () => query.refetch().unwrap().then(load));
+  const yamlRef = useRef(yaml);
+  yamlRef.current = yaml;
+  // A first message to the assistant needs the draft it edits: it is created then.
+  const ensureProcessNow = async () => {
+    if (idRef.current) return idRef.current;
+    await engine.flush();
+    if (creation.current) return (await creation.current).id;
+    const text = yamlRef.current ?? "";
+    const created = await ensureCreated(text);
+    engine.reset(created.draft_revision);
+    if (yamlRef.current !== null && yamlRef.current !== text) engine.change(yamlRef.current, true);
+    return created.id;
+  };
+  const ensureProcessRef = useRef(ensureProcessNow);
+  ensureProcessRef.current = ensureProcessNow;
+  const ensureProcess = useCallback(() => ensureProcessRef.current(), []);
+
+  // A new process starts empty, without asking the server.
+  useEffect(() => {
+    if (isNew && info === null) {
+      setInfo(UNWRITTEN);
+      setYaml("");
+      setChecks({ valid: false, diagnostics: [] });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isNew]);
+  // Once created, the address names the draft: a reload or a link opens it.
+  useEffect(() => {
+    // The search read now: the assistant may have just named its conversation there.
+    if (isNew && createdId) {
+      navigate(`/team/${teamId}/processes/${createdId}${window.location.search}`, { replace: true });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [createdId]);
 
   // The server text is loaded once, from a fresh answer (a cached one may hold an
   // older draft revision); later answers come from saves and publications.
   useEffect(() => {
-    if (query.currentData && !query.isFetching && (info === null || info.id !== query.currentData.id)) {
+    if (!isNew && query.currentData && !query.isFetching && (info === null || info.id !== query.currentData.id)) {
       load(query.currentData);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -142,9 +234,10 @@ export default function ProcessEditorPage() {
   };
   const confirmPublish = async () => {
     try {
+      if (!id) return;
       const detail = await publish({
         spaceId: teamId,
-        processId,
+        processId: id,
         publishProcessRequest: { base_revision: engine.baseRevision },
       }).unwrap();
       load(detail);
@@ -210,7 +303,8 @@ export default function ProcessEditorPage() {
         {access.allowed && (
           <ProcessAssistantPanel
             spaceId={teamId}
-            processId={processId}
+            processId={id ?? undefined}
+            ensureProcess={ensureProcess}
             open={assistant.open}
             onClose={assistant.close}
             onBusyChange={assistant.onBusyChange}

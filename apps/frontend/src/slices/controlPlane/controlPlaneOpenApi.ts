@@ -4253,7 +4253,7 @@ export type ProcessAssociateApiArg = {
 export type ProcessAssistantGetApiResponse = /** status 200 undefined */ ProcessAssistant;
 export type ProcessAssistantGetApiArg = {
   spaceId: string;
-  /** The team process; omitted in a project. */
+  /** The team process; omitted in a project, or for a team process not created yet. */
   processId?: string;
 };
 export type ProcessAssistantCreateConversationApiResponse = /** status 200 undefined */

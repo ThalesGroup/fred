@@ -31,8 +31,10 @@ const SESSION_PARAM = "session";
 
 export interface ProcessAssistantPanelProps {
   spaceId: string;
-  /** The team process; omitted for a project's process. */
+  /** The team process; omitted for a project's process, or a team process not created yet. */
   processId?: string;
+  /** A team process not created yet: creates it before its first conversation, giving its id. */
+  ensureProcess?: () => Promise<string>;
   /** Folded, the panel stays mounted: its conversation survives. */
   open: boolean;
   onClose: () => void;
@@ -47,6 +49,7 @@ export interface ProcessAssistantPanelProps {
 export function ProcessAssistantPanel({
   spaceId,
   processId,
+  ensureProcess,
   open,
   onClose,
   onBusyChange,
@@ -58,7 +61,11 @@ export function ProcessAssistantPanel({
   const sessionId = searchParams.get(SESSION_PARAM);
   const spaces = useMySpacesQuery(undefined);
   const space = resolveAgentSpace(spaces.currentData, spaceId);
-  const assistant = useProcessAssistantGetQuery({ spaceId, processId }, { refetchOnMountOrArgChange: true });
+  // Read once for the draft the panel opened on: a new process created meanwhile
+  // keeps the conversation it just started, without a reload of the panel.
+  const [openedOn] = useState(processId);
+  const assistant = useProcessAssistantGetQuery({ spaceId, processId: openedOn }, { refetchOnMountOrArgChange: true });
+  const teamProcess = !!processId || !!ensureProcess;
   const [createConversation] = useProcessAssistantCreateConversationMutation();
   // On opening, the address shows the draft's stored conversation or none: an
   // address may carry another conversation (an earlier visit, another draft), and
@@ -113,12 +120,14 @@ export function ProcessAssistantPanel({
   useEffect(() => () => leaveRef.current?.(), []);
 
   const createSession = useCallback(
-    (sid: string) =>
-      createConversation({
+    async (sid: string) => {
+      const target = processId ?? (ensureProcess ? await ensureProcess() : null);
+      return createConversation({
         spaceId,
-        createProcessConversationRequest: { session_id: sid, process_id: processId ?? null },
-      }).unwrap(),
-    [createConversation, processId, spaceId],
+        createProcessConversationRequest: { session_id: sid, process_id: target },
+      }).unwrap();
+    },
+    [createConversation, ensureProcess, processId, spaceId],
   );
   const embedded = useMemo<EmbeddedChat | undefined>(
     () =>
@@ -130,7 +139,9 @@ export function ProcessAssistantPanel({
                 <span className={styles.welcomeTitle}>{t("rework.processes.assistant.welcomeTitle")}</span>
                 <span className={styles.welcomeText}>
                   {t(
-                    processId ? "rework.processes.assistant.welcomeTeam" : "rework.processes.assistant.welcomeProject",
+                    teamProcess
+                      ? "rework.processes.assistant.welcomeTeam"
+                      : "rework.processes.assistant.welcomeProject",
                   )}
                 </span>
               </div>
@@ -142,7 +153,7 @@ export function ProcessAssistantPanel({
             beforeTurn,
           }
         : undefined,
-    [assistant.currentData, createSession, onBusyChange, beforeTurn, processId, t],
+    [assistant.currentData, createSession, onBusyChange, beforeTurn, teamProcess, t],
   );
 
   const unavailable = assistant.isError || (!spaces.isFetching && spaces.currentData && !space);
