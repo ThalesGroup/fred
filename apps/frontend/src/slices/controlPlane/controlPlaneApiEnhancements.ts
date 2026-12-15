@@ -1521,6 +1521,7 @@ export const {
   useProcessCreateMutation,
   useProcessArchiveMutation,
   useProcessGetQuery,
+  useLazyProcessGetQuery,
   useProcessAssistantGetQuery,
   useProcessAssistantCreateConversationMutation,
   useProcessSaveDraftMutation,

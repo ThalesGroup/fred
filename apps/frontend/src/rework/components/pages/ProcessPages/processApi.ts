@@ -35,10 +35,10 @@ import type {
   ResolvedProcessAgent,
 } from "./processTypes";
 
-/** HTTP status of an RTK Query error, if any. */
 /** The editor's address for a team process not written yet: nothing exists until its first change. */
 export const NEW_PROCESS = "new";
 
+/** HTTP status of an RTK Query error, if any. */
 export const errorStatus = (error: unknown): number | undefined => {
   const status = error && typeof error === "object" && "status" in error ? error.status : undefined;
   return typeof status === "number" ? status : undefined;

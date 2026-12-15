@@ -22,6 +22,8 @@ const server = vi.hoisted(() => ({
   navigate: vi.fn(),
   assistant: {} as { ensureProcess?: () => Promise<string>; processId?: string },
   list: [] as unknown[],
+  revision: 0,
+  warn: vi.fn(),
 }));
 
 const detail = (id: string, yaml: string, revision: number) => ({
@@ -49,7 +51,7 @@ vi.mock("react-router-dom", () => ({
   useNavigate: () => server.navigate,
 }));
 vi.mock("@shared/molecules/Toast/ToastProvider", () => ({
-  useToast: () => ({ showWarn: vi.fn(), showSuccess: vi.fn() }),
+  useToast: () => ({ showWarn: server.warn, showSuccess: vi.fn() }),
 }));
 vi.mock("@core/hooks/useApiErrorToast.ts", () => ({ useApiErrorToast: () => ({ notifyApiError: vi.fn() }) }));
 vi.mock("@core/hooks/useSpaceAccess", () => ({ useSpaceAccess: () => ({ allowed: true, offered: true }) }));
@@ -57,15 +59,22 @@ vi.mock("../../../../slices/controlPlane/controlPlaneApiEnhancements", () => {
   const unwrapped = <T,>(value: () => Promise<T>) => ({ unwrap: value });
   return {
     useProcessListQuery: () => ({ currentData: server.list, isLoading: false, isError: false }),
-    useProcessGetQuery: (_args: unknown, options: { skip?: boolean }) => {
-      if (!options.skip) throw new Error("a new process is not read from the server");
-      return { currentData: undefined, isFetching: false, isError: false };
+    // Once the address names the draft, the server answers with what it holds.
+    useProcessGetQuery: ({ processId }: { processId: string }, options: { skip?: boolean }) => {
+      if (options.skip) return { currentData: undefined, isFetching: false, isError: false };
+      if (processId === "new") throw new Error("a new process is not read from the server");
+      return { currentData: detail(processId, "server: text\n", server.revision), isFetching: false, isError: false };
     },
+    useLazyProcessGetQuery: () => [
+      ({ processId }: { processId: string }) =>
+        unwrapped(async () => detail(processId, "server: text\n", server.revision)),
+    ],
     useListAgentInstancesQuery: () => ({ currentData: { items: [] } }),
     useProcessCreateMutation: () => [
       ({ createProcessRequest }: { createProcessRequest: { yaml: string } }) =>
         unwrapped(async () => {
           server.created.push(createProcessRequest.yaml);
+          server.revision = 1;
           return detail("created-1", createProcessRequest.yaml, 1);
         }),
       { isLoading: false },
@@ -79,12 +88,14 @@ vi.mock("../../../../slices/controlPlane/controlPlaneApiEnhancements", () => {
         saveProcessDraftRequest: { yaml: string; base_revision: number };
       }) =>
         unwrapped(async () => {
+          if (saveProcessDraftRequest.base_revision !== server.revision) throw { status: 409 };
           server.saves.push({
             id: processId,
             yaml: saveProcessDraftRequest.yaml,
             base: saveProcessDraftRequest.base_revision,
           });
-          return { draft_revision: saveProcessDraftRequest.base_revision + 1, draft_valid: false, diagnostics: [] };
+          server.revision += 1;
+          return { draft_revision: server.revision, draft_valid: false, diagnostics: [] };
         }),
       { isLoading: false },
     ],
@@ -131,6 +142,8 @@ beforeEach(() => {
   server.navigate.mockClear();
   server.assistant = {};
   server.list = [];
+  server.revision = 0;
+  server.warn.mockClear();
   container = document.createElement("div");
   document.body.appendChild(container);
   root = createRoot(container);
@@ -166,6 +179,34 @@ it("opens a new process without creating it, and creates it with the first chang
   expect(server.created).toHaveLength(1);
   expect(server.saves).toEqual([{ id: "created-1", yaml: "schema: 2\nkey: offer\n", base: 1 }]);
   await expect(server.assistant.ensureProcess!()).resolves.toBe("created-1");
+
+  // The address now names the draft: the same editor goes on, its text kept.
+  server.processId = "created-1";
+  act(() => root.render(<ProcessEditorPage />));
+  await settle();
+  expect(container.querySelector("textarea")?.value).toBe("schema: 2\nkey: offer\n");
+  type("schema: 2\nkey: offers\n");
+  await settle();
+  expect(server.saves[server.saves.length - 1]).toEqual({ id: "created-1", yaml: "schema: 2\nkey: offers\n", base: 2 });
+  expect(server.warn).not.toHaveBeenCalled();
+});
+
+it("keeps typing in order while the assistant creates the draft", async () => {
+  act(() => root.render(<ProcessEditorPage />));
+  await settle();
+  let created: Promise<string> = Promise.resolve("");
+  await act(async () => {
+    created = server.assistant.ensureProcess!();
+    const area = container.querySelector<HTMLTextAreaElement>("textarea[aria-label='draft']")!;
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(area, "schema: 2\n");
+    area.dispatchEvent(new Event("input", { bubbles: true }));
+    await created;
+  });
+  await settle();
+  await expect(created).resolves.toBe("created-1");
+  expect(server.created).toHaveLength(1);
+  expect(server.warn).not.toHaveBeenCalled();
+  expect(server.saves[server.saves.length - 1]?.yaml ?? server.created[0]).toBe("schema: 2\n");
 });
 
 it("creates the draft once for a first message to the assistant", async () => {
@@ -218,7 +259,7 @@ it("deletes a process after a confirmation saying its projects keep it", async (
   act(() => more.click());
   // The menu takes the focus; the tile does not open.
   const listbox = document.querySelector<HTMLElement>('[role="listbox"]')!;
-  expect(document.activeElement).toBe(listbox);
+  await vi.waitFor(() => expect(document.activeElement).toBe(listbox));
   expect(server.navigate).not.toHaveBeenCalled();
   act(() => {
     listbox.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));

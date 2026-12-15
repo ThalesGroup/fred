@@ -825,8 +825,42 @@ async fn process_team_publication_project_instance_and_decisions() {
         call("reader", "DELETE", base.clone(), Value::Null).await.0,
         403
     );
+    let team_lists = || async {
+        let listed = call(
+            "editor",
+            "GET",
+            format!("/spaces/{team}/processes"),
+            Value::Null,
+        )
+        .await;
+        assert_eq!(listed.0, 200, "{listed:?}");
+        listed
+            .1
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|p| p["id"] == json!(id))
+    };
+    let project_offers = || async {
+        let offered = call(
+            "editor",
+            "GET",
+            format!("{instance}/available"),
+            Value::Null,
+        )
+        .await;
+        assert_eq!(offered.0, 200, "{offered:?}");
+        offered
+            .1
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|p| p["definition_id"] == json!(id))
+    };
     let kept = call("editor", "GET", instance.clone(), Value::Null).await;
     assert_eq!(kept.0, 200, "{kept:?}");
+    assert!(team_lists().await);
+    assert!(project_offers().await);
     assert_eq!(
         call("editor", "DELETE", base.clone(), Value::Null).await.0,
         204
@@ -839,38 +873,8 @@ async fn process_team_publication_project_instance_and_decisions() {
     let after = call("editor", "GET", instance.clone(), Value::Null).await;
     assert_eq!(after.0, 200, "{after:?}");
     assert_eq!(after.1, kept.1);
-    let listed = call(
-        "editor",
-        "GET",
-        format!("/spaces/{team}/processes"),
-        Value::Null,
-    )
-    .await;
-    assert!(
-        listed
-            .1
-            .as_array()
-            .unwrap()
-            .iter()
-            .all(|p| p["id"] != json!(id)),
-        "{listed:?}"
-    );
-    let offered = call(
-        "editor",
-        "GET",
-        format!("{instance}/available"),
-        Value::Null,
-    )
-    .await;
-    assert!(
-        offered
-            .1
-            .as_array()
-            .unwrap()
-            .iter()
-            .all(|p| p["definition_id"] != json!(id)),
-        "{offered:?}"
-    );
+    assert!(!team_lists().await);
+    assert!(!project_offers().await);
 }
 
 /// The process assistant: one platform agent per organization, provisioned on

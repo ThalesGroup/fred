@@ -20,6 +20,7 @@ import { useSpaceAccess } from "@core/hooks/useSpaceAccess";
 import type { ProcessDetail } from "../../../../slices/controlPlane/controlPlaneOpenApi";
 import {
   useListAgentInstancesQuery,
+  useLazyProcessGetQuery,
   useProcessCreateMutation,
   useProcessGetQuery,
   useProcessListQuery,
@@ -65,6 +66,7 @@ export default function ProcessEditorPage() {
   const teamAgents = useListAgentInstancesQuery({ spaceId: teamId }, { skip: !teamId });
   const [saveDraft] = useProcessSaveDraftMutation();
   const [createDraft] = useProcessCreateMutation();
+  const [fetchDraft] = useLazyProcessGetQuery();
   // The draft's id: the address's, or the one its first change created.
   const [createdId, setCreatedId] = useState<string | null>(null);
   const id = isNew ? createdId : processId;
@@ -121,11 +123,7 @@ export default function ProcessEditorPage() {
       onSaved: (result) => setChecks({ valid: result.draft_valid, diagnostics: result.diagnostics }),
       onConflict: () => {
         showWarn({ summary: t("rework.processes.editor.conflict") });
-        void query
-          .refetch()
-          .unwrap()
-          .then(load)
-          .catch(() => undefined);
+        reload().catch(() => undefined);
       },
       onError: (error) =>
         notifyApiError(error, {
@@ -142,19 +140,23 @@ export default function ProcessEditorPage() {
     setChecks({ valid: detail.draft_valid, diagnostics: detail.diagnostics });
   }
 
-  const assistant = useProcessAssistant(engine, () => query.refetch().unwrap().then(load));
+  // The server's draft again; by its id, read fresh, as the address may still say "new".
+  const reload = () => {
+    const target = idRef.current;
+    if (!target) return Promise.resolve();
+    return fetchDraft({ spaceId: teamId, processId: target }, false).unwrap().then(load);
+  };
+  const assistant = useProcessAssistant(engine, reload);
   const yamlRef = useRef(yaml);
   yamlRef.current = yaml;
-  // A first message to the assistant needs the draft it edits: it is created then.
+  // A first message to the assistant needs the draft it edits: the autosave creates
+  // it, as for a first change, so typing meanwhile saves on it in order.
   const ensureProcessNow = async () => {
     if (idRef.current) return idRef.current;
+    if (!creation.current) engine.change(yamlRef.current ?? "", true);
     await engine.flush();
-    if (creation.current) return (await creation.current).id;
-    const text = yamlRef.current ?? "";
-    const created = await ensureCreated(text);
-    engine.reset(created.draft_revision);
-    if (yamlRef.current !== null && yamlRef.current !== text) engine.change(yamlRef.current, true);
-    return created.id;
+    if (!creation.current) throw new Error("The process could not be created.");
+    return (await creation.current).id;
   };
   const ensureProcessRef = useRef(ensureProcessNow);
   ensureProcessRef.current = ensureProcessNow;
@@ -259,7 +261,8 @@ export default function ProcessEditorPage() {
         title={definition?.name || info.name || t("rework.processes.editor.untitled")}
         status={processEditorStatus(t, {
           invalid: yaml.trim() !== "" && !(definition && checks.valid),
-          saveStatus: access.allowed ? status : undefined,
+          // Nothing to say before the draft exists.
+          saveStatus: access.allowed && id ? status : undefined,
           assistantBusy: assistant.busy,
         })}
         leading={

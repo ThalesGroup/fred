@@ -108,6 +108,7 @@
 }
 
 .name {
+  display: block;
   overflow: hidden;
   font: var(--font-title-small);
   text-overflow: ellipsis;

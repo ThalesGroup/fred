@@ -22,7 +22,7 @@ import {
   useProcessListQuery,
 } from "../../../../slices/controlPlane/controlPlaneApiEnhancements";
 import { ProcessList } from "./ProcessList";
-import { NEW_PROCESS } from "./processApi";
+import { NEW_PROCESS, errorStatus } from "./processApi";
 import styles from "./ProcessPages.module.css";
 
 export default function TeamProcessesPage() {
@@ -46,6 +46,12 @@ export default function TeamProcessesPage() {
       setDeleting(null);
       showSuccess({ summary: t("rework.processes.list.deleted") });
     } catch (error) {
+      // Someone deleted it already: done, and the list catches up.
+      if (errorStatus(error) === 404) {
+        setDeleting(null);
+        void list.refetch();
+        return;
+      }
       notifyApiError(error, {
         summary: t("rework.processes.errors.delete"),
         fallbackDetail: t("rework.processes.errors.retry"),
