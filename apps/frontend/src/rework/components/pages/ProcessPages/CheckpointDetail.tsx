@@ -325,7 +325,7 @@ export function CheckpointDetail({
             <>
               <ButtonGroup
                 size="small"
-                color="success"
+                color="primary"
                 variant="radio"
                 fullWidth
                 aria-label={t("rework.processes.checkpoint.outcome")}
@@ -333,7 +333,6 @@ export function CheckpointDetail({
                 onSelectedIndexChange={(index) => setOutcome(OUTCOMES[index])}
                 items={OUTCOMES.map((item) => ({
                   label: t(`rework.processes.actions.${item}`),
-                  color: OUTCOME_COLORS[item],
                   selectedColor: OUTCOME_COLORS[item],
                 }))}
               />

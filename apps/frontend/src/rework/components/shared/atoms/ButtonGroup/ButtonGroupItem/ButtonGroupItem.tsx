@@ -32,8 +32,8 @@ export interface ButtonGroupItemProps extends ComponentPropsWithRef<"button"> {
    * color (success/secondary/error) rather than one color for the whole
    * group. Falls back to the group-level `color` when omitted. */
   color?: ColorTheme;
-  /** Fills this item with success or error instead of secondary-container
-   * while it is selected, e.g. an Enabled/Disabled pick. */
+  /** Fills this item with success-container or error-container instead of
+   * secondary-container while it is selected, e.g. a Go / No-Go pick. */
   selectedColor?: Extract<ColorTheme, "success" | "error">;
 }
 
