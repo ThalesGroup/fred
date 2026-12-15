@@ -189,6 +189,11 @@
   height: 1px;
 }
 
+/* The links on either side of a checkpoint diamond are half as long. */
+.connectorShort {
+  width: var(--spacing-s);
+}
+
 /* A phase card followed by its checkpoint, on one line of its column. */
 .slot {
   display: flex;

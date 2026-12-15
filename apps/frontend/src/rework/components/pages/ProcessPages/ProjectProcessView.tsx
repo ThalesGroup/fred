@@ -543,7 +543,7 @@ export function ProjectProcessView({
     const label = `${phase.checkpoint.name} · ${t(`rework.processes.checkpoint.state.${current}`)}`;
     return (
       <>
-        <span className={styles.connector} aria-hidden="true" />
+        <span className={`${styles.connector} ${styles.connectorShort}`} aria-hidden="true" />
         <button
           type="button"
           className={styles.checkpointNode}
@@ -786,7 +786,16 @@ export function ProjectProcessView({
         <div ref={strip} className={styles.strip}>
           {columns.map((column, index) => (
             <Fragment key={column[0].key}>
-              {index > 0 && <span className={styles.connector} aria-hidden="true" />}
+              {index > 0 && (
+                <span
+                  className={
+                    columns[index - 1].some((phase) => phase.checkpoint)
+                      ? `${styles.connector} ${styles.connectorShort}`
+                      : styles.connector
+                  }
+                  aria-hidden="true"
+                />
+              )}
               <div className={styles.column}>
                 {column.map((phase) => (
                   <span key={phase.key} className={styles.slot}>
@@ -801,7 +810,14 @@ export function ProjectProcessView({
               </div>
             </Fragment>
           ))}
-          <span className={styles.connector} aria-hidden="true" />
+          <span
+            className={
+              columns[columns.length - 1]?.some((phase) => phase.checkpoint)
+                ? `${styles.connector} ${styles.connectorShort}`
+                : styles.connector
+            }
+            aria-hidden="true"
+          />
           <div className={styles.column}>
             {/* The end is a milestone, not a phase: a circle whose colour carries the
                 process status, which the label spells out for assistive tech. */}
