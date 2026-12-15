@@ -49,6 +49,19 @@ The editor shows the same process in two ways, chosen at the top:
   and the only thing that holds the work back: until one is decided Go, the
   phases after it are locked. Phases run in parallel meet at a single
   decision point.
+- An activity can hold others, two levels at most under a phase. Each gets a
+  number that follows the order of the text: 1 for the first phase, 1.2 for
+  its second activity, 1.2.1 for the first activity inside that one. The
+  activities of a phase have no order, except those that follow others: their
+  card then says "After 1.2.1". It is a suggested order, never a lock.
+- A phase without activities is worked on as an activity is: it carries its
+  own advised agents and deliverables.
+- A phase or an activity can name a **lead** and **contributors** among the
+  process roles; they show on its card.
+- The **description** fits in one or two sentences, for the card. The
+  **guidance** holds the whole know-how: what is expected, pitfalls, quality
+  criteria. The process and each phase, activity, decision point and role can
+  have its own; it stays folded on screen and agents read it before working.
 - A decision between two phases becomes a decision point. A review held
   during a phase becomes an activity named like the meeting, for example
   "Business and financial review", with the minutes as its deliverable.

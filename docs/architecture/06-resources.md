@@ -115,10 +115,21 @@ for the supported journey and limits.
 
 ## Business processes (schema 2)
 
-A business process is one YAML document with fixed levels: roles, phases with
-the phases or checkpoints they follow (`needs`), activities with tasks, optional
-inputs and deliverables, optional checkpoints between phases, and optional
-completion criteria and final deliverables. A process guides people and agents
+A business process is one YAML document: roles, phases with the phases or
+checkpoints they follow (`needs`), activities, optional checkpoints between
+phases, and optional completion criteria and final deliverables. Phases and
+activities share one work shape (name, short `description`, Markdown
+`guidance`, `owner` and `contributors` role keys, agent, inputs, deliverables,
+nested `activities`); a phase adds `optional`, an activity `required`.
+Activities nest at most two levels under a phase. Work without activities is a
+leaf, the only thing people act on, a phase included; a parent carries no agent,
+inputs nor deliverables and reads its status from its children. Keys are unique
+across phases, activities and checkpoints. Numbers (`1`, `1.2`, `1.2.1`) come
+from the YAML order and are never stored. An activity's `needs` names activities
+beside it (same parent) that come first: an order shown as "after 1.2", validated
+against cycles, never a lock. `guidance`, also on the process, checkpoints and
+roles, holds the know-how agents read (20,000 characters at most); the light
+state tools leave it out. A process guides people and agents
 and shares progress; checkpoints are the only decisions it records and the only
 thing that holds work back. The text is the single source:
 Control Plane stores it verbatim, comments included, and validates it on every
@@ -136,10 +147,12 @@ draft is saved but cannot be published or applied.
   works on, a draft it adjusts, role assignments, stored facts (activities
   finished, skipped or started, checkpoint decisions, deliverable links), a state
   revision and its language. Statuses shown in the UI are derived, never stored
-  (only the process status is denormalized for lists): an activity is in progress
+  (only the process status is denormalized for lists): a leaf is in progress
   once started from its card, once a deliverable is linked or once a document
-  sits in its deliverables folder, whoever saved it; a phase reads its status from
-  its activities. Nothing changed in a team reaches a project without an explicit
+  sits in its deliverables folder, whoever saved it. A parent, phase or
+  activity, reads its status from its children: to do while all are, done once
+  every owed child is done or skipped with one done, skipped when all were
+  skipped, in progress otherwise. Nothing changed in a team reaches a project without an explicit
   association.
 - `process_event` is the immutable journal. Each decision carries a request id,
   unique per project, so a retried request returns the current state.
@@ -155,8 +168,8 @@ on one checkpoint that needs them all. Validation refuses cycles, unknown keys
 and requirements nothing upstream produces. A checkpoint can be decided at any
 time: its `requires` are shown to the committee with those not linked yet, never
 in its way. Until a checkpoint is decided Go or Go with conditions, every phase
-downstream of it through `needs` is locked: the domain refuses finishing,
-skipping, starting, reopening its activities and linking their deliverables
+downstream of it through `needs` is locked with all its work at any depth: the
+domain refuses finishing, skipping, starting, reopening its leaves and linking their deliverables
 (409 Conflict, also through the project MCP tools), and the view lists the
 checkpoints holding each phase (`locked_by`). A phase following another without
 a checkpoint is never locked; checkpoints themselves and expected documents are
@@ -179,10 +192,14 @@ are dropped, and the leftover activities of a decided phase become skipped so
 the phase still reads done. Migration 0012 maps the former `to_validate` status
 to `done`; old journal kinds stay readable. A pasted YAML still holding a retired
 key is rejected by `deny_unknown_fields` with a message saying what changed.
+The same upgrade renames the retired `context` key of phases and activities to
+`guidance` in place, values and comments kept. Migration 0013 merges each
+instance's folder and Wiki page maps, formerly split by phase and activity, into
+one `work` map keyed like the process.
 
-An activity receives every deliverable of a done activity or decided checkpoint
-upstream (phases and checkpoints it transitively needs, other activities of its
-phase) and every linked expected document. Declared `inputs` narrow that set and require each entry; only they
+A leaf receives every deliverable of done work or a decided checkpoint upstream
+(any other leaf of its phase, at any depth, and the phases and checkpoints its
+phase transitively needs, never itself) and every linked expected document. Declared `inputs` narrow that set and require each entry; only they
 signal a missing input. The `fred-business-process` library computes this once
 for the view, the project MCP tool and the warnings.
 
@@ -210,7 +227,8 @@ checkpoints after it; it never vetoes an action: at the page size limit the
 platform drops its own oldest lines, never people's text, and otherwise skips
 the line, the journal remaining the record.
 
-What the platform writes in the project's content (each activity's inputs and
+What the platform writes in the project's content (a folder per phase and
+activity, nested and numbered like the process, each leaf's inputs and
 deliverables folders, the `Decisions` folder holding one folder per checkpoint
 with deliverables, the follow-up section and its lines) is in the process's
 language, French or English. The association fixes it: the language the person
@@ -221,6 +239,12 @@ never renames those folders into another language and a page never mixes two
 languages; agents created at an application are drafted in it too. Follow-up
 lines are dated in the Europe/Paris time zone, whoever reads the page, so one
 page shows one calendar.
+
+The project MCP offers `read_process_state`, the light view with numbers,
+statuses, `after` orders, inputs and deliverables, and `read_process_element`:
+one phase, activity, checkpoint or role in full, with its guidance, the guidance
+of the process and of what holds it, its owner, contributor or deciding roles,
+and its inputs, deliverables and children.
 
 An agent with the project process capability files a deliverable the same way as
 documents: it saves a copy into the activity's deliverables folder, then proposes to

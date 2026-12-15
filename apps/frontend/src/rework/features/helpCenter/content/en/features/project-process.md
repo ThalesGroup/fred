@@ -29,8 +29,9 @@ stay without a member: the decisions it owns wait until someone is
 assigned. Roles can be changed later with **Edit roles**.
 
 Associating also creates a folder per phase and per activity in the project's
-documents, each activity with an **Inputs** and a **Deliverables** folder, and
-a Wiki page per phase. When a decision point has deliverables of its own,
+documents, arranged and numbered like the process. Each piece of work without
+activities, activity or phase, has an **Inputs** and a **Deliverables**
+folder. A Wiki page is created per phase. When a decision point has deliverables of its own,
 such as minutes, they go in a folder named after it, under **Decisions**.
 These folders and the Wiki follow-up are written in the
 language of the person who associates the process: in French, the folders are
@@ -49,7 +50,13 @@ by the team does not change it.
 The process guides the work and shows where it stands. Only one thing holds
 it back: a decision point not yet decided Go locks the phases after it (see
 below). The **Process** tab of the Overview shows the phases in order. Click a
-phase to see its activities. For each activity:
+phase to see its activities, each preceded by its number (1.2, 1.2.1). An
+activity that holds others shows their cards inside its own; its state comes
+from them and it has no button. A phase without activities shows its own work
+directly, as an activity does. When the process names them, a card also shows
+the **lead** and **contributors**, and "After 1.1" for an activity that
+follows another: a suggested order, never a lock. The folded **Guidance**
+opens with a click. For each activity without activities:
 
 - its state, at the top of the card: **To do**, **In progress**, **Done** or
   **Skipped**. An activity moves to **In progress** by itself, as soon as its
@@ -70,8 +77,10 @@ phase to see its activities. For each activity:
   follow-up** notes it with the date and the person's name.
 
 A card shows only what exists: an activity without an advised agent or
-deliverable has no empty block. A phase is **Done** once its required
-activities are done or skipped; an optional phase nobody started is not owed.
+deliverable has no empty block. A phase, like an activity that
+holds others, is **Done** once its required activities are done or skipped
+with at least one done, and **Skipped** when all were skipped. An optional
+phase nobody started is not owed.
 
 A review within a phase, for example a meeting to review the proposal, is an
 activity like any other: its deliverable is the minutes.
@@ -101,7 +110,7 @@ diamond: its detail shows under the phases, in place of a phase's:
 The committee decides when it meets, at any time. Until a decision point is
 decided **Go** or **Go with conditions**, the phases after it are **locked**:
 a padlock replaces their state, and its tooltip names the decision awaited. A
-locked phase still opens to read its activities, but they cannot be finished,
+locked phase still opens to read its activities, but at no level can they be finished,
 skipped, have their agent launched or their deliverables linked. A No-Go shows
 a **Process stopped** banner and the following phases stay locked. A phase
 that follows another with no decision point between them is never locked. The

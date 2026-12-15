@@ -47,6 +47,13 @@ validated to done, drops phase decisions and the final validation, and marks the
 leftover activities of a decided phase skipped so it still reads done. Journal rows of
 former event kinds stay readable.
 
+Migration `0013_process_work` merges each project process's Resources folder map and
+Wiki page map, formerly split into `phases` and `activities`, into one `work` map keyed
+by phase or activity key (keys are unique across the process); it is idempotent. After
+it, `initialize-schema` renames the retired `context` key of phases and activities to
+`guidance` in every stored process YAML, values and comments kept, and bumps the
+revisions it touches.
+
 Behavior changes:
 
 - A team edits and publishes processes; a project applies one and follows its phases,
@@ -69,11 +76,21 @@ Behavior changes:
 - A checkpoint may declare its own `deliverables` (its minutes, for one), filed in a
   folder named after it under a top-level `Decisions` folder created on apply, linked
   like an activity's and usable by later phases. A decision no longer takes a document.
-- An activity receives every deliverable of a done upstream activity or decided upstream
-  checkpoint and every linked expected document; declared `inputs` narrow and require
-  that set.
-- A pasted YAML with `review_by` or `completion.by` is rejected with a message saying
-  the key was retired.
+- Activities nest up to two levels under a phase and are numbered from the YAML order
+  (`1`, `1.2`, `1.2.1`). Work without activities, a phase included, is what people act
+  on; a parent reads its status from its children: done once every owed child is done
+  or skipped with one done, skipped when all were skipped (an all-skipped phase used to
+  read done), in progress otherwise. A checkpoint lock covers a phase's whole work.
+- Phases, activities, checkpoints, roles and the process take a Markdown `guidance`
+  (20,000 characters at most), shown folded in the UI and returned by the new
+  `read_process_element` MCP tool, never by `read_process_state`. Phases and activities
+  take an `owner` and `contributors` (role keys), and an activity a `needs` naming the
+  activities beside it that come first: an order shown as "after 1.2", never a lock.
+- A leaf receives every deliverable of done work elsewhere in its phase or of upstream
+  phases and decided checkpoints, and every linked expected document; declared `inputs`
+  narrow and require that set.
+- A pasted YAML with `review_by`, `completion.by` or `context` is rejected with a
+  message saying the key was retired.
 
 ## Validation
 

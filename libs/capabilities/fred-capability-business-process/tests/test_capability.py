@@ -129,5 +129,8 @@ async def test_project_process_contract_names_activities_by_number():
     await middleware.awrap_model_call(request, handler)
     tools = received[0].system_prompt.split("<tools>", 1)[1]
     assert '"1.2" is the second' in tools
+    # Guidance lives in the element tool, read before working on an activity.
+    assert "read_process_element" in tools and "It holds no guidance." in tools
+    assert "never a lock" in tools
     assert "save_to_folder" in tools and "propose_deliverable_link" in tools
     assert "file_deliverable" not in tools

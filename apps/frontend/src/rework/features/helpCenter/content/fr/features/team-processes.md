@@ -52,6 +52,22 @@ L'éditeur montre le même processus de deux façons, à choisir en haut :
   travail : tant que l'un n'est pas décidé Go, les phases qui le suivent sont
   verrouillées. Des phases menées en parallèle se rejoignent sur un seul
   point de décision.
+- Une activité peut en regrouper d'autres, sur deux niveaux au plus sous une
+  phase. Chacune porte un numéro qui suit l'ordre du texte : 1 pour la
+  première phase, 1.2 pour sa deuxième activité, 1.2.1 pour la première
+  activité de celle-ci. Les activités d'une phase n'ont pas d'ordre, sauf
+  celles qui en suivent d'autres : leur carte indique alors « Après 1.2.1 ».
+  C'est un ordre conseillé, jamais un verrou.
+- Une phase sans activités se travaille comme une activité : elle porte
+  elle-même ses agents conseillés et ses livrables.
+- Une phase ou une activité peut nommer un **pilote** et des
+  **contributeurs**, parmi les rôles du processus ; ils s'affichent sur sa
+  carte.
+- La **description** tient en une ou deux phrases, pour la carte. Les
+  **consignes** contiennent tout le savoir-faire : ce qui est attendu, les
+  pièges, les critères de qualité. Le processus, chaque phase, activité, point
+  de décision et rôle peut avoir les siennes ; elles restent repliées à
+  l'écran et les agents les lisent avant de travailler.
 - Une décision entre deux phases devient un point de décision. Une revue tenue
   au cours d'une phase devient une activité nommée comme la réunion, par
   exemple « Revue business et financière », avec le compte rendu pour

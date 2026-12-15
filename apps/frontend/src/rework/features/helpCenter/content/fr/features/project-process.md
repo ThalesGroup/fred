@@ -30,8 +30,9 @@ attendront qu'on l'attribue. Les rôles se modifient ensuite avec **Éditer les
 rôles**.
 
 L'association crée aussi un dossier par phase et par activité dans les
-documents du projet, chaque activité avec un dossier **Entrants** et un dossier
-**Livrables**, et une page Wiki par phase. Quand un point de décision a ses
+documents du projet, rangés comme le processus et numérotés comme lui. Chaque
+travail sans activités, activité ou phase, a un dossier **Entrants** et un
+dossier **Livrables**. Une page Wiki est créée par phase. Quand un point de décision a ses
 propres livrables, comme un compte rendu, ils se rangent dans un dossier à son
 nom, sous **Décisions**. Ces dossiers et le suivi dans le
 Wiki sont écrits dans la langue de la personne qui associe le processus : en
@@ -50,8 +51,15 @@ version publiée par l'équipe ne la change pas.
 Le processus guide le travail et montre où il en est. Une seule chose le
 retient : un point de décision pas encore décidé Go verrouille les phases qui
 le suivent (voir plus bas). L'onglet **Processus** de la Vue d'ensemble montre
-les phases dans l'ordre. Cliquez une phase pour voir ses activités. Pour
-chaque activité :
+les phases dans l'ordre. Cliquez une phase pour voir ses activités, chacune
+précédée de son numéro (1.2, 1.2.1). Une activité qui en regroupe d'autres
+montre leurs cartes à l'intérieur de la sienne ; son état vient d'elles et elle
+n'a pas de bouton. Une phase sans activités affiche directement son propre
+travail, comme une activité. Une carte indique aussi, quand le processus les
+nomme, le **pilote** et les **contributeurs**, et « Après 1.1 » pour une
+activité qui en suit une autre : un ordre conseillé, jamais un verrou. Les
+**Consignes**, repliées, s'ouvrent d'un clic. Pour chaque activité sans
+activités :
 
 - son état, en haut de la carte : **À faire**, **En cours**, **Terminée** ou
   **Ignorée**. Une activité passe **En cours** d'elle-même, dès qu'on lance
@@ -72,9 +80,10 @@ chaque activité :
   automatique** le note avec la date et le nom de la personne.
 
 Une carte n'affiche que ce qui existe : une activité sans agent conseillé ni
-livrable n'a pas de bloc vide. Une phase est **Terminée** quand ses activités
-obligatoires sont terminées ou ignorées ; une phase facultative que personne
-n'a commencée n'est pas due.
+livrable n'a pas de bloc vide. Une phase, comme une activité qui en regroupe
+d'autres, est **Terminée** quand ses activités obligatoires sont terminées ou
+ignorées, l'une au moins terminée ; **Ignorée** quand toutes ont été ignorées.
+Une phase facultative que personne n'a commencée n'est pas due.
 
 Une relecture au sein d'une phase, par exemple une réunion de relecture du
 mémoire, est une activité comme les autres : son livrable est le compte rendu.
@@ -107,7 +116,7 @@ Le comité décide quand il se réunit, à tout moment. Tant qu'un point de
 décision n'est pas décidé **Go** ou **Go sous conditions**, les phases qui le
 suivent sont **verrouillées** : un cadenas remplace leur état, et son
 info-bulle nomme la décision attendue. Une phase verrouillée s'ouvre toujours
-pour lire ses activités, mais on ne peut ni les terminer, ni les ignorer, ni
+pour lire ses activités, mais on ne peut, à aucun niveau, ni les terminer, ni les ignorer, ni
 lancer leur agent, ni relier leurs livrables. Un No-Go affiche un bandeau
 **Processus arrêté** et les phases suivantes restent verrouillées. Une phase
 qui en suit une autre sans point de décision entre les deux n'est jamais

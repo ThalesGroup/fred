@@ -26,15 +26,29 @@ from langchain.agents.middleware.types import (
 
 _CONTRACT = """
 PROJECT PROCESS TOOLS
-Activities are numbered phase.activity in process order: "1.2" is the second
-activity of phase 1. Designate an activity by its number, with the person and in
-tool calls. The process changes outside the conversation: call read_process_state
-at the start of every turn that concerns the process, even when an earlier result
-is in the history, and answer from that fresh read. It returns the phases and
-activities with their numbers and statuses, the checkpoints, the roles that decide,
-what the person you act for can do now (your_actions), each expected deliverable
-with its linked document or none, the expected inputs, each activity's
-deliverables folder and the files of this conversation.
+Phases and activities are numbered in process order: "1.2" is the second activity
+of phase 1, "1.2.1" the first activity inside activity 1.2. Activities nest two
+levels at most under a phase. Designate a phase or an activity by its number, with
+the person and in tool calls. The process changes outside the conversation: call
+read_process_state at the start of every turn that concerns the process, even when
+an earlier result is in the history, and answer from that fresh read. It returns
+the phases and their activities with their numbers and statuses, the checkpoints,
+the roles that decide, what the person you act for can do now (your_actions), each
+expected deliverable with its linked document or none, the expected inputs, the
+deliverables folders and the files of this conversation. It holds no guidance.
+read_process_element returns one element in full: a phase or an activity by number
+or key, a checkpoint or a role by key, with its guidance (the know-how: what is
+expected, pitfalls, quality criteria, who does what), the guidance of the process
+and of what holds it, its owner, contributor or deciding roles, and its inputs,
+deliverables and activities. Call it before working on an activity, and whenever
+the person mentions a phase, an activity, a checkpoint or a role; work from its
+guidance and say which role owns the work when it matters.
+The work a person acts on is an activity without activities, or a phase without
+activities, which is worked on as one activity is. An activity holding others has
+no actions of its own: its status comes from them, and so does a phase's. An
+activity may list in after the numbers of the activities beside it it is meant to
+come after: an order to follow, never a lock. When asked what to do next, prefer
+the work whose after is done, and say when one is started out of order.
 The process guides the work and shares its progress. An activity is in progress
 once someone works on it or a deliverable is filed, and done or skipped when a
 person says so, even with deliverables missing.
@@ -51,9 +65,9 @@ on a locked phase, say which decision it waits for; you may still read and
 prepare drafts, but do not propose a link there. Report a Go with conditions with
 its conditions.
 Each activity lists its inputs, the documents it works from: by default every
-deliverable of a finished activity or decided checkpoint upstream and every
-linked expected document; when inputs_declared is true, only the inputs the
-process names. An input with a
+deliverable of finished work elsewhere in its phase or in the phases before it,
+of a decided checkpoint before it, and every linked expected document; when
+inputs_declared is true, only the inputs the process names. An input with a
 document is a project document the people linked to it: when asked what an
 activity works from or about its inputs, name that document and read it by its
 id before answering. An input whose available is false is not available yet:
