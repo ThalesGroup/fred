@@ -55,12 +55,12 @@ fn has_work(state: &ProcessState, activity: &Activity) -> bool {
 fn decided(state: &ProcessState, phase: &Phase) -> bool {
     matches!(
         phase_status(state, phase),
-        PhaseStatus::Validated
-            | PhaseStatus::Go
-            | PhaseStatus::GoWithConditions
-            | PhaseStatus::NoGo
-            | PhaseStatus::Skipped
+        PhaseStatus::Validated | PhaseStatus::Skipped
     )
+}
+
+fn checkpoint_decided(state: &ProcessState, checkpoint: &Checkpoint) -> bool {
+    state.checkpoints.contains_key(&checkpoint.key)
 }
 
 /// Classifies the draft's changes against the applied revision and the state.
@@ -79,7 +79,8 @@ pub fn diff_for_apply(
         plan.refused.push(change(
             "process_finished",
             ".",
-            "The process is finished: reopen one of its phases before changing it.".into(),
+            "The process is finished: reopen one of its phases or checkpoints before changing it."
+                .into(),
         ));
     }
     let top = [
@@ -224,6 +225,55 @@ pub fn diff_for_apply(
             ));
         }
     }
+    for old in &applied.checkpoints {
+        let new = draft.checkpoint(&old.key);
+        if new.is_some_and(|new| !differs(old, new)) {
+            continue;
+        }
+        let rule = if new.is_some() {
+            "checkpoint_changed"
+        } else {
+            "checkpoint_removed"
+        };
+        if checkpoint_decided(state, old) {
+            plan.refused.push(change(
+                "decided_checkpoint_modified",
+                &old.key,
+                format!(
+                    "Checkpoint `{}` is decided: reopen it before {}.",
+                    old.name,
+                    if new.is_some() {
+                        "changing it"
+                    } else {
+                        "removing it"
+                    }
+                ),
+            ));
+        } else {
+            plan.direct.push(change(
+                rule,
+                &old.key,
+                format!(
+                    "Checkpoint `{}` {}.",
+                    new.map_or(old.name.as_str(), |n| n.name.as_str()),
+                    if new.is_some() {
+                        "changes"
+                    } else {
+                        "is removed"
+                    }
+                ),
+            ));
+        }
+    }
+    for checkpoint in &draft.checkpoints {
+        if applied.checkpoint(&checkpoint.key).is_none() {
+            plan.direct.push(change(
+                "checkpoint_added",
+                &checkpoint.key,
+                format!("Checkpoint `{}` is added.", checkpoint.name),
+            ));
+        }
+    }
     let documents = document_keys(draft);
     for (key, link) in &state.deliverables {
         if link.document_id.is_some() && !documents.contains(key.as_str()) {
@@ -281,6 +331,8 @@ pub fn reconcile_state(def: &ProcessDefinition, state: &ProcessState) -> Process
         .retain(|key, _| documents.contains(key.as_str()));
     next.activities.retain(|key, _| def.activity(key).is_some());
     next.phases.retain(|key, _| def.phase(key).is_some());
+    next.checkpoints
+        .retain(|key, _| def.checkpoint(key).is_some());
     next
 }
 

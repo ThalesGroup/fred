@@ -14,6 +14,7 @@ mod corpus;
 mod project;
 mod project_mcp;
 mod team;
+pub mod upgrade;
 
 use std::collections::BTreeMap;
 
@@ -363,9 +364,10 @@ pub struct ProcessActionRequest {
     /// Idempotency key: a retry with the same id returns the current process.
     pub request_id: Uuid,
     pub action: ActionKind,
-    /// Activity, phase or deliverable key; omitted for `complete_process`.
+    /// Activity, phase, checkpoint or deliverable key; omitted for `complete_process`.
     pub target: Option<String>,
-    /// Required for `skip_activity`, `decide_no_go` and `reopen_phase`.
+    /// Required for `skip_activity`, `decide_no_go`, `reopen_phase` and
+    /// `reopen_checkpoint`.
     #[schema(max_length = 4000)]
     pub comment: Option<String>,
     /// A document of this project. For `link_deliverable`, omitted removes the link; for a

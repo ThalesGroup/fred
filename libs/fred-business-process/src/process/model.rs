@@ -18,6 +18,9 @@ pub struct ProcessDefinition {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub agents: Vec<AgentSpec>,
     pub phases: Vec<Phase>,
+    /// Decision points between phases: each opens once the phases it needs are done.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub checkpoints: Vec<Checkpoint>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub completion: Option<Completion>,
 }
@@ -73,26 +76,30 @@ pub struct Phase {
     pub name: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
+    /// Phase or checkpoint keys this phase waits for.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub needs: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub context: Option<String>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub optional: bool,
-    /// The decision point at the phase's exit; without one, any member who can write
-    /// validates the phase.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub checkpoint: Option<Checkpoint>,
     pub activities: Vec<Activity>,
 }
 
-/// The decision point at a phase's exit: a committee decides Go, Go with conditions or
-/// No-Go, and one person records the decision on its behalf.
+/// A decision point of its own between phases: once the phases it needs are done, a
+/// committee decides Go, Go with conditions or No-Go, and one person records the
+/// decision on its behalf. The phases needing it start after a Go.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Checkpoint {
+    /// Unique across phases and checkpoints: both are `needs` targets.
+    pub key: String,
     /// What people call the decision, e.g. "Comité d'engagement".
     pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    /// Phase keys whose work the committee decides on; at least one.
+    pub needs: Vec<String>,
     /// Role keys of the deciders, one or a list; none means every project member who
     /// can write decides.
     #[serde(
@@ -203,6 +210,20 @@ impl ProcessDefinition {
         self.phases.iter().find(|phase| phase.key == key)
     }
 
+    pub fn checkpoint(&self, key: &str) -> Option<&Checkpoint> {
+        self.checkpoints
+            .iter()
+            .find(|checkpoint| checkpoint.key == key)
+    }
+
+    /// What a phase or checkpoint waits for; nothing for an unknown key.
+    pub fn needs_of(&self, key: &str) -> &[String] {
+        self.phase(key)
+            .map(|phase| phase.needs.as_slice())
+            .or_else(|| self.checkpoint(key).map(|c| c.needs.as_slice()))
+            .unwrap_or_default()
+    }
+
     pub fn activity(&self, key: &str) -> Option<(&Phase, &Activity)> {
         self.activities().find(|(_, a)| a.key == key)
     }
@@ -230,10 +251,10 @@ impl ProcessDefinition {
     /// Roles that decide something; their decisions wait while no one holds them.
     pub fn validating_roles(&self) -> std::collections::BTreeSet<&str> {
         let mut roles = std::collections::BTreeSet::new();
+        for checkpoint in &self.checkpoints {
+            roles.extend(checkpoint.by.iter().map(String::as_str));
+        }
         for phase in &self.phases {
-            if let Some(checkpoint) = &phase.checkpoint {
-                roles.extend(checkpoint.by.iter().map(String::as_str));
-            }
             for activity in &phase.activities {
                 if let Some(by) = activity.review_by.as_deref() {
                     roles.insert(by);
@@ -246,30 +267,35 @@ impl ProcessDefinition {
         roles
     }
 
-    /// Phases that depend on `key`, directly or not.
+    /// Phases and checkpoints that depend on `key`, directly or not.
     pub fn dependents(&self, key: &str) -> std::collections::BTreeSet<String> {
+        let nodes = self
+            .phases
+            .iter()
+            .map(|p| (&p.key, &p.needs))
+            .chain(self.checkpoints.iter().map(|c| (&c.key, &c.needs)));
+        let nodes: Vec<_> = nodes.collect();
         let mut found = std::collections::BTreeSet::new();
         let mut frontier = vec![key.to_owned()];
         while let Some(current) = frontier.pop() {
-            for phase in &self.phases {
-                if phase.needs.contains(&current) && found.insert(phase.key.clone()) {
-                    frontier.push(phase.key.clone());
+            for (node, needs) in &nodes {
+                if needs.contains(&current) && found.insert((*node).clone()) {
+                    frontier.push((*node).clone());
                 }
             }
         }
+        found.remove(key);
         found
     }
 
-    /// Phases reachable upstream through `needs`, excluding `key` itself.
+    /// Phases and checkpoints reachable upstream through `needs`, excluding `key`.
     pub fn upstream(&self, key: &str) -> std::collections::BTreeSet<String> {
         let mut found = std::collections::BTreeSet::new();
         let mut frontier = vec![key.to_owned()];
         while let Some(current) = frontier.pop() {
-            if let Some(phase) = self.phase(&current) {
-                for need in &phase.needs {
-                    if found.insert(need.clone()) {
-                        frontier.push(need.clone());
-                    }
+            for need in self.needs_of(&current) {
+                if found.insert(need.clone()) {
+                    frontier.push(need.clone());
                 }
             }
         }

@@ -72,9 +72,9 @@ fn linked_documents(state: &ProcessState) -> Vec<Uuid> {
         .filter_map(|d| d.document_id.as_deref())
         .chain(
             state
-                .phases
+                .checkpoints
                 .values()
-                .filter_map(|p| p.checkpoint.as_ref()?.minutes_document_id.as_deref()),
+                .filter_map(|c| c.record.minutes_document_id.as_deref()),
         )
         .filter_map(|id| Uuid::parse_str(id).ok())
         .collect()
@@ -120,13 +120,9 @@ pub(super) async fn load(
         state
             .deliverables
             .retain(|_, link| alive(&link.document_id));
-        for record in state
-            .phases
-            .values_mut()
-            .filter_map(|p| p.checkpoint.as_mut())
-        {
-            if !alive(&record.minutes_document_id) {
-                record.minutes_document_id = None;
+        for checkpoint in state.checkpoints.values_mut() {
+            if !alive(&checkpoint.record.minutes_document_id) {
+                checkpoint.record.minutes_document_id = None;
             }
         }
     }
@@ -947,7 +943,7 @@ pub(super) async fn assign_project_process_roles(
 /// A decision not taken: its error, and for a refusal of the process, why.
 pub(crate) struct Refused {
     pub error: AppError,
-    pub denial: Option<crate::agent_actions::AgentActionDenial>,
+    pub denial: Option<Box<crate::agent_actions::AgentActionDenial>>,
 }
 
 impl<E: Into<AppError>> From<E> for Refused {
@@ -976,11 +972,13 @@ fn named(
             .find(|p| p.key == key)
             .map_or(key, |p| p.name.clone())
     };
+    let checkpoint = |key: String| def.checkpoint(&key).map_or(key, |c| c.name.clone());
     let roles: Vec<String> = denial.roles.into_iter().map(role).collect();
     crate::agent_actions::AgentActionDenial {
         reason: denial.reason,
         role: (!roles.is_empty()).then(|| roles.join(", ")),
         phase: denial.phase.map(phase),
+        checkpoint: denial.checkpoint.map(checkpoint),
     }
 }
 
@@ -1191,7 +1189,10 @@ async fn act_in_transaction(
         is_owner,
     };
     let state = bp::apply_action(&def, &row.state, request, &actor).map_err(|refused| Refused {
-        denial: refused.denial.clone().map(|denial| named(&def, denial)),
+        denial: refused
+            .denial
+            .clone()
+            .map(|denial| Box::new(named(&def, denial))),
         error: refusal(refused),
     })?;
     let status = bp::process_status(&def, &state);
@@ -1220,7 +1221,7 @@ async fn act_in_transaction(
     }
     let target_key = request.target.as_deref().unwrap_or_default();
     // An activity's validation and reopening go on its page; a checkpoint's decision and
-    // its cancellation on its phase's page.
+    // its cancellation on the pages of the phases it decides on.
     let mut follow_ups: Vec<(corpus::FollowUpPage<'_>, corpus::FollowUp<'_>)> = Vec::new();
     match request.action {
         ActionKind::ValidateActivity => follow_ups.push((
@@ -1232,43 +1233,36 @@ async fn act_in_transaction(
             corpus::FollowUp::Reopened,
         )),
         ActionKind::DecideGo | ActionKind::DecideGoWithConditions | ActionKind::DecideNoGo => {
-            let checkpoint = def
-                .phase(target_key)
-                .and_then(|phase| phase.checkpoint.as_ref());
-            let record = state
-                .phases
-                .get(target_key)
-                .and_then(|p| p.checkpoint.as_ref());
-            if let (Some(checkpoint), Some(record)) = (checkpoint, record) {
-                follow_ups.push((
-                    corpus::FollowUpPage::Phase(target_key),
-                    corpus::FollowUp::Decided {
-                        checkpoint: &checkpoint.name,
-                        action: request.action,
-                        record,
-                        names,
-                    },
-                ));
+            if let (Some(checkpoint), Some(decided)) = (
+                def.checkpoint(target_key),
+                state.checkpoints.get(target_key),
+            ) {
+                for phase in &checkpoint.needs {
+                    follow_ups.push((
+                        corpus::FollowUpPage::Phase(phase),
+                        corpus::FollowUp::Decided {
+                            checkpoint: &checkpoint.name,
+                            action: request.action,
+                            record: &decided.record,
+                            names,
+                        },
+                    ));
+                }
             }
         }
-        // Reopening a phase cancels its checkpoint's decision and those of the phases
-        // after it, which reopen with it: each page says so.
-        ActionKind::ReopenPhase => {
-            for phase in &def.phases {
-                let cleared = row
-                    .state
-                    .phases
-                    .get(&phase.key)
-                    .is_some_and(|p| p.checkpoint.is_some())
-                    && state
-                        .phases
-                        .get(&phase.key)
-                        .is_none_or(|p| p.checkpoint.is_none());
-                if cleared {
-                    follow_ups.push((
-                        corpus::FollowUpPage::Phase(&phase.key),
-                        corpus::FollowUp::Reopened,
-                    ));
+        // Reopening a phase or checkpoint cancels the decisions after it: the pages of
+        // the phases each one decided on say so.
+        ActionKind::ReopenPhase | ActionKind::ReopenCheckpoint => {
+            for checkpoint in &def.checkpoints {
+                let cancelled = row.state.checkpoints.contains_key(&checkpoint.key)
+                    && !state.checkpoints.contains_key(&checkpoint.key);
+                if cancelled {
+                    for phase in &checkpoint.needs {
+                        follow_ups.push((
+                            corpus::FollowUpPage::Phase(phase),
+                            corpus::FollowUp::Cancelled(&checkpoint.name),
+                        ));
+                    }
                 }
             }
         }

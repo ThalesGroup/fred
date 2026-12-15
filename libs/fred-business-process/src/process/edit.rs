@@ -45,16 +45,9 @@ phases:                            # at least one, 30 at most
   - key: qualification
     name: Qualification
     description: ...               # optional
-    needs: [other_phase]           # optional: phases that come before (no cycle)
+    needs: [other_phase]           # optional: phases or checkpoints that come before (no cycle)
     context: ...                   # optional guidance, 4000 characters at most
     optional: true                 # optional, default false
-    checkpoint:                    # optional decision point at the phase's exit: a
-                                   # committee decides Go, Go with conditions or No-Go
-      name: Comité d'engagement
-      by: [bid_manager, sales_director]  # deciding role keys, one or a list; absent:
-                                   # any member who can write
-      criteria: [Budget validé]
-      requires: [summary]          # deliverables or expected documents presented to it
     activities:                    # 30 at most per phase, at least one required
       - key: analyse_tender
         name: Analyser le DCE
@@ -67,6 +60,16 @@ phases:                            # at least one, 30 at most
         updates: [summary]         # deliverables of earlier activities it revises
         context: ...
         required: false            # optional, default true
+checkpoints:                       # optional: decision points between phases
+  - key: commitment_review         # unique among phases and checkpoints
+    name: Comité d'engagement      # a committee decides Go, Go with conditions or No-Go
+    description: ...               # optional
+    needs: [qualification]         # the phases it decides on, at least one; phases only
+    by: [bid_manager, sales_director]  # deciding role keys, one or a list; absent:
+                                   # any member who can write
+    criteria: [Budget validé]
+    requires: [summary]            # documents presented to it: expected documents, or
+                                   # deliverables of required activities of phases it needs
 completion:                        # optional
   by: bid_manager
   criteria: [...]
@@ -76,8 +79,13 @@ Without `inputs`, an activity works from every expected document and every valid
 deliverable upstream (the phases it needs, the other activities of its phase): leave \
 `inputs` out unless the person wants an activity to require or narrow its documents. A \
 declared input refers to a deliverable of an upstream phase, an expected document, or \
-in a project `document:<uuid>`. Without `checkpoint`, any member who can write \
-validates the phase. Text values hold no template markers ({{, {%, ${).
+in a project `document:<uuid>`. Any member who can write validates a phase once its \
+required activities are done. A checkpoint opens once the phases it needs are done; \
+the phases that need it start after a Go or a Go with conditions, a No-Go stops the \
+process. Propose one where a committee decides whether the work goes on, possibly \
+over several phases' deliverables. A review inside a phase is no checkpoint: it is an \
+activity named like the meeting, with `review_by` the deciding role and the minutes as \
+its deliverable. Text values hold no template markers ({{, {%, ${).
 
 Operations (edit_process): a path is a key path from the root. List items are named \
 by their key (phases.qualification.activities.analyse_tender.name), by their text in a \

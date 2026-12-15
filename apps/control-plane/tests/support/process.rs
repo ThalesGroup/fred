@@ -576,7 +576,7 @@ async fn process_team_publication_project_instance_and_decisions() {
     let no_go = act(
         "editor",
         json!({"request_id": Uuid::new_v4(), "action": "decide_no_go",
-        "target": "qualification", "expected_state_revision": revision}),
+        "target": "go_no_go", "expected_state_revision": revision}),
     )
     .await;
     assert_eq!(no_go.0, 422, "No-Go needs a comment: {no_go:?}");
@@ -1680,16 +1680,17 @@ phases:
         name: Draft
         deliverables: [{ key: note, name: Note }]
         review_by: lead
-    checkpoint: { name: Revue, by: lead, requires: [note] }
   - key: two
     name: Two
-    needs: [one]
+    needs: [review]
     optional: true
     activities:
       - key: use
         name: Use
         agent: process/helper
-    checkpoint: { name: Go, by: lead }
+checkpoints:
+  - { key: review, name: Revue, needs: [one], by: lead, requires: [note] }
+  - { key: go, name: Go, needs: [two], by: lead }
 ";
     // A project writer who does not read the team links none of its agents.
     let associated = call(
@@ -1852,39 +1853,56 @@ phases:
             .0,
         200
     );
+    // Any writer validates the phase; the checkpoint after it then opens.
+    assert_eq!(
+        act("editor", "validate_phase", "one", json!({})).await.0,
+        200
+    );
     // The checkpoint's decision: one person records it with its day, participants
     // who are project members, and its minutes.
     let decision = |participants: Value, minutes: Option<Uuid>| {
         json!({"decision": {"decided_on": "2026-12-14", "participants": participants},
             "document_id": minutes})
     };
-    let stranger = act("lead", "decide_go", "one", decision(json!(["ghost"]), None)).await;
+    let stranger = act(
+        "lead",
+        "decide_go",
+        "review",
+        decision(json!(["ghost"]), None),
+    )
+    .await;
     assert_eq!(stranger.0, 422, "{stranger:?}");
-    let undated = act("lead", "decide_go", "one", json!({})).await;
+    let undated = act("lead", "decide_go", "review", json!({})).await;
     assert_eq!(undated.0, 422, "{undated:?}");
     let decided = act(
         "lead",
         "decide_go",
-        "one",
+        "review",
         decision(json!(["lead"]), Some(first)),
     )
     .await;
     assert_eq!(decided.0, 200, "{decided:?}");
-    let record = &decided.1["view"]["phases"][0]["checkpoint"];
+    let record = &decided.1["view"]["checkpoints"][0]["record"];
     assert_eq!(record["recorded_by"], "lead", "{decided:?}");
     assert_eq!(record["participants"], json!(["lead"]));
     assert_eq!(record["minutes_document_id"], first.to_string());
-    // The decision is written on the phase's page, not on an activity's.
+    // The decision is written on the page of the phase it decided on.
     let phase_page = decided.1["wiki_pages"]["phases"]["one"].clone();
     let phase_page = Uuid::parse_str(phase_page.as_str().unwrap()).unwrap();
-    let phase_text: String = sqlx::query_scalar(
-        "select r.content_md from wiki_page p join wiki_revision r on r.revision_id = p.current_revision_id
-         where p.page_id = $1",
-    )
-    .bind(phase_page)
-    .fetch_one(&pool)
-    .await
-    .unwrap();
+    let read_phase = || {
+        let pool = pool.clone();
+        async move {
+            sqlx::query_scalar::<_, String>(
+                "select r.content_md from wiki_page p join wiki_revision r on r.revision_id = p.current_revision_id
+                 where p.page_id = $1",
+            )
+            .bind(phase_page)
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+        }
+    };
+    let phase_text = read_phase().await;
     assert!(
         phase_text.contains("(Revue)") && phase_text.contains("Go"),
         "{phase_text}"
@@ -1914,33 +1932,48 @@ phases:
         .clone();
     assert_eq!(note["document_id"], Value::Null, "{read:?}");
     // The past decision stays, without the minutes deleted since.
-    assert_eq!(read.1["view"]["phases"][0]["status"], "go");
-    let record = &read.1["view"]["phases"][0]["checkpoint"];
+    assert_eq!(read.1["view"]["checkpoints"][0]["status"], "go");
+    let record = &read.1["view"]["checkpoints"][0]["record"];
     assert_eq!(record["minutes_document_id"], Value::Null, "{read:?}");
     assert_eq!(record["decided_on"], "2026-12-14");
-    // 1. Reopening the phase is the lead's or the Owner's; then the checkpoint wants a
-    // live link.
+    // 1. Reopening the phase cancels the checkpoint's decision: the lead's or the
+    // Owner's, and the phase's page says so. Then the phase wants a live link again.
     assert_eq!(act("editor", "reopen_phase", "one", reason()).await.0, 403);
     assert_eq!(act("boss", "reopen_phase", "one", reason()).await.0, 200);
-    let refused = act("lead", "decide_go", "one", decision(json!([]), None)).await;
+    assert!(
+        read_phase().await.contains("- Decision cancelled on "),
+        "{}",
+        read_phase().await
+    );
+    let refused = act("lead", "decide_go", "review", decision(json!([]), None)).await;
     assert_eq!(refused.0, 409, "{refused:?}");
+    assert_eq!(act("lead", "validate_phase", "one", json!({})).await.0, 409);
     assert_eq!(
         act("lead", "link_deliverable", "note", link(Some(second)))
             .await
             .0,
         200
     );
+    assert_eq!(act("lead", "validate_phase", "one", json!({})).await.0, 200);
     assert_eq!(
-        act("lead", "decide_go", "one", decision(json!([]), None))
+        act("lead", "decide_go", "review", decision(json!([]), None))
             .await
             .0,
         200
     );
 
-    // 1 and 4. Skipping the optional phase is the lead's; the process is then done
-    // and refuses every change but a reopening.
-    assert_eq!(act("editor", "skip_phase", "two", reason()).await.0, 403);
-    let done = act("lead", "skip_phase", "two", reason()).await;
+    // 1 and 4. Any writer skips the optional phase; the last checkpoint is the lead's,
+    // and the process is then done and refuses every change but a reopening.
+    let skipped = act("editor", "skip_phase", "two", reason()).await;
+    assert_eq!(skipped.0, 200, "{skipped:?}");
+    assert_eq!(skipped.1["status"], "running");
+    assert_eq!(
+        act("editor", "decide_go", "go", decision(json!([]), None))
+            .await
+            .0,
+        403
+    );
+    let done = act("lead", "decide_go", "go", decision(json!([]), None)).await;
     assert_eq!(done.0, 200, "{done:?}");
     assert_eq!(done.1["status"], "done");
     assert_eq!(act("lead", "start_activity", "use", json!({})).await.0, 409);
@@ -2060,15 +2093,16 @@ phases:
         name: Draft
         deliverables: [{ key: note, name: Note }]
         review_by: lead
-    checkpoint: { name: Revue, by: lead, requires: [note] }
   - key: two
     name: Two
-    needs: [one]
+    needs: [review]
     optional: true
     activities:
       - key: use
         name: Use
-    checkpoint: { name: Go, by: lead }
+checkpoints:
+  - { key: review, name: Revue, needs: [one], by: lead, requires: [note] }
+  - { key: go, name: Go, needs: [two], by: lead }
 ";
     let associated = call(
         "editor",
@@ -2265,8 +2299,8 @@ phases:
     assert_eq!(
         draft["denied"],
         json!([
-            {"action": "validate_activity", "denial": {"reason": "role_required", "roles": ["lead"], "phase": null}},
-            {"action": "reopen_activity", "denial": {"reason": "decider_required", "roles": ["lead"], "phase": null}},
+            {"action": "validate_activity", "denial": {"reason": "role_required", "roles": ["lead"], "phase": null, "checkpoint": null}},
+            {"action": "reopen_activity", "denial": {"reason": "decider_required", "roles": ["lead"], "phase": null, "checkpoint": null}},
         ])
     );
     let lead_view = call("lead", "GET", instance.clone(), Value::Null).await.1["view"].clone();
@@ -2282,10 +2316,11 @@ phases:
         json!({"document_id": first}),
     )
     .await;
+    act("editor", "validate_phase", "one", json!({})).await;
     act(
         "lead",
         "decide_go",
-        "one",
+        "review",
         json!({"decision": {"decided_on": "2026-12-14"}}),
     )
     .await;
@@ -2299,11 +2334,18 @@ phases:
         .clone();
     assert_eq!(
         note["link_denied"],
-        json!({"reason": "phase_decided", "roles": [], "phase": "one"})
+        json!({"reason": "phase_decided", "roles": [], "phase": "one", "checkpoint": null})
     );
+    // Reopening the phase or the checkpoint cancels the lead's decision: theirs to do.
+    let lead_only =
+        json!({"reason": "decider_required", "roles": ["lead"], "phase": null, "checkpoint": null});
     assert_eq!(
         view["phases"][0]["denied"],
-        json!([{"action": "reopen_phase", "denial": {"reason": "decider_required", "roles": ["lead"], "phase": null}}])
+        json!([{"action": "reopen_phase", "denial": lead_only}])
+    );
+    assert_eq!(
+        view["checkpoints"][0]["denied"],
+        json!([{"action": "reopen_checkpoint", "denial": lead_only}])
     );
 
     // 4. What the agent reads says why a link is refused (agent_actions proposes it).
@@ -2322,7 +2364,23 @@ phases:
         refused_link.as_str().unwrap().contains("is decided"),
         "{read:?}"
     );
-    let done = act("lead", "skip_phase", "two", json!({"comment": "Raison"})).await;
+    // The agent reads the checkpoints as their own list, decision included.
+    let checkpoint = &read["structuredContent"]["checkpoints"][0];
+    assert_eq!(checkpoint["key"], "review", "{read:?}");
+    assert_eq!(checkpoint["needs"], json!(["one"]));
+    assert_eq!(checkpoint["decision"]["outcome"], "go");
+    assert_eq!(
+        read["structuredContent"]["phases"][1]["needs"],
+        json!(["review"])
+    );
+    act("lead", "skip_phase", "two", json!({"comment": "Raison"})).await;
+    let done = act(
+        "lead",
+        "decide_go",
+        "go",
+        json!({"decision": {"decided_on": "2026-12-14"}}),
+    )
+    .await;
     assert_eq!(done.1["status"], "done");
     assert_eq!(
         done.1["view"]["deliverables"][0]["link_denied"]["reason"],

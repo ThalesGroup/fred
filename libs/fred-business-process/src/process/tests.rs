@@ -32,10 +32,9 @@ phases:
         deliverables: [{ key: synthese_dce, name: Synthèse du DCE }]
         context: Relever les critères de notation et les dates clés.
         review_by: direction
-    checkpoint: { name: Go / No-Go, by: direction, requires: [synthese_dce] }
   - key: memoire
     name: Mémoire technique
-    needs: [qualification]
+    needs: [go_no_go]
     context: Répondre point par point au CCTP, citer nos références.
     activities:
       - key: rediger
@@ -44,23 +43,17 @@ phases:
         inputs: [deliverable:synthese_dce, expected:dce]
         deliverables: [{ key: memoire, name: Mémoire technique }]
         review_by: chef_offre
-    checkpoint:
-      name: Revue du mémoire
-      by: [direction, chef_offre]
-      criteria: [Toutes les exigences du CCTP sont traitées]
-      requires: [memoire]
   - key: chiffrage
     name: Chiffrage
-    needs: [qualification]
+    needs: [go_no_go]
     activities:
       - key: bpu
         name: Établir le BPU
         deliverables: [{ key: offre_financiere, name: Offre financière }]
         review_by: direction
-    checkpoint: { name: Validation du prix, by: direction, criteria: [Prix cohérent avec la marge] }
   - key: depot
     name: Relecture et dépôt
-    needs: [memoire, chiffrage]
+    needs: [revue_offre]
     activities:
       - key: verifier_ccap
         name: Vérifier les clauses du CCAP
@@ -76,6 +69,14 @@ phases:
       - key: deposer
         name: Déposer sur la plateforme acheteur
         inputs: [deliverable:memoire, deliverable:offre_financiere]
+checkpoints:
+  - { key: go_no_go, name: Go / No-Go, needs: [qualification], by: direction, requires: [synthese_dce] }
+  - key: revue_offre
+    name: Revue de l'offre
+    needs: [memoire, chiffrage]
+    by: [direction, chef_offre]
+    criteria: [Toutes les exigences du CCTP sont traitées, Prix cohérent avec la marge]
+    requires: [memoire, offre_financiere]
 completion:
   by: direction
   criteria: [Dépôt confirmé par la plateforme acheteur]
@@ -101,16 +102,17 @@ phases:
       - key: extra
         name: Extra
         required: false
-    checkpoint: { name: Revue, by: lead, requires: [note] }
   - key: two
     name: Two
-    needs: [one]
+    needs: [review]
     optional: true
     activities:
       - key: use
         name: Use
         inputs: [deliverable:note]
-    checkpoint: { name: Go }
+checkpoints:
+  - { key: review, name: Revue, needs: [one], by: lead, requires: [note] }
+  - { key: go, name: Go, needs: [two] }
 ";
 
 fn errors(report: &ProcessReport) -> Vec<&ProcessDiagnostic> {
@@ -222,30 +224,24 @@ fn blocking_rules() {
             "phases[0].needs",
         ),
         (
-            SMALL.replace("    needs: [one]\n", ""),
+            SMALL.replace("    needs: [review]\n", ""),
             "not_upstream",
             "phases[1].activities[0].inputs[0]",
         ),
         (
-            SMALL.replace(
-                "checkpoint: { name: Go }",
-                "checkpoint: { name: Go, requires: [ghost] }",
-            ),
+            SMALL.replace("needs: [two] }", "needs: [two], requires: [ghost] }"),
             "unknown_reference",
-            "phases[1].checkpoint.requires[0]",
+            "checkpoints[1].requires[0]",
         ),
         (
-            SMALL.replace(
-                "checkpoint: { name: Go }",
-                "checkpoint: { name: Go, by: [lead, ghost] }",
-            ),
+            SMALL.replace("needs: [two] }", "needs: [two], by: [lead, ghost] }"),
             "unknown_reference",
-            "phases[1].checkpoint.by[1]",
+            "checkpoints[1].by[1]",
         ),
         (
-            SMALL.replace("checkpoint: { name: Go }", "checkpoint: { name: ' ' }"),
+            SMALL.replace("name: Go, needs", "name: ' ', needs"),
             "empty_name",
-            "phases[1].checkpoint.name",
+            "checkpoints[1].name",
         ),
         (
             SMALL.replace(
@@ -253,7 +249,40 @@ fn blocking_rules() {
                 "        review_by: lead\n        required: false\n",
             ),
             "requires_unavailable",
-            "phases[0].checkpoint.requires[0]",
+            "checkpoints[0].requires[0]",
+        ),
+        (
+            // A deliverable of a phase the checkpoint does not need is not presented.
+            SMALL
+                .replace("needs: [two] }", "needs: [two], requires: [note] }")
+                .replace("    needs: [review]\n", ""),
+            "requires_unavailable",
+            "checkpoints[1].requires[0]",
+        ),
+        (
+            SMALL.replace("needs: [two] }", "needs: [] }"),
+            "checkpoint_without_needs",
+            "checkpoints[1].needs",
+        ),
+        (
+            SMALL.replace("needs: [two] }", "needs: [two, review] }"),
+            "checkpoint_needs_checkpoint",
+            "checkpoints[1].needs[1]",
+        ),
+        (
+            SMALL.replace("needs: [two] }", "needs: [three] }"),
+            "unknown_reference",
+            "checkpoints[1].needs[0]",
+        ),
+        (
+            SMALL.replace("key: go,", "key: two,"),
+            "duplicate_key",
+            "checkpoints[1].key",
+        ),
+        (
+            SMALL.replace("needs: [one], by", "needs: [one, two], by"),
+            "needs_cycle",
+            "phases[1].needs",
         ),
         (
             SMALL.replace(
@@ -343,7 +372,7 @@ fn warnings() {
             "roles:\n  - { key: lead, name: Lead }\n",
             "roles:\n  - { key: lead, name: Lead }\n  - { key: idle, name: Idle }\nagents:\n  - { key: bot, name: Bot, mission: Help }\n",
         )
-        .replace("    checkpoint: { name: Go }\n", "")
+        .replace("  - { key: go, name: Go, needs: [two] }\n", "")
         .replace(
             "        required: false\n",
             "        required: false\n        deliverables: [{ key: opt, name: Opt }]\n",
@@ -500,32 +529,48 @@ fn lifecycle_with_roles_and_reopening() {
         RefusalKind::Forbidden
     );
     state = apply_action(&def, &state, &validate, &boss).unwrap();
-    // The checkpoint requires the linked synthesis, and a checkpoint is decided, never
-    // validated.
-    let go = act(ActionKind::DecideGo, "qualification");
+    // The checkpoint opens once the phase it needs is validated, by any member.
+    let go = act(ActionKind::DecideGo, "go_no_go");
+    assert_eq!(
+        derive_view(&def, &state, &boss).checkpoints[0].status,
+        CheckpointStatus::Locked
+    );
     assert_eq!(
         apply_action(&def, &state, &go, &boss).unwrap_err().kind,
         RefusalKind::Conflict
     );
+    // What the checkpoint is presented is linked before the phase closes.
+    let close = act(ActionKind::ValidatePhase, "qualification");
     assert_eq!(
-        apply_action(
-            &def,
-            &state,
-            &act(ActionKind::ValidatePhase, "qualification"),
-            &boss
-        )
-        .unwrap_err()
-        .kind,
-        RefusalKind::Invalid
+        apply_action(&def, &state, &close, &member)
+            .unwrap_err()
+            .kind,
+        RefusalKind::Conflict
     );
     let mut link = act(ActionKind::LinkDeliverable, "synthese_dce");
     link.document_id = Some("doc-1".into());
     state = apply_action(&def, &state, &link, &member).unwrap();
+    state = apply_action(&def, &state, &close, &member).unwrap();
+    let view = derive_view(&def, &state, &boss);
+    assert_eq!(view.checkpoints[0].status, CheckpointStatus::Ready);
+    assert_eq!(view.phases[1].status, PhaseStatus::Locked);
+    // A checkpoint is decided, a phase validated: each action names its own kind.
+    for (action, target) in [
+        (ActionKind::ValidatePhase, "go_no_go"),
+        (ActionKind::DecideGo, "qualification"),
+    ] {
+        assert_eq!(
+            apply_action(&def, &state, &act(action, target), &boss)
+                .unwrap_err()
+                .kind,
+            RefusalKind::NotFound
+        );
+    }
     assert_eq!(
         apply_action(
             &def,
             &state,
-            &act(ActionKind::DecideNoGo, "qualification"),
+            &act(ActionKind::DecideNoGo, "go_no_go"),
             &boss
         )
         .unwrap_err()
@@ -552,12 +597,13 @@ fn lifecycle_with_roles_and_reopening() {
     });
     state = apply_action(&def, &state, &go, &boss).unwrap();
     let view = derive_view(&def, &state, &boss);
-    assert_eq!(view.phases[0].status, PhaseStatus::Go);
+    assert_eq!(view.checkpoints[0].status, CheckpointStatus::Go);
     assert_eq!(view.phases[1].status, PhaseStatus::Ready);
+    assert_eq!(view.phases[2].status, PhaseStatus::Ready);
     assert_eq!((view.phases_done, view.phases_total), (1, 4));
     // One person records the committee's decision; there is no vote per member.
     assert_eq!(
-        view.phases[0].checkpoint,
+        view.checkpoints[0].record,
         Some(CheckpointRecord {
             recorded_by: "boss".into(),
             decided_on: "2026-12-14".into(),
@@ -568,30 +614,52 @@ fn lifecycle_with_roles_and_reopening() {
         })
     );
 
-    // Work in `memoire`, validate it, then reopen `qualification`: dependents lock again.
-    state = apply_action(
-        &def,
-        &state,
-        &act(ActionKind::FinishActivity, "rediger"),
-        &member,
-    )
-    .unwrap();
+    // `memoire` and `chiffrage` converge on one checkpoint.
     let chef = BTreeSet::from(["chef_offre".to_owned(), "direction".to_owned()]);
     let chef = Actor {
         user: "chef",
         roles: &chef,
         is_owner: false,
     };
-    state = apply_action(
-        &def,
-        &state,
-        &act(ActionKind::ValidateActivity, "rediger"),
-        &chef,
-    )
-    .unwrap();
-    let mut link = act(ActionKind::LinkDeliverable, "memoire");
-    link.document_id = Some("doc-2".into());
-    state = apply_action(&def, &state, &link, &member).unwrap();
+    for (activity, deliverable, phase) in [
+        ("rediger", "memoire", "memoire"),
+        ("bpu", "offre_financiere", "chiffrage"),
+    ] {
+        state = apply_action(
+            &def,
+            &state,
+            &act(ActionKind::FinishActivity, activity),
+            &member,
+        )
+        .unwrap();
+        state = apply_action(
+            &def,
+            &state,
+            &act(ActionKind::ValidateActivity, activity),
+            &chef,
+        )
+        .unwrap();
+        let mut link = act(ActionKind::LinkDeliverable, deliverable);
+        link.document_id = Some(format!("doc-{deliverable}"));
+        state = apply_action(&def, &state, &link, &member).unwrap();
+        let view = derive_view(&def, &state, &boss);
+        assert_ne!(
+            view.checkpoints[1].status,
+            CheckpointStatus::Ready,
+            "{phase}"
+        );
+        state = apply_action(
+            &def,
+            &state,
+            &act(ActionKind::ValidatePhase, phase),
+            &member,
+        )
+        .unwrap();
+    }
+    assert_eq!(
+        derive_view(&def, &state, &boss).checkpoints[1].status,
+        CheckpointStatus::Ready
+    );
     // A committee: any of its roles records the decision; conditions are owed.
     let writer = BTreeSet::from(["chef_offre".to_owned()]);
     let writer = Actor {
@@ -599,7 +667,7 @@ fn lifecycle_with_roles_and_reopening() {
         roles: &writer,
         is_owner: false,
     };
-    let mut conditional = act(ActionKind::DecideGoWithConditions, "memoire");
+    let mut conditional = act(ActionKind::DecideGoWithConditions, "revue_offre");
     assert_eq!(
         apply_action(&def, &state, &conditional, &writer)
             .unwrap_err()
@@ -618,48 +686,76 @@ fn lifecycle_with_roles_and_reopening() {
     );
     state = apply_action(&def, &state, &conditional, &writer).unwrap();
     let view = derive_view(&def, &state, &boss);
-    assert_eq!(view.phases[1].status, PhaseStatus::GoWithConditions);
     assert_eq!(
-        view.phases[1]
-            .checkpoint
+        view.checkpoints[1].status,
+        CheckpointStatus::GoWithConditions
+    );
+    assert_eq!(
+        view.checkpoints[1]
+            .record
             .as_ref()
             .and_then(|c| c.conditions.as_deref()),
         Some("Relire la partie sécurité")
     );
     // A Go with conditions opens the next phases like a Go.
-    assert_eq!(view.phases[3].status, PhaseStatus::Locked);
-    assert_eq!(view.phases_done, 2);
+    assert_eq!(view.phases[3].status, PhaseStatus::Ready);
+    assert_eq!(view.phases_done, 3);
+    // A decided checkpoint freezes what was presented to it.
+    let mut relink = act(ActionKind::LinkDeliverable, "offre_financiere");
+    relink.document_id = Some("other".into());
+    let frozen = apply_action(&def, &state, &relink, &owner_of(&nobody)).unwrap_err();
+    assert_eq!(
+        frozen.denial.and_then(|d| d.phase.or(d.checkpoint)),
+        Some("chiffrage".to_owned())
+    );
+    let mut relink = act(ActionKind::LinkDeliverable, "synthese_dce");
+    relink.document_id = Some("other".into());
+    let frozen = apply_action(&def, &state, &relink, &owner_of(&nobody)).unwrap_err();
+    assert_eq!(
+        frozen.denial.map(|d| d.reason),
+        Some(DenialReason::PhaseDecided)
+    );
+
     let mut reopen = act(ActionKind::ReopenPhase, "qualification");
     assert_eq!(
         apply_action(&def, &state, &reopen, &boss).unwrap_err().kind,
         RefusalKind::Invalid
     );
     reopen.comment = Some("Nouveau DCE".into());
+    // Reopening cancels the checkpoints after it: their deciders, or an owner, reopen.
     assert_eq!(
         apply_action(&def, &state, &reopen, &member)
             .unwrap_err()
             .kind,
         RefusalKind::Forbidden
     );
-    let owner = Actor {
-        user: "owner",
-        roles: &nobody,
-        is_owner: true,
-    };
-    state = apply_action(&def, &state, &reopen, &owner).unwrap();
+    state = apply_action(&def, &state, &reopen, &owner_of(&nobody)).unwrap();
     let view = derive_view(&def, &state, &boss);
     assert_eq!(view.phases[0].status, PhaseStatus::InProgress);
     assert_eq!(view.phases[1].status, PhaseStatus::Locked);
+    assert_eq!(view.checkpoints[0].status, CheckpointStatus::Locked);
     // Reopening drops the decisions and their records; work is kept.
-    assert_eq!(view.phases[0].checkpoint, None);
-    assert_eq!(view.phases[1].checkpoint, None);
+    assert!(view.checkpoints.iter().all(|c| c.record.is_none()));
     assert_eq!(view.phases[1].activities[0].status, ActivityStatus::Done);
     assert_eq!(
-        apply_action(&def, &state, &act(ActionKind::DecideGo, "memoire"), &boss)
-            .unwrap_err()
-            .kind,
+        apply_action(
+            &def,
+            &state,
+            &act(ActionKind::DecideGo, "revue_offre"),
+            &boss
+        )
+        .unwrap_err()
+        .kind,
         RefusalKind::Conflict
     );
+}
+
+fn owner_of(roles: &BTreeSet<String>) -> Actor<'_> {
+    Actor {
+        user: "owner",
+        roles,
+        is_owner: true,
+    }
 }
 
 #[test]
@@ -700,14 +796,27 @@ fn completion_and_no_go_are_final() {
     let mut link = act(ActionKind::LinkDeliverable, "note");
     link.document_id = Some("doc".into());
     state = apply_action(&def, &state, &link, &lead).unwrap();
-    state = apply_action(&def, &state, &act(ActionKind::DecideGo, "one"), &lead).unwrap();
+    state = apply_action(&def, &state, &act(ActionKind::ValidatePhase, "one"), &lead).unwrap();
+    state = apply_action(&def, &state, &act(ActionKind::DecideGo, "review"), &lead).unwrap();
+    // A skipped phase opens the checkpoint after it; the process waits for its decision.
     let skipped = apply_action(&def, &state, &act(ActionKind::SkipPhase, "two"), &lead).unwrap();
-    assert_eq!(process_status(&def, &skipped), ProcessStatus::Done);
+    assert_eq!(process_status(&def, &skipped), ProcessStatus::Running);
+    let decided = apply_action(&def, &skipped, &act(ActionKind::DecideGo, "go"), &lead).unwrap();
+    assert_eq!(process_status(&def, &decided), ProcessStatus::Done);
     state = apply_action(&def, &state, &act(ActionKind::FinishActivity, "use"), &lead).unwrap();
-    let mut no_go = act(ActionKind::DecideNoGo, "two");
+    state = apply_action(&def, &state, &act(ActionKind::ValidatePhase, "two"), &lead).unwrap();
+    let mut no_go = act(ActionKind::DecideNoGo, "go");
     no_go.comment = Some("Too expensive".into());
     state = apply_action(&def, &state, &no_go, &lead).unwrap();
     assert_eq!(derive_view(&def, &state, &lead).status, ProcessStatus::NoGo);
+    // A No-Go is reopened by its deciders, with a reason, to decide again.
+    let mut reopen = act(ActionKind::ReopenCheckpoint, "go");
+    reopen.comment = Some("New budget".into());
+    let reopened = apply_action(&def, &state, &reopen, &lead).unwrap();
+    let view = derive_view(&def, &reopened, &lead);
+    assert_eq!(view.status, ProcessStatus::Running);
+    assert_eq!(view.checkpoints[1].status, CheckpointStatus::Ready);
+    assert_eq!(view.phases[1].status, PhaseStatus::Validated);
     assert_eq!(
         apply_action(
             &def,
@@ -766,7 +875,6 @@ fn adjustments_are_classified() {
         "one".into(),
         PhaseState {
             decision: Some(PhaseDecision::Validated),
-            ..PhaseState::default()
         },
     );
     let plan = diff_for_apply(&applied, &draft, &state);
@@ -777,9 +885,9 @@ fn adjustments_are_classified() {
         "one".into(),
         PhaseState {
             decision: Some(PhaseDecision::Validated),
-            ..PhaseState::default()
         },
     );
+    decide(&mut working, "review");
     working = apply_action(
         &applied,
         &working,
@@ -788,12 +896,21 @@ fn adjustments_are_classified() {
     )
     .unwrap();
     let with_need = definition(&SMALL.replace(
-        "  - key: two\n    name: Two\n    needs: [one]\n",
-        "  - key: zero\n    name: Zero\n    activities: [{ key: z, name: Z }]\n  - key: two\n    name: Two\n    needs: [one, zero]\n",
+        "  - key: two\n    name: Two\n    needs: [review]\n",
+        "  - key: zero\n    name: Zero\n    activities: [{ key: z, name: Z }]\n  - key: two\n    name: Two\n    needs: [review, zero]\n",
     ));
     let plan = diff_for_apply(&applied, &with_need, &working);
     assert!(rules(&plan.to_confirm).contains(&"needs_added_relocks".to_owned()));
     assert!(rules(&plan.direct).contains(&"phase_added".to_owned()));
+    // A decided checkpoint cannot change; an undecided one changes directly.
+    let renamed = definition(
+        &SMALL
+            .replace("name: Revue,", "name: Revue finale,")
+            .replace("name: Go,", "name: Feu vert,"),
+    );
+    let plan = diff_for_apply(&applied, &renamed, &working);
+    assert_eq!(rules(&plan.refused), ["decided_checkpoint_modified"]);
+    assert!(rules(&plan.direct).contains(&"checkpoint_changed".to_owned()));
 }
 
 #[test]
@@ -881,8 +998,18 @@ fn any_activity_can_be_skipped_with_a_reason() {
     let skipped = apply_action(&def, &state, &skip, &boss).unwrap();
     let view = derive_view(&def, &skipped, &boss);
     assert_eq!(view.phases[0].activities[0].status, ActivityStatus::Skipped);
-    // Its deliverable is no longer owed: the checkpoint's `requires` lets Go through.
-    assert!(view.phases[0].actions.contains(&ActionKind::DecideGo));
+    // Its deliverable is no longer owed: the checkpoint's `requires` lets the phase
+    // close and the Go through.
+    assert!(view.phases[0].actions.contains(&ActionKind::ValidatePhase));
+    let closed = apply_action(
+        &def,
+        &skipped,
+        &act(ActionKind::ValidatePhase, "qualification"),
+        &boss,
+    )
+    .unwrap();
+    let view = derive_view(&def, &closed, &boss);
+    assert!(view.checkpoints[0].actions.contains(&ActionKind::DecideGo));
 }
 
 #[test]
@@ -1029,33 +1156,53 @@ fn skipping_and_reopening_belong_to_the_deciding_role_or_an_owner() {
             phase.into(),
             PhaseState {
                 decision: Some(PhaseDecision::Validated),
-                ..PhaseState::default()
             },
         );
     }
     apply_action(&def, &decided, &skip, &member).unwrap();
 
-    // An optional phase is skipped by its checkpoint's roles or an owner.
-    let small = definition(&SMALL.replace(
-        "    checkpoint: { name: Go }\n",
-        "    checkpoint: { name: Go, by: lead }\n",
-    ));
+    // An optional phase is skipped by any member who can write; reopening it once the
+    // checkpoint after it decided belongs to that checkpoint's deciders or an owner.
+    let small = definition(SMALL);
     let mut one_done = ProcessState::default();
     one_done.phases.insert(
         "one".into(),
         PhaseState {
             decision: Some(PhaseDecision::Validated),
-            ..PhaseState::default()
         },
     );
-    let skip_two = act(ActionKind::SkipPhase, "two");
+    decide(&mut one_done, "review");
+    let skipped = apply_action(
+        &small,
+        &one_done,
+        &act(ActionKind::SkipPhase, "two"),
+        &member,
+    )
+    .unwrap();
+    let mut reopen_one = act(ActionKind::ReopenPhase, "one");
+    reopen_one.comment = Some("Again".into());
     assert_eq!(
-        apply_action(&small, &one_done, &skip_two, &member)
+        apply_action(&small, &skipped, &reopen_one, &member)
             .unwrap_err()
             .kind,
         RefusalKind::Forbidden
     );
-    apply_action(&small, &one_done, &skip_two, &owner).unwrap();
+    apply_action(&small, &skipped, &reopen_one, &owner).unwrap();
+}
+
+/// Records a Go at `checkpoint`, as its committee would.
+fn decide(state: &mut ProcessState, checkpoint: &str) {
+    state.checkpoints.insert(
+        checkpoint.into(),
+        CheckpointState {
+            decision: CheckpointDecision::Go,
+            record: CheckpointRecord {
+                recorded_by: "lead".into(),
+                decided_on: "2026-12-15".into(),
+                ..CheckpointRecord::default()
+            },
+        },
+    );
 }
 
 #[test]
@@ -1095,7 +1242,7 @@ fn links_of_a_decided_phase_are_frozen_until_it_reopens() {
         &lead,
     )
     .unwrap();
-    state = apply_action(&def, &state, &act(ActionKind::DecideGo, "one"), &lead).unwrap();
+    state = apply_action(&def, &state, &act(ActionKind::ValidatePhase, "one"), &lead).unwrap();
     let unlink = act(ActionKind::LinkDeliverable, "note");
     for request in [&unlink, &link] {
         assert_eq!(
@@ -1124,10 +1271,12 @@ fn a_finished_process_only_takes_a_reopening() {
             phase.into(),
             PhaseState {
                 decision: Some(PhaseDecision::Validated),
-                ..PhaseState::default()
             },
         );
     }
+    assert_eq!(process_status(&def, &state), ProcessStatus::Running);
+    decide(&mut state, "review");
+    decide(&mut state, "go");
     assert_eq!(process_status(&def, &state), ProcessStatus::Done);
     let mut link = act(ActionKind::LinkDeliverable, "note");
     link.document_id = Some("doc".into());
@@ -1153,7 +1302,6 @@ fn a_skipped_phase_changes_only_once_reopened() {
         "two".into(),
         PhaseState {
             decision: Some(PhaseDecision::Skipped),
-            ..PhaseState::default()
         },
     );
     let required = definition(&SMALL.replace("    optional: true\n", ""));
@@ -1180,7 +1328,6 @@ fn facts_of_removed_keys_do_not_come_back() {
         "gone_phase".into(),
         PhaseState {
             decision: Some(PhaseDecision::Skipped),
-            ..PhaseState::default()
         },
     );
     let next = reconcile_state(&def, &state);
@@ -1212,6 +1359,7 @@ fn the_view_says_what_the_person_can_do_and_why_not() {
         reason,
         roles: vec![role.into()],
         phase: None,
+        checkpoint: None,
     };
     let denied_of = |denied: &[DeniedAction], action| {
         denied
@@ -1265,37 +1413,54 @@ fn the_view_says_what_the_person_can_do_and_why_not() {
     let mut link = act(ActionKind::LinkDeliverable, "note");
     link.document_id = Some("doc".into());
     state = apply_action(&def, &state, &link, &member).unwrap();
+    // Any writer validates a phase whose required work is done.
+    assert!(
+        derive_view(&def, &state, &member).phases[0]
+            .actions
+            .contains(&ActionKind::ValidatePhase)
+    );
+    state = apply_action(
+        &def,
+        &state,
+        &act(ActionKind::ValidatePhase, "one"),
+        &member,
+    )
+    .unwrap();
     let view = derive_view(&def, &state, &member);
-    assert!(!view.phases[0].actions.contains(&ActionKind::DecideGo));
+    assert!(view.checkpoints[0].actions.is_empty());
     for decision in [
         ActionKind::DecideGo,
         ActionKind::DecideGoWithConditions,
         ActionKind::DecideNoGo,
     ] {
         assert_eq!(
-            denied_of(&view.phases[0].denied, decision),
+            denied_of(&view.checkpoints[0].denied, decision),
             Some(role(DenialReason::RoleRequired, "lead"))
         );
     }
-    // A checkpoint is decided, never validated.
-    assert!(denied_of(&view.phases[0].denied, ActionKind::ValidatePhase).is_none());
-    assert_eq!(view.deliverables[0].link_denied, None);
-    // What the state refuses is neither offered nor denied: it is not a role matter.
-    assert!(denied_of(&view.phases[1].denied, ActionKind::DecideGo).is_none());
-
-    // A decided phase freezes its deliverables and reopens for its role or an owner.
-    state = apply_action(&def, &state, &act(ActionKind::DecideGo, "one"), &lead).unwrap();
-    let view = derive_view(&def, &state, &member);
+    // A validated phase freezes its deliverables.
     assert_eq!(
         view.deliverables[0].link_denied,
         Some(ActionDenial {
             reason: DenialReason::PhaseDecided,
             roles: Vec::new(),
             phase: Some("one".into()),
+            checkpoint: None,
         })
     );
+    // What the state refuses is neither offered nor denied: it is not a role matter.
+    assert!(denied_of(&view.checkpoints[1].denied, ActionKind::DecideGo).is_none());
+
+    // Once the checkpoint decided, reopening before it cancels its decision: its
+    // deciders or an owner reopen.
+    state = apply_action(&def, &state, &act(ActionKind::DecideGo, "review"), &lead).unwrap();
+    let view = derive_view(&def, &state, &member);
     assert_eq!(
         denied_of(&view.phases[0].denied, ActionKind::ReopenPhase),
+        Some(role(DenialReason::DeciderRequired, "lead"))
+    );
+    assert_eq!(
+        denied_of(&view.checkpoints[0].denied, ActionKind::ReopenCheckpoint),
         Some(role(DenialReason::DeciderRequired, "lead"))
     );
     assert!(
@@ -1306,6 +1471,7 @@ fn the_view_says_what_the_person_can_do_and_why_not() {
 
     // A finished process takes nothing but a reopening.
     state = apply_action(&def, &state, &act(ActionKind::SkipPhase, "two"), &member).unwrap();
+    state = apply_action(&def, &state, &act(ActionKind::DecideGo, "go"), &member).unwrap();
     let view = derive_view(&def, &state, &lead);
     assert_eq!(view.status, ProcessStatus::Done);
     assert_eq!(
@@ -1314,10 +1480,16 @@ fn the_view_says_what_the_person_can_do_and_why_not() {
             reason: DenialReason::ProcessFinished,
             roles: Vec::new(),
             phase: None,
+            checkpoint: None,
         })
     );
     assert!(view.phases[1].activities[0].actions.is_empty());
     assert!(view.phases[0].actions.contains(&ActionKind::ReopenPhase));
+    assert!(
+        view.checkpoints[1]
+            .actions
+            .contains(&ActionKind::ReopenCheckpoint)
+    );
 }
 
 #[test]
@@ -1406,4 +1578,220 @@ fn inputs_are_every_validated_upstream_deliverable_unless_declared() {
     );
     assert_eq!(inputs(&implicit, &state, 0, 0), [brief]);
     assert_eq!(inputs(&declared, &state, 1, 0), [note]);
+}
+
+#[test]
+fn gates_become_checkpoints_between_phases() {
+    let old = "schema: 2
+key: old
+name: Old
+roles:
+  - { key: lead, name: Lead }
+phases:
+  - key: one
+    name: One
+    activities:
+      - key: draft   # the first draft
+        name: Draft
+        deliverables: [{ key: note, name: Note }]
+    gate:
+      type: go_no_go
+      by: lead
+      requires: [note]
+  - key: one_checkpoint
+    name: Taken key
+    needs: [one]
+    activities: [{ key: use, name: Use }]
+    gate: { type: approval, criteria: [Ok] }
+  - key: three
+    name: Three
+    needs:
+      - one
+      - one_checkpoint
+    activities: [{ key: end, name: End }]
+completion: { by: lead }
+";
+    let upgraded = upgrade_gates(old).unwrap();
+    assert_eq!(
+        upgraded.moved,
+        [
+            MovedGate {
+                phase: "one".into(),
+                checkpoint: "one_checkpoint_2".into()
+            },
+            MovedGate {
+                phase: "one_checkpoint".into(),
+                checkpoint: "one_checkpoint_checkpoint".into()
+            },
+        ]
+    );
+    assert!(
+        upgraded
+            .yaml
+            .contains("      - key: draft   # the first draft\n")
+    );
+    let def = definition(&upgraded.yaml);
+    assert_eq!(
+        def.phase("one_checkpoint").unwrap().needs,
+        ["one_checkpoint_2"]
+    );
+    assert_eq!(
+        def.phase("three").unwrap().needs,
+        ["one_checkpoint_2", "one_checkpoint_checkpoint"]
+    );
+    let go = def.checkpoint("one_checkpoint_2").unwrap();
+    assert_eq!(
+        (go.name.as_str(), go.by.as_slice()),
+        ("Go / No-Go", &["lead".to_owned()][..])
+    );
+    assert_eq!(go.requires, ["note"]);
+    assert_eq!(go.needs, ["one"]);
+    let approval = def.checkpoint("one_checkpoint_checkpoint").unwrap();
+    assert_eq!(approval.name, "Validation de la phase");
+    assert!(approval.by.is_empty());
+    assert_eq!(approval.criteria, ["Ok"]);
+    // Nothing to move: untouched.
+    assert_eq!(upgrade_gates(&upgraded.yaml), None);
+    assert_eq!(upgrade_gates("not: [valid"), None);
+
+    // Decisions move to the checkpoints; a skipped phase keeps its skip, and the phases
+    // that had opened after it stay open behind a Go.
+    let state = serde_json::json!({
+        "phases": {"one": {"decision": "go"}, "one_checkpoint": {"decision": "skipped"}},
+        "activities": {}
+    });
+    let next = upgrade_gate_state(&state, &upgraded.moved, |phase| GateDecision {
+        recorded_by: format!("{phase}-lead"),
+        decided_on: "2026-12-01".into(),
+        comment: Some("Allons-y".into()),
+    });
+    let next: ProcessState = serde_json::from_value(next).unwrap();
+    assert_eq!(next.phases["one"].decision, Some(PhaseDecision::Validated));
+    assert_eq!(
+        next.phases["one_checkpoint"].decision,
+        Some(PhaseDecision::Skipped)
+    );
+    let decided = &next.checkpoints["one_checkpoint_2"];
+    assert_eq!(decided.decision, CheckpointDecision::Go);
+    assert_eq!(decided.record.recorded_by, "one-lead");
+    assert_eq!(decided.record.comment.as_deref(), Some("Allons-y"));
+    let after_skip = &next.checkpoints["one_checkpoint_checkpoint"];
+    assert_eq!(after_skip.decision, CheckpointDecision::Go);
+    assert_eq!(after_skip.record.recorded_by, "one_checkpoint-lead");
+    let view = derive_view(
+        &def,
+        &next,
+        &Actor {
+            user: "lead",
+            roles: &BTreeSet::new(),
+            is_owner: false,
+        },
+    );
+    assert_eq!(view.checkpoints[1].status, CheckpointStatus::Go);
+    assert_eq!(view.phases[2].status, PhaseStatus::Ready);
+}
+
+#[test]
+fn gate_upgrade_keeps_listed_checkpoints_and_key_limits() {
+    let long = "a".repeat(64);
+    let old = format!(
+        "schema: 2
+key: old
+name: Old
+roles:
+  - {{ key: lead, name: Lead }}
+phases:
+  - key: {long}
+    name: Long
+    activities: [{{ key: draft, name: Draft }}]
+  - gate: {{ type: approval }}
+    key: two
+    name: Two
+    needs: [{long}]
+    activities: [{{ key: use, name: Use }}]
+  - key: three
+    name: Three
+    needs: [two]
+    activities: [{{ key: end, name: End }}]
+checkpoints:
+  - key: two_checkpoint   # kept
+    name: Kept
+    needs: [{long}]
+"
+    );
+    let upgraded = upgrade_gates(&old).unwrap();
+    assert!(upgraded.yaml.contains("  - key: two_checkpoint   # kept\n"));
+    let def = definition(&upgraded.yaml);
+    let keys: Vec<&str> = def.checkpoints.iter().map(|c| c.key.as_str()).collect();
+    assert_eq!(keys, ["two_checkpoint", "two_checkpoint_2"]);
+    assert_eq!(def.phase("three").unwrap().needs, ["two_checkpoint_2"]);
+    // A long phase key still gives a valid checkpoint key.
+    let base = "b".repeat(64);
+    let taken = format!("{base}_checkpoint");
+    let fitted = upgrade_gates(&format!(
+        "schema: 2\nkey: k\nname: K\nroles:\n  - {{ key: lead, name: Lead }}\nphases:\n  - key: {base}\n    name: B\n    activities: [{{ key: x, name: X }}]\n    gate: {{ type: approval }}\n"
+    ))
+    .unwrap();
+    assert!(fitted.moved[0].checkpoint.len() <= 64);
+    assert!(taken.starts_with(&fitted.moved[0].checkpoint));
+    definition(&fitted.yaml);
+}
+
+#[test]
+fn a_skipped_phase_neither_bypasses_nor_blocks_a_checkpoint() {
+    let roles = BTreeSet::from(["lead".to_owned()]);
+    let lead = Actor {
+        user: "u1",
+        roles: &roles,
+        is_owner: false,
+    };
+    // Skipping waits for the decision upstream, like working does.
+    let small = definition(SMALL);
+    assert_eq!(
+        apply_action(
+            &small,
+            &ProcessState::default(),
+            &act(ActionKind::SkipPhase, "two"),
+            &lead
+        )
+        .unwrap_err()
+        .kind,
+        RefusalKind::Conflict
+    );
+    // A skipped phase owes the deliverables a checkpoint after it requires.
+    let def = definition(
+        "schema: 2
+key: skip
+name: Skip
+roles:
+  - { key: lead, name: Lead }
+phases:
+  - key: one
+    name: One
+    optional: true
+    activities:
+      - key: draft
+        name: Draft
+        deliverables: [{ key: note, name: Note }]
+  - key: two
+    name: Two
+    needs: [review]
+    activities: [{ key: use, name: Use }]
+checkpoints:
+  - { key: review, name: Revue, needs: [one], requires: [note] }
+",
+    );
+    let skipped = apply_action(
+        &def,
+        &ProcessState::default(),
+        &act(ActionKind::SkipPhase, "one"),
+        &lead,
+    )
+    .unwrap();
+    let decided =
+        apply_action(&def, &skipped, &act(ActionKind::DecideGo, "review"), &lead).unwrap();
+    assert_eq!(
+        derive_view(&def, &decided, &lead).phases[1].status,
+        PhaseStatus::Ready
+    );
 }

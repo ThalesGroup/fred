@@ -1179,7 +1179,7 @@ async fn agent_actions_link_deliverables_as_the_persons_decision() {
     );
     sqlx::query(
         "update process_instance set state = jsonb_set(state, '{phases}',
-            coalesce(state->'phases', '{}') || '{\"qualification\": {\"decision\": \"go\"}}')
+            coalesce(state->'phases', '{}') || '{\"qualification\": {\"decision\": \"validated\"}}')
          where space_id = $1",
     )
     .bind(project)
@@ -1198,7 +1198,7 @@ async fn agent_actions_link_deliverables_as_the_persons_decision() {
     // The card says why as the Process page does; the model reads the process's reason.
     assert_eq!(
         failed["failure"]["denial"],
-        json!({"reason": "phase_decided", "role": null, "phase": "Qualification Go / No-Go"}),
+        json!({"reason": "phase_decided", "role": null, "phase": "Qualification Go / No-Go", "checkpoint": null}),
         "{failed}"
     );
     assert!(

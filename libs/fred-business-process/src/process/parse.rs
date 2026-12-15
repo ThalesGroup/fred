@@ -13,6 +13,7 @@ use super::model::*;
 pub const SCHEMA: u32 = 2;
 pub const MAX_TOTAL_CHARS: usize = 100_000;
 pub const MAX_PHASES: usize = 30;
+pub const MAX_CHECKPOINTS: usize = 30;
 pub const MAX_ACTIVITIES_PER_PHASE: usize = 30;
 pub const MAX_CONTEXT_CHARS: usize = 4_000;
 pub const MAX_DESCRIPTION_CHARS: usize = 1_000;
@@ -392,6 +393,13 @@ impl Checker<'_> {
                 format!("At most {MAX_PHASES} phases."),
             );
         }
+        if def.checkpoints.len() > MAX_CHECKPOINTS {
+            self.error(
+                "checkpoints".into(),
+                "limit_checkpoints",
+                format!("At most {MAX_CHECKPOINTS} checkpoints."),
+            );
+        }
         self.check_texts(def);
         self.check_keys(def);
         self.check_references(def);
@@ -466,12 +474,6 @@ impl Checker<'_> {
             if let Some(context) = &phase.context {
                 self.text(format!("{at}.context"), context, Some(MAX_CONTEXT_CHARS));
             }
-            if let Some(checkpoint) = &phase.checkpoint {
-                self.name(format!("{at}.checkpoint.name"), &checkpoint.name);
-                for (c, criterion) in checkpoint.criteria.iter().enumerate() {
-                    self.text(format!("{at}.checkpoint.criteria[{c}]"), criterion, None);
-                }
-            }
             if phase.activities.len() > MAX_ACTIVITIES_PER_PHASE {
                 self.error(
                     format!("{at}.activities"),
@@ -502,6 +504,17 @@ impl Checker<'_> {
                 }
             }
         }
+        for (c, checkpoint) in def.checkpoints.iter().enumerate() {
+            let at = format!("checkpoints[{c}]");
+            self.name(format!("{at}.name"), &checkpoint.name);
+            self.description(
+                format!("{at}.description"),
+                checkpoint.description.as_deref(),
+            );
+            for (i, criterion) in checkpoint.criteria.iter().enumerate() {
+                self.text(format!("{at}.criteria[{i}]"), criterion, None);
+            }
+        }
         if let Some(completion) = &def.completion {
             for (c, criterion) in completion.criteria.iter().enumerate() {
                 self.text(format!("completion.criteria[{c}]"), criterion, None);
@@ -524,12 +537,19 @@ impl Checker<'_> {
                 .enumerate()
                 .map(|(i, r)| (format!("agents[{i}].key"), r.key.as_str())),
         );
+        // Phases and checkpoints share one namespace: `needs` cites both.
         self.keys(
-            "phase",
+            "phase or checkpoint",
             def.phases
                 .iter()
                 .enumerate()
-                .map(|(i, r)| (format!("phases[{i}].key"), r.key.as_str())),
+                .map(|(i, r)| (format!("phases[{i}].key"), r.key.as_str()))
+                .chain(
+                    def.checkpoints
+                        .iter()
+                        .enumerate()
+                        .map(|(i, c)| (format!("checkpoints[{i}].key"), c.key.as_str())),
+                ),
         );
         let mut activities = Vec::new();
         // Deliverables and expected documents share one namespace: `requires`
@@ -561,6 +581,11 @@ impl Checker<'_> {
     fn check_references(&mut self, def: &ProcessDefinition) {
         let roles: Vec<&str> = def.roles.iter().map(|r| r.key.as_str()).collect();
         let phases: Vec<&str> = def.phases.iter().map(|r| r.key.as_str()).collect();
+        let steps: Vec<&str> = phases
+            .iter()
+            .copied()
+            .chain(def.checkpoints.iter().map(|c| c.key.as_str()))
+            .collect();
         let expected: Vec<&str> = def.expected.iter().map(|r| r.key.as_str()).collect();
         let agents: Vec<&str> = def.agents.iter().map(|r| r.key.as_str()).collect();
         let deliverables: Vec<&str> = def
@@ -575,28 +600,13 @@ impl Checker<'_> {
         };
         for (p, phase) in def.phases.iter().enumerate() {
             for (n, need) in phase.needs.iter().enumerate() {
-                if !phases.contains(&need.as_str()) {
+                if !steps.contains(&need.as_str()) {
                     self.unknown(
                         format!("phases[{p}].needs[{n}]"),
-                        "phase",
+                        "phase or checkpoint",
                         need,
-                        phases.iter().copied(),
+                        steps.iter().copied(),
                     );
-                }
-            }
-            if let Some(checkpoint) = &phase.checkpoint {
-                for (b, by) in checkpoint.by.iter().enumerate() {
-                    role(self, format!("phases[{p}].checkpoint.by[{b}]"), by);
-                }
-                for (r, key) in checkpoint.requires.iter().enumerate() {
-                    if !documents.contains(&key.as_str()) {
-                        self.unknown(
-                            format!("phases[{p}].checkpoint.requires[{r}]"),
-                            "deliverable or expected document",
-                            key,
-                            documents.iter().copied(),
-                        );
-                    }
                 }
             }
             for (a, activity) in phase.activities.iter().enumerate() {
@@ -663,6 +673,52 @@ impl Checker<'_> {
                 }
             }
         }
+        for (c, checkpoint) in def.checkpoints.iter().enumerate() {
+            let at = format!("checkpoints[{c}]");
+            // A checkpoint decides on work: it needs phases. Two decisions in a row
+            // are one decision, or have work between them.
+            if checkpoint.needs.is_empty() {
+                self.error(
+                    format!("{at}.needs"),
+                    "checkpoint_without_needs",
+                    format!(
+                        "Checkpoint `{}` needs at least one phase: the work it decides on.",
+                        checkpoint.key
+                    ),
+                );
+            }
+            for (n, need) in checkpoint.needs.iter().enumerate() {
+                if def.checkpoint(need).is_some() {
+                    self.error(
+                        format!("{at}.needs[{n}]"),
+                        "checkpoint_needs_checkpoint",
+                        format!(
+                            "A checkpoint needs phases, not checkpoint `{need}`: merge the two decisions, or put the work between them in a phase."
+                        ),
+                    );
+                } else if !phases.contains(&need.as_str()) {
+                    self.unknown(
+                        format!("{at}.needs[{n}]"),
+                        "phase",
+                        need,
+                        phases.iter().copied(),
+                    );
+                }
+            }
+            for (b, by) in checkpoint.by.iter().enumerate() {
+                role(self, format!("{at}.by[{b}]"), by);
+            }
+            for (r, key) in checkpoint.requires.iter().enumerate() {
+                if !documents.contains(&key.as_str()) {
+                    self.unknown(
+                        format!("{at}.requires[{r}]"),
+                        "deliverable or expected document",
+                        key,
+                        documents.iter().copied(),
+                    );
+                }
+            }
+        }
         for (path, reference) in def.agent_refs() {
             match reference.split_once('/') {
                 Some(("process", key)) => {
@@ -707,12 +763,24 @@ impl Checker<'_> {
     }
 
     fn check_cycles(&mut self, def: &ProcessDefinition) {
-        for (p, phase) in def.phases.iter().enumerate() {
-            if reaches_itself(def, &phase.key) {
+        let phases = def
+            .phases
+            .iter()
+            .enumerate()
+            .map(|(p, phase)| (format!("phases[{p}].needs"), &phase.key, "Phase"));
+        let checkpoints = def.checkpoints.iter().enumerate().map(|(c, checkpoint)| {
+            (
+                format!("checkpoints[{c}].needs"),
+                &checkpoint.key,
+                "Checkpoint",
+            )
+        });
+        for (path, key, what) in phases.chain(checkpoints) {
+            if reaches_itself(def, key) {
                 self.error(
-                    format!("phases[{p}].needs"),
+                    path,
                     "needs_cycle",
-                    format!("Phase `{}` depends on itself through needs.", phase.key),
+                    format!("{what} `{key}` depends on itself through needs."),
                 );
             }
         }
@@ -759,21 +827,21 @@ impl Checker<'_> {
                     }
                 }
             }
-            if let Some(checkpoint) = &phase.checkpoint {
-                for (r, key) in checkpoint.requires.iter().enumerate() {
-                    let Some((producer, activity)) = def.producer(key) else {
-                        continue;
-                    };
-                    let reachable = producer.key == phase.key || upstream.contains(&producer.key);
-                    if !reachable || !activity.required {
-                        self.error(
-                            format!("phases[{p}].checkpoint.requires[{r}]"),
-                            "requires_unavailable",
-                            format!(
-                                "`{key}` must be produced in this phase or upstream by a required activity."
-                            ),
-                        );
-                    }
+        }
+        for (c, checkpoint) in def.checkpoints.iter().enumerate() {
+            let upstream = def.upstream(&checkpoint.key);
+            for (r, key) in checkpoint.requires.iter().enumerate() {
+                let Some((producer, activity)) = def.producer(key) else {
+                    continue;
+                };
+                if !upstream.contains(&producer.key) || !activity.required {
+                    self.error(
+                        format!("checkpoints[{c}].requires[{r}]"),
+                        "requires_unavailable",
+                        format!(
+                            "`{key}` must be produced by a required activity of a phase this checkpoint needs, directly or not."
+                        ),
+                    );
                 }
             }
         }
@@ -782,11 +850,11 @@ impl Checker<'_> {
     fn check_warnings(&mut self, def: &ProcessDefinition) {
         let mut used_roles = BTreeSet::new();
         let mut consumed = BTreeSet::new();
+        for checkpoint in &def.checkpoints {
+            used_roles.extend(checkpoint.by.iter().map(String::as_str));
+            consumed.extend(checkpoint.requires.iter().map(String::as_str));
+        }
         for phase in &def.phases {
-            if let Some(checkpoint) = &phase.checkpoint {
-                used_roles.extend(checkpoint.by.iter().map(String::as_str));
-                consumed.extend(checkpoint.requires.iter().map(String::as_str));
-            }
             for activity in &phase.activities {
                 used_roles.extend(activity.review_by.as_deref());
                 consumed.extend(activity.updates.iter().map(String::as_str));
@@ -842,12 +910,13 @@ impl Checker<'_> {
         let mut optional_inputs = BTreeMap::new();
         for (p, phase) in def.phases.iter().enumerate() {
             let produces = phase.activities.iter().any(|a| !a.deliverables.is_empty());
-            if !produces && phase.checkpoint.is_none() {
+            let decided_on = def.checkpoints.iter().any(|c| c.needs.contains(&phase.key));
+            if !produces && !decided_on {
                 self.warn(
                     format!("phases[{p}]"),
                     "phase_without_output",
                     format!(
-                        "Phase `{}` has neither deliverable nor checkpoint.",
+                        "Phase `{}` has no deliverable and no checkpoint decides on it.",
                         phase.key
                     ),
                 );
@@ -899,18 +968,13 @@ impl Checker<'_> {
 
 fn reaches_itself(def: &ProcessDefinition, key: &str) -> bool {
     let mut seen = BTreeSet::new();
-    let mut frontier: Vec<&str> = def
-        .phase(key)
-        .map(|p| p.needs.iter().map(String::as_str).collect())
-        .unwrap_or_default();
+    let mut frontier: Vec<&str> = def.needs_of(key).iter().map(String::as_str).collect();
     while let Some(current) = frontier.pop() {
         if current == key {
             return true;
         }
-        if seen.insert(current)
-            && let Some(phase) = def.phase(current)
-        {
-            frontier.extend(phase.needs.iter().map(String::as_str));
+        if seen.insert(current) {
+            frontier.extend(def.needs_of(current).iter().map(String::as_str));
         }
     }
     false

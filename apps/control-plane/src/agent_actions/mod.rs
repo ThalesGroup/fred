@@ -332,8 +332,8 @@ pub struct AgentActionResult {
     pub name: Option<String>,
 }
 
-/// Why the project's process refused a link, as its Process page says it: the role and
-/// the phase are named as the process names them.
+/// Why the project's process refused a link, as its Process page says it: the role,
+/// the phase and the checkpoint are named as the process names them.
 #[derive(Clone, Debug, Serialize, Deserialize, ToSchema)]
 pub struct AgentActionDenial {
     pub reason: DenialReason,
@@ -341,6 +341,9 @@ pub struct AgentActionDenial {
     pub role: Option<String>,
     #[schema(required = true)]
     pub phase: Option<String>,
+    #[serde(default)]
+    #[schema(required = true)]
+    pub checkpoint: Option<String>,
 }
 
 /// One stored proposal, read with `row!()`.

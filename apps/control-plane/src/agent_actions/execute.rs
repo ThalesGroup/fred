@@ -70,7 +70,7 @@ fn upload_key(id: Uuid, attempt: i16) -> Uuid {
 struct Failure {
     code: String,
     message: String,
-    denial: Option<AgentActionDenial>,
+    denial: Option<Box<AgentActionDenial>>,
 }
 
 impl Failure {

@@ -40,11 +40,10 @@ phases:
             name: Synthèse du DCE
             description: Critères de notation, dates clés et exigences du DCE, sur une page.
         review_by: direction
-    checkpoint: { name: Go / No-Go, by: direction, requires: [synthese_dce] }
   - key: memoire
     name: Mémoire technique
     description: Rédiger la réponse technique point par point, avec nos références.
-    needs: [qualification]
+    needs: [go_no_go]
     context: Répondre point par point au CCTP, citer nos références.
     activities:
       - key: rediger
@@ -57,15 +56,10 @@ phases:
             name: Mémoire technique
             description: Réponse point par point au CCTP, prête à déposer.
         review_by: chef_offre
-    checkpoint:
-      name: Revue du mémoire
-      by: [direction, chef_offre]
-      criteria: [Toutes les exigences du CCTP sont traitées]
-      requires: [memoire]
   - key: chiffrage
     name: Chiffrage
     description: Construire l'offre financière à partir du bordereau de prix.
-    needs: [qualification]
+    needs: [go_no_go]
     activities:
       - key: bpu
         name: Établir le BPU
@@ -75,11 +69,10 @@ phases:
             name: Offre financière
             description: Bordereau de prix unitaires chiffré et prix global.
         review_by: direction
-    checkpoint: { name: Validation du prix, by: direction, criteria: [Prix cohérent avec la marge] }
   - key: depot
     name: Relecture et dépôt
     description: Finaliser le dossier et le déposer avant la date limite.
-    needs: [memoire, chiffrage]
+    needs: [revue_offre]
     activities:
       - key: verifier_ccap
         name: Vérifier les clauses du CCAP
@@ -101,6 +94,20 @@ phases:
         name: Déposer sur la plateforme acheteur
         description: Signer et déposer les pièces avant la date limite.
         inputs: [deliverable:memoire, deliverable:offre_financiere]
+checkpoints:
+  - key: go_no_go
+    name: Go / No-Go
+    description: La direction décide si l'on répond, au vu de la synthèse du DCE.
+    needs: [qualification]
+    by: direction
+    requires: [synthese_dce]
+  - key: revue_offre
+    name: Revue de l'offre
+    description: Le mémoire et le prix sont revus ensemble avant la relecture finale.
+    needs: [memoire, chiffrage]
+    by: [direction, chef_offre]
+    criteria: [Toutes les exigences du CCTP sont traitées, Prix cohérent avec la marge]
+    requires: [memoire, offre_financiere]
 completion:
   by: direction
   criteria: [Dépôt confirmé par la plateforme acheteur]

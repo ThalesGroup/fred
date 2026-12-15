@@ -9,6 +9,7 @@ mod model;
 mod parse;
 mod state;
 mod summary;
+mod upgrade;
 
 pub use apply::{ApplyChange, ApplyPlan, diff_for_apply, reconcile_state, rewrite_agents};
 pub use edit::{
@@ -19,6 +20,7 @@ pub use model::*;
 pub use parse::*;
 pub use state::*;
 pub use summary::{DraftChange, DraftChanges};
+pub use upgrade::{GateDecision, GateUpgrade, MovedGate, upgrade_gate_state, upgrade_gates};
 
 #[cfg(test)]
 mod edit_tests;

@@ -20,7 +20,8 @@
 //!
 //! Each activity page ends with a follow-up section where the platform appends
 //! one dated line per validation or reopening, in the action's transaction; a phase
-//! page gets one per decision of its checkpoint and per reopening of that decision.
+//! page gets one per decision of a checkpoint that needs it, and one when a reopening
+//! cancels that decision.
 //! People write above it; the platform never changes a line it did not write,
 //! and re-creates the heading at the end of the page when someone removed it.
 //! The log never vetoes a decision: when the page would exceed its size limit,
@@ -57,6 +58,7 @@ struct Words {
     validated: &'static str,
     reopened: &'static str,
     decided: &'static str,
+    cancelled: &'static str,
     by: &'static str,
     linked: &'static str,
     /// A checkpoint decision: its outcomes, then its parts after the outcome.
@@ -83,6 +85,7 @@ const FRENCH: Words = Words {
     validated: "- Validée le ",
     reopened: "- Rouverte le ",
     decided: "- Décision du ",
+    cancelled: "- Décision annulée le ",
     by: " par ",
     linked: " — livrables : ",
     go: "Go",
@@ -105,6 +108,7 @@ const ENGLISH: Words = Words {
     validated: "- Validated on ",
     reopened: "- Reopened on ",
     decided: "- Decision of ",
+    cancelled: "- Decision cancelled on ",
     by: " by ",
     linked: " — deliverables: ",
     go: "Go",
@@ -133,7 +137,7 @@ fn words(language: Language) -> &'static Words {
 
 impl Words {
     fn is_platform_line(&self, line: &str) -> bool {
-        [self.validated, self.reopened, self.decided]
+        [self.validated, self.reopened, self.decided, self.cancelled]
             .iter()
             .any(|start| line.starts_with(start))
     }
@@ -543,10 +547,12 @@ async fn page(
 }
 
 /// What a follow-up line records: an activity's validation or reopening, a checkpoint's
-/// decision or the reopening of its phase.
+/// decision or its cancellation by a reopening.
 pub(super) enum FollowUp<'a> {
     Validated,
     Reopened,
+    /// The checkpoint, by name, whose decision a reopening cancelled.
+    Cancelled(&'a str),
     Decided {
         /// The checkpoint's name.
         checkpoint: &'a str,
@@ -685,9 +691,18 @@ fn follow_up_line(
 ) -> String {
     let start = match event {
         FollowUp::Reopened => words.reopened,
+        FollowUp::Cancelled(_) => words.cancelled,
         _ => words.validated,
     };
-    let mut line = format!("{start}{date}{}{author}", words.by);
+    let mut line = format!("{start}{date}");
+    if let FollowUp::Cancelled(checkpoint) = event {
+        line.push_str(&format!(
+            " ({})",
+            checkpoint.split_whitespace().collect::<Vec<_>>().join(" ")
+        ));
+    }
+    line.push_str(words.by);
+    line.push_str(author);
     if !linked.is_empty() {
         line.push_str(words.linked);
         line.push_str(&linked.join(", "));
@@ -1005,7 +1020,25 @@ mod tests {
         );
         for words in [&FRENCH, &ENGLISH] {
             assert!(words.is_platform_line(&line(words, ActionKind::DecideGo)));
+            let cancelled = follow_up_line(
+                words,
+                &FollowUp::Cancelled("Go / No-Go"),
+                "15/12/2026",
+                "Camille",
+                &[],
+            );
+            assert!(words.is_platform_line(&cancelled));
         }
+        assert_eq!(
+            follow_up_line(
+                &FRENCH,
+                &FollowUp::Cancelled("Go /\nNo-Go"),
+                "15/12/2026",
+                "Camille",
+                &[]
+            ),
+            "- Décision annulée le 15/12/2026 (Go / No-Go) par Camille"
+        );
     }
 
     #[test]

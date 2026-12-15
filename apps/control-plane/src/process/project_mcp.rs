@@ -13,7 +13,8 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use axum::Router;
 use fred_business_process::process::{
-    self as bp, ActionKind, ActivityStatus, PhaseStatus, ProcessDefinition, ProcessStatus,
+    self as bp, ActionKind, ActivityStatus, CheckpointDecision, CheckpointStatus, PhaseStatus,
+    ProcessDefinition, ProcessStatus,
 };
 use rmcp::{
     ErrorData, RoleServer, ServerHandler,
@@ -163,10 +164,18 @@ struct ActivityState {
     deliverables_folder: Option<FolderRef>,
 }
 
-/// The decision point at a phase's exit.
+/// A decision point between phases: it opens once the phases it needs are done; the
+/// phases needing it start after a Go or a Go with conditions; a No-Go stops the process.
 #[derive(Serialize)]
 struct CheckpointState {
+    key: String,
     name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    description: Option<String>,
+    /// The phases whose work it decides on.
+    needs: Vec<String>,
+    /// locked (a phase it needs is not done), ready, go, go_with_conditions or no_go.
+    status: CheckpointStatus,
     /// The deciding roles, a committee; none means any project member who can write.
     by: Vec<String>,
     /// The deciding roles' names, as people call them.
@@ -176,15 +185,17 @@ struct CheckpointState {
     criteria: Vec<String>,
     /// Deliverables or expected documents presented to the deciders: linked before a Go.
     requires: Vec<String>,
-    /// The decision recorded on behalf of the committee, while the phase stays decided.
+    /// The decision recorded on behalf of the committee, while it stands.
     #[serde(skip_serializing_if = "Option::is_none")]
     decision: Option<DecisionState>,
+    /// What the person you act for can do on it now, such as recording the decision.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    your_actions: Vec<ActionKind>,
 }
 
 #[derive(Serialize)]
 struct DecisionState {
-    /// go, go_with_conditions or no_go.
-    outcome: PhaseStatus,
+    outcome: CheckpointDecision,
     /// The day the committee decided.
     decided_on: String,
     /// Who recorded it, by name when known.
@@ -206,12 +217,12 @@ struct PhaseOut {
     number: String,
     key: String,
     name: String,
-    /// Includes the decision once taken: validated, go, go_with_conditions or no_go.
+    /// locked, ready, in_progress, validated or skipped.
     status: PhaseStatus,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    checkpoint: Option<CheckpointState>,
-    /// What the person you act for can do on the phase now, such as deciding at its
-    /// checkpoint.
+    /// Phases or checkpoints it waits for.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    needs: Vec<String>,
+    /// What the person you act for can do on the phase now, such as validating it.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     your_actions: Vec<ActionKind>,
     activities: Vec<ActivityState>,
@@ -242,6 +253,8 @@ struct ProcessStateOut {
     numbers: BTreeMap<String, String>,
     roles: Vec<RoleState>,
     phases: Vec<PhaseOut>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    checkpoints: Vec<CheckpointState>,
     /// Documents the project brings, expected by the process.
     expected_documents: Vec<DeliverableState>,
     /// Attachments and produced files of this conversation, that save_to_folder can file.
@@ -496,9 +509,9 @@ async fn read_state(state: &AppState, bound: &Conversation) -> AppResult<Process
         .flat_map(|a| &a.inputs)
         .filter_map(|input| input.document_id.as_deref());
     let minutes = view
-        .phases
+        .checkpoints
         .iter()
-        .filter_map(|p| p.checkpoint.as_ref()?.minutes_document_id.as_deref());
+        .filter_map(|c| c.record.as_ref()?.minutes_document_id.as_deref());
     let ids: Vec<Uuid> = def
         .expected
         .iter()
@@ -517,9 +530,9 @@ async fn read_state(state: &AppState, bound: &Conversation) -> AppResult<Process
     let names = document_names(state, opened.space.id, &ids).await?;
     // People named in decisions, by name when the directory knows them.
     let people: BTreeSet<String> = view
-        .phases
+        .checkpoints
         .iter()
-        .filter_map(|p| p.checkpoint.as_ref())
+        .filter_map(|c| c.record.as_ref())
         .flat_map(|r| r.participants.iter().chain([&r.recorded_by]))
         .cloned()
         .collect();
@@ -563,18 +576,32 @@ async fn read_state(state: &AppState, bound: &Conversation) -> AppResult<Process
             key: phase.key.clone(),
             name: name(&phase.name),
             status: phase_view.status,
-            checkpoint: phase.checkpoint.as_ref().map(|checkpoint| CheckpointState {
-                name: name(&checkpoint.name),
-                by: checkpoint.by.clone(),
-                by_names: checkpoint
-                    .by
-                    .iter()
-                    .filter_map(|key| role_name(def, key))
-                    .collect(),
-                criteria: checkpoint.criteria.clone(),
-                requires: checkpoint.requires.clone(),
-                decision: phase_view.checkpoint.as_ref().map(|record| DecisionState {
-                    outcome: phase_view.status,
+            needs: phase.needs.clone(),
+            your_actions: yours(&phase_view.actions),
+            activities: Vec::new(),
+        })
+        .collect();
+    let checkpoints: Vec<CheckpointState> = def
+        .checkpoints
+        .iter()
+        .zip(&view.checkpoints)
+        .map(|(checkpoint, checkpoint_view)| CheckpointState {
+            key: checkpoint.key.clone(),
+            name: name(&checkpoint.name),
+            description: checkpoint.description.clone(),
+            needs: checkpoint.needs.clone(),
+            status: checkpoint_view.status,
+            by: checkpoint.by.clone(),
+            by_names: checkpoint
+                .by
+                .iter()
+                .filter_map(|key| role_name(def, key))
+                .collect(),
+            criteria: checkpoint.criteria.clone(),
+            requires: checkpoint.requires.clone(),
+            decision: checkpoint_view.record.as_ref().and_then(|record| {
+                Some(DecisionState {
+                    outcome: process_state.checkpoints.get(&checkpoint.key)?.decision,
                     decided_on: record.decided_on.clone(),
                     recorded_by: person(&record.recorded_by),
                     conditions: record.conditions.clone(),
@@ -586,10 +613,9 @@ async fn read_state(state: &AppState, bound: &Conversation) -> AppResult<Process
                             .as_deref()
                             .and_then(|id| Uuid::parse_str(id).ok()),
                     ),
-                }),
+                })
             }),
-            your_actions: yours(&phase_view.actions),
-            activities: Vec::new(),
+            your_actions: yours(&checkpoint_view.actions),
         })
         .collect();
     let producers: BTreeMap<&str, String> = numbered(def)
@@ -688,6 +714,7 @@ async fn read_state(state: &AppState, bound: &Conversation) -> AppResult<Process
             })
             .collect(),
         phases,
+        checkpoints,
         expected_documents: def
             .expected
             .iter()

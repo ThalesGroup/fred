@@ -16,7 +16,8 @@ pub struct DraftChange {
     /// `role_removed`, `agent_specified`, `agent_removed`, `agent_spec_changed`,
     /// `phase_added`, `phase_removed`, `phase_renamed`, `phase_changed`,
     /// `activity_added`, `activity_removed`, `activity_renamed`, `activity_moved`,
-    /// `activity_changed`, `deliverable_added` or `deliverable_removed`.
+    /// `activity_changed`, `checkpoint_added`, `checkpoint_removed`,
+    /// `checkpoint_changed`, `deliverable_added` or `deliverable_removed`.
     pub kind: String,
     /// The name concerned, as it reads after the edit (before it, for a removal).
     pub target: String,
@@ -127,7 +128,6 @@ fn compare(all: &mut Vec<DraftChange>, before: &ProcessDefinition, after: &Proce
                     || old.needs != phase.needs
                     || old.context != phase.context
                     || old.optional != phase.optional
-                    || old.checkpoint != phase.checkpoint
                 {
                     push(all, "phase_changed", &phase.name, position);
                 }
@@ -142,6 +142,20 @@ fn compare(all: &mut Vec<DraftChange>, before: &ProcessDefinition, after: &Proce
                 &phase.name,
                 Some((index + 1).to_string()),
             );
+        }
+    }
+    for checkpoint in &after.checkpoints {
+        match keyed(&before.checkpoints, |c| &c.key, &checkpoint.key) {
+            None => push(all, "checkpoint_added", &checkpoint.name, None),
+            Some((_, old)) if old != checkpoint => {
+                push(all, "checkpoint_changed", &checkpoint.name, None);
+            }
+            _ => {}
+        }
+    }
+    for checkpoint in &before.checkpoints {
+        if keyed(&after.checkpoints, |c| &c.key, &checkpoint.key).is_none() {
+            push(all, "checkpoint_removed", &checkpoint.name, None);
         }
     }
     let old_activities = numbered(before);
