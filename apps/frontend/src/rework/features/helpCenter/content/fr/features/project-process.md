@@ -57,17 +57,44 @@ Cliquez une phase pour voir ses activités. Pour chaque activité :
   page, **Relier un document** et **Retirer le lien** compris ;
 - **À valider par** : le rôle qui valide l'activité, et les personnes qui le
   portent ;
-- les **entrants**, c'est-à-dire les documents produits plus tôt dont
-  l'activité a besoin ;
+- les **entrants**, quand le processus en désigne : les documents dont
+  l'activité a besoin, chacun signalé tant qu'il manque. Sinon, l'agent de
+  l'activité reçoit d'office tous les livrables déjà validés en amont et les
+  documents attendus déjà reliés, sans bloc à l'écran ;
 - **Lancer l'agent** : ouvre une conversation avec l'agent conseillé, le
   message déjà commencé par le numéro et le nom de l'activité ;
 - **Page wiki** ou **Créer la page wiki** : la page de l'activité dans le Wiki
   du projet.
 
-En fin de phase, selon le processus, la phase se valide (**Valider la phase**)
-ou attend une décision **Go** ou **No-Go**. Un No-Go arrête le processus
-jusqu'à ce que quelqu'un rouvre cette phase. Quand toutes les phases sont
-passées, **Terminer le processus** clôt le travail.
+Une carte n'affiche que ce qui existe : une activité sans agent conseillé ni
+livrable n'a pas de bloc vide.
+
+## Les points de décision
+
+Une phase peut se terminer par un **point de décision**, par exemple « Go /
+No-Go » ou « Revue du mémoire ». Il apparaît comme un losange sur le trait
+qui suit la phase : gris tant qu'il est à venir, vert pour un **Go**, orange
+pour un **Go sous conditions**, rouge pour un **No-Go**. Cliquez le losange,
+ou le bouton du même nom sous le titre de la phase, pour ouvrir son panneau :
+
+- les **critères** à vérifier et les **livrables requis**, avec leur état ;
+- les **décideurs** : les rôles qui peuvent enregistrer la décision (tout
+  membre qui peut écrire quand aucun n'est indiqué) ;
+- la **décision** : une seule personne l'enregistre pour le comité, sans vote
+  de chaque membre. Elle choisit **Go**, **Go sous conditions** (les
+  conditions sont alors obligatoires) ou **No-Go** (un commentaire est alors
+  obligatoire), indique la date, et peut ajouter les **participants** parmi
+  les membres du projet, un commentaire et le **compte rendu**, un document
+  du projet.
+
+Un Go, avec ou sans conditions, ouvre les phases suivantes. Un No-Go arrête
+le processus jusqu'à ce que quelqu'un rouvre cette phase. La décision est
+aussi écrite dans le **Suivi automatique** de la page Wiki de la phase. Une
+fois décidée, le panneau montre la décision enregistrée.
+
+Une phase sans point de décision se valide avec **Valider la phase**, par
+tout membre qui peut écrire. Quand toutes les phases sont passées,
+**Terminer le processus** clôt le travail.
 
 **Historique** liste toutes les actions, avec leur auteur, leur date et leur
 commentaire.
@@ -75,16 +102,19 @@ commentaire.
 ## Qui ignore et rouvre, ce qui est figé
 
 - Ignorer ou rouvrir une activité revient au rôle qui la valide. Ignorer une
-  phase facultative, ou rouvrir toute phase déjà validée, décidée (Go ou
-  No-Go) ou ignorée, revient au rôle qui la décide. Tant que le processus
+  phase facultative, ou rouvrir toute phase déjà validée, décidée (Go, Go sous
+  conditions ou No-Go) ou ignorée, revient aux décideurs de son point de
+  décision. Tant que le processus
   attend **Terminer le processus**, le rôle qui le termine peut aussi rouvrir
   une phase. Le **Responsable** du projet peut toujours tout cela. Quand aucun
   rôle ne valide ni ne décide, tout membre qui peut écrire le peut.
-- Une fois une phase validée, décidée (Go ou No-Go) ou ignorée, les documents
-  reliés à ses livrables restent tels quels, comme ceux que sa décision
-  exige : rouvrez la phase pour les changer.
+- Une fois une phase validée, décidée ou ignorée, les documents reliés à ses
+  livrables restent tels quels, comme ceux que son point de décision exige :
+  rouvrez la phase pour les changer. Rouvrir une phase efface sa décision,
+  qui reste dans l'historique et dans le Wiki.
 - Un document supprimé ne compte plus comme relié : reliez-en un autre avant
-  de valider la phase. Les décisions déjà prises restent dans le journal.
+  de valider la phase. Les décisions déjà prises restent dans le journal ; un
+  compte rendu supprimé disparaît de la décision.
   Avant la suppression d'un document relié, la confirmation, dans Documents
   comme sur la carte d'un agent, nomme le livrable et l'activité qu'il laisse
   sans document. Pour remplacer son contenu en gardant le lien, ajoutez-en

@@ -41,7 +41,11 @@ the editor: it writes the process with you, from your documents.
 The editor shows the same process in two ways, chosen at the top:
 
 - **View**: the roles, then each phase with its activities, who validates,
-  the advised agents and the expected deliverables. You can edit it directly.
+  the advised agents, the expected deliverables and its **decision point**.
+  You can edit it directly: **Add a decision point** at the end of a phase,
+  then pick its deciders; its name, criteria and required deliverables are
+  written in the YAML or with the assistant. A phase without a decision point
+  is validated by any member who can write.
 - **YAML**: the full text of the process, for those who prefer writing.
 
 Both stay in sync. If the text contains an error, the view shows the last

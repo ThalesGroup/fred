@@ -21,6 +21,12 @@ masqué.
 - Décrivez votre façon de travailler avec vos mots. L'assistant propose des
   phases, des activités, des rôles et des livrables, et pose des questions
   quand un point n'est pas clair.
+- Quand une phase se conclut par une décision (un comité, un Go / No-Go, une
+  revue), l'assistant propose un **point de décision** en fin de phase, avec
+  ses critères et les livrables requis, et vous demande qui le décide.
+- Il ne liste pas les entrants de chaque activité : une activité reçoit
+  d'office les livrables validés en amont. Demandez-lui d'en désigner quand
+  une activité doit se limiter à certains documents ou les exiger.
 - Chaque modification apparaît aussitôt dans la vue et dans le texte du
   processus. Pendant qu'il travaille, l'éditeur passe en lecture seule.
 - L'assistant enregistre le brouillon même quand une règle n'est pas

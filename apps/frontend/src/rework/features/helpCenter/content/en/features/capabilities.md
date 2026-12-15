@@ -164,8 +164,8 @@ your colleagues.
 
 **What it does** — in a project that follows a process, the agent knows where
 the work stands: the phases and activities, what is done or awaiting
-approval, who approves, the expected documents and the deliverables already
-linked. It puts a document in an activity's deliverables folder
+approval, who approves, the decision points and their decisions, the expected
+documents and the deliverables already linked. It puts a document in an activity's deliverables folder
 (**Deliverables**, or **Livrables** in a process associated in French): an
 attachment, a file it has just produced or a project document. It can also
 offer to link that document to an expected deliverable.
@@ -185,7 +185,8 @@ the process no longer takes this link.
 document**. Link the document the activity starts from, the tender file for
 example: the agent launched from that card then knows which document you mean.
 An input that is an earlier activity's deliverable shares that deliverable's
-link.
+link. When the process names no inputs, the agent receives every deliverable
+already validated upstream and every expected document already linked.
 
 **With your rights** — the agent acts on your behalf. If you can only view the
 project, it tells you where the process stands but files and links nothing.

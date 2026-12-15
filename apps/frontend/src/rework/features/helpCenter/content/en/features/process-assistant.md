@@ -19,6 +19,12 @@ on the right; the **Assistant** button opens it again when it is hidden.
 
 - Describe how you work in your own words. The assistant proposes phases,
   activities, roles and deliverables, and asks when something is unclear.
+- When a phase ends with a decision (a committee, a Go / No-Go, a review),
+  the assistant proposes a **decision point** at the end of the phase, with
+  its criteria and required deliverables, and asks you who decides it.
+- It does not list each activity's inputs: an activity receives the
+  deliverables validated upstream on its own. Ask it to name inputs when an
+  activity must be limited to some documents or require them.
 - Each change shows at once in the view and in the process text. While it
   works, the editor is read-only.
 - The assistant saves the draft even when a rule is broken, then explains

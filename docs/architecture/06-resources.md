@@ -116,8 +116,8 @@ for the supported journey and limits.
 ## Business processes (schema 2)
 
 A business process is one YAML document with fixed levels: roles, phases with
-prerequisites (`needs`) and an optional gate, activities with tasks, inputs and
-deliverables, and an optional final validation. The text is the single source:
+prerequisites (`needs`) and an optional checkpoint, activities with tasks,
+optional inputs and deliverables, and an optional final validation. The text is the single source:
 Control Plane stores it verbatim, comments included, and validates it on every
 save with the pure `fred-business-process` library (`process` module). An invalid
 draft is saved but cannot be published or applied.
@@ -134,6 +134,24 @@ draft is saved but cannot be published or applied.
 - `process_event` is the immutable journal. Each decision carries a request id,
   unique per project, so a retried request returns the current state.
 
+A checkpoint is a named decision point at a phase's exit: its decider roles
+(`by`, one or a list; none means any writer), criteria and required
+deliverables. One person records the committee's decision, with no vote per
+member: Go, Go with conditions (conditions required) or No-Go (comment
+required), the day, optional participants who must read the project, a comment
+and optional minutes, a live project document like a deliverable link. The
+record is a fact of the phase in the instance state, written with the state
+revision; a Go with conditions opens the next phases like a Go, and reopening
+the phase clears it, the journal and the Wiki line remaining. A phase without
+a checkpoint is validated by any writer. Migration 0011 rewrote every stored
+`gate` into a checkpoint and each validated gated phase into a Go.
+
+An activity receives every deliverable validated upstream (phases it
+transitively needs, other activities of its phase) and every linked expected
+document. Declared `inputs` narrow that set and require each entry; only they
+signal a missing input. The `fred-business-process` library computes this once
+for the view, the project MCP tool and the warnings.
+
 Process roles grant no space right: deciding requires the role and Write on the
 project at that moment, and only people decide. Only project members who can
 write hold a role. A role may stay without a member, even one that decides: the
@@ -146,14 +164,15 @@ the applying person reads the team and the agent is enabled, as when added by ha
 
 A decision belongs to whoever takes it: skipping an activity or reopening it is
 reserved to its `review_by` role, skipping an optional phase or reopening it to
-its gate's role, and the project Owner can always do both; without a deciding
-role, any writer can. Once a phase is decided (skipped included), the links of
-its deliverables and of those its gate requires are frozen, and the draft cannot
+its checkpoint's deciders, and the project Owner can always do both; without a
+deciding role, any writer can. Once a phase is decided (skipped included), the
+links of its deliverables and of those its checkpoint requires are frozen, and the draft cannot
 change it, until it is reopened. A link counts only while its document is a live
 project document: after a deletion the deliverable reads as not linked, while
 past decisions and the journal stay. A finished process (done or No-Go) refuses
 every action and application except reopening one of its phases. Each activity's
-Wiki page keeps a follow-up log of validations and reopenings; it never vetoes a
+Wiki page keeps a follow-up log of validations and reopenings, and each phase's
+page the checkpoint decisions; it never vetoes a
 decision: at the page size limit the platform drops its own oldest lines, never
 people's text, and otherwise skips the line, the journal remaining the record.
 

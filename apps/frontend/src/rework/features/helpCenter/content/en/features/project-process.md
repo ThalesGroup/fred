@@ -56,16 +56,44 @@ to see its activities. For each activity:
   document** and **Unlink** included;
 - **To be validated by**: the role that validates the activity, and the people
   who hold it;
-- the **inputs**: documents produced earlier that the activity needs;
+- the **inputs**, when the process names them: the documents the activity
+  needs, each flagged while it is missing. Otherwise the activity's agent
+  receives every deliverable already validated upstream and every expected
+  document already linked, with no block on screen;
 - **Launch the agent**: opens a conversation with the advised agent, the
   message already started with the activity's number and name;
 - **Wiki page** or **Create the wiki page**: the activity's page in the
   project's Wiki.
 
-At the end of a phase, depending on the process, the phase is validated
-(**Validate the phase**) or waits for a **Go** or **No-Go** decision. A No-Go
-stops the process until someone reopens that phase. Once every phase is
-through, **Complete the process** closes the work.
+A card shows only what exists: an activity with no advised agent and no
+deliverable has no empty block.
+
+## Decision points
+
+A phase can end with a **decision point**, for example "Go / No-Go" or
+"Proposal review". It shows as a diamond on the line after the phase: grey
+while upcoming, green for a **Go**, orange for a **Go with conditions**, red
+for a **No-Go**. Click the diamond, or the button of the same name under the
+phase title, to open its panel:
+
+- the **criteria** to check and the **required deliverables**, with their
+  state;
+- the **deciders**: the roles that can record the decision (any member who
+  can write when none is given);
+- the **decision**: one person records it for the committee, with no vote per
+  member. They pick **Go**, **Go with conditions** (the conditions are then
+  required) or **No-Go** (a comment is then required), give the date, and can
+  add the **participants** among the project members, a comment and the
+  **minutes**, a project document.
+
+A Go, with or without conditions, opens the next phases. A No-Go stops the
+process until someone reopens that phase. The decision is also written in the
+**Automatic follow-up** of the phase's Wiki page. Once decided, the panel shows
+the recorded decision.
+
+A phase without a decision point is validated with **Validate the phase**, by
+any member who can write. Once every phase is through, **Complete the
+process** closes the work.
 
 **History** lists every action, with its author, date and comment.
 
@@ -73,15 +101,18 @@ through, **Complete the process** closes the work.
 
 - Skipping or reopening an activity is for the role that validates it.
   Skipping an optional phase, or reopening any phase already validated,
-  decided (Go or No-Go) or skipped, is for the role that decides it. While the
+  decided (Go, Go with conditions or No-Go) or skipped, is for the deciders of
+  its decision point. While the
   process waits for **Complete the process**, the role that completes it can
   also reopen a phase. The project's **Owner** can always do all of this. When
   no role validates or decides, any member who can write can.
-- Once a phase is validated, decided (Go or No-Go) or skipped, the documents
-  linked to its deliverables stay as they are, and so do the documents its
-  decision requires: reopen the phase to change them.
+- Once a phase is validated, decided or skipped, the documents linked to its
+  deliverables stay as they are, and so do the documents its decision point
+  requires: reopen the phase to change them. Reopening a phase clears its
+  decision, which stays in the history and in the Wiki.
 - A deleted document no longer counts as linked: link another one before the
-  phase is validated. Decisions already taken stay in the journal. Before a
+  phase is validated. Decisions already taken stay in the journal; deleted
+  minutes drop out of their decision. Before a
   linked document is deleted, the confirmation, in Documents as on an agent's
   card, names the deliverable and the activity it leaves with no document. To
   replace its content and keep the link, add a new version from **Manage versions**

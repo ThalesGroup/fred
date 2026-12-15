@@ -31,18 +31,30 @@ Use the normal fresh-install deployment procedure. Migration `0005` adds:
 - the process assistant columns of `organization_prompt_settings`;
 - `space_role_grant.granted_at`.
 
+Migration `0011_process_checkpoints` rewrites every stored process YAML (team drafts,
+published versions, project copies) from phase `gate` to the named phase `checkpoint`,
+turns each validated phase that had a gate into a Go, and adds the
+`phase_go_with_conditions` journal event kind. It adds no table or column.
+
 Behavior changes:
 
 - A team edits and publishes processes; a project applies one and follows its phases,
   activities, deliverables and journal.
 - A project uses its own agents plus the team agents it has added.
 - An agent's Engagement must be reviewed by a person before the agent can be enabled.
+- A phase can end with a named checkpoint: one person records Go, Go with conditions or
+  No-Go, with its day, participants, comment and minutes; the decision is written in the
+  phase's Wiki follow-up.
+- An activity receives every validated upstream deliverable and linked expected document;
+  declared `inputs` narrow and require that set.
 
 ## Validation
 
 - Create a process in a team, publish it, apply it to a project and validate an activity.
 - Add a team agent to a project and start a conversation with it there.
 - Edit an agent's Engagement: the agent cannot be enabled until a person reviews it.
+- Record a Go with conditions on a phase checkpoint: the next phase opens and the phase's
+  Wiki page shows the decision.
 
 These are functional acceptance steps, not a record of completed deployed validation.
 

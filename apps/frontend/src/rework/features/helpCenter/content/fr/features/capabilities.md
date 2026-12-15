@@ -178,7 +178,8 @@ celles de vos collègues.
 
 **Ce qu'elle fait** — dans un projet qui suit un processus, l'agent sait où en
 est le travail : les phases et les activités, ce qui est fait ou à valider, qui
-valide, les documents attendus et les livrables déjà reliés. Il range un
+valide, les points de décision et leur décision, les documents attendus et les
+livrables déjà reliés. Il range un
 document dans le dossier des livrables d'une activité (**Livrables**, ou
 **Deliverables** dans un processus associé en anglais) : une pièce jointe, un
 fichier qu'il vient de produire ou un document du projet. Il peut aussi
@@ -200,7 +201,9 @@ processus n'accepte plus ce lien.
 **Relier un document**. Reliez le document dont l'activité part, le DCE par
 exemple : l'agent lancé depuis cette carte sait alors de quel document vous
 parlez. Un entrant qui est le livrable d'une activité précédente partage son
-lien avec ce livrable.
+lien avec ce livrable. Sans entrants désignés par le processus, l'agent
+reçoit tous les livrables déjà validés en amont et les documents attendus
+déjà reliés.
 
 **Avec vos droits** — l'agent agit en votre nom. Si vous pouvez seulement
 consulter le projet, il vous dit où en est le processus mais ne range ni ne
