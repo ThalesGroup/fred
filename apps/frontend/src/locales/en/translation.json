@@ -411,10 +411,16 @@
       "previousSheets": "Previous sheets",
       "nextSheets": "Next sheets",
       "selectedCell": "Selected cell",
+      "resizeColumn": "Resize column {{column}}. Drag or use the left and right arrows. Hold Shift with an arrow to move to the next handle. Double-click or press Enter to fit the content.",
+      "resizeRow": "Resize row {{row}}. Drag or use the up and down arrows. Hold Shift with an arrow to move to the next handle. Double-click or press Enter to fit the content.",
+      "fitSheet": "Fit the sheet to its content. Double-click or press Enter.",
+      "fittingSheet": "Fitting columns and rows...",
       "empty": "No spreadsheet yet. Ask the agent to create an Excel file.",
       "unavailable": "Preview unavailable. Download the file to open it.",
       "moreRows_one": "{{formatted}} more row is not shown. Download the file to see it.",
       "moreRows_other": "{{formatted}} more rows are not shown. Download the file to see them all.",
+      "showRows_one": "Show {{count}} more row",
+      "showRows_other": "Show {{count}} more rows",
       "computedOn": "Calculated on {{date}}",
       "card": {
         "aria": "Excel file",
@@ -6900,7 +6906,7 @@
         },
         "capabilities": {
           "title": "Basic capabilities",
-          "body": "Turn on only what the agent needs: Attachments to read the conversation's files, Team documents to search its resources... Capabilities required by the platform stay active. You can edit their settings. Can't find a capability? \"Advanced\" lists them all. Then click Next or open the Commitments tab."
+          "body": "Turn on only what the agent needs: Attachments to read the conversation's files, Team documents to search its resources... Capabilities required by the platform stay active. You can edit their settings. Can't find a capability? \"Advanced\" lists them all. If Generate an Excel file is available, enable it to try a workbook with a merged title, a colored header, and rows and columns you can resize in the preview. Then click Next or open the Commitments tab."
         },
         "goHome": {
           "title": "Head home",

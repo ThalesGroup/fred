@@ -17,6 +17,25 @@ Design discussion: [issue #3208](https://github.com/ThalesGroup/fred/issues/3208
   Nombre/Count.
   A data row labelled like a total ("Total", "Sous-total"...) that repeats
   or leaves empty the totals is kept, and the success result names it.
+- Add a sheet `layout` to style a typed table. Omit `columns` to place values
+  from A1, with room for multiple blocks and blank rows. A plain grid can also
+  omit `layout`. Use `merges` and `formats` with A1 ranges and
+  `row_heights` (points) and `column_widths` (characters) for dimensions.
+  A merge takes its value and style from the top-left cell. `autofilter` on the
+  free-form sheet keeps an explicit data range filterable. Merges must be
+  disjoint and outside the filter range. When a full `sheets` request includes
+  a free-form merge that covers a value or formula or spans a single cell, the
+  tool leaves those cells separate and reports the skipped range. The resulting
+  layout is saved for later edits.
+  Static formats include fills, font color and emphasis, alignment, wrapping,
+  borders and common number formats. Percentage formats such as `0.0%` set the
+  number of displayed decimals. Send identifiers with leading zeros as strings
+  and apply `text` to format their cells as Excel text. Later rules override the fields
+  they set. The file and read-only preview use the same validated layout.
+  The tool accepts an omitted or empty merge list and reports the grid size,
+  merge count and first few ranges so the agent can verify a visual reference.
+- For a styled sheet, `edit_cell` preserves the layout. To change its structure
+  or formatting, send the full `sheets` request with the original file name.
 - Derived columns use a column `formula` (row 2, filled down). A literal column
   whose values match a difference, ratio or share of total of earlier columns is
   kept, and the success result names the `formula` to use next time.
@@ -51,10 +70,11 @@ Design discussion: [issue #3208](https://github.com/ThalesGroup/fred/issues/3208
   are named `-v2`, `-v3`, and the chat marks the latest version.
 - The workbook records the requesting user's display name as its author and
   last modifier, falling back to their user ID when no display name is available.
-- The file and a JSON preview (first 500 rows per sheet, totals computed for
-  display) are written through `RuntimeServices.workspace_fs`; the chat shows a
+- The file and a JSON preview (up to 2,000 rows per sheet and computed totals)
+  are written through `RuntimeServices.workspace_fs`. The chat shows a
   `spreadsheet_preview` card that opens a read-only side panel, or a download
-  chip when the preview could not be stored. No config or router.
+  chip when the preview could not be stored. The side panel reveals preview
+  rows in groups of 500.
 
 `tools()` only, so it works on ReAct, Deep and Graph agents. Admin-gated: a
 platform administrator opens it per team.

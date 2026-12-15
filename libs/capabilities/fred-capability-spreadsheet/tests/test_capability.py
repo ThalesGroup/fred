@@ -101,8 +101,12 @@ def _ctx(
     )
 
 
-def _tool(workspace: WorkspaceFsPort | None, session_id: str | None = "s-1"):
-    (tool,) = SpreadsheetCapability().tools(_ctx(workspace, session_id))
+def _tool(
+    workspace: WorkspaceFsPort | None,
+    session_id: str | None = "s-1",
+    instance_id: str | None = None,
+):
+    (tool,) = SpreadsheetCapability().tools(_ctx(workspace, session_id, instance_id))
     assert isinstance(tool, StructuredTool) and tool.coroutine is not None
     return tool.coroutine
 
@@ -186,6 +190,9 @@ def test_tool_schema_exposes_only_llm_arguments():
     assert "that agent creates one workbook" in schema["description"]
     assert "Charts are not supported yet" in schema["description"]
     assert "charts_ignored" not in str(schema)
+    sheet_schema = schema["parameters"]["properties"]["sheets"]["items"]
+    layout_schema = sheet_schema["properties"]["layout"]["anyOf"][0]
+    assert "merges" in layout_schema["properties"]
     assert "Not available: RAND, INDIRECT" in schema["description"]
     assert "TODAY" not in schema["description"]
 
@@ -237,6 +244,227 @@ async def test_writes_xlsx_and_preview_and_returns_the_preview_card():
     assert "title" not in part.model_dump()
     assert part.xlsx_download_url == f"https://fred.test/download/{path}"
     assert part.preview_url == f"https://fred.test/download/{preview_path}"
+
+
+@pytest.mark.asyncio
+async def test_visual_layout_can_be_corrected_after_reporting_no_merges():
+    workspace = FakeWorkspace()
+    (tool,) = SpreadsheetCapability().tools(_ctx(workspace))
+    layout: dict[str, Any] = {
+        "column_widths": {"H": 12},
+        "formats": [{"range": "A1:H1", "style": {"fill": "#DCE6F1"}}],
+    }
+    sheet = {
+        "name": "Invoice",
+        "rows": [["Invoice"], [], ["Seller", None, None, None, "Buyer"]],
+        "layout": layout,
+    }
+
+    async def invoke(call_id: str) -> ToolMessage:
+        result = await tool.ainvoke(
+            {
+                "type": "tool_call",
+                "id": call_id,
+                "name": TOOL_NAME,
+                "args": {"file_name": "Invoice", "sheets": [sheet]},
+            }
+        )
+        assert isinstance(result, ToolMessage)
+        return result
+
+    first = await invoke("no-merges")
+    assert not first.artifact.is_error
+    assert "3 rows by 8 columns and has 0 merged ranges" in first.content
+    assert "resend the complete sheets" in first.content
+
+    layout["merges"] = ["A1:H1", "A3:C3", "E3:H3"]
+    corrected = await invoke("corrected-merges")
+    assert not corrected.artifact.is_error
+    assert (
+        "3 rows by 8 columns and has 3 merged ranges (A1:H1, A3:C3, E3:H3)"
+        in corrected.content
+    )
+    assert 'file_name "Invoice"' in corrected.content
+    (part,) = corrected.artifact.ui_parts
+    assert isinstance(part, SpreadsheetPreviewPart)
+    assert part.version == 2
+    assert set(
+        map(
+            str,
+            load_workbook(io.BytesIO(workspace.writes[2][1]))[
+                "Invoice"
+            ].merged_cells.ranges,
+        )
+    ) == {
+        "A1:H1",
+        "A3:C3",
+        "E3:H3",
+    }
+    preview = json.loads(workspace.writes[3][1])["sheets"][0]
+    assert preview["layout"]["merges"] == [[1, 0, 1, 7], [3, 0, 3, 2], [3, 4, 3, 7]]
+
+
+@pytest.mark.asyncio
+async def test_created_grid_keeps_values_and_formulas_when_merges_are_skipped(
+    monkeypatch,
+):
+    workspace = FakeWorkspace()
+    store = MemoryWorkbookSpecStore()
+    monkeypatch.setattr(capability, "get_workbook_spec_store", lambda: store)
+    invoke = _tool(workspace, instance_id="grid-agent")
+    text, created = await invoke(
+        file_name="Example",
+        sheets=[
+            {
+                "name": "Grid",
+                "rows": [
+                    ["Label", "Keep", None, "Merged"],
+                    [],
+                    ["Calculation", {"formula": "=1+2"}],
+                ],
+                "layout": {
+                    "merges": ["A1:B1", "A3:B3", "D1:E1", "AX5000"],
+                    "formats": [{"range": "B1", "style": {"fill": "#DCE6F1"}}],
+                },
+            },
+            {"name": "Values", "rows": [["First", None, 19.5], ["Second", 0]]},
+        ],
+    )
+    assert not created.is_error
+    assert "Skipped merge 'A1:B1' to preserve the value or formula in B1." in text
+    assert "Skipped merge 'A3:B3' to preserve the value or formula in B3." in text
+    assert "Skipped merge 'AX5000:AX5000' because it spans one cell." in text
+
+    with io.BytesIO(workspace.writes[0][1]) as content:
+        book = load_workbook(content)
+        assert set(map(str, book["Grid"].merged_cells.ranges)) == {"D1:E1"}
+        assert book["Grid"]["B1"].value == "Keep"
+        assert book["Grid"]["B1"].fill.fgColor.rgb == "FFDCE6F1"
+        assert book["Grid"]["B3"].value == "=1+2"
+        assert book["Values"]["A1"].value == "First"
+        assert book["Values"]["C1"].value == 19.5
+        assert book["Values"]["B2"].value == 0
+        book.close()
+    grid, values = json.loads(workspace.writes[1][1])["sheets"]
+    assert grid["layout"]["merges"] == [[1, 3, 1, 4]]
+    assert grid["rows"][2][1] == 3
+    assert values["layout"]["merges"] == []
+
+    base = await store.get("s-1", "grid-agent")
+    assert base is not None
+    spec = json.loads(base.spec_json)["workbook"]["sheets"]
+    assert spec[0]["layout"]["merges"] == ["D1:E1"]
+    assert spec[1]["layout"] == {}
+
+    revise = _tool(workspace, instance_id="grid-agent")
+    _, updated = await revise(
+        changes=[
+            {"op": "edit_cell", "sheet": "Grid", "cell": "B1", "value": None},
+            {"op": "add_sheet", "sheet": {"name": "New grid", "rows": [[4, 5]]}},
+        ]
+    )
+    assert not updated.is_error
+    grid, _, added = json.loads(workspace.writes[3][1])["sheets"]
+    assert grid["layout"]["merges"] == [[1, 3, 1, 4]]
+    assert added["rows"] == [[4, 5]]
+    error, rejected = await revise(
+        changes=[{"op": "edit_cell", "sheet": "Grid", "cell": "E1", "value": "New"}]
+    )
+    assert rejected.is_error and "would discard this value or formula" in error
+    assert len(workspace.writes) == 4
+
+
+@pytest.mark.asyncio
+async def test_styled_workbook_publishes_the_same_layout_in_xlsx_and_preview(
+    monkeypatch,
+):
+    workspace = FakeWorkspace()
+    store = MemoryWorkbookSpecStore()
+    monkeypatch.setattr(capability, "get_workbook_spec_store", lambda: store)
+    invoke = _tool(workspace, instance_id="budget-agent")
+    _, created = await invoke(
+        file_name="Budget",
+        sheets=[
+            {
+                "name": "Budget",
+                "rows": [
+                    ["Budget"],
+                    [],
+                    [None, "Rent", 400],
+                    [None, "Total", {"formula": "=SUM(C3:C3)"}],
+                ],
+                "layout": {
+                    "merges": ["A1:C2"],
+                    "autofilter": "B3:C3",
+                    "column_widths": {"A": 16},
+                    "row_heights": {1: 25},
+                    "formats": [
+                        {
+                            "range": "A1",
+                            "style": {
+                                "fill": "#1C4465",
+                                "font_color": "#FFFFFF",
+                                "bold": True,
+                                "align": "center",
+                                "vertical_align": "center",
+                            },
+                        },
+                        {"range": "C3:C4", "style": {"number_format": "EUR"}},
+                        {
+                            "range": "B4:C4",
+                            "style": {"fill": "#DCFCE7", "border": "thin"},
+                        },
+                        {"range": "A5", "style": {"fill": "#FFC000", "wrap": True}},
+                    ],
+                },
+            }
+        ],
+    )
+    assert not created.is_error
+    assert isinstance(created.ui_parts[0], SpreadsheetPreviewPart)
+    saved = await store.get("s-1", "budget-agent")
+    assert saved is not None
+    spec = json.loads(saved.spec_json)
+    assert spec["version"] == 2 and "sheets" not in spec
+    _, revised = await _tool(workspace, instance_id="budget-agent")(
+        changes=[{"op": "edit_cell", "sheet": "Budget", "cell": "C3", "value": 500}]
+    )
+    assert not revised.is_error
+    assert isinstance(revised.ui_parts[0], SpreadsheetPreviewPart)
+    assert revised.ui_parts[0].version == 2
+
+    workbook = load_workbook(io.BytesIO(workspace.writes[2][1]), data_only=True)
+    sheet = workbook["Budget"]
+    preview = json.loads(workspace.writes[3][1])["sheets"][0]
+    assert preview["has_header"] is False
+    assert str(sheet.merged_cells) == "A1:C2"
+    assert preview["layout"]["merges"] == [[1, 0, 2, 2]]
+    assert sheet["A1"].value == preview["rows"][0][0] == "Budget"
+    assert (
+        sheet["A1"].fill.fgColor.rgb[2:]
+        == preview["layout"]["styles"]["1:0"]["fill"][1:]
+    )
+    assert (
+        sheet["A1"].font.color.rgb[2:]
+        == preview["layout"]["styles"]["1:0"]["font_color"][1:]
+    )
+    assert sheet["A1"].alignment.horizontal == "center"
+    assert sheet["A1"].alignment.vertical == "center"
+    assert sheet["A1"].font.bold is True
+    assert sheet["C4"].value == preview["rows"][3][2] == 500
+    assert preview["cell_formulas"]["C4"] == "=SUM(C3:C3)"
+    assert sheet["C4"].number_format == '#,##0.00 "€"'
+    assert sheet["C4"].border.bottom.style == "thin"
+    assert sheet["A5"].value is None and sheet["A5"].alignment.wrap_text is True
+    assert (
+        sheet["A5"].fill.fgColor.rgb[2:]
+        == preview["layout"]["styles"]["5:0"]["fill"][1:]
+    )
+    assert sheet.auto_filter.ref == "B3:C3"
+    assert (
+        sheet.row_dimensions[1].height == preview["layout"]["row_heights"]["1"] == 24.75
+    )
+    assert preview["layout"]["column_widths"][0] == 16
 
 
 @pytest.mark.asyncio
@@ -449,12 +677,12 @@ async def test_cancelled_builds_hold_capacity_until_workers_finish(
     old_handler = loop.get_exception_handler()
     loop.set_exception_handler(lambda loop, context: unhandled.append(context))
 
-    def blocking_build(request, author):
+    def blocking_build(request, author, *, repair_merges):
         entered.release()
         assert release.wait(timeout=5)
         if worker_fails:
             raise RuntimeError("worker failed after cancellation")
-        return original(request, author)
+        return original(request, author, repair_merges=repair_merges)
 
     monkeypatch.setattr(capability, "_build_outputs", blocking_build)
     workspace = FakeWorkspace()

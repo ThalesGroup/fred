@@ -218,8 +218,8 @@ the executive committee."
 ### Generate an Excel file
 
 **What it does** — the agent turns data from the conversation into an Excel
-file you download from the chat. Each sheet has a header row that stays
-visible and filters; columns are formatted as text, numbers, percentages,
+file you download from the chat. A standard table has a frozen, filterable
+header row. Columns can display text, numbers, percentages,
 amounts with their currency, or dates shown in your computer's date format.
 The agent can add a totals row that Excel computes (sum, average, minimum,
 maximum, count), and columns calculated row by row from other columns with
@@ -233,13 +233,23 @@ files keep their formulas and show their results even in a viewer that does not
 recalculate. Today's date is the date the file was created, shown as
 **Calculated on** in the preview; Excel updates it when the file opens.
 
+**Layout and formatting** - A sheet can have a merged title, colored headers
+or totals, borders, and adjusted column widths and row heights. Describe the
+layout you want, or attach a clear screenshot when the agent's model supports
+images. The agent can also choose a layout from the content. With a screenshot,
+it copies readable values and visible formatting and can estimate dimensions.
+
 **Changing the last file** — just ask for the change: "add a Variance column",
 "add a row with these values", "split this table into 2 sheets, with North in
 the first one". The agent changes only what you ask, the rest of the file stays
 the same, and formulas follow the rows and columns that move. Each change
 produces a new version ("Budget-v2.xlsx", "Budget-v3.xlsx"); the card of the
 newest one shows **Latest version**, and earlier ones can still be downloaded.
-This works long after the file was created, in the same conversation.
+This works long after the file was created, in the same conversation. When you
+ask to change the structure or formatting of a styled sheet, the agent can
+regenerate the workbook with the requested layout.
+If a merge would hide a value or formula while generating a sheet, the workbook
+keeps those cells separate so that every value remains available.
 
 **Its limits** — the agent writes every value itself, so the file stays modest
 in size: at most 10 sheets, 5,000 rows per sheet and 50,000 cells in all;
@@ -251,13 +261,17 @@ existing formula references are refused with an explanation. Some formulas are n
 available, such as random numbers and links to websites or other files. Workbooks and their previews are erased
 with the conversation according to your space's retention policy.
 
-**The preview** — the **Preview** button on the file card opens the workbook
-beside the conversation: one tab per sheet, amounts and dates in your
-language's format, the totals row in bold. The preview shows the first 500
-rows of each sheet; download the file to see the rest.
+**The preview** - The **Preview** button opens a read-only view beside the
+conversation. It shows merged cells, colors and other formatting from the
+workbook for up to 2,000 rows per sheet. Use the button below the grid to show
+up to 500 more rows at a time. Drag the right edge of a column
+heading or the bottom edge of a row number to resize it. Double-click either
+edge to fit the content shown in the preview. Double-click the top-left corner
+of the grid to fit all the displayed columns and rows on the current sheet.
+Download the file to edit the cells in Excel or see the rest of the sheet.
 
-**An example** — "Put the expenses we have just listed into an Excel file, one
-sheet per month, with the amounts in euros and a total at the bottom."
+**An example** - "Put these expenses into an Excel file with a merged title,
+a blue header row, amounts in euros and a highlighted total."
 
 ### Generate a web page (HTML/CSS)
 
