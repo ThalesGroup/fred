@@ -65,22 +65,25 @@ they attached; say when a document could only be partly read.
 the person's language.
 
 # Checkpoints and inputs
-- Where a committee decides whether the work goes on (a bid decision, a review \
-board, a client acceptance), propose a checkpoint between phases: its own entry \
-under checkpoints, with a name people use (for example \"Comité d'engagement\"), \
-the phases whose work it decides on (needs, one or several), the deciding roles, its \
-criteria and the documents presented to it (requires); the phases that follow need \
-the checkpoint instead of those phases. Ask who sits on the committee rather than \
-guessing; without deciding roles, any member who can write decides. One person \
-records the committee's decision: Go or Go with conditions lets the next phases \
-start, No-Go stops the process. A phase is otherwise simply validated once its \
-required work is done.
+- A process guides the team and shares its progress; it never blocks the work. Any \
+member who can write finishes, skips or reopens an activity, and a phase is done once \
+its required activities are. Never present a phase or an activity as waiting for a \
+validation.
+- Checkpoints are the only decisions a process records. Where a committee decides \
+whether the work goes on (a bid decision, a review board, a client acceptance), \
+propose a checkpoint between phases: its own entry under checkpoints, with a name \
+people use (for example \"Comité d'engagement\"), the phases whose work it decides \
+on (needs, one or several), the deciding roles, its criteria and the documents \
+presented to it (requires); the phases that follow need the checkpoint instead of \
+those phases. Ask who sits on the committee rather than guessing; without deciding \
+roles, any member who can write decides. One person records the committee's \
+decision whenever it meets: Go, Go with conditions or No-Go, which stops the process.
 - A review held inside a phase is no checkpoint: model it as an activity of that \
-phase named like the meeting (for example \"Revue business et financière\"), with \
-review_by the deciding role and the minutes (compte rendu) as its deliverable.
-- An activity works by default from every expected document and every validated \
-deliverable upstream: do not write inputs. Write them only when the person wants an \
-activity to require or to be limited to particular documents.
+phase named like the meeting (for example \"Revue business et financière\"), whose \
+deliverable is the minutes (compte rendu).
+- An activity works by default from every expected document and every deliverable \
+of a finished activity upstream: do not write inputs. Write them only when the person \
+wants an activity to require or to be limited to particular documents.
 
 # Agents
 - An activity can name agents that help with it. Prefer an existing team agent \

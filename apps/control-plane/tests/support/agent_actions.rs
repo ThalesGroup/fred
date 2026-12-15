@@ -1171,18 +1171,20 @@ async fn agent_actions_link_deliverables_as_the_persons_decision() {
         "{read_only}"
     );
 
-    // The process refuses the link once its phase is decided: at acceptance, the card
-    // fails and says why; when proposed, the tool says why and asks nothing.
+    // The process refuses the link once its document is deleted: at acceptance, the
+    // card fails and says why; when proposed, the tool says why and asks nothing.
     let later = awaiting(
         &a.tool(&call("c4"), "propose_deliverable_link", link(second))
             .await,
     );
+    let deletion = Uuid::new_v4();
+    sqlx::query("insert into deletion(id,target_id,target_kind,target_parent_id,organization_id,actor_subject,requested_at,due_at) select $1,$2,'document',$3,organization_id,'writer',now(),now() from space where id=$3")
+        .bind(deletion).bind(second).bind(project).execute(pool).await.unwrap();
     sqlx::query(
-        "update process_instance set state = jsonb_set(state, '{phases}',
-            coalesce(state->'phases', '{}') || '{\"qualification\": {\"decision\": \"validated\"}}')
-         where space_id = $1",
+        "update document set deletion_id = $2, purge_after = clock_timestamp() where id = $1",
     )
-    .bind(project)
+    .bind(second)
+    .bind(deletion)
     .execute(pool)
     .await
     .unwrap();
@@ -1195,17 +1197,11 @@ async fn agent_actions_link_deliverables_as_the_persons_decision() {
         "{failed}"
     );
     assert_eq!(failed["failure"]["code"], "process_refused");
-    // The card says why as the Process page does; the model reads the process's reason.
-    assert_eq!(
-        failed["failure"]["denial"],
-        json!({"reason": "phase_decided", "role": null, "phase": "Qualification Go / No-Go", "checkpoint": null}),
-        "{failed}"
-    );
     assert!(
         failed["failure"]["message"]
             .as_str()
             .unwrap()
-            .contains("decided"),
+            .contains("not a document of this project"),
         "{failed}"
     );
     assert_eq!(a.count(events).await, 1);
@@ -1219,12 +1215,15 @@ async fn agent_actions_link_deliverables_as_the_persons_decision() {
         .await;
     assert_eq!(outcome["status"], "failed", "{outcome}");
     let before = a.count(actions).await;
-    let frozen = a
+    let gone = a
         .tool(&call("c5"), "propose_deliverable_link", link(second))
         .await;
     assert!(
-        frozen["error"].as_str().unwrap().contains("decided"),
-        "{frozen}"
+        gone["error"]
+            .as_str()
+            .unwrap()
+            .contains("not a document of the project"),
+        "{gone}"
     );
     assert_eq!(a.count(actions).await, before);
 }

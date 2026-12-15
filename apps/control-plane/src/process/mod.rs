@@ -32,7 +32,7 @@ pub use assistant::{ASSISTANT_CAPABILITY, ASSISTANT_PROMPT, assistant_prompt_rev
 pub(crate) use assistant::{configure_turn, is_platform_agent};
 pub use assistant_mcp::routes as assistant_mcp_routes;
 pub use project::FilledDeliverable;
-pub(crate) use project::{Refused, act};
+pub(crate) use project::act;
 pub(crate) use project::{filled_by, process_uses_team_agent};
 pub use project_mcp::routes as project_mcp_routes;
 
@@ -204,8 +204,8 @@ pub struct AvailableProcess {
     #[schema(required = true)]
     pub description: Option<String>,
     pub roles: Vec<ProcessRole>,
-    /// Roles that validate or decide; one left without a member waits for an assignee.
-    pub validating_roles: Vec<String>,
+    /// Roles that decide at a checkpoint; one left without a member waits for an assignee.
+    pub deciding_roles: Vec<String>,
     pub phases_count: u32,
     /// Agents the process specifies, proposed for creation in the project.
     pub agents: Vec<AgentSpec>,
@@ -364,10 +364,9 @@ pub struct ProcessActionRequest {
     /// Idempotency key: a retry with the same id returns the current process.
     pub request_id: Uuid,
     pub action: ActionKind,
-    /// Activity, phase, checkpoint or deliverable key; omitted for `complete_process`.
+    /// Activity, checkpoint or deliverable key.
     pub target: Option<String>,
-    /// Required for `skip_activity`, `decide_no_go`, `reopen_phase` and
-    /// `reopen_checkpoint`.
+    /// Required for `decide_no_go` and `reopen_checkpoint`.
     #[schema(max_length = 4000)]
     pub comment: Option<String>,
     /// A document of this project. For `link_deliverable`, omitted removes the link; for a

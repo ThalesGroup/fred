@@ -117,9 +117,6 @@ struct DeliverableState {
     name: String,
     /// The linked document, or none: "not linked".
     document: Option<DocumentRef>,
-    /// Why no document can be linked or unlinked here now, e.g. its phase is decided.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    link_refused: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -128,7 +125,7 @@ struct InputState {
     #[serde(skip_serializing_if = "Option::is_none")]
     name: Option<String>,
     /// False while it cannot be worked from yet: no document linked, or a
-    /// deliverable whose activity is not validated.
+    /// deliverable whose activity is not done.
     available: bool,
     /// The number of the activity meant to produce an unavailable `deliverable:` input.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -141,16 +138,10 @@ struct ActivityState {
     number: String,
     key: String,
     name: String,
+    /// todo, in_progress (started from its card, or a deliverable linked or filed),
+    /// done or skipped.
     status: ActivityStatus,
     required: bool,
-    /// The role that reviews and validates it.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    review_by: Option<String>,
-    /// The reviewing role's name, as people call it.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    review_by_name: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    validated_by: Option<String>,
     /// What the person you act for can do on it now: the buttons they have.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     your_actions: Vec<ActionKind>,
@@ -164,8 +155,9 @@ struct ActivityState {
     deliverables_folder: Option<FolderRef>,
 }
 
-/// A decision point between phases: it opens once the phases it needs are done; the
-/// phases needing it start after a Go or a Go with conditions; a No-Go stops the process.
+/// A decision point between phases, the only decision the process records. Its
+/// committee decides whenever it meets; the phases needing it show the decision as
+/// awaited and stay workable; a No-Go stops the process without blocking its work.
 #[derive(Serialize)]
 struct CheckpointState {
     key: String,
@@ -174,7 +166,7 @@ struct CheckpointState {
     description: Option<String>,
     /// The phases whose work it decides on.
     needs: Vec<String>,
-    /// locked (a phase it needs is not done), ready, go, go_with_conditions or no_go.
+    /// pending, go, go_with_conditions or no_go.
     status: CheckpointStatus,
     /// The deciding roles, a committee; none means any project member who can write.
     by: Vec<String>,
@@ -183,8 +175,11 @@ struct CheckpointState {
     by_names: Vec<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     criteria: Vec<String>,
-    /// Deliverables or expected documents presented to the deciders: linked before a Go.
+    /// Deliverables or expected documents presented to the deciders.
     requires: Vec<String>,
+    /// Those of `requires` not linked yet: the committee can still decide.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    missing: Vec<String>,
     /// The decision recorded on behalf of the committee, while it stands.
     #[serde(skip_serializing_if = "Option::is_none")]
     decision: Option<DecisionState>,
@@ -217,14 +212,14 @@ struct PhaseOut {
     number: String,
     key: String,
     name: String,
-    /// locked, ready, in_progress, validated or skipped.
+    /// todo, in_progress or done, read from its activities.
     status: PhaseStatus,
-    /// Phases or checkpoints it waits for.
+    /// Phases or checkpoints it comes after; they never prevent working on it.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     needs: Vec<String>,
-    /// What the person you act for can do on the phase now, such as validating it.
+    /// Checkpoints it comes after whose decision is still awaited.
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    your_actions: Vec<ActionKind>,
+    awaited_decisions: Vec<String>,
     activities: Vec<ActivityState>,
 }
 
@@ -232,23 +227,21 @@ struct PhaseOut {
 struct RoleState {
     key: String,
     name: String,
-    /// It reviews an activity, decides at a checkpoint or completes the process.
-    validates: bool,
+    /// It decides at a checkpoint.
+    decides: bool,
     members: usize,
-    /// Whether the person you act for holds this role: its validations and decisions are theirs.
+    /// Whether the person you act for holds this role: its decisions are theirs.
     yours: bool,
 }
 
 #[derive(Serialize)]
 struct ProcessStateOut {
     process: String,
+    /// running, done or no_go (stopped by a checkpoint's No-Go; its work stays open).
     status: ProcessStatus,
     current_phase: Option<String>,
     /// Whether the person you act for can file and link documents.
     can_write: bool,
-    /// What the person you act for can do on the whole process now, such as completing it.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    your_actions: Vec<ActionKind>,
     /// Activity number -> key, in process order.
     numbers: BTreeMap<String, String>,
     roles: Vec<RoleState>,
@@ -478,23 +471,6 @@ async fn read_state(state: &AppState, bound: &Conversation) -> AppResult<Process
         is_owner: opened.is_owner,
     };
     let view = bp::derive_view(def, process_state, &actor);
-    // The same check that refuses a link on submission.
-    let link_refused: BTreeMap<&str, String> = view
-        .deliverables
-        .iter()
-        .filter(|d| d.link_denied.is_some())
-        .filter_map(|d| {
-            let request = bp::ProcessAction {
-                action: ActionKind::LinkDeliverable,
-                target: Some(d.key.clone()),
-                comment: None,
-                document_id: None,
-                decision: None,
-            };
-            let refusal = bp::check_action(def, process_state, &request).err()?;
-            Some((d.key.as_str(), refusal.message))
-        })
-        .collect();
     let linked = |key: &str| {
         process_state
             .deliverables
@@ -577,7 +553,7 @@ async fn read_state(state: &AppState, bound: &Conversation) -> AppResult<Process
             name: name(&phase.name),
             status: phase_view.status,
             needs: phase.needs.clone(),
-            your_actions: yours(&phase_view.actions),
+            awaited_decisions: phase_view.awaited.clone(),
             activities: Vec::new(),
         })
         .collect();
@@ -599,6 +575,7 @@ async fn read_state(state: &AppState, bound: &Conversation) -> AppResult<Process
                 .collect(),
             criteria: checkpoint.criteria.clone(),
             requires: checkpoint.requires.clone(),
+            missing: checkpoint_view.missing.clone(),
             decision: checkpoint_view.record.as_ref().and_then(|record| {
                 Some(DecisionState {
                     outcome: process_state.checkpoints.get(&checkpoint.key)?.decision,
@@ -636,12 +613,6 @@ async fn read_state(state: &AppState, bound: &Conversation) -> AppResult<Process
             name: name(&activity.name),
             status: activity_view.map_or(ActivityStatus::Todo, |a| a.status),
             required: activity.required,
-            review_by: activity.review_by.clone(),
-            review_by_name: activity
-                .review_by
-                .as_deref()
-                .and_then(|key| role_name(def, key)),
-            validated_by: activity_view.and_then(|a| a.validated_by.clone()),
             your_actions: activity_view.map(|a| yours(&a.actions)).unwrap_or_default(),
             inputs_declared: !activity.inputs.is_empty(),
             inputs: activity_view
@@ -683,21 +654,19 @@ async fn read_state(state: &AppState, bound: &Conversation) -> AppResult<Process
                     key: d.key.clone(),
                     name: name(&d.name),
                     document: document(linked(&d.key)),
-                    link_refused: link_refused.get(d.key.as_str()).cloned(),
                 })
                 .collect(),
             deliverables_folder: folders.remove(&activity.key),
         };
         phases[n.phase_number - 1].activities.push(state);
     }
-    let validating = def.validating_roles();
+    let deciding = def.deciding_roles();
     let roles: &RoleAssignments = &opened.row.role_assignments;
     Ok(ProcessStateOut {
         process: name(&def.name),
         status: view.status,
         current_phase: view.current_phase.clone(),
         can_write: opened.can_write,
-        your_actions: yours(&view.actions),
         numbers: numbered(def)
             .into_iter()
             .map(|n| (n.number, n.activity.key.clone()))
@@ -708,7 +677,7 @@ async fn read_state(state: &AppState, bound: &Conversation) -> AppResult<Process
             .map(|role| RoleState {
                 key: role.key.clone(),
                 name: name(&role.name),
-                validates: validating.contains(role.key.as_str()),
+                decides: deciding.contains(role.key.as_str()),
                 members: roles.get(&role.key).map_or(0, Vec::len),
                 yours: opened.roles.contains(&role.key),
             })
@@ -722,7 +691,6 @@ async fn read_state(state: &AppState, bound: &Conversation) -> AppResult<Process
                 key: e.key.clone(),
                 name: name(&e.name),
                 document: document(linked(&e.key)),
-                link_refused: link_refused.get(e.key.as_str()).cloned(),
             })
             .collect(),
         conversation_files: crate::documents::mcp::conversation_files(
@@ -734,7 +702,7 @@ async fn read_state(state: &AppState, bound: &Conversation) -> AppResult<Process
     })
 }
 
-/// Validates a link with the person's rights and proposes it to them; a link already
+/// Checks a link with the person's rights and proposes it to them; a link already
 /// there is done, and one the process refuses now is an error that says why.
 async fn propose(
     state: &AppState,
@@ -873,7 +841,7 @@ impl ServerHandler for Server {
             tools: vec![
                 tool::<ReadProcessState>(
                     "read_process_state",
-                    "Read the business process of this conversation's project: phases and activities with their numbers (activity 1.2 is the second activity of phase 1), statuses, the checkpoint closing a phase (its committee's roles, criteria, required deliverables and recorded decision), roles that validate and those the person you act for holds, what that person can do now on each activity, phase and the process (your_actions), expected deliverables with their linked document or none, each activity's inputs (the documents it works from: the ones the process declares, available or not, else every validated document upstream; each with the project document to read by its id), each activity's deliverables folder, and the files of this conversation. Designate activities by number.",
+                    "Read the business process of this conversation's project: phases and activities with their numbers (activity 1.2 is the second activity of phase 1) and statuses, the checkpoints between phases (their committee's roles, criteria, presented deliverables still missing and recorded decision), roles that decide and those the person you act for holds, what that person can do now on each activity and checkpoint (your_actions), expected deliverables with their linked document or none, each activity's inputs (the documents it works from: the ones the process declares, available or not, else every document of a finished activity upstream; each with the project document to read by its id), each activity's deliverables folder, and the files of this conversation. Designate activities by number.",
                 )?,
                 agent_actions::proposing(tool::<ProposeDeliverableLink>(
                     "propose_deliverable_link",

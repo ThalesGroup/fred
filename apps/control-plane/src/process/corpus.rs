@@ -19,9 +19,10 @@
 //! the pages become visible once the Wiki is enabled.
 //!
 //! Each activity page ends with a follow-up section where the platform appends
-//! one dated line per validation or reopening, in the action's transaction; a phase
-//! page gets one per decision of a checkpoint that needs it, and one when a reopening
-//! cancels that decision.
+//! one dated line each time it is finished or reopened, in the action's transaction; a
+//! phase page gets one per decision of a checkpoint that needs it, and one when that
+//! decision is reopened. Lines written before activities were finished without a
+//! validation keep their wording and stay the platform's.
 //! People write above it; the platform never changes a line it did not write,
 //! and re-creates the heading at the end of the page when someone removed it.
 //! The log never vetoes a decision: when the page would exceed its size limit,
@@ -55,10 +56,12 @@ struct Words {
     deliverables: &'static str,
     follow_up: &'static str,
     /// How every line the platform writes in the follow-up section starts.
-    validated: &'static str,
+    finished: &'static str,
     reopened: &'static str,
     decided: &'static str,
     cancelled: &'static str,
+    /// How a line written when activities were validated starts.
+    validated: &'static str,
     by: &'static str,
     linked: &'static str,
     /// A checkpoint decision: its outcomes, then its parts after the outcome.
@@ -82,10 +85,11 @@ const FRENCH: Words = Words {
     inputs: "Entrants",
     deliverables: "Livrables",
     follow_up: "## Suivi automatique",
-    validated: "- Validée le ",
+    finished: "- Terminée le ",
     reopened: "- Rouverte le ",
     decided: "- Décision du ",
     cancelled: "- Décision annulée le ",
+    validated: "- Validée le ",
     by: " par ",
     linked: " — livrables : ",
     go: "Go",
@@ -105,10 +109,11 @@ const ENGLISH: Words = Words {
     inputs: "Inputs",
     deliverables: "Deliverables",
     follow_up: "## Automatic follow-up",
-    validated: "- Validated on ",
+    finished: "- Done on ",
     reopened: "- Reopened on ",
     decided: "- Decision of ",
     cancelled: "- Decision cancelled on ",
+    validated: "- Validated on ",
     by: " by ",
     linked: " — deliverables: ",
     go: "Go",
@@ -137,9 +142,15 @@ fn words(language: Language) -> &'static Words {
 
 impl Words {
     fn is_platform_line(&self, line: &str) -> bool {
-        [self.validated, self.reopened, self.decided, self.cancelled]
-            .iter()
-            .any(|start| line.starts_with(start))
+        [
+            self.finished,
+            self.reopened,
+            self.decided,
+            self.cancelled,
+            self.validated,
+        ]
+        .iter()
+        .any(|start| line.starts_with(start))
     }
 }
 
@@ -546,12 +557,12 @@ async fn page(
     Ok(Some(id))
 }
 
-/// What a follow-up line records: an activity's validation or reopening, a checkpoint's
-/// decision or its cancellation by a reopening.
+/// What a follow-up line records: an activity finished or reopened, a checkpoint's
+/// decision or its reopening.
 pub(super) enum FollowUp<'a> {
-    Validated,
+    Finished,
     Reopened,
-    /// The checkpoint, by name, whose decision a reopening cancelled.
+    /// The checkpoint, by name, whose decision was reopened.
     Cancelled(&'a str),
     Decided {
         /// The checkpoint's name.
@@ -618,7 +629,7 @@ pub(super) async fn follow_up(
     .fetch_one(&mut *conn)
     .await?;
     let linked: Vec<&str> = match (&event, activity) {
-        (FollowUp::Validated, Some(activity)) => activity
+        (FollowUp::Finished, Some(activity)) => activity
             .deliverables
             .iter()
             .filter(|d| {
@@ -681,7 +692,7 @@ pub(super) async fn follow_up(
     Ok(pages)
 }
 
-/// The line recording `event` on `date`, with the deliverables linked when validated.
+/// The line recording `event` on `date`, with the deliverables linked when finished.
 fn follow_up_line(
     words: &Words,
     event: &FollowUp<'_>,
@@ -692,7 +703,7 @@ fn follow_up_line(
     let start = match event {
         FollowUp::Reopened => words.reopened,
         FollowUp::Cancelled(_) => words.cancelled,
-        _ => words.validated,
+        _ => words.finished,
     };
     let mut line = format!("{start}{date}");
     if let FollowUp::Cancelled(checkpoint) = event {
@@ -1045,30 +1056,33 @@ mod tests {
     fn follow_up_lines_are_written_in_the_process_language() {
         let linked = ["Synthèse", "Risques"];
         assert_eq!(
-            follow_up_line(&FRENCH, &FollowUp::Validated, "01/12/2026", "A", &linked),
-            "- Validée le 01/12/2026 par A — livrables : Synthèse, Risques"
+            follow_up_line(&FRENCH, &FollowUp::Finished, "01/12/2026", "A", &linked),
+            "- Terminée le 01/12/2026 par A — livrables : Synthèse, Risques"
         );
         assert_eq!(
             follow_up_line(&FRENCH, &FollowUp::Reopened, "02/12/2026", "B", &[]),
             "- Rouverte le 02/12/2026 par B"
         );
         assert_eq!(
-            follow_up_line(&ENGLISH, &FollowUp::Validated, "2026-12-01", "A", &linked),
-            "- Validated on 2026-12-01 by A — deliverables: Synthèse, Risques"
+            follow_up_line(&ENGLISH, &FollowUp::Finished, "2026-12-01", "A", &linked),
+            "- Done on 2026-12-01 by A — deliverables: Synthèse, Risques"
         );
         assert_eq!(
-            follow_up_line(&ENGLISH, &FollowUp::Validated, "2026-12-01", "A", &[]),
-            "- Validated on 2026-12-01 by A"
+            follow_up_line(&ENGLISH, &FollowUp::Finished, "2026-12-01", "A", &[]),
+            "- Done on 2026-12-01 by A"
         );
         assert_eq!(
             follow_up_line(&ENGLISH, &FollowUp::Reopened, "2026-12-02", "B", &[]),
             "- Reopened on 2026-12-02 by B"
         );
         for words in [&FRENCH, &ENGLISH] {
-            for event in [FollowUp::Validated, FollowUp::Reopened] {
+            for event in [FollowUp::Finished, FollowUp::Reopened] {
                 assert!(words.is_platform_line(&follow_up_line(words, &event, "d", "A", &linked)));
             }
         }
+        // Lines written when activities were validated stay the platform's.
+        assert!(FRENCH.is_platform_line("- Validée le 01/12/2026 par A"));
+        assert!(ENGLISH.is_platform_line("- Validated on 2026-12-01 by A"));
     }
 
     #[test]
@@ -1118,14 +1132,14 @@ mod tests {
                 "## Suivi automatique",
                 "- Validée le 01/12/2026 par A",
                 "- Rouverte le 02/12/2026 par B",
-                "- Validée le 03/12/2026 par A",
+                "- Terminée le 03/12/2026 par A",
             ),
             (
                 &ENGLISH,
                 "## Automatic follow-up",
                 "- Validated on 2026-12-01 by A",
                 "- Reopened on 2026-12-02 by B",
-                "- Validated on 2026-12-03 by A",
+                "- Done on 2026-12-03 by A",
             ),
         ] {
             let notes = format!("# 1.1 Analyser\n\nNotes.\n\n{heading}\n\nNote manuelle\n");

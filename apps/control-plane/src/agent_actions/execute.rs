@@ -16,9 +16,7 @@ use fred_business_process::process::{ActionKind, ProcessAction};
 use sqlx::{PgConnection, types::Json};
 use uuid::Uuid;
 
-use super::{
-    ActionRequest, AgentActionDenial, AgentActionResult, AgentActionView, Row, Status, Subject,
-};
+use super::{ActionRequest, AgentActionResult, AgentActionView, Row, Status, Subject};
 use crate::{
     api::AppState,
     authorization::HumanActor,
@@ -70,7 +68,6 @@ fn upload_key(id: Uuid, attempt: i16) -> Uuid {
 struct Failure {
     code: String,
     message: String,
-    denial: Option<Box<AgentActionDenial>>,
 }
 
 impl Failure {
@@ -78,7 +75,6 @@ impl Failure {
         Self {
             code: code.into(),
             message: message.into(),
-            denial: None,
         }
     }
 
@@ -118,7 +114,7 @@ impl Failure {
 async fn start(tx: &mut PgConnection, row: &Row) -> AppResult<Row> {
     sqlx::query_as::<_, Row>(
         "update agent_action set status = 'executing', attempt = attempt + 1,
-            decided_at = clock_timestamp(), error_code = null, error_message = null, denial = null
+            decided_at = clock_timestamp(), error_code = null, error_message = null
          where id = $1 and attempt < $2 returning *, false as expired",
     )
     .bind(row.id)
@@ -140,17 +136,13 @@ async fn finish<'e>(
     row: &Row,
     outcome: Result<AgentActionResult, Failure>,
 ) -> AppResult<Option<Row>> {
-    let (result, failure, denial) = match outcome {
-        Ok(result) => (Some(Json(result)), None, None),
-        Err(Failure {
-            code,
-            message,
-            denial,
-        }) => (None, Some((code, message)), denial.map(Json)),
+    let (result, failure) = match outcome {
+        Ok(result) => (Some(Json(result)), None),
+        Err(Failure { code, message }) => (None, Some((code, message))),
     };
     Ok(sqlx::query_as::<_, Row>(
         "update agent_action set status = case when $3::jsonb is null then 'failed' else 'done' end,
-            result = $3, error_code = $4, error_message = left($5, 500), denial = $6
+            result = $3, error_code = $4, error_message = left($5, 500)
          where id = $1 and attempt = $2 and status = 'executing' returning *, false as expired",
     )
     .bind(row.id)
@@ -158,7 +150,6 @@ async fn finish<'e>(
     .bind(result)
     .bind(failure.as_ref().map(|f| f.0.as_str()))
     .bind(failure.as_ref().map(|f| f.1.as_str()))
-    .bind(denial)
     .fetch_optional(ex)
     .await?)
 }
@@ -613,24 +604,15 @@ async fn execute(
     Ok(())
 }
 
-/// A link is the person's process decision, journaled under the proposal's id and
+/// A link is the person's process action, journaled under the proposal's id and
 /// checked against the process as it is now; a refusal of the process says why.
-fn link_refusal(refusal: crate::process::Refused) -> Unwritten {
-    let message = match &refusal.error {
+fn link_refusal(error: AppError) -> Unwritten {
+    let message = match &error {
         AppError::Conflict(detail) | AppError::Unprocessable(detail) => detail.clone(),
-        AppError::Problem {
-            code: "process_role_required",
-            detail,
-            ..
-        } => detail.to_string(),
         AppError::NotFound => "This project has no process anymore.".to_owned(),
-        _ => return refusal.error.into(),
+        _ => return error.into(),
     };
-    Unwritten::Refused(Failure {
-        code: "process_refused".into(),
-        message,
-        denial: refusal.denial,
-    })
+    Unwritten::Refused(Failure::new("process_refused", message))
 }
 
 /// A copy or a version runs outside any transaction, under its attempt's upload key: the
@@ -712,7 +694,7 @@ pub(crate) async fn refuse(
         Status::Proposed | Status::Failed => {
             let refused = sqlx::query_as::<_, Row>(
                 "update agent_action set status = 'refused', decided_at = clock_timestamp(),
-                    error_code = null, error_message = null, denial = null
+                    error_code = null, error_message = null
                  where id = $1 returning *, false as expired",
             )
             .bind(id)

@@ -170,7 +170,7 @@ async fn process_team_publication_project_instance_and_decisions() {
         "reader",
         "POST",
         format!("/spaces/{team}/processes/validate"),
-        json!({"yaml": EXAMPLE.replace("review_by: chef_offre", "review_by: chef"), "scope": "team"}),
+        json!({"yaml": EXAMPLE.replace("by: [direction, chef_offre]", "by: [direction, chef]"), "scope": "team"}),
     )
     .await;
     assert_eq!(validation.1["valid"], false, "{validation:?}");
@@ -496,39 +496,35 @@ async fn process_team_publication_project_instance_and_decisions() {
         "target": "analyser_dce", "expected_state_revision": 2}),
     )
     .await;
+    assert_eq!(finished.0, 200, "{finished:?}");
     assert_eq!(
         finished.1["view"]["phases"][0]["activities"][0]["status"],
-        "awaiting_validation"
+        "done"
     );
-    let validated = act(
-        "editor",
-        json!({"request_id": Uuid::new_v4(), "action": "validate_activity",
-        "target": "analyser_dce", "expected_state_revision": 3}),
-    )
-    .await;
-    assert_eq!(validated.0, 200, "{validated:?}");
-    // Validation appends a dated line to the activity page, under the platform's heading.
+    // Finishing appends a dated line to the activity page, under the platform's heading.
     let today: String = sqlx::query_scalar(
         "select to_char(clock_timestamp() at time zone 'Europe/Paris', 'DD/MM/YYYY')",
     )
     .fetch_one(&pool)
     .await
     .unwrap();
-    let validated_line = format!("- Validée le {today} par editor");
+    let finished_line = format!("- Terminée le {today} par editor");
     let reopened_line = format!("- Rouverte le {today} par editor");
     assert_eq!(
         page_text(&analyser_page).await,
-        format!("# 1.1 Analyser le DCE\n\n## Suivi automatique\n\n{validated_line}\n")
+        format!("# 1.1 Analyser le DCE\n\n## Suivi automatique\n\n{finished_line}\n")
     );
-    // People write above the section; reopening then validating again only appends.
+    // People write above the section; reopening then finishing again only appends.
+    // A line written when activities were validated stays as it was.
     let notes = "# 1.1 Analyser le DCE\n\nNotre analyse, écrite à la main.\n";
+    let validated_line = format!("- Validée le {today} par editor");
     write_page(
         &analyser_page,
         format!("{notes}\n## Suivi automatique\n\n{validated_line}\n"),
     )
     .await;
-    let mut revision = 4;
-    for action in ["reopen_activity", "validate_activity"] {
+    let mut revision = 3;
+    for action in ["reopen_activity", "finish_activity"] {
         let done = act(
             "editor",
             json!({"request_id": Uuid::new_v4(), "action": action,
@@ -541,12 +537,12 @@ async fn process_team_publication_project_instance_and_decisions() {
     assert_eq!(
         page_text(&analyser_page).await,
         format!(
-            "{notes}\n## Suivi automatique\n\n{validated_line}\n{reopened_line}\n{validated_line}\n"
+            "{notes}\n## Suivi automatique\n\n{validated_line}\n{reopened_line}\n{finished_line}\n"
         )
     );
     // A removed heading comes back at the end of the page, people's text untouched.
     write_page(&analyser_page, notes.to_owned()).await;
-    for action in ["reopen_activity", "validate_activity"] {
+    for action in ["reopen_activity", "finish_activity"] {
         let done = act(
             "editor",
             json!({"request_id": Uuid::new_v4(), "action": action,
@@ -558,12 +554,12 @@ async fn process_team_publication_project_instance_and_decisions() {
     }
     assert_eq!(
         page_text(&analyser_page).await,
-        format!("{notes}\n## Suivi automatique\n\n{reopened_line}\n{validated_line}\n")
+        format!("{notes}\n## Suivi automatique\n\n{reopened_line}\n{finished_line}\n")
     );
-    // A refused action writes nothing.
+    // An action that would change nothing writes nothing.
     let refused = act(
         "editor",
-        json!({"request_id": Uuid::new_v4(), "action": "validate_activity",
+        json!({"request_id": Uuid::new_v4(), "action": "finish_activity",
         "target": "analyser_dce", "expected_state_revision": revision}),
     )
     .await;
@@ -571,7 +567,7 @@ async fn process_team_publication_project_instance_and_decisions() {
     assert!(
         page_text(&analyser_page)
             .await
-            .ends_with(&format!("{reopened_line}\n{validated_line}\n"))
+            .ends_with(&format!("{reopened_line}\n{finished_line}\n"))
     );
     let no_go = act(
         "editor",
@@ -671,7 +667,6 @@ async fn process_team_publication_project_instance_and_decisions() {
         preview.1["corpus"],
         json!({"folders_created": 0, "folders_renamed": 1, "pages_created": 0, "pages_renamed": 1})
     );
-    assert!(preview.1["plan"]["refused"].as_array().unwrap().is_empty());
     let done = call(
         "editor",
         "POST",
@@ -1521,8 +1516,14 @@ async fn process_project_tools_follow_the_conversation_and_the_person() {
     assert_eq!(state["can_write"], true);
     let analyse = &state["phases"][0]["activities"][0];
     assert_eq!(analyse["number"], "1.1");
-    // The person's buttons: whatever its inputs, an activity to do can be started.
-    assert_eq!(analyse["your_actions"][0], "start_activity", "{read:?}");
+    // A document filed in its deliverables folder: its work started. The person's
+    // buttons: finish or skip it, whatever its inputs.
+    assert_eq!(analyse["status"], "in_progress", "{read:?}");
+    assert_eq!(
+        analyse["your_actions"],
+        json!(["finish_activity", "skip_activity"]),
+        "{read:?}"
+    );
     assert_eq!(analyse["deliverables"][0]["key"], "synthese_dce");
     assert_eq!(analyse["deliverables"][0]["document"], Value::Null);
     // Until it is linked, a later activity's input says it is not available and who produces it.
@@ -1539,7 +1540,7 @@ async fn process_project_tools_follow_the_conversation_and_the_person() {
             .unwrap()
             .iter()
             .any(|r| r["key"] == "chef_offre"
-                && r["validates"] == true
+                && r["decides"] == true
                 && r["members"] == 1
                 && r["yours"] == true),
         "{read:?}"
@@ -1659,11 +1660,11 @@ async fn process_project_tools_follow_the_conversation_and_the_person() {
     );
 }
 
-/// Rules a review asked for: skipping and reopening belong to the deciding role
-/// or the project Owner, links of a decided phase are frozen, a deleted document
-/// no longer counts as linked, a finished process only takes a reopening, the
-/// Wiki log never vetoes a validation, and a process names only team agents its
-/// person can add. Disposable database only.
+/// Rules the process keeps: any writer finishes, skips and reopens an activity,
+/// checkpoints are their deciders' and can be decided at any time, links never
+/// freeze, a deleted document no longer counts as linked, a done process still
+/// takes work and changes, the Wiki log never vetoes an action, and a process names
+/// only team agents its person can add. Disposable database only.
 #[tokio::test]
 #[ignore = "needs disposable Postgres"]
 async fn process_decisions_belong_to_their_deciders_and_hold() {
@@ -1752,7 +1753,6 @@ phases:
       - key: draft
         name: Draft
         deliverables: [{ key: note, name: Note }]
-        review_by: lead
   - key: two
     name: Two
     needs: [review]
@@ -1803,31 +1803,23 @@ checkpoints:
     };
     let reason = || json!({"comment": "Raison"});
 
-    // 1. Skipping or reopening an activity belongs to its reviewing role or the Owner.
-    let skipped = act("editor", "skip_activity", "draft", reason()).await;
-    assert_eq!(skipped.0, 403, "{skipped:?}");
-    assert_eq!(skipped.1["code"], "process_role_required", "{skipped:?}");
-    assert_eq!(
-        act("lead", "finish_activity", "draft", json!({})).await.0,
-        200
-    );
-    let validated = act("lead", "validate_activity", "draft", json!({})).await;
-    assert_eq!(validated.0, 200, "{validated:?}");
+    // 1. Any writer finishes, skips or reopens an activity: nobody reviews it.
+    let skipped = act("editor", "skip_activity", "draft", json!({})).await;
+    assert_eq!(skipped.0, 200, "{skipped:?}");
     assert_eq!(
         act("editor", "reopen_activity", "draft", json!({})).await.0,
-        403
-    );
-    assert_eq!(
-        act("boss", "reopen_activity", "draft", json!({})).await.0,
         200
     );
+    let finished = act("editor", "finish_activity", "draft", json!({})).await;
+    assert_eq!(finished.0, 200, "{finished:?}");
     assert_eq!(
-        act("lead", "validate_activity", "draft", json!({})).await.0,
-        200
+        finished.1["view"]["phases"][0]["activities"][0]["status"],
+        "done"
     );
 
-    // 5. A page at its size limit: the oldest platform lines go, people's text stays.
-    let page = validated.1["wiki_pages"]["activities"]["draft"].clone();
+    // 5. A page at its size limit: the oldest platform lines go, people's text stays,
+    // lines written when activities were validated included.
+    let page = finished.1["wiki_pages"]["activities"]["draft"].clone();
     let page = Uuid::parse_str(page.as_str().unwrap()).unwrap();
     let page_text = || {
         let pool = pool.clone();
@@ -1898,14 +1890,15 @@ checkpoints:
     assert!(!trimmed.contains("- Validated on 2026-01-01 by A"));
     assert!(trimmed.contains("- Reopened on 2026-01-02 by B"));
     assert!(trimmed.ends_with(" by lead\n"));
-    // People's text alone fills the page: the line is skipped, the decision passes.
+    // People's text alone fills the page: the line is skipped, the action passes.
     let full = format!("{head}{}", "y".repeat(100_000 - head.chars().count()));
     write_page(full.clone()).await;
-    let validated = act("lead", "validate_activity", "draft", json!({})).await;
-    assert_eq!(validated.0, 200, "{validated:?}");
+    let finished = act("lead", "finish_activity", "draft", json!({})).await;
+    assert_eq!(finished.0, 200, "{finished:?}");
     assert_eq!(page_text().await, full);
 
-    // 2 and 3. A decided phase freezes its links; a deleted document no longer counts.
+    // 2 and 3. A checkpoint is decided whenever its committee meets, its links never
+    // freeze, and a deleted document no longer counts.
     let livrables = Uuid::parse_str(
         associated.1["folders"]["activities"]["draft"]["deliverables_folder_id"]
             .as_str()
@@ -1920,23 +1913,18 @@ checkpoints:
             .bind(document).bind(project).bind(livrables).bind(name).bind(team).execute(&pool).await.unwrap();
     }
     let link = |document: Option<Uuid>| json!({"document_id": document});
-    assert_eq!(
-        act("lead", "link_deliverable", "note", link(Some(first)))
-            .await
-            .0,
-        200
-    );
-    // Any writer validates the phase; the checkpoint after it then opens.
-    assert_eq!(
-        act("editor", "validate_phase", "one", json!({})).await.0,
-        200
-    );
     // The checkpoint's decision: one person records it with its day, participants
     // who are project members, and its minutes.
     let decision = |participants: Value, minutes: Option<Uuid>| {
         json!({"decision": {"decided_on": "2026-12-14", "participants": participants},
             "document_id": minutes})
     };
+    let read = call("editor", "GET", instance.clone(), Value::Null).await;
+    assert_eq!(
+        read.1["view"]["checkpoints"][0]["missing"],
+        json!(["note"]),
+        "{read:?}"
+    );
     let stranger = act(
         "lead",
         "decide_go",
@@ -1980,9 +1968,9 @@ checkpoints:
         phase_text.contains("(Revue)") && phase_text.contains("Go"),
         "{phase_text}"
     );
-    for document in [None, Some(second)] {
-        let frozen = act("lead", "link_deliverable", "note", link(document)).await;
-        assert_eq!(frozen.0, 409, "{frozen:?}");
+    for document in [Some(second), None, Some(first)] {
+        let linked = act("lead", "link_deliverable", "note", link(document)).await;
+        assert_eq!(linked.0, 200, "{linked:?}");
     }
     let deletion = Uuid::new_v4();
     sqlx::query("insert into deletion(id,target_id,target_kind,target_parent_id,organization_id,actor_subject,requested_at,due_at) values ($1,$2,'document',$3,$4,'lead',now(),now())")
@@ -2009,25 +1997,26 @@ checkpoints:
     let record = &read.1["view"]["checkpoints"][0]["record"];
     assert_eq!(record["minutes_document_id"], Value::Null, "{read:?}");
     assert_eq!(record["decided_on"], "2026-12-14");
-    // 1. Reopening the phase cancels the checkpoint's decision: the lead's or the
-    // Owner's, and the phase's page says so. Then the phase wants a live link again.
-    assert_eq!(act("editor", "reopen_phase", "one", reason()).await.0, 403);
-    assert_eq!(act("boss", "reopen_phase", "one", reason()).await.0, 200);
+    // 1. Reopening the decision is the lead's or the Owner's, with a reason, and the
+    // phase's page says so.
+    let refused = act("editor", "reopen_checkpoint", "review", reason()).await;
+    assert_eq!(refused.0, 403, "{refused:?}");
+    assert_eq!(refused.1["code"], "process_role_required", "{refused:?}");
+    assert_eq!(
+        act("boss", "reopen_checkpoint", "review", json!({}))
+            .await
+            .0,
+        422
+    );
+    assert_eq!(
+        act("boss", "reopen_checkpoint", "review", reason()).await.0,
+        200
+    );
     assert!(
         read_phase().await.contains("- Decision cancelled on "),
         "{}",
         read_phase().await
     );
-    let refused = act("lead", "decide_go", "review", decision(json!([]), None)).await;
-    assert_eq!(refused.0, 409, "{refused:?}");
-    assert_eq!(act("lead", "validate_phase", "one", json!({})).await.0, 409);
-    assert_eq!(
-        act("lead", "link_deliverable", "note", link(Some(second)))
-            .await
-            .0,
-        200
-    );
-    assert_eq!(act("lead", "validate_phase", "one", json!({})).await.0, 200);
     assert_eq!(
         act("lead", "decide_go", "review", decision(json!([]), None))
             .await
@@ -2035,11 +2024,8 @@ checkpoints:
         200
     );
 
-    // 1 and 4. Any writer skips the optional phase; the last checkpoint is the lead's,
-    // and the process is then done and refuses every change but a reopening.
-    let skipped = act("editor", "skip_phase", "two", reason()).await;
-    assert_eq!(skipped.0, 200, "{skipped:?}");
-    assert_eq!(skipped.1["status"], "running");
+    // 1 and 4. The optional phase nobody started is not owed; the last checkpoint is
+    // the lead's. A done process still takes work and changes.
     assert_eq!(
         act("editor", "decide_go", "go", decision(json!([]), None))
             .await
@@ -2049,8 +2035,10 @@ checkpoints:
     let done = act("lead", "decide_go", "go", decision(json!([]), None)).await;
     assert_eq!(done.0, 200, "{done:?}");
     assert_eq!(done.1["status"], "done");
-    assert_eq!(act("lead", "start_activity", "use", json!({})).await.0, 409);
-    let draft = done.1["applied_yaml"].as_str().unwrap().replace(
+    let started = act("editor", "start_activity", "use", json!({})).await;
+    assert_eq!(started.0, 200, "{started:?}");
+    assert_eq!(started.1["status"], "running");
+    let draft = started.1["applied_yaml"].as_str().unwrap().replace(
         "      - key: use\n",
         "      - key: added\n        name: Added\n      - key: use\n",
     );
@@ -2058,7 +2046,7 @@ checkpoints:
         "lead",
         "PUT",
         format!("{instance}/draft"),
-        json!({"yaml": draft, "base_revision": done.1["draft_revision"]}),
+        json!({"yaml": draft, "base_revision": started.1["draft_revision"]}),
     )
     .await;
     assert_eq!(saved.0, 200, "{saved:?}");
@@ -2069,18 +2057,83 @@ checkpoints:
         json!({"base_revision": saved.1["draft_revision"], "create_agents": []}),
     )
     .await;
-    assert_eq!(applied.0, 422, "{applied:?}");
-    let still = call("lead", "GET", instance.clone(), Value::Null).await;
-    assert_eq!(still.1["status"], "done");
-    let reopened = act("lead", "reopen_phase", "two", reason()).await;
-    assert_eq!(reopened.0, 200, "{reopened:?}");
-    assert_eq!(reopened.1["status"], "running");
+    assert_eq!(applied.0, 200, "{applied:?}");
+
+    // 6. A process stored before validations were retired is upgraded at start, once:
+    // reviewers and the final validation leave its texts, work awaiting its validation
+    // (done, `validated_by` empty) stays done, and
+    // what a decided phase left undone is skipped so the phase still reads done.
+    let legacy = |yaml: &str| {
+        yaml.replace(
+            "      - key: draft\n        name: Draft\n",
+            "      - key: draft\n        name: Draft # kept comment\n        review_by: lead\n",
+        ) + "completion:\n  by: lead\n"
+    };
+    let current = applied.1["applied_yaml"].as_str().unwrap().to_owned();
+    assert!(!current.contains("completion:"));
+    sqlx::query(
+        "update process_instance set applied_yaml = $2, draft_yaml = $2,
+            state = jsonb_build_object(
+                'activities', jsonb_build_object(
+                    'draft', jsonb_build_object('status', 'done', 'validated_by', null),
+                    'added', jsonb_build_object('status', 'todo', 'validated_by', null)),
+                'phases', jsonb_build_object(
+                    'one', jsonb_build_object('decision', 'validated'),
+                    'two', jsonb_build_object('decision', 'validated')),
+                'completion', null,
+                'checkpoints', state->'checkpoints',
+                'deliverables', state->'deliverables')
+         where space_id = $1",
+    )
+    .bind(project)
+    .bind(legacy(&current))
+    .execute(&pool)
+    .await
+    .unwrap();
+    let revisions = || {
+        let pool = pool.clone();
+        async move {
+            sqlx::query_as::<_, (i32, i32, i32, Value, String, String)>(
+                "select applied_revision, state_revision, draft_revision, state, applied_yaml, draft_yaml
+                 from process_instance where space_id = $1",
+            )
+            .bind(project)
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+        }
+    };
+    let before = revisions().await;
+    control_plane::process::upgrade::upgrade(&pool)
+        .await
+        .unwrap();
+    let after = revisions().await;
+    assert_eq!(
+        (after.0, after.1, after.2),
+        (before.0 + 1, before.1 + 1, before.2 + 1)
+    );
+    for text in [&after.4, &after.5] {
+        assert!(
+            !text.contains("review_by") && !text.contains("completion"),
+            "{text}"
+        );
+        assert!(text.contains("# kept comment"), "{text}");
+    }
+    assert_eq!(
+        after.3["activities"],
+        json!({"draft": {"status": "done"}, "added": {"status": "skipped"},
+            "use": {"status": "skipped"}})
+    );
+    assert!(after.3.get("phases").is_none() && after.3.get("completion").is_none());
+    control_plane::process::upgrade::upgrade(&pool)
+        .await
+        .unwrap();
+    assert_eq!(revisions().await, after, "a second start changes nothing");
 }
 
 /// What a person may do is decided once, by the domain, and shown before they
-/// try: team agents only for those who read the team and only when enabled, the
-/// view's denied actions and frozen links, and the agent's link proposals refused
-/// with the same reason. Disposable database only.
+/// try: team agents only for those who read the team and only when enabled, and
+/// the view's and the agent's denied decisions. Disposable database only.
 #[tokio::test]
 #[ignore = "needs disposable Postgres"]
 async fn process_permissions_follow_the_person_before_they_act() {
@@ -2165,7 +2218,6 @@ phases:
       - key: draft
         name: Draft
         deliverables: [{ key: note, name: Note }]
-        review_by: lead
   - key: two
     name: Two
     needs: [review]
@@ -2337,7 +2389,8 @@ checkpoints:
         assert_eq!(listed(&read), expected, "{person}: {read:?}");
     }
 
-    // 3. The view says who may act, and links a decided phase freezes.
+    // 3. The view says who may act: activities are every writer's, decisions the
+    // deciding role's.
     let livrables = Uuid::parse_str(
         applied.1["folders"]["activities"]["draft"]["deliverables_folder_id"]
             .as_str()
@@ -2365,31 +2418,30 @@ checkpoints:
             response
         }
     };
-    act("editor", "finish_activity", "draft", json!({})).await;
     let view = call("editor", "GET", instance.clone(), Value::Null).await.1["view"].clone();
+    // A document filed in its deliverables folder puts the activity in progress.
     let draft = &view["phases"][0]["activities"][0];
-    assert_eq!(draft["actions"], json!([]), "{view:?}");
+    assert_eq!(draft["status"], "in_progress", "{view:?}");
     assert_eq!(
-        draft["denied"],
-        json!([
-            {"action": "validate_activity", "denial": {"reason": "role_required", "roles": ["lead"], "phase": null, "checkpoint": null}},
-            {"action": "reopen_activity", "denial": {"reason": "decider_required", "roles": ["lead"], "phase": null, "checkpoint": null}},
-        ])
+        draft["actions"],
+        json!(["finish_activity", "skip_activity"])
     );
+    let lead_only = json!({"reason": "role_required", "roles": ["lead"]});
+    assert_eq!(
+        view["checkpoints"][0]["denied"],
+        json!([
+            {"action": "decide_go", "denial": lead_only},
+            {"action": "decide_go_with_conditions", "denial": lead_only},
+            {"action": "decide_no_go", "denial": lead_only},
+        ]),
+        "{view:?}"
+    );
+    assert_eq!(view["checkpoints"][0]["missing"], json!(["note"]));
     let lead_view = call("lead", "GET", instance.clone(), Value::Null).await.1["view"].clone();
     assert_eq!(
-        lead_view["phases"][0]["activities"][0]["actions"],
-        json!(["validate_activity", "reopen_activity"])
+        lead_view["checkpoints"][0]["actions"],
+        json!(["decide_go", "decide_go_with_conditions", "decide_no_go"])
     );
-    act("lead", "validate_activity", "draft", json!({})).await;
-    act(
-        "lead",
-        "link_deliverable",
-        "note",
-        json!({"document_id": first}),
-    )
-    .await;
-    act("editor", "validate_phase", "one", json!({})).await;
     act(
         "lead",
         "decide_go",
@@ -2397,31 +2449,26 @@ checkpoints:
         json!({"decision": {"decided_on": "2026-12-14"}}),
     )
     .await;
+    // Links never freeze: the deliverable is linked after the decision.
+    act(
+        "editor",
+        "link_deliverable",
+        "note",
+        json!({"document_id": first}),
+    )
+    .await;
+    act("editor", "finish_activity", "draft", json!({})).await;
     let view = call("editor", "GET", instance.clone(), Value::Null).await.1["view"].clone();
-    let note = view["deliverables"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|d| d["key"] == "note")
-        .unwrap()
-        .clone();
-    assert_eq!(
-        note["link_denied"],
-        json!({"reason": "phase_decided", "roles": [], "phase": "one", "checkpoint": null})
-    );
-    // Reopening the phase or the checkpoint cancels the lead's decision: theirs to do.
-    let lead_only =
-        json!({"reason": "decider_required", "roles": ["lead"], "phase": null, "checkpoint": null});
-    assert_eq!(
-        view["phases"][0]["denied"],
-        json!([{"action": "reopen_phase", "denial": lead_only}])
-    );
+    // Reopening the checkpoint cancels the lead's decision: theirs to do.
+    let decider_only = json!({"reason": "decider_required", "roles": ["lead"]});
     assert_eq!(
         view["checkpoints"][0]["denied"],
-        json!([{"action": "reopen_checkpoint", "denial": lead_only}])
+        json!([{"action": "reopen_checkpoint", "denial": decider_only}]),
+        "{view:?}"
     );
+    assert_eq!(view["checkpoints"][0]["missing"], json!([]));
 
-    // 4. What the agent reads says why a link is refused (agent_actions proposes it).
+    // 4. The agent reads the checkpoints as their own list, decision included.
     let linking = conversation("lead", assistant).await;
     let read = tool(
         "lead",
@@ -2431,13 +2478,6 @@ checkpoints:
         json!({}),
     )
     .await;
-    let refused_link =
-        &read["structuredContent"]["phases"][0]["activities"][0]["deliverables"][0]["link_refused"];
-    assert!(
-        refused_link.as_str().unwrap().contains("is decided"),
-        "{read:?}"
-    );
-    // The agent reads the checkpoints as their own list, decision included.
     let checkpoint = &read["structuredContent"]["checkpoints"][0];
     assert_eq!(checkpoint["key"], "review", "{read:?}");
     assert_eq!(checkpoint["needs"], json!(["one"]));
@@ -2446,7 +2486,7 @@ checkpoints:
         read["structuredContent"]["phases"][1]["needs"],
         json!(["review"])
     );
-    act("lead", "skip_phase", "two", json!({"comment": "Raison"})).await;
+    // The optional phase nobody started is not owed: the last decision ends it.
     let done = act(
         "lead",
         "decide_go",
@@ -2455,10 +2495,6 @@ checkpoints:
     )
     .await;
     assert_eq!(done.1["status"], "done");
-    assert_eq!(
-        done.1["view"]["deliverables"][0]["link_denied"]["reason"],
-        "process_finished"
-    );
     // A finished process still takes role changes.
     let roles = call(
         "lead",

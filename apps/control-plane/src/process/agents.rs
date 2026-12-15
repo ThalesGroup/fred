@@ -798,7 +798,7 @@ mod tests {
     #[test]
     fn the_draft_input_carries_the_brief_and_the_process_context() {
         let def = bp::parse_process(
-            "schema: 2\nkey: bid\nname: Réponse à appel d'offres\nroles:\n  - { key: lead, name: Chef }\nexpected:\n  - { key: dce, name: DCE }\nagents:\n  - key: analyst\n    name: Analyste\n    mission: Vérifier le CCAP.\n    brief: Relit le CCAP en qualification et rend une note de risques.\nphases:\n  - key: qualification\n    name: Qualification\n    activities:\n      - key: read\n        name: Lire le CCAP\n        agent: process/analyst\n        review_by: lead\n        deliverables: [{ key: note, name: Note de risques }]\n",
+            "schema: 2\nkey: bid\nname: Réponse à appel d'offres\nroles:\n  - { key: lead, name: Chef }\nexpected:\n  - { key: dce, name: DCE }\nagents:\n  - key: analyst\n    name: Analyste\n    mission: Vérifier le CCAP.\n    brief: Relit le CCAP en qualification et rend une note de risques.\nphases:\n  - key: qualification\n    name: Qualification\n    activities:\n      - key: read\n        name: Lire le CCAP\n        agent: process/analyst\n        deliverables: [{ key: note, name: Note de risques }]\n",
             bp::ProcessScope::Project,
         )
         .definition

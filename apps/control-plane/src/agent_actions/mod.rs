@@ -23,7 +23,6 @@ pub mod http;
 use std::future::Future;
 
 use chrono::{DateTime, Utc};
-use fred_business_process::process::DenialReason;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
@@ -332,20 +331,6 @@ pub struct AgentActionResult {
     pub name: Option<String>,
 }
 
-/// Why the project's process refused a link, as its Process page says it: the role,
-/// the phase and the checkpoint are named as the process names them.
-#[derive(Clone, Debug, Serialize, Deserialize, ToSchema)]
-pub struct AgentActionDenial {
-    pub reason: DenialReason,
-    #[schema(required = true)]
-    pub role: Option<String>,
-    #[schema(required = true)]
-    pub phase: Option<String>,
-    #[serde(default)]
-    #[schema(required = true)]
-    pub checkpoint: Option<String>,
-}
-
 /// One stored proposal, read with `row!()`.
 #[derive(sqlx::FromRow)]
 pub(crate) struct Row {
@@ -364,7 +349,6 @@ pub(crate) struct Row {
     result: Option<Json<AgentActionResult>>,
     error_code: Option<String>,
     error_message: Option<String>,
-    denial: Option<Json<AgentActionDenial>>,
     expired: bool,
 }
 
@@ -396,9 +380,6 @@ pub struct AgentActionFailure {
     /// another error code of the operation.
     pub code: String,
     pub message: String,
-    /// For `process_refused`, the process's reason when it gives one.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub denial: Option<AgentActionDenial>,
 }
 
 impl Row {
@@ -428,7 +409,6 @@ impl Row {
             failure: self.error_code.as_ref().map(|code| AgentActionFailure {
                 code: code.clone(),
                 message: self.error_message.clone().unwrap_or_default(),
-                denial: self.denial.as_ref().map(|d| d.0.clone()),
             }),
             // A version proposed on content replaced since fails the same way every time.
             can_retry: status == AgentActionStatus::Failed

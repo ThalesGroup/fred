@@ -3,8 +3,9 @@
 
 //! A project's process instance. The project reads only its applied revision;
 //! its draft is adjusted then applied. Actions are idempotent (one request id per
-//! decision), checked against the expected state revision, and journaled with a
-//! snapshot. Process roles decide; Write on the project is required in addition.
+//! action), checked against the expected state revision, and journaled with a
+//! snapshot. Every action requires Write on the project; a checkpoint's process roles
+//! record its decision.
 
 use std::collections::{BTreeSet, HashMap};
 
@@ -99,6 +100,7 @@ pub(super) async fn load(
         .fetch_optional(&mut *conn)
         .await?
         .ok_or(AppError::NotFound)?;
+    row.state.0.filed = filed(conn, space_id, &row.folders).await?;
     let linked = linked_documents(&row.state);
     if !linked.is_empty() {
         let live: BTreeSet<Uuid> = sqlx::query_scalar(
@@ -129,6 +131,36 @@ pub(super) async fn load(
     Ok(row)
 }
 
+/// The activities whose deliverables folder holds a live document: their work started,
+/// whoever filed it and however (an upload, an agent's copy, a move).
+async fn filed(
+    conn: &mut PgConnection,
+    space_id: Uuid,
+    folders: &ProcessFolders,
+) -> AppResult<BTreeSet<String>> {
+    let by_folder: HashMap<Uuid, &str> = folders
+        .activities
+        .iter()
+        .map(|(key, f)| (f.deliverables_folder_id, key.as_str()))
+        .collect();
+    if by_folder.is_empty() {
+        return Ok(BTreeSet::new());
+    }
+    let ids: Vec<Uuid> = by_folder.keys().copied().collect();
+    let holding: Vec<Uuid> = sqlx::query_scalar(
+        "select distinct folder_id from document where folder_id = any($1) and space_id = $2
+            and purpose = 'source' and session_id is null and deletion_id is null",
+    )
+    .bind(&ids)
+    .bind(space_id)
+    .fetch_all(&mut *conn)
+    .await?;
+    Ok(holding
+        .iter()
+        .filter_map(|folder| by_folder.get(folder).map(|key| (*key).to_owned()))
+        .collect())
+}
+
 /// Whether the project's applied process names this team agent, as a `team_agent`
 /// entry or a `team/` reference: removing it from the project would break the process.
 pub(crate) async fn process_uses_team_agent(
@@ -150,9 +182,8 @@ pub(crate) async fn process_uses_team_agent(
         || def.agent_refs().iter().any(|(_, r)| *r == reference))
 }
 
-/// The applied revision was valid when stored; a failure here is an invariant breach.
 /// The person's process roles and whether they own the project: what decides
-/// which actions are theirs, in the view and on submission alike.
+/// which checkpoint actions are theirs, in the view and on submission alike.
 pub(super) async fn person(
     conn: &mut PgConnection,
     row: &InstanceRow,
@@ -372,7 +403,7 @@ async fn view(s: &AppState, user: &CurrentUser, space: &Space) -> AppResult<Proj
 }
 
 /// Assignees must be project members who can write. A role may stay without a
-/// member, even one that validates: its decisions wait for an assignee. Empty
+/// member, even one that decides: its decisions wait for an assignee. Empty
 /// lists are dropped.
 async fn check_roles(
     conn: &mut PgConnection,
@@ -491,8 +522,8 @@ pub(super) async fn available_processes(
                     key,
                     name,
                     description: def.description.clone(),
-                    validating_roles: def
-                        .validating_roles()
+                    deciding_roles: def
+                        .deciding_roles()
                         .into_iter()
                         .map(str::to_owned)
                         .collect(),
@@ -732,14 +763,14 @@ fn plan(
 
 /// Deciding roles of `def` that no project member holds.
 fn unassigned<'a>(def: &'a ProcessDefinition, roles: &RoleAssignments) -> Vec<&'a str> {
-    def.validating_roles()
+    def.deciding_roles()
         .into_iter()
         .filter(|role| !roles.contains_key(*role))
         .collect()
 }
 
 fn unassigned_message(role: &str) -> String {
-    format!("Role `{role}` validates or decides but has no member: its decisions wait for one.")
+    format!("Role `{role}` decides at a checkpoint but has no member: its decisions wait for one.")
 }
 
 #[utoipa::path(operation_id = "process_preview_apply", post, path = "/spaces/{space_id}/process/apply/preview",
@@ -815,10 +846,6 @@ pub(super) async fn apply_project_process(
     let report = parse(&row.draft_yaml, ProcessScope::Project)?;
     let draft = report.valid_definition().ok_or_else(|| invalid(&report))?;
     let changes = plan(&applied(&row)?, draft, &row);
-    if !changes.refused.is_empty() {
-        let reasons: Vec<&str> = changes.refused.iter().map(|c| c.message.as_str()).collect();
-        return Err(AppError::Unprocessable(reasons.join(" ")));
-    }
     let specs = agents::requested(draft, &body.create_agents)?;
     // Agent preparation calls the pod: no transaction is open meanwhile. Agents are
     // written in the process's language, fixed at its first application.
@@ -940,48 +967,6 @@ pub(super) async fn assign_project_process_roles(
     Ok(Json(view(&s, user, &space).await?))
 }
 
-/// A decision not taken: its error, and for a refusal of the process, why.
-pub(crate) struct Refused {
-    pub error: AppError,
-    pub denial: Option<Box<crate::agent_actions::AgentActionDenial>>,
-}
-
-impl<E: Into<AppError>> From<E> for Refused {
-    fn from(error: E) -> Self {
-        Self {
-            error: error.into(),
-            denial: None,
-        }
-    }
-}
-
-/// A denial with its role and phase named as the process names them.
-fn named(
-    def: &bp::ProcessDefinition,
-    denial: bp::ActionDenial,
-) -> crate::agent_actions::AgentActionDenial {
-    let role = |key: String| {
-        def.roles
-            .iter()
-            .find(|r| r.key == key)
-            .map_or(key, |r| r.name.clone())
-    };
-    let phase = |key: String| {
-        def.phases
-            .iter()
-            .find(|p| p.key == key)
-            .map_or(key, |p| p.name.clone())
-    };
-    let checkpoint = |key: String| def.checkpoint(&key).map_or(key, |c| c.name.clone());
-    let roles: Vec<String> = denial.roles.into_iter().map(role).collect();
-    crate::agent_actions::AgentActionDenial {
-        reason: denial.reason,
-        role: (!roles.is_empty()).then(|| roles.join(", ")),
-        phase: denial.phase.map(phase),
-        checkpoint: denial.checkpoint.map(checkpoint),
-    }
-}
-
 pub(super) fn refusal(error: ActionRefusal) -> AppError {
     match error.kind {
         RefusalKind::NotFound => AppError::Unprocessable(error.message),
@@ -1074,12 +1059,11 @@ pub(super) async fn act_on_project_process(
         &names,
         (),
     )
-    .await
-    .map_err(|refused| refused.error)?;
+    .await?;
     Ok(Json(view(&s, user, &space).await?))
 }
 
-/// One decision of `person` on project `space_id`'s process, in its own transaction with
+/// One action of `person` on project `space_id`'s process, in its own transaction with
 /// Write on the space, `join` included. `names` are the display names of a checkpoint
 /// decision's participants, for its Wiki follow-up line.
 #[allow(clippy::too_many_arguments)]
@@ -1092,7 +1076,7 @@ pub(crate) async fn act(
     expected_revision: Option<i32>,
     names: &HashMap<String, String>,
     mut join: impl crate::spaces::Join<()>,
-) -> Result<Space, Refused> {
+) -> AppResult<Space> {
     let (mut tx, space) = mutation(s, person.token(), space_id).await?;
     join.begin(&mut tx).await?;
     act_in_transaction(
@@ -1111,12 +1095,11 @@ pub(crate) async fn act(
     Ok(space)
 }
 
-/// One decision of `person` on the project's process, in the transaction that holds the
+/// One action of `person` on the project's process, in the transaction that holds the
 /// organization lock with Write on `space`; it locks the instance and journals the
-/// decision. A decision already journaled under `request_id` is not applied twice. The
+/// action. An action already journaled under `request_id` is not applied twice. The
 /// route checks the state revision the person saw; an agent action, decided on the card
-/// of its preview, is checked against the current state instead. A refusal of the
-/// process keeps the reason the person is shown.
+/// of its preview, is checked against the current state instead.
 async fn act_in_transaction(
     tx: &mut PgConnection,
     space: &Space,
@@ -1125,7 +1108,7 @@ async fn act_in_transaction(
     request: &bp::ProcessAction,
     expected_revision: Option<i32>,
     names: &HashMap<String, String>,
-) -> Result<(), Refused> {
+) -> AppResult<()> {
     let row = load(&mut *tx, space.id, true).await?;
     let kind = request.event_kind();
     let earlier: Option<(String, Option<String>)> = sqlx::query_as(
@@ -1138,14 +1121,16 @@ async fn act_in_transaction(
     if let Some((earlier_kind, earlier_target)) = earlier {
         // A retried decision changes nothing; a reused id is a conflict.
         if earlier_kind != kind || earlier_target != request.target {
-            return Err(
-                AppError::Conflict("This request id was used for another action.".into()).into(),
-            );
+            return Err(AppError::Conflict(
+                "This request id was used for another action.".into(),
+            ));
         }
         return Ok(());
     }
     if expected_revision.is_some_and(|revision| revision != row.state_revision) {
-        return Err(AppError::Conflict("The process changed since this revision.".into()).into());
+        return Err(AppError::Conflict(
+            "The process changed since this revision.".into(),
+        ));
     }
     let def = applied(&row)?;
     let document = request
@@ -1167,8 +1152,7 @@ async fn act_in_transaction(
         if !found {
             return Err(AppError::Unprocessable(
                 "The document is not a document of this project.".into(),
-            )
-            .into());
+            ));
         }
     }
     // Who took part in a decision are members of the project.
@@ -1177,8 +1161,7 @@ async fn act_in_transaction(
         if authorization::decide(&facts, SpacePermission::Read).is_err() {
             return Err(AppError::Unprocessable(
                 "A participant of a decision is a member of the project.".into(),
-            )
-            .into());
+            ));
         }
     }
     let user = person.token();
@@ -1188,13 +1171,7 @@ async fn act_in_transaction(
         roles: &roles,
         is_owner,
     };
-    let state = bp::apply_action(&def, &row.state, request, &actor).map_err(|refused| Refused {
-        denial: refused
-            .denial
-            .clone()
-            .map(|denial| Box::new(named(&def, denial))),
-        error: refusal(refused),
-    })?;
+    let state = bp::apply_action(&def, &row.state, request, &actor).map_err(refusal)?;
     let status = bp::process_status(&def, &state);
     sqlx::query(
         "update process_instance set state = $2, state_revision = state_revision + 1, status = $3,
@@ -1206,27 +1183,36 @@ async fn act_in_transaction(
     .bind(status.as_str())
     .execute(&mut *tx)
     .await?;
-    if let (ActionKind::StartActivity, Some(activity)) = (request.action, request.target.as_deref())
-    {
+    // An activity in progress gets its Wiki page, however it started: from its card,
+    // with a link, or with a document filed in its deliverables folder since.
+    let started: Vec<&str> = def
+        .activities()
+        .filter(|(_, a)| {
+            bp::activity_status(&state, a) == bp::ActivityStatus::InProgress
+                && !row.wiki_pages.activities.contains_key(&a.key)
+        })
+        .map(|(_, a)| a.key.as_str())
+        .collect();
+    if !started.is_empty() {
         let pages = corpus::pages(
             &mut *tx,
             space.id,
             &user.uid,
             &def,
             &row.wiki_pages,
-            &[activity],
+            &started,
         )
         .await?;
         corpus::store(&mut *tx, space.id, None, &pages).await?;
     }
     let target_key = request.target.as_deref().unwrap_or_default();
-    // An activity's validation and reopening go on its page; a checkpoint's decision and
+    // An activity's finish and reopening go on its page; a checkpoint's decision and
     // its cancellation on the pages of the phases it decides on.
     let mut follow_ups: Vec<(corpus::FollowUpPage<'_>, corpus::FollowUp<'_>)> = Vec::new();
     match request.action {
-        ActionKind::ValidateActivity => follow_ups.push((
+        ActionKind::FinishActivity => follow_ups.push((
             corpus::FollowUpPage::Activity(target_key),
-            corpus::FollowUp::Validated,
+            corpus::FollowUp::Finished,
         )),
         ActionKind::ReopenActivity => follow_ups.push((
             corpus::FollowUpPage::Activity(target_key),
@@ -1250,19 +1236,13 @@ async fn act_in_transaction(
                 }
             }
         }
-        // Reopening a phase or checkpoint cancels the decisions after it: the pages of
-        // the phases each one decided on say so.
-        ActionKind::ReopenPhase | ActionKind::ReopenCheckpoint => {
-            for checkpoint in &def.checkpoints {
-                let cancelled = row.state.checkpoints.contains_key(&checkpoint.key)
-                    && !state.checkpoints.contains_key(&checkpoint.key);
-                if cancelled {
-                    for phase in &checkpoint.needs {
-                        follow_ups.push((
-                            corpus::FollowUpPage::Phase(phase),
-                            corpus::FollowUp::Cancelled(&checkpoint.name),
-                        ));
-                    }
+        ActionKind::ReopenCheckpoint => {
+            if let Some(checkpoint) = def.checkpoint(target_key) {
+                for phase in &checkpoint.needs {
+                    follow_ups.push((
+                        corpus::FollowUpPage::Phase(phase),
+                        corpus::FollowUp::Cancelled(&checkpoint.name),
+                    ));
                 }
             }
         }
