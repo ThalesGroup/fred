@@ -49,7 +49,6 @@ phases:
         name: Rédiger le mémoire
         description: Répondre point par point au CCTP, ton factuel, en citant nos références.
         agent: team/redacteur-memoire
-        inputs: [deliverable:synthese_dce, expected:dce]
         deliverables:
           - key: memoire
             name: Mémoire technique
@@ -75,7 +74,6 @@ phases:
         name: Vérifier les clauses du CCAP
         description: Relever pénalités, responsabilités et écarts avec nos conditions générales.
         agent: process/juriste_ccap   # spécifié ci-dessus, créé dans le projet à l'application
-        inputs: [expected:dce]
         deliverables:
           - key: note_juridique
             name: Note juridique
@@ -84,12 +82,10 @@ phases:
         name: Relire et ajuster le mémoire
         description: Relecture croisée du mémoire, puis dernière passe avant le dépôt.
         agent: team/relecteur
-        inputs: [deliverable:note_juridique]
         updates: [memoire]
       - key: deposer
         name: Déposer sur la plateforme acheteur
         description: Signer et déposer les pièces avant la date limite.
-        inputs: [deliverable:memoire, deliverable:offre_financiere]
 checkpoints:
   - key: go_no_go
     name: Go / No-Go
@@ -99,11 +95,15 @@ checkpoints:
     requires: [synthese_dce]
   - key: revue_offre
     name: Revue de l'offre
-    description: Le mémoire et le prix sont revus ensemble avant la relecture finale.
+    description: Le mémoire et le prix, rédigés en parallèle, sont revus ensemble avant la relecture finale.
     needs: [memoire, chiffrage]
     by: [direction, chef_offre]
     criteria: [Toutes les exigences du CCTP sont traitées, Prix cohérent avec la marge]
     requires: [memoire, offre_financiere]
+    deliverables:
+      - key: cr_revue_offre
+        name: Compte rendu de la revue
+        description: Décision, réserves et points à reprendre pendant la relecture.
 completion:
   criteria: [Dépôt confirmé par la plateforme acheteur]
   deliverables: [synthese_dce, memoire, offre_financiere]

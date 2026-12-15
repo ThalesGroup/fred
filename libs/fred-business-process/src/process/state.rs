@@ -1,8 +1,9 @@
 //! Instance state, derived statuses and human actions. Only facts are stored (activity
 //! progress, checkpoint decisions, links); every status shown is derived. The process
 //! guides the work and shares its progress: checkpoints are the only decisions it
-//! records, and nothing waits for anything. Who records a checkpoint's decision is the
-//! one rule an action can break.
+//! records, and the only thing that waits is the work after a checkpoint, locked until
+//! it is decided Go. Activities and phases are never validated. Who records a
+//! checkpoint's decision, and the lock, are the rules an action can break.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -57,7 +58,7 @@ pub enum CheckpointDecision {
     Go,
     /// A Go whose conditions are recorded with it.
     GoWithConditions,
-    /// Stops the process; its work stays open to everyone.
+    /// Stops the process; the phases after it stay locked.
     NoGo,
 }
 
@@ -80,11 +81,6 @@ pub struct CheckpointRecord {
     #[serde(default)]
     #[schema(required = true)]
     pub comment: Option<String>,
-    /// A project document holding the minutes. Control Plane drops it once the
-    /// document is deleted, as it drops a deliverable's link.
-    #[serde(default)]
-    #[schema(required = true)]
-    pub minutes_document_id: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
@@ -98,7 +94,7 @@ pub enum ProcessStatus {
     Running,
     /// Every phase it owes is done and every checkpoint decided, none No-Go.
     Done,
-    /// A checkpoint decided No-Go: the process is stopped, its work stays open.
+    /// A checkpoint decided No-Go: the process is stopped, the phases after it locked.
     NoGo,
 }
 
@@ -214,9 +210,11 @@ pub struct PhaseView {
     pub status: PhaseStatus,
     pub required_done: u32,
     pub required_total: u32,
-    /// Checkpoints it comes after whose decision is still awaited; the phase stays
-    /// workable meanwhile.
-    pub awaited: Vec<String>,
+    /// Checkpoints it comes after, directly or through other phases, not decided Go
+    /// nor Go with conditions, in process order. While any is listed the phase is
+    /// locked: its activities cannot be started, finished, skipped or reopened, nor
+    /// their deliverables linked.
+    pub locked_by: Vec<String>,
     pub activities: Vec<ActivityView>,
 }
 
@@ -298,14 +296,13 @@ pub struct ProcessAction {
     /// Activity, checkpoint or deliverable key.
     pub target: Option<String>,
     pub comment: Option<String>,
-    /// For `link_deliverable`, none removes the link; for a checkpoint decision, the
-    /// minutes.
+    /// For `link_deliverable`; none removes the link.
     pub document_id: Option<String>,
     /// For a checkpoint decision.
     pub decision: Option<DecisionDetails>,
 }
 
-/// What a checkpoint decision records besides its comment and minutes.
+/// What a checkpoint decision records besides its comment.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct DecisionDetails {
     /// `YYYY-MM-DD`.
@@ -460,8 +457,39 @@ pub fn process_status(def: &ProcessDefinition, state: &ProcessState) -> ProcessS
 
 /// A deliverable no one will produce: its activity was skipped.
 fn excused(def: &ProcessDefinition, state: &ProcessState, key: &str) -> bool {
-    def.producer(key)
-        .is_some_and(|(_, a)| activity_status(state, a) == ActivityStatus::Skipped)
+    matches!(def.producer(key), Some(Producer::Activity(_, a))
+        if activity_status(state, a) == ActivityStatus::Skipped)
+}
+
+/// Its work is behind it: an activity done, a checkpoint decided.
+fn produced(state: &ProcessState, producer: Producer<'_>) -> bool {
+    match producer {
+        Producer::Activity(_, activity) => activity_status(state, activity) == ActivityStatus::Done,
+        Producer::Checkpoint(checkpoint) => checkpoint_decision(state, &checkpoint.key).is_some(),
+    }
+}
+
+fn is_go(state: &ProcessState, checkpoint: &str) -> bool {
+    matches!(
+        checkpoint_decision(state, checkpoint),
+        Some(CheckpointDecision::Go | CheckpointDecision::GoWithConditions)
+    )
+}
+
+/// The checkpoints locking `phase`: those it comes after, directly or through other
+/// phases, not decided Go nor Go with conditions, in process order. Phase `needs`
+/// alone never lock anything.
+pub fn locked_by<'d>(
+    def: &'d ProcessDefinition,
+    state: &ProcessState,
+    phase: &Phase,
+) -> Vec<&'d str> {
+    let upstream = def.upstream(&phase.key);
+    def.checkpoints
+        .iter()
+        .filter(|c| upstream.contains(&c.key) && !is_go(state, &c.key))
+        .map(|c| c.key.as_str())
+        .collect()
 }
 
 /// A checkpoint's `requires` still to link: shown to its committee, never in its way.
@@ -480,26 +508,24 @@ pub fn missing_requires<'d>(
 
 /// The documents `activity` of `phase` works from. Declared `inputs` narrow them and
 /// are owed: each is listed, available or not. Without any, they are every available
-/// document: the expected documents linked, then the deliverables linked of the done
-/// activities upstream (the phases it comes after, directly or not, and the other
-/// activities of its phase). Agents and the project page read this one list.
+/// document: the expected documents linked, then the deliverables linked of what is
+/// behind it upstream: the done activities of the phases it comes after, directly or
+/// not, and of its own phase, and the decided checkpoints on the way. Agents and the
+/// project page read this one list.
 pub fn activity_inputs(
     def: &ProcessDefinition,
     state: &ProcessState,
     phase: &Phase,
     activity: &Activity,
 ) -> Vec<InputView> {
-    let done = |key: &str| {
-        def.producer(key)
-            .is_some_and(|(_, a)| activity_status(state, a) == ActivityStatus::Done)
-    };
+    let done = |key: &str| def.producer(key).is_some_and(|p| produced(state, p));
     if !activity.inputs.is_empty() {
         return activity
             .inputs
             .iter()
             .map(|reference| {
                 // A deliverable's document shows once linked, and counts once its
-                // activity is done.
+                // activity is done or its checkpoint decided.
                 let (document_id, available) = match reference.split_once(':') {
                     Some(("document", id)) => (Some(id.to_owned()), true),
                     Some(("expected", key)) => {
@@ -533,12 +559,12 @@ pub fn activity_inputs(
         .expected
         .iter()
         .filter_map(|e| available("expected", &e.key));
-    let produced = def
-        .upstream_activities(phase, &activity.key)
-        .filter(|a| activity_status(state, a) == ActivityStatus::Done)
-        .flat_map(|a| &a.deliverables)
+    let upstream = def
+        .upstream_producers(phase, &activity.key)
+        .filter(|p| produced(state, *p))
+        .flat_map(|p| p.deliverables())
         .filter_map(|d| available("deliverable", &d.key));
-    expected.chain(produced).collect()
+    expected.chain(upstream).collect()
 }
 
 fn required_counts(state: &ProcessState, phase: &Phase) -> (u32, u32) {
@@ -554,18 +580,11 @@ fn required_counts(state: &ProcessState, phase: &Phase) -> (u32, u32) {
 }
 
 /// A phase or checkpoint a phase comes after is behind it: a phase done or passed
-/// over; a checkpoint decided Go, or still awaited once its phases are behind, since
-/// the work after it goes on meanwhile. Only a No-Go holds the work after it.
+/// over, a checkpoint decided Go or Go with conditions.
 fn behind(def: &ProcessDefinition, state: &ProcessState, key: &str) -> bool {
     match def.phase(key) {
         Some(phase) => phase_status(state, phase) == PhaseStatus::Done || passed_over(state, phase),
-        None => match checkpoint_decision(state, key) {
-            Some(CheckpointDecision::Go | CheckpointDecision::GoWithConditions) => true,
-            Some(CheckpointDecision::NoGo) => false,
-            None => def
-                .checkpoint(key)
-                .is_some_and(|c| c.needs.iter().all(|need| behind(def, state, need))),
-        },
+        None => is_go(state, key),
     }
 }
 
@@ -629,13 +648,9 @@ pub fn derive_view(
             status,
             required_done,
             required_total,
-            awaited: phase
-                .needs
-                .iter()
-                .filter(|need| {
-                    def.checkpoint(need).is_some() && checkpoint_decision(state, need).is_none()
-                })
-                .cloned()
+            locked_by: locked_by(def, state, phase)
+                .into_iter()
+                .map(str::to_owned)
                 .collect(),
             activities,
         });
@@ -693,13 +708,11 @@ pub fn derive_view(
             document_id: link(&e.key),
         })
         .collect();
-    deliverables.extend(def.activities().flat_map(|(_, a)| {
-        a.deliverables.iter().map(|d| DeliverableView {
-            key: d.key.clone(),
-            expected: false,
-            is_final: is_final(&d.key, false),
-            document_id: link(&d.key),
-        })
+    deliverables.extend(def.deliverables().map(|(_, d)| DeliverableView {
+        key: d.key.clone(),
+        expected: false,
+        is_final: is_final(&d.key, false),
+        document_id: link(&d.key),
     }));
     ProcessView {
         status: process_status(def, state),
@@ -740,9 +753,15 @@ fn is_day(text: &str) -> bool {
 }
 
 /// What the person typed with the action: the reason of a No-Go or of a reopened
-/// decision, and a checkpoint decision's details.
+/// decision, a checkpoint decision's details, and the document of a link.
 fn check_request(request: &ProcessAction) -> Result<(), ActionRefusal> {
     use ActionKind as A;
+    if request.document_id.is_some() && request.action != A::LinkDeliverable {
+        return refuse(
+            RefusalKind::Invalid,
+            "Only a deliverable link names a document: a checkpoint's minutes are one of its deliverables.",
+        );
+    }
     if matches!(request.action, A::DecideNoGo | A::ReopenCheckpoint)
         && !filled(request.comment.as_deref())
     {
@@ -780,7 +799,8 @@ fn check_request(request: &ProcessAction) -> Result<(), ActionRefusal> {
 }
 
 /// What the state allows, before any role check and whatever the person typed: an
-/// action that would change nothing, or a target that does not exist.
+/// action that would change nothing, a target that does not exist, or an activity of a
+/// locked phase.
 pub fn check_action(
     def: &ProcessDefinition,
     state: &ProcessState,
@@ -789,9 +809,10 @@ pub fn check_action(
     use ActionKind as A;
     match request.action {
         A::StartActivity | A::FinishActivity | A::SkipActivity | A::ReopenActivity => {
-            let Some((_, activity)) = def.activity(target(request)?) else {
+            let Some((phase, activity)) = def.activity(target(request)?) else {
                 return refuse(RefusalKind::NotFound, "Unknown activity.");
             };
+            unlocked(def, state, phase)?;
             let current = activity_status(state, activity);
             use ActivityStatus as S;
             let ok = match request.action {
@@ -823,12 +844,31 @@ pub fn check_action(
         }
         A::LinkDeliverable => {
             let key = target(request)?;
-            if def.producer(key).is_none() && !def.expected.iter().any(|e| e.key == key) {
-                return refuse(RefusalKind::NotFound, "Unknown deliverable.");
+            match def.producer(key) {
+                Some(Producer::Activity(phase, _)) => unlocked(def, state, phase),
+                Some(Producer::Checkpoint(_)) => Ok(()),
+                None if def.expected.iter().any(|e| e.key == key) => Ok(()),
+                None => refuse(RefusalKind::NotFound, "Unknown deliverable."),
             }
-            Ok(())
         }
     }
+}
+
+/// A conflict naming the checkpoints that lock `phase`, when some do.
+fn unlocked(
+    def: &ProcessDefinition,
+    state: &ProcessState,
+    phase: &Phase,
+) -> Result<(), ActionRefusal> {
+    let holding = locked_by(def, state, phase);
+    if holding.is_empty() {
+        return Ok(());
+    }
+    conflict(format!(
+        "Phase `{}` is locked until checkpoint `{}` is decided Go or Go with conditions: its activities and their deliverables stay as they are until then.",
+        phase.key,
+        holding.join("`, `")
+    ))
 }
 
 fn target_checkpoint<'d>(
@@ -957,7 +997,6 @@ pub fn apply_action(
                     .flatten(),
                 participants,
                 comment: text(request.comment.as_deref()),
-                minutes_document_id: request.document_id.clone(),
             };
             next.checkpoints
                 .insert(key, CheckpointState { decision, record });

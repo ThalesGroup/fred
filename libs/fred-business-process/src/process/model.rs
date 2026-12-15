@@ -77,7 +77,8 @@ pub struct Phase {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
     /// Phase or checkpoint keys this phase comes after: they order the flow and give it
-    /// its implicit inputs, and never prevent working on it.
+    /// its implicit inputs. A phase never waits for another phase; a checkpoint it comes
+    /// after, directly or through other phases, locks it until decided Go.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub needs: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -89,8 +90,9 @@ pub struct Phase {
 
 /// A decision point of its own between phases: a committee decides Go, Go with
 /// conditions or No-Go on the work of the phases it needs, and one person records the
-/// decision on its behalf, whenever the committee meets. The phases needing it show the
-/// decision as awaited; a No-Go stops the process. Nothing waits for it.
+/// decision on its behalf, whenever the committee meets. The phases after it, directly
+/// or through other phases, stay locked until it is decided Go or Go with conditions; a
+/// No-Go stops the process and keeps them locked. Nothing else waits for it.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Checkpoint {
@@ -116,6 +118,34 @@ pub struct Checkpoint {
     /// lists those still missing, and never waits for them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub requires: Vec<String>,
+    /// What the decision produces, such as its minutes: filed and linked like an
+    /// activity's deliverables, and inputs of the phases after it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub deliverables: Vec<Deliverable>,
+}
+
+/// What produces a deliverable: an activity of a phase, or a checkpoint.
+#[derive(Clone, Copy, Debug)]
+pub enum Producer<'a> {
+    Activity(&'a Phase, &'a Activity),
+    Checkpoint(&'a Checkpoint),
+}
+
+impl<'a> Producer<'a> {
+    /// The phase or checkpoint `needs` orders it by.
+    pub fn step(&self) -> &'a str {
+        match self {
+            Self::Activity(phase, _) => &phase.key,
+            Self::Checkpoint(checkpoint) => &checkpoint.key,
+        }
+    }
+
+    pub fn deliverables(&self) -> &'a [Deliverable] {
+        match self {
+            Self::Activity(_, activity) => &activity.deliverables,
+            Self::Checkpoint(checkpoint) => &checkpoint.deliverables,
+        }
+    }
 }
 
 /// `by: role` or `by: [role, other]`, as `agent:` accepts one reference or a list.
@@ -226,12 +256,32 @@ impl ProcessDefinition {
         self.activities().find(|(_, a)| a.key == key)
     }
 
-    /// The activity producing a deliverable, with its phase.
+    /// Every producer of deliverables: the activities in process order, then the
+    /// checkpoints.
+    pub fn producers(&self) -> impl Iterator<Item = Producer<'_>> {
+        self.activities()
+            .map(|(phase, activity)| Producer::Activity(phase, activity))
+            .chain(self.checkpoints.iter().map(Producer::Checkpoint))
+    }
+
+    /// Every deliverable, with what produces it.
+    pub fn deliverables(&self) -> impl Iterator<Item = (Producer<'_>, &Deliverable)> {
+        self.producers()
+            .flat_map(|producer| producer.deliverables().iter().map(move |d| (producer, d)))
+    }
+
+    /// The activity or checkpoint producing a deliverable.
+    pub fn producer(&self, deliverable: &str) -> Option<Producer<'_>> {
+        self.deliverables()
+            .find(|(_, d)| d.key == deliverable)
+            .map(|(producer, _)| producer)
+    }
+
     /// The name people know a deliverable or expected document by; its key when unknown.
     pub fn document_name<'a>(&'a self, key: &'a str) -> &'a str {
-        self.producer(key)
-            .and_then(|(_, a)| a.deliverables.iter().find(|d| d.key == key))
-            .map(|d| d.name.as_str())
+        self.deliverables()
+            .find(|(_, d)| d.key == key)
+            .map(|(_, d)| d.name.as_str())
             .or_else(|| {
                 self.expected
                     .iter()
@@ -239,11 +289,6 @@ impl ProcessDefinition {
                     .map(|e| e.name.as_str())
             })
             .map_or(key, str::trim)
-    }
-
-    pub fn producer(&self, deliverable: &str) -> Option<(&Phase, &Activity)> {
-        self.activities()
-            .find(|(_, a)| a.deliverables.iter().any(|d| d.key == deliverable))
     }
 
     /// Roles that decide at a checkpoint; their decisions wait while no one holds them.
@@ -269,22 +314,18 @@ impl ProcessDefinition {
         found
     }
 
-    /// The activities whose deliverables an activity works from when it declares no
-    /// `inputs`: the other activities of its phase and those of every phase it comes
-    /// after through `needs`, directly or not, in process order.
-    pub fn upstream_activities<'a>(
+    /// What produces the deliverables an activity works from when it declares no
+    /// `inputs`: the other activities of its phase, those of every phase it comes after
+    /// through `needs`, directly or not, and the checkpoints on the way, in process order.
+    pub fn upstream_producers<'a>(
         &'a self,
         phase: &'a Phase,
         activity: &'a str,
-    ) -> impl Iterator<Item = &'a Activity> + 'a {
+    ) -> impl Iterator<Item = Producer<'a>> + 'a {
         let upstream = self.upstream(&phase.key);
-        self.activities().filter_map(move |(p, a)| {
-            let before = if p.key == phase.key {
-                a.key != activity
-            } else {
-                upstream.contains(&p.key)
-            };
-            before.then_some(a)
+        self.producers().filter(move |producer| match producer {
+            Producer::Activity(p, a) if p.key == phase.key => a.key != activity,
+            other => upstream.contains(other.step()),
         })
     }
 

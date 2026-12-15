@@ -178,7 +178,6 @@ pub fn upgrade_gate_state(
             "conditions": null,
             "participants": [],
             "comment": decided.comment,
-            "minutes_document_id": null,
         });
         next["phases"][&gate.phase] = json!({ "decision": phase });
         if !next.get("checkpoints").is_some_and(Value::is_object) {

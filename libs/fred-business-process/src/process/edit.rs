@@ -69,24 +69,31 @@ checkpoints:                       # optional: decision points between phases
     criteria: [Budget validé]
     requires: [summary]            # documents presented to it: expected documents, or
                                    # deliverables of required activities of phases it needs
+                                   # (or of an earlier checkpoint)
+    deliverables:                  # optional: what the decision produces, e.g. its minutes
+      - { key: commitment_minutes, name: Compte rendu du comité }
 completion:                        # optional
   criteria: [...]
   deliverables: [summary]          # the final deliverables
 
-The process guides the work and shares its progress; nothing in it blocks. Any member \
-who can write finishes, skips or reopens an activity; a phase is done once its \
-required activities are done or skipped. `needs` orders the phases and gives an \
-activity its inputs, without making anyone wait. Without `inputs`, an activity works \
-from every expected document and every deliverable of a finished activity upstream \
-(the phases it comes after, the other activities of its phase): leave `inputs` out \
-unless the person wants an activity to require or narrow its documents. A declared \
-input refers to a deliverable of an upstream phase, an expected document, or in a \
-project `document:<uuid>`. Checkpoints are the only decisions the process records: \
-propose one where a committee decides whether the work goes on, possibly over \
-several phases' deliverables. Its committee decides whenever it meets; the phases \
-after it show the decision as awaited, a No-Go stops the process. A review inside a \
-phase is no checkpoint: it is an activity named like the meeting, whose deliverable \
-is the minutes. Text values hold no template markers ({{, {%, ${).
+The process guides the work and shares its progress. Any member who can write \
+finishes, skips or reopens an activity; a phase is done once its required activities \
+are done or skipped. `needs` orders the phases and gives an activity its inputs; a \
+phase never waits for another phase. Without `inputs`, an activity works from every \
+expected document and every deliverable upstream (the phases it comes after, the other \
+activities of its phase, the checkpoints on the way): the deliverables of the first \
+activities evolve into the final ones. Leave `inputs` out unless the person wants an \
+activity to require or narrow its documents; the first activities usually name the \
+documents the project brings. A declared input refers to a deliverable produced \
+upstream, an expected document, or in a project `document:<uuid>`. Checkpoints are \
+the only decisions the process records, and the only thing that waits: propose one \
+where a committee decides whether the work goes on, possibly over several parallel \
+phases at once (one checkpoint needing them all). The phases after it, directly or \
+through other phases, stay locked until it is decided Go or Go with conditions; a \
+No-Go stops the process. A checkpoint's own deliverables (its minutes, a decision \
+note) are filed and linked like an activity's and are inputs of the phases after it. \
+A review inside a phase is no checkpoint: it is an activity named like the meeting, \
+whose deliverable is the minutes. Text values hold no template markers ({{, {%, ${).
 
 Operations (edit_process): a path is a key path from the root. List items are named \
 by their key (phases.qualification.activities.analyse_tender.name), by their text in a \

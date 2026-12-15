@@ -259,10 +259,7 @@ fn document_keys(def: &ProcessDefinition) -> BTreeSet<&str> {
     def.expected
         .iter()
         .map(|e| e.key.as_str())
-        .chain(
-            def.activities()
-                .flat_map(|(_, a)| a.deliverables.iter().map(|d| d.key.as_str())),
-        )
+        .chain(def.deliverables().map(|(_, d)| d.key.as_str()))
         .collect()
 }
 

@@ -534,6 +534,13 @@ impl Checker<'_> {
             for (i, criterion) in checkpoint.criteria.iter().enumerate() {
                 self.text(format!("{at}.criteria[{i}]"), criterion, None);
             }
+            for (d, deliverable) in checkpoint.deliverables.iter().enumerate() {
+                self.name(format!("{at}.deliverables[{d}].name"), &deliverable.name);
+                self.description(
+                    format!("{at}.deliverables[{d}].description"),
+                    deliverable.description.as_deref(),
+                );
+            }
         }
         if let Some(completion) = &def.completion {
             for (c, criterion) in completion.criteria.iter().enumerate() {
@@ -594,6 +601,14 @@ impl Checker<'_> {
                 }
             }
         }
+        for (c, checkpoint) in def.checkpoints.iter().enumerate() {
+            for (d, deliverable) in checkpoint.deliverables.iter().enumerate() {
+                documents.push((
+                    format!("checkpoints[{c}].deliverables[{d}].key"),
+                    deliverable.key.as_str(),
+                ));
+            }
+        }
         self.keys("activity", activities);
         self.keys("deliverable or expected document", documents);
     }
@@ -608,10 +623,7 @@ impl Checker<'_> {
             .collect();
         let expected: Vec<&str> = def.expected.iter().map(|r| r.key.as_str()).collect();
         let agents: Vec<&str> = def.agents.iter().map(|r| r.key.as_str()).collect();
-        let deliverables: Vec<&str> = def
-            .activities()
-            .flat_map(|(_, a)| a.deliverables.iter().map(|d| d.key.as_str()))
-            .collect();
+        let deliverables: Vec<&str> = def.deliverables().map(|(_, d)| d.key.as_str()).collect();
         let documents: Vec<&str> = deliverables.iter().chain(&expected).copied().collect();
         let role = |this: &mut Self, path: String, key: &str| {
             if !roles.contains(&key) {
@@ -816,10 +828,10 @@ impl Checker<'_> {
                     .enumerate()
                     .map(|(u, k)| (format!("{at}.updates[{u}]"), k.as_str()));
                 for (path, key) in inputs.chain(updates).collect::<Vec<_>>() {
-                    let Some((producer, _)) = def.producer(key) else {
+                    let Some(producer) = def.producer(key) else {
                         continue;
                     };
-                    if producer.key == phase.key {
+                    if producer.step() == phase.key {
                         // The spec's own example reads a same-phase deliverable: kept as a
                         // warning, since activities of one phase have no order.
                         self.warn(
@@ -829,13 +841,14 @@ impl Checker<'_> {
                                 "`{key}` is produced in the same phase; activities of a phase have no order, split the phase to enforce one."
                             ),
                         );
-                    } else if !upstream.contains(&producer.key) {
+                    } else if !upstream.contains(producer.step()) {
                         self.error(
                             path,
                             "not_upstream",
                             format!(
-                                "`{key}` is produced by phase `{}`, which is not upstream of `{}` through needs.",
-                                producer.key, phase.key
+                                "`{key}` is produced by `{}`, which is not upstream of `{}` through needs.",
+                                producer.step(),
+                                phase.key
                             ),
                         );
                     }
@@ -845,15 +858,19 @@ impl Checker<'_> {
         for (c, checkpoint) in def.checkpoints.iter().enumerate() {
             let upstream = def.upstream(&checkpoint.key);
             for (r, key) in checkpoint.requires.iter().enumerate() {
-                let Some((producer, activity)) = def.producer(key) else {
-                    continue;
+                let available = match def.producer(key) {
+                    None => continue,
+                    Some(Producer::Activity(phase, activity)) => {
+                        upstream.contains(&phase.key) && activity.required
+                    }
+                    Some(Producer::Checkpoint(earlier)) => upstream.contains(&earlier.key),
                 };
-                if !upstream.contains(&producer.key) || !activity.required {
+                if !available {
                     self.error(
                         format!("checkpoints[{c}].requires[{r}]"),
                         "requires_unavailable",
                         format!(
-                            "`{key}` must be produced by a required activity of a phase this checkpoint needs, directly or not."
+                            "`{key}` must be produced by a required activity of a phase this checkpoint needs, directly or not, or by an earlier checkpoint."
                         ),
                     );
                 }
@@ -874,8 +891,8 @@ impl Checker<'_> {
                 if activity.inputs.is_empty() {
                     // Without declared inputs, it works from what upstream produces.
                     consumed.extend(
-                        def.upstream_activities(phase, &activity.key)
-                            .flat_map(|a| a.deliverables.iter().map(|d| d.key.as_str())),
+                        def.upstream_producers(phase, &activity.key)
+                            .flat_map(|p| p.deliverables().iter().map(|d| d.key.as_str())),
                     );
                 } else {
                     consumed.extend(
@@ -891,10 +908,7 @@ impl Checker<'_> {
             consumed.extend(completion.deliverables.iter().map(String::as_str));
         } else {
             // Without completion, every deliverable is final.
-            consumed.extend(
-                def.activities()
-                    .flat_map(|(_, a)| a.deliverables.iter().map(|d| d.key.as_str())),
-            );
+            consumed.extend(def.deliverables().map(|(_, d)| d.key.as_str()));
         }
         for (i, role) in def.roles.iter().enumerate() {
             if !used_roles.contains(role.key.as_str()) {
@@ -948,7 +962,7 @@ impl Checker<'_> {
                 }
                 for (i, input) in activity.inputs.iter().enumerate() {
                     if let Some(key) = input.strip_prefix("deliverable:")
-                        && let Some((producer, producing)) = def.producer(key)
+                        && let Some(Producer::Activity(producer, producing)) = def.producer(key)
                         && (producer.optional || !producing.required)
                     {
                         let deliverable = producing
@@ -969,6 +983,20 @@ impl Checker<'_> {
                             ),
                         );
                     }
+                }
+            }
+        }
+        for (c, checkpoint) in def.checkpoints.iter().enumerate() {
+            for (d, deliverable) in checkpoint.deliverables.iter().enumerate() {
+                if !consumed.contains(deliverable.key.as_str()) {
+                    self.warn(
+                        format!("checkpoints[{c}].deliverables[{d}]"),
+                        "unused_deliverable",
+                        format!(
+                            "Deliverable `{}` is never consumed nor required.",
+                            deliverable.key
+                        ),
+                    );
                 }
             }
         }

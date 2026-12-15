@@ -117,7 +117,9 @@ fn a_checkpoint_is_created_renamed_staffed_and_removed_by_path() {
             {"op": "set", "path": "checkpoints.go_no_go.name", "value": "Comité d'engagement"},
             {"op": "add", "path": "checkpoints.go_no_go.by", "value": "chef_offre"},
             {"op": "add", "path": "checkpoints.go_no_go.criteria", "value": "Marge supérieure à 15 %"},
-            {"op": "remove", "path": "checkpoints.go_no_go.requires.synthese"}
+            {"op": "remove", "path": "checkpoints.go_no_go.requires.synthese"},
+            {"op": "add", "path": "checkpoints.go_no_go.deliverables",
+             "value": {"key": "engagement_minutes", "name": "Compte rendu du comité"}}
         ])),
     )
     .unwrap();
@@ -133,6 +135,11 @@ fn a_checkpoint_is_created_renamed_staffed_and_removed_by_path() {
             by: vec!["direction".into(), "chef_offre".into()],
             criteria: vec!["Marge supérieure à 15 %".into()],
             requires: Vec::new(),
+            deliverables: vec![Deliverable {
+                key: "engagement_minutes".into(),
+                name: "Compte rendu du comité".into(),
+                description: None,
+            }],
         }
     );
     // Removing it alone leaves the phase after it waiting for nothing known.

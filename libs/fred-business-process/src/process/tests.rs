@@ -503,7 +503,7 @@ fn decide(state: &mut ProcessState, checkpoint: &str) {
 }
 
 #[test]
-fn the_process_guides_without_blocking() {
+fn checkpoints_lock_the_work_after_them_until_a_go() {
     let def = definition(SPEC_EXAMPLE);
     let direction = BTreeSet::from(["direction".to_owned()]);
     let nobody = BTreeSet::new();
@@ -514,26 +514,34 @@ fn the_process_guides_without_blocking() {
     assert_eq!(view.status, ProcessStatus::Running);
     assert_eq!(view.current_phase.as_deref(), Some("qualification"));
     assert_eq!(view.phases[0].status, PhaseStatus::Todo);
-    assert_eq!(view.phases[1].awaited, ["go_no_go"]);
+    // Locked directly or through the phases in between, in process order.
+    assert!(view.phases[0].locked_by.is_empty());
+    assert_eq!(view.phases[1].locked_by, ["go_no_go"]);
+    assert_eq!(view.phases[3].locked_by, ["go_no_go", "revue_offre"]);
     assert_eq!((view.phases_done, view.phases_total), (0, 4));
     // An activity card offers finishing and skipping; starting is the card's own move.
     assert_eq!(
         view.phases[0].activities[0].actions,
         [ActionKind::FinishActivity, ActionKind::SkipActivity]
     );
-
-    // A phase after a pending checkpoint is workable: it only shows the decision awaited.
-    state = apply_action(
-        &def,
-        &state,
-        &act(ActionKind::FinishActivity, "rediger"),
-        &member,
-    )
-    .unwrap();
-    let view = derive_view(&def, &state, &member);
-    assert_eq!(view.phases[1].status, PhaseStatus::Done);
-    assert_eq!(view.phases[1].awaited, ["go_no_go"]);
-    assert_eq!(view.current_phase.as_deref(), Some("qualification"));
+    // A locked phase offers nothing on its activities, and refuses each action plainly.
+    assert!(view.phases[1].activities[0].actions.is_empty());
+    for request in [
+        act(ActionKind::StartActivity, "rediger"),
+        act(ActionKind::FinishActivity, "rediger"),
+        act(ActionKind::SkipActivity, "rediger"),
+        linking("offre_financiere", "doc-of"),
+    ] {
+        let refused = apply_action(&def, &state, &request, &member).unwrap_err();
+        assert_eq!(refused.kind, RefusalKind::Conflict, "{request:?}");
+        assert!(
+            refused.message.contains("`go_no_go`"),
+            "{}",
+            refused.message
+        );
+    }
+    // An expected document belongs to no phase: it is linked whenever it comes.
+    state = apply_action(&def, &state, &linking("dce", "doc-dce"), &member).unwrap();
 
     // Opening an agent conversation from the card starts the activity, once.
     let start = act(ActionKind::StartActivity, "analyser_dce");
@@ -543,29 +551,16 @@ fn the_process_guides_without_blocking() {
         view.phases[0].activities[0].status,
         ActivityStatus::InProgress
     );
-    assert_eq!(view.current_phase.as_deref(), Some("qualification"));
     assert_eq!(
         apply_action(&def, &state, &start, &member)
             .unwrap_err()
             .kind,
         RefusalKind::Conflict
     );
-    // So does a deliverable linked, or a document filed in its deliverables folder.
-    state = apply_action(
-        &def,
-        &state,
-        &linking("offre_financiere", "doc-of"),
-        &member,
-    )
-    .unwrap();
+    // A document filed in a deliverables folder shows the work started, locked or not.
     let mut filed = state.clone();
     filed.filed.insert("verifier_ccap".into());
     let view = derive_view(&def, &filed, &member);
-    assert_eq!(
-        view.phases[2].activities[0].status,
-        ActivityStatus::InProgress
-    );
-    assert_eq!(view.phases[3].status, PhaseStatus::InProgress);
     assert_eq!(
         view.phases[3].activities[0].status,
         ActivityStatus::InProgress
@@ -575,7 +570,6 @@ fn the_process_guides_without_blocking() {
     let view = derive_view(&def, &state, &boss);
     assert_eq!(view.checkpoints[0].status, CheckpointStatus::Pending);
     assert_eq!(view.checkpoints[0].missing, ["synthese_dce"]);
-    assert_eq!(view.checkpoints[1].missing, ["memoire"]);
     assert!(view.checkpoints[0].actions.contains(&ActionKind::DecideGo));
     let go = act(ActionKind::DecideGo, "go_no_go");
     let refused = apply_action(&def, &state, &go, &member).unwrap_err();
@@ -610,6 +604,17 @@ fn the_process_guides_without_blocking() {
         RefusalKind::Invalid,
         "A decision states its day"
     );
+    // Minutes are a deliverable of the checkpoint, never a document of the decision.
+    let with_minutes = ProcessAction {
+        document_id: Some("minutes".into()),
+        ..go.clone()
+    };
+    assert_eq!(
+        apply_action(&def, &state, &with_minutes, &boss)
+            .unwrap_err()
+            .kind,
+        RefusalKind::Invalid
+    );
     // A checkpoint is decided, an activity finished: each action names its own kind.
     assert_eq!(
         apply_action(
@@ -624,7 +629,6 @@ fn the_process_guides_without_blocking() {
     );
     let go = ProcessAction {
         comment: Some("  Bonne chance  ".into()),
-        document_id: Some("minutes".into()),
         decision: Some(DecisionDetails {
             decided_on: "2026-12-14".into(),
             conditions: Some("ignored on a plain Go".into()),
@@ -635,7 +639,9 @@ fn the_process_guides_without_blocking() {
     state = apply_action(&def, &state, &go, &boss).unwrap();
     let view = derive_view(&def, &state, &boss);
     assert_eq!(view.checkpoints[0].status, CheckpointStatus::Go);
-    assert!(view.phases[1].awaited.is_empty());
+    // The Go unlocks the phases right after it; the one after the next checkpoint waits.
+    assert!(view.phases[1].locked_by.is_empty());
+    assert_eq!(view.phases[3].locked_by, ["revue_offre"]);
     // One person records the committee's decision; there is no vote per member.
     assert_eq!(
         view.checkpoints[0].record,
@@ -645,7 +651,6 @@ fn the_process_guides_without_blocking() {
             conditions: None,
             participants: vec!["a".into(), "b".into()],
             comment: Some("Bonne chance".into()),
-            minutes_document_id: Some("minutes".into()),
         })
     );
     assert_eq!(
@@ -653,6 +658,28 @@ fn the_process_guides_without_blocking() {
         RefusalKind::Conflict,
         "a decided checkpoint is reopened first"
     );
+    state = apply_action(
+        &def,
+        &state,
+        &act(ActionKind::FinishActivity, "rediger"),
+        &member,
+    )
+    .unwrap();
+    state = apply_action(
+        &def,
+        &state,
+        &linking("offre_financiere", "doc-of"),
+        &member,
+    )
+    .unwrap();
+
+    // Reopening a decision locks the work after it again, done work included.
+    let reopen_go = with_comment(act(ActionKind::ReopenCheckpoint, "go_no_go"), "Revoir");
+    let relocked = apply_action(&def, &state, &reopen_go, &boss).unwrap();
+    let view = derive_view(&def, &relocked, &member);
+    assert_eq!(view.phases[1].locked_by, ["go_no_go"]);
+    assert_eq!(view.phases[1].status, PhaseStatus::Done);
+    assert!(view.phases[1].activities[0].actions.is_empty());
 
     // A committee: any of its roles records the decision; conditions are owed.
     let chef = BTreeSet::from(["chef_offre".to_owned()]);
@@ -683,20 +710,25 @@ fn the_process_guides_without_blocking() {
             .and_then(|c| c.conditions.as_deref()),
         Some("Relire la partie sécurité")
     );
+    // A Go with conditions unlocks as a Go does.
+    assert!(view.phases[3].locked_by.is_empty());
 
-    // A No-Go stops the process and blocks nothing; its deciders or an owner reopen it,
-    // with a reason. Reopening cancels that decision only.
+    // A No-Go stops the process and keeps the work after it locked; its deciders or an
+    // owner reopen it, with a reason. Reopening cancels that decision only.
     let no_go = with_comment(act(ActionKind::DecideNoGo, "revue_offre"), "Trop cher");
     state = apply_action(&def, &state, &no_go, &chef).unwrap();
     assert_eq!(process_status(&def, &state), ProcessStatus::NoGo);
-    state = apply_action(
-        &def,
-        &state,
-        &act(ActionKind::FinishActivity, "deposer"),
-        &member,
-    )
-    .unwrap();
-    state = apply_action(&def, &state, &linking("note_juridique", "doc-n"), &member).unwrap();
+    assert_eq!(
+        apply_action(
+            &def,
+            &state,
+            &act(ActionKind::FinishActivity, "deposer"),
+            &member,
+        )
+        .unwrap_err()
+        .kind,
+        RefusalKind::Conflict
+    );
     let reopen = act(ActionKind::ReopenCheckpoint, "revue_offre");
     assert_eq!(
         apply_action(&def, &state, &reopen, &chef).unwrap_err().kind,
@@ -716,7 +748,7 @@ fn the_process_guides_without_blocking() {
     assert_eq!(view.checkpoints[0].status, CheckpointStatus::Go);
 
     // Done once every phase is done and every checkpoint decided; still open to work.
-    for activity in ["analyser_dce", "bpu", "verifier_ccap", "relire"] {
+    for activity in ["analyser_dce", "bpu"] {
         state = apply_action(
             &def,
             &state,
@@ -725,13 +757,20 @@ fn the_process_guides_without_blocking() {
         )
         .unwrap();
     }
-    assert_eq!(process_status(&def, &state), ProcessStatus::Running);
     state = apply_action(&def, &state, &conditional, &chef).unwrap();
+    for activity in ["verifier_ccap", "relire", "deposer"] {
+        state = apply_action(
+            &def,
+            &state,
+            &act(ActionKind::FinishActivity, activity),
+            &member,
+        )
+        .unwrap();
+    }
     let view = derive_view(&def, &state, &member);
     assert_eq!(view.status, ProcessStatus::Done);
     assert_eq!((view.phases_done, view.phases_total), (4, 4));
     assert_eq!(view.current_phase, None);
-    state = apply_action(&def, &state, &linking("memoire", "doc-m"), &member).unwrap();
     let reopened = apply_action(
         &def,
         &state,
@@ -740,6 +779,149 @@ fn the_process_guides_without_blocking() {
     )
     .unwrap();
     assert_eq!(process_status(&def, &reopened), ProcessStatus::Running);
+}
+
+/// A process whose checkpoint files its minutes, worked from after it.
+const WITH_MINUTES: &str = "schema: 2
+key: minutes
+name: Minutes
+roles:
+  - { key: lead, name: Lead }
+phases:
+  - key: one
+    name: One
+    activities:
+      - key: draft
+        name: Draft
+        deliverables: [{ key: note, name: Note }]
+  - key: two
+    name: Two
+    needs: [review]
+    activities:
+      - key: use
+        name: Use
+  - key: three
+    name: Three
+    needs: [two]
+    activities:
+      - key: close
+        name: Close
+        inputs: [deliverable:review_minutes]
+checkpoints:
+  - key: review
+    name: Revue
+    needs: [one]
+    by: lead
+    requires: [note]
+    deliverables: [{ key: review_minutes, name: Compte rendu, description: Décision et réserves. }]
+  - key: final
+    name: Final
+    needs: [three]
+    requires: [review_minutes]
+";
+
+#[test]
+fn a_checkpoint_files_its_own_deliverables() {
+    let def = definition(WITH_MINUTES);
+    assert_eq!(def.document_name("review_minutes"), "Compte rendu");
+    assert!(matches!(
+        def.producer("review_minutes"),
+        Some(Producer::Checkpoint(c)) if c.key == "review"
+    ));
+    let lead = BTreeSet::from(["lead".to_owned()]);
+    let lead = actor("lead", &lead);
+    let mut state = ProcessState::default();
+    // Its minutes are linked before or after the decision, while the work after it is
+    // locked.
+    state = apply_action(&def, &state, &linking("review_minutes", "doc-cr"), &lead).unwrap();
+    state = apply_action(&def, &state, &linking("note", "doc-n"), &lead).unwrap();
+    state = apply_action(
+        &def,
+        &state,
+        &act(ActionKind::FinishActivity, "draft"),
+        &lead,
+    )
+    .unwrap();
+    let view = derive_view(&def, &state, &lead);
+    assert!(
+        view.deliverables
+            .iter()
+            .any(|d| d.key == "review_minutes" && d.document_id.as_deref() == Some("doc-cr"))
+    );
+    // Upstream deliverables reach the phases after it only once it is decided.
+    assert!(
+        view.phases[1].activities[0]
+            .inputs
+            .iter()
+            .all(|i| i.reference != "deliverable:review_minutes")
+    );
+    state = apply_action(&def, &state, &act(ActionKind::DecideGo, "review"), &lead).unwrap();
+    let view = derive_view(&def, &state, &lead);
+    let inputs: Vec<&str> = view.phases[1].activities[0]
+        .inputs
+        .iter()
+        .map(|i| i.reference.as_str())
+        .collect();
+    assert_eq!(inputs, ["deliverable:note", "deliverable:review_minutes"]);
+    assert_eq!(
+        view.phases[2].activities[0].inputs,
+        [InputView {
+            reference: "deliverable:review_minutes".into(),
+            available: true,
+            document_id: Some("doc-cr".into()),
+        }]
+    );
+    // A later checkpoint presents them; its own deliverables it cannot.
+    assert!(view.checkpoints[1].missing.is_empty());
+    let own = WITH_MINUTES.replace("requires: [note]", "requires: [note, review_minutes]");
+    let report = parse_process(&own, ProcessScope::Team);
+    assert_eq!(
+        find(&report, "requires_unavailable").path,
+        "checkpoints[0].requires[1]"
+    );
+    // Their keys share the deliverables' namespace and need a name.
+    let taken = WITH_MINUTES.replace(
+        "key: review_minutes, name: Compte rendu",
+        "key: note, name: \" \"",
+    );
+    let report = parse_process(&taken, ProcessScope::Team);
+    assert_eq!(
+        find(&report, "duplicate_key").path,
+        "checkpoints[0].deliverables[0].key"
+    );
+    assert_eq!(
+        find(&report, "empty_name").path,
+        "checkpoints[0].deliverables[0].name"
+    );
+    // An input downstream of nothing that produces it is refused.
+    let early = WITH_MINUTES.replace(
+        "      - key: draft\n        name: Draft\n",
+        "      - key: draft\n        name: Draft\n        inputs: [deliverable:review_minutes]\n",
+    );
+    let report = parse_process(&early, ProcessScope::Team);
+    assert_eq!(
+        find(&report, "not_upstream").path,
+        "phases[0].activities[0].inputs[0]"
+    );
+    // Unused, it is said like an activity's; worked from downstream, it is used.
+    let unused = WITH_MINUTES
+        .replace(
+            "    requires: [review_minutes]\n",
+            "    deliverables: [{ key: final_note, name: Note finale }]\n",
+        )
+        .replace(
+            "name: Minutes\n",
+            "name: Minutes\ncompletion: { deliverables: [note] }\n",
+        );
+    let report = parse_process(&unused, ProcessScope::Team);
+    assert!(report.is_valid(), "{:#?}", report.diagnostics);
+    let unused_paths: Vec<&str> = report
+        .diagnostics
+        .iter()
+        .filter(|d| d.rule == "unused_deliverable")
+        .map(|d| d.path.as_str())
+        .collect();
+    assert_eq!(unused_paths, ["checkpoints[1].deliverables[0]"]);
 }
 
 #[test]
@@ -850,11 +1032,10 @@ fn phases_read_their_status_from_their_activities() {
         (1, 1)
     );
     assert_eq!((view.phases_done, view.phases_total), (1, 1));
-    // The decisions are still awaited.
+    // The decisions are still awaited: the phase after one is locked, not current.
     assert_eq!(view.status, ProcessStatus::Running);
-    assert_eq!(view.phases[1].awaited, ["review"]);
-    // The work after an awaited decision goes on: it is where the process stands.
-    assert_eq!(view.current_phase.as_deref(), Some("two"));
+    assert_eq!(view.phases[1].locked_by, ["review"]);
+    assert_eq!(view.current_phase, None);
     // Once started, the optional activity is owed until done or skipped.
     let started = apply_action(
         &def,
