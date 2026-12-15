@@ -208,7 +208,6 @@ fn compare(all: &mut Vec<DraftChange>, before: &ProcessDefinition, after: &Proce
                 .any(|n| n.key == d.key && n != d)
         });
         let rest_changed = old.description != activity.description
-            || old.review_by != activity.review_by
             || old.agent != activity.agent
             || old.inputs != activity.inputs
             || old.updates != activity.updates

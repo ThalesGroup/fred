@@ -1,13 +1,16 @@
-//! One-way upgrade of processes written before checkpoints stood on their own: a
-//! phase's `gate` becomes a top-level checkpoint that needs that phase, and the
-//! phases that needed the phase need the checkpoint instead. The text is edited in
-//! place, so comments and layout elsewhere stay. Removable once no database holds a
-//! `gate`.
+//! One-way upgrades of stored processes to the current formalism, in two steps run in
+//! order. Before checkpoints stood on their own, a phase's `gate` becomes a top-level
+//! checkpoint that needs that phase, and the phases that needed the phase need the
+//! checkpoint instead. Before checkpoints were the only recorded decisions, activities
+//! lose their `review_by` and the process its `completion.by`, and the state its
+//! validations. Texts are edited in place, so comments and layout elsewhere stay.
+//! Removable once no database holds a `gate`, a `review_by` or a validation.
 
 use oneyaml::Document;
 use serde::Serialize;
 use serde_json::{Map, Value, json};
 
+use super::model::ProcessDefinition;
 use super::parse::settings;
 
 /// A phase's gate, now the checkpoint `checkpoint`.
@@ -184,4 +187,89 @@ pub fn upgrade_gate_state(
         next["checkpoints"][&gate.checkpoint] = json!({ "decision": outcome, "record": record });
     }
     next
+}
+
+/// The text without `review_by` on its activities nor `completion.by`, or none when it
+/// has neither or cannot be read: an unreadable draft stays as its author left it.
+pub fn upgrade_reviews(yaml: &str) -> Option<String> {
+    let root: Value = oneyaml::from_str_with(yaml, &settings()).ok()?;
+    let mut paths = Vec::new();
+    let phases = root.get("phases").and_then(Value::as_array);
+    for (p, phase) in phases.into_iter().flatten().enumerate() {
+        let activities = phase.get("activities").and_then(Value::as_array);
+        for (a, activity) in activities.into_iter().flatten().enumerate() {
+            if activity.get("review_by").is_some() {
+                paths.push(format!("phases[{p}].activities[{a}].review_by"));
+            }
+        }
+    }
+    // A completion holding only its validating role goes with it.
+    if let Some(completion) = root.get("completion").and_then(Value::as_object)
+        && completion.contains_key("by")
+    {
+        paths.push(if completion.len() == 1 {
+            "completion".to_owned()
+        } else {
+            "completion.by".to_owned()
+        });
+    }
+    if paths.is_empty() {
+        return None;
+    }
+    let mut document = Document::parse_with(yaml, &settings()).ok()?;
+    for path in paths {
+        drop(document.remove_path(path.as_str()).ok()?);
+    }
+    Some(document.to_string())
+}
+
+/// The state matching the upgraded text, or none when it holds no validation. Done
+/// activities stay done, whether validated or awaiting it. A decided phase, validated
+/// or skipped, no longer is a fact: what it left undone is skipped, so it still reads
+/// done. A completed process needs nothing more.
+pub fn upgrade_review_state(def: &ProcessDefinition, state: &Value) -> Option<Value> {
+    let validated = state
+        .get("activities")
+        .and_then(Value::as_object)
+        .is_some_and(|all| all.values().any(|a| a.get("validated_by").is_some()));
+    if !validated && state.get("phases").is_none() && state.get("completion").is_none() {
+        return None;
+    }
+    let mut next = state.clone();
+    let object = next.as_object_mut()?;
+    let decided: Vec<&str> = state
+        .get("phases")
+        .and_then(Value::as_object)
+        .into_iter()
+        .flatten()
+        .filter(|(_, phase)| phase.get("decision").is_some_and(|d| !d.is_null()))
+        .map(|(key, _)| key.as_str())
+        .collect();
+    object.remove("phases");
+    object.remove("completion");
+    if !object.get("activities").is_some_and(Value::is_object) {
+        object.insert("activities".into(), json!({}));
+    }
+    let activities = object.get_mut("activities")?.as_object_mut()?;
+    for activity in activities.values_mut() {
+        if let Some(activity) = activity.as_object_mut() {
+            activity.remove("validated_by");
+        }
+    }
+    for phase in def
+        .phases
+        .iter()
+        .filter(|p| decided.contains(&p.key.as_str()))
+    {
+        for activity in &phase.activities {
+            let status = activities
+                .get(&activity.key)
+                .and_then(|a| a.get("status"))
+                .and_then(Value::as_str);
+            if !matches!(status, Some("done" | "skipped")) {
+                activities.insert(activity.key.clone(), json!({ "status": "skipped" }));
+            }
+        }
+    }
+    Some(next)
 }

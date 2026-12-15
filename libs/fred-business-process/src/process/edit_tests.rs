@@ -26,7 +26,7 @@ phases:
       # Prices first.
       - key: bpu
         name: Établir le BPU
-        review_by: direction
+        description: Prix unitaires
       - key: marge
         name: Calculer la marge
 ";
@@ -162,13 +162,13 @@ fn a_checkpoint_is_created_renamed_staffed_and_removed_by_path() {
 #[test]
 fn diagnostic_paths_are_accepted() {
     let out = apply(
-        json!([{"op": "set", "path": "phases[1].activities[0].review_by", "value": "chef_offre"}]),
+        json!([{"op": "set", "path": "phases[1].activities[0].context", "value": "Prix publics"}]),
     )
     .unwrap();
     let def = out.report.definition.unwrap();
     assert_eq!(
-        def.activity("bpu").unwrap().1.review_by.as_deref(),
-        Some("chef_offre")
+        def.activity("bpu").unwrap().1.context.as_deref(),
+        Some("Prix publics")
     );
 }
 
@@ -260,14 +260,17 @@ fn refusals_name_the_operation_and_the_closest_names() {
 
 #[test]
 fn rule_breaks_are_saved_with_their_diagnostics() {
-    let out = apply(json!([{"op": "set", "path": "phases.chiffrage.activities.bpu.review_by", "value": "directeur"}])).unwrap();
+    let out = apply(json!([{"op": "add", "path": "checkpoints", "value": {
+        "key": "revue", "name": "Revue", "needs": ["chiffrage"], "by": "directeur"
+    }}]))
+    .unwrap();
     let unknown = out
         .report
         .diagnostics
         .iter()
         .find(|d| d.rule == "unknown_reference")
         .unwrap();
-    assert_eq!(unknown.path, "phases[1].activities[0].review_by");
+    assert_eq!(unknown.path, "checkpoints[0].by[0]");
     assert!(unknown.suggestions.contains(&"direction".to_owned()));
 }
 

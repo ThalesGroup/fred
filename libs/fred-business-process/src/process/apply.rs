@@ -12,7 +12,7 @@ use super::state::*;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 pub struct ApplyChange {
-    /// Stable change kind, e.g. `activity_added` or `validated_phase_modified`.
+    /// Stable change kind, e.g. `activity_added` or `decided_checkpoint_changed`.
     pub rule: String,
     /// Phase, activity, deliverable or agent key; `.` for the process itself.
     pub target: String,
@@ -23,10 +23,9 @@ pub struct ApplyChange {
 pub struct ApplyPlan {
     /// Applied without consequence on the work in progress.
     pub direct: Vec<ApplyChange>,
-    /// Listed in the confirmation dialog with their consequences.
+    /// Listed in the confirmation dialog with their consequences. Nothing blocks an
+    /// application: a process guides its project, the work done stays.
     pub to_confirm: Vec<ApplyChange>,
-    /// Block the application until the draft changes.
-    pub refused: Vec<ApplyChange>,
     /// Agents the process specifies; each is created unless the person removes it.
     pub agents_to_create: Vec<AgentSpec>,
     /// Existing team agents the process names (`team_agent`); each is added to the project.
@@ -50,19 +49,6 @@ fn has_work(state: &ProcessState, activity: &Activity) -> bool {
     activity_status(state, activity) != ActivityStatus::Todo
 }
 
-/// A skipped phase is decided too: changing it, e.g. making it required, waits
-/// for its reopening like any other decision.
-fn decided(state: &ProcessState, phase: &Phase) -> bool {
-    matches!(
-        phase_status(state, phase),
-        PhaseStatus::Validated | PhaseStatus::Skipped
-    )
-}
-
-fn checkpoint_decided(state: &ProcessState, checkpoint: &Checkpoint) -> bool {
-    state.checkpoints.contains_key(&checkpoint.key)
-}
-
 /// Classifies the draft's changes against the applied revision and the state.
 pub fn diff_for_apply(
     applied: &ProcessDefinition,
@@ -70,19 +56,6 @@ pub fn diff_for_apply(
     state: &ProcessState,
 ) -> ApplyPlan {
     let mut plan = ApplyPlan::default();
-    // A finished process changes only after an explicit reopening.
-    if matches!(
-        process_status(applied, state),
-        ProcessStatus::Done | ProcessStatus::NoGo
-    ) && differs(applied, draft)
-    {
-        plan.refused.push(change(
-            "process_finished",
-            ".",
-            "The process is finished: reopen one of its phases or checkpoints before changing it."
-                .into(),
-        ));
-    }
     let top = [
         ("name", differs(&applied.name, &draft.name)),
         (
@@ -107,16 +80,7 @@ pub fn diff_for_apply(
     }
     for old in &applied.phases {
         let Some(new) = draft.phase(&old.key) else {
-            if decided(state, old) {
-                plan.refused.push(change(
-                    "validated_phase_modified",
-                    &old.key,
-                    format!(
-                        "Phase `{}` is decided: reopen it before removing it.",
-                        old.name
-                    ),
-                ));
-            } else if old.activities.iter().any(|a| has_work(state, a)) {
+            if old.activities.iter().any(|a| has_work(state, a)) {
                 plan.to_confirm.push(change(
                     "phase_removed_with_work",
                     &old.key,
@@ -137,32 +101,11 @@ pub fn diff_for_apply(
         if !differs(old, new) {
             continue;
         }
-        if decided(state, old) {
-            plan.refused.push(change(
-                "validated_phase_modified",
-                &old.key,
-                format!(
-                    "Phase `{}` is decided: reopen it before changing it.",
-                    old.name
-                ),
-            ));
-            continue;
-        }
-        let added_needs = new.needs.iter().any(|n| !old.needs.contains(n));
-        if added_needs && phase_status(state, old) == PhaseStatus::InProgress {
-            plan.to_confirm.push(change(
-                "needs_added_relocks",
-                &old.key,
-                format!(
-                    "Phase `{}` gets a new prerequisite and locks again; its work is kept.",
-                    new.name
-                ),
-            ));
-        } else if old.needs != new.needs {
+        if old.needs != new.needs {
             plan.direct.push(change(
                 "needs_changed",
                 &old.key,
-                format!("Prerequisites of phase `{}` change.", new.name),
+                format!("What phase `{}` comes after changes.", new.name),
             ));
         }
         let mut old_rest = old.clone();
@@ -235,17 +178,19 @@ pub fn diff_for_apply(
         } else {
             "checkpoint_removed"
         };
-        if checkpoint_decided(state, old) {
-            plan.refused.push(change(
-                "decided_checkpoint_modified",
+        if state.checkpoints.contains_key(&old.key) {
+            // Its record stays in the journal and on the Wiki; a removed checkpoint's
+            // decision goes with it.
+            plan.to_confirm.push(change(
+                &format!("decided_{rule}"),
                 &old.key,
                 format!(
-                    "Checkpoint `{}` is decided: reopen it before {}.",
-                    old.name,
+                    "Checkpoint `{}` is decided and {}.",
+                    new.map_or(old.name.as_str(), |n| n.name.as_str()),
                     if new.is_some() {
-                        "changing it"
+                        "changes: its decision stands"
                     } else {
-                        "removing it"
+                        "is removed: its decision stays in the journal"
                     }
                 ),
             ));
@@ -322,7 +267,7 @@ fn document_keys(def: &ProcessDefinition) -> BTreeSet<&str> {
 }
 
 /// State after an application: facts of removed deliverables, activities and
-/// phases go, so a key added back later starts afresh. Their history stays in
+/// checkpoints go, so a key added back later starts afresh. Their history stays in
 /// the journal.
 pub fn reconcile_state(def: &ProcessDefinition, state: &ProcessState) -> ProcessState {
     let mut next = state.clone();
@@ -330,7 +275,6 @@ pub fn reconcile_state(def: &ProcessDefinition, state: &ProcessState) -> Process
     next.deliverables
         .retain(|key, _| documents.contains(key.as_str()));
     next.activities.retain(|key, _| def.activity(key).is_some());
-    next.phases.retain(|key, _| def.phase(key).is_some());
     next.checkpoints
         .retain(|key, _| def.checkpoint(key).is_some());
     next

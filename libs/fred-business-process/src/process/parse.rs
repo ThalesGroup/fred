@@ -38,7 +38,7 @@ pub enum Severity {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 pub struct ProcessDiagnostic {
     pub severity: Severity,
-    /// Key path such as `phases[1].activities[0].review_by`; `.` for the document.
+    /// Key path such as `phases[1].activities[0].inputs[0]`; `.` for the document.
     pub path: String,
     /// 1-based line of the path in the YAML text, when it exists there.
     #[schema(required = true)]
@@ -153,7 +153,7 @@ pub fn parse_process(yaml: &str, scope: ProcessScope) -> ProcessReport {
                 error.path().map_or(".".into(), ToString::to_string),
                 line,
                 rule,
-                message,
+                retired(&message),
             );
             return report;
         }
@@ -168,6 +168,26 @@ pub fn parse_process(yaml: &str, scope: ProcessScope) -> ProcessReport {
     report.diagnostics = checker.diagnostics;
     report.definition = Some(definition);
     report
+}
+
+/// Keys of earlier versions of the format, said plainly: a text pasted from an older
+/// process names them. Stored processes were upgraded when the format changed.
+const RETIRED: [(&str, &str); 2] = [
+    (
+        "unknown field `review_by`",
+        "Activities no longer have a reviewer: remove `review_by`. Every member who can write finishes an activity; a decision between phases is a checkpoint.",
+    ),
+    (
+        "unknown field `by`, expected `criteria` or `deliverables`",
+        "The process no longer waits for a final validation: remove `completion.by`. A last decision is a checkpoint after the last phases.",
+    ),
+];
+
+fn retired(message: &str) -> String {
+    RETIRED
+        .iter()
+        .find(|(found, _)| message.contains(found))
+        .map_or_else(|| message.to_owned(), |(_, said)| (*said).to_owned())
 }
 
 /// A warning found outside the text rules (an agent unavailable in a space),
@@ -611,9 +631,6 @@ impl Checker<'_> {
             }
             for (a, activity) in phase.activities.iter().enumerate() {
                 let at = format!("phases[{p}].activities[{a}]");
-                if let Some(by) = &activity.review_by {
-                    role(self, format!("{at}.review_by"), by);
-                }
                 for (i, input) in activity.inputs.iter().enumerate() {
                     let path = format!("{at}.inputs[{i}]");
                     match input.split_once(':') {
@@ -746,9 +763,6 @@ impl Checker<'_> {
             }
         }
         if let Some(completion) = &def.completion {
-            if let Some(by) = &completion.by {
-                role(self, "completion.by".into(), by);
-            }
             for (d, key) in completion.deliverables.iter().enumerate() {
                 if !documents.contains(&key.as_str()) {
                     self.unknown(
@@ -856,7 +870,6 @@ impl Checker<'_> {
         }
         for phase in &def.phases {
             for activity in &phase.activities {
-                used_roles.extend(activity.review_by.as_deref());
                 consumed.extend(activity.updates.iter().map(String::as_str));
                 if activity.inputs.is_empty() {
                     // Without declared inputs, it works from what upstream produces.
@@ -875,7 +888,6 @@ impl Checker<'_> {
             }
         }
         if let Some(completion) = &def.completion {
-            used_roles.extend(completion.by.as_deref());
             consumed.extend(completion.deliverables.iter().map(String::as_str));
         } else {
             // Without completion, every deliverable is final.
@@ -889,7 +901,7 @@ impl Checker<'_> {
                 self.warn(
                     format!("roles[{i}]"),
                     "unused_role",
-                    format!("Role `{}` never validates or decides.", role.key),
+                    format!("Role `{}` decides at no checkpoint.", role.key),
                 );
             }
         }

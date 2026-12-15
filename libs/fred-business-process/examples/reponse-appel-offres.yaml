@@ -39,7 +39,6 @@ phases:
           - key: synthese_dce
             name: Synthèse du DCE
             description: Critères de notation, dates clés et exigences du DCE, sur une page.
-        review_by: direction
   - key: memoire
     name: Mémoire technique
     description: Rédiger la réponse technique point par point, avec nos références.
@@ -55,7 +54,6 @@ phases:
           - key: memoire
             name: Mémoire technique
             description: Réponse point par point au CCTP, prête à déposer.
-        review_by: chef_offre
   - key: chiffrage
     name: Chiffrage
     description: Construire l'offre financière à partir du bordereau de prix.
@@ -68,7 +66,6 @@ phases:
           - key: offre_financiere
             name: Offre financière
             description: Bordereau de prix unitaires chiffré et prix global.
-        review_by: direction
   - key: depot
     name: Relecture et dépôt
     description: Finaliser le dossier et le déposer avant la date limite.
@@ -85,11 +82,10 @@ phases:
             description: Risques relevés dans le CCAP et écarts avec nos conditions générales.
       - key: relire
         name: Relire et ajuster le mémoire
-        description: Relecture croisée du mémoire validé, puis dernière passe avant le dépôt.
+        description: Relecture croisée du mémoire, puis dernière passe avant le dépôt.
         agent: team/relecteur
         inputs: [deliverable:note_juridique]
         updates: [memoire]
-        review_by: direction
       - key: deposer
         name: Déposer sur la plateforme acheteur
         description: Signer et déposer les pièces avant la date limite.
@@ -109,6 +105,5 @@ checkpoints:
     criteria: [Toutes les exigences du CCTP sont traitées, Prix cohérent avec la marge]
     requires: [memoire, offre_financiere]
 completion:
-  by: direction
   criteria: [Dépôt confirmé par la plateforme acheteur]
   deliverables: [synthese_dce, memoire, offre_financiere]

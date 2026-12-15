@@ -20,7 +20,10 @@ pub use model::*;
 pub use parse::*;
 pub use state::*;
 pub use summary::{DraftChange, DraftChanges};
-pub use upgrade::{GateDecision, GateUpgrade, MovedGate, upgrade_gate_state, upgrade_gates};
+pub use upgrade::{
+    GateDecision, GateUpgrade, MovedGate, upgrade_gate_state, upgrade_gates, upgrade_review_state,
+    upgrade_reviews,
+};
 
 #[cfg(test)]
 mod edit_tests;

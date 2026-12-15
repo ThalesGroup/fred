@@ -25,7 +25,7 @@ schema: 2
 key: bid_response                  # the process key
 name: Réponse à appel d'offres
 description: ...                   # optional, 1000 characters at most
-roles:                             # at least one; who reviews or decides
+roles:                             # at least one; who takes part, who decides at checkpoints
   - { key: bid_manager, name: Chef d'offre, description: ... }
 expected:                          # optional: documents the project brings
   - { key: tender_file, name: Dossier de consultation }
@@ -45,14 +45,13 @@ phases:                            # at least one, 30 at most
   - key: qualification
     name: Qualification
     description: ...               # optional
-    needs: [other_phase]           # optional: phases or checkpoints that come before (no cycle)
+    needs: [other_phase]           # optional: phases or checkpoints it comes after (no cycle)
     context: ...                   # optional guidance, 4000 characters at most
     optional: true                 # optional, default false
     activities:                    # 30 at most per phase, at least one required
       - key: analyse_tender
         name: Analyser le DCE
         description: ...
-        review_by: bid_manager     # optional role key
         agent: team/analyst        # or a list; organization/, team/, project/ or process/<agents key>
         inputs: [expected:tender_file, deliverable:summary]   # optional, see below
         deliverables:
@@ -71,21 +70,23 @@ checkpoints:                       # optional: decision points between phases
     requires: [summary]            # documents presented to it: expected documents, or
                                    # deliverables of required activities of phases it needs
 completion:                        # optional
-  by: bid_manager
   criteria: [...]
-  deliverables: [summary]
+  deliverables: [summary]          # the final deliverables
 
-Without `inputs`, an activity works from every expected document and every validated \
-deliverable upstream (the phases it needs, the other activities of its phase): leave \
-`inputs` out unless the person wants an activity to require or narrow its documents. A \
-declared input refers to a deliverable of an upstream phase, an expected document, or \
-in a project `document:<uuid>`. Any member who can write validates a phase once its \
-required activities are done. A checkpoint opens once the phases it needs are done; \
-the phases that need it start after a Go or a Go with conditions, a No-Go stops the \
-process. Propose one where a committee decides whether the work goes on, possibly \
-over several phases' deliverables. A review inside a phase is no checkpoint: it is an \
-activity named like the meeting, with `review_by` the deciding role and the minutes as \
-its deliverable. Text values hold no template markers ({{, {%, ${).
+The process guides the work and shares its progress; nothing in it blocks. Any member \
+who can write finishes, skips or reopens an activity; a phase is done once its \
+required activities are done or skipped. `needs` orders the phases and gives an \
+activity its inputs, without making anyone wait. Without `inputs`, an activity works \
+from every expected document and every deliverable of a finished activity upstream \
+(the phases it comes after, the other activities of its phase): leave `inputs` out \
+unless the person wants an activity to require or narrow its documents. A declared \
+input refers to a deliverable of an upstream phase, an expected document, or in a \
+project `document:<uuid>`. Checkpoints are the only decisions the process records: \
+propose one where a committee decides whether the work goes on, possibly over \
+several phases' deliverables. Its committee decides whenever it meets; the phases \
+after it show the decision as awaited, a No-Go stops the process. A review inside a \
+phase is no checkpoint: it is an activity named like the meeting, whose deliverable \
+is the minutes. Text values hold no template markers ({{, {%, ${).
 
 Operations (edit_process): a path is a key path from the root. List items are named \
 by their key (phases.qualification.activities.analyse_tender.name), by their text in a \

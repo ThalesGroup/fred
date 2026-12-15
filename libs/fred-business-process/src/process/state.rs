@@ -1,6 +1,8 @@
-//! Instance state, derived statuses and human actions. Only facts are stored
-//! (activity progress, phase and checkpoint decisions, links); every status shown is
-//! derived.
+//! Instance state, derived statuses and human actions. Only facts are stored (activity
+//! progress, checkpoint decisions, links); every status shown is derived. The process
+//! guides the work and shares its progress: checkpoints are the only decisions it
+//! records, and nothing waits for anything. Who records a checkpoint's decision is the
+//! one rule an action can break.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -13,8 +15,6 @@ use super::model::*;
 pub struct ProcessState {
     #[serde(default)]
     pub activities: BTreeMap<String, ActivityState>,
-    #[serde(default)]
-    pub phases: BTreeMap<String, PhaseState>,
     /// Checkpoint key -> its decision, while it stands.
     #[serde(default)]
     pub checkpoints: BTreeMap<String, CheckpointState>,
@@ -22,15 +22,15 @@ pub struct ProcessState {
     /// Plane drops a link once its document is deleted: only live links count.
     #[serde(default)]
     pub deliverables: BTreeMap<String, DeliverableLink>,
-    #[serde(default)]
-    pub completion: Option<CompletionState>,
+    /// Activities whose deliverables folder holds a document: their work has started.
+    /// Control Plane reads it from the project's folders with the state; never stored.
+    #[serde(skip)]
+    pub filed: BTreeSet<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 pub struct ActivityState {
     pub status: ActivityProgress,
-    #[serde(default)]
-    pub validated_by: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
@@ -38,21 +38,9 @@ pub struct ActivityState {
 pub enum ActivityProgress {
     #[default]
     Todo,
+    /// Started from its card: an agent conversation opened for it.
     InProgress,
     Done,
-    Skipped,
-}
-
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
-pub struct PhaseState {
-    pub decision: Option<PhaseDecision>,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum PhaseDecision {
-    /// Validated by a member who can write, once its required activities are done.
-    Validated,
     Skipped,
 }
 
@@ -67,9 +55,9 @@ pub struct CheckpointState {
 #[serde(rename_all = "snake_case")]
 pub enum CheckpointDecision {
     Go,
-    /// Opens the next phases like a Go; the conditions are recorded with it.
+    /// A Go whose conditions are recorded with it.
     GoWithConditions,
-    /// Stops the process.
+    /// Stops the process; its work stays open to everyone.
     NoGo,
 }
 
@@ -106,16 +94,11 @@ pub struct DeliverableLink {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
-pub enum CompletionState {
-    Done,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
-#[serde(rename_all = "snake_case")]
 pub enum ProcessStatus {
     Running,
-    ToValidate,
+    /// Every phase it owes is done and every checkpoint decided, none No-Go.
     Done,
+    /// A checkpoint decided No-Go: the process is stopped, its work stays open.
     NoGo,
 }
 
@@ -123,30 +106,28 @@ impl ProcessStatus {
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Running => "running",
-            Self::ToValidate => "to_validate",
             Self::Done => "done",
             Self::NoGo => "no_go",
         }
     }
 }
 
+/// A phase's progress, read from its activities.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum PhaseStatus {
-    Locked,
-    Ready,
+    /// None of its activities started.
+    Todo,
     InProgress,
-    Validated,
-    Skipped,
+    /// Every activity it owes is done or skipped.
+    Done,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum CheckpointStatus {
-    /// A phase it needs is not done yet.
-    Locked,
-    /// Every phase it needs is done: its committee can decide.
-    Ready,
+    /// No decision recorded yet; its committee can decide at any time.
+    Pending,
     Go,
     GoWithConditions,
     NoGo,
@@ -157,8 +138,8 @@ pub enum CheckpointStatus {
 #[schema(as = ProcessActivityStatus)]
 pub enum ActivityStatus {
     Todo,
+    /// Started from its card, or a deliverable of it is linked or filed.
     InProgress,
-    AwaitingValidation,
     Done,
     Skipped,
 }
@@ -166,23 +147,19 @@ pub enum ActivityStatus {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Ord, PartialOrd, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum ActionKind {
+    /// Sent by the activity's card when a person opens an agent conversation for it;
+    /// never a button.
     StartActivity,
-    /// Takes back a start: the activity in progress returns to do.
-    CancelActivity,
     FinishActivity,
-    ValidateActivity,
-    ReopenActivity,
     SkipActivity,
-    ValidatePhase,
-    SkipPhase,
-    ReopenPhase,
+    /// Takes a finished activity back to in progress, a skipped one back to do.
+    ReopenActivity,
     /// The three decisions of a checkpoint.
     DecideGo,
     DecideGoWithConditions,
     DecideNoGo,
-    /// Cancels a checkpoint's decision, and what followed it.
+    /// Cancels a checkpoint's decision, with a reason.
     ReopenCheckpoint,
-    CompleteProcess,
     LinkDeliverable,
 }
 
@@ -191,36 +168,23 @@ impl ActionKind {
     pub fn event_kind(self) -> &'static str {
         match self {
             Self::StartActivity => "activity_started",
-            Self::CancelActivity => "activity_cancelled",
             Self::FinishActivity => "activity_finished",
-            Self::ValidateActivity => "activity_validated",
-            Self::ReopenActivity => "activity_reopened",
             Self::SkipActivity => "activity_skipped",
-            Self::ValidatePhase => "phase_validated",
-            Self::SkipPhase => "phase_skipped",
-            Self::ReopenPhase => "phase_reopened",
+            Self::ReopenActivity => "activity_reopened",
             Self::DecideGo => "checkpoint_go",
             Self::DecideGoWithConditions => "checkpoint_go_with_conditions",
             Self::DecideNoGo => "checkpoint_no_go",
             Self::ReopenCheckpoint => "checkpoint_reopened",
-            Self::CompleteProcess => "process_completed",
             Self::LinkDeliverable => "deliverable_linked",
         }
     }
 }
 
-const ACTIVITY_ACTIONS: [ActionKind; 6] = [
-    ActionKind::StartActivity,
-    ActionKind::CancelActivity,
+/// The buttons of an activity card.
+const ACTIVITY_ACTIONS: [ActionKind; 3] = [
     ActionKind::FinishActivity,
-    ActionKind::ValidateActivity,
-    ActionKind::ReopenActivity,
     ActionKind::SkipActivity,
-];
-const PHASE_ACTIONS: [ActionKind; 3] = [
-    ActionKind::ValidatePhase,
-    ActionKind::SkipPhase,
-    ActionKind::ReopenPhase,
+    ActionKind::ReopenActivity,
 ];
 const CHECKPOINT_ACTIONS: [ActionKind; 4] = [
     ActionKind::DecideGo,
@@ -232,20 +196,16 @@ const CHECKPOINT_ACTIONS: [ActionKind; 4] = [
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 pub struct ProcessView {
     pub status: ProcessStatus,
-    /// First phase in progress, else first ready phase.
+    /// First phase in progress, else the first phase to do that comes after work done.
     #[schema(required = true)]
     pub current_phase: Option<String>,
-    /// Validated phases.
+    /// Phases done.
     pub phases_done: u32,
-    /// Phases not skipped.
+    /// Phases owed: an optional phase nobody started is not.
     pub phases_total: u32,
     pub phases: Vec<PhaseView>,
     pub checkpoints: Vec<CheckpointView>,
     pub deliverables: Vec<DeliverableView>,
-    /// Process-level actions the person can take now.
-    pub actions: Vec<ActionKind>,
-    /// Process-level actions the state allows but the person cannot take, and why.
-    pub denied: Vec<DeniedAction>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
@@ -254,8 +214,9 @@ pub struct PhaseView {
     pub status: PhaseStatus,
     pub required_done: u32,
     pub required_total: u32,
-    pub actions: Vec<ActionKind>,
-    pub denied: Vec<DeniedAction>,
+    /// Checkpoints it comes after whose decision is still awaited; the phase stays
+    /// workable meanwhile.
+    pub awaited: Vec<String>,
     pub activities: Vec<ActivityView>,
 }
 
@@ -268,16 +229,17 @@ pub struct CheckpointView {
     /// The record of its decision, while it stands.
     #[schema(required = true)]
     pub record: Option<CheckpointRecord>,
+    /// Its `requires` not linked yet, except those of a skipped activity: shown to the
+    /// committee, never in its way.
+    pub missing: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 pub struct ActivityView {
     pub key: String,
     pub status: ActivityStatus,
-    #[schema(required = true)]
-    pub validated_by: Option<String>,
+    /// What the person can do on it now: any member who can write can.
     pub actions: Vec<ActionKind>,
-    pub denied: Vec<DeniedAction>,
     /// The documents it works from: its declared `inputs`, available or not, else every
     /// available one (see `activity_inputs`).
     pub inputs: Vec<InputView>,
@@ -289,7 +251,7 @@ pub struct InputView {
     /// `expected:<key>`, `deliverable:<key>` or `document:<id>`.
     pub reference: String,
     /// It can be worked from now: an expected document linked, a deliverable linked
-    /// and validated. A `document:` input is available while it lives.
+    /// and its activity done. A `document:` input is available while it lives.
     pub available: bool,
     #[schema(required = true)]
     pub document_id: Option<String>,
@@ -304,49 +266,23 @@ pub struct DeliverableView {
     pub is_final: bool,
     #[schema(required = true)]
     pub document_id: Option<String>,
-    /// Why the person cannot link or unlink a document now; none when they can.
-    #[schema(required = true)]
-    pub link_denied: Option<ActionDenial>,
 }
 
-/// Why an action the person sees is not theirs to take now.
+/// Why a checkpoint action the person sees is not theirs to take.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum DenialReason {
-    /// Only members of one of `roles` can take it.
+    /// Only members of one of `roles` can record the decision.
     RoleRequired,
-    /// Only members of one of `roles`, who decide, or a project Owner can take it.
+    /// Only members of one of `roles`, who decide, or a project Owner can reopen it.
     DeciderRequired,
-    /// `phase` is decided: it must be reopened first.
-    PhaseDecided,
-    /// `checkpoint` is decided: it must be reopened first.
-    CheckpointDecided,
-    /// The process is finished: one of its phases must be reopened first.
-    ProcessFinished,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 pub struct ActionDenial {
     pub reason: DenialReason,
-    /// Role keys, for `role_required` and `decider_required`.
+    /// The deciding role keys.
     pub roles: Vec<String>,
-    /// Phase key, for `phase_decided`.
-    #[schema(required = true)]
-    pub phase: Option<String>,
-    /// Checkpoint key, for `checkpoint_decided`.
-    #[schema(required = true)]
-    pub checkpoint: Option<String>,
-}
-
-impl ActionDenial {
-    fn new(reason: DenialReason) -> Self {
-        Self {
-            reason,
-            roles: Vec::new(),
-            phase: None,
-            checkpoint: None,
-        }
-    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
@@ -359,7 +295,7 @@ pub struct DeniedAction {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ProcessAction {
     pub action: ActionKind,
-    /// Activity, phase, checkpoint or deliverable key; none for `complete_process`.
+    /// Activity, checkpoint or deliverable key.
     pub target: Option<String>,
     pub comment: Option<String>,
     /// For `link_deliverable`, none removes the link; for a checkpoint decision, the
@@ -420,112 +356,12 @@ fn refuse<T>(kind: RefusalKind, message: impl Into<String>) -> Result<T, ActionR
     })
 }
 
-fn denied<T>(
-    kind: RefusalKind,
-    message: impl Into<String>,
-    denial: ActionDenial,
-) -> Result<T, ActionRefusal> {
-    Err(ActionRefusal {
-        kind,
-        message: message.into(),
-        denial: Some(denial),
-    })
-}
-
 fn conflict<T>(message: impl Into<String>) -> Result<T, ActionRefusal> {
     refuse(RefusalKind::Conflict, message)
 }
 
-fn decision(state: &ProcessState, phase: &str) -> Option<PhaseDecision> {
-    state.phases.get(phase).and_then(|p| p.decision)
-}
-
 fn checkpoint_decision(state: &ProcessState, checkpoint: &str) -> Option<CheckpointDecision> {
     state.checkpoints.get(checkpoint).map(|c| c.decision)
-}
-
-/// A phase decided, or a checkpoint that let the work go on.
-fn satisfied(state: &ProcessState, key: &str) -> bool {
-    decision(state, key).is_some()
-        || matches!(
-            checkpoint_decision(state, key),
-            Some(CheckpointDecision::Go | CheckpointDecision::GoWithConditions)
-        )
-}
-
-/// A phase or checkpoint waiting for one of its `needs`.
-fn locked(state: &ProcessState, needs: &[String]) -> bool {
-    needs.iter().any(|need| !satisfied(state, need))
-}
-
-pub fn activity_status(state: &ProcessState, activity: &Activity) -> ActivityStatus {
-    let Some(current) = state.activities.get(&activity.key) else {
-        return ActivityStatus::Todo;
-    };
-    match current.status {
-        ActivityProgress::Todo => ActivityStatus::Todo,
-        ActivityProgress::InProgress => ActivityStatus::InProgress,
-        ActivityProgress::Skipped => ActivityStatus::Skipped,
-        ActivityProgress::Done
-            if activity.review_by.is_some() && current.validated_by.is_none() =>
-        {
-            ActivityStatus::AwaitingValidation
-        }
-        ActivityProgress::Done => ActivityStatus::Done,
-    }
-}
-
-fn complete(status: ActivityStatus) -> bool {
-    matches!(status, ActivityStatus::Done | ActivityStatus::Skipped)
-}
-
-fn has_work(state: &ProcessState, activity: &Activity) -> bool {
-    state
-        .activities
-        .get(&activity.key)
-        .is_some_and(|a| a.status != ActivityProgress::Todo)
-}
-
-pub fn phase_status(state: &ProcessState, phase: &Phase) -> PhaseStatus {
-    match decision(state, &phase.key) {
-        Some(PhaseDecision::Validated) => PhaseStatus::Validated,
-        Some(PhaseDecision::Skipped) => PhaseStatus::Skipped,
-        None if locked(state, &phase.needs) => PhaseStatus::Locked,
-        None if phase.activities.iter().any(|a| has_work(state, a)) => PhaseStatus::InProgress,
-        None => PhaseStatus::Ready,
-    }
-}
-
-pub fn checkpoint_status(state: &ProcessState, checkpoint: &Checkpoint) -> CheckpointStatus {
-    match checkpoint_decision(state, &checkpoint.key) {
-        Some(CheckpointDecision::Go) => CheckpointStatus::Go,
-        Some(CheckpointDecision::GoWithConditions) => CheckpointStatus::GoWithConditions,
-        Some(CheckpointDecision::NoGo) => CheckpointStatus::NoGo,
-        None if locked(state, &checkpoint.needs) => CheckpointStatus::Locked,
-        None => CheckpointStatus::Ready,
-    }
-}
-
-pub fn process_status(def: &ProcessDefinition, state: &ProcessState) -> ProcessStatus {
-    if def
-        .checkpoints
-        .iter()
-        .any(|c| checkpoint_decision(state, &c.key) == Some(CheckpointDecision::NoGo))
-    {
-        return ProcessStatus::NoGo;
-    }
-    let keys = def.phases.iter().map(|p| &p.key);
-    if !keys
-        .chain(def.checkpoints.iter().map(|c| &c.key))
-        .all(|key| satisfied(state, key))
-    {
-        return ProcessStatus::Running;
-    }
-    if def.completion.is_some() && state.completion.is_none() {
-        ProcessStatus::ToValidate
-    } else {
-        ProcessStatus::Done
-    }
 }
 
 fn link<'s>(state: &'s ProcessState, key: &str) -> Option<&'s str> {
@@ -539,19 +375,113 @@ fn linked(state: &ProcessState, key: &str) -> bool {
     link(state, key).is_some()
 }
 
-/// A deliverable no one owes: its activity was skipped.
-/// A deliverable no one will produce: its activity, or the whole phase, was skipped.
+/// Done and skipped are what a person said; an activity is otherwise in progress once
+/// started from its card or once one of its deliverables is linked or filed.
+pub fn activity_status(state: &ProcessState, activity: &Activity) -> ActivityStatus {
+    match state.activities.get(&activity.key).map(|a| a.status) {
+        Some(ActivityProgress::Done) => ActivityStatus::Done,
+        Some(ActivityProgress::Skipped) => ActivityStatus::Skipped,
+        Some(ActivityProgress::InProgress) => ActivityStatus::InProgress,
+        _ if state.filed.contains(&activity.key)
+            || activity.deliverables.iter().any(|d| linked(state, &d.key)) =>
+        {
+            ActivityStatus::InProgress
+        }
+        _ => ActivityStatus::Todo,
+    }
+}
+
+fn complete(status: ActivityStatus) -> bool {
+    matches!(status, ActivityStatus::Done | ActivityStatus::Skipped)
+}
+
+/// Done once every activity it owes is done or skipped; an optional activity nobody
+/// started is not owed.
+pub fn phase_status(state: &ProcessState, phase: &Phase) -> PhaseStatus {
+    let statuses: Vec<(&Activity, ActivityStatus)> = phase
+        .activities
+        .iter()
+        .map(|a| (a, activity_status(state, a)))
+        .collect();
+    if statuses.iter().all(|(_, s)| *s == ActivityStatus::Todo) {
+        PhaseStatus::Todo
+    } else if statuses
+        .iter()
+        .all(|(a, s)| complete(*s) || (!a.required && *s == ActivityStatus::Todo))
+    {
+        PhaseStatus::Done
+    } else {
+        PhaseStatus::InProgress
+    }
+}
+
+/// An optional phase nobody started: the process does without it.
+fn passed_over(state: &ProcessState, phase: &Phase) -> bool {
+    phase.optional && phase_status(state, phase) == PhaseStatus::Todo
+}
+
+pub fn checkpoint_status(state: &ProcessState, checkpoint: &Checkpoint) -> CheckpointStatus {
+    match checkpoint_decision(state, &checkpoint.key) {
+        Some(CheckpointDecision::Go) => CheckpointStatus::Go,
+        Some(CheckpointDecision::GoWithConditions) => CheckpointStatus::GoWithConditions,
+        Some(CheckpointDecision::NoGo) => CheckpointStatus::NoGo,
+        None => CheckpointStatus::Pending,
+    }
+}
+
+/// Stopped by a No-Go; done once every phase it owes is done and every checkpoint
+/// decided; running otherwise.
+pub fn process_status(def: &ProcessDefinition, state: &ProcessState) -> ProcessStatus {
+    if def
+        .checkpoints
+        .iter()
+        .any(|c| checkpoint_decision(state, &c.key) == Some(CheckpointDecision::NoGo))
+    {
+        return ProcessStatus::NoGo;
+    }
+    let phases_done = def
+        .phases
+        .iter()
+        .all(|p| phase_status(state, p) == PhaseStatus::Done || passed_over(state, p));
+    let some_done = def
+        .phases
+        .iter()
+        .any(|p| phase_status(state, p) == PhaseStatus::Done);
+    let decided = def
+        .checkpoints
+        .iter()
+        .all(|c| checkpoint_decision(state, &c.key).is_some());
+    if phases_done && some_done && decided {
+        ProcessStatus::Done
+    } else {
+        ProcessStatus::Running
+    }
+}
+
+/// A deliverable no one will produce: its activity was skipped.
 fn excused(def: &ProcessDefinition, state: &ProcessState, key: &str) -> bool {
-    def.producer(key).is_some_and(|(phase, a)| {
-        activity_status(state, a) == ActivityStatus::Skipped
-            || decision(state, &phase.key) == Some(PhaseDecision::Skipped)
-    })
+    def.producer(key)
+        .is_some_and(|(_, a)| activity_status(state, a) == ActivityStatus::Skipped)
+}
+
+/// A checkpoint's `requires` still to link: shown to its committee, never in its way.
+pub fn missing_requires<'d>(
+    def: &'d ProcessDefinition,
+    state: &ProcessState,
+    checkpoint: &'d Checkpoint,
+) -> Vec<&'d str> {
+    checkpoint
+        .requires
+        .iter()
+        .map(String::as_str)
+        .filter(|key| !linked(state, key) && !excused(def, state, key))
+        .collect()
 }
 
 /// The documents `activity` of `phase` works from. Declared `inputs` narrow them and
 /// are owed: each is listed, available or not. Without any, they are every available
-/// document: the expected documents linked, then the deliverables linked of the
-/// validated activities upstream (the phases it needs, directly or not, and the other
+/// document: the expected documents linked, then the deliverables linked of the done
+/// activities upstream (the phases it comes after, directly or not, and the other
 /// activities of its phase). Agents and the project page read this one list.
 pub fn activity_inputs(
     def: &ProcessDefinition,
@@ -559,7 +489,7 @@ pub fn activity_inputs(
     phase: &Phase,
     activity: &Activity,
 ) -> Vec<InputView> {
-    let validated = |key: &str| {
+    let done = |key: &str| {
         def.producer(key)
             .is_some_and(|(_, a)| activity_status(state, a) == ActivityStatus::Done)
     };
@@ -569,7 +499,7 @@ pub fn activity_inputs(
             .iter()
             .map(|reference| {
                 // A deliverable's document shows once linked, and counts once its
-                // activity is validated.
+                // activity is done.
                 let (document_id, available) = match reference.split_once(':') {
                     Some(("document", id)) => (Some(id.to_owned()), true),
                     Some(("expected", key)) => {
@@ -579,7 +509,7 @@ pub fn activity_inputs(
                     }
                     Some((_, key)) => {
                         let id = link(state, key).map(str::to_owned);
-                        let ready = id.is_some() && validated(key);
+                        let ready = id.is_some() && done(key);
                         (id, ready)
                     }
                     None => (None, false),
@@ -623,6 +553,22 @@ fn required_counts(state: &ProcessState, phase: &Phase) -> (u32, u32) {
     )
 }
 
+/// A phase or checkpoint a phase comes after is behind it: a phase done or passed
+/// over; a checkpoint decided Go, or still awaited once its phases are behind, since
+/// the work after it goes on meanwhile. Only a No-Go holds the work after it.
+fn behind(def: &ProcessDefinition, state: &ProcessState, key: &str) -> bool {
+    match def.phase(key) {
+        Some(phase) => phase_status(state, phase) == PhaseStatus::Done || passed_over(state, phase),
+        None => match checkpoint_decision(state, key) {
+            Some(CheckpointDecision::Go | CheckpointDecision::GoWithConditions) => true,
+            Some(CheckpointDecision::NoGo) => false,
+            None => def
+                .checkpoint(key)
+                .is_some_and(|c| c.needs.iter().all(|need| behind(def, state, need))),
+        },
+    }
+}
+
 /// Derives every displayed status from the definition and the stored facts, and
 /// what `actor` can do: the same checks as `apply_action`, so they cannot diverge.
 pub fn derive_view(
@@ -632,13 +578,13 @@ pub fn derive_view(
 ) -> ProcessView {
     // Actions the state allows, split into the actor's and the denied ones. What a
     // person types with an action (comment, decision details) is checked on submission.
-    let offer = |kinds: &[ActionKind], target: Option<&str>| {
+    let offer = |kinds: &[ActionKind], target: &str| {
         let mut actions = Vec::new();
         let mut denied: Vec<DeniedAction> = Vec::new();
         for &action in kinds {
             let request = ProcessAction {
                 action,
-                target: target.map(str::to_owned),
+                target: Some(target.to_owned()),
                 comment: None,
                 document_id: None,
                 decision: None,
@@ -646,7 +592,7 @@ pub fn derive_view(
             if check_action(def, state, &request).is_err() {
                 continue;
             }
-            match check_actor(def, state, &request, actor) {
+            match check_actor(def, &request, actor) {
                 Ok(()) => actions.push(action),
                 Err(ActionRefusal {
                     denial: Some(denial),
@@ -657,71 +603,61 @@ pub fn derive_view(
         }
         (actions, denied)
     };
-    let link_denied = |key: &str| {
-        let request = ProcessAction {
-            action: ActionKind::LinkDeliverable,
-            target: Some(key.to_owned()),
-            comment: None,
-            document_id: None,
-            decision: None,
-        };
-        check_action(def, state, &request)
-            .err()
-            .and_then(|refusal| refusal.denial)
-    };
     let mut phases = Vec::with_capacity(def.phases.len());
     let (mut done, mut total) = (0u32, 0u32);
-    let mut current_in_progress = None;
-    let mut current_ready = None;
     for phase in &def.phases {
         let status = phase_status(state, phase);
-        match status {
-            PhaseStatus::Skipped => {}
-            PhaseStatus::Validated => {
-                done += 1;
-                total += 1;
-            }
-            _ => total += 1,
+        if status == PhaseStatus::Done {
+            done += 1;
         }
-        if status == PhaseStatus::InProgress && current_in_progress.is_none() {
-            current_in_progress = Some(phase.key.clone());
-        }
-        if status == PhaseStatus::Ready && current_ready.is_none() {
-            current_ready = Some(phase.key.clone());
+        if !passed_over(state, phase) {
+            total += 1;
         }
         let (required_done, required_total) = required_counts(state, phase);
         let activities = phase
             .activities
             .iter()
-            .map(|activity| {
-                let stored = state.activities.get(&activity.key);
-                let (actions, denied) = offer(&ACTIVITY_ACTIONS, Some(&activity.key));
-                ActivityView {
-                    key: activity.key.clone(),
-                    status: activity_status(state, activity),
-                    validated_by: stored.and_then(|s| s.validated_by.clone()),
-                    actions,
-                    denied,
-                    inputs: activity_inputs(def, state, phase, activity),
-                }
+            .map(|activity| ActivityView {
+                key: activity.key.clone(),
+                status: activity_status(state, activity),
+                actions: offer(&ACTIVITY_ACTIONS, &activity.key).0,
+                inputs: activity_inputs(def, state, phase, activity),
             })
             .collect();
-        let (actions, denied) = offer(&PHASE_ACTIONS, Some(&phase.key));
         phases.push(PhaseView {
             key: phase.key.clone(),
             status,
             required_done,
             required_total,
-            actions,
-            denied,
+            awaited: phase
+                .needs
+                .iter()
+                .filter(|need| {
+                    def.checkpoint(need).is_some() && checkpoint_decision(state, need).is_none()
+                })
+                .cloned()
+                .collect(),
             activities,
         });
     }
+    let current_phase = phases
+        .iter()
+        .find(|p| p.status == PhaseStatus::InProgress)
+        .or_else(|| {
+            phases.iter().find(|p| {
+                p.status == PhaseStatus::Todo
+                    && def
+                        .needs_of(&p.key)
+                        .iter()
+                        .all(|need| behind(def, state, need))
+            })
+        })
+        .map(|p| p.key.clone());
     let checkpoints = def
         .checkpoints
         .iter()
         .map(|checkpoint| {
-            let (actions, denied) = offer(&CHECKPOINT_ACTIONS, Some(&checkpoint.key));
+            let (actions, denied) = offer(&CHECKPOINT_ACTIONS, &checkpoint.key);
             CheckpointView {
                 key: checkpoint.key.clone(),
                 status: checkpoint_status(state, checkpoint),
@@ -731,6 +667,10 @@ pub fn derive_view(
                     .checkpoints
                     .get(&checkpoint.key)
                     .map(|c| c.record.clone()),
+                missing: missing_requires(def, state, checkpoint)
+                    .into_iter()
+                    .map(str::to_owned)
+                    .collect(),
             }
         })
         .collect();
@@ -751,7 +691,6 @@ pub fn derive_view(
             expected: true,
             is_final: is_final(&e.key, true),
             document_id: link(&e.key),
-            link_denied: link_denied(&e.key),
         })
         .collect();
     deliverables.extend(def.activities().flat_map(|(_, a)| {
@@ -760,20 +699,16 @@ pub fn derive_view(
             expected: false,
             is_final: is_final(&d.key, false),
             document_id: link(&d.key),
-            link_denied: link_denied(&d.key),
         })
     }));
-    let (actions, denied) = offer(&[ActionKind::CompleteProcess], None);
     ProcessView {
         status: process_status(def, state),
-        current_phase: current_in_progress.or(current_ready),
+        current_phase,
         phases_done: done,
         phases_total: total,
         phases,
         checkpoints,
         deliverables,
-        actions,
-        denied,
     }
 }
 
@@ -804,14 +739,12 @@ fn is_day(text: &str) -> bool {
     )
 }
 
-/// What the person typed with the action: a reason where one is owed, and a
-/// checkpoint decision's details.
+/// What the person typed with the action: the reason of a No-Go or of a reopened
+/// decision, and a checkpoint decision's details.
 fn check_request(request: &ProcessAction) -> Result<(), ActionRefusal> {
     use ActionKind as A;
-    if matches!(
-        request.action,
-        A::SkipActivity | A::DecideNoGo | A::ReopenPhase | A::ReopenCheckpoint
-    ) && !filled(request.comment.as_deref())
+    if matches!(request.action, A::DecideNoGo | A::ReopenCheckpoint)
+        && !filled(request.comment.as_deref())
     {
         return refuse(RefusalKind::Invalid, "A comment is required.");
     }
@@ -846,82 +779,25 @@ fn check_request(request: &ProcessAction) -> Result<(), ActionRefusal> {
     Ok(())
 }
 
-/// Why a deliverable's link is frozen: the phase producing it is decided, or a decided
-/// checkpoint was presented with it. Reopening that phase or checkpoint unfreezes it.
-fn frozen_by(def: &ProcessDefinition, state: &ProcessState, key: &str) -> Option<ActionDenial> {
-    if let Some((phase, _)) = def.producer(key)
-        && decision(state, &phase.key).is_some()
-    {
-        return Some(ActionDenial {
-            phase: Some(phase.key.clone()),
-            ..ActionDenial::new(DenialReason::PhaseDecided)
-        });
-    }
-    def.checkpoints
-        .iter()
-        .find(|c| {
-            checkpoint_decision(state, &c.key).is_some() && c.requires.iter().any(|r| r == key)
-        })
-        .map(|c| ActionDenial {
-            checkpoint: Some(c.key.clone()),
-            ..ActionDenial::new(DenialReason::CheckpointDecided)
-        })
-}
-
-/// What the state allows, before any role check and whatever the person typed.
+/// What the state allows, before any role check and whatever the person typed: an
+/// action that would change nothing, or a target that does not exist.
 pub fn check_action(
     def: &ProcessDefinition,
     state: &ProcessState,
     request: &ProcessAction,
 ) -> Result<(), ActionRefusal> {
     use ActionKind as A;
-    let status = process_status(def, state);
-    // A finished process only takes an explicit reopening of one of its phases or
-    // checkpoints.
-    if matches!(status, ProcessStatus::Done | ProcessStatus::NoGo)
-        && !matches!(request.action, A::ReopenPhase | A::ReopenCheckpoint)
-    {
-        return denied(
-            RefusalKind::Conflict,
-            "The process is finished: reopen one of its phases or checkpoints first.",
-            ActionDenial::new(DenialReason::ProcessFinished),
-        );
-    }
     match request.action {
-        A::StartActivity
-        | A::CancelActivity
-        | A::FinishActivity
-        | A::ValidateActivity
-        | A::ReopenActivity
-        | A::SkipActivity => {
-            let key = target(request)?;
-            let Some((phase, activity)) = def.activity(key) else {
+        A::StartActivity | A::FinishActivity | A::SkipActivity | A::ReopenActivity => {
+            let Some((_, activity)) = def.activity(target(request)?) else {
                 return refuse(RefusalKind::NotFound, "Unknown activity.");
             };
-            if decision(state, &phase.key).is_some() {
-                return conflict("The phase is already decided; reopen it first.");
-            }
             let current = activity_status(state, activity);
             use ActivityStatus as S;
             let ok = match request.action {
                 A::StartActivity => current == S::Todo,
-                A::CancelActivity => current == S::InProgress,
-                A::FinishActivity => matches!(current, S::Todo | S::InProgress),
-                A::ValidateActivity => {
-                    if activity.review_by.is_none() {
-                        return refuse(RefusalKind::Invalid, "This activity has no reviewer.");
-                    }
-                    if locked(state, &phase.needs) {
-                        return conflict("Nothing can be validated in a locked phase.");
-                    }
-                    matches!(current, S::InProgress | S::AwaitingValidation)
-                }
-                A::ReopenActivity => {
-                    matches!(current, S::Done | S::AwaitingValidation | S::Skipped)
-                }
-                // The arm only lets activity actions in: what is left is a skip.
-                // Any activity can be skipped, with the reason kept in the journal.
-                _ => matches!(current, S::Todo | S::InProgress),
+                A::FinishActivity | A::SkipActivity => matches!(current, S::Todo | S::InProgress),
+                _ => matches!(current, S::Done | S::Skipped),
             };
             if ok {
                 Ok(())
@@ -929,57 +805,12 @@ pub fn check_action(
                 conflict("The activity's state does not allow this action.")
             }
         }
-        A::ValidatePhase => {
-            let key = target(request)?;
-            let Some(phase) = def.phase(key) else {
-                return refuse(RefusalKind::NotFound, "Unknown phase.");
-            };
-            if decision(state, key).is_some() {
-                return conflict("The phase is already decided.");
-            }
-            if locked(state, &phase.needs) {
-                return conflict("Nothing can be validated in a locked phase.");
-            }
-            let (done, total) = required_counts(state, phase);
-            if done < total {
-                return conflict("Required activities are not finished.");
-            }
-            // A validated phase freezes its deliverables: what a checkpoint after it is
-            // presented is linked first.
-            for checkpoint in &def.checkpoints {
-                if let Some(missing) = checkpoint.requires.iter().find(|k| {
-                    def.producer(k).is_some_and(|(p, _)| p.key == phase.key)
-                        && !linked(state, k)
-                        && !excused(def, state, k)
-                }) {
-                    return conflict(format!(
-                        "The deliverable \"{}\", presented at \"{}\", is not linked.",
-                        def.document_name(missing),
-                        checkpoint.name
-                    ));
-                }
-            }
-            Ok(())
-        }
         A::DecideGo | A::DecideGoWithConditions | A::DecideNoGo => {
             let checkpoint = target_checkpoint(def, request)?;
             if checkpoint_decision(state, &checkpoint.key).is_some() {
-                return conflict("The checkpoint is already decided.");
-            }
-            if locked(state, &checkpoint.needs) {
-                return conflict("The phases this checkpoint needs are not all done.");
-            }
-            // A No-Go needs nothing presented: the work stops.
-            if request.action != A::DecideNoGo
-                && let Some(missing) = checkpoint
-                    .requires
-                    .iter()
-                    .find(|k| !linked(state, k) && !excused(def, state, k))
-            {
-                return conflict(format!(
-                    "The required deliverable \"{}\" is not linked.",
-                    def.document_name(missing)
-                ));
+                return conflict(
+                    "The checkpoint is already decided: reopen it to record another decision.",
+                );
             }
             Ok(())
         }
@@ -990,70 +821,10 @@ pub fn check_action(
             }
             Ok(())
         }
-        A::SkipPhase => {
-            let key = target(request)?;
-            let Some(phase) = def.phase(key) else {
-                return refuse(RefusalKind::NotFound, "Unknown phase.");
-            };
-            if !phase.optional {
-                return refuse(
-                    RefusalKind::Invalid,
-                    "Only an optional phase can be skipped.",
-                );
-            }
-            if decision(state, key).is_some() {
-                return conflict("The phase is already decided.");
-            }
-            // Skipping waits like working does: a decision upstream is never bypassed.
-            if locked(state, &phase.needs) {
-                return conflict("A locked phase cannot be skipped.");
-            }
-            Ok(())
-        }
-        A::ReopenPhase => {
-            let key = target(request)?;
-            if def.phase(key).is_none() {
-                return refuse(RefusalKind::NotFound, "Unknown phase.");
-            }
-            if decision(state, key).is_none() {
-                return conflict("The phase is not decided.");
-            }
-            Ok(())
-        }
-        A::CompleteProcess => {
-            if status != ProcessStatus::ToValidate {
-                return conflict("The process is not waiting for its final validation.");
-            }
-            if let Some(completion) = &def.completion {
-                for key in &completion.deliverables {
-                    let required = def.producer(key).is_some_and(|(_, a)| a.required);
-                    if required && !linked(state, key) && !excused(def, state, key) {
-                        return conflict(format!(
-                            "The final deliverable \"{}\" is not linked.",
-                            def.document_name(key)
-                        ));
-                    }
-                }
-            }
-            Ok(())
-        }
         A::LinkDeliverable => {
             let key = target(request)?;
             if def.producer(key).is_none() && !def.expected.iter().any(|e| e.key == key) {
                 return refuse(RefusalKind::NotFound, "Unknown deliverable.");
-            }
-            if let Some(denial) = frozen_by(def, state, key) {
-                let what = match (&denial.phase, &denial.checkpoint) {
-                    (Some(phase), _) => def.phase(phase).map(|p| p.name.as_str()),
-                    (_, Some(checkpoint)) => def.checkpoint(checkpoint).map(|c| c.name.as_str()),
-                    _ => None,
-                }
-                .unwrap_or_default();
-                return denied(
-                    RefusalKind::Conflict,
-                    format!("\"{what}\" is decided: reopen it before changing this deliverable."),
-                    denial,
-                );
             }
             Ok(())
         }
@@ -1082,105 +853,56 @@ fn listed(roles: &[String]) -> String {
         .join(", ")
 }
 
-/// Skipping or reopening belongs to whoever decides: the roles that validate the
-/// activity or decide at the checkpoint, else any writer, and always a project Owner.
-fn require_decider(actor: &Actor<'_>, roles: &[String], what: &str) -> Result<(), ActionRefusal> {
-    if actor.is_owner || holds_one(actor, roles) {
-        return Ok(());
-    }
-    denied(
-        RefusalKind::Forbidden,
-        format!(
-            "Only a member of {}, who decides {what}, or a project Owner can do this.",
-            listed(roles)
-        ),
-        ActionDenial {
+fn denied<T>(message: String, reason: DenialReason, roles: &[String]) -> Result<T, ActionRefusal> {
+    Err(ActionRefusal {
+        kind: RefusalKind::Forbidden,
+        message,
+        denial: Some(ActionDenial {
+            reason,
             roles: roles.to_vec(),
-            ..ActionDenial::new(DenialReason::DeciderRequired)
-        },
-    )
+        }),
+    })
 }
 
-fn require_role(actor: &Actor<'_>, roles: &[String]) -> Result<(), ActionRefusal> {
-    if holds_one(actor, roles) {
-        return Ok(());
-    }
-    denied(
-        RefusalKind::Forbidden,
-        format!("Only a member of {} can decide.", listed(roles)),
-        ActionDenial {
-            roles: roles.to_vec(),
-            ..ActionDenial::new(DenialReason::RoleRequired)
-        },
-    )
-}
-
-/// Reopening a phase or checkpoint cancels the decisions that followed it: for each
-/// decided checkpoint among them, the person must be one of its deciders.
-fn require_downstream_deciders(
-    def: &ProcessDefinition,
-    state: &ProcessState,
-    key: &str,
-    actor: &Actor<'_>,
-) -> Result<(), ActionRefusal> {
-    let reopened = def.dependents(key).into_iter().chain([key.to_owned()]);
-    for checkpoint in reopened.filter_map(|k| def.checkpoint(&k)) {
-        if checkpoint_decision(state, &checkpoint.key).is_some() {
-            require_decider(actor, &checkpoint.by, "this checkpoint")?;
-        }
-    }
-    Ok(())
-}
-
-/// Whether the actor's roles let them take an action the state allows.
+/// Whether the actor's roles let them take an action the state allows: a checkpoint's
+/// deciding roles record its decision, and they or a project Owner reopen it. Any
+/// other action belongs to every member who can write.
 pub fn check_actor(
     def: &ProcessDefinition,
-    state: &ProcessState,
     request: &ProcessAction,
     actor: &Actor<'_>,
 ) -> Result<(), ActionRefusal> {
     use ActionKind as A;
-    let key = request.target.as_deref().unwrap_or_default();
     match request.action {
-        A::ValidateActivity | A::ReopenActivity | A::SkipActivity => {
-            let Some((_, activity)) = def.activity(key) else {
-                return refuse(RefusalKind::NotFound, "Unknown activity.");
-            };
-            let roles: Vec<String> = activity.review_by.iter().cloned().collect();
-            if request.action == A::ValidateActivity {
-                require_role(actor, &roles)
-            } else {
-                require_decider(actor, &roles, "this activity")
-            }
-        }
         A::DecideGo | A::DecideGoWithConditions | A::DecideNoGo => {
-            require_role(actor, &target_checkpoint(def, request)?.by)
-        }
-        A::ReopenPhase | A::ReopenCheckpoint => {
-            // While the process waits for its final validation, the completing role
-            // can reopen a phase or checkpoint too.
-            let completion_role = (process_status(def, state) == ProcessStatus::ToValidate)
-                .then(|| def.completion.as_ref().and_then(|c| c.by.as_deref()))
-                .flatten();
-            if completion_role.is_some_and(|r| actor.roles.contains(r)) {
+            let by = &target_checkpoint(def, request)?.by;
+            if holds_one(actor, by) {
                 return Ok(());
             }
-            require_downstream_deciders(def, state, key, actor)
+            denied(
+                format!("Only a member of {} can decide.", listed(by)),
+                DenialReason::RoleRequired,
+                by,
+            )
         }
-        A::CompleteProcess => {
-            let roles: Vec<String> = def
-                .completion
-                .as_ref()
-                .and_then(|c| c.by.clone())
-                .into_iter()
-                .collect();
-            require_role(actor, &roles)
+        A::ReopenCheckpoint => {
+            let by = &target_checkpoint(def, request)?.by;
+            if actor.is_owner || holds_one(actor, by) {
+                return Ok(());
+            }
+            denied(
+                format!(
+                    "Only a member of {}, who decides this checkpoint, or a project Owner can do this.",
+                    listed(by)
+                ),
+                DenialReason::DeciderRequired,
+                by,
+            )
         }
-        A::ValidatePhase
-        | A::SkipPhase
-        | A::StartActivity
-        | A::CancelActivity
+        A::StartActivity
         | A::FinishActivity
+        | A::SkipActivity
+        | A::ReopenActivity
         | A::LinkDeliverable => Ok(()),
     }
 }
@@ -1195,38 +917,21 @@ pub fn apply_action(
     use ActionKind as A;
     check_request(request)?;
     check_action(def, state, request)?;
-    check_actor(def, state, request, actor)?;
+    check_actor(def, request, actor)?;
     let mut next = state.clone();
     let key = request.target.clone().unwrap_or_default();
     match request.action {
-        A::StartActivity
-        | A::CancelActivity
-        | A::FinishActivity
-        | A::ValidateActivity
-        | A::ReopenActivity
-        | A::SkipActivity => {
-            let entry = next.activities.entry(key.clone()).or_default();
-            match request.action {
-                A::StartActivity => entry.status = ActivityProgress::InProgress,
-                A::CancelActivity => entry.status = ActivityProgress::Todo,
-                A::FinishActivity => {
-                    entry.status = ActivityProgress::Done;
-                    entry.validated_by = None;
-                }
-                A::ValidateActivity => {
-                    entry.status = ActivityProgress::Done;
-                    entry.validated_by = Some(actor.user.to_owned());
-                }
-                A::ReopenActivity => {
-                    entry.status = ActivityProgress::InProgress;
-                    entry.validated_by = None;
-                }
-                // The arm only lets activity actions in: what is left is a skip.
-                _ => entry.status = ActivityProgress::Skipped,
-            }
-        }
-        A::ValidatePhase => {
-            next.phases.entry(key).or_default().decision = Some(PhaseDecision::Validated);
+        A::StartActivity | A::FinishActivity | A::SkipActivity | A::ReopenActivity => {
+            let entry = next.activities.entry(key).or_default();
+            entry.status = match request.action {
+                A::StartActivity => ActivityProgress::InProgress,
+                A::FinishActivity => ActivityProgress::Done,
+                A::SkipActivity => ActivityProgress::Skipped,
+                // A finished activity goes back to work; a skipped one to do, shown in
+                // progress when a deliverable of it is already there.
+                _ if entry.status == ActivityProgress::Done => ActivityProgress::InProgress,
+                _ => ActivityProgress::Todo,
+            };
         }
         A::DecideGo | A::DecideGoWithConditions | A::DecideNoGo => {
             let details = request.decision.clone().unwrap_or_default();
@@ -1257,19 +962,9 @@ pub fn apply_action(
             next.checkpoints
                 .insert(key, CheckpointState { decision, record });
         }
-        A::SkipPhase => {
-            next.phases.entry(key).or_default().decision = Some(PhaseDecision::Skipped);
-        }
-        A::ReopenPhase | A::ReopenCheckpoint => {
-            // Dependents lock again; their decisions are cancelled, kept in the journal.
-            for dependent in def.dependents(&key).into_iter().chain([key]) {
-                next.phases.remove(&dependent);
-                next.checkpoints.remove(&dependent);
-            }
-            next.completion = None;
-        }
-        A::CompleteProcess => {
-            next.completion = Some(CompletionState::Done);
+        // The cancelled decision stays in the journal; the decisions after it stand.
+        A::ReopenCheckpoint => {
+            next.checkpoints.remove(&key);
         }
         A::LinkDeliverable => {
             next.deliverables.entry(key).or_default().document_id = request.document_id.clone();
