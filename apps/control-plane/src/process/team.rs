@@ -143,13 +143,20 @@ pub(super) async fn list_processes(
     let items = rows
         .into_iter()
         .map(|row| {
-            let report =
-                fred_business_process::process::parse_process(&row.draft_yaml, ProcessScope::Team);
-            let (phases, agents) = report.definition.as_ref().map_or((0, 0), |def| {
-                let refs: std::collections::BTreeSet<&str> =
-                    def.agent_refs().into_iter().map(|(_, r)| r).collect();
-                (count(def.phases.len()), count(refs.len()))
-            });
+            // The draft's structure; a draft that does not read shows the published
+            // version's rather than an empty process (its "to fix" flag says why).
+            let structure = |yaml: &str| {
+                let report =
+                    fred_business_process::process::parse_process(yaml, ProcessScope::Team);
+                report.definition.map(|def| {
+                    let refs: std::collections::BTreeSet<&str> =
+                        def.agent_refs().into_iter().map(|(_, r)| r).collect();
+                    (count(def.phases.len()), count(refs.len()))
+                })
+            };
+            let (phases, agents) = structure(&row.draft_yaml)
+                .or_else(|| row.published_yaml.as_deref().and_then(structure))
+                .unwrap_or_default();
             ProcessSummary {
                 id: row.id,
                 key: row.key,
