@@ -174,6 +174,9 @@ l'agent est prioritaire. Un agent qui a son propre template sans ZIP n'a pas
 de bibliothèque d'entreprise. Un agent qui hérite de son template peut
 utiliser la bibliothèque de la plateforme. Le template et le ZIP partagent
 une limite totale de 64 Mio.
+Le template détermine combien d'images tiennent sur chaque slide. Une slide
+composée seulement d'images et d'un titre facultatif peut se poursuivre sur
+plusieurs slides si elle manque d'emplacements.
 
 **Utiliser un modèle de vision** — le modèle de vision configuré dans
 Knowledge Flow regarde chaque slide du template pour la nommer et comprendre

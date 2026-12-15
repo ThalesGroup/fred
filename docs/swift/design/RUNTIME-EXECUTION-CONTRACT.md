@@ -8036,6 +8036,8 @@ active library. A worker can accept the previous rules version when it still
 understands its inputs.
 
 The managed turn reads the effective catalogue and only the packs that hold
-the requested images. The deck's stored plan records its published workspace
+the requested images. When a slide with only pictures and an optional title
+does not fit, the builder can continue it on up to six compatible slides in
+image order. The deck's stored plan records its published workspace
 path and the hashes of its library images. A targeted edit recovers those
 images from the published deck if the effective library has changed.

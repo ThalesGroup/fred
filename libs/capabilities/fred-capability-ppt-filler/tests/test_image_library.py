@@ -62,9 +62,12 @@ from fred_sdk.contracts.capability.preparation import (
     PreparationWork,
 )
 from fred_sdk.contracts.runtime import RuntimeServices
+from langchain_core.messages import HumanMessage
 from port_fakes import FakeWorkspace
 from pptx import Presentation
+from pptx.shapes.autoshape import Shape
 from pptx.shapes.picture import Picture
+from story_tools import answered
 
 
 def _jpeg() -> bytes:
@@ -254,6 +257,7 @@ def _ctx(
     *,
     own_template: bool = False,
     own_images: bool = False,
+    validate_plan: bool = False,
     workspace=None,
 ):
     return CapabilityContext(
@@ -265,6 +269,7 @@ def _ctx(
         config=PptBuilderConfig(
             template_sha256="a" * 64 if own_template else None,
             images_sha256="b" * 64 if own_images else None,
+            validate_plan=validate_plan,
         ),
         turn_options=EmptyModel(),
         services=RuntimeServices(
@@ -343,6 +348,76 @@ async def test_build_places_a_library_image_by_its_path(monkeypatch):
         if isinstance(shape, Picture)
     ]
     assert pictures
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("validate_plan", [False, True])
+async def test_build_continues_an_image_only_slide_that_exceeds_its_picture_slots(
+    monkeypatch,
+    validate_plan: bool,
+):
+    async def _no_pdf(_bytes: bytes, *, suffix: str, **_options):
+        return None
+
+    monkeypatch.setattr(tools_mod, "convert_office_bytes_to_pdf", _no_pdf)
+    template = build_showcase_template()
+    inventory = analyze_template(template).inventory
+    assert inventory is not None
+    images = {f"pictos/icon-{i}.png": png_bytes(20 + i, 10) for i in range(5)}
+    illustration = png_bytes(40, 20)
+    workspace = FakeWorkspace()
+    bound = _Bound(library=_zip({**images, "site.png": illustration}))
+    ctx = _ctx(bound, workspace=workspace, validate_plan=validate_plan)
+
+    async def load() -> bytes:
+        return template
+
+    build = cast(Any, build_builder_tools(ctx, load, inventory)[0])
+    text, result = await build.coroutine(
+        slides=[
+            {"kind": "cover", "title": "Image library", "subtitle": "Examples"},
+            {
+                "kind": "image_text",
+                "title": "Pictograms (1/2)",
+                "image": "pictos/icon-0",
+                "images": [path.removesuffix(".png") for path in images],
+            },
+            {"kind": "image_text", "title": "Illustration", "image": "site"},
+        ]
+    )
+    if validate_plan:
+        assert json.loads(text.splitlines()[-1])["slides"] == 7
+        assert "7. image_text — Illustration" in text
+        assert not workspace.writes
+        history = answered(text) + [
+            HumanMessage(content="OK, build it with the site title")
+        ]
+        build = cast(
+            Any, build_builder_tools(ctx, load, inventory, history=lambda: history)[0]
+        )
+    else:
+        assert not result.is_error, text
+        assert "its 5 images continue on 4 more" in text
+        build = cast(Any, build_builder_tools(ctx, load, inventory)[0])
+    text, result = await build.coroutine(
+        changes=[{"op": "edit", "slide": 7, "field": "title", "value": "The site"}]
+    )
+    assert not result.is_error, text
+    deck = Presentation(io.BytesIO(workspace.writes[-1]["content"]))
+    for slide in list(deck.slides)[1:6]:
+        assert "Pictograms (1/2)" in [
+            shape.text for shape in slide.shapes if isinstance(shape, Shape)
+        ]
+    assert "The site" in [
+        shape.text for shape in deck.slides[6].shapes if isinstance(shape, Shape)
+    ]
+    pictures = [
+        [shape.image.blob for shape in slide.shapes if isinstance(shape, Picture)]
+        for slide in deck.slides
+    ]
+    assert [slide for slide in pictures if slide] == [
+        [picture] for picture in (*images.values(), illustration)
+    ]
 
 
 def test_an_svg_is_sanitised_and_rasterised_with_its_source_kept():

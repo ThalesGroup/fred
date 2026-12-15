@@ -106,6 +106,7 @@ from fred_capability_ppt_filler.builder.image_library import (
 )
 from fred_capability_ppt_filler.builder.models import (
     SLIDE_KINDS,
+    Pattern,
     SlideKind,
     TemplateInventory,
 )
@@ -1294,11 +1295,11 @@ def _evaluate(
 
 
 def _proposal(
-    plan: DeckPlan, assignment: Assignment, can_ask: bool = False
+    plan: DeckPlan, patterns: Sequence[Optional[Pattern]], can_ask: bool = False
 ) -> tuple[str, ToolInvocationResult]:
     """The bare outline for the user to validate: no notes, so the model has
     nothing to relay but the outline; the delivery tells what was adapted."""
-    kinds = [p.kind if p else None for p in assignment.patterns]
+    kinds = [p.kind if p else None for p in patterns]
     payload = {
         "status": "plan_proposed",
         "slides": len(plan.slides),
@@ -1822,7 +1823,9 @@ def _description(
         + REPEAT_LAYOUT_HINT
         + rules
         + " A slide holds only the fields its kind lists below (no subtitle on a kind that lists "
-        "none, item numbers only where listed). Respect the limits below: a slide is not "
+        "none, item numbers only where listed). A variant marked `images×N` needs exactly N images. "
+        "Use `image` for a single picture and spread extra pictures across slides with matching "
+        "image zones. Respect the limits below: a slide is not "
         "a document. If a slide fits no slide of the template, nothing is built and the result lists, per "
         "slide, what to change: apply it with `changes`. The result is shown to the user automatically; "
         "never write a download link. Each call's deck replaces the previous one.\n"
@@ -2093,13 +2096,15 @@ def build_builder_tools(
             refused(plan)
             return _variety_revision(repeats, assignment)
         if proposing:
-            proposed = plan.model_copy(update={"proposed": True, "delivered": False})
+            proposal, patterns, _ = assignment.deck(plan, for_proposal=True)
+            proposed = proposal.model_copy(
+                update={"proposed": True, "delivered": False}
+            )
             turn_base[:] = [proposed]
             await plans.write(proposed)
-            return _proposal(plan, assignment, can_ask())
+            return _proposal(proposed, patterns, can_ask())
 
-        # Stored as delivered: a split list's parts become slides of their own,
-        # so the file, the model and later `changes` share one numbering.
+        # A continuation is saved as a slide of its own, so `changes` use file numbering.
         deck, patterns, numbers = assignment.deck(plan)
         deck = deck.model_copy(
             update={

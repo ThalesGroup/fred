@@ -161,6 +161,8 @@ files and their reasons after preparation. Name the pictogram or picture you
 want when you ask for a deck. The agent's ZIP takes precedence. An agent with
 its own template and no ZIP has no company library. An agent that inherits its
 template can use the platform library. The template and ZIP share a 64 MiB limit.
+The template determines how many pictures fit on each slide. A slide with just
+pictures and an optional title can continue across slides when it runs out of slots.
 
 **Use a vision model** — Knowledge Flow's configured vision model looks at
 each template slide to name it and understand what it is for. When that model

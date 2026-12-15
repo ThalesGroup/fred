@@ -1146,11 +1146,14 @@ class SlidePlan(BaseModel):
     items: List[PlanItem] = Field(default_factory=list)
     image: Optional[str] = Field(
         default=None,
-        description="document_id of the slide's image, from list_presentation_images.",
+        description="One image path or document ID from list_presentation_images. "
+        "Use this field for a variant marked images×1.",
     )
     images: List[str] = Field(
         default_factory=list,
-        description="document_ids for a pattern with several image zones, in order.",
+        description="Image paths or document IDs from list_presentation_images, in order. "
+        "Use this field only for a variant with multiple image zones. Fill all N slots "
+        "shown by images×N, counting any picture in the singular field.",
     )
     table: Optional[PlanTable] = Field(
         default=None,
@@ -1343,6 +1346,11 @@ def has_content(slide: SlidePlan) -> bool:
         or bool(slide_charts(slide))
         or bool(slide.email or slide.phone)
     )
+
+
+def slide_images(slide: SlidePlan) -> List[str]:
+    """The slide's own pictures in placement order, with the hero picture first."""
+    return list(dict.fromkeys(([slide.image] if slide.image else []) + slide.images))
 
 
 def named_charts(slide: SlidePlan) -> List[Tuple[str, PlanChart]]:

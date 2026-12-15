@@ -80,6 +80,7 @@ from fred_capability_ppt_filler.builder.plan import (
     has_content,
     shown_charts,
     slide_charts,
+    slide_images,
     takeaway_aside,
 )
 from fred_capability_ppt_filler.fill import BuildNoteCode, BuiltSlide
@@ -1850,11 +1851,7 @@ class _Renderer:
         text = _assign_text(pattern, plan, lost, (self.width, self.height))
         image_ids: Dict[str, Optional[str]] = {}
         zmap = _ZoneMap(pattern)
-        # Both fields are offered, so a model names the hero picture in `image`
-        # and the rest in `images`; taking one or the other dropped the hero.
-        plan_images = list(
-            dict.fromkeys(([plan.image] if plan.image else []) + list(plan.images))
-        )
+        plan_images = slide_images(plan)
         for zone, image_id in zip(zmap.images, plan_images + [None] * len(zmap.images)):
             image_ids[zone.key] = image_id
         if len(plan_images) > len(zmap.images):
