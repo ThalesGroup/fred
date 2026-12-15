@@ -275,6 +275,53 @@ async def test_interactive_callback_and_refresh_cross_replicas(oauth_pods):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("server_id", "issuer", "expected_token"),
+    [("tickets", None, "alice"), ("docs", WORKFORCE, f"alice:{GATEWAY}/docs/mcp")],
+)
+async def test_key_change_offers_reauthorization(
+    oauth_pods, tmp_path: Path, server_id: str, issuer: str | None, expected_token: str
+):
+    original, _, endpoints = oauth_pods
+    server = original.servers[server_id]
+
+    async def authorize(pod: MCPOAuthService) -> None:
+        redirect, state, browser = await pod.start("alice", WORKFORCE, server, "/chat")
+        endpoints.nonce = parse_qs(urlsplit(redirect).query).get("nonce", [None])[0]
+        await pod.finish(state, browser, "alice", issuer)
+
+    await authorize(original)
+    assert await original.token("alice", server) == expected_token
+    _, pending_state, pending_browser = await original.start(
+        "alice", WORKFORCE, server, "/chat"
+    )
+
+    engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'oauth.db'}")
+    rotated = MCPOAuthService(
+        original.settings,
+        [server],
+        MCPOAuthStore(engine, Fernet(Fernet.generate_key())),
+        original.protocol.client,
+        uid_claim=original.uid_claim,
+        generic_oidc=original.generic_oidc,
+    )
+    try:
+        assert not await rotated.connected("alice", server)
+        with pytest.raises(OAuthConnectionRequired):
+            await rotated.token("alice", server)
+        with pytest.raises(OAuthDenied, match="The OAuth callback expired"):
+            await rotated.finish(pending_state, pending_browser, "alice", issuer)
+        assert await original.connected("alice", server)
+
+        await authorize(rotated)
+        assert await rotated.connected("alice", server)
+        assert await rotated.token("alice", server) == expected_token
+        assert not await original.connected("alice", server)
+    finally:
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
 async def test_interactive_scope_without_issuer_advertisement(oauth_pods):
     first, _, endpoints = oauth_pods
     endpoints.issuer_scopes = None

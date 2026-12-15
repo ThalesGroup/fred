@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from uuid import uuid4
 
 import sqlalchemy as sa
-from cryptography.fernet import Fernet
+from cryptography.fernet import Fernet, InvalidToken
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.ext.asyncio import AsyncEngine
@@ -40,6 +40,15 @@ class MCPOAuthStore:
         self._engine = engine
         self._cipher = cipher
 
+    def _decrypt(self, payload: bytes | None) -> bytes | None:
+        if not payload:
+            return None
+        try:
+            return self._cipher.decrypt(payload)
+        except InvalidToken:
+            # A retired key means the grant or callback needs a new authorization.
+            return None
+
     async def get(self, key: str) -> OAuthRecord | None:
         """Read the current binding, including its revision for a later update."""
         async with self._engine.connect() as conn:
@@ -50,7 +59,7 @@ class MCPOAuthStore:
             return None
         return OAuthRecord(
             row.revision,
-            self._cipher.decrypt(row.payload) if row.payload else None,
+            self._decrypt(row.payload),
             row.lease_until,
         )
 
@@ -73,7 +82,7 @@ class MCPOAuthStore:
                 ).one()
         return OAuthRecord(
             current.revision,
-            self._cipher.decrypt(current.payload) if current.payload else None,
+            self._decrypt(current.payload),
             current.lease_until,
         )
 
@@ -107,7 +116,7 @@ class MCPOAuthStore:
                 .returning(records.c.payload)
             )
             payload = result.scalar_one_or_none()
-        return self._cipher.decrypt(payload) if payload else None
+        return self._decrypt(payload)
 
     async def claim(self, key: str, revision: str, lease_seconds: float) -> str | None:
         """Claim a bounded refresh lease without holding a database connection during HTTP."""

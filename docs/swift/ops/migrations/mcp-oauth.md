@@ -40,6 +40,12 @@ variables from deployment secrets. All runtime replicas need the same
 encryption key in Fernet format. The optional enterprise block is shared by
 the MCP entries using `id_jag`.
 
+When changing the key, restart all replicas that share the OAuth store with
+the same new value before starting new authorization flows. The composer
+offers authorization again for connections encrypted with the previous key.
+The runtime replaces the credentials once authorization succeeds. Users
+restart any authorization flow opened before the key change.
+
 In `applications.fred-agents.mcp_catalog_external.servers`, set
 `auth_mode: oauth` and provide an issuer and client registration for the URL.
 For a directly launched runtime, use the same `mcp_catalog_external` block in
