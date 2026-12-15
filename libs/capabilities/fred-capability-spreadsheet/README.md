@@ -70,10 +70,11 @@ Design discussion: [issue #3208](https://github.com/ThalesGroup/fred/issues/3208
   are named `-v2`, `-v3`, and the chat marks the latest version.
 - The workbook records the requesting user's display name as its author and
   last modifier, falling back to their user ID when no display name is available.
-- The file and a JSON preview (first 500 rows per sheet, totals computed for
-  display) are written through `RuntimeServices.workspace_fs`; the chat shows a
+- The file and a JSON preview (up to 2,000 rows per sheet and computed totals)
+  are written through `RuntimeServices.workspace_fs`. The chat shows a
   `spreadsheet_preview` card that opens a read-only side panel, or a download
-  chip when the preview could not be stored. No config or router.
+  chip when the preview could not be stored. The side panel reveals preview
+  rows in groups of 500.
 
 `tools()` only, so it works on ReAct, Deep and Graph agents. Admin-gated: a
 platform administrator opens it per team.

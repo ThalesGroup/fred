@@ -364,7 +364,7 @@ describe("SpreadsheetPane", () => {
     }
   });
 
-  it("leaves space for text across both kinds of merge when fitting the whole sheet", async () => {
+  it("uses authored heights and fits dimensions occupied only by merged cells", async () => {
     state.load = {
       status: "ready",
       preview: {
@@ -374,17 +374,17 @@ describe("SpreadsheetPane", () => {
             name: "Merged",
             columns: Array.from({ length: 2 }, () => ({ header: "", type: "text" as const })),
             has_header: false,
-            rows: [["Wide heading"], ["Tall\nmerge", "B"], [null, "C"]],
+            rows: [["Wide heading"], ["Tall\nmerge"], []],
             row_count: 3,
             totals: null,
             layout: {
               merges: [
                 [1, 0, 1, 1],
-                [2, 0, 3, 0],
+                [2, 0, 3, 1],
               ],
               styles: { "2:0": { wrap: true } },
-              column_widths: [14, 14],
-              row_heights: {},
+              column_widths: [100, 100],
+              row_heights: { 1: 9, 2: 100, 3: 100 },
             },
           },
         ],
@@ -392,7 +392,15 @@ describe("SpreadsheetPane", () => {
     };
     await render();
     const table = container.querySelector("table")!;
+    const heading = table.querySelector<HTMLElement>('[data-cell="1:0"]')!;
+    const merged = table.querySelector<HTMLElement>('[data-cell="2:0"] > span')!;
+    expect(heading.closest("tr")?.style.getPropertyValue("--sheet-row-height")).toBe("9pt");
+    expect(heading.firstElementChild?.textContent).toBe("Wide heading");
+    expect(parseFloat(merged.style.getPropertyValue("--sheet-row-height"))).toBeCloseTo(266.67);
     vi.spyOn(table, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, parseFloat(table.style.width) * 8, 160));
+    for (const row of table.querySelectorAll<HTMLTableRowElement>("[data-sheet-row]")) {
+      vi.spyOn(row, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 200, 133));
+    }
     const measure = vi.spyOn(HTMLTableElement.prototype, "getBoundingClientRect").mockImplementation(function (
       this: HTMLTableElement,
     ) {
@@ -417,6 +425,55 @@ describe("SpreadsheetPane", () => {
     }
   });
 
+  it("reveals more rows in place and preserves a merge across the initial 500 rows", async () => {
+    state.load = {
+      status: "ready",
+      preview: {
+        version: 1,
+        sheets: [
+          {
+            name: "Long sheet",
+            columns: [{ header: "", type: "text" }],
+            has_header: false,
+            rows: Array.from({ length: 503 }, (_, index) => [
+              index === 500 || index === 501 ? null : `Line ${index + 1}`,
+            ]),
+            row_count: 503,
+            totals: null,
+            layout: {
+              merges: [[500, 0, 502, 0]],
+              styles: {},
+              column_widths: [14],
+              row_heights: {},
+            },
+          },
+          preview.sheets[1],
+        ],
+      },
+    };
+    await render();
+    const table = () => container.querySelector("table")!;
+    const rowCount = () => table().querySelectorAll("tbody tr").length;
+    const mergedCell = () => table().querySelector<HTMLTableCellElement>('[data-cell="500:0"]')!;
+    const showRows = () =>
+      [...container.querySelectorAll("button")].find((button) => text(button) === "capability.spreadsheet.showRows");
+    expect(rowCount()).toBe(500);
+    expect(mergedCell().rowSpan).toBe(1);
+    showRows()!.focus();
+    await act(async () => showRows()!.click());
+    expect(rowCount()).toBe(503);
+    expect(mergedCell().rowSpan).toBe(3);
+    expect(table().querySelector('[data-cell="503:0"]')?.textContent).toBe("Line 503");
+    expect(showRows()).toBeUndefined();
+    expect(document.activeElement).toBe(table().querySelector('[data-cell="1:0"]'));
+
+    const [long, detail] = container.querySelectorAll<HTMLButtonElement>('[role="tab"]');
+    await act(async () => detail.click());
+    expect(rowCount()).toBe(1);
+    await act(async () => long.click());
+    expect(rowCount()).toBe(503);
+  });
+
   it("formats currency, percent and dates in the user's locale and aligns numbers right", async () => {
     await render();
     const first = [...container.querySelectorAll("tbody tr:first-child td")];
@@ -435,6 +492,33 @@ describe("SpreadsheetPane", () => {
     await render();
     expect(cells("tfoot td")).toEqual(["Total", "€1,550.50", "", ""]);
     expect(cells("tfoot th")).toEqual(["4"]);
+  });
+
+  it("keeps a totals-row merge even when part of the sheet is outside the preview", async () => {
+    const sheet = preview.sheets[0];
+    state.load = {
+      status: "ready",
+      preview: {
+        version: 1,
+        sheets: [
+          {
+            ...sheet,
+            row_count: 2_100,
+            totals: ["Total", null, null, null],
+            layout: {
+              merges: [[2_102, 0, 2_102, 1]],
+              styles: {},
+              column_widths: [12, 12, 12, 12],
+              row_heights: {},
+            },
+          },
+        ],
+      },
+    };
+    await render();
+    expect(container.querySelector<HTMLTableCellElement>("tfoot td")?.colSpan).toBe(2);
+    expect(cells("tfoot td")).toEqual(["Total", "", ""]);
+    expect(cells("tfoot th")).toEqual(["2102"]);
   });
 
   it("shows the address of the clicked cell and its unformatted value in the formula bar", async () => {

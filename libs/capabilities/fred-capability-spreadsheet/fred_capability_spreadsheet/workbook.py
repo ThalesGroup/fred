@@ -79,7 +79,7 @@ from fred_capability_spreadsheet.layout import (
 MAX_SHEETS = 10
 MAX_CELL_CHARS = 2_000
 MAX_OUTPUT_BYTES = 10 * 1024 * 1024
-MAX_PREVIEW_ROWS = 500
+MAX_PREVIEW_ROWS = 2_000
 
 ColumnType = Literal["text", "number", "integer", "percent", "currency", "date"]
 TotalKind = Literal["sum", "average", "min", "max", "count"]
@@ -307,18 +307,21 @@ class SheetSpec(BaseModel):
         if self.layout is None:
             if not self.columns and any(self.rows):
                 self.layout = LayoutSpec()
-        elif self.columns and self.layout.autofilter is not None:
-            try:
-                declared_filter = parse_rectangle(self.layout.autofilter)
-            except SpreadsheetInputError:
-                return self
-            if declared_filter.bounds() == (
-                0,
-                0,
-                len(self.rows),
-                len(self.columns) - 1,
-            ):
-                self.layout = self.layout.model_copy(update={"autofilter": None})
+        elif self.columns:
+            if self.layout.autofilter is not None:
+                try:
+                    declared_filter = parse_rectangle(self.layout.autofilter)
+                except SpreadsheetInputError:
+                    return self
+                if declared_filter.bounds() == (
+                    0,
+                    0,
+                    len(self.rows),
+                    len(self.columns) - 1,
+                ):
+                    self.layout = self.layout.model_copy(update={"autofilter": None})
+            if self.layout == LayoutSpec():
+                self.layout = None
         return self
 
     @model_validator(mode="before")
@@ -1036,10 +1039,10 @@ def _evaluate(
         for index, node in enumerate(draft.column_formulas):
             if node is None:
                 continue
-            kind = draft.columns[index].type
             for r in range(len(draft.rows)):
                 rows[r][index] = _from_result(
-                    results[(draft.name, r + 2, index + 1)], kind
+                    results[(draft.name, r + 2, index + 1)],
+                    _result_type(draft, r + 2, index + 1),
                 )
         for r, c in draft.cell_formulas:
             rows[r][c] = _from_result(
@@ -1127,12 +1130,11 @@ def _grid(draft: _Draft, language: Language) -> SheetGrid:
 
 
 def _result_type(draft: _Draft, row: int, column: int) -> str:
-    if (
-        draft.layout
-        and draft.layout.styles.get((row - 1, column - 1), {}).get("number_format")
-        == "date"
+    # An explicit number format changes display and keeps the formula's number intact.
+    if draft.layout and "number_format" in draft.layout.styles.get(
+        (row - 1, column - 1), {}
     ):
-        return "date"
+        return "number"
     return draft.columns[column - 1].type
 
 

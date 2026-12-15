@@ -25,8 +25,9 @@ interface Span {
   count: number;
 }
 
-export function clampSize(axis: ResizeAxis, size: number): number {
-  return axis === "column" ? Math.max(4, Math.round(size * 10) / 10) : Math.max(16, Math.round(size));
+export function clampSize(axis: ResizeAxis, size: number, current?: number): number {
+  if (axis === "column") return Math.max(1, Math.round(size * 10) / 10);
+  return Math.max(Math.min(16, current ?? 16), Math.round(size));
 }
 
 export function resizeTarget(target: EventTarget | null) {
@@ -60,16 +61,24 @@ export function readMergeRowSizes(table: HTMLTableElement, row: number, merges: 
   return heights;
 }
 
-export function resizedMergeHeights(merges: Map<number, MergedColumns>, heights: Sizes | undefined) {
+export function resizedMergeHeights(
+  merges: Map<number, MergedColumns>,
+  heights: Sizes | undefined,
+  workbookHeightsPt: Sizes | undefined,
+) {
   const result = new Map<number, Map<number, number>>();
-  if (!heights) return result;
+  if (!heights && !workbookHeightsPt) return result;
+  const heightAt = (row: number) => {
+    const points = workbookHeightsPt?.[row];
+    return heights?.[row] ?? (points === undefined ? undefined : (points * 4) / 3);
+  };
   for (const [top, rowMerges] of merges) {
-    if (heights[top] === undefined) continue;
+    if (heightAt(top) === undefined) continue;
     for (const [column, [start, left, bottom]] of rowMerges) {
       if (start !== top || left !== column || bottom === top) continue;
       let total = 0;
       for (let row = top; row <= bottom; row++) {
-        const height = heights[row];
+        const height = heightAt(row);
         if (height === undefined) {
           total = 0;
           break;
@@ -85,25 +94,24 @@ export function resizedMergeHeights(merges: Map<number, MergedColumns>, heights:
   return result;
 }
 
-function growSpan(axis: ResizeAxis, sizes: Sizes, defaults: Sizes, { start, count }: Span, required: number) {
+function growSpan(axis: ResizeAxis, sizes: Sizes, { start, count }: Span, required: number) {
   const end = start + count;
   let total = 0;
-  for (let index = start; index < end; index++) total += sizes[index] ?? defaults[index] ?? 0;
+  const minimum = clampSize(axis, 0);
+  for (let index = start; index < end; index++) {
+    sizes[index] ??= minimum;
+    total += sizes[index];
+  }
   if (total >= required) return;
   const precision = axis === "column" ? 10 : 1;
   const extra = (required - total) / count;
   for (let index = start; index < end; index++) {
-    const size = (sizes[index] ?? defaults[index] ?? 0) + extra;
+    const size = (sizes[index] ?? minimum) + extra;
     sizes[index] = clampSize(axis, Math.ceil(size * precision) / precision);
   }
 }
 
-export function fitColumns(
-  table: HTMLTableElement,
-  pixelsPerCharacter: number,
-  defaults: Sizes,
-  column?: number,
-): Sizes {
+export function fitColumns(table: HTMLTableElement, pixelsPerCharacter: number, column?: number): Sizes {
   const widths: Sizes = {};
   if (!pixelsPerCharacter || !table.parentElement) return widths;
   const document = table.ownerDocument;
@@ -146,7 +154,7 @@ export function fitColumns(
     else merged.push({ start: span.start, count: span.count, required });
   }
   measurement.remove();
-  for (const span of merged) growSpan("column", widths, defaults, span, span.required);
+  for (const span of merged) growSpan("column", widths, span, span.required);
   return widths;
 }
 
@@ -195,9 +203,8 @@ export function fitRows(table: HTMLTableElement): Sizes {
       if (count === 1) tallest = Math.max(tallest, required);
       else if (required) merged.push({ start, count, required });
     }
-    const size = tallest ? clampSize("row", tallest) : row.getBoundingClientRect().height;
-    if (size) heights[start] = size;
+    if (tallest) heights[start] = clampSize("row", tallest);
   }
-  for (const span of merged) growSpan("row", heights, heights, span, span.required);
+  for (const span of merged) growSpan("row", heights, span, span.required);
   return heights;
 }

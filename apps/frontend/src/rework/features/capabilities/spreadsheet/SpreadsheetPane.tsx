@@ -32,6 +32,7 @@ import {
 } from "react";
 import { flushSync } from "react-dom";
 import { useTranslation } from "react-i18next";
+import Button from "@shared/atoms/Button/Button";
 import Icon from "@shared/atoms/Icon/Icon";
 import IconButton from "@shared/atoms/IconButton/IconButton";
 import { Spinner } from "@shared/atoms/Spinner/Spinner";
@@ -84,6 +85,7 @@ interface ResizeDrag {
 }
 
 const cx = (...names: (string | false | undefined)[]) => names.filter(Boolean).join(" ") || undefined;
+const ROW_BATCH_SIZE = 500;
 
 const MOVES: Record<string, [number, number]> = {
   ArrowUp: [-1, 0],
@@ -188,14 +190,14 @@ const GridRow = memo(function GridRow({
   resizeLabel,
 }: GridRowProps) {
   const Cell = header ? "th" : "td";
+  const workbookHeight = layout?.row_heights[row];
+  const rowHeight = height !== undefined ? `${height}px` : workbookHeight ? `${workbookHeight}pt` : undefined;
   const rowStyle =
-    height !== undefined
-      ? ({ height: `${height}px`, "--sheet-row-height": `${height}px` } as CSSProperties)
-      : { height: layout?.row_heights[row] ? `${layout.row_heights[row]}pt` : undefined };
+    rowHeight === undefined ? undefined : ({ height: rowHeight, "--sheet-row-height": rowHeight } as CSSProperties);
   return (
     <tr className={className} data-sheet-row={row} style={rowStyle}>
       <th scope="row" aria-label={String(row)} className={cx(styles.rowHead, selectedColumn >= 0 && styles.headActive)}>
-        {height === undefined ? row : <span className={styles.rowSizedText}>{row}</span>}
+        {rowHeight === undefined ? row : <span className={styles.rowSizedText}>{row}</span>}
         <ResizeHandle axis="row" index={row} label={resizeLabel} focusable={selectedColumn >= 0} />
       </th>
       {cells.map((text, index) => {
@@ -209,7 +211,7 @@ const GridRow = memo(function GridRow({
           column = { width, wrap: column.wrap };
         }
         const mergeHeight = mergeHeights?.get(index);
-        const clipText = mergeHeight !== undefined || (height !== undefined && (!merge || merge[0] === merge[2]));
+        const clipText = mergeHeight !== undefined || (rowHeight !== undefined && (!merge || merge[0] === merge[2]));
         const mergeStyle =
           mergeHeight === undefined ? undefined : ({ "--sheet-row-height": `${mergeHeight}px` } as CSSProperties);
         return (
@@ -249,6 +251,8 @@ function SheetGrid({
   panelId,
   tabId,
   sizes,
+  rowLimit,
+  onRowLimitChange,
   onSizesChange,
 }: {
   sheet: SpreadsheetSheet;
@@ -256,6 +260,8 @@ function SheetGrid({
   panelId: string;
   tabId: string;
   sizes?: SheetSizes;
+  rowLimit: number;
+  onRowLimitChange: (limit: number) => void;
   onSizesChange: (axis: ResizeAxis, sizes: Sizes) => void;
 }) {
   const { t } = useTranslation();
@@ -275,7 +281,8 @@ function SheetGrid({
     [],
   );
   const formatted = useMemo(() => formatSheet(sheet, locale), [sheet, locale]);
-  const { rows, totals } = formatted;
+  const { rows: availableRows, totals } = formatted;
+  const rows = useMemo(() => availableRows.slice(0, rowLimit), [availableRows, rowLimit]);
   const widths = sizes?.column;
   const layouts = useMemo(
     () =>
@@ -348,7 +355,7 @@ function SheetGrid({
     if (!drag || drag.pointerId !== event.pointerId) return;
     const position = drag.axis === "column" ? event.clientX : event.clientY;
     const distance = position - drag.start;
-    const size = distance ? clampSize(drag.axis, drag.size + distance / drag.pixelsPerUnit) : drag.size;
+    const size = distance ? clampSize(drag.axis, drag.size + distance / drag.pixelsPerUnit, drag.size) : drag.size;
     if (commit) {
       finishResize(drag);
       if (size !== drag.size) onSizesChange(drag.axis, { ...drag.neighborSizes, [drag.index]: size });
@@ -363,7 +370,7 @@ function SheetGrid({
   const autoFit = (table: HTMLTableElement, { axis, index }: NonNullable<ReturnType<typeof resizeTarget>>) => {
     if (fitFrame.current !== null) return;
     if (axis === "column") {
-      onSizesChange(axis, fitColumns(table, pixelsPerCharacter(table), [], index));
+      onSizesChange(axis, fitColumns(table, pixelsPerCharacter(table), index));
       return;
     }
     const size = fitRow(table, index);
@@ -376,11 +383,7 @@ function SheetGrid({
     if (!table || resizeDrag.current || fitFrame.current !== null) return;
     const fit = () => {
       if (tableRef.current !== table) return;
-      const widths = fitColumns(
-        table,
-        pixelsPerCharacter(table),
-        layouts.map((layout) => layout.width),
-      );
+      const widths = fitColumns(table, pixelsPerCharacter(table));
       // Measure wrapped rows at the new column widths.
       flushSync(() => onSizesChange("column", widths));
       onSizesChange("row", fitRows(table));
@@ -412,10 +415,20 @@ function SheetGrid({
     [shown, t],
   );
   const merged = useMemo(
-    () => indexMerges(sheet.layout?.merges ?? [], shown.length, sheet.columns.length),
-    [sheet.layout, shown.length, sheet.columns.length],
+    () =>
+      indexMerges(
+        sheet.layout?.merges ?? [],
+        rows.length + Number(hasHeader),
+        sheet.columns.length,
+        totals ? totalsRow : undefined,
+      ),
+    [sheet.layout, rows.length, hasHeader, sheet.columns.length, totals, totalsRow],
   );
-  const savedMergeSizes = useMemo(() => resizedMergeHeights(merged, sizes?.row), [merged, sizes?.row]);
+  const workbookHeights = sheet.layout?.row_heights;
+  const savedMergeSizes = useMemo(
+    () => resizedMergeHeights(merged, sizes?.row, workbookHeights),
+    [merged, sizes?.row, workbookHeights],
+  );
   const rowSizing = (row: number) => ({
     height: sizes?.row?.[row],
     mergeHeights: savedMergeSizes.get(row),
@@ -463,8 +476,12 @@ function SheetGrid({
         return;
       }
       const step = direction * (axis === "column" ? 2 : 8);
-      const neighborSizes = axis === "row" ? readMergeRowSizes(event.currentTarget, index, merged) : undefined;
-      onSizesChange(axis, { ...neighborSizes, [index]: clampSize(axis, currentSize(target) + step) });
+      const size = currentSize(target);
+      const next = clampSize(axis, size + step, size);
+      if (next !== size) {
+        const neighborSizes = axis === "row" ? readMergeRowSizes(event.currentTarget, index, merged) : undefined;
+        onSizesChange(axis, { ...neighborSizes, [index]: next });
+      }
       return;
     }
     event.preventDefault();
@@ -507,7 +524,16 @@ function SheetGrid({
     }
     return byRow;
   }, [references, shown, sheet]);
-  const hidden = sheet.row_count - sheet.rows.length;
+  const hidden = sheet.row_count - availableRows.length;
+  const nextRows = Math.min(ROW_BATCH_SIZE, availableRows.length - rows.length);
+  const showMoreRows = () => {
+    if (rows.length + nextRows === availableRows.length) {
+      tableRef.current
+        ?.querySelector<HTMLElement>(`[data-cell="${selected.row}:${selected.column}"]`)
+        ?.focus({ preventScroll: true });
+    }
+    onRowLimitChange(rowLimit + nextRows);
+  };
 
   return (
     <div className={styles.sheet} id={panelId} role="tabpanel" aria-labelledby={tabId}>
@@ -634,6 +660,13 @@ function SheetGrid({
           </div>
         )}
       </div>
+      {nextRows > 0 && (
+        <div className={styles.moreRows}>
+          <Button type="button" color="primary" size="small" variant="text" onClick={showMoreRows} disabled={fitting}>
+            {t("capability.spreadsheet.showRows", { count: nextRows })}
+          </Button>
+        </div>
+      )}
       {hidden > 0 && (
         <p className={styles.note}>
           {t("capability.spreadsheet.moreRows", {
@@ -763,6 +796,7 @@ function SpreadsheetView({ preview, locale }: { preview: SpreadsheetPreview; loc
   const { t } = useTranslation();
   const [selected, setSelected] = useState(0);
   const [sizesBySheet, setSizesBySheet] = useState<Partial<Record<number, SheetSizes>>>({});
+  const [rowLimits, setRowLimits] = useState<Partial<Record<number, number>>>({});
   const baseId = useId();
   const index = preview.sheets[selected] ? selected : 0;
   const sheet = preview.sheets[index];
@@ -779,6 +813,8 @@ function SpreadsheetView({ preview, locale }: { preview: SpreadsheetPreview; loc
           panelId={panelId}
           tabId={tabId(index)}
           sizes={sizesBySheet[index]}
+          rowLimit={rowLimits[index] ?? ROW_BATCH_SIZE}
+          onRowLimitChange={(limit) => setRowLimits((previous) => ({ ...previous, [index]: limit }))}
           onSizesChange={(axis, sizes) =>
             setSizesBySheet((previous) => {
               const sheetSizes = previous[index];

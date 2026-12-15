@@ -395,11 +395,11 @@ def test_preview_total_of_an_empty_numeric_column():
 
 
 def test_preview_caps_rows_but_totals_cover_every_row():
-    count = MAX_PREVIEW_ROWS + 20
+    count = 2_020
     columns = [{"header": "N", "type": "integer", "total": "sum"}]
     rows = [[1] for _ in range(count)]
     sheet = _preview(_sheet(columns=columns, rows=rows))["sheets"][0]
-    assert len(sheet["rows"]) == MAX_PREVIEW_ROWS
+    assert len(sheet["rows"]) == 2_000
     assert sheet["row_count"] == count
     assert sheet["totals"] == [count]
 
@@ -1258,6 +1258,20 @@ def test_formats_a_typed_table_without_losing_its_totals_or_filter(autofilter):
     assert worksheet["B4"].value == "=SUM(B2:B3)"
 
 
+@pytest.mark.parametrize("layout", [{}, {"autofilter": "A1:B2"}])
+def test_noop_typed_layout_keeps_the_same_preview(layout):
+    sheet = _sheet(
+        columns=[
+            {"header": "Note"},
+            {"header": "Amount", "type": "number", "width": 40},
+        ],
+        rows=[["x" * 70, 5]],
+    )
+    plain = build_preview(prepare(_request(sheet)))
+    formatted = build_preview(prepare(_request({**sheet, "layout": layout})))
+    assert json.loads(formatted) == json.loads(plain)
+
+
 def test_percentage_precision_matches_workbook_and_preview():
     prepared = prepare(
         _request(
@@ -1376,3 +1390,31 @@ def test_preview_preserves_excel_value_types_under_a_cell_format_override():
     assert worksheet["B2"].value == 46127
     assert worksheet["C2"].value == datetime(2026, 4, 15)
     assert preview["rows"][0] == ["2026-04-15", 46127, 46127]
+
+
+def test_cell_number_formats_keep_fractional_dates_from_formulas():
+    formula = "=DATE(2024,5,8)+0.5"
+    grid = {
+        "name": "Grid",
+        "rows": [[{"formula": formula}, {"formula": "=MOD(A1,1)"}]],
+        "layout": {"formats": [{"range": "A1", "style": {"number_format": "date"}}]},
+    }
+    table = _sheet(
+        columns=[
+            {"header": "Serial", "type": "date", "formula": formula},
+            {"header": "Day", "type": "date", "formula": formula},
+        ],
+        rows=[[None, None]],
+    )
+    table["layout"] = {
+        "formats": [{"range": "A2", "style": {"number_format": "number"}}]
+    }
+    prepared = prepare(_request(grid, table))
+    workbook = load_workbook(io.BytesIO(build_workbook(prepared)), data_only=True)
+    assert workbook["Grid"]["A1"].value == datetime(2024, 5, 8, 12)
+    assert workbook["Grid"]["B1"].value == 0.5
+    assert workbook["Data"]["A2"].value == 45420.5
+    assert workbook["Data"]["B2"].value == datetime(2024, 5, 8)
+    preview_grid, preview_table = json.loads(build_preview(prepared))["sheets"]
+    assert preview_grid["rows"] == [[45420.5, 0.5]]
+    assert preview_table["rows"] == [[45420.5, "2024-05-08"]]

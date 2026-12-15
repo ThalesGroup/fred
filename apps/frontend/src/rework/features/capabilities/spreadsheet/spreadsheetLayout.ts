@@ -22,11 +22,13 @@ export function indexMerges(
   merges: SpreadsheetMerge[],
   shownRows: number,
   columns: number,
+  totalsRow?: number,
 ): Map<number, MergedColumns> {
-  let remaining = shownRows * columns;
+  let remaining = (shownRows + Number(totalsRow !== undefined)) * columns;
   const rows = new Map<number, MergedColumns>();
   for (const merge of merges) {
-    const [top, left, bottom, right] = merge;
+    const [top, left, last, right] = merge;
+    const bottom = top === totalsRow && last === totalsRow ? last : Math.min(last, shownRows);
     const area = (bottom - top + 1) * (right - left + 1);
     if (
       !merge.every(Number.isSafeInteger) ||
@@ -40,10 +42,11 @@ export function indexMerges(
       continue;
     }
     remaining -= area;
+    const visible: SpreadsheetMerge = bottom === last ? merge : [top, left, bottom, right];
     for (let row = top; row <= bottom; row++) {
       const byColumn = rows.get(row) ?? new Map<number, SpreadsheetMerge>();
       for (let column = left; column <= right; column++) {
-        byColumn.set(column, merge);
+        byColumn.set(column, visible);
       }
       rows.set(row, byColumn);
     }

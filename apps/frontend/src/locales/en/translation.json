@@ -417,6 +417,8 @@
       "unavailable": "Preview unavailable. Download the file to open it.",
       "moreRows_one": "{{formatted}} more row is not shown. Download the file to see it.",
       "moreRows_other": "{{formatted}} more rows are not shown. Download the file to see them all.",
+      "showRows_one": "Show {{count}} more row",
+      "showRows_other": "Show {{count}} more rows",
       "computedOn": "Calculated on {{date}}",
       "card": {
         "aria": "Excel file",
