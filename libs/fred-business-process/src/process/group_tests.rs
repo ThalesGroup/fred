@@ -159,6 +159,76 @@ fn a_group_frames_phases_that_follow_one_another() {
 }
 
 #[test]
+fn groups_cannot_come_after_each_other() {
+    // b1 comes after a1 and a2 after b2: each group is convex, yet neither can be drawn
+    // before the other.
+    let yaml = "schema: 2
+key: crossed
+name: Crossed
+roles:
+  - { key: lead, name: Lead }
+groups:
+  - { key: ga, name: A }
+  - { key: gb, name: B }
+phases:
+  - { key: a1, name: A1, group: ga }
+  - { key: a2, name: A2, group: ga, needs: [b2] }
+  - { key: b1, name: B1, group: gb, needs: [a1] }
+  - { key: b2, name: B2, group: gb }
+";
+    let report = parse_process(yaml, ProcessScope::Team);
+    let crossed: Vec<_> = errors(&report)
+        .into_iter()
+        .filter(|d| d.rule == "group_order_cycle")
+        .collect();
+    assert_eq!(crossed.len(), 2, "{:#?}", report.diagnostics);
+    assert_eq!(crossed[0].path, "groups[0]");
+    assert!(
+        crossed[0].message.contains("group `gb`"),
+        "{:?}",
+        crossed[0]
+    );
+    assert!(
+        !report
+            .diagnostics
+            .iter()
+            .any(|d| d.rule == "group_not_contiguous"),
+        "{:#?}",
+        report.diagnostics
+    );
+    // Groups in order are fine, through a checkpoint in a frame too.
+    let report = parse_process(&yaml.replace(", needs: [b2]", ""), ProcessScope::Team);
+    assert!(errors(&report).is_empty(), "{:#?}", report.diagnostics);
+}
+
+#[test]
+fn a_needs_cycle_is_said_once_not_as_a_broken_group() {
+    // x needs a1 and a1 needs x: the cycle is the error, not a frame broken by x.
+    let yaml = "schema: 2
+key: looped
+name: Looped
+roles:
+  - { key: lead, name: Lead }
+groups:
+  - { key: ga, name: A }
+phases:
+  - { key: a1, name: A1, group: ga, needs: [x] }
+  - { key: a2, name: A2, group: ga, needs: [a1] }
+  - { key: x, name: X, needs: [a1] }
+";
+    let report = parse_process(yaml, ProcessScope::Team);
+    assert!(report.diagnostics.iter().any(|d| d.rule == "needs_cycle"));
+    assert!(
+        !report
+            .diagnostics
+            .iter()
+            .any(|d| d.rule.starts_with("group_")),
+        "{:#?}",
+        report.diagnostics
+    );
+}
+
+#[test]
 fn a_checkpoint_between_two_groups_frames_once() {
     // `joint` decides on a and x; b and y come after it: it would stand in both frames.
     let yaml = "schema: 2

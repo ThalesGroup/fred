@@ -105,7 +105,7 @@ struct ProposeDeliverableLink {
 struct ReadProcessElement {
     /// A group, phase, activity or checkpoint key, a group, phase or activity number
     /// such as "3" or "2.1", or a role key. Write `role:<key>` for a role whose key a
-    /// group, phase, activity or checkpoint also uses.
+    /// group, phase, activity or checkpoint also uses. A key is read before a number.
     #[schema(max_length = 128)]
     key: String,
 }
@@ -1109,6 +1109,10 @@ async fn read_element(
             .map(|role| reading.role_element(&tree, role))
             .ok_or_else(|| unknown_element(&tree, role));
     }
+    // Keys first, then numbers: a group number never hides a phase keyed with digits.
+    if let Some(item) = tree.item(wanted) {
+        return Ok(reading.work_element(&tree, item));
+    }
     if let Some(checkpoint) = def.checkpoint(wanted) {
         // A checkpoint between phases of a group stands in it.
         let mut within = reading.process_guidance();
@@ -1126,18 +1130,19 @@ async fn read_element(
         };
         return Ok(Element::Checkpoint(element));
     }
-    if let Some(laid) = tree
-        .groups()
-        .iter()
-        .find(|g| g.group.key == wanted || g.number() == wanted)
-    {
+    if let Some(laid) = tree.group(wanted) {
         return Ok(reading.group_element(&tree, laid));
     }
-    if let Ok(item) = find_work(&tree, wanted) {
-        return Ok(reading.work_element(&tree, &item));
+    if let Some(role) = def.role(wanted) {
+        return Ok(reading.role_element(&tree, role));
     }
-    def.role(wanted)
-        .map(|role| reading.role_element(&tree, role))
+    if let Some(laid) = tree.groups().iter().find(|g| g.number() == wanted) {
+        return Ok(reading.group_element(&tree, laid));
+    }
+    tree.work()
+        .iter()
+        .find(|item| item.number() == wanted)
+        .map(|item| reading.work_element(&tree, item))
         .ok_or_else(|| unknown_element(&tree, wanted))
 }
 

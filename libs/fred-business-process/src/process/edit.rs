@@ -114,7 +114,8 @@ order (phase 1, activity 1.2, activity 1.2.1). A group takes one number where it
 phase is written and its phases the next level (group 3, phases 3.1 and 3.2, activity \
 3.1.2); write a group's phases one after the other. A group holds at least one phase, and \
 its phases follow one another in the flow: no phase outside it comes after one of them \
-and before another; the checkpoints between them stand inside its frame. Propose a group \
+and before another; the checkpoints between them stand inside its frame. Groups follow \
+one another as blocks: two groups never each come after the other. Propose a group \
 when the person names a stage that spans several phases, or for a long process whose \
 phases fall into a few stages. Activities of one parent run in \
 parallel unless `needs` names the activities beside them they come after: write steps \

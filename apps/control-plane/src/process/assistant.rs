@@ -77,8 +77,8 @@ takes one number and its phases the level below (group 3, phases 3.1 and 3.2); i
 carries a description and guidance for all its phases, and orders nothing: needs \
 alone does. Propose one when the person names a stage spanning several phases; write \
 its phases one after the other, keep no phase outside it between two of its phases, \
-and never leave a group without phases. The checkpoints between its phases stand \
-inside it.
+never leave a group without phases, and never let two groups each come after the \
+other. The checkpoints between its phases stand inside it.
 - A phase without activities is worked on itself: it takes the activity fields \
 (agent, inputs, deliverables) directly. Do not invent a single activity to fill it.
 - Work with activities reads its status from them: put agents, inputs, deliverables \

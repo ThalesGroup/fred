@@ -488,6 +488,7 @@ async fn process_nested_work_is_laid_out_and_read_by_agents() {
 }
 
 /// Phases 2.1 and 2.2 in group 2 with the checkpoint between them; 1 and 3 stand alone.
+/// Phase 1 is keyed `3`: a key is read before a number.
 const GROUPED: &str = "schema: 2
 key: grouped
 name: Grouped
@@ -499,13 +500,13 @@ groups:
     name: Prepare bid
     guidance: One team, one voice.
 phases:
-  - key: qualify
+  - key: \"3\"
     name: Qualify
     deliverables: [{ key: decision, name: Decision }]
   - key: baseline
     name: Baseline
     group: prepare
-    needs: [qualify]
+    needs: [\"3\"]
     activities:
       - { key: solution, name: Solution, deliverables: [{ key: archi, name: Architecture file }] }
   - key: define
@@ -545,7 +546,7 @@ async fn process_groups_number_phases_and_are_read_by_agents() {
     // No folder for the group: its phases stay at the top, numbered within it.
     let work = associated.1["folders"]["work"].clone();
     for (key, name) in [
-        ("qualify", "1 Qualify"),
+        ("3", "1 Qualify"),
         ("baseline", "2.1 Baseline"),
         ("define", "2.2 Define"),
         ("submit", "3 Submit"),
@@ -619,6 +620,13 @@ async fn process_groups_number_phases_and_are_read_by_agents() {
         assert_eq!(phases, ["2.1", "2.2"], "{group}");
         assert_eq!(group["checkpoints"], json!(["bko"]), "{group}");
     }
+    // A key before a number: `3` is the phase keyed so, numbered 1.
+    let keyed = tool("read_process_element", json!({"key": "3"})).await;
+    assert_eq!(
+        (&keyed["kind"], &keyed["number"]),
+        (&json!("phase"), &json!("1")),
+        "{keyed}"
+    );
     // An activity of a group's phase carries the process, the group, then the phase.
     let solution = tool("read_process_element", json!({"key": "2.1.1"})).await;
     let levels: Vec<(&str, Option<&str>)> = solution["within"]

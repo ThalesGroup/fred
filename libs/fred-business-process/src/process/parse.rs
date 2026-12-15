@@ -537,15 +537,19 @@ impl Checker<'_> {
             };
             let members: BTreeSet<&str> = laid.phases.iter().map(|p| p.key.as_str()).collect();
             for (p, phase) in def.phases.iter().enumerate() {
-                if members.contains(phase.key.as_str()) {
+                let upstream = tree.upstream(&phase.key);
+                // A phase in a needs cycle comes before and after its own neighbours:
+                // the cycle is the error, already said.
+                if members.contains(phase.key.as_str()) || reaches_itself(def, &phase.key) {
                     continue;
                 }
-                let upstream = tree.upstream(&phase.key);
-                let before = members.iter().find(|m| upstream.contains(**m));
+                let Some(before) = members.iter().find(|m| upstream.contains(**m)) else {
+                    continue;
+                };
                 let after = members
                     .iter()
-                    .find(|m| tree.upstream(m).contains(phase.key.as_str()));
-                if let (Some(before), Some(after)) = (before, after) {
+                    .find(|m| *m != before && tree.upstream(m).contains(phase.key.as_str()));
+                if let Some(after) = after {
                     self.error(
                         format!("phases[{p}]"),
                         "group_not_contiguous",
@@ -580,6 +584,7 @@ impl Checker<'_> {
                 }
             }
         }
+        self.check_group_order(tree);
         // A checkpoint stands in one frame at most.
         for (c, checkpoint) in def.checkpoints.iter().enumerate() {
             let framing: Vec<&str> = tree
@@ -599,6 +604,76 @@ impl Checker<'_> {
                     ),
                 );
             }
+        }
+    }
+
+    /// Groups follow one another as blocks: one comes after another when one of its
+    /// phases or framed checkpoints has a phase or checkpoint of the other upstream. Two
+    /// groups each after the other cannot both be drawn as one block, whatever the order.
+    fn check_group_order(&mut self, tree: &WorkTree<'_>) {
+        let def = tree.definition();
+        let units: Vec<BTreeSet<&str>> = tree
+            .groups()
+            .iter()
+            .map(|g| {
+                g.phases
+                    .iter()
+                    .map(|p| p.key.as_str())
+                    .chain(g.checkpoints.iter().map(|c| c.key.as_str()))
+                    .collect()
+            })
+            .collect();
+        // A needs cycle already says the flow has no order.
+        if units.iter().flatten().any(|u| reaches_itself(def, u)) {
+            return;
+        }
+        let after = |g: usize, h: usize| {
+            units[g]
+                .iter()
+                .any(|u| tree.upstream(u).iter().any(|up| units[h].contains(up)))
+        };
+        let count = units.len();
+        for g in 0..count {
+            // The groups `g` comes after, directly or not, with the path back to it.
+            let mut came_from: Vec<Option<usize>> = vec![None; count];
+            let mut frontier = vec![g];
+            let mut back = None;
+            while let Some(current) = frontier.pop() {
+                for h in (0..count).filter(|&h| h != current && after(current, h)) {
+                    if h == g {
+                        back = Some(current);
+                        break;
+                    }
+                    if came_from[h].is_none() {
+                        came_from[h] = Some(current);
+                        frontier.push(h);
+                    }
+                }
+                if back.is_some() {
+                    break;
+                }
+            }
+            let Some(mut current) = back else { continue };
+            let mut others = vec![];
+            while current != g {
+                others.push(format!("`{}`", tree.groups()[current].group.key));
+                current = came_from[current].unwrap_or(g);
+            }
+            others.reverse();
+            let key = &tree.groups()[g].group.key;
+            let index = def
+                .groups
+                .iter()
+                .position(|group| &group.key == key)
+                .unwrap_or(g);
+            self.error(
+                format!("groups[{index}]"),
+                "group_order_cycle",
+                format!(
+                    "Group `{key}` comes both before and after group {}: their phases cross through needs. A group is drawn as one block: change the needs, or regroup the phases.",
+                    others.join(", ")
+                ),
+            );
         }
     }
 
