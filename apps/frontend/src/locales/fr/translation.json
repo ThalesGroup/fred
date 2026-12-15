@@ -409,10 +409,16 @@
       "previousSheets": "Feuilles précédentes",
       "nextSheets": "Feuilles suivantes",
       "selectedCell": "Cellule sélectionnée",
+      "resizeColumn": "Redimensionner la colonne {{column}}. Faites glisser le bord ou utilisez les flèches gauche et droite. Maintenez Maj avec une flèche pour passer au séparateur voisin. Double-cliquez ou appuyez sur Entrée pour ajuster au contenu.",
+      "resizeRow": "Redimensionner la ligne {{row}}. Faites glisser le bord ou utilisez les flèches haut et bas. Maintenez Maj avec une flèche pour passer au séparateur voisin. Double-cliquez ou appuyez sur Entrée pour ajuster au contenu.",
+      "fitSheet": "Ajuster toute la feuille à son contenu. Double-cliquez ou appuyez sur Entrée.",
+      "fittingSheet": "Ajustement des colonnes et des lignes...",
       "empty": "Aucun classeur pour l'instant. Demandez à l'agent de créer un fichier Excel.",
       "unavailable": "Aperçu indisponible. Téléchargez le fichier pour l'ouvrir.",
       "moreRows_one": "{{formatted}} ligne de plus n'est pas affichée. Téléchargez le fichier pour la voir.",
       "moreRows_other": "{{formatted}} lignes de plus ne sont pas affichées. Téléchargez le fichier pour tout voir.",
+      "showRows_one": "Afficher {{count}} ligne de plus",
+      "showRows_other": "Afficher {{count}} lignes de plus",
       "computedOn": "Calculé le {{date}}",
       "card": {
         "aria": "Fichier Excel",
@@ -6898,7 +6904,7 @@
         },
         "capabilities": {
           "title": "Capacités de base",
-          "body": "Activez seulement ce dont l'agent a besoin : Pièces jointes pour lire les fichiers de la conversation, Documents de l'équipe pour chercher dans ses ressources... Les capacités imposées par la plateforme restent actives. Vous pouvez modifier leurs réglages. Vous ne trouvez pas une capacité ? Le mode \"Avancé\" les liste toutes. Cliquez ensuite sur Suivant ou ouvrez l'onglet Engagement."
+          "body": "Activez seulement ce dont l'agent a besoin : Pièces jointes pour lire les fichiers de la conversation, Documents de l'équipe pour chercher dans ses ressources... Les capacités imposées par la plateforme restent actives. Vous pouvez modifier leurs réglages. Vous ne trouvez pas une capacité ? Le mode \"Avancé\" les liste toutes. Si Générer un fichier Excel est disponible, activez cette capacité pour essayer un classeur avec un titre fusionné, un en-tête coloré et des lignes et colonnes redimensionnables dans l'aperçu. Cliquez ensuite sur Suivant ou ouvrez l'onglet Engagement."
         },
         "goHome": {
           "title": "Direction l'accueil",

@@ -25,10 +25,11 @@ import io
 import json
 import math
 import re
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime
-from typing import Any, Literal, cast, get_args
+from functools import cached_property
+from typing import Any, Literal, Self, cast, get_args
 
 import xlsxwriter
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -59,14 +60,26 @@ from fred_capability_spreadsheet.formulas import (
     row_template,
     uses_dynamic_arrays,
 )
+from fred_capability_spreadsheet.layout import (
+    BORDER_STYLES,
+    MAX_CELLS,
+    MAX_COLUMNS,
+    MAX_ROWS,
+    PERCENT_FORMAT,
+    TABLE_HEADER_FILL,
+    LayoutSpec,
+    PreparedLayout,
+    SpreadsheetInputError,
+    Style,
+    cell_name,
+    parse_rectangle,
+    prepare_layout,
+)
 
 MAX_SHEETS = 10
-MAX_COLUMNS = 50
-MAX_ROWS = 5_000
-MAX_CELLS = 50_000
 MAX_CELL_CHARS = 2_000
 MAX_OUTPUT_BYTES = 10 * 1024 * 1024
-MAX_PREVIEW_ROWS = 500
+MAX_PREVIEW_ROWS = 2_000
 
 ColumnType = Literal["text", "number", "integer", "percent", "currency", "date"]
 TotalKind = Literal["sum", "average", "min", "max", "count"]
@@ -93,6 +106,7 @@ NUMBER_FORMATS: dict[str, str] = {
     "number": "#,##0.00",
     "integer": "#,##0",
     "currency": "#,##0.00",
+    "percent": "0.00%",
     # Built-in numFmtId 14: Excel shows it as the reader's system short date.
     "date": "mm-dd-yy",
 }
@@ -159,7 +173,7 @@ _LIMIT_HINT = (
 )
 _HEADER_STYLE: dict[str, object] = {
     "bold": True,
-    "bg_color": "#D9D9D9",
+    "bg_color": TABLE_HEADER_FILL,
     "pattern": 1,
     "bottom": 1,
     "bottom_color": "#808080",
@@ -182,10 +196,6 @@ _TOTAL_FUNCTIONS = {
     "max": "MAX",
     "count": "COUNT",
 }
-
-
-class SpreadsheetInputError(ValueError):
-    """The request cannot become a workbook; the message is shown to the model."""
 
 
 class _AmbiguousNumberError(ValueError):
@@ -269,18 +279,50 @@ class SheetSpec(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
     name: str = Field(description="Sheet tab name, at most 31 characters.")
-    columns: list[ColumnSpec] = Field(description="The sheet's columns, in order.")
+    columns: list[ColumnSpec] = Field(
+        default_factory=list,
+        description="Columns of a filterable table (headers in row 1). Omit columns for a free-form sheet.",
+    )
+    layout: LayoutSpec | None = Field(
+        default=None,
+        description="Optional dimensions, static cell formats and native merge ranges.",
+    )
     rows: list[list[CellValue | FormulaValue]] = Field(
         default_factory=list,
         description=(
-            "Data rows; each row has exactly one value per column (null for "
-            "empty, and null for a formula column). A cell formula "
+            "For a table, data starts in row 2; supply one value per column (null "
+            "for blanks and formula columns). For a free-form sheet, rows start at "
+            "A1; include titles, headers and empty rows and use null for blank "
+            "cells. Trailing nulls within each row can be omitted; keep empty rows "
+            "that appear in a visual reference. A cell formula "
             "is an object {formula: '=...'}, never a plain string."
         ),
     )
     # A sheet-level `total` map the model sent, applied to its columns; what could
     # not be applied is refused by `_check_structure`. Hidden and never stored.
     total_errors: SkipJsonSchema[list[str]] = Field(default_factory=list, exclude=True)
+
+    @model_validator(mode="after")
+    def _normalize_layout(self) -> Self:
+        if self.layout is None:
+            if not self.columns and any(self.rows):
+                self.layout = LayoutSpec()
+        elif self.columns:
+            if self.layout.autofilter is not None:
+                try:
+                    declared_filter = parse_rectangle(self.layout.autofilter)
+                except SpreadsheetInputError:
+                    return self
+                if declared_filter.bounds() == (
+                    0,
+                    0,
+                    len(self.rows),
+                    len(self.columns) - 1,
+                ):
+                    self.layout = self.layout.model_copy(update={"autofilter": None})
+            if self.layout == LayoutSpec():
+                self.layout = None
+        return self
 
     @model_validator(mode="before")
     @classmethod
@@ -336,8 +378,8 @@ class CreateSpreadsheetInput(BaseModel):
     sheets: list[SheetSpec] = Field(
         default_factory=list,
         description=(
-            "The whole workbook: one or more sheets (at most 10). Leave it out when "
-            "sending changes."
+            "The whole workbook as an array of sheet objects (at most 10). Set "
+            "file_name and language alongside sheets. Omit sheets when sending changes."
         ),
     )
     changes: list[dict[str, Any]] | None = Field(
@@ -349,7 +391,7 @@ class CreateSpreadsheetInput(BaseModel):
             "edit_column {column, header?, type?, total?, formula?}, "
             "add_rows {rows, after?}, remove_rows {rows|where}, edit_rows "
             "{rows|where, values: {header: value}}, edit_cell {cell: 'C5', value}, "
-            "rename_sheet {name}, add_sheet {sheet: {name, columns, rows}}, "
+            "rename_sheet {name}, add_sheet {sheet: {name, rows, columns?, layout?}}, "
             "remove_sheet, move_rows {rows|where, to_sheet} (a new to_sheet is "
             "created with the same columns). column is a header; rows are row "
             "numbers as in the file (first data row = 2); where is {column, "
@@ -402,6 +444,18 @@ class PreparedSheet:
     # Formula cells by (row index, column index); spills by anchor as (rows, cols).
     cell_formulas: dict[tuple[int, int], Node] = field(default_factory=dict)
     spills: dict[tuple[int, int], tuple[int, int]] = field(default_factory=dict)
+    layout: PreparedLayout | None = None
+
+    @property
+    def first_data_row(self) -> int:
+        return 2 if self.headers else 1
+
+    def style_at(self, r: int, c: int) -> Style | None:
+        return self.layout.styles.get((r, c)) if self.layout else None
+
+    @cached_property
+    def column_widths(self) -> list[float]:
+        return _column_widths(self)
 
 
 @dataclass
@@ -418,6 +472,11 @@ class _Draft:
     # The model's formula texts, parsed once every sheet's layout is known.
     raw_column_formulas: dict[int, str] = field(default_factory=dict)
     raw_cells: dict[tuple[int, int], str] = field(default_factory=dict)
+    layout: PreparedLayout | None = None
+
+    @property
+    def first_data_row(self) -> int:
+        return 2 if self.headers else 1
 
 
 @dataclass(frozen=True)
@@ -444,13 +503,19 @@ def normalize_language(raw: str | None) -> Language:
 
 
 def prepare(
-    request: CreateSpreadsheetInput, now: datetime | None = None
+    request: CreateSpreadsheetInput,
+    now: datetime | None = None,
+    *,
+    repair_merges: bool = False,
 ) -> PreparedWorkbook:
     """Validate the request and convert each value once; `now` feeds TODAY/NOW."""
 
-    _check_structure(request)
+    layouts = _check_structure(request, repair_merges=repair_merges)
     language = normalize_language(request.language)
-    drafts = [_prepare_sheet(sheet) for sheet in request.sheets]
+    drafts = [
+        _prepare_sheet(sheet, layout)
+        for sheet, layout in zip(request.sheets, layouts, strict=True)
+    ]
     _check_model_formulas(drafts)
     evaluator = Evaluator(
         [_grid(draft, language) for draft in drafts], max_rows=MAX_ROWS + 1, now=now
@@ -469,6 +534,7 @@ def _check_model_formulas(drafts: list[_Draft]) -> None:
             len(d.columns),
             len(d.rows),
             any(t is not None for t in d.total_formulas),
+            has_header=bool(d.headers),
         )
         for d in drafts
     ]
@@ -490,14 +556,19 @@ def _check_model_formulas(drafts: list[_Draft]) -> None:
             draft.column_formulas[index] = _checked(
                 text, names, layouts, draft.name, where, max(len(draft.rows) - 1, 0)
             )
+        merge_anchors = (
+            {merge.anchor for merge in draft.layout.merges} if draft.layout else set()
+        )
         for (r, c), text in sorted(draft.raw_cells.items()):
-            where = (
-                f"Sheet '{draft.name}', row {r + 2}, column {c + 1} "
-                f"('{draft.headers[c]}')"
-            )
-            draft.cell_formulas[(r, c)] = _checked(
-                text, names, layouts, draft.name, where, 0
-            )
+            row = r + draft.first_data_row - 1
+            header = f" ('{draft.headers[c]}')" if draft.headers else ""
+            where = f"Sheet '{draft.name}', row {row + 1}, column {c + 1}{header}"
+            node = _checked(text, names, layouts, draft.name, where, 0)
+            if (row, c) in merge_anchors and uses_dynamic_arrays(node):
+                raise SpreadsheetInputError(
+                    f"{where}: put the array formula outside the merged cell."
+                )
+            draft.cell_formulas[(r, c)] = node
 
 
 def _checked(
@@ -738,6 +809,8 @@ def total_notes(prepared: PreparedWorkbook) -> list[str]:
     notes: list[str] = []
     reported = {(id(s), i) for s, i, _ in _manual_total_rows(prepared)}
     for sheet in prepared.sheets:
+        if not sheet.headers:
+            continue
         totals = [i for i, c in enumerate(sheet.columns) if c.total]
         stats: list[tuple[int, str]] = []
         for index in range(sheet.data_rows - 1, -1, -1):
@@ -820,7 +893,10 @@ def _scalar(value: Converted) -> float | str | bool | XLError | None:
     return value
 
 
-def _prepare_sheet(sheet: SheetSpec) -> _Draft:
+def _prepare_sheet(sheet: SheetSpec, layout: PreparedLayout | None) -> _Draft:
+    if not sheet.columns:
+        assert layout is not None
+        return _prepare_grid(sheet, layout)
     headers: list[str] = []
     for index, column in enumerate(sheet.columns, start=1):
         header = _strip_illegal(column.header)
@@ -880,7 +956,53 @@ def _prepare_sheet(sheet: SheetSpec) -> _Draft:
         total_formulas=total_formulas,
         raw_column_formulas=raw_column_formulas,
         raw_cells=raw_cells,
+        layout=layout,
     )
+
+
+def _prepare_grid(sheet: SheetSpec, layout: PreparedLayout) -> _Draft:
+    """Preserve native scalar types in an A1-based sheet without typed columns."""
+    rows: list[list[Converted]] = [[None] * layout.width for _ in range(layout.height)]
+    raw_cells: dict[tuple[int, int], str] = {}
+    for r, row in enumerate(sheet.rows):
+        for c, value in enumerate(row):
+            if isinstance(value, FormulaValue):
+                raw_cells[(r, c)] = value.formula
+                continue
+            number_format = layout.styles.get((r, c), {}).get("number_format")
+            where = f"Sheet '{sheet.name}', cell {cell_name((r, c))}"
+            if isinstance(value, bool):
+                rows[r][c] = value
+            else:
+                rows[r][c] = _convert(value, _grid_type(value, number_format), where)
+    return _Draft(
+        name=sheet.name,
+        columns=[ColumnSpec(header="") for _ in range(layout.width)],
+        headers=[],
+        rows=rows,
+        column_formulas=[None] * layout.width,
+        total_formulas=[None] * layout.width,
+        raw_cells=raw_cells,
+        layout=layout,
+    )
+
+
+def _grid_type(value: CellValue, number_format: str | int | bool | None) -> str:
+    if isinstance(value, (int, float)):
+        return "number"
+    if isinstance(value, str):
+        text = value.strip()
+        if number_format == "date" and re.fullmatch(
+            r"[0-9]{4}-[0-9]{2}-[0-9]{2}", text
+        ):
+            return "date"
+        if (
+            isinstance(number_format, str)
+            and (number_format == "percent" or PERCENT_FORMAT.fullmatch(number_format))
+            and re.fullmatch(r"[+-]?[0-9]+(?:[.,][0-9]+)?\s*%", text)
+        ):
+            return "percent"
+    return "text"
 
 
 def _total_node(column: ColumnSpec, index: int, last_row: int) -> Node:
@@ -907,23 +1029,25 @@ def _evaluate(
     sheets: list[PreparedSheet] = []
     for draft in drafts:
         rows = [list(row) for row in draft.rows]
+        first = draft.first_data_row
         for (name, r, c), value in evaluator.spilled().items():
             if name != draft.name:
                 continue
-            while len(rows) < r - 1:
+            while len(rows) <= r - first:
                 rows.append([None] * len(draft.columns))
-            rows[r - 2][c - 1] = _from_result(value, draft.columns[c - 1].type)
+            rows[r - first][c - 1] = _from_result(value, _result_type(draft, r, c))
         for index, node in enumerate(draft.column_formulas):
             if node is None:
                 continue
-            kind = draft.columns[index].type
             for r in range(len(draft.rows)):
                 rows[r][index] = _from_result(
-                    results[(draft.name, r + 2, index + 1)], kind
+                    results[(draft.name, r + 2, index + 1)],
+                    _result_type(draft, r + 2, index + 1),
                 )
         for r, c in draft.cell_formulas:
             rows[r][c] = _from_result(
-                results[(draft.name, r + 2, c + 1)], draft.columns[c].type
+                results[(draft.name, r + first, c + 1)],
+                _result_type(draft, r + first, c + 1),
             )
         totals = _totals_values(draft, results, language)
         columns = [
@@ -949,10 +1073,11 @@ def _evaluate(
                 data_rows=len(draft.rows),
                 cell_formulas=draft.cell_formulas,
                 spills={
-                    (r - 2, c - 1): (spill.height, spill.width)
+                    (r - first, c - 1): (spill.height, spill.width)
                     for (name, r, c), spill in evaluator.spills.items()
                     if name == draft.name
                 },
+                layout=draft.layout,
             )
         )
     return sheets
@@ -960,15 +1085,16 @@ def _evaluate(
 
 def _grid(draft: _Draft, language: Language) -> SheetGrid:
     has_totals = any(node is not None for node in draft.total_formulas)
-    last_data_row = len(draft.rows) + 1
+    first = draft.first_data_row
+    last_data_row = len(draft.rows) + first - 1
     grid = SheetGrid(
         draft.name,
         len(draft.columns),
-        spill_limit=last_data_row if has_totals else MAX_ROWS + 1,
+        spill_limit=last_data_row if has_totals or not draft.headers else MAX_ROWS + 1,
     )
     for c, header in enumerate(draft.headers, start=1):
         grid.values[(1, c)] = header
-    for r, row in enumerate(draft.rows, start=2):
+    for r, row in enumerate(draft.rows, start=first):
         for c, value in enumerate(row, start=1):
             if value is not None:
                 grid.values[(r, c)] = _scalar(value)
@@ -977,7 +1103,7 @@ def _grid(draft: _Draft, language: Language) -> SheetGrid:
             for r in range(len(draft.rows)):
                 grid.formulas[(r + 2, c)] = FormulaCell(node, rows=r)
     for (r, c), node in draft.cell_formulas.items():  # overrides a column formula
-        grid.formulas[(r + 2, c + 1)] = FormulaCell(node, may_spill=True)
+        grid.formulas[(r + first, c + 1)] = FormulaCell(node, may_spill=True)
     if has_totals:
         totals_row = last_data_row + 1
         label_index = _label_index(draft.columns)
@@ -988,7 +1114,28 @@ def _grid(draft: _Draft, language: Language) -> SheetGrid:
         for c, node in enumerate(draft.total_formulas, start=1):
             if node is not None:
                 grid.formulas[(totals_row, c)] = FormulaCell(node)
+    if draft.layout and draft.layout.merges:
+        for r, c in sorted(draft.layout.covered):
+            key = r + 1, c + 1
+            if key in grid.values or key in grid.formulas:
+                raise SpreadsheetInputError(
+                    f"Sheet '{draft.name}', cell {cell_name((r, c))}: "
+                    "a merge would discard this value or formula. Move it to the top-left cell or change the merge."
+                )
+            grid.merged.add(key)
+        grid.merged.update(
+            (merge.top + 1, merge.left + 1) for merge in draft.layout.merges
+        )
     return grid
+
+
+def _result_type(draft: _Draft, row: int, column: int) -> str:
+    # An explicit number format changes display and keeps the formula's number intact.
+    if draft.layout and "number_format" in draft.layout.styles.get(
+        (row - 1, column - 1), {}
+    ):
+        return "number"
+    return draft.columns[column - 1].type
 
 
 def _from_result(value: object, column_type: str) -> Converted:
@@ -1029,7 +1176,7 @@ def _preview_sheet(sheet: PreparedSheet) -> dict[str, object]:
     columns: list[dict[str, object]] = []
     for column, header, fmt, node, total in zip(
         sheet.columns,
-        sheet.headers,
+        sheet.headers or [""] * len(sheet.columns),
         sheet.formats,
         sheet.column_formulas,
         sheet.total_formulas,
@@ -1052,12 +1199,28 @@ def _preview_sheet(sheet: PreparedSheet) -> dict[str, object]:
     payload: dict[str, object] = {
         "name": sheet.name,
         "columns": columns,
-        "rows": [[_preview_value(v) for v in row] for row in sheet.rows[:shown]],
+        "rows": [
+            [
+                _preview_cell_value(sheet, r + sheet.first_data_row - 1, c, value)
+                for c, value in enumerate(row)
+            ]
+            for r, row in enumerate(sheet.rows[:shown])
+        ],
         "row_count": len(sheet.rows),
         "totals": None
         if sheet.totals is None
-        else [_preview_value(v) for v in sheet.totals],
+        else [
+            _preview_cell_value(sheet, len(sheet.rows) + 1, c, value)
+            for c, value in enumerate(sheet.totals)
+        ],
     }
+    if not sheet.headers:
+        payload["has_header"] = False
+    if sheet.layout:
+        totals = len(sheet.rows) + 1 if sheet.totals is not None else None
+        payload["layout"] = sheet.layout.preview(
+            shown + int(bool(sheet.headers)), totals, sheet.column_widths
+        )
     cell_formulas = _preview_cell_formulas(sheet, shown)
     if cell_formulas:
         payload["cell_formulas"] = cell_formulas
@@ -1070,13 +1233,26 @@ def _preview_cell_formulas(sheet: PreparedSheet, shown: int) -> dict[str, str]:
     out: dict[str, str] = {}
     for (r, c), node in sorted(sheet.cell_formulas.items()):
         if r < shown:
-            out[f"{column_letters(c + 1)}{r + 2}"] = emit(node)
+            out[f"{column_letters(c + 1)}{r + sheet.first_data_row}"] = emit(node)
     for c, node in enumerate(sheet.column_formulas):
         if node is not None and row_template(node, ROW_PLACEHOLDER) is None:
             for r in range(min(shown, sheet.data_rows)):
                 if (r, c) not in sheet.cell_formulas:
                     out[f"{column_letters(c + 1)}{r + 2}"] = emit(node, rows=r)
     return out
+
+
+def _preview_cell_value(
+    sheet: PreparedSheet, row: int, col: int, value: Converted
+) -> str | int | float | None:
+    # Custom formats consume Excel's underlying number, even when it represents a date.
+    if (
+        isinstance(value, date)
+        and (style := sheet.style_at(row, col))
+        and "number_format" in style
+    ):
+        return to_serial(value)
+    return _preview_value(value)
 
 
 def _preview_value(value: Converted) -> str | int | float | None:
@@ -1113,7 +1289,9 @@ def _totals_label(columns: list[ColumnSpec], language: Language) -> str:
     return " / ".join(seen)
 
 
-def _check_structure(request: CreateSpreadsheetInput) -> None:
+def _check_structure(
+    request: CreateSpreadsheetInput, *, repair_merges: bool
+) -> list[PreparedLayout | None]:
     sheets = request.sheets
     if not sheets:
         raise SpreadsheetInputError("Provide at least one sheet.")
@@ -1124,6 +1302,7 @@ def _check_structure(request: CreateSpreadsheetInput) -> None:
         )
     seen: set[str] = set()
     total_cells = 0
+    layouts: list[PreparedLayout | None] = []
     for sheet in sheets:
         _check_sheet_name(sheet.name, seen)
         if sheet.total_errors:
@@ -1133,8 +1312,10 @@ def _check_structure(request: CreateSpreadsheetInput) -> None:
                 "total: 'sum'}. No file was written."
             )
         where = f"Sheet '{sheet.name}'"
-        if not sheet.columns:
-            raise SpreadsheetInputError(f"{where} has no columns.")
+        if not sheet.columns and sheet.layout is None:
+            raise SpreadsheetInputError(
+                f"{where} has no columns. Send a layout for a free-form sheet."
+            )
         if len(sheet.columns) > MAX_COLUMNS:
             raise SpreadsheetInputError(
                 f"{where} has {len(sheet.columns)} columns; the limit is "
@@ -1154,6 +1335,19 @@ def _check_structure(request: CreateSpreadsheetInput) -> None:
                     f"{where}, column {index} ('{column.header}'): a '{column.total}' "
                     f"total needs a numeric column, not '{column.type}'."
                 )
+        if not sheet.columns:
+            assert sheet.layout is not None
+            layout = _checked_layout(
+                sheet,
+                len(sheet.rows),
+                max(map(len, sheet.rows), default=0),
+                0,
+                MAX_CELLS - total_cells,
+                rows_for_merge_repair=sheet.rows if repair_merges else None,
+            )
+            layouts.append(layout)
+            total_cells += layout.height * layout.width
+            continue
         computed = sum(1 for column in sheet.columns if column.formula is not None)
         for row_number, row in enumerate(sheet.rows, start=2):
             if len(row) not in (len(sheet.columns), len(sheet.columns) - computed):
@@ -1162,12 +1356,51 @@ def _check_structure(request: CreateSpreadsheetInput) -> None:
                     f"values (one per column), got {len(row)}. Use null for an "
                     "empty cell" + (" and for a formula column." if computed else ".")
                 )
-        total_cells += len(sheet.columns) * (len(sheet.rows) + 1)
+        table_rows = len(sheet.rows) + 1
+        total_cells += len(sheet.columns) * table_rows
+        if total_cells > MAX_CELLS:
+            break
+        has_total = bool(sheet.rows) and any(column.total for column in sheet.columns)
+        layouts.append(
+            _checked_layout(
+                sheet,
+                table_rows + has_total,
+                len(sheet.columns),
+                table_rows,
+                MAX_CELLS + len(sheet.columns),
+            )
+            if sheet.layout is not None
+            else None
+        )
     if total_cells > MAX_CELLS:
         raise SpreadsheetInputError(
             f"The workbook holds {total_cells} cells; the limit is {MAX_CELLS} cells "
             "in total. No file was written." + _LIMIT_HINT
         )
+    return layouts
+
+
+def _checked_layout(
+    sheet: SheetSpec,
+    height: int,
+    width: int,
+    table_rows: int,
+    budget: int,
+    *,
+    rows_for_merge_repair: Sequence[Sequence[object]] | None = None,
+) -> PreparedLayout:
+    assert sheet.layout is not None
+    try:
+        return prepare_layout(
+            sheet.layout,
+            height=height,
+            width=width,
+            table_rows=table_rows,
+            cell_budget=budget,
+            rows_for_merge_repair=rows_for_merge_repair,
+        )
+    except SpreadsheetInputError as exc:
+        raise SpreadsheetInputError(f"Sheet '{sheet.name}': {exc}") from None
 
 
 def _check_sheet_name(name: str, seen: set[str]) -> None:
@@ -1205,72 +1438,162 @@ class _Formats:
         self._cache: dict[tuple[object, ...], Any] = {}
 
     def get(
-        self, number_format: str = "", *, bold: bool = False, quote: bool = False
+        self,
+        number_format: str = "",
+        *,
+        bold: bool = False,
+        quote: bool = False,
+        header: bool = False,
+        style: Style | None = None,
     ) -> Any:
-        key = (number_format, bold, quote)
+        key = (
+            number_format,
+            bold,
+            quote,
+            header,
+            tuple(style.items()) if style else (),
+        )
         if key not in self._cache:
-            props: dict[str, object] = {}
+            props: dict[str, object] = dict(_HEADER_STYLE) if header else {}
+            if bold:
+                props["bold"] = True
+            if quote:
+                props["quote_prefix"] = True
+            if style:
+                props.update(_xlsx_style(style))
+                explicit_format = style.get("number_format")
+                if explicit_format == "text":
+                    number_format = "@"
+                elif isinstance(explicit_format, str):
+                    number_format = CURRENCY_FORMATS.get(
+                        explicit_format,
+                        NUMBER_FORMATS.get(explicit_format, explicit_format),
+                    )
             if number_format:
                 props["num_format"] = (
                     _DATE_FORMAT_ID
                     if number_format == NUMBER_FORMATS["date"]
                     else number_format
                 )
-            if bold:
-                props["bold"] = True
-            if quote:
-                props["quote_prefix"] = True
             self._cache[key] = self._workbook.add_format(props) if props else None
         return self._cache[key]
 
-    def header(self, quote: bool) -> Any:
-        key: tuple[object, ...] = ("header", quote)
-        if key not in self._cache:
-            self._cache[key] = self._workbook.add_format(
-                {**_HEADER_STYLE, **({"quote_prefix": True} if quote else {})}
-            )
-        return self._cache[key]
+
+def _xlsx_style(style: Style) -> dict[str, object]:
+    """Translate the resolved style to XlsxWriter's cell format properties."""
+    props: dict[str, object] = {
+        key: style[key]
+        for key in ("font_color", "font_name", "font_size", "bold", "italic", "align")
+        if key in style
+    }
+    if "fill" in style:
+        props.update(bg_color=style["fill"], pattern=1)
+    if "underline" in style:
+        props["underline"] = int(bool(style["underline"]))
+    if "vertical_align" in style:
+        vertical = style["vertical_align"]
+        props["valign"] = "vcenter" if vertical == "center" else vertical
+    if "wrap" in style:
+        props["text_wrap"] = style["wrap"]
+    if "border" in style:
+        props["border"] = BORDER_STYLES[str(style["border"])]
+        props["border_color"] = style.get("border_color", "#000000")
+    return props
+
+
+def _column_widths(sheet: PreparedSheet) -> list[float]:
+    widths: list[float] = [float(len(header)) for header in sheet.headers]
+    if not widths:
+        widths = [0.0] * len(sheet.columns)
+    merged_titles = (
+        {merge.anchor for merge in sheet.layout.merges if merge.left < merge.right}
+        if sheet.layout
+        else set()
+    )
+    for r, row in enumerate(sheet.rows, start=sheet.first_data_row - 1):
+        for c, value in enumerate(row):
+            if value is not None and (r, c) not in merged_titles:
+                widths[c] = max(widths[c], _display_length(value, sheet.style_at(r, c)))
+    overrides = sheet.layout.column_widths if sheet.layout else {}
+    for index, column in enumerate(sheet.columns):
+        if index in overrides:
+            widths[index] = overrides[index]
+        elif column.width is not None:
+            widths[index] = min(max(column.width, 4), 100)
+        else:
+            minimum = 0 if sheet.headers else 6
+            widths[index] = min(max(widths[index] + 2, minimum), 60)
+    return widths
 
 
 def _write_sheet(
     ws: Any, sheet: PreparedSheet, language: Language, formats: _Formats
 ) -> None:
-    columns = sheet.columns
-    widths = [len(header) for header in sheet.headers]
+    layout = sheet.layout
+    if layout:
+        for index, height in layout.row_heights.items():
+            ws.set_row(index, height)
+        for merge in layout.merges:
+            ws.merge_range(
+                *merge.bounds(), "", formats.get(style=layout.styles.get(merge.anchor))
+            )
 
     for index, header in enumerate(sheet.headers):
-        ws.write_string(0, index, header, formats.header(_is_trigger(header)))
+        ws.write_string(
+            0,
+            index,
+            header,
+            formats.get(
+                header=True, quote=_is_trigger(header), style=sheet.style_at(0, index)
+            ),
+        )
 
     fills = [
         None if node is None else fill_down(node, stored=True)
         for node in sheet.column_formulas
     ]
+    first = sheet.first_data_row - 1
     for r, row in enumerate(sheet.rows):
+        out_row = r + first
         for index, value in enumerate(row):
-            fmt = formats.get(sheet.formats[index])
+            if layout and (out_row, index) in layout.covered:
+                continue
+            style = sheet.style_at(out_row, index)
             fill = fills[index] if r < sheet.data_rows else None
             cell = sheet.cell_formulas.get((r, index))
+            quote = (
+                isinstance(value, str)
+                and cell is None
+                and fill is None
+                and _is_trigger(value)
+            )
+            number_format = (
+                sheet.formats[index]
+                if cell is not None
+                or fill is not None
+                or not isinstance(value, (str, bool))
+                else ""
+            )
+            fmt = formats.get(number_format, quote=quote, style=style)
             if cell is not None:
                 _write_cell_formula(ws, sheet, r, index, cell, value, fmt)
             elif fill is not None:
-                ws.write_formula(r + 1, index, fill(r), fmt, _cached(value))
+                ws.write_formula(out_row, index, fill(r), fmt, _cached(value))
             elif value is not None:
-                _write_value(ws, r + 1, index, value, sheet.formats[index], formats)
-            if value is not None:
-                widths[index] = max(widths[index], _display_length(value))
+                _write_value(ws, out_row, index, value, fmt)
+            elif style:
+                ws.write_blank(out_row, index, "", fmt)
 
-    last_row = len(sheet.rows) + 1
-    ws.freeze_panes(1, 0)
-    ws.autofilter(0, 0, last_row - 1, len(columns) - 1)
+    last_row = len(sheet.rows) + first
+    if sheet.headers:
+        ws.freeze_panes(1, 0)
+        ws.autofilter(0, 0, last_row - 1, len(sheet.columns) - 1)
+    elif layout and layout.autofilter:
+        ws.autofilter(*layout.autofilter.bounds())
     if sheet.totals is not None:
         _write_totals(ws, sheet, last_row, language, formats)
 
-    for index, column in enumerate(columns):
-        width = (
-            min(max(column.width, 4), 100)
-            if column.width is not None
-            else min(widths[index] + 2, 60)
-        )
+    for index, width in enumerate(sheet.column_widths):
         ws.set_column(index, index, width)
 
 
@@ -1285,13 +1608,14 @@ def _write_cell_formula(
 ) -> None:
     text = emit(node, stored=True)
     spill = sheet.spills.get((r, c))
+    row = r + sheet.first_data_row - 1
     if spill is None and not uses_dynamic_arrays(node):
-        ws.write_formula(r + 1, c, text, fmt, _cached(value))
+        ws.write_formula(row, c, text, fmt, _cached(value))
         return
     height, width = spill or (1, 1)
     # Spill metadata, so Excel does not show a legacy `@` array formula.
     ws.write_dynamic_array_formula(
-        r + 1, c, r + height, c + width - 1, text, fmt, _cached(value)
+        row, c, row + height - 1, c + width - 1, text, fmt, _cached(value)
     )
 
 
@@ -1305,19 +1629,17 @@ def _cached(value: Converted) -> object:
     return value
 
 
-def _write_value(
-    ws: Any, row: int, column: int, value: Converted, fmt: str, formats: _Formats
-) -> None:
+def _write_value(ws: Any, row: int, column: int, value: Converted, fmt: Any) -> None:
     if isinstance(value, str):
-        ws.write_string(row, column, value, formats.get(quote=_is_trigger(value)))
+        ws.write_string(row, column, value, fmt)
     elif isinstance(value, bool):
-        ws.write_boolean(row, column, value)
+        ws.write_boolean(row, column, value, fmt)
     elif isinstance(value, XLError):
-        ws.write_string(row, column, value.code)
+        ws.write_string(row, column, value.code, fmt)
     elif isinstance(value, date):
-        ws.write_datetime(row, column, value, formats.get(fmt))
+        ws.write_datetime(row, column, value, fmt)
     elif value is not None:
-        ws.write_number(row, column, value, formats.get(fmt))
+        ws.write_number(row, column, value, fmt)
 
 
 def _write_totals(
@@ -1328,12 +1650,22 @@ def _write_totals(
     label_index = _label_index(columns)
     if label_index is not None:
         ws.write_string(
-            row, label_index, _totals_label(columns, language), formats.get(bold=True)
+            row,
+            label_index,
+            _totals_label(columns, language),
+            formats.get(bold=True, style=sheet.style_at(row, label_index)),
         )
     values = sheet.totals or [None] * len(columns)
     for index, column in enumerate(columns):
         node = sheet.total_formulas[index]
+        style = sheet.style_at(row, index)
         if node is None:
+            if (
+                index != label_index
+                and style
+                and (sheet.layout is None or (row, index) not in sheet.layout.covered)
+            ):
+                ws.write_blank(row, index, "", formats.get(style=style))
             continue
         if column.total == "count":
             fmt = NUMBER_FORMATS["integer"]
@@ -1345,7 +1677,7 @@ def _write_totals(
             row,
             index,
             emit(node, stored=True),
-            formats.get(fmt, bold=True),
+            formats.get(fmt, bold=True, style=style),
             _cached(values[index]),
         )
 
@@ -1376,12 +1708,15 @@ def _is_trigger(value: str) -> bool:
     return value.startswith(_FORMULA_TRIGGERS)
 
 
-def _display_length(value: object) -> int:
+def _display_length(value: object, style: Style | None) -> int:
     if isinstance(value, bool):
         return 5
     if isinstance(value, XLError):
         return len(value.code)
     if isinstance(value, int | float):
+        code = style.get("number_format") if style else None
+        if isinstance(code, str) and (percent := PERCENT_FORMAT.fullmatch(code)):
+            return len(f"{value:.{len(percent[1] or '')}%}")
         # Two decimals plus room for a currency symbol or a percent sign.
         return len(f"{value:,.2f}") + 3
     if isinstance(value, date):

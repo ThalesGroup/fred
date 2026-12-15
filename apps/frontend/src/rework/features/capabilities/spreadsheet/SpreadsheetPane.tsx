@@ -13,13 +13,14 @@
 // limitations under the License.
 
 // Read-only, Excel-like preview of a spreadsheet the agent created: column
-// letters and row numbers frozen around one scrolling grid, the workbook's own
-// header as row 1, and sheet tabs at the bottom. Data is the JSON preview.
+// letters and row numbers around one scrolling grid, with sheet tabs at the bottom.
 // Arrow keys move the selection; only the selected cell is focusable.
 
 import {
+  type CSSProperties,
   type KeyboardEvent,
   type MouseEvent,
+  type PointerEvent,
   type ReactNode,
   memo,
   useEffect,
@@ -29,7 +30,9 @@ import {
   useRef,
   useState,
 } from "react";
+import { flushSync } from "react-dom";
 import { useTranslation } from "react-i18next";
+import Button from "@shared/atoms/Button/Button";
 import Icon from "@shared/atoms/Icon/Icon";
 import IconButton from "@shared/atoms/IconButton/IconButton";
 import { Spinner } from "@shared/atoms/Spinner/Spinner";
@@ -46,17 +49,43 @@ import {
   isRightAligned,
   mayClip,
 } from "./spreadsheetFormat";
-import type { SpreadsheetPreview, SpreadsheetSheet } from "./types";
+import { cellCss, indexMerges, type MergedColumns } from "./spreadsheetLayout";
+import {
+  clampSize,
+  fitColumns,
+  fitRow,
+  fitRows,
+  readMergeRowSizes,
+  type ResizeAxis,
+  resizedMergeHeights,
+  resizeTarget,
+  type SheetSizes,
+  type Sizes,
+} from "./spreadsheetSizing";
+import type { SpreadsheetCell, SpreadsheetLayout, SpreadsheetPreview, SpreadsheetSheet } from "./types";
 import { useSessionSpreadsheet, useSpreadsheetPreview } from "./useSpreadsheetPreview";
 import styles from "./SpreadsheetPane.module.css";
 
 interface CellAddress {
-  /** Excel row number (1 is the header row). */
+  /** Excel row number. */
   row: number;
   column: number;
 }
 
+interface ResizeDrag {
+  axis: ResizeAxis;
+  index: number;
+  size: number;
+  neighborSizes?: Sizes;
+  handle: HTMLButtonElement;
+  pointerId: number;
+  start: number;
+  boundary: number;
+  pixelsPerUnit: number;
+}
+
 const cx = (...names: (string | false | undefined)[]) => names.filter(Boolean).join(" ") || undefined;
+const ROW_BATCH_SIZE = 500;
 
 const MOVES: Record<string, [number, number]> = {
   ArrowUp: [-1, 0],
@@ -99,18 +128,49 @@ function FormulaText({ text, references }: { text: string; references: FormulaRe
   return <>{parts}</>;
 }
 
+function ResizeHandle({
+  axis,
+  index,
+  label,
+  focusable,
+}: {
+  axis: ResizeAxis;
+  index: number;
+  label: string;
+  focusable: boolean;
+}) {
+  return (
+    <button
+      type="button"
+      className={cx(styles.resizeHandle, axis === "column" ? styles.columnResizeHandle : styles.rowResizeHandle)}
+      aria-label={label}
+      title={label}
+      tabIndex={focusable ? 0 : -1}
+      data-resize-axis={axis}
+      data-resize-index={index}
+    />
+  );
+}
+
 interface GridRowProps {
   /** Excel row number. */
   row: number;
   cells: string[];
   classes: (string | undefined)[];
   layouts: ColumnLayout[];
+  layout?: SpreadsheetLayout;
+  merged?: MergedColumns;
+  /** Raw values for type-based alignment on a free-form sheet. */
+  values?: SpreadsheetCell[];
   /** Selected column in this row, or -1: rows without the selection skip re-rendering. */
   selectedColumn: number;
   /** Columns of this row the selected formula references (visual only). */
   referenced?: Set<number>;
   header?: boolean;
   className?: string;
+  height?: number;
+  mergeHeights?: Map<number, number>;
+  resizeLabel: string;
 }
 
 const GridRow = memo(function GridRow({
@@ -118,33 +178,69 @@ const GridRow = memo(function GridRow({
   cells,
   classes,
   layouts,
+  layout,
+  merged,
+  values,
   selectedColumn,
   referenced,
   header = false,
   className,
+  height,
+  mergeHeights,
+  resizeLabel,
 }: GridRowProps) {
   const Cell = header ? "th" : "td";
+  const workbookHeight = layout?.row_heights[row];
+  const rowHeight = height !== undefined ? `${height}px` : workbookHeight ? `${workbookHeight}pt` : undefined;
+  const rowStyle =
+    rowHeight === undefined ? undefined : ({ height: rowHeight, "--sheet-row-height": rowHeight } as CSSProperties);
   return (
-    <tr className={className}>
-      <th scope="row" className={cx(styles.rowHead, selectedColumn >= 0 && styles.headActive)}>
-        {row}
+    <tr className={className} data-sheet-row={row} style={rowStyle}>
+      <th scope="row" aria-label={String(row)} className={cx(styles.rowHead, selectedColumn >= 0 && styles.headActive)}>
+        {rowHeight === undefined ? row : <span className={styles.rowSizedText}>{row}</span>}
+        <ResizeHandle axis="row" index={row} label={resizeLabel} focusable={selectedColumn >= 0} />
       </th>
-      {cells.map((text, index) => (
-        <Cell
-          key={index}
-          scope={header ? "col" : undefined}
-          data-cell={`${row}:${index}`}
-          // Roving focus: only the selected cell is a tab stop.
-          tabIndex={selectedColumn === index ? 0 : undefined}
-          title={mayClip(text, layouts[index]) ? text : undefined}
-          className={cx(
-            classes[index],
-            selectedColumn === index ? styles.selected : referenced?.has(index) && styles.referenced,
-          )}
-        >
-          {text}
-        </Cell>
-      ))}
+      {cells.map((text, index) => {
+        const cell = `${row}:${index}`;
+        const merge = merged?.get(index);
+        if (merge && (merge[0] !== row || merge[1] !== index)) return null;
+        const style = layout?.styles[cell];
+        let column = layouts[index];
+        if (merge) {
+          const width = layouts.slice(merge[1], merge[3] + 1).reduce((sum, item) => sum + item.width, 0);
+          column = { width, wrap: column.wrap };
+        }
+        const mergeHeight = mergeHeights?.get(index);
+        const clipText = mergeHeight !== undefined || (rowHeight !== undefined && (!merge || merge[0] === merge[2]));
+        const mergeStyle =
+          mergeHeight === undefined ? undefined : ({ "--sheet-row-height": `${mergeHeight}px` } as CSSProperties);
+        return (
+          <Cell
+            key={index}
+            scope={header ? "col" : undefined}
+            data-cell={cell}
+            // Roving focus: only the selected cell is a tab stop.
+            tabIndex={selectedColumn === index ? 0 : undefined}
+            rowSpan={merge ? merge[2] - merge[0] + 1 : undefined}
+            colSpan={merge ? merge[3] - merge[1] + 1 : undefined}
+            title={!style?.wrap && mayClip(text, column) ? text : undefined}
+            style={cellCss(style)}
+            className={cx(
+              classes[index],
+              (typeof values?.[index] === "number" || style?.number_format === "date") && styles.number,
+              selectedColumn === index ? styles.selected : referenced?.has(index) && styles.referenced,
+            )}
+          >
+            {clipText ? (
+              <span className={styles.rowSizedText} style={mergeStyle}>
+                {text}
+              </span>
+            ) : (
+              text
+            )}
+          </Cell>
+        );
+      })}
     </tr>
   );
 });
@@ -154,19 +250,49 @@ function SheetGrid({
   locale,
   panelId,
   tabId,
+  sizes,
+  rowLimit,
+  onRowLimitChange,
+  onSizesChange,
 }: {
   sheet: SpreadsheetSheet;
   locale: string;
   panelId: string;
   tabId: string;
+  sizes?: SheetSizes;
+  rowLimit: number;
+  onRowLimitChange: (limit: number) => void;
+  onSizesChange: (axis: ResizeAxis, sizes: Sizes) => void;
 }) {
   const { t } = useTranslation();
   const [selected, setSelected] = useState<CellAddress>({ row: 1, column: 0 });
+  const [fitting, setFitting] = useState(false);
+  const cursor = useRef(selected);
   const tableRef = useRef<HTMLTableElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const guideRef = useRef<HTMLDivElement>(null);
   const focusPending = useRef(false);
+  const resizeDrag = useRef<ResizeDrag | null>(null);
+  const fitFrame = useRef<number | null>(null);
+  useEffect(
+    () => () => {
+      if (fitFrame.current !== null) cancelAnimationFrame(fitFrame.current);
+    },
+    [],
+  );
   const formatted = useMemo(() => formatSheet(sheet, locale), [sheet, locale]);
-  const { rows, totals, layouts } = formatted;
+  const { rows: availableRows, totals } = formatted;
+  const rows = useMemo(() => availableRows.slice(0, rowLimit), [availableRows, rowLimit]);
+  const widths = sizes?.column;
+  const layouts = useMemo(
+    () =>
+      widths
+        ? formatted.layouts.map((layout, column) => ({ ...layout, width: widths[column] ?? layout.width }))
+        : formatted.layouts,
+    [formatted.layouts, widths],
+  );
+  const hasHeader = sheet.has_header !== false;
+  const first = hasHeader ? 2 : 1;
   const headers = useMemo(() => sheet.columns.map((column) => column.header), [sheet]);
   const classes = useMemo(
     () =>
@@ -175,23 +301,154 @@ function SheetGrid({
       ),
     [sheet, layouts],
   );
-  const totalsRow = sheet.row_count + 2;
-  const lastRow = totals ? totalsRow : sheet.row_count + 1;
+  const totalsRow = sheet.row_count + first;
+  const lastRow = totals ? totalsRow : totalsRow - 1;
   const rowHeadWidth = Math.max(String(lastRow).length + 2, 4);
   const tableWidth = rowHeadWidth + layouts.reduce((sum, layout) => sum + layout.width, 0);
   const selectedIn = (row: number) => (selected.row === row ? selected.column : -1);
 
-  // Rendered rows in order: header (1), preview rows (2..), then the totals row.
-  const rowAt = (position: number) => (position === 0 ? 1 : position <= rows.length ? position + 1 : totalsRow);
-  const positionOf = (row: number) => (row === totalsRow && totals ? rows.length + 1 : row - 1);
-  const lastPosition = totals ? rows.length + 1 : rows.length;
+  const pixelsPerCharacter = (table: HTMLTableElement) => table.getBoundingClientRect().width / tableWidth;
+  const currentSize = ({ axis, index, handle }: NonNullable<ReturnType<typeof resizeTarget>>) =>
+    axis === "column" ? layouts[index].width : (handle.closest("tr")?.getBoundingClientRect().height ?? 0);
+  const moveResizeGuide = ({ axis, boundary, size: initial, pixelsPerUnit }: ResizeDrag, size: number) => {
+    const guide = guideRef.current;
+    if (!guide) return;
+    const position = boundary + (size - initial) * pixelsPerUnit;
+    guide.style.transform = axis === "column" ? `translateX(${position}px)` : `translateY(${position}px)`;
+    guide.dataset.axis = axis;
+  };
+  const startResize = (event: PointerEvent<HTMLTableElement>) => {
+    if (event.button !== 0 || resizeDrag.current || fitFrame.current !== null) return;
+    const target = resizeTarget(event.target);
+    if (!target) return;
+    const { handle, axis, index } = target;
+    const size = currentSize(target);
+    const pixelsPerUnit = axis === "column" ? pixelsPerCharacter(event.currentTarget) : 1;
+    const view = scrollRef.current?.getBoundingClientRect();
+    const heading = handle.parentElement?.getBoundingClientRect();
+    if (!size || !pixelsPerUnit || !view || !heading) return;
+    const neighborSizes = axis === "row" ? readMergeRowSizes(event.currentTarget, index, merged) : undefined;
+    const drag: ResizeDrag = {
+      axis,
+      index,
+      size,
+      handle,
+      pointerId: event.pointerId,
+      start: axis === "column" ? event.clientX : event.clientY,
+      boundary: axis === "column" ? heading.right - view.left : heading.bottom - view.top,
+      pixelsPerUnit,
+      neighborSizes,
+    };
+    resizeDrag.current = drag;
+    event.preventDefault();
+    handle.setPointerCapture?.(event.pointerId);
+    handle.dataset.dragging = "true";
+    moveResizeGuide(drag, size);
+  };
+  const finishResize = (drag: ResizeDrag) => {
+    resizeDrag.current = null;
+    delete drag.handle.dataset.dragging;
+    if (guideRef.current) delete guideRef.current.dataset.axis;
+  };
+  const resize = (event: PointerEvent<HTMLTableElement>, commit = false) => {
+    const drag = resizeDrag.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    const position = drag.axis === "column" ? event.clientX : event.clientY;
+    const distance = position - drag.start;
+    const size = distance ? clampSize(drag.axis, drag.size + distance / drag.pixelsPerUnit, drag.size) : drag.size;
+    if (commit) {
+      finishResize(drag);
+      if (size !== drag.size) onSizesChange(drag.axis, { ...drag.neighborSizes, [drag.index]: size });
+      return;
+    }
+    moveResizeGuide(drag, size);
+  };
+  const cancelResize = (event: PointerEvent<HTMLTableElement>) => {
+    const drag = resizeDrag.current;
+    if (drag?.pointerId === event.pointerId) finishResize(drag);
+  };
+  const autoFit = (table: HTMLTableElement, { axis, index }: NonNullable<ReturnType<typeof resizeTarget>>) => {
+    if (fitFrame.current !== null) return;
+    if (axis === "column") {
+      onSizesChange(axis, fitColumns(table, pixelsPerCharacter(table), index));
+      return;
+    }
+    const size = fitRow(table, index);
+    if (size !== undefined) {
+      onSizesChange(axis, { ...readMergeRowSizes(table, index, merged), [index]: size });
+    }
+  };
+  const fitSheet = () => {
+    const table = tableRef.current;
+    if (!table || resizeDrag.current || fitFrame.current !== null) return;
+    const fit = () => {
+      if (tableRef.current !== table) return;
+      const widths = fitColumns(table, pixelsPerCharacter(table));
+      // Measure wrapped rows at the new column widths.
+      flushSync(() => onSizesChange("column", widths));
+      onSizesChange("row", fitRows(table));
+    };
+    if (shown.length * layouts.length <= 5_000) {
+      fit();
+      return;
+    }
+    setFitting(true);
+    // Let the browser paint the status before measuring a large sheet.
+    fitFrame.current = requestAnimationFrame(() => {
+      fitFrame.current = requestAnimationFrame(() => {
+        try {
+          fit();
+        } finally {
+          fitFrame.current = null;
+          setFitting(false);
+        }
+      });
+    });
+  };
+
+  const shown = useMemo(
+    () => [...(hasHeader ? [1] : []), ...rows.map((_, index) => index + first), ...(totals ? [totalsRow] : [])],
+    [hasHeader, first, rows, totals, totalsRow],
+  );
+  const rowLabels = useMemo(
+    () => new Map(shown.map((row) => [row, t("capability.spreadsheet.resizeRow", { row })])),
+    [shown, t],
+  );
+  const merged = useMemo(
+    () =>
+      indexMerges(
+        sheet.layout?.merges ?? [],
+        rows.length + Number(hasHeader),
+        sheet.columns.length,
+        totals ? totalsRow : undefined,
+      ),
+    [sheet.layout, rows.length, hasHeader, sheet.columns.length, totals, totalsRow],
+  );
+  const workbookHeights = sheet.layout?.row_heights;
+  const savedMergeSizes = useMemo(
+    () => resizedMergeHeights(merged, sizes?.row, workbookHeights),
+    [merged, sizes?.row, workbookHeights],
+  );
+  const rowSizing = (row: number) => ({
+    height: sizes?.row?.[row],
+    mergeHeights: savedMergeSizes.get(row),
+    resizeLabel: rowLabels.get(row) ?? "",
+  });
+  const positionOf = (row: number) => (row === totalsRow && totals ? shown.length - 1 : row - 1);
 
   const moveTo = (address: CellAddress) => {
     focusPending.current = true;
-    setSelected(address);
+    cursor.current = address;
+    const merge = merged.get(address.row)?.get(address.column);
+    setSelected(merge ? { row: merge[0], column: merge[1] } : address);
   };
   // One delegated handler: each cell carries its "row:column" address.
   const select = (event: MouseEvent<HTMLTableElement>) => {
+    const target = resizeTarget(event.target);
+    if (target) {
+      if (event.detail === 0) autoFit(event.currentTarget, target);
+      return;
+    }
     const cell = (event.target as HTMLElement).closest<HTMLElement>("[data-cell]");
     if (!cell?.dataset.cell) return;
     const [row, column] = cell.dataset.cell.split(":").map(Number);
@@ -200,10 +457,42 @@ function SheetGrid({
   const navigate = (event: KeyboardEvent<HTMLTableElement>) => {
     const move = MOVES[event.key];
     if (!move) return;
+    const target = resizeTarget(event.target);
+    if (target) {
+      const { axis, index } = target;
+      const direction = axis === "column" ? move[1] : move[0];
+      if (!direction) return;
+      event.preventDefault();
+      if (fitFrame.current !== null) return;
+      if (event.shiftKey) {
+        const next = axis === "column" ? index + direction : shown[shown.indexOf(index) + direction];
+        const handle = event.currentTarget.querySelector<HTMLButtonElement>(
+          `[data-resize-axis="${axis}"][data-resize-index="${next}"]`,
+        );
+        if (handle) {
+          if (scrollRef.current && handle.parentElement) revealCell(scrollRef.current, handle.parentElement);
+          handle.focus({ preventScroll: true });
+        }
+        return;
+      }
+      const step = direction * (axis === "column" ? 2 : 8);
+      const size = currentSize(target);
+      const next = clampSize(axis, size + step, size);
+      if (next !== size) {
+        const neighborSizes = axis === "row" ? readMergeRowSizes(event.currentTarget, index, merged) : undefined;
+        onSizesChange(axis, { ...neighborSizes, [index]: next });
+      }
+      return;
+    }
     event.preventDefault();
-    const position = Math.min(Math.max(positionOf(selected.row) + move[0], 0), lastPosition);
-    const column = Math.min(Math.max(selected.column + move[1], 0), sheet.columns.length - 1);
-    moveTo({ row: rowAt(position), column });
+    const span = merged.get(selected.row)?.get(selected.column);
+    const startRow = span && move[0] !== 0 ? span[move[0] > 0 ? 2 : 0] : cursor.current.row;
+    const startCol = span && move[1] !== 0 ? span[move[1] > 0 ? 3 : 1] : cursor.current.column;
+    const position = Math.min(Math.max(positionOf(startRow) + move[0], 0), shown.length - 1);
+    const column = Math.min(Math.max(startCol + move[1], 0), sheet.columns.length - 1);
+    const row = shown[position];
+    if ((move[0] !== 0 && row === startRow) || (move[1] !== 0 && column === startCol)) return;
+    moveTo({ row, column });
   };
   useLayoutEffect(() => {
     if (!focusPending.current) return;
@@ -222,7 +511,6 @@ function SheetGrid({
   // Rendered row -> referenced columns; rows left out of the preview are not rendered.
   const referencedCells = useMemo(() => {
     const byRow = new Map<number, Set<number>>();
-    const shown = [1, ...rows.map((_, index) => index + 2), ...(totals ? [totalsRow] : [])];
     for (const ref of references) {
       if (ref.sheet !== null && ref.sheet !== sheet.name) continue;
       for (const row of shown) {
@@ -235,8 +523,17 @@ function SheetGrid({
       }
     }
     return byRow;
-  }, [references, rows, totals, totalsRow, sheet]);
-  const hidden = sheet.row_count - sheet.rows.length;
+  }, [references, shown, sheet]);
+  const hidden = sheet.row_count - availableRows.length;
+  const nextRows = Math.min(ROW_BATCH_SIZE, availableRows.length - rows.length);
+  const showMoreRows = () => {
+    if (rows.length + nextRows === availableRows.length) {
+      tableRef.current
+        ?.querySelector<HTMLElement>(`[data-cell="${selected.row}:${selected.column}"]`)
+        ?.focus({ preventScroll: true });
+    }
+    onRowLimitChange(rowLimit + nextRows);
+  };
 
   return (
     <div className={styles.sheet} id={panelId} role="tabpanel" aria-labelledby={tabId}>
@@ -251,69 +548,125 @@ function SheetGrid({
           <FormulaText text={value} references={references} />
         </span>
       </div>
-      <div ref={scrollRef} className={styles.gridScroll}>
-        <table
-          ref={tableRef}
-          className={styles.grid}
-          style={{ width: `${tableWidth}ch` }}
-          aria-label={sheet.name}
-          onClick={select}
-          onKeyDown={navigate}
-        >
-          <colgroup>
-            <col style={{ width: `${rowHeadWidth}ch` }} />
-            {layouts.map((layout, index) => (
-              <col key={index} style={{ width: `${layout.width}ch` }} />
-            ))}
-          </colgroup>
-          <thead>
-            <tr className={styles.letters} aria-hidden="true">
-              <td className={styles.corner} />
-              {sheet.columns.map((_, index) => (
-                <td key={index} className={cx(styles.colHead, selected.column === index && styles.headActive)}>
-                  {columnLetter(index)}
-                </td>
+      <div className={styles.gridArea}>
+        <div ref={scrollRef} className={styles.gridScroll}>
+          <table
+            ref={tableRef}
+            className={cx(styles.grid, !!sheet.layout && styles.formattedGrid)}
+            style={{ width: `${tableWidth}ch` }}
+            aria-label={sheet.name}
+            onClick={select}
+            onDoubleClick={(event) => {
+              const target = resizeTarget(event.target);
+              if (target) autoFit(event.currentTarget, target);
+            }}
+            onKeyDown={navigate}
+            onPointerDown={startResize}
+            onPointerMove={(event) => resize(event)}
+            onPointerUp={(event) => resize(event, true)}
+            onPointerCancel={cancelResize}
+            onLostPointerCapture={cancelResize}
+          >
+            <colgroup>
+              <col style={{ width: `${rowHeadWidth}ch` }} />
+              {layouts.map((layout, index) => (
+                <col key={index} style={{ width: `${layout.width}ch` }} />
               ))}
-            </tr>
-            <GridRow
-              row={1}
-              cells={headers}
-              classes={classes}
-              layouts={layouts}
-              selectedColumn={selectedIn(1)}
-              referenced={referencedCells.get(1)}
-              header
-              className={styles.headerRow}
-            />
-          </thead>
-          <tbody>
-            {rows.map((cells, index) => (
-              <GridRow
-                key={index}
-                row={index + 2}
-                cells={cells}
-                classes={classes}
-                layouts={layouts}
-                selectedColumn={selectedIn(index + 2)}
-                referenced={referencedCells.get(index + 2)}
-              />
-            ))}
-          </tbody>
-          {totals && (
-            <tfoot>
-              <GridRow
-                row={totalsRow}
-                cells={totals}
-                classes={classes}
-                layouts={layouts}
-                selectedColumn={selectedIn(totalsRow)}
-                referenced={referencedCells.get(totalsRow)}
-                className={styles.totals}
-              />
-            </tfoot>
-          )}
-        </table>
+            </colgroup>
+            <thead>
+              <tr className={styles.letters}>
+                <td className={styles.corner}>
+                  <button
+                    type="button"
+                    className={cx(styles.resizeHandle, styles.fitSheetHandle)}
+                    aria-label={t("capability.spreadsheet.fitSheet")}
+                    aria-disabled={fitting || undefined}
+                    title={t("capability.spreadsheet.fitSheet")}
+                    onClick={(event) => {
+                      if (event.detail === 0) fitSheet();
+                    }}
+                    onDoubleClick={fitSheet}
+                  />
+                </td>
+                {sheet.columns.map((_, index) => {
+                  const letter = columnLetter(index);
+                  return (
+                    <td key={index} className={cx(styles.colHead, selected.column === index && styles.headActive)}>
+                      <span aria-hidden="true">{letter}</span>
+                      <ResizeHandle
+                        axis="column"
+                        index={index}
+                        label={t("capability.spreadsheet.resizeColumn", { column: letter })}
+                        focusable={selected.column === index}
+                      />
+                    </td>
+                  );
+                })}
+              </tr>
+              {hasHeader && (
+                <GridRow
+                  row={1}
+                  cells={headers}
+                  classes={classes}
+                  layouts={layouts}
+                  layout={sheet.layout}
+                  selectedColumn={selectedIn(1)}
+                  referenced={referencedCells.get(1)}
+                  header
+                  className={styles.headerRow}
+                  {...rowSizing(1)}
+                />
+              )}
+            </thead>
+            <tbody>
+              {rows.map((cells, index) => (
+                <GridRow
+                  key={index}
+                  row={index + first}
+                  cells={cells}
+                  classes={classes}
+                  layouts={layouts}
+                  layout={sheet.layout}
+                  merged={merged.get(index + first)}
+                  values={hasHeader ? undefined : sheet.rows[index]}
+                  selectedColumn={selectedIn(index + first)}
+                  referenced={referencedCells.get(index + first)}
+                  {...rowSizing(index + first)}
+                />
+              ))}
+            </tbody>
+            {totals && (
+              <tfoot>
+                <GridRow
+                  row={totalsRow}
+                  cells={totals}
+                  classes={classes}
+                  layouts={layouts}
+                  layout={sheet.layout}
+                  merged={merged.get(totalsRow)}
+                  selectedColumn={selectedIn(totalsRow)}
+                  referenced={referencedCells.get(totalsRow)}
+                  className={styles.totals}
+                  {...rowSizing(totalsRow)}
+                />
+              </tfoot>
+            )}
+          </table>
+        </div>
+        <div ref={guideRef} className={styles.resizeGuide} aria-hidden="true" />
+        {fitting && (
+          <div className={styles.fitStatus} role="status">
+            {t("capability.spreadsheet.fittingSheet")}
+          </div>
+        )}
       </div>
+      {nextRows > 0 && (
+        <div className={styles.moreRows}>
+          <Button type="button" color="primary" size="small" variant="text" onClick={showMoreRows} disabled={fitting}>
+            {t("capability.spreadsheet.showRows", { count: nextRows })}
+          </Button>
+        </div>
+      )}
       {hidden > 0 && (
         <p className={styles.note}>
           {t("capability.spreadsheet.moreRows", {
@@ -442,6 +795,8 @@ function SheetTabs({ names, selected, onSelect, tabId, panelId }: SheetTabsProps
 function SpreadsheetView({ preview, locale }: { preview: SpreadsheetPreview; locale: string }) {
   const { t } = useTranslation();
   const [selected, setSelected] = useState(0);
+  const [sizesBySheet, setSizesBySheet] = useState<Partial<Record<number, SheetSizes>>>({});
+  const [rowLimits, setRowLimits] = useState<Partial<Record<number, number>>>({});
   const baseId = useId();
   const index = preview.sheets[selected] ? selected : 0;
   const sheet = preview.sheets[index];
@@ -450,7 +805,30 @@ function SpreadsheetView({ preview, locale }: { preview: SpreadsheetPreview; loc
 
   return (
     <div className={styles.view}>
-      {sheet && <SheetGrid key={index} sheet={sheet} locale={locale} panelId={panelId} tabId={tabId(index)} />}
+      {sheet && (
+        <SheetGrid
+          key={index}
+          sheet={sheet}
+          locale={locale}
+          panelId={panelId}
+          tabId={tabId(index)}
+          sizes={sizesBySheet[index]}
+          rowLimit={rowLimits[index] ?? ROW_BATCH_SIZE}
+          onRowLimitChange={(limit) => setRowLimits((previous) => ({ ...previous, [index]: limit }))}
+          onSizesChange={(axis, sizes) =>
+            setSizesBySheet((previous) => {
+              const sheetSizes = previous[index];
+              const axisSizes = sheetSizes?.[axis];
+              if (Object.entries(sizes).every(([target, size]) => axisSizes?.[Number(target)] === size))
+                return previous;
+              return {
+                ...previous,
+                [index]: { ...sheetSizes, [axis]: { ...axisSizes, ...sizes } },
+              };
+            })
+          }
+        />
+      )}
       {preview.computed_at && (
         <p className={styles.note}>
           {t("capability.spreadsheet.computedOn", {

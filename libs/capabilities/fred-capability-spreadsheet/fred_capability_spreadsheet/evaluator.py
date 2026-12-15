@@ -137,6 +137,7 @@ class SheetGrid:
     spill_limit: int = 0
     values: dict[tuple[int, int], Scalar] = field(default_factory=dict)
     formulas: dict[tuple[int, int], FormulaCell] = field(default_factory=dict)
+    merged: set[tuple[int, int]] = field(default_factory=set)
 
 
 @dataclass(slots=True)
@@ -265,13 +266,18 @@ class Evaluator:
                 "limit; move it or "
                 "narrow the result"
             )
+        if (row, col) in sheet.merged:
+            raise FormulaError(
+                "this formula spills from a merged cell; move it or narrow the result"
+            )
         for r in range(row, last_row + 1):
             for c in range(col, last_col + 1):
                 if (r, c) == (row, col):
                     continue
                 key = (sheet.name, r, c)
                 if (
-                    (r, c) in sheet.formulas
+                    (r, c) in sheet.merged
+                    or (r, c) in sheet.formulas
                     or sheet.values.get((r, c)) is not None
                     or key in self._spilled
                 ):
