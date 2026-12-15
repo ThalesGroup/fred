@@ -52,10 +52,10 @@ paperclip does not appear.
 ## Connecting an external tool
 
 When an external tool needs your authorization, use the puzzle icon next to
-the input field to open **External tool connections**. Select the plug beside
-the server and authorize the connection in the separate window. The tool then
-becomes available in the conversation. The crossed-out plug disconnects the
-external account.
+the input field to open **External tool connections**. Select the sign-in icon
+beside the server and authorize the connection in the separate window. The tool
+then becomes available in the conversation. Use the sign-out icon to disconnect
+the external account.
 
 ## Choosing the answer sources
 

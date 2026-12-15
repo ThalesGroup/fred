@@ -87,10 +87,10 @@ the numbered comparison in the document tour.
 The advanced chat tour highlights the conversation title and ends when the
 inline field opens with focus. The external MCP connection step is included
 when the agent in the current chat shows at least one OAuth connection action.
-The puzzle icon in the composer opens external tool connections. The plug
-beside a server opens authorization in a separate browser window. After
+The puzzle icon in the composer opens external tool connections. The sign-in
+icon beside a server opens authorization in a separate browser window. After
 successful authorization, the window closes and the chat refreshes the
-connection status. The crossed-out plug disconnects the external account.
+connection status. The sign-out icon disconnects the external account.
 
 Adding a tour: (1) a `TourDefinition` in `tours.ts` listed in `NEW_DISCOVER_TOURS`,
 kebab-case id; (2) `data-tour` anchors from `TOUR_ANCHORS` on the page;

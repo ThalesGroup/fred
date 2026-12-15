@@ -6648,7 +6648,7 @@
       "advanced-chat": {
         "mcpOAuth": {
           "title": "Connecter un outil externe",
-          "body": "Ouvrez Connexions aux outils externes avec l'icône de puzzle près du champ de saisie, puis cliquez sur la prise à droite du serveur. L'autorisation s'ouvre dans une fenêtre séparée. Une fois votre compte connecté, l'outil devient disponible dans cette conversation."
+          "body": "Ouvrez Connexions aux outils externes avec l'icône de puzzle près du champ de saisie, puis cliquez sur l'icône de connexion à droite du serveur. L'autorisation s'ouvre dans une fenêtre séparée. Une fois votre compte connecté, l'outil devient disponible dans cette conversation."
         },
         "label": "Chat avancé",
         "summary": "Utiliser un skill avec /, les fichiers, les réglages des outils, le raisonnement et la trace de l'agent.",

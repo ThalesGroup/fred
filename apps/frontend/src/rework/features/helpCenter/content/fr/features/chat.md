@@ -56,9 +56,9 @@ sinon le trombone n'apparaît pas.
 
 Quand un outil externe demande votre autorisation, utilisez l'icône de puzzle
 près du champ de saisie pour ouvrir **Connexions aux outils externes**. Cliquez
-sur la prise à droite du serveur et terminez l'autorisation dans la fenêtre
-qui s'ouvre. L'outil devient alors disponible dans la conversation. La prise
-barrée coupe la connexion à l'outil externe.
+sur l'icône de connexion à droite du serveur et terminez l'autorisation dans la
+fenêtre qui s'ouvre. L'outil devient alors disponible dans la conversation.
+Utilisez l'icône de déconnexion pour retirer le compte externe.
 
 ## Choisir les sources de la réponse
 
