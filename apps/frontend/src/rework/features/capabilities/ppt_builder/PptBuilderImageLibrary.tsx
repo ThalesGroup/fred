@@ -74,7 +74,7 @@ function ImageLibrary({
   const images = library?.images ?? [];
   const rejected = library?.rejected ?? [];
   return (
-    <div className={styles.settingCard}>
+    <div className={`${styles.settingCard} ${styles.stacked}`}>
       <p className={styles.summary}>{heading ?? t(`${K}.title`)}</p>
       <div className={styles.uploadRow}>
         {onPick && (
@@ -128,7 +128,9 @@ function ImageLibrary({
           <summary className={styles.summary}>{t(`${K}.count`, { count: images.length })}</summary>
           <ul>
             {images.map((image) => (
-              <li key={image.path}>{image.path}</li>
+              <li key={image.path}>
+                <code className={styles.imagePath}>{image.path}</code>
+              </li>
             ))}
           </ul>
         </details>
@@ -139,7 +141,7 @@ function ImageLibrary({
           <ul>
             {rejected.map((item) => (
               <li key={item.name}>
-                {item.name} — {item.reason}
+                <code className={styles.imagePath}>{item.name}</code> — {item.reason}
               </li>
             ))}
           </ul>
