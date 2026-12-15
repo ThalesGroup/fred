@@ -121,5 +121,12 @@ Certains agents produisent un fichier — un document rédigé, une présentatio
 une page web. Il apparaît dans la conversation, d'où vous le téléchargez. Un
 document rédigé en conversation s'obtient au format Word ou Markdown.
 
+Quand un fichier généré s'ouvre dans le panneau de droite, cliquez sur
+**Agrandir le panneau** (l'icône à quatre coins près de la croix) pour occuper
+toute la largeur de la conversation. La barre latérale gauche reste visible
+si elle était ouverte. Cliquez sur **Rétablir la vue côte à côte** pour
+retrouver la largeur précédente. Dans une fenêtre étroite, le panneau occupe
+déjà tout l'écran.
+
 En cas de difficulté, voir
 [Problèmes courants](/help/fr/troubleshooting/common-problems).

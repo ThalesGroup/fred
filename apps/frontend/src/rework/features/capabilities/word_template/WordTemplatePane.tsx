@@ -19,7 +19,7 @@
 //
 // pdf.js worker lifecycle is shared with the PowerPoint preview.
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Document, Page } from "react-pdf";
 import "react-pdf/dist/Page/AnnotationLayer.css";
 import { useSelector } from "react-redux";
@@ -30,6 +30,7 @@ import { useToast } from "@shared/molecules/Toast/ToastProvider";
 import { selectCapabilityBaseUrl, type CapabilityRoutingState } from "../../../../common/capabilityRoutingSlice";
 import type { CapabilitySidePanelProps } from "../types";
 import { useOpenSessionId } from "../useOpenSessionId";
+import { usePdfPreviewSize } from "../ppt_filler/usePdfPreviewSize";
 import { usePdfWorker } from "../ppt_filler/usePdfWorker";
 import { CAPABILITY_ID } from "./api/wordTemplateCapabilityApi";
 import { wordTemplateCapabilityApi } from "./api/wordTemplateCapabilityOpenApi";
@@ -39,11 +40,9 @@ import { useWordTemplatePreview } from "./useWordTemplatePreview";
 import { WordTemplateEditor } from "./WordTemplateEditor";
 import styles from "./WordTemplatePane.module.css";
 
-const PDF_SCALE = 0.95;
-
 type PaneTab = "write" | "preview";
 
-export function WordTemplatePane({ onClose }: CapabilitySidePanelProps) {
+export function WordTemplatePane({ onClose, headerActions }: CapabilitySidePanelProps) {
   const { t } = useTranslation();
   const { showError } = useToast();
   const sessionId = useOpenSessionId();
@@ -73,17 +72,7 @@ export function WordTemplatePane({ onClose }: CapabilitySidePanelProps) {
   const [numPages, setNumPages] = useState<number | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
 
-  const contentRef = useRef<HTMLDivElement | null>(null);
-  const [pageWidth, setPageWidth] = useState<number>(600);
-  useEffect(() => {
-    if (!contentRef.current) return;
-    const el = contentRef.current;
-    const measure = () => setPageWidth(Math.floor(Math.max(280, Math.floor(el.clientWidth - 24)) * PDF_SCALE));
-    const ro = new ResizeObserver(measure);
-    ro.observe(el);
-    measure();
-    return () => ro.disconnect();
-  }, []);
+  const { contentRef, pageWidth, pixelRatio } = usePdfPreviewSize();
 
   const remountKey = objectUrl ?? "none";
   usePdfWorker(remountKey, Boolean(objectUrl));
@@ -136,6 +125,7 @@ export function WordTemplatePane({ onClose }: CapabilitySidePanelProps) {
             onClick={() => void handleDownload()}
           />
         )}
+        {headerActions}
         <IconButton
           color="on-surface"
           variant="icon"
@@ -196,6 +186,7 @@ export function WordTemplatePane({ onClose }: CapabilitySidePanelProps) {
                 key={`page_${i + 1}`}
                 pageNumber={i + 1}
                 width={pageWidth}
+                devicePixelRatio={pixelRatio}
                 renderAnnotationLayer={false}
                 renderTextLayer={false}
                 className={styles.previewPage}
