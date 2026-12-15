@@ -20,15 +20,22 @@ async fn unchanged_agent_discovery_setting_keeps_the_explicit_failed_preparation
     let e = env().await;
     let (org, team) = org_and_team(&e).await;
     grant(&e, team.id, Role::Editor, "alice").await;
-    let agent = Uuid::new_v4();
-    let file = Uuid::new_v4();
-    let failed = Uuid::new_v4();
-    sqlx::query("insert into agent_instance(agent_instance_id,space_id,template_id,source_runtime_id,source_agent_id,logical_name,display_name,tuning,created_by)
-        values($1,$2,$1,'native','assistant',$1::text,'Presentation assistant',$3,'alice')")
-        .bind(agent).bind(team.id).bind(json!({
+    // Reviewed like any agent a person enabled: an unreviewed one would be disabled
+    // by the edit, which is a configuration change of its own.
+    let agent = reviewed_agent(
+        &e.pool,
+        team.id,
+        None,
+        "native",
+        "alice",
+        json!({
             "role":"Assistant", "selected_capability_ids":["ppt_builder"],
             "capability_config":{"ppt_builder":{"config":{}}}
-        })).execute(&e.pool).await.unwrap();
+        }),
+    )
+    .await;
+    let file = Uuid::new_v4();
+    let failed = Uuid::new_v4();
     authorization::set_agent_default_on(&mut e.pool.acquire().await.unwrap(), org.id, agent, true)
         .await
         .unwrap();
