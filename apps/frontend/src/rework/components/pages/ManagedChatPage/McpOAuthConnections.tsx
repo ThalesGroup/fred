@@ -5,7 +5,9 @@ import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { useDispatch } from "react-redux";
 import { MCP_OAUTH_COMPLETION_CHANNEL, MCP_OAUTH_COMPLETION_HASH } from "src/common/mcpOAuthCompletion";
+import Icon from "@shared/atoms/Icon/Icon";
 import IconButton from "@shared/atoms/IconButton/IconButton";
+import { IndicatorDot } from "@shared/atoms/IndicatorDot/IndicatorDot";
 import { Tooltip } from "@shared/atoms/Tooltip/Tooltip";
 import { ComposerActionsMenu } from "@shared/molecules/ComposerActionsMenu/ComposerActionsMenu";
 import MenuPopover from "@shared/molecules/MenuPopover/MenuPopover";
@@ -40,18 +42,32 @@ export function McpOAuthMenu({ connections, disabled, pending, onOpen, onConnect
   const { t } = useTranslation();
   const interactive = connections.filter((connection) => connection.flow === "authorization_code");
   const enterprise = connections.filter((connection) => connection.flow === "id_jag");
+  const enterpriseConnection = enterprise[0];
   const title = t("chatbot.mcpOAuth.title");
 
   if (!connections.length) return null;
 
-  function row(connection: McpoAuthConnection, name: string, context: string) {
+  function row(connection: McpoAuthConnection, name: string, servers?: string) {
+    const isEnterprise = connection.flow === "id_jag";
     const action = t(connection.connected ? "chatbot.mcpOAuth.disconnect" : "chatbot.mcpOAuth.connect");
     const actionLabel = t("chatbot.mcpOAuth.action", { action, name });
+    const connectedLabel = isEnterprise ? "chatbot.mcpOAuth.enterpriseConnected" : "chatbot.mcpOAuth.connected";
+    const status = t(connection.connected ? connectedLabel : "chatbot.mcpOAuth.connectionRequired");
+
     return (
       <div key={connection.server_id} className={styles.mcpOAuthConnection}>
-        <div>
+        <span className={styles.mcpOAuthGlyph}>
+          <Icon type={isEnterprise ? "shield" : "cloud"} />
+        </span>
+        <div className={styles.mcpOAuthIdentity}>
           <div className={styles.mcpOAuthService}>{name}</div>
-          <div className={styles.mcpOAuthStatus}>{context}</div>
+          {servers && <div className={styles.mcpOAuthServers}>{servers}</div>}
+          <span className={styles.mcpOAuthStatus} data-connected={connection.connected}>
+            <span aria-hidden="true">
+              <IndicatorDot status={connection.connected ? "active" : "idle"} />
+            </span>
+            {status}
+          </span>
         </div>
         <Tooltip text={actionLabel} dismissOnClick>
           <IconButton
@@ -82,22 +98,15 @@ export function McpOAuthMenu({ connections, disabled, pending, onOpen, onConnect
         headerTitle={title}
         className={styles.mcpOAuthMenu}
         groups={[
-          interactive.map((connection) =>
-            row(
-              connection,
-              t(connection.name),
-              t(connection.connected ? "chatbot.mcpOAuth.connected" : "chatbot.mcpOAuth.connectionRequired"),
-            ),
-          ),
-          enterprise
-            .slice(0, 1)
-            .map((connection) =>
+          interactive.map((connection) => row(connection, t(connection.name))),
+          [
+            enterpriseConnection &&
               row(
-                connection,
+                enterpriseConnection,
+                t("chatbot.mcpOAuth.enterprise"),
                 enterprise.map((entry) => t(entry.name)).join(", "),
-                t(connection.connected ? "chatbot.mcpOAuth.enterpriseConnected" : "chatbot.mcpOAuth.enterprise"),
               ),
-            ),
+          ],
         ]}
       />
     </ComposerActionsMenu>

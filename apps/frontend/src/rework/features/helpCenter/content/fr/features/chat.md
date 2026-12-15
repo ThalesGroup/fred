@@ -77,6 +77,8 @@ sur l'icône de connexion à droite du serveur et terminez l'autorisation dans l
 fenêtre qui s'ouvre. L'outil devient alors disponible dans la conversation.
 Utilisez l'icône de déconnexion pour retirer le compte externe.
 
+Les serveurs regroupés sous **SSO d'entreprise** partagent la même session.
+
 ## Choisir les sources de la réponse
 
 **Documents uniquement** demande à l'agent de répondre à partir des documents,

@@ -91,6 +91,8 @@ The puzzle icon in the composer opens external tool connections. The sign-in
 icon beside a server opens authorization in a separate browser window. After
 successful authorization, the window closes and the chat refreshes the
 connection status. The sign-out icon disconnects the external account.
+The menu shows each connection's status and lists servers that share an
+enterprise SSO session under one connection action.
 
 Adding a tour: (1) a `TourDefinition` in `tours.ts` listed in `NEW_DISCOVER_TOURS`,
 kebab-case id; (2) `data-tour` anchors from `TOUR_ANCHORS` on the page;

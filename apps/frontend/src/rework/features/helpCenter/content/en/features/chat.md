@@ -72,6 +72,8 @@ beside the server and authorize the connection in the separate window. The tool
 then becomes available in the conversation. Use the sign-out icon to disconnect
 the external account.
 
+Servers listed under **Enterprise SSO** share one sign-in session.
+
 ## Choosing the answer sources
 
 **Documents only** asks the agent to answer from documents, without filling gaps
