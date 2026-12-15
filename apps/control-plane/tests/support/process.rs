@@ -10,6 +10,14 @@ use serde_json::{Value, json};
 use std::sync::Arc;
 use uuid::Uuid;
 
+/// A phase or an activity of a process view, by its number.
+fn work_in<'v>(view: &'v Value, number: &str) -> &'v Value {
+    view["work"]
+        .as_array()
+        .and_then(|work| work.iter().find(|w| w["number"] == number))
+        .unwrap_or_else(|| panic!("no work {number} in {view}"))
+}
+
 const EXAMPLE: &str =
     include_str!("../../../../libs/fred-business-process/examples/reponse-appel-offres.yaml");
 
@@ -325,12 +333,14 @@ async fn process_team_publication_project_instance_and_decisions() {
         }
     };
     let folders = associated.1["folders"].clone();
-    let qualification = &folders["phases"]["qualification"];
+    let qualification = &folders["work"]["qualification"]["folder_id"];
+    // A phase with activities keeps its folder only; its activities file.
+    assert!(folders["work"]["qualification"]["deliverables_folder_id"].is_null());
     assert_eq!(
         folder(qualification).await,
         ("1 Qualification Go - No-Go".into(), None)
     );
-    let analyser = &folders["activities"]["analyser_dce"];
+    let analyser = &folders["work"]["analyser_dce"];
     assert_eq!(
         folder(&analyser["folder_id"]).await,
         ("1.1 Analyser le DCE".into(), Some(as_uuid(qualification)))
@@ -345,20 +355,18 @@ async fn process_team_publication_project_instance_and_decisions() {
         );
     }
     assert_eq!(
-        folder(&folders["activities"]["deposer"]["folder_id"])
-            .await
-            .0,
+        folder(&folders["work"]["deposer"]["folder_id"]).await.0,
         "4.3 Déposer sur la plateforme acheteur"
     );
     let pages = associated.1["wiki_pages"].clone();
     let root = &pages["root_page_id"];
     assert_eq!(wiki(root).await, ("Réponse à appel d'offres".into(), None));
     assert_eq!(
-        wiki(&pages["phases"]["qualification"]).await,
+        wiki(&pages["work"]["qualification"]).await,
         ("1 Qualification Go / No-Go".into(), Some(as_uuid(root)))
     );
-    assert_eq!(pages["phases"].as_object().unwrap().len(), 4);
-    assert_eq!(pages["activities"], json!({}));
+    // Phase pages only: an activity's comes once it starts or is opened.
+    assert_eq!(pages["work"].as_object().unwrap().len(), 4);
     // Right after the association the preview has nothing left to lay out.
     let laid_out = call(
         "editor",
@@ -431,37 +439,37 @@ async fn process_team_publication_project_instance_and_decisions() {
     assert_eq!(retried.0, 200, "{retried:?}");
     assert_eq!(retried.1["state_revision"], 2);
     // Starting an activity creates its page under its phase page, once.
-    let analyser_page = started.1["wiki_pages"]["activities"]["analyser_dce"].clone();
+    let analyser_page = started.1["wiki_pages"]["work"]["analyser_dce"].clone();
     assert_eq!(
         wiki(&analyser_page).await,
         (
             "1.1 Analyser le DCE".into(),
-            Some(as_uuid(&pages["phases"]["qualification"]))
+            Some(as_uuid(&pages["work"]["qualification"]))
         )
     );
     assert_eq!(
-        retried.1["wiki_pages"]["activities"]["analyser_dce"],
+        retried.1["wiki_pages"]["work"]["analyser_dce"],
         analyser_page
     );
     let page_route = |key: &str| format!("{instance}/activities/{key}/page");
     let opened = call("editor", "POST", page_route("analyser_dce"), Value::Null).await;
     assert_eq!(opened.0, 200, "{opened:?}");
     assert_eq!(
-        opened.1["wiki_pages"]["activities"]["analyser_dce"],
+        opened.1["wiki_pages"]["work"]["analyser_dce"],
         analyser_page
     );
     let opened = call("editor", "POST", page_route("rediger"), Value::Null).await;
     assert_eq!(opened.0, 200, "{opened:?}");
-    let rediger_page = opened.1["wiki_pages"]["activities"]["rediger"].clone();
+    let rediger_page = opened.1["wiki_pages"]["work"]["rediger"].clone();
     assert_eq!(
         wiki(&rediger_page).await,
         (
             "2.1 Rédiger le mémoire".into(),
-            Some(as_uuid(&pages["phases"]["memoire"]))
+            Some(as_uuid(&pages["work"]["memoire"]))
         )
     );
     let again = call("editor", "POST", page_route("rediger"), Value::Null).await;
-    assert_eq!(again.1["wiki_pages"]["activities"]["rediger"], rediger_page);
+    assert_eq!(again.1["wiki_pages"]["work"]["rediger"], rediger_page);
     assert_eq!(
         call("editor", "POST", page_route("unknown"), Value::Null)
             .await
@@ -497,10 +505,7 @@ async fn process_team_publication_project_instance_and_decisions() {
     )
     .await;
     assert_eq!(finished.0, 200, "{finished:?}");
-    assert_eq!(
-        finished.1["view"]["phases"][0]["activities"][0]["status"],
-        "done"
-    );
+    assert_eq!(work_in(&finished.1["view"], "1.1")["status"], "done");
     // Finishing appends a dated line to the activity page, under the platform's heading.
     let today: String = sqlx::query_scalar(
         "select to_char(clock_timestamp() at time zone 'Europe/Paris', 'DD/MM/YYYY')",
@@ -677,10 +682,7 @@ async fn process_team_publication_project_instance_and_decisions() {
     assert_eq!(done.0, 200, "{done:?}");
     assert_eq!(done.1["applied_revision"], 2);
     assert_eq!(done.1["draft_differs"], false);
-    assert_eq!(
-        done.1["view"]["phases"][0]["activities"][0]["status"],
-        "done"
-    );
+    assert_eq!(work_in(&done.1["view"], "1.1")["status"], "done");
     // A renamed activity keeps its folders and page, renamed in place.
     assert_eq!(done.1["folders"], folders);
     assert_eq!(
@@ -701,10 +703,7 @@ async fn process_team_publication_project_instance_and_decisions() {
     .await
     .unwrap();
     assert!(kept);
-    assert_eq!(
-        done.1["wiki_pages"]["activities"]["analyser_dce"],
-        analyser_page
-    );
+    assert_eq!(done.1["wiki_pages"]["work"]["analyser_dce"], analyser_page);
 
     // Roles reassigned while an application runs: the application is refused.
     // The test holds the instance row, lets the application read the process
@@ -791,10 +790,20 @@ async fn process_team_publication_project_instance_and_decisions() {
     )
     .await;
     assert_eq!(legacy.0, 200, "{legacy:?}");
-    // Phases, three folders per activity, and Decisions with one folder per checkpoint
-    // that has deliverables.
-    let tree = folders["phases"].as_object().unwrap().len()
-        + 3 * folders["activities"].as_object().unwrap().len()
+    // A folder per phase and activity, two more in each leaf, and Decisions with one
+    // folder per checkpoint that has deliverables.
+    let tree = folders["work"]
+        .as_object()
+        .unwrap()
+        .values()
+        .map(|f| {
+            if f["deliverables_folder_id"].is_null() {
+                1
+            } else {
+                3
+            }
+        })
+        .sum::<usize>()
         + 1
         + folders["checkpoints"].as_object().unwrap().len();
     assert_eq!(
@@ -1462,7 +1471,7 @@ async fn process_project_tools_follow_the_conversation_and_the_person() {
     .await;
     assert_eq!(associated.0, 201, "{associated:?}");
     let livrables = Uuid::parse_str(
-        associated.1["folders"]["activities"]["analyser_dce"]["deliverables_folder_id"]
+        associated.1["folders"]["work"]["analyser_dce"]["deliverables_folder_id"]
             .as_str()
             .unwrap(),
     )
@@ -1616,7 +1625,11 @@ async fn process_project_tools_follow_the_conversation_and_the_person() {
         .collect();
     assert_eq!(
         names,
-        ["read_process_state", "propose_deliverable_link"],
+        [
+            "read_process_state",
+            "read_process_element",
+            "propose_deliverable_link"
+        ],
         "{listed:?}"
     );
     // Another person's conversation is not reachable.
@@ -1837,14 +1850,11 @@ checkpoints:
     );
     let finished = act("editor", "finish_activity", "draft", json!({})).await;
     assert_eq!(finished.0, 200, "{finished:?}");
-    assert_eq!(
-        finished.1["view"]["phases"][0]["activities"][0]["status"],
-        "done"
-    );
+    assert_eq!(work_in(&finished.1["view"], "1.1")["status"], "done");
 
     // 5. A page at its size limit: the oldest platform lines go, people's text stays,
     // lines written when activities were validated included.
-    let page = finished.1["wiki_pages"]["activities"]["draft"].clone();
+    let page = finished.1["wiki_pages"]["work"]["draft"].clone();
     let page = Uuid::parse_str(page.as_str().unwrap()).unwrap();
     let page_text = || {
         let pool = pool.clone();
@@ -1879,7 +1889,7 @@ checkpoints:
     };
     // Associated by a person without a saved language nor a browser asking for one:
     // the process writes in English, its folders included.
-    let activity_folders = &associated.1["folders"]["activities"]["draft"];
+    let activity_folders = &associated.1["folders"]["work"]["draft"];
     for (field, name) in [
         ("inputs_folder_id", "Inputs"),
         ("deliverables_folder_id", "Deliverables"),
@@ -1925,7 +1935,7 @@ checkpoints:
     // 2 and 3. A checkpoint is decided whenever its committee meets, its links never
     // freeze, and a deleted document no longer counts.
     let livrables = Uuid::parse_str(
-        associated.1["folders"]["activities"]["draft"]["deliverables_folder_id"]
+        associated.1["folders"]["work"]["draft"]["deliverables_folder_id"]
             .as_str()
             .unwrap(),
     )
@@ -1955,7 +1965,7 @@ checkpoints:
         "{read:?}"
     );
     assert_eq!(
-        read.1["view"]["phases"][1]["activities"][0]["actions"],
+        work_in(&read.1["view"], "2.1")["actions"],
         json!([]),
         "{read:?}"
     );
@@ -2030,7 +2040,7 @@ checkpoints:
         "{decided:?}"
     );
     // The decision is written on the page of the phase it decided on.
-    let phase_page = decided.1["wiki_pages"]["phases"]["one"].clone();
+    let phase_page = decided.1["wiki_pages"]["work"]["one"].clone();
     let phase_page = Uuid::parse_str(phase_page.as_str().unwrap()).unwrap();
     let read_phase = || {
         let pool = pool.clone();
@@ -2470,7 +2480,7 @@ checkpoints:
     // 3. The view says who may act: activities are every writer's, decisions the
     // deciding role's.
     let livrables = Uuid::parse_str(
-        applied.1["folders"]["activities"]["draft"]["deliverables_folder_id"]
+        applied.1["folders"]["work"]["draft"]["deliverables_folder_id"]
             .as_str()
             .unwrap(),
     )
@@ -2498,7 +2508,7 @@ checkpoints:
     };
     let view = call("editor", "GET", instance.clone(), Value::Null).await.1["view"].clone();
     // A document filed in its deliverables folder puts the activity in progress.
-    let draft = &view["phases"][0]["activities"][0];
+    let draft = work_in(&view, "1.1");
     assert_eq!(draft["status"], "in_progress", "{view:?}");
     assert_eq!(
         draft["actions"],

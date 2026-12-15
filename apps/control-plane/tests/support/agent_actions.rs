@@ -1000,12 +1000,11 @@ async fn agent_actions_link_deliverables_as_the_persons_decision() {
     )
     .await;
     assert_eq!(status, 201, "{associated}");
-    let livrables: Uuid =
-        associated["folders"]["activities"]["analyser_dce"]["deliverables_folder_id"]
-            .as_str()
-            .unwrap()
-            .parse()
-            .unwrap();
+    let livrables: Uuid = associated["folders"]["work"]["analyser_dce"]["deliverables_folder_id"]
+        .as_str()
+        .unwrap()
+        .parse()
+        .unwrap();
     // The first is uploaded, so that it can be deleted as the person would.
     let first = put(&a.d, "writer", livrables, "synthese.txt").await;
     let second = Uuid::new_v4();

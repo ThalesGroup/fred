@@ -118,7 +118,7 @@ pub(super) async fn load(
     Ok(row)
 }
 
-/// The activities whose deliverables folder holds a live document: their work started,
+/// The leaves whose deliverables folder holds a live document: their work started,
 /// whoever filed it and however (an upload, an agent's copy, a move).
 async fn filed(
     conn: &mut PgConnection,
@@ -126,9 +126,9 @@ async fn filed(
     folders: &ProcessFolders,
 ) -> AppResult<BTreeSet<String>> {
     let by_folder: HashMap<Uuid, &str> = folders
-        .activities
+        .work
         .iter()
-        .map(|(key, f)| (f.deliverables_folder_id, key.as_str()))
+        .filter_map(|(key, f)| Some((f.deliverables_folder_id?, key.as_str())))
         .collect();
     if by_folder.is_empty() {
         return Ok(BTreeSet::new());
@@ -191,37 +191,13 @@ pub(super) fn roles_of(row: &InstanceRow, uid: &str) -> BTreeSet<String> {
         .collect()
 }
 
-/// One numbered activity: `phase.activity`, both counted from 1 in YAML order.
-pub(super) struct Numbered<'a> {
-    pub(super) number: String,
-    pub(super) phase_number: usize,
-    pub(super) activity: &'a bp::Activity,
-}
-
-pub(super) fn numbered(def: &ProcessDefinition) -> Vec<Numbered<'_>> {
-    def.phases
-        .iter()
-        .enumerate()
-        .flat_map(|(p, phase)| {
-            phase
-                .activities
-                .iter()
-                .enumerate()
-                .map(move |(a, activity)| Numbered {
-                    number: format!("{}.{}", p + 1, a + 1),
-                    phase_number: p + 1,
-                    activity,
-                })
-        })
-        .collect()
-}
-
 /// A deliverable of the project's process, or a document it expects the project to
 /// bring, that a document is linked to.
 #[derive(Clone, Debug, Serialize, Deserialize, ToSchema)]
 pub struct FilledDeliverable {
-    /// The number of the activity that produces it, e.g. `1.2`: the second activity of
-    /// phase 1. None for a checkpoint's deliverable or a document the project brings.
+    /// The number of the phase or activity that produces it, e.g. `1.2`: the second
+    /// activity of phase 1. None for a checkpoint's deliverable or a document the
+    /// project brings.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub activity_number: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -265,7 +241,6 @@ pub(crate) async fn filled_by(
         .valid_definition()
         .cloned()
         .ok_or_else(|| AppError::Internal(anyhow::anyhow!("stored applied process is invalid")))?;
-    let numbers = numbered(&def);
     for (key, document) in links {
         let mut entry = FilledDeliverable {
             activity_number: None,
@@ -275,12 +250,9 @@ pub(crate) async fn filled_by(
             deliverable_name: def.document_name(key).to_owned(),
         };
         match def.producer(key) {
-            Some(bp::Producer::Activity(_, activity)) => {
-                entry.activity_number = numbers
-                    .iter()
-                    .find(|n| n.activity.key == activity.key)
-                    .map(|n| n.number.clone());
-                entry.activity_name = Some(activity.name.clone());
+            Some(bp::Producer::Work(item)) => {
+                entry.activity_number = Some(item.number());
+                entry.activity_name = Some(item.work.name.clone());
             }
             Some(bp::Producer::Checkpoint(checkpoint)) => {
                 entry.checkpoint_name = Some(checkpoint.name.clone());
@@ -1136,15 +1108,16 @@ async fn act_in_transaction(
     .bind(status.as_str())
     .execute(&mut *tx)
     .await?;
-    // An activity in progress gets its Wiki page, however it started: from its card,
-    // with a link, or with a document filed in its deliverables folder since.
-    let started: Vec<&str> = def
-        .activities()
-        .filter(|(_, a)| {
-            bp::activity_status(&state, a) == bp::ActivityStatus::InProgress
-                && !row.wiki_pages.activities.contains_key(&a.key)
+    // A leaf in progress gets its Wiki page, however it started: from its card, with a
+    // link, or with a document filed in its deliverables folder since.
+    let leaves: Vec<bp::WorkItem<'_>> = def.leaves().collect();
+    let started: Vec<&str> = leaves
+        .iter()
+        .filter(|item| {
+            bp::work_status(&state, item.work) == bp::WorkStatus::InProgress
+                && !row.wiki_pages.work.contains_key(&item.work.key)
         })
-        .map(|(_, a)| a.key.as_str())
+        .map(|item| item.work.key.as_str())
         .collect();
     if !started.is_empty() {
         let pages = corpus::pages(
@@ -1159,18 +1132,12 @@ async fn act_in_transaction(
         corpus::store(&mut *tx, space.id, None, &pages).await?;
     }
     let target_key = request.target.as_deref().unwrap_or_default();
-    // An activity's finish and reopening go on its page; a checkpoint's decision and
-    // its cancellation on the pages of the phases it decides on.
-    let mut follow_ups: Vec<(corpus::FollowUpPage<'_>, corpus::FollowUp<'_>)> = Vec::new();
+    // A leaf's finish and reopening go on its page; a checkpoint's decision and its
+    // cancellation on the pages of the phases it decides on.
+    let mut follow_ups: Vec<(&str, corpus::FollowUp<'_>)> = Vec::new();
     match request.action {
-        ActionKind::FinishActivity => follow_ups.push((
-            corpus::FollowUpPage::Activity(target_key),
-            corpus::FollowUp::Finished,
-        )),
-        ActionKind::ReopenActivity => follow_ups.push((
-            corpus::FollowUpPage::Activity(target_key),
-            corpus::FollowUp::Reopened,
-        )),
+        ActionKind::FinishActivity => follow_ups.push((target_key, corpus::FollowUp::Finished)),
+        ActionKind::ReopenActivity => follow_ups.push((target_key, corpus::FollowUp::Reopened)),
         ActionKind::DecideGo | ActionKind::DecideGoWithConditions | ActionKind::DecideNoGo => {
             if let (Some(checkpoint), Some(decided)) = (
                 def.checkpoint(target_key),
@@ -1178,7 +1145,7 @@ async fn act_in_transaction(
             ) {
                 for phase in &checkpoint.needs {
                     follow_ups.push((
-                        corpus::FollowUpPage::Phase(phase),
+                        phase.as_str(),
                         corpus::FollowUp::Decided {
                             checkpoint,
                             action: request.action,
@@ -1192,7 +1159,7 @@ async fn act_in_transaction(
             if let Some(checkpoint) = def.checkpoint(target_key) {
                 for phase in &checkpoint.needs {
                     follow_ups.push((
-                        corpus::FollowUpPage::Phase(phase),
+                        phase.as_str(),
                         corpus::FollowUp::Cancelled(&checkpoint.name),
                     ));
                 }
@@ -1263,8 +1230,9 @@ fn display_name(user: &CurrentUser) -> String {
     (status = 401, body = crate::error::ErrorBody), (status = 403, body = crate::error::ErrorBody),
     (status = 404, body = crate::error::ErrorBody), (status = 409, body = crate::error::ErrorBody),
     (status = 422, body = crate::error::ErrorBody), (status = 500, body = crate::error::ErrorBody)))]
-/// Creates the activity's Wiki page under its phase page, once; it is also created
-/// when the activity starts.
+/// Creates the Wiki page of a phase or an activity under its parent's page, once, with
+/// the pages above it; a leaf's is also created when it starts. A phase's page always
+/// exists.
 pub(super) async fn open_activity_page(
     State(s): State<AppState>,
     person: crate::authorization::HumanActor,
@@ -1274,12 +1242,7 @@ pub(super) async fn open_activity_page(
     let (mut tx, space) = mutation(&s, user, space_id).await?;
     let row = load(&mut tx, space.id, true).await?;
     let def = applied(&row)?;
-    if !def
-        .phases
-        .iter()
-        .flat_map(|p| &p.activities)
-        .any(|a| a.key == activity_key)
-    {
+    if def.work_item(&activity_key).is_none() {
         return Err(AppError::NotFound);
     }
     let pages = corpus::pages(

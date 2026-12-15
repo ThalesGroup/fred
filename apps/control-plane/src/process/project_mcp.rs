@@ -13,8 +13,8 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use axum::Router;
 use fred_business_process::process::{
-    self as bp, ActionKind, ActivityStatus, CheckpointDecision, CheckpointStatus, PhaseStatus,
-    ProcessDefinition, ProcessStatus,
+    self as bp, ActionKind, CheckpointDecision, CheckpointStatus, ProcessDefinition, ProcessStatus,
+    WorkStatus,
 };
 use rmcp::{
     ErrorData, RoleServer, ServerHandler,
@@ -31,7 +31,7 @@ use uuid::Uuid;
 
 use super::{
     RoleAssignments, corpus,
-    project::{self, InstanceRow, Numbered, numbered},
+    project::{self, InstanceRow},
     truncate,
 };
 use crate::{
@@ -51,8 +51,8 @@ use crate::{
 const NAME_CHARS: usize = 120;
 /// Documents listed per deliverables folder.
 const LISTED_PER_FOLDER: usize = 10;
-/// Activities named in an unknown-activity error.
-const LISTED_ACTIVITIES: usize = 60;
+/// Phases and activities named in an unknown-work error.
+const LISTED_WORK: usize = 60;
 
 const NO_PROCESS: &str = "There is no business process here: this conversation is not in a \
      project that has one. These tools only work in a project with a process.";
@@ -85,8 +85,8 @@ struct ReadProcessState {}
 #[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 struct ProposeDeliverableLink {
-    /// The activity producing the deliverable, by its number, e.g. "1.2", or its key.
-    /// Omit it for a checkpoint's deliverable.
+    /// The phase or activity producing the deliverable, by its number, e.g. "1.2", or
+    /// its key. Omit it for a checkpoint's deliverable.
     #[schema(max_length = 128)]
     activity: Option<String>,
     /// The key of the checkpoint producing the deliverable, such as its minutes. Omit
@@ -100,13 +100,23 @@ struct ProposeDeliverableLink {
     document_id: Uuid,
 }
 
-#[derive(Serialize)]
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+struct ReadProcessElement {
+    /// A phase, activity or checkpoint key, a phase or activity number such as "2.1", or
+    /// a role key. Write `role:<key>` for a role whose key a phase, activity or
+    /// checkpoint also uses.
+    #[schema(max_length = 128)]
+    key: String,
+}
+
+#[derive(Clone, Serialize)]
 struct DocumentRef {
     id: Uuid,
     name: String,
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 struct FolderRef {
     id: Uuid,
     path: String,
@@ -130,34 +140,71 @@ struct InputState {
     #[serde(skip_serializing_if = "Option::is_none")]
     name: Option<String>,
     /// False while it cannot be worked from yet: no document linked, or a
-    /// deliverable whose activity is not done or whose checkpoint is not decided.
+    /// deliverable whose phase or activity is not done or whose checkpoint is not decided.
     available: bool,
-    /// The number of the activity, or the key of the checkpoint, meant to produce an
-    /// unavailable `deliverable:` input.
+    /// The number of the phase or activity, or the key of the checkpoint, meant to
+    /// produce an unavailable `deliverable:` input.
     #[serde(skip_serializing_if = "Option::is_none")]
     produced_by: Option<String>,
     document: Option<DocumentRef>,
 }
 
+/// Another phase or activity, named in passing: what it comes after, what it holds,
+/// what a role owns.
 #[derive(Serialize)]
-struct ActivityState {
+struct WorkRef {
+    number: String,
+    key: String,
+    name: String,
+    status: WorkStatus,
+}
+
+/// A phase or an activity. A leaf (no activities) carries the work: actions, inputs,
+/// deliverables and their folder; a parent reads its status from its activities.
+#[derive(Serialize)]
+struct WorkState {
     number: String,
     key: String,
     name: String,
     /// todo, in_progress (started from its card, or a deliverable linked or filed),
-    /// done or skipped.
-    status: ActivityStatus,
-    required: bool,
+    /// done or skipped; a parent's is read from its activities.
+    status: WorkStatus,
+    /// For an activity: whether its parent owes it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    required: Option<bool>,
+    /// For a phase: the phases or checkpoints it comes after.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    needs: Vec<String>,
+    /// For a phase: checkpoints it comes after, directly or through other phases, not
+    /// decided Go nor Go with conditions. While any is listed the phase and all its
+    /// activities are locked: nobody can start, finish, skip or reopen them nor link
+    /// their deliverables until that decision is taken.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    locked_by: Vec<String>,
+    /// For an activity: the activities beside it it is meant to come after, e.g.
+    /// "after 2.1". An order to follow, never a lock: it can be done before them.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    after: Vec<WorkRef>,
+    #[serde(flatten)]
+    leaf: Option<LeafState>,
+    /// Its own activities, numbered under its number.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    activities: Vec<WorkState>,
+}
+
+/// What only a leaf has.
+#[derive(Serialize)]
+struct LeafState {
     /// What the person you act for can do on it now: the buttons they have.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     your_actions: Vec<ActionKind>,
-    /// The process lists this activity's inputs: each is owed, available or not.
-    /// Otherwise its inputs are every document available to it.
+    /// The process lists its inputs: each is owed, available or not. Otherwise its
+    /// inputs are every document available to it.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     inputs_declared: bool,
     inputs: Vec<InputState>,
     deliverables: Vec<DeliverableState>,
-    /// Where the activity's deliverables are filed: save a copy here with save_to_folder.
+    /// Where its deliverables are filed: save a copy here with save_to_folder.
     deliverables_folder: Option<FolderRef>,
 }
 
@@ -214,25 +261,6 @@ struct DecisionState {
 }
 
 #[derive(Serialize)]
-struct PhaseOut {
-    number: String,
-    key: String,
-    name: String,
-    /// todo, in_progress or done, read from its activities.
-    status: PhaseStatus,
-    /// Phases or checkpoints it comes after.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    needs: Vec<String>,
-    /// Checkpoints it comes after, directly or through other phases, not decided Go nor
-    /// Go with conditions. While any is listed the phase is locked: nobody can start,
-    /// finish, skip or reopen its activities nor link their deliverables until that
-    /// decision is taken.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    locked_by: Vec<String>,
-    activities: Vec<ActivityState>,
-}
-
-#[derive(Serialize)]
 struct RoleState {
     key: String,
     name: String,
@@ -251,16 +279,103 @@ struct ProcessStateOut {
     current_phase: Option<String>,
     /// Whether the person you act for can file and link documents.
     can_write: bool,
-    /// Activity number -> key, in process order.
+    /// Phase or activity number -> key, in process order.
     numbers: BTreeMap<String, String>,
     roles: Vec<RoleState>,
-    phases: Vec<PhaseOut>,
+    phases: Vec<WorkState>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     checkpoints: Vec<CheckpointState>,
     /// Documents the project brings, expected by the process.
     expected_documents: Vec<DeliverableState>,
     /// Attachments and produced files of this conversation, that save_to_folder can file.
     conversation_files: Vec<crate::documents::mcp::ConversationFile>,
+}
+
+/// One element of the process in full, with what an agent needs to work on it.
+#[derive(Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+enum Element {
+    Phase(WorkElement),
+    Activity(WorkElement),
+    Checkpoint(CheckpointElement),
+    Role(RoleElement),
+}
+
+/// Guidance of what holds an element: the process, its phase, the activities above it.
+#[derive(Serialize)]
+struct Within {
+    /// process, phase or activity.
+    level: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    number: Option<String>,
+    name: String,
+    guidance: String,
+}
+
+/// A role as an element names it: who owns, contributes or decides, and what it means.
+#[derive(Serialize)]
+struct RoleBrief {
+    key: String,
+    name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    description: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    guidance: Option<String>,
+    members: usize,
+    /// Whether the person you act for holds it.
+    yours: bool,
+}
+
+#[derive(Serialize)]
+struct WorkElement {
+    #[serde(flatten)]
+    state: WorkState,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    description: Option<String>,
+    /// Its know-how, in Markdown: expectations, pitfalls, quality criteria, who does what.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    guidance: Option<String>,
+    /// The guidance of what holds it, the process first.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    within: Vec<Within>,
+    /// The role in charge.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    owner: Option<RoleBrief>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    contributors: Vec<RoleBrief>,
+    /// Its own activities, by number: read one with this tool for its detail.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    children: Vec<WorkRef>,
+}
+
+#[derive(Serialize)]
+struct CheckpointElement {
+    #[serde(flatten)]
+    state: CheckpointState,
+    /// How the committee prepares and decides, in Markdown.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    guidance: Option<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    within: Vec<Within>,
+    /// The deciding roles.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    deciders: Vec<RoleBrief>,
+}
+
+#[derive(Serialize)]
+struct RoleElement {
+    #[serde(flatten)]
+    role: RoleBrief,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    within: Vec<Within>,
+    /// Phases and activities it owns.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    owns: Vec<WorkRef>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    contributes_to: Vec<WorkRef>,
+    /// Checkpoints it decides at.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    decides_at: Vec<String>,
 }
 
 /// The conversation's project process, as the person sees it now.
@@ -273,27 +388,28 @@ struct Opened {
     is_owner: bool,
 }
 
-/// An activity designated by number ("1.2") or key; refused with the valid numbers.
-fn find_activity<'a>(def: &'a ProcessDefinition, designation: &str) -> AppResult<Numbered<'a>> {
+/// A phase or an activity designated by number ("1.2") or key; refused with the valid
+/// numbers.
+fn find_work<'a>(def: &'a ProcessDefinition, designation: &str) -> AppResult<bp::WorkItem<'a>> {
     let wanted = designation.trim();
-    let all = numbered(def);
+    let all = def.work();
     let listed: Vec<String> = all
         .iter()
-        .take(LISTED_ACTIVITIES)
-        .map(|n| {
+        .take(LISTED_WORK)
+        .map(|item| {
             format!(
                 "{} {} ({})",
-                n.number,
-                n.activity.key,
-                truncate(&n.activity.name, 60)
+                item.number(),
+                item.work.key,
+                truncate(&item.work.name, 60)
             )
         })
         .collect();
     all.into_iter()
-        .find(|n| n.number == wanted || n.activity.key == wanted)
+        .find(|item| item.number() == wanted || item.work.key == wanted)
         .ok_or_else(|| {
             AppError::Unprocessable(format!(
-                "No activity `{}` in this process. Designate an activity by its number: {}.",
+                "No phase or activity `{}` in this process. Designate one by its number: {}.",
                 truncate(wanted, 64),
                 listed.join(", ")
             ))
@@ -392,8 +508,8 @@ async fn person_names(state: &AppState, people: BTreeSet<String>) -> HashMap<Str
     })
 }
 
-/// The live deliverables folders of the process, by activity key then by checkpoint
-/// key, with their path and first documents.
+/// The live deliverables folders of the process, by leaf key then by checkpoint key,
+/// with their path and first documents.
 async fn deliverables_folders(
     state: &AppState,
     opened: &Opened,
@@ -408,9 +524,9 @@ async fn deliverables_folders(
     )
     .await?;
     let ids: Vec<Uuid> = folders
-        .activities
+        .work
         .values()
-        .map(|f| f.deliverables_folder_id)
+        .filter_map(|f| f.deliverables_folder_id)
         .chain(folders.checkpoints.values().copied())
         .collect();
     let paths: Vec<(Uuid, String, String, Option<String>)> = sqlx::query_as(
@@ -465,10 +581,10 @@ async fn deliverables_folders(
             },
         ))
     };
-    let activities = folders
-        .activities
+    let work = folders
+        .work
         .into_iter()
-        .map(|(key, f)| (key, f.deliverables_folder_id))
+        .filter_map(|(key, f)| Some((key, f.deliverables_folder_id?)))
         .filter_map(&mut refer)
         .collect();
     let checkpoints = folders
@@ -476,112 +592,214 @@ async fn deliverables_folders(
         .into_iter()
         .filter_map(&mut refer)
         .collect();
-    Ok((activities, checkpoints))
+    Ok((work, checkpoints))
 }
 
-async fn read_state(state: &AppState, bound: &Conversation) -> AppResult<ProcessStateOut> {
-    let opened = open(state, bound).await?;
-    let def = &opened.def;
-    let process_state = &opened.row.state;
-    let actor = bp::Actor {
-        user: &bound.person,
-        roles: &opened.roles,
-        is_owner: opened.is_owner,
-    };
-    let view = bp::derive_view(def, process_state, &actor);
-    let linked = |key: &str| {
-        process_state
-            .deliverables
-            .get(key)
-            .and_then(|d| d.document_id.as_deref())
-            .and_then(|id| Uuid::parse_str(id).ok())
-    };
-    let input_documents = view
-        .phases
-        .iter()
-        .flat_map(|p| &p.activities)
-        .flat_map(|a| &a.inputs)
-        .filter_map(|input| input.document_id.as_deref());
-    let ids: Vec<Uuid> = def
-        .expected
-        .iter()
-        .map(|e| e.key.as_str())
-        .chain(def.deliverables().map(|(_, d)| d.key.as_str()))
-        .filter_map(linked)
-        .chain(input_documents.filter_map(|id| Uuid::parse_str(id).ok()))
-        .collect();
-    let names = document_names(state, opened.space.id, &ids).await?;
-    // Who recorded the decisions, by name when the directory knows them.
-    let people: BTreeSet<String> = view
-        .checkpoints
-        .iter()
-        .filter_map(|c| c.record.as_ref())
-        .map(|r| r.recorded_by.clone())
-        .collect();
-    let people = person_names(state, people).await;
-    let person = |id: &String| people.get(id).cloned().unwrap_or_else(|| id.clone());
-    let document = |id: Option<Uuid>| {
-        id.and_then(|id| names.get(&id).map(|n| DocumentRef { id, name: name(n) }))
-    };
-    let deliverable_names: BTreeMap<&str, &str> = def
-        .expected
-        .iter()
-        .map(|e| (e.key.as_str(), e.name.as_str()))
-        .chain(
-            def.deliverables()
-                .map(|(_, d)| (d.key.as_str(), d.name.as_str())),
-        )
-        .collect();
-    let deliverable_states = |deliverables: &[bp::Deliverable]| {
+/// What both reading tools read once per call: the process as the person sees it, the
+/// names of the documents it points to, its deliverables folders and who recorded its
+/// decisions.
+struct Reading {
+    opened: Opened,
+    view: bp::ProcessView,
+    documents: BTreeMap<Uuid, String>,
+    work_folders: BTreeMap<String, FolderRef>,
+    checkpoint_folders: BTreeMap<String, FolderRef>,
+    people: HashMap<String, String>,
+}
+
+impl Reading {
+    async fn load(state: &AppState, bound: &Conversation) -> AppResult<Self> {
+        let opened = open(state, bound).await?;
+        let actor = bp::Actor {
+            user: &bound.person,
+            roles: &opened.roles,
+            is_owner: opened.is_owner,
+        };
+        let view = bp::derive_view(&opened.def, &opened.row.state, &actor);
+        let def = &opened.def;
+        let input_documents = view
+            .work
+            .iter()
+            .flat_map(|w| &w.inputs)
+            .filter_map(|input| input.document_id.as_deref());
+        let ids: Vec<Uuid> = def
+            .expected
+            .iter()
+            .map(|e| e.key.as_str())
+            .chain(def.deliverables().map(|(_, d)| d.key.as_str()))
+            .filter_map(|key| linked(&opened.row.state, key))
+            .chain(input_documents.filter_map(|id| Uuid::parse_str(id).ok()))
+            .collect();
+        let documents = document_names(state, opened.space.id, &ids).await?;
+        // Who recorded the decisions, by name when the directory knows them.
+        let people: BTreeSet<String> = view
+            .checkpoints
+            .iter()
+            .filter_map(|c| c.record.as_ref())
+            .map(|r| r.recorded_by.clone())
+            .collect();
+        let people = person_names(state, people).await;
+        let (work_folders, checkpoint_folders) = deliverables_folders(state, &opened).await?;
+        Ok(Self {
+            opened,
+            view,
+            documents,
+            work_folders,
+            checkpoint_folders,
+            people,
+        })
+    }
+
+    fn def(&self) -> &ProcessDefinition {
+        &self.opened.def
+    }
+
+    fn document(&self, id: Option<Uuid>) -> Option<DocumentRef> {
+        id.and_then(|id| {
+            self.documents
+                .get(&id)
+                .map(|n| DocumentRef { id, name: name(n) })
+        })
+    }
+
+    fn deliverables(&self, deliverables: &[bp::Deliverable]) -> Vec<DeliverableState> {
         deliverables
             .iter()
             .map(|d| DeliverableState {
                 key: d.key.clone(),
                 name: name(&d.name),
-                document: document(linked(&d.key)),
+                document: self.document(linked(&self.opened.row.state, &d.key)),
             })
-            .collect::<Vec<_>>()
-    };
-    let (mut folders, mut checkpoint_folders) = deliverables_folders(state, &opened).await?;
-    // Every process action also requires writing in the project: a reader has none.
-    let yours = |actions: &[ActionKind]| {
-        if opened.can_write {
+            .collect()
+    }
+
+    /// Every process action also requires writing in the project: a reader has none.
+    fn yours(&self, actions: &[ActionKind]) -> Vec<ActionKind> {
+        if self.opened.can_write {
             actions.to_vec()
         } else {
             Vec::new()
         }
-    };
-    let activity_views: BTreeMap<&str, &bp::ActivityView> = view
-        .phases
-        .iter()
-        .flat_map(|p| p.activities.iter())
-        .map(|a| (a.key.as_str(), a))
-        .collect();
-    let mut phases: Vec<PhaseOut> = def
-        .phases
-        .iter()
-        .zip(&view.phases)
-        .enumerate()
-        .map(|(index, (phase, phase_view))| PhaseOut {
-            number: (index + 1).to_string(),
-            key: phase.key.clone(),
-            name: name(&phase.name),
-            status: phase_view.status,
-            needs: phase.needs.clone(),
-            locked_by: phase_view.locked_by.clone(),
-            activities: Vec::new(),
-        })
-        .collect();
-    let checkpoints: Vec<CheckpointState> = def
-        .checkpoints
-        .iter()
-        .zip(&view.checkpoints)
-        .map(|(checkpoint, checkpoint_view)| CheckpointState {
+    }
+
+    fn work_view(&self, key: &str) -> Option<&bp::WorkView> {
+        self.view.work.iter().find(|w| w.key == key)
+    }
+
+    fn status(&self, key: &str) -> WorkStatus {
+        self.work_view(key).map_or(WorkStatus::Todo, |w| w.status)
+    }
+
+    fn work_ref(&self, number: String, work: &bp::Work) -> WorkRef {
+        WorkRef {
+            number,
+            key: work.key.clone(),
+            name: name(&work.name),
+            status: self.status(&work.key),
+        }
+    }
+
+    fn inputs(&self, view: &bp::WorkView) -> Vec<InputState> {
+        let def = self.def();
+        view.inputs
+            .iter()
+            .map(|input| {
+                let document = self.document(
+                    input
+                        .document_id
+                        .as_deref()
+                        .and_then(|id| Uuid::parse_str(id).ok()),
+                );
+                let (kind, key) = input
+                    .reference
+                    .split_once(':')
+                    .unwrap_or(("", &input.reference));
+                let known = kind != "document"
+                    && (def.expected.iter().any(|e| e.key == key)
+                        || def.deliverables().any(|(_, d)| d.key == key));
+                // Unavailable, a deliverable says which work is meant to produce it.
+                let available = input.available && document.is_some();
+                let produced_by = (kind == "deliverable" && !available)
+                    .then(|| def.producer(key))
+                    .flatten()
+                    .map(|producer| match producer {
+                        bp::Producer::Work(item) => item.number(),
+                        bp::Producer::Checkpoint(checkpoint) => checkpoint.key.clone(),
+                    });
+                InputState {
+                    key: input.reference.clone(),
+                    name: known.then(|| name(def.document_name(key))),
+                    available,
+                    produced_by,
+                    document,
+                }
+            })
+            .collect()
+    }
+
+    /// A phase or an activity, with its activities below it when `nested`.
+    fn work_state(&self, item: &bp::WorkItem<'_>, nested: bool) -> WorkState {
+        let def = self.def();
+        let view = self.work_view(&item.work.key);
+        let phase = def.phase(&item.work.key).filter(|_| item.is_phase());
+        let leaf = item.work.is_leaf().then(|| LeafState {
+            your_actions: view.map(|w| self.yours(&w.actions)).unwrap_or_default(),
+            inputs_declared: !item.work.inputs.is_empty(),
+            inputs: view.map(|w| self.inputs(w)).unwrap_or_default(),
+            deliverables: self.deliverables(&item.work.deliverables),
+            deliverables_folder: self.work_folders.get(&item.work.key).cloned(),
+        });
+        let activities = if nested {
+            def.work()
+                .iter()
+                .filter(|child| child.parent().is_some_and(|p| p.key == item.work.key))
+                .map(|child| self.work_state(child, true))
+                .collect()
+        } else {
+            Vec::new()
+        };
+        WorkState {
+            number: item.number(),
+            key: item.work.key.clone(),
+            name: name(&item.work.name),
+            status: self.status(&item.work.key),
+            required: item.parent().and_then(|parent| {
+                parent
+                    .activities
+                    .iter()
+                    .find(|a| a.key == item.work.key)
+                    .map(|a| a.required)
+            }),
+            needs: phase.map(|p| p.needs.clone()).unwrap_or_default(),
+            locked_by: phase
+                .and_then(|p| self.view.phases.iter().find(|v| v.key == p.key))
+                .map(|v| v.locked_by.clone())
+                .unwrap_or_default(),
+            after: item
+                .after()
+                .into_iter()
+                .map(|(number, work)| self.work_ref(number, work))
+                .collect(),
+            leaf,
+            activities,
+        }
+    }
+
+    fn checkpoint_state(&self, checkpoint: &bp::Checkpoint) -> CheckpointState {
+        let def = self.def();
+        let process_state = &self.opened.row.state;
+        let view = self
+            .view
+            .checkpoints
+            .iter()
+            .find(|c| c.key == checkpoint.key);
+        let person = |id: &String| self.people.get(id).cloned().unwrap_or_else(|| id.clone());
+        CheckpointState {
             key: checkpoint.key.clone(),
             name: name(&checkpoint.name),
             description: checkpoint.description.clone(),
             needs: checkpoint.needs.clone(),
-            status: checkpoint_view.status,
+            status: view.map_or(CheckpointStatus::Pending, |v| v.status),
             by: checkpoint.by.clone(),
             by_names: checkpoint
                 .by
@@ -590,10 +808,10 @@ async fn read_state(state: &AppState, bound: &Conversation) -> AppResult<Process
                 .collect(),
             criteria: checkpoint.criteria.clone(),
             requires: checkpoint.requires.clone(),
-            missing: checkpoint_view.missing.clone(),
-            deliverables: deliverable_states(&checkpoint.deliverables),
-            deliverables_folder: checkpoint_folders.remove(&checkpoint.key),
-            decision: checkpoint_view.record.as_ref().and_then(|record| {
+            missing: view.map(|v| v.missing.clone()).unwrap_or_default(),
+            deliverables: self.deliverables(&checkpoint.deliverables),
+            deliverables_folder: self.checkpoint_folders.get(&checkpoint.key).cloned(),
+            decision: view.and_then(|v| v.record.as_ref()).and_then(|record| {
                 Some(DecisionState {
                     outcome: process_state.checkpoints.get(&checkpoint.key)?.decision,
                     decided_on: record.decided_on.clone(),
@@ -602,81 +820,139 @@ async fn read_state(state: &AppState, bound: &Conversation) -> AppResult<Process
                     comment: record.comment.clone(),
                 })
             }),
-            your_actions: yours(&checkpoint_view.actions),
-        })
-        .collect();
-    let producers: BTreeMap<&str, String> = numbered(def)
-        .into_iter()
-        .flat_map(|n| {
-            n.activity
-                .deliverables
-                .iter()
-                .map(move |d| (d.key.as_str(), n.number.clone()))
-        })
-        .chain(def.checkpoints.iter().flat_map(|c| {
-            c.deliverables
-                .iter()
-                .map(|d| (d.key.as_str(), c.key.clone()))
-        }))
-        .collect();
-    for n in numbered(def) {
-        let activity = n.activity;
-        let activity_view = activity_views.get(activity.key.as_str());
-        let state = ActivityState {
-            number: n.number,
-            key: activity.key.clone(),
-            name: name(&activity.name),
-            status: activity_view.map_or(ActivityStatus::Todo, |a| a.status),
-            required: activity.required,
-            your_actions: activity_view.map(|a| yours(&a.actions)).unwrap_or_default(),
-            inputs_declared: !activity.inputs.is_empty(),
-            inputs: activity_view
-                .map(|a| a.inputs.as_slice())
-                .unwrap_or_default()
-                .iter()
-                .map(|input| {
-                    let document = document(
-                        input
-                            .document_id
-                            .as_deref()
-                            .and_then(|id| Uuid::parse_str(id).ok()),
-                    );
-                    let (kind, key) = input
-                        .reference
-                        .split_once(':')
-                        .unwrap_or(("", &input.reference));
-                    let name = (kind != "document")
-                        .then(|| deliverable_names.get(key).map(|n| name(n)))
-                        .flatten();
-                    // Unavailable, a deliverable says which activity is meant to produce it.
-                    let available = input.available && document.is_some();
-                    let produced_by = (kind == "deliverable" && !available)
-                        .then(|| producers.get(key).cloned())
-                        .flatten();
-                    InputState {
-                        key: input.reference.clone(),
-                        name,
-                        available,
-                        produced_by,
-                        document,
-                    }
-                })
-                .collect(),
-            deliverables: deliverable_states(&activity.deliverables),
-            deliverables_folder: folders.remove(&activity.key),
-        };
-        phases[n.phase_number - 1].activities.push(state);
+            your_actions: view.map(|v| self.yours(&v.actions)).unwrap_or_default(),
+        }
     }
+
+    fn role_brief(&self, role: &bp::ProcessRole) -> RoleBrief {
+        RoleBrief {
+            key: role.key.clone(),
+            name: name(&role.name),
+            description: role.description.clone(),
+            guidance: role.guidance.clone(),
+            members: self
+                .opened
+                .row
+                .role_assignments
+                .get(&role.key)
+                .map_or(0, Vec::len),
+            yours: self.opened.roles.contains(&role.key),
+        }
+    }
+
+    fn roles(&self, keys: &[String]) -> Vec<RoleBrief> {
+        keys.iter()
+            .filter_map(|key| self.def().role(key))
+            .map(|role| self.role_brief(role))
+            .collect()
+    }
+
+    /// The process's guidance, when it has some.
+    fn process_guidance(&self) -> Vec<Within> {
+        let def = self.def();
+        def.guidance
+            .iter()
+            .map(|guidance| Within {
+                level: "process",
+                number: None,
+                name: name(&def.name),
+                guidance: guidance.clone(),
+            })
+            .collect()
+    }
+
+    fn work_element(&self, item: &bp::WorkItem<'_>) -> Element {
+        let def = self.def();
+        let mut within = self.process_guidance();
+        // Each work above it, its phase first, numbered by the prefix of its position.
+        for (depth, ancestor) in item.ancestors.iter().enumerate() {
+            if let Some(guidance) = &ancestor.guidance {
+                let number = item.position[..=depth]
+                    .iter()
+                    .map(|p| (p + 1).to_string())
+                    .collect::<Vec<_>>()
+                    .join(".");
+                within.push(Within {
+                    level: if depth == 0 { "phase" } else { "activity" },
+                    number: Some(number),
+                    name: name(&ancestor.name),
+                    guidance: guidance.clone(),
+                });
+            }
+        }
+        let children = def
+            .work()
+            .into_iter()
+            .filter(|child| child.parent().is_some_and(|p| p.key == item.work.key))
+            .map(|child| self.work_ref(child.number(), child.work))
+            .collect();
+        let element = WorkElement {
+            state: self.work_state(item, false),
+            description: item.work.description.clone(),
+            guidance: item.work.guidance.clone(),
+            within,
+            owner: item
+                .work
+                .owner
+                .as_deref()
+                .and_then(|key| def.role(key))
+                .map(|role| self.role_brief(role)),
+            contributors: self.roles(&item.work.contributors),
+            children,
+        };
+        if item.is_phase() {
+            Element::Phase(element)
+        } else {
+            Element::Activity(element)
+        }
+    }
+
+    fn role_element(&self, role: &bp::ProcessRole) -> Element {
+        let def = self.def();
+        let work = def.work();
+        let refs = |pick: &dyn Fn(&bp::Work) -> bool| {
+            work.iter()
+                .filter(|item| pick(item.work))
+                .map(|item| self.work_ref(item.number(), item.work))
+                .collect::<Vec<_>>()
+        };
+        Element::Role(RoleElement {
+            role: self.role_brief(role),
+            within: self.process_guidance(),
+            owns: refs(&|w| w.owner.as_deref() == Some(role.key.as_str())),
+            contributes_to: refs(&|w| w.contributors.contains(&role.key)),
+            decides_at: def
+                .checkpoints
+                .iter()
+                .filter(|c| c.by.contains(&role.key))
+                .map(|c| c.key.clone())
+                .collect(),
+        })
+    }
+}
+
+fn linked(state: &bp::ProcessState, key: &str) -> Option<Uuid> {
+    state
+        .deliverables
+        .get(key)
+        .and_then(|d| d.document_id.as_deref())
+        .and_then(|id| Uuid::parse_str(id).ok())
+}
+
+async fn read_state(state: &AppState, bound: &Conversation) -> AppResult<ProcessStateOut> {
+    let reading = Reading::load(state, bound).await?;
+    let def = reading.def();
+    let work = def.work();
     let deciding = def.deciding_roles();
-    let roles: &RoleAssignments = &opened.row.role_assignments;
+    let roles: &RoleAssignments = &reading.opened.row.role_assignments;
     Ok(ProcessStateOut {
         process: name(&def.name),
-        status: view.status,
-        current_phase: view.current_phase.clone(),
-        can_write: opened.can_write,
-        numbers: numbered(def)
-            .into_iter()
-            .map(|n| (n.number, n.activity.key.clone()))
+        status: reading.view.status,
+        current_phase: reading.view.current_phase.clone(),
+        can_write: reading.opened.can_write,
+        numbers: work
+            .iter()
+            .map(|item| (item.number(), item.work.key.clone()))
             .collect(),
         roles: def
             .roles
@@ -686,27 +962,85 @@ async fn read_state(state: &AppState, bound: &Conversation) -> AppResult<Process
                 name: name(&role.name),
                 decides: deciding.contains(role.key.as_str()),
                 members: roles.get(&role.key).map_or(0, Vec::len),
-                yours: opened.roles.contains(&role.key),
+                yours: reading.opened.roles.contains(&role.key),
             })
             .collect(),
-        phases,
-        checkpoints,
+        phases: work
+            .iter()
+            .filter(|item| item.is_phase())
+            .map(|item| reading.work_state(item, true))
+            .collect(),
+        checkpoints: def
+            .checkpoints
+            .iter()
+            .map(|c| reading.checkpoint_state(c))
+            .collect(),
         expected_documents: def
             .expected
             .iter()
             .map(|e| DeliverableState {
                 key: e.key.clone(),
                 name: name(&e.name),
-                document: document(linked(&e.key)),
+                document: reading.document(linked(&reading.opened.row.state, &e.key)),
             })
             .collect(),
         conversation_files: crate::documents::mcp::conversation_files(
             &state.pool,
-            opened.space.id,
+            reading.opened.space.id,
             bound.session,
         )
         .await?,
     })
+}
+
+/// One phase, activity, checkpoint or role in full; refused with what can be read.
+async fn read_element(
+    state: &AppState,
+    bound: &Conversation,
+    input: ReadProcessElement,
+) -> AppResult<Element> {
+    let reading = Reading::load(state, bound).await?;
+    let def = reading.def();
+    let wanted = input.key.trim();
+    if let Some(role) = wanted.strip_prefix("role:") {
+        return def
+            .role(role.trim())
+            .map(|role| reading.role_element(role))
+            .ok_or_else(|| unknown_element(def, role));
+    }
+    if let Some(checkpoint) = def.checkpoint(wanted) {
+        let element = CheckpointElement {
+            state: reading.checkpoint_state(checkpoint),
+            guidance: checkpoint.guidance.clone(),
+            within: reading.process_guidance(),
+            deciders: reading.roles(&checkpoint.by),
+        };
+        return Ok(Element::Checkpoint(element));
+    }
+    if let Ok(item) = find_work(def, wanted) {
+        return Ok(reading.work_element(&item));
+    }
+    def.role(wanted)
+        .map(|role| reading.role_element(role))
+        .ok_or_else(|| unknown_element(def, wanted))
+}
+
+fn unknown_element(def: &ProcessDefinition, wanted: &str) -> AppError {
+    let work: Vec<String> = def
+        .work()
+        .iter()
+        .take(LISTED_WORK)
+        .map(|item| format!("{} {}", item.number(), item.work.key))
+        .collect();
+    let checkpoints: Vec<&str> = def.checkpoints.iter().map(|c| c.key.as_str()).collect();
+    let roles: Vec<&str> = def.roles.iter().map(|r| r.key.as_str()).collect();
+    AppError::Unprocessable(format!(
+        "No element `{}` in this process. Phases and activities: {}. Checkpoints: {}. Roles: {}.",
+        truncate(wanted, 64),
+        work.join(", "),
+        checkpoints.join(", "),
+        roles.join(", ")
+    ))
 }
 
 /// Checks a link with the person's rights and proposes it to them; a link already
@@ -718,16 +1052,24 @@ async fn propose(
 ) -> AppResult<Proposal> {
     let opened = open(state, bound).await?;
     let producer = match (input.activity.as_deref(), input.checkpoint.as_deref()) {
-        (Some(activity), None) => Designated::Activity(find_activity(&opened.def, activity)?),
+        (Some(work), None) => Designated::Work(find_work(&opened.def, work)?),
         (None, Some(checkpoint)) => {
             Designated::Checkpoint(find_checkpoint(&opened.def, checkpoint)?)
         }
         _ => {
             return Err(AppError::Unprocessable(
-                "Designate the activity (by its number) or the checkpoint (by its key) that produces the deliverable: one of them.".into(),
+                "Designate the phase or activity (by its number) or the checkpoint (by its key) that produces the deliverable: one of them.".into(),
             ));
         }
     };
+    if let Designated::Work(target) = &producer
+        && !target.work.is_leaf()
+    {
+        return Err(AppError::Unprocessable(format!(
+            "{} has activities: designate the activity that produces the deliverable, by its number.",
+            producer.said()
+        )));
+    }
     let wanted = input.deliverable.trim();
     let deliverable = producer
         .deliverables()
@@ -772,9 +1114,9 @@ async fn propose(
         .and_then(|d| d.document_id.as_deref())
         .and_then(|id| Uuid::parse_str(id).ok());
     let link = match &producer {
-        Designated::Activity(target) => AgentActionLink {
-            activity_number: Some(target.number.clone()),
-            activity_name: Some(name(&target.activity.name)),
+        Designated::Work(target) => AgentActionLink {
+            activity_number: Some(target.number()),
+            activity_name: Some(name(&target.work.name)),
             checkpoint_name: None,
             deliverable_key: deliverable.key.clone(),
             deliverable_name: name(&deliverable.name),
@@ -832,32 +1174,36 @@ async fn propose(
 
 /// What a link proposal designates as producing the deliverable.
 enum Designated<'a> {
-    Activity(Numbered<'a>),
+    Work(bp::WorkItem<'a>),
     Checkpoint(&'a bp::Checkpoint),
 }
 
 impl Designated<'_> {
     fn deliverables(&self) -> &[bp::Deliverable] {
         match self {
-            Self::Activity(target) => &target.activity.deliverables,
+            Self::Work(target) => &target.work.deliverables,
             Self::Checkpoint(checkpoint) => &checkpoint.deliverables,
         }
     }
 
-    /// As an outcome names it: the activity's number or the checkpoint's name.
+    /// As an outcome names it: the work's number or the checkpoint's name.
     fn designation(&self) -> String {
         match self {
-            Self::Activity(target) => target.number.clone(),
+            Self::Work(target) => target.number(),
             Self::Checkpoint(checkpoint) => name(&checkpoint.name),
         }
     }
 
     fn said(&self) -> String {
         match self {
-            Self::Activity(target) => format!("Activity {}", target.number),
+            Self::Work(target) => format!("{} {}", kind(target), target.number()),
             Self::Checkpoint(checkpoint) => format!("Checkpoint `{}`", checkpoint.key),
         }
     }
+}
+
+fn kind(item: &bp::WorkItem<'_>) -> &'static str {
+    if item.is_phase() { "Phase" } else { "Activity" }
 }
 
 /// A checkpoint designated by its key; refused with the valid keys.
@@ -894,6 +1240,7 @@ impl Server {
                 let _: ReadProcessState = decode(args)?;
                 json(read_state(&self.state, bound).await?)
             }
+            "read_process_element" => json(read_element(&self.state, bound, decode(args)?).await?),
             "propose_deliverable_link" => {
                 let call = Call::new(bound, meta, name, &args)?;
                 agent_actions::propose(&self.state, &call, async {
@@ -920,11 +1267,15 @@ impl ServerHandler for Server {
             tools: vec![
                 tool::<ReadProcessState>(
                     "read_process_state",
-                    "Read the business process of this conversation's project: phases and activities with their numbers (activity 1.2 is the second activity of phase 1) and statuses, the phases locked by a checkpoint not decided Go yet (locked_by), the checkpoints between phases (their committee's roles, criteria, presented deliverables still missing, own deliverables such as minutes with their folder, and recorded decision), roles that decide and those the person you act for holds, what that person can do now on each activity and checkpoint (your_actions), expected deliverables with their linked document or none, each activity's inputs (the documents it works from: the ones the process declares, available or not, else every document produced upstream; each with the project document to read by its id), each activity's deliverables folder, and the files of this conversation. Designate activities by number.",
+                    "Read the business process of this conversation's project, in short: phases and their activities, nested up to two levels, with their numbers (activity 1.2 is the second activity of phase 1, activity 1.2.1 the first below it) and statuses; for an activity, the activities beside it it is meant to come after (after, an order to follow, never a lock); the phases locked with all their activities by a checkpoint not decided Go yet (locked_by); the checkpoints between phases (their committee's roles, criteria, presented deliverables still missing, own deliverables such as minutes with their folder, and recorded decision); roles that decide and those the person you act for holds; what that person can do now on each phase or activity without activities and each checkpoint (your_actions); expected deliverables with their linked document or none; for each phase or activity without activities, its inputs (the documents it works from: the ones the process declares, available or not, else every document produced upstream; each with the project document to read by its id), deliverables and deliverables folder; and the files of this conversation. Holds no guidance: read an element with read_process_element for its know-how. Designate phases and activities by number.",
+                )?,
+                tool::<ReadProcessElement>(
+                    "read_process_element",
+                    "Read one element of the process in full: a phase or an activity (by number or key), a checkpoint or a role (by key). Returns its description and guidance (the know-how: expectations, pitfalls, quality criteria, who does what), the guidance of the process and of the phase and activities that hold it, the description and guidance of its owner, contributor or deciding roles, and its number, status, inputs, deliverables, folder and activities. Call it before working on an activity, and whenever the person mentions a phase, activity, checkpoint or role of the process.",
                 )?,
                 agent_actions::proposing(tool::<ProposeDeliverableLink>(
                     "propose_deliverable_link",
-                    "Link a project document to an expected deliverable of an activity, designated by its number (e.g. \"1.1\") or key, or of a checkpoint, designated by its key (such as its minutes). The person accepts or refuses it on a card first; the result says what they decided. A phase locked by a checkpoint not decided Go refuses it and says which. Call read_process_state first.",
+                    "Link a project document to an expected deliverable of a phase or activity without activities, designated by its number (e.g. \"1.1\") or key, or of a checkpoint, designated by its key (such as its minutes). The person accepts or refuses it on a card first; the result says what they decided. A phase locked by a checkpoint not decided Go refuses it and says which. Call read_process_state first.",
                 )?),
             ],
             ..Default::default()
@@ -959,31 +1310,22 @@ mod tests {
     }
 
     #[test]
-    fn activities_are_numbered_in_yaml_order() {
+    fn work_is_designated_by_number_or_key() {
         let def = definition();
-        let numbers: Vec<(String, &str)> = numbered(&def)
-            .into_iter()
-            .map(|n| (n.number, n.activity.key.as_str()))
-            .collect();
-        assert_eq!(
-            numbers,
-            [
-                ("1.1".to_owned(), "read_rfp"),
-                ("1.2".to_owned(), "risks"),
-                ("2.1".to_owned(), "write")
-            ]
-        );
-        assert_eq!(find_activity(&def, " 1.2 ").unwrap().activity.key, "risks");
-        assert_eq!(find_activity(&def, "write").unwrap().number, "2.1");
+        assert_eq!(find_work(&def, " 1.2 ").unwrap().work.key, "risks");
+        assert_eq!(find_work(&def, "write").unwrap().number(), "2.1");
+        assert_eq!(find_work(&def, "2").unwrap().work.key, "answer");
     }
 
     #[test]
-    fn an_unknown_activity_lists_the_valid_numbers() {
+    fn unknown_work_lists_the_valid_numbers() {
         let def = definition();
-        let message = find_activity(&def, "3.1").err().unwrap().client_message();
-        assert!(message.contains("No activity `3.1`"), "{message}");
+        let message = find_work(&def, "3.1").err().unwrap().client_message();
+        assert!(message.contains("No phase or activity `3.1`"), "{message}");
         assert!(message.contains("1.1 read_rfp (Lire le DCE)"), "{message}");
         assert!(message.contains("2.1 write (Rédiger)"), "{message}");
+        let message = unknown_element(&def, "nope").client_message();
+        assert!(message.contains("Roles: lead."), "{message}");
     }
 
     #[test]
@@ -1001,5 +1343,7 @@ mod tests {
             }))
             .is_err()
         );
+        assert!(decode::<ReadProcessElement>(serde_json::json!({"key": "1.1"})).is_ok());
+        assert!(decode::<ReadProcessElement>(serde_json::json!({"id": "1.1"})).is_err());
     }
 }

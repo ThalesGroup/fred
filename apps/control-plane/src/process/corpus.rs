@@ -2,15 +2,17 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! The process laid out in the project's own content: a Resources folder per
-//! phase and activity (with an inputs and a deliverables folder), a folder per checkpoint
-//! that has deliverables, under one folder of decisions, and Wiki pages under a page
-//! named after the process. Activities are numbered `phase.activity` in YAML
-//! order. Keys are stable across renames, so the maps stored on the instance find
-//! the same folder or page again to rename it. Nothing is ever deleted: a removed
-//! phase or activity leaves its folder and page, documents included.
+//! phase and activity, nested as the work is, with an inputs and a deliverables folder
+//! in each leaf (work without activities), a folder per checkpoint that has
+//! deliverables, under one folder of decisions, and Wiki pages under a page named after
+//! the process. Work is numbered in YAML order (`1`, `1.2`, `1.2.1`). Keys are stable
+//! across renames and unique across the process, so the maps stored on the instance
+//! find the same folder or page again to rename it. Nothing is ever deleted: a removed
+//! phase or activity leaves its folder and page, documents included; so does a leaf
+//! that gets activities, whose inputs and deliverables folders stay where they are.
 //!
-//! The platform never moves a folder: an activity moved to another phase gets a new
-//! folder under that phase, the old one stays where it is. A folder a person moved
+//! The platform never moves a folder: an activity moved elsewhere gets a new folder
+//! under its new parent, the old one stays where it is. A folder a person moved
 //! keeps its id, so the map still finds it. A mapped
 //! folder or page the person deleted is created again. A live sibling with the
 //! planned name is reused, never overwritten.
@@ -19,7 +21,7 @@
 //! enablement is an application check of the Wiki routes, not a storage rule, and
 //! the pages become visible once the Wiki is enabled.
 //!
-//! Each activity page ends with a follow-up section where the platform appends
+//! Each leaf's page ends with a follow-up section where the platform appends
 //! one dated line each time it is finished or reopened, in the action's transaction; a
 //! phase page gets one per decision of a checkpoint that needs it, with the checkpoint's
 //! deliverables linked by then, and one when that decision is reopened. Lines written before activities were finished without a
@@ -164,17 +166,9 @@ fn folder_name(name: &str) -> AppResult<String> {
     )
 }
 
-fn phase_name(def: &ProcessDefinition, phase: usize) -> String {
-    format!("{} {}", phase + 1, def.phases[phase].name)
-}
-
-fn activity_name(def: &ProcessDefinition, phase: usize, activity: usize) -> String {
-    format!(
-        "{}.{} {}",
-        phase + 1,
-        activity + 1,
-        def.phases[phase].activities[activity].name
-    )
+/// What a folder or page of a phase or activity is titled: its number, then its name.
+fn work_title(item: &bp::WorkItem<'_>) -> String {
+    format!("{} {}", item.number(), item.work.name)
 }
 
 /// A pass over the project's content: `write` applies, otherwise it only counts.
@@ -232,55 +226,57 @@ async fn folder_tree(
 ) -> AppResult<ProcessFolders> {
     let words = words(language);
     let mut next = mapped.clone();
-    for (p, phase) in def.phases.iter().enumerate() {
-        let phase_id = folder(
+    // Depth first: a parent's folder is ensured before its activities'.
+    for item in def.work() {
+        let parent = match item.parent() {
+            None => None,
+            Some(parent) => match next.work.get(&parent.key) {
+                Some(folders) => Some(folders.folder_id),
+                None => continue,
+            },
+        };
+        let old = mapped.work.get(&item.work.key);
+        let folder_id = folder(
             conn,
             space,
-            None,
-            mapped.phases.get(&phase.key).copied(),
-            &phase_name(def, p),
+            parent,
+            old.map(|f| f.folder_id),
+            &work_title(&item),
             pass,
         )
         .await?;
-        next.phases.insert(phase.key.clone(), phase_id);
-        for (a, activity) in phase.activities.iter().enumerate() {
-            let old = mapped.activities.get(&activity.key);
-            let folder_id = folder(
-                conn,
-                space,
-                Some(phase_id),
-                old.map(|f| f.folder_id),
-                &activity_name(def, p, a),
-                pass,
-            )
-            .await?;
-            let inputs_folder_id = folder(
+        // A leaf files its inputs and deliverables; a parent works through its activities.
+        let (inputs_folder_id, deliverables_folder_id) = if item.work.is_leaf() {
+            let inputs = folder(
                 conn,
                 space,
                 Some(folder_id),
-                old.map(|f| f.inputs_folder_id),
+                old.and_then(|f| f.inputs_folder_id),
                 words.inputs,
                 pass,
             )
             .await?;
-            let deliverables_folder_id = folder(
+            let deliverables = folder(
                 conn,
                 space,
                 Some(folder_id),
-                old.map(|f| f.deliverables_folder_id),
+                old.and_then(|f| f.deliverables_folder_id),
                 words.deliverables,
                 pass,
             )
             .await?;
-            next.activities.insert(
-                activity.key.clone(),
-                ActivityFolders {
-                    folder_id,
-                    inputs_folder_id,
-                    deliverables_folder_id,
-                },
-            );
-        }
+            (Some(inputs), Some(deliverables))
+        } else {
+            (None, None)
+        };
+        next.work.insert(
+            item.work.key.clone(),
+            WorkFolders {
+                folder_id,
+                inputs_folder_id,
+                deliverables_folder_id,
+            },
+        );
     }
     // A checkpoint with deliverables files them in its own folder, under the folder of
     // decisions: checkpoints are not numbered, they stand between phases.
@@ -315,22 +311,12 @@ async fn folder_tree(
     }
     // A removed phase or activity keeps its folder, without its number, so
     // it no longer looks like part of the current process.
+    let current: BTreeSet<String> = def.work().into_iter().map(|i| i.work.key.clone()).collect();
     let removed = mapped
-        .phases
+        .work
         .iter()
-        .filter(|(key, _)| !def.phases.iter().any(|p| &p.key == *key))
-        .map(|(_, id)| *id)
-        .chain(
-            mapped
-                .activities
-                .iter()
-                .filter(|(key, _)| {
-                    !def.phases
-                        .iter()
-                        .any(|p| p.activities.iter().any(|a| &a.key == *key))
-                })
-                .map(|(_, f)| f.folder_id),
-        )
+        .filter(|(key, _)| !current.contains(*key))
+        .map(|(_, f)| f.folder_id)
         .collect::<Vec<_>>();
     for id in removed {
         unnumber(conn, space, id, pass).await?;
@@ -445,7 +431,8 @@ async fn sibling_folder(
 }
 
 /// Ensure the process page, the phase pages, the activity pages already created
-/// (renamed when needed) and those of `open`; returns the map to store.
+/// (renamed when needed) and those of `open` with the pages of the activities above
+/// them; returns the map to store.
 pub(super) async fn pages(
     conn: &mut PgConnection,
     space: Uuid,
@@ -484,38 +471,46 @@ async fn page_tree(
         return Ok(next);
     };
     next.root_page_id = Some(root);
-    for (p, phase) in def.phases.iter().enumerate() {
-        let target = Target {
-            parent: Some(root),
-            mapped: mapped.phases.get(&phase.key).copied(),
-            title: &phase_name(def, p),
-            position: p as i32,
+    let work = def.work();
+    // An activity's page goes under its parent's: opening it opens the pages above it.
+    let mut opened: BTreeSet<&str> = BTreeSet::new();
+    for item in work.iter().filter(|i| open.contains(&i.work.key.as_str())) {
+        opened.insert(item.work.key.as_str());
+        opened.extend(item.ancestors.iter().map(|a| a.key.as_str()));
+    }
+    for item in &work {
+        let key = &item.work.key;
+        let parent = match item.parent() {
+            None => root,
+            Some(parent) => match next.work.get(&parent.key) {
+                Some(id) => *id,
+                None => {
+                    next.work.remove(key);
+                    continue;
+                }
+            },
         };
-        let Some(phase_id) = page(conn, space, person, target, pass).await? else {
-            continue;
-        };
-        next.phases.insert(phase.key.clone(), phase_id);
-        for (a, activity) in phase.activities.iter().enumerate() {
-            let old = mapped.activities.get(&activity.key).copied();
+        let old = mapped.work.get(key).copied();
+        if !item.is_phase() {
             let live = match old {
                 Some(id) => live_page(conn, space, id).await?.is_some(),
                 None => false,
             };
-            if !live && !open.contains(&activity.key.as_str()) {
-                next.activities.remove(&activity.key);
+            if !live && !opened.contains(key.as_str()) {
+                next.work.remove(key);
                 continue;
             }
-            let target = Target {
-                parent: Some(phase_id),
-                mapped: old,
-                title: &activity_name(def, p, a),
-                position: a as i32,
-            };
-            match page(conn, space, person, target, pass).await? {
-                Some(id) => next.activities.insert(activity.key.clone(), id),
-                None => next.activities.remove(&activity.key),
-            };
         }
+        let target = Target {
+            parent: Some(parent),
+            mapped: old,
+            title: &work_title(item),
+            position: *item.position.last().unwrap_or(&0) as i32,
+        };
+        match page(conn, space, person, target, pass).await? {
+            Some(id) => next.work.insert(key.clone(), id),
+            None => next.work.remove(key),
+        };
     }
     Ok(next)
 }
@@ -601,15 +596,7 @@ pub(super) enum FollowUp<'a> {
     },
 }
 
-/// The page a follow-up line goes to. Phase and activity keys are separate namespaces,
-/// so the caller says which one it means.
-#[derive(Clone, Copy)]
-pub(super) enum FollowUpPage<'a> {
-    Activity(&'a str),
-    Phase(&'a str),
-}
-
-/// Appends the action's line to the page of `target`, an activity or a phase, which is
+/// Appends the action's line to the page of `target`, a phase or an activity, which is
 /// created when missing; returns the page map to store. `author` is the person's
 /// display name.
 #[allow(clippy::too_many_arguments)]
@@ -622,22 +609,13 @@ pub(super) async fn follow_up(
     def: &ProcessDefinition,
     state: &ProcessState,
     mapped: &ProcessWikiPages,
-    target: FollowUpPage<'_>,
+    target: &str,
     event: FollowUp<'_>,
 ) -> AppResult<ProcessWikiPages> {
-    let (activity, open): (_, &[&str]) = match &target {
-        FollowUpPage::Activity(key) => {
-            (def.activity(key).map(|(_, a)| a), std::slice::from_ref(key))
-        }
-        FollowUpPage::Phase(_) => (None, &[]),
-    };
-    let pages = pages(conn, space, person, def, mapped, open).await?;
-    // A Wiki file holding the page title leaves the activity or phase without a page.
-    let page = match target {
-        FollowUpPage::Activity(key) => pages.activities.get(key),
-        FollowUpPage::Phase(key) => pages.phases.get(key),
-    };
-    let Some(&page) = page else {
+    let item = def.work_item(target);
+    let pages = pages(conn, space, person, def, mapped, &[target]).await?;
+    // A Wiki file holding the page title leaves the phase or activity without a page.
+    let Some(&page) = pages.work.get(target) else {
         return Ok(pages);
     };
     let words = words(language);
@@ -655,9 +633,9 @@ pub(super) async fn follow_up(
     .bind(decided_on)
     .fetch_one(&mut *conn)
     .await?;
-    // What was produced by then: a finished activity's deliverables, a decision's own.
-    let produced = match (&event, activity) {
-        (FollowUp::Finished, Some(activity)) => activity.deliverables.as_slice(),
+    // What was produced by then: a finished leaf's deliverables, a decision's own.
+    let produced = match (&event, &item) {
+        (FollowUp::Finished, Some(item)) => item.work.deliverables.as_slice(),
         (FollowUp::Decided { checkpoint, .. }, _) => checkpoint.deliverables.as_slice(),
         _ => &[],
     };
@@ -918,23 +896,22 @@ pub(super) async fn live(
 ) -> AppResult<(ProcessFolders, ProcessWikiPages)> {
     // Removed phases and activities keep their mapping (a key that comes back
     // finds its folder again) but are no longer shown.
-    let phase_keys: BTreeSet<&str> = def.phases.iter().map(|p| p.key.as_str()).collect();
-    let activity_keys: BTreeSet<&str> = def
-        .phases
-        .iter()
-        .flat_map(|p| p.activities.iter().map(|a| a.key.as_str()))
-        .collect();
+    let work = def.work();
+    let work_keys: BTreeSet<&str> = work.iter().map(|i| i.work.key.as_str()).collect();
     let checkpoint_keys: BTreeSet<&str> = def.checkpoints.iter().map(|c| c.key.as_str()).collect();
+    let all = |f: &WorkFolders| {
+        [
+            Some(f.folder_id),
+            f.inputs_folder_id,
+            f.deliverables_folder_id,
+        ]
+        .into_iter()
+        .flatten()
+    };
     let folder_ids: Vec<Uuid> = folders
-        .phases
+        .work
         .values()
-        .copied()
-        .chain(
-            folders
-                .activities
-                .values()
-                .flat_map(|f| [f.folder_id, f.inputs_folder_id, f.deliverables_folder_id]),
-        )
+        .flat_map(all)
         .chain(folders.decisions_folder_id)
         .chain(folders.checkpoints.values().copied())
         .collect();
@@ -950,8 +927,7 @@ pub(super) async fn live(
     let page_ids: Vec<Uuid> = pages
         .root_page_id
         .into_iter()
-        .chain(pages.phases.values().copied())
-        .chain(pages.activities.values().copied())
+        .chain(pages.work.values().copied())
         .collect();
     let live_pages: BTreeSet<Uuid> = sqlx::query_scalar(
         "select page_id from wiki_page where page_id = any($1) and space_id = $2",
@@ -962,18 +938,33 @@ pub(super) async fn live(
     .await?
     .into_iter()
     .collect();
+    // A leaf shows once its inputs and deliverables folders live too; a leaf mapped
+    // before it got activities shows as the parent it is now.
+    let leaves: BTreeSet<&str> = work
+        .iter()
+        .filter(|i| i.work.is_leaf())
+        .map(|i| i.work.key.as_str())
+        .collect();
     let folders = ProcessFolders {
-        phases: keep(&folders.phases, &live_folders, &phase_keys),
-        activities: folders
-            .activities
+        work: folders
+            .work
             .iter()
-            .filter(|(key, _)| activity_keys.contains(key.as_str()))
-            .filter(|(_, f)| {
-                [f.folder_id, f.inputs_folder_id, f.deliverables_folder_id]
-                    .iter()
-                    .all(|id| live_folders.contains(id))
+            .filter(|(key, _)| work_keys.contains(key.as_str()))
+            .filter_map(|(key, f)| {
+                let shown = if leaves.contains(key.as_str()) {
+                    f.clone()
+                } else {
+                    WorkFolders {
+                        inputs_folder_id: None,
+                        deliverables_folder_id: None,
+                        ..f.clone()
+                    }
+                };
+                let complete = shown.inputs_folder_id.is_some() == leaves.contains(key.as_str())
+                    && shown.deliverables_folder_id.is_some() == leaves.contains(key.as_str());
+                (complete && all(&shown).all(|id| live_folders.contains(&id)))
+                    .then(|| (key.clone(), shown))
             })
-            .map(|(key, f)| (key.clone(), f.clone()))
             .collect(),
         decisions_folder_id: folders
             .decisions_folder_id
@@ -982,8 +973,7 @@ pub(super) async fn live(
     };
     let pages = ProcessWikiPages {
         root_page_id: pages.root_page_id.filter(|id| live_pages.contains(id)),
-        phases: keep(&pages.phases, &live_pages, &phase_keys),
-        activities: keep(&pages.activities, &live_pages, &activity_keys),
+        work: keep(&pages.work, &live_pages, &work_keys),
     };
     Ok((folders, pages))
 }

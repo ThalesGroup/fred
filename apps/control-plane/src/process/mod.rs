@@ -275,25 +275,24 @@ pub struct ProjectProcess {
     pub journal: Vec<ProcessEventEntry>,
     /// Names of the documents linked to deliverables that still exist here.
     pub linked_documents: Vec<LinkedDocument>,
-    /// The process's Resources folders that still exist, by phase, activity and
-    /// checkpoint key.
+    /// The process's Resources folders that still exist, by phase or activity key and
+    /// by checkpoint key.
     pub folders: ProcessFolders,
-    /// The process's Wiki pages that still exist, by phase and activity key.
+    /// The process's Wiki pages that still exist, by phase or activity key.
     pub wiki_pages: ProcessWikiPages,
 }
 
-/// Resources folders laid out for the process: `1 Phase/1.1 Activity/{inputs,deliverables}`,
-/// the last two named in the process's language (`Entrants`, `Livrables` or `Inputs`,
-/// `Deliverables`), and for each checkpoint that has deliverables,
-/// `Décisions/Checkpoint` (`Decisions`) holding them.
+/// Resources folders laid out for the process: a folder per phase and activity,
+/// numbered and nested as the work is (`1 Phase/1.2 Activity/1.2.1 Activity`), and in
+/// each leaf (a phase or an activity without activities) an inputs and a deliverables
+/// folder named in the process's language (`Entrants`, `Livrables` or `Inputs`,
+/// `Deliverables`); for each checkpoint that has deliverables, `Décisions/Checkpoint`
+/// (`Decisions`) holding them.
 #[derive(Clone, Default, Serialize, Deserialize, ToSchema)]
 pub struct ProcessFolders {
-    /// Phase key -> its folder.
+    /// Phase or activity key -> its folders; keys are unique across the process.
     #[serde(default)]
-    pub phases: BTreeMap<String, Uuid>,
-    /// Activity key -> its folders.
-    #[serde(default)]
-    pub activities: BTreeMap<String, ActivityFolders>,
+    pub work: BTreeMap<String, WorkFolders>,
     /// The folder holding the checkpoints' folders, once one has deliverables.
     #[serde(default)]
     #[schema(required = true)]
@@ -304,27 +303,28 @@ pub struct ProcessFolders {
 }
 
 #[derive(Clone, Serialize, Deserialize, ToSchema)]
-pub struct ActivityFolders {
+pub struct WorkFolders {
     pub folder_id: Uuid,
-    /// The inputs folder: `Entrants` or `Inputs`.
-    pub inputs_folder_id: Uuid,
-    /// The deliverables folder: `Livrables` or `Deliverables`.
-    pub deliverables_folder_id: Uuid,
+    /// A leaf's inputs folder: `Entrants` or `Inputs`. None for a parent.
+    #[serde(default)]
+    #[schema(required = true)]
+    pub inputs_folder_id: Option<Uuid>,
+    /// A leaf's deliverables folder: `Livrables` or `Deliverables`. None for a parent.
+    #[serde(default)]
+    #[schema(required = true)]
+    pub deliverables_folder_id: Option<Uuid>,
 }
 
 /// Wiki pages laid out for the process: a page named after it, a child page per
-/// phase, and under it a page per activity once started or opened.
+/// phase, and below it a page per activity once started or opened, under its parent's.
 #[derive(Clone, Default, Serialize, Deserialize, ToSchema)]
 pub struct ProcessWikiPages {
     #[serde(default)]
     #[schema(required = true)]
     pub root_page_id: Option<Uuid>,
-    /// Phase key -> its page.
+    /// Phase or activity key -> its page.
     #[serde(default)]
-    pub phases: BTreeMap<String, Uuid>,
-    /// Activity key -> its page.
-    #[serde(default)]
-    pub activities: BTreeMap<String, Uuid>,
+    pub work: BTreeMap<String, Uuid>,
 }
 
 #[derive(Serialize, ToSchema, sqlx::FromRow)]
@@ -373,7 +373,7 @@ pub struct ProcessActionRequest {
     /// Idempotency key: a retry with the same id returns the current process.
     pub request_id: Uuid,
     pub action: ActionKind,
-    /// Activity, checkpoint or deliverable key.
+    /// Leaf (an activity, or a phase without activities), checkpoint or deliverable key.
     pub target: Option<String>,
     /// Required for `decide_no_go` and `reopen_checkpoint`.
     #[schema(max_length = 4000)]

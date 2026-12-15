@@ -4,7 +4,9 @@
 //! Stored processes follow the current formalism (`fred_business_process::process`
 //! upgrades): team drafts, published versions, and each project's applied and draft
 //! copies with their state. Schema initialization runs it after the migrations, in one
-//! transaction, in two steps:
+//! transaction, in three steps:
+//! - the `context` of phases and activities becomes their `guidance`, its key renamed
+//!   and its text kept (the steps after it read the texts with the current format);
 //! - phase gates become checkpoints of their own, and their decisions move to them;
 //! - activities lose their `review_by` and the process its `completion.by`; validations
 //!   leave the state, which keeps what was done (see `upgrade_review_state`), and each
@@ -23,6 +25,8 @@ use uuid::Uuid;
 
 /// A cheap first filter: only these texts are read as YAML. A gate may open its item.
 const HAS_GATE: &str = r"(^|\n)[ \t]*(-[ \t]+)?gate:";
+/// The same for a `context` key, plain or quoted, in block or flow style.
+const HAS_CONTEXT: &str = r#"context["']?[ \t]*:"#;
 /// The same for a reviewer, written in block or flow style, or a completion block.
 const HAS_REVIEW: &str = r"review_by[ \t]*:|(^|\n)completion:";
 
@@ -32,6 +36,7 @@ pub async fn upgrade(pool: &PgPool) -> Result<(), sqlx::Error> {
     sqlx::query("set local lock_timeout = '5s'")
         .execute(&mut *tx)
         .await?;
+    upgrade_guidance(&mut tx).await?;
     upgrade_gates(&mut tx).await?;
     upgrade_reviews(&mut tx).await?;
     tx.commit().await
@@ -99,6 +104,48 @@ async fn upgrade_versions(
     sqlx::query("alter table process_version enable trigger process_version_immutable")
         .execute(&mut *conn)
         .await?;
+    Ok(())
+}
+
+/// Only the texts change: no state holds a `context`, so each instance's state and
+/// status stay as they are.
+async fn upgrade_guidance(conn: &mut PgConnection) -> Result<(), sqlx::Error> {
+    upgrade_drafts(&mut *conn, HAS_CONTEXT, bp::upgrade_guidance).await?;
+    upgrade_versions(&mut *conn, HAS_CONTEXT, bp::upgrade_guidance).await?;
+    let instances: Vec<(Uuid, String, String)> = sqlx::query_as(
+        "select space_id, applied_yaml, draft_yaml from process_instance
+            where applied_yaml ~ $1 or draft_yaml ~ $1",
+    )
+    .bind(HAS_CONTEXT)
+    .fetch_all(&mut *conn)
+    .await?;
+    for (space, applied, draft) in instances {
+        let (applied, applied_changed) = match bp::upgrade_guidance(&applied) {
+            Some(upgraded) => (upgraded, true),
+            None => (applied, false),
+        };
+        let (draft, draft_changed) = match bp::upgrade_guidance(&draft) {
+            Some(upgraded) => (upgraded, true),
+            None => (draft, false),
+        };
+        if !applied_changed && !draft_changed {
+            continue;
+        }
+        // New revisions for what changed: a page still open on the old text reloads.
+        sqlx::query(
+            "update process_instance set applied_yaml = $2, draft_yaml = $3,
+                    applied_revision = applied_revision + $4::int,
+                    draft_revision = draft_revision + $5::int
+                where space_id = $1",
+        )
+        .bind(space)
+        .bind(applied)
+        .bind(draft)
+        .bind(i32::from(applied_changed))
+        .bind(i32::from(draft_changed))
+        .execute(&mut *conn)
+        .await?;
+    }
     Ok(())
 }
 

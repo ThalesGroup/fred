@@ -273,32 +273,34 @@ const CONCURRENT_DRAFTS: usize = 3;
 fn draft_input(spec: &AgentSpec, def: &ProcessDefinition, project: &str) -> String {
     let reference = format!("process/{}", spec.key);
     let mut work = Vec::new();
-    for phase in &def.phases {
-        for activity in &phase.activities {
-            let serves = match &activity.agent {
-                Some(bp::AgentRefs::One(one)) => one == &reference,
-                Some(bp::AgentRefs::Many(many)) => many.iter().any(|r| r == &reference),
-                None => false,
-            };
-            if !serves {
-                continue;
-            }
-            let deliverables: Vec<&str> = activity
-                .deliverables
-                .iter()
-                .map(|d| d.name.trim())
-                .collect();
-            work.push(if deliverables.is_empty() {
-                format!("- {} / {}", phase.name.trim(), activity.name.trim())
-            } else {
-                format!(
-                    "- {} / {} (deliverables: {})",
-                    phase.name.trim(),
-                    activity.name.trim(),
-                    deliverables.join(", ")
-                )
-            });
+    for item in def.leaves() {
+        let serves = match &item.work.agent {
+            Some(bp::AgentRefs::One(one)) => one == &reference,
+            Some(bp::AgentRefs::Many(many)) => many.iter().any(|r| r == &reference),
+            None => false,
+        };
+        if !serves {
+            continue;
         }
+        // Its place: the phase, the activities above it, then its own number and name.
+        let place: Vec<&str> = item
+            .ancestors
+            .iter()
+            .map(|w| w.name.trim())
+            .chain([item.work.name.trim()])
+            .collect();
+        let deliverables: Vec<&str> = item
+            .work
+            .deliverables
+            .iter()
+            .map(|d| d.name.trim())
+            .collect();
+        let line = format!("- {} {}", item.number(), place.join(" / "));
+        work.push(if deliverables.is_empty() {
+            line
+        } else {
+            format!("{line} (deliverables: {})", deliverables.join(", "))
+        });
     }
     let brief = spec
         .brief
@@ -806,7 +808,9 @@ mod tests {
         let input = draft_input(&def.agents[0], &def, "Projet A");
         assert!(input.starts_with("Relit le CCAP en qualification et rend une note de risques.\n"));
         assert!(input.contains("\"Réponse à appel d'offres\" in the project \"Projet A\""));
-        assert!(input.contains("- Qualification / Lire le CCAP (deliverables: Note de risques)"));
+        assert!(
+            input.contains("- 1.1 Qualification / Lire le CCAP (deliverables: Note de risques)")
+        );
         assert!(input.contains("Documents the project brings: DCE."));
         // Without a brief, the mission is what the assistant reads.
         let mut plain = def.agents[0].clone();
