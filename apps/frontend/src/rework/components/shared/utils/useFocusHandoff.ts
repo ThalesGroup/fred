@@ -25,8 +25,9 @@ let modalityTracked = false;
 // The control a click landed on is the trigger even when it did not take focus (Safari, or a
 // trigger that prevents focus on mousedown).
 let pressedControl: HTMLElement | null = null;
-let pressedAt = 0;
-let keyAt = 0;
+// No press nor key yet: never "recent", however soon after load a surface opens.
+let pressedAt = Number.NEGATIVE_INFINITY;
+let keyAt = Number.NEGATIVE_INFINITY;
 // Older than this, no user action opened the surface (an agent's pane opening later must not steal focus).
 const USER_WINDOW_MS = 1000;
 const MODIFIER_KEYS = new Set(["Shift", "Control", "Alt", "Meta"]);

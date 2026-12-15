@@ -255,8 +255,13 @@ it("deletes a process after a confirmation saying its projects keep it", async (
   const more = container.querySelector<HTMLButtonElement>(
     'button[aria-label="rework.processes.list.actions:Réponse à appel d\'offres"]',
   )!;
-  act(() => more.focus());
-  act(() => more.click());
+  // A real press: the menu takes the focus only after a user action, never on a bare
+  // click() whose timing would depend on how long ago the test page was created.
+  act(() => {
+    more.focus();
+    more.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+    more.click();
+  });
   // The menu takes the focus; the tile does not open.
   const listbox = document.querySelector<HTMLElement>('[role="listbox"]')!;
   await vi.waitFor(() => expect(document.activeElement).toBe(listbox));
