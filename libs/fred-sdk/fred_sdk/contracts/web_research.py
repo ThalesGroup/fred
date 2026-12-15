@@ -132,27 +132,31 @@ class WebResearchResult(BaseModel):
     untrusted_content: Literal[True] = True
 
 
+WEB_RESEARCH_ERROR_CODES = frozenset(
+    {
+        "unavailable",
+        "timed_out",
+        "rejected",
+        "invalid_response",
+        "activity_unavailable",
+        "unsafe_destination",
+        "too_many_redirects",
+        "unsupported_content",
+        "response_too_large",
+        "provider_failed",
+        "busy",
+        "http_error",
+        "proxy_refused",
+        "quota_exceeded",
+    }
+)
+
+
 class WebResearchError(RuntimeError):
     """Only a bounded code may cross a tool/observability boundary."""
 
     def __init__(self, code: str, *, resets_at: datetime | None = None) -> None:
-        allowed = {
-            "unavailable",
-            "timed_out",
-            "rejected",
-            "invalid_response",
-            "activity_unavailable",
-            "unsafe_destination",
-            "too_many_redirects",
-            "unsupported_content",
-            "response_too_large",
-            "provider_failed",
-            "busy",
-            "http_error",
-            "proxy_refused",
-            "quota_exceeded",
-        }
-        self.code = code if code in allowed else "unavailable"
+        self.code = code if code in WEB_RESEARCH_ERROR_CODES else "unavailable"
         # Only for quota_exceeded: when the user's quota period starts over.
         self.resets_at = resets_at
         super().__init__(self.code)

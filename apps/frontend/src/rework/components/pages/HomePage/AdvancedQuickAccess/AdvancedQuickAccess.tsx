@@ -25,7 +25,11 @@ import type {
 import FeaturedCarousel from "../FeaturedCarousel/FeaturedCarousel.tsx";
 import HomeAskBox from "../HomeAskBox/HomeAskBox.tsx";
 import RecentAgents from "../RecentAgents/RecentAgents.tsx";
+import ResponsibleAiSection from "../ResponsibleAiSection/ResponsibleAiSection.tsx";
+import type { HomePeriod } from "../HomePage.tsx";
 import styles from "./AdvancedQuickAccess.module.scss";
+import homeStyles from "../HomePage.module.scss";
+import Button from "@shared/atoms/Button/Button.tsx";
 
 interface AdvancedQuickAccessProps {
   featured: FeaturedHomeAgent[];
@@ -33,10 +37,24 @@ interface AdvancedQuickAccessProps {
   askAgent?: ManagedAgentInstanceSummary | null;
   askMaxChars?: number | null;
   greeting: string;
+  onShowActivity?: () => void;
+  period: HomePeriod;
+  onShowTrends?: () => void;
+  /** Platform setting: the responsible AI cleanup panel can be hidden. */
+  showResponsibleAi?: boolean;
 }
 
 /** "Accès rapide" tab of the advanced home: greeting, featured banner, the user's agents. */
-export default function AdvancedQuickAccess({ featured, askAgent, askMaxChars, greeting }: AdvancedQuickAccessProps) {
+export default function AdvancedQuickAccess({
+  featured,
+  askAgent,
+  askMaxChars,
+  greeting,
+  onShowActivity,
+  period,
+  onShowTrends,
+  showResponsibleAi = true,
+}: AdvancedQuickAccessProps) {
   const { t } = useTranslation();
   const { darkMode } = useContext(ApplicationContext);
   const { logoName, logoNameDark, siteDisplayName } = useFrontendProperties();
@@ -51,6 +69,37 @@ export default function AdvancedQuickAccess({ featured, askAgent, askMaxChars, g
 
   return (
     <div className={styles.content}>
+      {(onShowActivity || onShowTrends) && (
+        <div className={styles.navigation}>
+          {/* Trends on the left; activity always on the right. */}
+          {onShowTrends && (
+            <Button
+              type="button"
+              color="on-surface-retreat"
+              variant="text"
+              size="small"
+              icon={{ category: "outlined", type: "show_chart" }}
+              className={homeStyles.navigationButton}
+              onClick={onShowTrends}
+            >
+              {t("rework.home.tabs.trending")}
+            </Button>
+          )}
+          {onShowActivity && (
+            <Button
+              type="button"
+              color="on-surface-retreat"
+              variant="text"
+              size="small"
+              icon={{ category: "outlined", type: "bar_chart" }}
+              className={`${homeStyles.navigationButton} ${styles.activityButton}`}
+              onClick={onShowActivity}
+            >
+              {t("rework.home.tabs.activity")}
+            </Button>
+          )}
+        </div>
+      )}
       <div className={styles.greeting}>
         <img
           className={styles.logo}
@@ -61,9 +110,10 @@ export default function AdvancedQuickAccess({ featured, askAgent, askMaxChars, g
           <h1 className={styles.title}>{greeting}</h1>
         </div>
       </div>
-      {featured.length > 0 && <FeaturedCarousel featured={featured} teamName={teamName} />}
       {askAgent && <HomeAskBox agent={askAgent} maxChars={askMaxChars ?? undefined} />}
+      {featured.length > 0 && <FeaturedCarousel featured={featured} teamName={teamName} />}
       <RecentAgents variant="detailed" />
+      {showResponsibleAi && <ResponsibleAiSection period={period} kpiAvailable={false} variant="advanced" />}
     </div>
   );
 }

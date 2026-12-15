@@ -159,14 +159,17 @@ for diagnosis.
 
 ### Home agent launchers
 
-Home displays up to five distinct usable agents: recent conversation activity
+Home displays up to six distinct usable agents: recent conversation activity
 first, then accessible default-team/personal suggestions. One SQL-backed product
 query replaces KPI and per-team catalog requests. Loading, retryable failure,
 successful empty state and partial history failure have separate messages. A
 partial failure preserves suggestions. Reopening home refreshes permissions
 and ranking. Legacy conversations have no inferred activity date.
 
-Both home layouts show a short salutation. Two thirds of draws name the browser's local weekday.
+On the classic home, the agent heading and its icon are centered above the
+cards as the launcher wraps from three columns to two or one.
+
+The classic home shows a short salutation. Two thirds of draws name the browser's local weekday.
 Other draws use a morning, afternoon or evening greeting, a neutral welcome, or a short
 salutation for Monday morning, Friday afternoon or the weekend.
 The selection stays fixed while home is open. Themes can customize the heading with the existing
@@ -180,23 +183,51 @@ home greeting translation keys.
 **Status:** Functional; visual review pending.
 
 Chosen in Administration > Interface (simple or advanced home, platform-wide).
-Only the "Quick access" tab changes: theme logo greeting (no subtitle), a
-"Featured" banner (7 s rotation, paused on hover/focus and under reduced
-motion, pause/previous/next/dots), a text-only question field for the agent the
-admin picks (hidden when none, the chat composer's send button), then the
-unchanged home agent selection as team agents page cards (`AgentCard`,
-read-only) in rows of three with a centered last row. The content and the bar
-(tabs left, search right) are 828 px wide. The greeting logo is 80 CSS px wide
-and retains its aspect ratio. The banner is a large agent card
-(shared `AgentChatButton`) on a sliding track: off-screen slides are inert and
+The admin card keeps Cancel and Save in its header. With the simple home selected, it hides
+the question agent and featured agents fields, which only the advanced home uses; their saved
+values are kept. Each visibility switch (trends, responsible AI) has a one-line description.
+Leaving the page with unsaved changes asks for confirmation (router blocker, as in the wiki);
+reload or tab close falls back to the browser's own prompt.
+The advanced home starts with a theme logo and welcome, followed by the question
+field for the agent the admin picks (hidden when none), then a "Featured"
+banner (7 s rotation, paused on hover/focus and under reduced motion,
+pause/previous/next/dots). Search sits next to the home agent selection,
+displayed as read-only `AgentCard` cards in two columns, followed by the
+responsible AI cleanup panel and an activity button when analytics are available.
+The activity view (`HomeActivity`) opens in place: a Home back button on its own
+line, then the title and the 7/30/90-day period, four indicators (conversations,
+messages, agents used, tokens), daily token usage, most-used agents and token
+consumption with its footprint. No personal quota or generated-document count is
+exposed, so neither is shown. The content is at most 828 px wide; the Trends, Your activity and Home buttons span the whole home card, past the 1160 px page, to sit at its edges. The greeting logo is
+120 CSS px wide and retains its aspect ratio. Compact home search shortens its
+placeholder with available width while keeping its full accessible name. The
+banner is a large agent card
+on a sliding track: off-screen slides are inert and
 shrink/fade, edge copies keep the wrap going the same way, no motion under
 reduced motion. Chat, dots and "all agents" share the slide's foot row. Agent
 icons use `--secondary-container`; section marks are hidden by default. Themes restyle it with `--home-greeting-color`,
-`--home-marker-*` and color tokens scoped to the slide (frontend README). The admin draft survives refetches: only
+`--home-marker-*`, `--home-section-title-color`, `--home-chart-bar`,
+`--home-chart-current-bar` and color tokens scoped to the slide (frontend README). The admin draft survives refetches: only
 agent names and visibility refresh while an edit is in progress.
 Truncated agent names in home search, rankings, and featured-agent settings, plus
 the featured banner's name, role, and description, reveal the full text on hover.
 The compact recent-agent tiles do the same for name and role.
+
+Administrators can hide the most-used prompts on both home layouts using the
+platform home setting. The advanced home provides a Trends button next to Your
+activity, opening a dedicated view with a Home button. The default is visible;
+the marketplace ranking remains available. Rankings show recorded total uses
+without an invented time trend.
+
+Administrators can likewise hide the responsible AI section (cleanup panel and
+indicators) on both home layouts. It is shown only when `/me/home` returns
+`show_responsible_ai: true`.
+
+Advanced home headings use `rework.home.advanced.welcome` and `welcomeNamed`
+with `siteDisplayName` and `name`. Themes that customized the previous shared
+`rework.home.greeting` keys must override these new keys to customize the advanced
+heading; the classic home retains the old keys. The marketplace prompt catalog
+shows the eight most-used prompts by recorded use count without an estimated trend.
 
 
 ### Platform skills presentation and administration
@@ -691,6 +722,21 @@ _(none)_
 **Spec:** [`CHAT-COMPONENT-SPECS.md §1`](../design/CHAT-COMPONENT-SPECS.md)
 **Status:** `Functional`
 
+The document reading row shows the file name next to the localized action. The
+detail drawer shows it under Request. Both can use the conversation's attachment
+inventory in chat and recorded sources or document search and tree results in
+chat and replay. For a successful corpus read with no recorded file name, the
+owner's chat can resolve it via the document metadata API. Unresolved references
+use the generic action in the row.
+
+For a document read in parts, the tool action and a short reading label share
+the first line in chat and replay. The file name appears below when available.
+A passage is marked as already read when an earlier completed call in the same
+turn returned the same text at the same position in that file. The generic
+reading label covers calls launched in parallel and replay windows that lack
+enough history to distinguish the step. A complete single read uses the usual
+row.
+
 #### Open UX issues
 
 - **Column width** — `ThoughtTrace` is now in a fixed 210px left column alongside the agent
@@ -975,13 +1021,6 @@ how `ThoughtTrace` trims the rail when a reasoning row opens or closes the seque
   - SSE consumption) — a reasonable fast-follow, not required for the current fix since
     `content` already carries enough to render useful citations.
 
-- **Unrecognized-tool fallback still raw JSON** — two content shapes (SQL
-  `{sql_query, rows, error}`, RAG `{query, hits}`) plus two named first-party tools
-  (`summarize_document`, `list_document_tree`, see Resolved below) are recognized; any
-  other tool still falls back to the redacted `{action, status, latency}` JSON view.
-  Intentional (see Resolved below) but the list of recognized tools/shapes may need to
-  grow as more tools are added.
-
 #### Resolved
 
 - **Single page-level instance (2026-06-18)** — the panel state is lifted to `ManagedChatPage`
@@ -996,6 +1035,29 @@ how `ThoughtTrace` trims the rail when a reasoning row opens or closes the seque
   render header + conclusion only — no "no reasoning text" placeholder.
 
 - **Close affordance** — `InlineDrawer` already uses the `Icon`-atom close button.
+
+- **Readable tool details (2026-12-11)** - status and duration stay in the
+  header. The drawer reads request keys and structured response values from
+  the recorded payload. It uses the shared monospace font for top-level scalar
+  fields and shows the first line of text values. Dedicated previews and
+  useful result fields are visible on open. Wider sets of fields reveal more
+  entries in batches.
+  The request heading reads `Requête` in French. Empty and unfinished calls
+  carry a localized explanation. Failures show an approved diagnostic when
+  available. The chat and trace replay use the same renderer.
+  The advanced chat tutorial points to these details.
+
+- **Document, PostgreSQL and PowerPoint results (2026-12-11)** - document reads
+  show the recorded character range, the total length and any continuation
+  position. Extractions show a short preview, the reported counts and any
+  processing limitation. PostgreSQL shows catalog entries with their estimated
+  row counts and column types, and previews query results in the returned column
+  order. The result states when PostgreSQL truncated or omitted data.
+  PowerPoint shows the requested work and the delivered file and PDF availability.
+  The slide list uses the deck preview's build notes. It shows up to ten slides
+  initially, with a button for any remaining slides. Saved tool details show the
+  list when the reply's preview identifies a single delivery with a matching
+  filename and slide count in the same exchange.
 
 - **Native web research view (2026-10-06)** — `web_search` and `fetch_url`
   get their own label, show the query or public URL on the row with
@@ -1014,9 +1076,8 @@ how `ThoughtTrace` trims the rail when a reasoning row opens or closes the seque
   #1774/CHAT-13). Two common, specifically useful content shapes are now recognized and
   rendered richly: a tabular/SQL result (`{sql_query, rows, error}`) shows the executed SQL
   plus a row-count and preview; a RAG/vector-search result (`{query, hits}`) shows the
-  search query plus retrieved sources via the existing `SourcesPanel` molecule. Any other
-  tool shape still falls back to the original redacted view - see
-  `RUNTIME-EXECUTION-CONTRACT.md` §8.21.
+  search query plus retrieved sources via the existing `SourcesPanel` molecule.
+  See `RUNTIME-EXECUTION-CONTRACT.md` §8.21 for the wire contract.
 
 - **Responsive tabular inspection (2026-11-12)** - SQL details show the query first and
   a JSON response preview with the existing syntax colors, initially limited to ten rows
@@ -1095,18 +1156,16 @@ how `ThoughtTrace` trims the rail when a reasoning row opens or closes the seque
   tabs/devices remain independent; no extra history requests are added.
   Mechanism: `core/hooks/backgroundTurns.ts`.
 
-- **Monaco replaced by `CodeBlock`, single header copy action (2026-07-22)** — manual UI
+- **SQL and row preview formatting (2026-07-22)** — manual UI
   testing found the Monaco JSON pane (forced `vs-dark`, editor chrome, imposed fixed
   heights — the theme open issue above) heavy for what's often a 3-line payload, and each
   view had its own scattered copy button. `MonacoPane` is no longer used anywhere in this
   drawer (nor anywhere else in the frontend — the atom, `@monaco-editor/react`, and
-  `monaco-editor` were removed from the codebase entirely). `InlineDrawer` gained a
-  `headerActions` slot (next to the close button) that now hosts a single copy action:
-  the SQL query text for the SQL view, the curated JSON for the generic fallback, nothing
-  for the RAG view (sources are browsed via `SourcesPanel`, not copied as text). The
-  generic fallback and the SQL row preview render through the same lightweight `CodeBlock`
-  used for the SQL query itself (Prism syntax highlighting, no editor chrome, no imposed
-  height — the drawer body scrolls naturally instead).
+  `monaco-editor` were removed from the codebase entirely).
+  SQL queries and recorded row previews have their own copy controls. Sources are
+  browsed via `SourcesPanel`. The lightweight `CodeBlock` provides syntax
+  highlighting for SQL and its recorded row preview. The drawer body scrolls
+  naturally.
 
 ---
 
@@ -2492,6 +2551,22 @@ _(none yet)_
 
 ---
 
+### Conversation search in `ChatList`
+
+In the personal or team sidebar, the search icon sits to the right of the
+group-by-agent control. It opens a focused search dialog. Each result shows the
+agent icon and bold name, the conversation title, the message date, and an
+excerpt with the matching text in bold. Selecting it opens the matching message
+with a brief highlight. Search includes the current owner's text and code in
+delivered user messages and final replies. The dialog shows up to five results
+at a time and requests the next group in the background. The control plane
+scans the underlying history batches in that request. **Show more results**
+reveals the prepared group immediately, including a shorter final group.
+Changing the query or closing the dialog cancels the request. A timed-out
+request can resume from its last cursor. After showing the final result and
+counting all accessible history, the dialog displays the total number of
+matching messages. It reports when some history is unavailable.
+
 ### Delete confirmation in `ChatList` (2026-07-26)
 
 **Location:**
@@ -3546,6 +3621,16 @@ browser; step 2 is a full-width `ButtonGroup` tab strip (`variant="radio"`,
 - **Prompts** — every `ui.group == "Prompts"` field, unchanged content.
 - **Outils** - the Simple view offers two document packs, Attachments and Team documents, each turning on one `document_access` source (`attachments` / `team_documents`). Shared members (document access, tabular, summarize, verbatim, extract) stay while either pack is on; similarity belongs to Team documents only; turning off the last pack deselects document access. Library binding lives under Team documents. A pack reads on when document access is selected and its source is on; legacy configs are read through the source mapping on load, without rewriting the stored selection. In Advanced, the Documents card shows the two source switches first, hides the scope fields while Team documents is off (a hidden `visible_when` gate also hides its dependants), and turning off the last source deselects the card (both sources reset to on). Pack cards are compact for small screens: `radius-s`, 12px padding, a 32px icon, `title-small` / `body-small` text and 32px section headers. They have no switch: the card body is the pack's switch (`role="switch"`, pointer cursor, its own hover), and a separate full-height end segment with its own hover expands the included capabilities. The on state shows through the primary title and icon colors, and a missing admin-enabled capability shows as an error icon next to the title. Inactive pack and Advanced cards use `surface-container-low`, active ones `surface-container` with a 0.5px primary border at 70% (pack cards). Reasoning comes first; turning it on also ticks "on by default". The tab header reads "Activer des capacités pour votre agent" with a "En savoir plus" link to the Help Center Capabilities page; the info banner and the empty "Actions and integration" section are gone; Advanced switches are `small`. An agent without free selection (`supports_capabilities=false`, the Graph default) gets no capability packs: Simple lists its included capabilities under "Inclus avec cet agent" as `CapabilityCard`s with a neutral `StatusBadge` "Incluse" in place of the switch, each with its configuration (Documents keeps the Team documents library-binding control, others the `CapabilityConfigForm`); Advanced shows the same cards with the full config form; an agent that includes nothing shows one neutral empty-state line.
   The **Search the web** pack under **Data and knowledge** selects the native web research capability.
+  Capabilities required by the platform are identified in both views. The
+  Simple view groups them separately, and the Advanced selection switch is
+  disabled while the configuration remains editable. Hovering over or focusing
+  a required capability's card header shows that the platform enables it by
+  default. Document access requires at least one source while it is imposed by
+  the platform.
+
+  **Technical diagrams** appears in Advanced when the current space can use it.
+  Its switch starts on for new agents and keeps the creator's choice when the
+  creation assistant applies suggested tools.
 - **Agent form layout** - 720px max width; small section tabs (equal widths, 36rem) centered over a full-width 50% `outline-muted` divider at mid-height; Name (40%) and Role (60%) share one row. `SettingsModal` exposes `--settings-modal-max-width`, `--settings-modal-header-padding`, `--settings-modal-body-padding-inline` and `--settings-modal-body-padding-bottom`, and its header actions wrap under the title only when they no longer fit in the card.
 - **Engagement** — required "Cas d'usage" field (large `TextArea`, label + placeholder, no field-level hint text), persisted as `ManagedAgentInstanceSummary.usage_statement` (screens agent purpose for platform/org risk). A compliance-framing paragraph sits above the textarea ("Afin de garantir la conformité de votre agent aux normes et règlementations en vigueur...", i18n'd) explaining why the field is mandatory.
 
@@ -4133,8 +4218,11 @@ Completed assistant replies with a durable checkpoint offer **Branch from this
 reply** in their action bar. The new session uses the source title. Its sidebar
 row shows a fork icon and an indeterminate spinner while the Control Plane
 reports preparation. The branch opens automatically if the user is still
-viewing the source when the reservation returns. The chat blocks sending until
-the branch is ready, shows retryable failures inline, and links to the source
+viewing the source when the reservation returns. The same centered spinner and
+disabled composer appear for local and Temporal forks during reservation,
+preparation and the initial load of the transcript and attachments. Other conversations remain accessible. A queued command shows
+no spinner until reservation begins. The chat shows retryable failures inline
+and links to the source
 when it is available. Deleted or unavailable source labels are plain text.
 The copied transcript preserves prose and shared citations and hides file
 actions from the source session. While switching conversations, file cards
@@ -4255,8 +4343,8 @@ The bubble shows attachment chips for other file types.
 
 ### `SessionAttachmentsDrawer`
 
-Upload notices distinguish missing stored text from a shortened preview, using
-existing toast feedback and a leading note in the persisted preview. See
+Successful uploads show the ready status. The drawer renders the stored
+preview, which may be abbreviated. See
 [Reading conversation attachments](../design/DESIGN.md#reading-conversation-attachments)
 for agent behavior and conversion limits.
 
@@ -4389,6 +4477,26 @@ _(none yet)_
   these `localOnly` tasks instead of calling an endpoint that never heard of them.
 
 ---
+
+### Technical diagram drawer
+
+The first published diagram in a live conversation opens the right-hand drawer.
+Draw.io, Word, PowerPoint, HTML and Excel replies share `ArtifactCard`. The
+diagram card's open action selects its exact revision. The tab strip selects
+diagrams, and the icon toolbar provides zoom, fit and download controls with
+tooltips. Opening an earlier revision exposes a return to the latest one.
+Start a fork from the historical reply to edit from that point. The drawer remembers the selected
+tab and revision in the browser when the user opens Attachments or returns
+to the conversation.
+
+The selected tab and revision are the default target for chat edits.
+A clear reference to a different diagram in the request takes priority.
+Chat edits can change block and connector properties, move or resize blocks,
+align them and set the gap. A request to undo restores the previous published
+state in a new revision of the same tab. Earlier reply cards still open the
+revisions they delivered. The read-only preview can be panned and exports the
+displayed revision as PNG or native `.drawio`. Its renderer and supported
+shapes are served locally.
 
 ### `WritableDocumentPane` (writable_document capability)
 
@@ -5990,7 +6098,7 @@ so an earlier failure does not outlive a successful retry.
 ### `RichInputField` — command trigger and placeholder
 
 The trigger is an opt-in prop, not a behaviour of the field: without it a
-leading `/` is ordinary text and the component is the plain textarea it has
+leading `/` or `$` is ordinary text and the component is the plain textarea it has
 always been. Available prompt commands and skills support whitespace-boundary
 completion near the caret in every managed chat, preserving surrounding request
 text and either invocation order. Ordinary paths
@@ -6004,17 +6112,32 @@ textarea's active descendant. The consequence to know: while the menu is open
 `Tab` no longer moves focus, so `Esc` always closes it and the menu is never
 dismissable by pointer alone.
 
-The field carries a placeholder naming both what it is for and the `/` trigger,
+The field carries a placeholder naming both what it is for and the `/` and `$` triggers,
 shown whenever it is empty — focused or not. The same sentence is repeated on
 the field's accessible description, because a placeholder is neither reliably
 announced nor durable past the first keystroke.
 
 ### `CommandMenu`
 
-The menu lists its entries in up to three sections, always in this order, each
+The menu lists its entries in up to four sections, always in this order, each
 under its own heading: the conversation's team (`Team "<name>"`), the caller's
 personal space (`Personal space`), then the platform skills of the selected
-agent's runtime catalog (`Platform skills`). Personal prompt commands are
+agent's runtime catalog (`Platform skills`), then `Commands` for a standalone
+slash query. `/new` starts a fresh conversation with the same agent. `/clear`
+first asks to delete the current conversation and revokes any shared support
+access on confirmation. The existing retention window and retry policy apply.
+`/fork` uses the latest assistant reply and the same checkpoint as Branch.
+Submitting the command clears the input. During a turn it waits silently in
+the current tab for that turn and earlier queued messages, including any
+approval steps. It never enters the runtime message queue. Stopping the turn
+or leaving the conversation drops the command. If the last checkpoint remains unavailable,
+show an error without falling back to an older reply.
+
+Clicking a conversation action or selecting it with `Enter` or `Tab` runs it
+immediately through the same handler as a typed command. Typing the complete
+name closes the menu and waits for submission, even when a longer prompt matches. Inline text
+and `$` can never run these actions. Use `$` for a prompt or skill with a
+conflicting name. Personal prompt commands are
 offered whatever the agent's kind. A section with no entry, or no match for the
 typed text, is hidden with its heading; a personal chat shows one commands
 section, the personal one. Headings are sentence case, on one line, truncated
@@ -6029,9 +6152,8 @@ section the names that start with the typed text come first, the others
 follow, each group in the order the server returned. Sections keep their
 order, so the flat list stays grouped by source. The focus always starts on
 the first row shown, even when a later section holds a name starting with the
-text: one rule, no jump between sections while typing. `Enter`, `Tab` and a
-click all do the same thing: they insert the focused command in the composer
-and send nothing.
+text: one rule, no jump between sections while typing. For prompts and skills,
+`Enter`, `Tab` and a click insert the selection without sending a message.
 
 Entries preserve their owning team and id; choosing either
 homonymous prompt runs that exact prompt after completion. A typed prompt
@@ -6041,7 +6163,7 @@ prompt requires command editing or reselection rather than dispatching a homonym
 Explicit personal selections are usable while team discovery is pending.
 In the managed-chat composer, a completed recognized prompt command uses the same
 inline icon-and-name container as platform skills, in the same colours
-(`--secondary-container` / `--on-secondary-container`), its name shown with the leading slash. Its hover hint gives the full
+(`--secondary-container` / `--on-secondary-container`), its name shown with the typed prefix. Its hover hint gives the full
 prompt title, its source worded like the menu's section heading (`Personal space`, `Team "<name>"`) and its description. The token is a button that opens the prompt's preview (see below). The document retains
 `/command` for editing, copying and undo; the visual follows the exact prompt
 selected for submission, including homonyms. Incomplete, removed or invalidated
@@ -6064,7 +6186,7 @@ focus and hover share that one highlight, so a pointer never leaves two rows
 looking active.
 
 Prompt and skill rows share the same two-line layout. Prompt commands retain
-their leading slash. Skills show their localized title and, when different,
+their typed prefix. Skills show their localized title and, when different,
 the canonical English name in parentheses without a slash. The description
 appears in italics directly below, with no gap
 between the two. The description stays on one line and is cut with an ellipsis.
@@ -6110,11 +6232,11 @@ typed token still submits as ordinary text and `Tab` still moves focus.
 
 ### Inline skill invocation
 
-A completed `/<name>` stays at its invocation position within the editable text. Prompt commands display `/name`; skills display their localized title or canonical name without a slash. The displayed label and icon form a small clickable container: `--secondary-container` fill with `--on-secondary-container` icon and name, for a platform skill and for a prompt (team or personal) alike, so that every command has one colour and the two differ by their icon only; `--radius-xs`, `--spacing-2xs` horizontal padding and no vertical padding, so a line holding one is exactly as tall as a plain line. No border, removal cross or separate row. Chat uses a CodeMirror plain-text document with an inline replacement decoration; ordinary textarea consumers are unchanged. Wrapped lines and explicit newlines start at the normal text inset, and the label scrolls with its line. A token is one block (a CodeMirror atomic range): Left/Right and a selection cross it in one step, Backspace right after it or Delete right before it removes the whole `/name` together with the space that would otherwise be left doubled or leading, and undo brings it back. The command menu does not reopen on that deletion, and it stays closed whenever the caret sits right after a rendered token, prompt or skill, picked or typed by hand, even at the very end of the draft: the text under a token is no longer a command being typed. A new `/` further on opens it for that new command only. A programmatic edit that breaks the name still drops recognition while preserving surrounding text. A `/name` is a token only while whitespace or a text boundary delimits it on both sides: a character typed right before or right after it turns it back into plain text for good, which then reads like any name typed by hand (removing the character does not bring back the prompt or skill that had been picked). Tokens follow the edit the editor made, not a comparison of the text before and after, so removing one of two tokens that read the same leaves the other with its own prompt. A message can hold several prompt tokens, up to 16, the same command more than once included; each is its own block with its own source hint, and removing or editing one leaves the other prompt and skill tokens recognised. A skill can be sent alone. Its advisory argument hint appears after a bare selected invocation without becoming document content. The placeholder is not part of the editable line: it is an `aria-hidden` element sharing the editor's grid cell, under it, with the same inset, font and line height, shown while the document is empty (`aria-placeholder` carries it for assistive technology). The empty line then holds only its line break, so the native caret is drawn at its normal height with nothing against it; a long placeholder still wraps and sizes the field.
+A completed `/<name>` stays at its invocation position within the editable text. Prompt commands display `/name` or `$name`; skills display their localized title or canonical name without a slash. The displayed label and icon form a small clickable container: `--secondary-container` fill with `--on-secondary-container` icon and name, for a platform skill and for a prompt (team or personal) alike, so that every command has one colour and the two differ by their icon only; `--radius-xs`, `--spacing-2xs` horizontal padding and no vertical padding, so a line holding one is exactly as tall as a plain line. No border, removal cross or separate row. Chat uses a CodeMirror plain-text document with an inline replacement decoration; ordinary textarea consumers are unchanged. Wrapped lines and explicit newlines start at the normal text inset, and the label scrolls with its line. A token is one block (a CodeMirror atomic range): Left/Right and a selection cross it in one step, Backspace right after it or Delete right before it removes the whole `/name` together with the space that would otherwise be left doubled or leading, and undo brings it back. The command menu does not reopen on that deletion, and it stays closed whenever the caret sits right after a rendered token, prompt or skill, picked or typed by hand, even at the very end of the draft: the text under a token is no longer a command being typed. A new `/` further on opens it for that new command only. A programmatic edit that breaks the name still drops recognition while preserving surrounding text. A `/name` is a token only while whitespace or a text boundary delimits it on both sides: a character typed right before or right after it turns it back into plain text for good, which then reads like any name typed by hand (removing the character does not bring back the prompt or skill that had been picked). Tokens follow the edit the editor made, not a comparison of the text before and after, so removing one of two tokens that read the same leaves the other with its own prompt. A message can hold several prompt tokens, up to 16, the same command more than once included; each is its own block with its own source hint, and removing or editing one leaves the other prompt and skill tokens recognised. A skill can be sent alone. Its advisory argument hint appears after a bare selected invocation without becoming document content. The placeholder is not part of the editable line: it is an `aria-hidden` element sharing the editor's grid cell, under it, with the same inset, font and line height, shown while the document is empty (`aria-placeholder` carries it for assistive technology). The empty line then holds only its line break, so the native caret is drawn at its normal height with nothing against it; a long placeholder still wraps and sizes the field.
 
 Skill suggestions use the command range at the caret, including before, after or within existing text. Completion replaces only that range and preserves its position. An exact catalog name followed by whitespace also imports on typing or paste. Neither action sends. Available prompt commands also complete inline without erasing surrounding text, before or after selected skills in every managed execution family, and the menu keeps offering them, from the team and from the personal space, when the message already holds one or more prompt commands. A complete delimited skill name takes precedence, while choosing the prompt entry explicitly preserves prompt dispatch.
 
-Sent attributed user messages render the same inline token at its stored position. Full copy, native selection-copy and edit use `/name`. Older request-only and `/skill name` turns normalize to this canonical form for display/copy/edit without a backend schema change. Several skills and several prompts can coexist in any selection order. Draft and history show the same prompt and skill containers. The user bubble is itself `--secondary-container`, the fill of every container, so sent containers add an inset 1px `--secondary` hairline (a shadow, not a border: no size change). Each occurrence remains independently editable; repeated names load once. A catalog refresh invalidating a completed selection fails submission rather than dropping it. Canonical prompt draft text and its selected occurrence preserve mixed history, copying and editing.
+Sent attributed user messages render the same inline token at its stored position. Full copy, native selection-copy and edit preserve each original `/name` or `$name`. Older request-only and `/skill name` turns normalize to this canonical form for display/copy/edit without a backend schema change. Several skills and several prompts can coexist in any selection order. Draft and history show the same prompt and skill containers. The user bubble is itself `--secondary-container`, the fill of every container, so sent containers add an inset 1px `--secondary` hairline (a shadow, not a border: no size change). Each occurrence remains independently editable; repeated names load once. A catalog refresh invalidating a completed selection fails submission rather than dropping it. Canonical prompt draft text and its selected occurrence preserve mixed history, copying and editing.
 Agent-selected skills appear in the reasoning trace rather than labeling the user
 message. The inline icon/name is a keyboard-accessible button that opens the
 existing exclusive right-hand chat panel; activating the same skill again closes
@@ -6172,7 +6294,7 @@ Complete loads and older history retain the existing skill-loaded label.
 
 ### Running a command, and the turn it leaves
 
-The menu never sends. `Enter` on a row inserts the command like `Tab` and a
+The menu never sends a message. `Enter` on a prompt row inserts it like `Tab` and a
 click; a second `Enter`, with the menu closed, sends the message. Resolution
 happens on that ordinary submit only, so every way of picking a row reaches the
 same send, with the same pinned prompt and the same turn descriptor. A token no
@@ -6205,7 +6327,7 @@ readable, with one badge per prompt command at its position in the typed line. S
 decorative `edit_note` icon, with the same compact inline presentation as skill
 badges; keyboard focus draws a `--primary` outline around the container. The panel a sent prompt opens (`CommandPromptPanel`) stacks its header: the prompt's name on top (`--on-surface`, label-large), its `/command` below (`--on-surface-retreat`, body-medium), then the text that was sent; no description is shown. A badge opens the panel on its own prompt alone: that prompt's name, its `/command`, and the part of the sent text that came from it, without the user's own words or another prompt's text. A turn stored before prompts were listed one by one, or whose list does not fit its stored text, shows a single badge and the whole sent text, as before. Each prompt token of the composer opens the same panel before anything is sent: same header, then that prompt's current text read on opening, with a short line while it loads or when it cannot be read (deleted, or no longer accessible); activating the same token again closes it, activating another one replaces the preview. Legacy appended text keeps the bubble's text colour. Hover and press tint
 the badge with the secondary container state layers, like a tonal button (no underline), for prompt and skill badges alike and for the clickable composer token; keyboard focus is visible. The slash is display only: stored text, recognition, offsets, `data-skill-name` and accessible labels keep the bare name, and a selection-copy never adds a second slash. Selection-copy omits decorative glyph
-names and preserves the command and skill slashes.
+names and preserves the command and skill prefixes.
 The command and the text typed after it are laid out as one inline
 sentence, not as a flex row: they are one string and have to reflow as one when
 the bubble narrows (opening a side panel), where flex items would each wrap on
@@ -6496,9 +6618,13 @@ _(none)_
 
 ## Conversation traces in Admin (2026-11-19)
 
-The catalog opens with Failed and Shared selected by default. All, Done, and
-Failed share the same selection as the searchable outcome picker next to Consent.
+The catalog opens with All, Shared and All results selected by default. The
+state and consent filters work alongside the searchable result picker. The
+picker offers checkboxes to select all errors or all normal outcomes at once.
+Content blocks are grouped with normal outcomes.
 Table rows, filters, and the inspector use the same labeled badges.
+The Result column omits the Partial data label. The inspector still reports
+partial evidence on the affected turns.
 The catalog and inspector show **Content blocked 400** or **Content blocked 422**
 when the provider status is known. **Content blocked** covers unknown or other
 statuses, and the outcome picker groups all three labels under that category.
@@ -6506,12 +6632,31 @@ The Conversation traces tutorial explains these labels to trace readers.
 A conversation with a recorded failure keeps its latest failed badge even
 after a successful follow-up.
 The catalog reuses the Analytics team and time controls and fetches filtered
-and sorted pages from Control Plane. One search box covers users, agents,
+and sorted pages from Control Plane. The team filter includes Personal spaces
+and the calendar includes the last 24 hours. One search box covers users, agents,
 conversations, error references, and outcome categories. If a search with
 an outcome filter returns no rows, the catalog offers to search all
 outcomes with the same query.
 The catalog URL carries search text, filters, and sort order for sharing.
-Pagination is restored from the browser history entry.
+The browser remembers filters, sort, page size, column widths and the refresh
+interval for each user. Explicit URL values take precedence. Pagination is
+restored from the browser history entry.
+
+The table uses compact rows with a 40 px minimum height and allows rows to grow
+when their content wraps. It supports 20, 50, 100 or 200 conversations per page
+and shows the visible range and total below the rows. The header checkbox selects all matches
+across pages. Conversation displays the selected count beside its heading. Drag
+column boundaries to resize them. When refresh detects fewer matches, the
+catalog clears the selection and tells the operator. The Turns column counts
+recorded exchanges. Last recording and Last error show the local time with
+seconds above the date. Last error shows the start of the latest failed,
+interrupted, or blocked turn. Select its heading to sort all matching
+conversations, with undated rows at the end in both directions.
+Hover or focus an error or block badge to see these diagnostics per turn. The
+panel opens above the badge and aligns with the start of the Result column.
+The result badge also opens the panel for technical errors recovered within a
+completed turn. A conversation with only recovered errors displays None under
+Last error.
 
 An authorized title appears above the agent instance name on one line, with
 an ellipsis when needed and the full title on hover. When Control Plane
@@ -6521,14 +6666,17 @@ hover and to screen readers. Operators can filter by sharing consent. The
 table fills the available content area and scrolls its rows. The capture
 status badge appears beside the Capture settings button in both states. The
 user column shows the person's name when available. Evidence availability
-appears below the outcome.
+appears below the outcome. Partial evidence indicates that the recorded turn
+is unfinished or has incomplete diagnostic evidence.
 
-The inspector retains the main navigation rail. A compact card above the
-inspector columns puts the name allowed by title consent and conversation ID
-above three groups for the owner, team, and agent. The owner and team show
-their pictures when available. The agent uses the same icon convention as
-the agent card and shows its role, one-line description, and template key.
-The full description appears on hover or keyboard focus.
+The inspector keeps the main navigation rail and uses the authorized
+conversation title in its compact header, beside the consent, export and
+delete actions. The labeled conversation ID and the chat link are copyable.
+The left column groups the user, team, and agent above Turns and calls.
+The agent's role stays visible. Expand the agent to see the description,
+a shortened Agent ID, and the template key in that order. The copy button
+copies the full ID. The built-in Deep assistant template also displays
+the Deep label.
 When the inspector regains focus, it refreshes the current evidence in the
 background. Loaded views stay mounted while requests complete. If the refresh
 removes access, the affected content is hidden or masked.
@@ -6540,21 +6688,64 @@ email where available. For a chat with a recorded failure whose owner has never 
 the inspector toolbar opens a French or English contact draft that the operator
 can copy or open in their mail app.
 
-The selected turn starts open. Without a turn in the link, the last turn on
-the page is selected. Other failed turns open by default and load their calls
-as they come into view. Other turns start closed. Use the arrow to expand or
-collapse any turn, including the current one. Select the turn title to open
-its summary, with tabs for saved history and the full-turn SSE timeline when
-SSE evidence can be available.
-The tree pages long call lists and opens the page containing a linked call.
-Failed turns with an identified model failure open its latest failed attempt.
-The tree displays the failure stage alongside the HTTP status and offers a
-shortcut back to the failed call. Turn outcomes and evidence availability
-have separate labels. The inspector identifies traces still saving and shows
-available reasons for partial capture. Operators can copy the conversation,
-exchange, and available trace, span, and call IDs. The
-return link restores the originating catalog entry, including after navigating
-between turns or calls. From a direct inspector link it opens the default catalog.
+All turns start open and load their calls as they come into view. Without a
+turn in the link, the last turn on the page is selected. Select anywhere on
+a turn row to select that turn.
+The chevron expands or collapses its calls independently. The call tree
+pages long lists and opens the page containing a linked call.
+
+Conversation replays the saved, authorized messages with the chat's user,
+assistant, tool and source components. Reasoning stays expanded in the replay.
+Selecting a sidebar event scrolls the replay to the corresponding saved item
+when it can be identified, or to the recorded turn. Selecting the turn itself
+highlights its opening user message when it is available. For a model call
+linked to a saved tool request, the replay prefers the model reasoning
+immediately preceding that request. A line
+at the left edge of the conversation marks the selected item without resizing
+it. Details retains each compatible technical tab while
+browsing. Turn details offer Information, Saved history, Timeline and
+Turn SSE stream when available. Saved history loads when its tab opens and
+shows each message's category and stored local time to the millisecond. The
+time's tooltip gives the full date. If all rows in a complete one-page
+transcript share the same millisecond, the date and time appear once above
+the list. The timestamp comes from the transcript row and can reflect
+batch persistence at the end of the turn.
+Turn information keeps call IDs in a collapsed list with model or tool names
+when they are available. Each ID can be copied in full.
+The turn header shows its outcome and adds a capture notice when evidence
+is incomplete, limited to history or metadata, or still being saved.
+Turn and call badges use the same success accent in the inspector. Badges
+within a row share a height, with a compact size in the sidebar.
+Model details offer Information,
+LangChain, HTTP and SSE stream. Tool details include the original input,
+actual output and result sent to the model when captured. Failed calls keep
+the same ordering for shared fields, followed by their failure context and
+known evidence gaps.
+
+Tab switches between Details and Conversation from the inspector panel or
+a sidebar event. Enter moves into the active view and enables ordinary Tab
+navigation through its controls. Shift and Control
+on their own select the previous and next sidebar event. Caps Lock advances
+through the technical tabs from the page, the sidebar, or the evidence pane
+while Details is active. Arrow keys navigate chronology or SSE frames and
+scroll the evidence viewer.
+
+The turn Timeline shows the recorded start and end times of the turn,
+call durations and measured gaps. Each gap follows the call that starts the
+interval and appears above any intervening tool rows. Select the gap to see
+its start, duration and end. Model calls and tools appear in execution
+order. Hovering over a truncated tool or model name reveals the full name.
+Rows align SSE or HTTP to the right of the call-name column when provider
+frames or an HTTP attempt were recorded. When provider indexes are
+available within the chart's load limit, blue segments distinguish waiting,
+reasoning and response. Markers
+above and below the selected call's bar show the first text received and sent
+when they can be located in its captured interval. Their delays from the call
+start appear beside the call name. An event without a recorded position can
+still show its captured duration.
+The return link opens the catalog directly, restoring the originating filters
+and page when available. A direct inspector link opens the default catalog on
+return.
 
 When an error interrupts a chat turn, a card explains why support needs access
 and what it can see through that error. The card shows a selectable error
@@ -6573,15 +6764,14 @@ saved messages and tool evidence when the reader opens a shared turn.
 The tree groups turns under shaded local date headings showing the weekday,
 day, and month, with the full year outside the current year. Numeric trace
 dates use dd/mm and add a two-digit year outside the current year. Times use
-a 24-hour clock in the browser's local timezone. The catalog shows hours and
-minutes. History-only turns offer saved history.
+a 24-hour clock in the browser's local timezone. History-only turns offer saved
+history.
 The catalog refreshes every five minutes by default. The interval
-selector follows Refresh now, with both controls grouped separately from
+selector sits to the left of Refresh now, with both controls grouped separately from
 export and delete.
-**Export all** in the page header downloads trace evidence for every
-conversation matching the current time range, search, team, outcome, and
-consent filters across all pages. The dialog offers the same **Masked
-export** and **Full export** choices as a selection export. Full export
+Use the table header checkbox and **Export selection** to download trace
+evidence for all conversations matching the current filters across pages. The
+dialog offers **Masked export** and **Full export**. Full export
 includes full evidence where consent covers it and masked evidence elsewhere.
 Control Plane checks consent before delivering each batch to the browser.
 Use **Failed** and **Masked export** to collect diagnostic evidence for failure
@@ -6590,24 +6780,19 @@ sharing status. The dialog reports progress and can cancel preparation. When
 multiple batches are needed, the download contains one ordinary trace ZIP per
 batch. If the combined batches exceed 128 MiB, use a shorter time range or
 more specific filters.
-The export reads the live catalog. Concurrent changes to its entries can
-affect the matches while the export finds them. If a catalog cursor becomes
-stale, refresh the list and retry.
+Export uses the selected conversation IDs. If the evidence or access changes
+during download preparation, refresh the list and retry.
 
-The call tree shows individual HTTP attempts under each turn. The evidence
-header shows the selected attempt's status and duration. The summary includes
-the failure stage, release, capture completeness, checkpoint, and copyable
-IDs. With consent, the HTTP tab shows stacked request and response panels
-with headers, foldable JSON, and downloads of the original body bytes.
-Large captured bodies load in pages, with the byte range and download scope
-shown for each page. A decoded provider body is labeled as such. The panels
-distinguish empty, unavailable, and truncated bodies. An encoded body page
-offers a download of the recorded bytes and explains why the preview is
-unavailable. The HTTP
-request and LangChain invocation initially fold the top-level tools and
-use alternating blue and amber tints for message objects.
-Text and JSON evidence blocks have a fullscreen control beside Copy. The
-same viewer stays mounted and keeps its folds. Escape returns to the inspector.
+The HTTP tab shows the method and URL with the request, and the status
+and headers with the response. Stream responses place the link to the SSE
+view before the HTTP status, followed by the raw and download actions. Large
+captured bodies load in pages. The panels distinguish empty, unavailable and
+truncated bodies.
+
+JSON message blocks use a colored edge for system, user, assistant, and
+tool roles. Wrap lines shows plain multiline strings with their indentation.
+Copy keeps the captured text. The expanded viewer keeps the same formatting
+and closes with Escape.
 
 The provider request panel's **Copy as** menu offers Python, curl, and curl
 for PowerShell when the complete UTF-8 request body fits on one page. A toast
@@ -6639,40 +6824,54 @@ masked function tools and substitutes empty schemas for masked
 `tools[*].function.parameters`. The JSON viewer and its Copy button still
 show the original masked projection.
 
-The SSE tab opens at the selected provider attempt's start and end on the
-turn clock. It shows that attempt's provider events and outgoing events within
-that range. Overlapping requests can
-leave events attributable only to the full turn, available in the turn SSE
-timeline. Reasoning markers use amber squares and text markers use green
-circles. The common zoom window supports independent edge
-resizing and middle panning with pointer or keyboard controls. The event list
-and payload sit below the chart and scroll independently. Selecting an
-event centers it in the list without changing the page scroll position.
-Left and right arrows select along the current lane. Up and down select
-across both lanes in list order. The inspector loads authorized event indexes
-for both lanes and merges them in the event list by time. Zoom filters the
-markers and list together. Selecting an authorized event loads its original
-frame. Masked markers and rows show time and type. Selecting one opens its
-masked projection when available. The masked header section can show a
-recognized content type. With consent, readers can expand a lane's header
-timing to inspect captured header values or download a selected original frame. An early provider rejection can expose
-headers before any frame arrives.
+The SSE tab plots provider and interface events on one turn clock, with a
+legend, zoom range, and a time cursor at the selected frame. Each lane's
+count sits below its title to the left of the aligned plots.
+The legend keeps each color swatch aligned with its label when it wraps.
+Lane counts can wrap. The longest silence appears as a thin band centered on
+its lane.
+Fit data events sets the zoom around recorded activity. The zoom range can
+also be adjusted with the slider.
+The selected frame is displayed directly below the chart, with a raw view
+in its toolbar. While navigating between frames within the same access scope,
+the last preview stays visible during loading. The selected frame marker
+indicates keyboard focus. Left
+and right move along the current lane. Up and down
+move between the provider and interface lanes at the nearest visible time.
+A marker can show when headers arrived before any frame. Recorded headers
+appear below the frame preview, with one capture per lane. When a lane has
+several captures, arrow buttons switch between them. The relay P95 uses
+confirmed fragment pairs on the selected HTTP attempt or the whole turn. The sample
+count accompanies the value. Distribution opens a dialog with the minimum,
+median, P95, maximum, and a vertical bar chart of the same relay samples. The
+chart keeps a linear millisecond scale with up to 20 equally spaced ranges.
+Focusing or pointing at a bar shows the count and share of its range.
+Captures without confirmed pairs display the unavailable state.
 
 The LangChain tab shows the messages and tools handed to the model, the
 parsed or partial response, and any matching saved tool results in foldable
 JSON. The masked invocation retains the input message colors and tool folding. The response status distinguishes a rejection before model output
-from unavailable evidence. The tab shows the normalization result and
-provides links to the original provider frame and the earliest matching
-retained turn when available.
+from unavailable evidence. The tab shows corrections or incomplete
+normalization evidence and provides links to the original provider frame and
+the earliest matching retained turn when available.
 
 Tool calls appear under their turn, following the requesting model call
 when that link is available. Each tool shows
 its source, individual attempt and outcome, call ID, and links to matching
 model requests and results. The evidence pane opens to tool input, actual
-output, and any matching result captured in the model input. Remote tools
-with observed HTTP attempts also have an HTTP tab. HTTP status remains
-separate from the tool result and the turn outcome. The safe call tree
-remains visible when content is masked.
+output, and any matching result captured in the model input. The output
+stays visible below the input on both argument views. The result sent to
+the model uses JSON syntax highlighting alone.
+The original input is captured before context such as document scope is
+added. For a tool with MCP request evidence, the Tool input heading offers
+a segmented control to select original or sent arguments. Both views use the
+same JSON viewer with its standard toolbar. The sent view loads the selected
+authorized HTTP attempt on demand and displays the arguments when the
+complete request is available.
+Remote tools with observed HTTP attempts also have an HTTP tab showing the
+request below a compact summary. HTTP status remains separate from the tool
+result and the turn outcome. The safe call tree remains visible when content
+is masked.
 
 
 ### Conversation trace capture settings

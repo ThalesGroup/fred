@@ -14,6 +14,7 @@
 
 import logging
 from abc import ABC, abstractmethod
+from collections.abc import Callable, Collection
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import BinaryIO, List, Optional
@@ -21,6 +22,8 @@ from typing import BinaryIO, List, Optional
 from pydantic import BaseModel
 
 logger = logging.getLogger(__name__)
+
+DocumentFileSelector = Callable[[Collection[Path]], Collection[Path]]
 
 
 class FileMetadata(BaseModel):
@@ -132,17 +135,11 @@ class BaseContentStore(ABC):
         logger.debug("clear() called on BaseContentStore: no-op by default.")
 
     @abstractmethod
-    def get_local_copy(self, document_uid: str, destination_dir: Path) -> Path:
-        """
-        Ensures the original uploaded file is accessible on the local filesystem.
+    def get_local_copy(self, document_uid: str, destination_dir: Path, *, select_files: DocumentFileSelector | None = None) -> Path:
+        """Restore stored files to a worker's directory and return that directory.
 
-        This is useful for workflows or processing logic that requires a real path on disk.
-
-        Returns:
-            Path: Path to the local file (guaranteed to exist).
-
-        Raises:
-            FileNotFoundError: If the content does not exist or cannot be retrieved.
+        When supplied, select_files chooses from the stored document-relative
+        paths before any file contents are copied. The default restores all files.
         """
 
     @abstractmethod

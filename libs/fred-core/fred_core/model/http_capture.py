@@ -42,6 +42,10 @@ DISCARDED_BODY_TIMEOUT = 0.5
 
 class HttpAttempt(Protocol):
     @property
+    def ref(self) -> str:
+        raise NotImplementedError
+
+    @property
     def remaining_budget(self) -> int: ...
 
     def headers(self, response: HttpResponse) -> None: ...
@@ -53,7 +57,9 @@ class HttpAttempt(Protocol):
         failed: bool = False,
         error: Exception | None = None,
     ) -> None: ...
-    def sse_chunk(self, data: bytes) -> None: ...
+    def sse_chunk(self, data: bytes) -> int | None:
+        raise NotImplementedError
+
     def finish_sse(self, error: Exception | None = None) -> None: ...
     def normalization_started(self, *, enabled: bool) -> None: ...
     def normalization_rewrites(

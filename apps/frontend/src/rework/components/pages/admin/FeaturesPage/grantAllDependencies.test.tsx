@@ -68,6 +68,7 @@ vi.mock("../../../../../slices/controlPlane/controlPlaneApiEnhancements", () => 
     { isLoading: false, isError: false },
   ],
   useListAllTeamsQuery: () => ({ data: [], isLoading: false, isError: false }),
+  useSetCapabilityAgentDefaultMutation: () => [vi.fn(), { isLoading: false }],
   useSetCapabilityDefaultOnMutation: () => [
     (args: { capabilityId: string; setCapabilityDefaultOnRequest: { default_on: boolean } }) => ({
       unwrap: async () => {

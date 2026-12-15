@@ -50,6 +50,7 @@ from collections.abc import (
     AsyncIterator,
     Awaitable,
     Callable,
+    Collection,
     Mapping,
     Sequence,
 )
@@ -121,6 +122,7 @@ from fred_core.logs.http import (
 from fred_core.logs.log_setup import log_setup
 from fred_core.logs.log_store_factory import build_log_store
 from fred_core.logs.propagation import outbound_context_headers
+from fred_core.model.sse_relay import RelayFrameOrigin, get_relay_frame_origin
 from fred_core.security.backend_to_backend_auth import M2MBearerAuth
 from fred_core.security.delegation import (
     AssertedUser,
@@ -128,6 +130,7 @@ from fred_core.security.delegation import (
     enforce_account_status,
     holds_caller_role,
 )
+from fred_core.security.fork_workload import ForkWorkload, loopback_service
 from fred_core.security.models import AuthorizationError
 from fred_core.security.rebac.rebac_engine import (
     ORGANIZATION_ID,
@@ -141,12 +144,14 @@ from fred_sdk.contracts.agent_draft import (
     AgentDraftResult,
 )
 from fred_sdk.contracts.capability import (
+    AgentCapability,
     CapabilityCatalogEntry,
     CapabilityConfigCopyRequest,
     CapabilityConfigCopyResult,
     CapabilityConfigExportRequest,
     CapabilityConfigExportResult,
     CapabilityIdentity,
+    CapabilityManifest,
     CapabilityReadiness,
     ChatControlsRequest,
     ChatControlsResponse,
@@ -264,6 +269,7 @@ from fred_runtime.capabilities.platform_ports import (
     team_authorizer_binder,
 )
 from fred_runtime.capabilities.preparation_artifacts import BoundPreparationArtifacts
+from fred_runtime.capabilities.preparation_delivery import mount_preparation_delivery
 from fred_runtime.capabilities.vision_client import SaveVisionAvailabilityClient
 from fred_runtime.common.kf_markdown_media_client import KfMarkdownMediaClient
 from fred_runtime.common.outbound_credentials import (
@@ -309,6 +315,7 @@ from fred_runtime.runtime_support.conversation_editing import (
     EDITING_VERSIONS_KEY,
     EditingTables,
     capture_editing_versions,
+    conversation_publishers,
     editing_tables,
     erase_editing_state,
 )
@@ -375,6 +382,7 @@ from .config import AgentPodConfig, ConversationFilesystemQuotaConfig
 from .container import build_pod_container
 from .content_policy_explanation import explain_thales_data_protection
 from .context import AuditEventRecord, KpiTurnRecord, PodApplicationContext
+from .conversation_search import router as conversation_search_router
 from .conversation_trace import ConversationTraceClient, ManagedTurnCapture
 from .conversation_trace_artifacts import TraceHttpArtifactStore, trace_response_headers
 from .conversation_trace_history import router as conversation_trace_history_router
@@ -1378,6 +1386,9 @@ class _AgentExecuteRequest(BaseModel):
     """
 
     _verified_user: KeycloakUser | None = PrivateAttr(default=None)
+    _checkpoint_target_options: dict[str, dict[str, Any]] = PrivateAttr(
+        default_factory=dict
+    )
 
     agent_id: str | None = Field(default=None, min_length=1)
     agent_instance_id: str | None = Field(default=None, min_length=1)
@@ -1915,6 +1926,7 @@ class _ResolvedAgentInstance(BaseModel):
     owner_team_id: str | None = None
     enabled: bool = True
     tuning: AgentTuning
+    inherited_capability_ids: list[str] = Field(default_factory=list)
     preparation_results: dict[str, str] = Field(default_factory=dict)
     platform_preparation_settings: dict[str, dict[str, Any]] = Field(
         default_factory=dict
@@ -2098,6 +2110,18 @@ def _apply_runtime_tuning(
     return definition.model_copy(update=update)
 
 
+def _supports_default_activation(
+    manifest: CapabilityManifest, config: RuntimeConfig
+) -> bool:
+    services = {
+        "platform_sql": config.platform_sql,
+        "web_research": config.web_research_factory,
+    }
+    return manifest.supports_default_activation and all(
+        services[name] is not None for name in manifest.default_activation_services
+    )
+
+
 def _template_capability_entries(
     definition: ReActAgentDefinition | GraphAgentDefinition,
     entries: Sequence[CapabilityCatalogEntry],
@@ -2165,6 +2189,7 @@ async def _resolve_agent_instance(
     owner_session_id: str | None = None,
     trace_session_id: str | None = None,
     trace_client: ConversationTraceClient | None = None,
+    capability_registry: CapabilityRegistry | None = None,
 ) -> _ResolvedExecutionTarget:
     """
     Resolve a direct or managed execution target into a concrete definition.
@@ -2357,12 +2382,43 @@ async def _resolve_agent_instance(
                 f"Resolved template_agent_id '{resolution.template_agent_id}' is not registered in this pod."
             ),
         )
+    tuning = resolution.tuning
+    if (
+        definition.supports_capabilities
+        and capability_registry is not None
+        and resolution.inherited_capability_ids
+    ):
+        execution_model = (
+            "graph" if isinstance(definition, GraphAgentDefinition) else "react"
+        )
+        runtime_config = get_runtime_context().config
+        inherited = [
+            cap_id
+            for cap_id in resolution.inherited_capability_ids
+            if cap_id in capability_registry
+            and _supports_default_activation(
+                capability_registry.capability(cap_id).manifest, runtime_config
+            )
+            and execution_model
+            in capability_registry.capability(cap_id).manifest.execution_models
+        ]
+        if inherited:
+            selected = _effective_capability_ids(
+                tuning, definition, capability_registry
+            )
+            tuning = tuning.model_copy(
+                update={
+                    "selected_capability_ids": list(
+                        dict.fromkeys([*selected, *inherited])
+                    ),
+                }
+            )
     return _ResolvedExecutionTarget(
-        definition=_apply_runtime_tuning(definition, resolution.tuning),
+        definition=_apply_runtime_tuning(definition, tuning),
         effective_agent_id=resolution.agent_instance_id,
         team_id=resolution.owner_team_id,
         agent_instance_name=resolution.display_name or None,
-        tuning=resolution.tuning,
+        tuning=tuning,
         preparation_results=resolution.preparation_results,
         platform_preparation_settings=resolution.platform_preparation_settings,
         team_settings=resolution.team_capability_settings,
@@ -2976,6 +3032,7 @@ async def _authorize_and_resolve(
     registry: Mapping[str, ReActAgentDefinition | GraphAgentDefinition],
     access_token: str | None,
     trace_binding: bool = False,
+    capability_registry: CapabilityRegistry | None = None,
 ) -> tuple["_AgentExecuteRequest", _ResolvedExecutionTarget]:
     """
     Shared pre-execution gate for execute / execute-stream / evaluate (and HITL
@@ -3083,6 +3140,7 @@ async def _authorize_and_resolve(
                 trace_client=container.conversation_trace_client
                 if trace_binding and container.configuration.security.m2m.enabled
                 else None,
+                capability_registry=capability_registry,
             )
         _validate_resolved_team(request, target.team_id, container)
         selections = (
@@ -3883,6 +3941,26 @@ async def _require_pending_opening_message(
         )
 
 
+def _saved_target_options(
+    publishers: Mapping[str, AgentCapability],
+    turn_options: Mapping[str, Mapping[str, Any]] | None,
+) -> dict[str, dict[str, Any]]:
+    return {
+        capability.manifest.id: dict(options)
+        for capability in publishers.values()
+        if (options := (turn_options or {}).get(capability.manifest.id))
+    }
+
+
+def _hide_pause_drafts(payload: dict[str, Any], kinds: Collection[str]) -> None:
+    if kinds and payload.get("kind") == "awaiting_human" and payload.get("ui_parts"):
+        payload["ui_parts"] = [
+            part
+            for part in payload["ui_parts"]
+            if not isinstance(part, dict) or part.get("type") not in kinds
+        ]
+
+
 async def _rank_runtime_event(
     payload: dict[str, Any],
     ranker: _HistoryRanker | None,
@@ -3890,7 +3968,10 @@ async def _rank_runtime_event(
     session_id: str | None,
     user_id: str,
     exchange_id: str,
+    publisher_kinds: Collection[str] = (),
+    target_options: Mapping[str, Mapping[str, Any]] | None = None,
 ) -> dict[str, Any]:
+    _hide_pause_drafts(payload, publisher_kinds)
     if ranker is None:
         return payload
     positions = ranker.reserve(payload)
@@ -3917,6 +3998,9 @@ async def _rank_runtime_event(
                 rank=positions.require_row(),
                 exchange_id=exchange_id,
                 expected_content=payload["content"],
+                target_options=target_options
+                if payload["message_id"] == ranker.pending_message_id
+                else None,
             )
             if delivered is None:
                 raise RuntimeError("Steered message disappeared before delivery")
@@ -3928,6 +4012,16 @@ async def _rank_runtime_event(
                 scope.fail_event_receipt(receipt_key, exc)
             raise
     return payload
+
+
+class _RelayedRuntimePayload(dict[str, Any]):
+    """Carry frame timing without exposing it in the serialized event."""
+
+    __slots__ = ("origin",)
+
+    def __init__(self, payload: dict[str, Any], origin: RelayFrameOrigin) -> None:
+        super().__init__(payload)
+        self.origin: RelayFrameOrigin | None = origin
 
 
 class _TurnEventExpander:
@@ -3984,6 +4078,9 @@ async def _write_turn_history(
     fork_checkpoint_id: str | None = None,
     fork_context: dict[str, Any] | None = None,
     fork_editing_tables: EditingTables | None = None,
+    allow_publication: bool = True,
+    turn_options: Mapping[str, Mapping[str, Any]] | None = None,
+    continue_exchange: bool = False,
 ) -> int | None:
     """
     Persist one agent turn to the history store.
@@ -4055,6 +4152,8 @@ async def _write_turn_history(
             return
 
     exchange_id = exchange_id or str(uuid4())
+    eligible_publishers = conversation_publishers(fork_editing_tables)
+    target_options = _saved_target_options(eligible_publishers, turn_options)
     messages: list[ChatMessage] = []
     delivered_rank: int | None = None
     rank = base_rank
@@ -4106,6 +4205,8 @@ async def _write_turn_history(
                 session_id, exchange_id, rank, request_message, command=turn_command
             )
             extras: dict[str, Any] = {}
+            if target_options:
+                extras["conversation_target_options"] = target_options
             if skill_invocations:
                 extras["skill_invocations"] = [
                     SkillInvocation.model_validate(item).model_dump(mode="json")
@@ -4191,10 +4292,12 @@ async def _write_turn_history(
         pending_message_id=pending_message_id,
         previously_pending_occurrence_ids=previously_pending_occurrence_ids,
     )
+    final_payload: dict[str, Any] | None = None
     for payload in payloads:
         kind = payload.get("kind")
         if kind in ("awaiting_human", "execution_error"):
             fork_checkpoint_id = None
+        _hide_pause_drafts(payload, eligible_publishers)
         positions = ranker.reserve(payload)
 
         if kind in {
@@ -4424,6 +4527,7 @@ async def _write_turn_history(
             )
 
         elif kind == "final":
+            final_payload = payload
             final_content = payload.get("content", "")
             raw_sources = payload.get("sources") or []
             final_sources = [
@@ -4462,15 +4566,25 @@ async def _write_turn_history(
         if "".join(block.text):
             messages.append(_thought_row(block, thought_id=thought_id))
 
-    # 3. Terminal assistant message (from FinalRuntimeEvent). A turn whose only
-    # output is a card (no text, no model name) still has to leave a row, or the
-    # card it produced is lost exactly as before ui_parts were persisted.
+    pending = {
+        kind: parts
+        for kind in eligible_publishers
+        if (parts := [part for part in final_ui_parts if part["type"] == kind])
+        or (
+            final_payload is not None
+            and allow_publication
+            and (resume_payload is not None or continue_exchange)
+        )
+    }
+
+    # A resumed graph can finish with only a card from an earlier segment.
     if (
         final_content
         or final_model
         or final_ui_parts
         or final_token_usage is not None
         or final_context_tokens is not None
+        or pending
     ):
         messages.append(
             make_assistant_final(
@@ -4524,6 +4638,31 @@ async def _write_turn_history(
             history_store, PostgresHistoryStore
         ):
 
+            async def publish_parts(session) -> None:
+                identity = CapabilityIdentity(
+                    user_id=user_id,
+                    session_id=session_id,
+                    team_id=team_id,
+                    agent_instance_id=agent_instance_id,
+                    exchange_id=exchange_id,
+                )
+                conn = await session.connection()
+                visible = [
+                    part for part in final_ui_parts if part["type"] not in pending
+                ]
+                for kind, parts in pending.items():
+                    visible.extend(
+                        await eligible_publishers[kind].publish_conversation_parts(
+                            conn, identity, parts
+                        )
+                    )
+                messages[-1].metadata.ui_parts = visible
+
+            if pending and not allow_publication:
+                messages[-1].metadata.ui_parts = [
+                    part for part in final_ui_parts if part["type"] not in pending
+                ]
+
             async def capture_editing(session) -> dict[str, JsonValue]:
                 refs = await capture_editing_versions(
                     session,
@@ -4545,7 +4684,10 @@ async def _write_turn_history(
                 if fork_checkpoint_id is not None and fork_context is not None
                 else None,
                 capture_fork_settings=capture_editing if fork_editing_tables else None,
+                publish_parts=publish_parts if pending and allow_publication else None,
             ):
+                if pending and final_payload is not None:
+                    _publication_error(final_payload)
                 return None
         else:
             await history_store.save(
@@ -4556,6 +4698,35 @@ async def _write_turn_history(
                 agent_instance_id=agent_instance_id,
             )
     except Exception:
+        if pending and final_payload is not None and allow_publication:
+            _publication_error(final_payload)
+            if (
+                isinstance(history_store, PostgresHistoryStore)
+                and agent_instance_id is not None
+            ):
+                failed = messages[-1]
+                messages[-1] = make_assistant_final(
+                    session_id,
+                    exchange_id,
+                    failed.rank,
+                    text=final_payload["message"],
+                    finish_reason="error",
+                )
+                for message in messages:
+                    failure_extras = (message.metadata.model_extra or {}).get("extras")
+                    if failure_extras:
+                        failure_extras.pop("published_parts", None)
+                try:
+                    await history_store.save_managed_turn(
+                        session_id=session_id,
+                        messages=messages,
+                        user_id=user_id,
+                        team_id=team_id,
+                        agent_instance_id=agent_instance_id,
+                        require_same_exchange=True,
+                    )
+                except Exception:
+                    logger.exception("Could not save diagram publication failure")
         if delegation_enabled():
             logger.error("event=turn_history outcome=failed reason=write_failed")
         else:
@@ -4571,10 +4742,23 @@ async def _write_turn_history(
         ):
             return terminal_rank
         return None
+    if pending and final_payload is not None:
+        final_payload["ui_parts"] = messages[-1].metadata.ui_parts
     # This batch belongs to this segment even if another pod resumes the exchange.
     if observe_saved_rank:
         return max(max(message.rank for message in messages), delivered_rank or 0)
     return None
+
+
+def _publication_error(payload: dict[str, Any]) -> None:
+    rank = payload.get("rank")
+    payload.clear()
+    payload.update(
+        RuntimeErrorEvent(
+            message="Could not publish the diagram. Please try again."
+        ).model_dump(mode="json"),
+        rank=rank,
+    )
 
 
 def _sse(payload: str) -> str:
@@ -4832,6 +5016,8 @@ async def _resolve_exchange_id(
     resume_payload: Any | None,
     session_id: str | None,
     history_store: HistoryStorePort | None,
+    continuing: bool = False,
+    graph_request: _AgentExecuteRequest | None = None,
 ) -> str:
     """
     Resolve the exchange_id for one turn.
@@ -4852,7 +5038,28 @@ async def _resolve_exchange_id(
       replaces
     """
 
-    if resume_payload is not None and session_id and history_store is not None:
+    if (
+        (resume_payload is not None or continuing)
+        and session_id
+        and graph_request is not None
+        and graph_request.agent_instance_id
+    ):
+        checkpointer = get_runtime_context().config.checkpointer
+        if isinstance(checkpointer, FredSqlCheckpointer):
+            binding = await checkpointer.aget_turn_binding(
+                graph_thread_id(session_id, graph_request.agent_instance_id)
+            )
+            previous = binding.get("exchange_id")
+            if isinstance(previous, str) and previous:
+                graph_request._checkpoint_target_options = (
+                    binding.get("target_options") or {}
+                )
+                return previous
+    if (
+        (resume_payload is not None or continuing)
+        and session_id
+        and history_store is not None
+    ):
         previous = await history_store.latest_exchange_id(session_id)
         if previous:
             return previous
@@ -4907,6 +5114,8 @@ def _observe_managed_checkpoint(
     session_id: str | None,
     instance_id: str | None,
     capture: ManagedTurnCapture | None,
+    exchange_id: str,
+    target_options: dict[str, dict[str, Any]],
 ) -> CheckpointWriteObservation | None:
     if not session_id or not instance_id:
         return None
@@ -4920,7 +5129,13 @@ def _observe_managed_checkpoint(
         if isinstance(definition, GraphAgentDefinition)
         else session_id
     )
-    observation = CheckpointWriteObservation(thread_id)
+    observation = CheckpointWriteObservation(
+        thread_id,
+        exchange_id=exchange_id
+        if isinstance(definition, GraphAgentDefinition)
+        else None,
+        target_options=target_options,
+    )
     if capture is not None:
         capture.checkpoint_write = observation
         capture.checkpoint_status = TraceCheckpointStatus.NOT_OBSERVED
@@ -4986,6 +5201,8 @@ async def _stream(
         resume_payload=request.resume_payload,
         session_id=session_id,
         history_store=get_runtime_context().config.history_store,
+        continuing=request.interrupted_action == "continue",
+        graph_request=request if isinstance(definition, GraphAgentDefinition) else None,
     )
     history_store = get_runtime_context().config.history_store
     base_rank, ranker = await _initial_history_ranker(
@@ -5039,8 +5256,23 @@ async def _stream(
         owns_run_record=True,
         steering_enabled=bool(request.agent_instance_id),
     )
+    active_editing = (
+        editing_tables(
+            capability_registry,
+            _effective_capability_ids(tuning, definition, capability_registry),
+        )
+        if capability_registry is not None
+        else {}
+    )
+    publishers = conversation_publishers(active_editing)
+    target_options = _saved_target_options(publishers, request.turn_options)
     checkpoint = _observe_managed_checkpoint(
-        definition, session_id, request.agent_instance_id, capture
+        definition,
+        session_id,
+        request.agent_instance_id,
+        capture,
+        exchange_id,
+        target_options,
     )
     events: AsyncIterator[dict[str, Any]] = (
         capture.iterate(payloads) if capture is not None else payloads
@@ -5051,6 +5283,7 @@ async def _stream(
     execution_started = False
     explanation_target: tuple[str, int | None] | None = None
     execution_completed = False
+    deferred_events: list[dict[str, Any]] = []
     try:
         try:
             if capture is not None and capture.http is not None:
@@ -5070,19 +5303,42 @@ async def _stream(
             execution_started = True
             async for runtime_payload in events:
                 for payload in expander.expand(runtime_payload):
+                    origin = None
+                    if isinstance(payload, _RelayedRuntimePayload):
+                        origin, payload.origin = payload.origin, None
                     payload = await _rank_runtime_event(
                         payload,
                         ranker,
                         session_id=session_id,
                         user_id=user_id,
                         exchange_id=exchange_id,
+                        publisher_kinds=publishers,
+                        target_options=target_options,
                     )
                     collected.append(payload)
-                    if capture is not None:
-                        capture.note_event(payload)
                     kind = payload.get("kind")
                     if chat_stream is not None:
                         chat_stream.terminal_pending = kind in _CHAT_TERMINAL_EVENTS
+                    if kind == "awaiting_human" and publishers:
+                        deferred_events.append(payload)
+                        continue
+                    if (
+                        kind == "final"
+                        and publishers
+                        and (
+                            request.resume_payload is not None
+                            or request.interrupted_action == "continue"
+                            or any(
+                                isinstance(part, dict)
+                                and part.get("type") in publishers
+                                for part in (payload.get("ui_parts") or ())
+                            )
+                        )
+                    ):
+                        deferred_events.append(payload)
+                        continue
+                    if capture is not None:
+                        capture.note_event(payload)
                     wire_payload = payload
                     if (
                         not include_content_context
@@ -5115,7 +5371,7 @@ async def _stream(
                         yield outgoing
                         # StreamingResponse resumes this generator after handing the frame to ASGI.
                         capture.http.emit(
-                            outgoing, kind if isinstance(kind, str) else ""
+                            outgoing, kind if isinstance(kind, str) else "", origin
                         )
                     error_ref = payload.get("support_error_ref")
                     if (
@@ -5155,16 +5411,24 @@ async def _stream(
                         if execution_completed and checkpoint is not None
                         else None,
                         fork_context=ctx,
-                        fork_editing_tables=editing_tables(
-                            capability_registry,
-                            _effective_capability_ids(
-                                tuning, definition, capability_registry
-                            ),
-                        )
-                        if capability_registry is not None
-                        else None,
+                        fork_editing_tables=active_editing,
+                        allow_publication=execution_completed
+                        and (checkpoint is None or not checkpoint.failed),
+                        turn_options=request.turn_options,
+                        continue_exchange=request.interrupted_action == "continue",
                     )
                 )
+
+        for deferred_event in deferred_events:
+            if capture is not None:
+                capture.note_event(deferred_event)
+            frame = _sse(json.dumps(deferred_event, ensure_ascii=False))
+            if capture is None or capture.http is None:
+                yield frame
+            else:
+                outgoing = frame.encode("utf-8")
+                yield outgoing
+                capture.http.emit(outgoing, str(deferred_event["kind"]))
 
         _emit_turn_completed(
             container,
@@ -5491,6 +5755,7 @@ def _build_capability_block(
     session_id: str | None,
     team_id: str | None,
     agent_instance_id: str | None,
+    exchange_id: str | None = None,
     turn_options: Mapping[str, Mapping[str, Any]] | None = None,
     team_settings: Mapping[str, Mapping[str, Any]] | None = None,
 ) -> CapabilityAgentBlock | None:
@@ -5583,6 +5848,7 @@ def _build_capability_block(
             session_id=session_id,
             team_id=team_id,
             agent_instance_id=agent_instance_id,
+            exchange_id=exchange_id,
         ),
         services=services,
         author=verified_user,
@@ -6283,6 +6549,45 @@ async def _iterate_runtime_event_payloads_inner(
         # block (#1974). Raises a named CapabilityError on unknown ids or
         # invalid stored config — surfaced below as a runtime error event
         # (RFC §3.9: loud, never a silent degrade).
+        effective_turn_options = dict(request.turn_options or {})
+        if (
+            request.resume_payload is not None
+            or request.interrupted_action == "continue"
+        ):
+            publishers = (
+                conversation_publishers(
+                    editing_tables(
+                        capability_registry,
+                        _effective_capability_ids(
+                            tuning, definition, capability_registry
+                        ),
+                    )
+                )
+                if capability_registry is not None
+                else {}
+            )
+            history = get_runtime_context().config.history_store
+            if (
+                publishers
+                and isinstance(history, PostgresHistoryStore)
+                and (sid := ctx.get("session_id"))
+                and exchange_id is not None
+            ):
+                saved = await history.conversation_target_options(
+                    sid, ctx.get("user_id") or "anonymous", exchange_id
+                )
+                if not saved:
+                    saved = request._checkpoint_target_options
+                for publisher in publishers.values():
+                    capability_id = publisher.manifest.id
+                    effective_turn_options.pop(capability_id, None)
+                    if capability_id in saved:
+                        effective_turn_options[capability_id] = saved[capability_id]
+            observation = active_checkpoint_write.get()
+            if observation is not None and observation.exchange_id == exchange_id:
+                observation.target_options = _saved_target_options(
+                    publishers, effective_turn_options
+                )
         capability_block = _build_capability_block(
             capability_registry,
             tuning,
@@ -6293,7 +6598,8 @@ async def _iterate_runtime_event_payloads_inner(
             session_id=ctx.get("session_id"),
             team_id=resolved_team_id,
             agent_instance_id=request.agent_instance_id,
-            turn_options=getattr(request, "turn_options", None) or None,
+            exchange_id=exchange_id,
+            turn_options=effective_turn_options,
             team_settings=team_settings,
         )
         # Cheap correctness trace for "agent has no tools" reports: names each
@@ -6460,7 +6766,8 @@ async def _iterate_runtime_event_payloads_inner(
                         raise RuntimeError(
                             "RuntimeEvent payload must serialize to a JSON object."
                         )
-                    yield payload
+                    origin = get_relay_frame_origin(event)
+                    yield _RelayedRuntimePayload(payload, origin) if origin else payload
             finally:
                 if owns_run_record:
                     _mark_run_terminal(credential_provider)
@@ -6616,7 +6923,7 @@ def _build_agent_router(
     max_chat_input_chars: int,
     base_url: str = "",
     *,
-    conversation_fork_client_id: str | None = None,
+    fork_workload: ForkWorkload = ForkWorkload(),
 ) -> APIRouter:
     """
     Build the FastAPI router for agent execution.
@@ -6630,7 +6937,6 @@ def _build_agent_router(
     """
     from fred_core.security.oidc import (
         get_current_user,
-        is_conversation_fork_workload,
         require_own_credential_or_service,
     )
 
@@ -6648,20 +6954,33 @@ def _build_agent_router(
     )
     _execution_subject = _make_execution_dependency(get_current_user, security_enabled)
 
+    # In single-user mode CP owns the admin workspace while unauthenticated
+    # turns (including queued turns) are stored under the anonymous history ID.
+    workspace_owner = "admin" if fork_workload.loopback_only else None
+
+    def _history_owner(owner: str) -> str:
+        if workspace_owner is None:
+            return owner
+        if owner != workspace_owner:
+            raise HTTPException(403, "fork_owner_unavailable")
+        return "unknown"
+
     async def _authorize_erasure(
         session_id: str,
         request: Request,
         container: PodApplicationContext = Depends(get_pod_container),
         caller: KeycloakUser | None = Depends(_erase_credential),
     ) -> tuple[KeycloakUser | None, bool]:
-        if (
-            caller is not None
-            and is_managed_fork_session_id(session_id)
-            and is_conversation_fork_workload(caller, conversation_fork_client_id)
-        ):
+        is_fork = is_managed_fork_session_id(session_id)
+        workload = is_fork and await fork_workload.accepts(request, caller)
+        if is_fork and fork_workload.loopback_only and not workload:
+            raise HTTPException(403, "fork_service_required")
+        if workload:
             base_url = container.configuration.platform.control_plane_url
             if not base_url:
                 raise HTTPException(503, "fork_erasure_unavailable")
+            if fork_workload.loopback_only and not loopback_service(base_url):
+                raise HTTPException(403, "fork_service_required")
             try:
                 response = await container.get_control_plane_http_client().get(
                     f"{base_url.rstrip('/')}/internal/sessions/{session_id}/fork-erasure",
@@ -6867,17 +7186,19 @@ def _build_agent_router(
         """
 
         capability_registry = _capability_registry_of(http_request)
-        all_capability_entries = (
-            [
-                CapabilityCatalogEntry.from_manifest(
-                    capability_registry.capability(cap_id).manifest,
+        all_capability_entries: list[CapabilityCatalogEntry] = []
+        if capability_registry is not None:
+            runtime_config = get_runtime_context().config
+            for cap_id in capability_registry.ids():
+                manifest = capability_registry.capability(cap_id).manifest
+                entry = CapabilityCatalogEntry.from_manifest(
+                    manifest,
                     route_base_url=_capability_route_base_url(base_url, cap_id),
                 )
-                for cap_id in capability_registry.ids()
-            ]
-            if capability_registry is not None
-            else []
-        )
+                entry.supports_default_activation = _supports_default_activation(
+                    manifest, runtime_config
+                )
+                all_capability_entries.append(entry)
         return [
             _AgentTemplateSummary(
                 template_agent_id=definition.agent_id,
@@ -7717,6 +8038,8 @@ def _build_agent_router(
                 detail="No history store configured — session history is unavailable.",
             )
         caller_uid = caller.uid if caller is not None else None
+        if workspace_owner and is_managed_fork_session_id(session_id):
+            caller_uid = _history_owner(workspace_owner)
         if isinstance(history_store, PostgresHistoryStore):
             messages = await history_store.get(
                 session_id=session_id,
@@ -7755,7 +8078,13 @@ def _build_agent_router(
                     await history_store.office_export_paths(session_id, caller_uid)
                     or {}
                 )
-                scope_office_links(inherited, prefix, caller_uid, scope, copies)
+                scope_office_links(
+                    inherited,
+                    prefix,
+                    workspace_owner or caller_uid,
+                    scope,
+                    copies,
+                )
             if registry is not None and inherited:
                 anchored = dict(
                     await history_store.editing_version_anchors(session_id, caller_uid)
@@ -7799,9 +8128,10 @@ def _build_agent_router(
         history = get_runtime_context().config.history_store
         if not isinstance(history, PostgresHistoryStore) or index < 0:
             raise HTTPException(404)
+        history_owner = _history_owner(caller.uid)
         rows = await history.get(
             session_id,
-            caller.uid,
+            history_owner,
             rank=rank,
             hidden_sessions=partial(
                 hidden_managed_sessions,
@@ -7811,7 +8141,7 @@ def _build_agent_router(
         )
         parts = (rows[0].metadata.ui_parts or []) if rows else []
         scope = (
-            await history.conversation_workspace_scope(session_id, caller.uid)
+            await history.conversation_workspace_scope(session_id, history_owner)
             if index < len(parts)
             else None
         )
@@ -7822,7 +8152,7 @@ def _build_agent_router(
         )
         if href is None:
             raise HTTPException(404)
-        copies = await history.office_export_paths(session_id, caller.uid) or {}
+        copies = await history.office_export_paths(session_id, history_owner) or {}
         if href not in copies:
             raise HTTPException(404)
         return RedirectResponse(copies[href])
@@ -7846,14 +8176,19 @@ def _build_agent_router(
             )
         ):
             raise HTTPException(404)
-        snapshot = await history.editing_version(session_id, caller.uid, version)
+        owner = (
+            _history_owner(caller.uid)
+            if is_managed_fork_session_id(session_id)
+            else caller.uid
+        )
+        snapshot = await history.editing_version(session_id, owner, version)
         if snapshot is None or snapshot.capability_id not in registry:
             raise HTTPException(404)
         capability = registry.capability(snapshot.capability_id)
         export = capability.conversation_export
         if export is None:
             raise HTTPException(404)
-        data = await capability.render_conversation_version(snapshot.state)
+        data = await capability.render_conversation_version(session_id, snapshot.state)
         if data is None:
             raise HTTPException(404)
         return Response(
@@ -7985,7 +8320,9 @@ def _build_agent_router(
             await filesystem.purge_namespace(".deep")
             if is_managed_fork_session_id(session_id):
                 await erase_office_copies(
-                    session_id, http_request.headers.get("Authorization", "")
+                    session_id,
+                    http_request.headers.get("Authorization", ""),
+                    workload=fork_workload,
                 )
             trace_client = container.conversation_trace_client
             trace_store = trace_client.artifacts if trace_client is not None else None
@@ -8018,9 +8355,10 @@ def _build_agent_router(
         return cp
 
     async def _authorize_conversation_fork(
+        request: Request,
         caller: KeycloakUser = Depends(require_own_credential_or_service),
     ) -> None:
-        if not is_conversation_fork_workload(caller, conversation_fork_client_id):
+        if not await fork_workload.accepts(request, caller):
             raise HTTPException(status_code=403, detail="fork_service_required")
 
     def _fork_definition(
@@ -8051,7 +8389,7 @@ def _build_agent_router(
             return await list_runtime_fork_anchors(
                 _fork_checkpointer(),
                 source=request.source_session_id,
-                user_id=request.owner_user_id,
+                user_id=_history_owner(request.owner_user_id),
                 team_id=request.team_id,
                 agent_instance_id=request.agent_instance_id,
                 graph=isinstance(definition, GraphAgentDefinition),
@@ -8081,7 +8419,7 @@ def _build_agent_router(
                 source=request.source_session_id,
                 target=request.target_session_id,
                 exchange_id=request.exchange_id,
-                user_id=request.owner_user_id,
+                user_id=_history_owner(request.owner_user_id),
                 team_id=request.team_id,
                 agent_instance_id=request.agent_instance_id,
                 graph=isinstance(definition, GraphAgentDefinition),
@@ -8101,6 +8439,8 @@ def _build_agent_router(
                     request.agent_instance_id,
                     receipt.final_rank,
                     http_request.headers.get("Authorization", ""),
+                    workload=fork_workload,
+                    history_owner=_history_owner(request.owner_user_id),
                 )
                 if failure:
                     raise ConversationForkUnavailable(failure)
@@ -8585,12 +8925,17 @@ def _build_agent_router(
             registry=registry,
             access_token=access_token,
             trace_binding=True,
+            capability_registry=_capability_registry_of(http_request),
         )
         try:
             exchange_id = await _resolve_exchange_id(
                 resume_payload=internal_req.resume_payload,
                 session_id=request.effective_session_id(),
                 history_store=get_runtime_context().config.history_store,
+                continuing=internal_req.interrupted_action == "continue",
+                graph_request=internal_req
+                if isinstance(target.definition, GraphAgentDefinition)
+                else None,
             )
             _enforce_turn_options(
                 request, target, _capability_registry_of(http_request)
@@ -8619,6 +8964,9 @@ def _build_agent_router(
         )
         payloads: list[dict[str, Any]] = []
         expander = _TurnEventExpander(target.definition, internal_req)
+        active_editing = _active_editing_tables(http_request, target)
+        publishers = conversation_publishers(active_editing)
+        target_options = _saved_target_options(publishers, internal_req.turn_options)
         capture = await _admit_managed_turn_capture(
             container,
             session_id=session_id,
@@ -8660,7 +9008,12 @@ def _build_agent_router(
             steering_enabled=bool(internal_req.agent_instance_id),
         )
         checkpoint = _observe_managed_checkpoint(
-            target.definition, session_id, internal_req.agent_instance_id, capture
+            target.definition,
+            session_id,
+            internal_req.agent_instance_id,
+            capture,
+            exchange_id,
+            target_options,
         )
         events: AsyncIterator[dict[str, Any]] = (
             capture.iterate(runtime_events) if capture is not None else runtime_events
@@ -8668,6 +9021,7 @@ def _build_agent_router(
         if checkpoint is not None:
             events = checkpoint.iterate(events)
         observed_through_rank = None
+        deferred_trace_events: list[dict[str, Any]] = []
         try:
             async for runtime_payload in events:
                 for payload in expander.expand(runtime_payload):
@@ -8677,22 +9031,15 @@ def _build_agent_router(
                         session_id=session_id,
                         user_id=user_id_str,
                         exchange_id=exchange_id,
+                        publisher_kinds=publishers,
+                        target_options=target_options,
                     )
                     payloads.append(payload)
                     if capture is not None:
-                        capture.note_event(payload)
-            _emit_turn_completed(
-                container,
-                session_id=session_id,
-                exchange_id=exchange_id,
-                user_id=user_id_str,
-                team_id=target.team_id,
-                agent_instance_id=request.agent_instance_id,
-                agent_instance_name=target.agent_instance_name,
-                template_agent_id=target.definition.agent_id,
-                payloads=payloads,
-                turn_start=turn_start,
-            )
+                        if publishers and payload.get("kind") == "final":
+                            deferred_trace_events.append(payload)
+                        else:
+                            capture.note_event(payload)
             # Write history after generator is fully consumed.
             # Can await here — no SSE response to block.
             if session_id:
@@ -8721,10 +9068,26 @@ def _build_agent_router(
                         if checkpoint is not None
                         else None,
                         fork_context=internal_req.context,
-                        fork_editing_tables=_active_editing_tables(
-                            http_request, target
-                        ),
+                        fork_editing_tables=active_editing,
+                        turn_options=internal_req.turn_options,
+                        allow_publication=checkpoint is None or not checkpoint.failed,
+                        continue_exchange=internal_req.interrupted_action == "continue",
                     )
+            if capture is not None:
+                for payload in deferred_trace_events:
+                    capture.note_event(payload)
+            _emit_turn_completed(
+                container,
+                session_id=session_id,
+                exchange_id=exchange_id,
+                user_id=user_id_str,
+                team_id=target.team_id,
+                agent_instance_id=request.agent_instance_id,
+                agent_instance_name=target.agent_instance_name,
+                template_agent_id=target.definition.agent_id,
+                payloads=payloads,
+                turn_start=turn_start,
+            )
         finally:
             if capture is not None and session_id is not None:
                 try:
@@ -8769,11 +9132,6 @@ def _build_agent_router(
         auth = http_request.headers.get("Authorization", "")
         access_token = auth.removeprefix("Bearer ").strip() or None
 
-        exchange_id = await _resolve_exchange_id(
-            resume_payload=request.resume_payload,
-            session_id=request.effective_session_id(),
-            history_store=get_runtime_context().config.history_store,
-        )
         turn_start = time.monotonic()
         internal_req, target = await _authorize_and_resolve(
             request,
@@ -8781,8 +9139,18 @@ def _build_agent_router(
             container=container,
             registry=registry,
             access_token=access_token,
+            capability_registry=_capability_registry_of(http_request),
         )
         try:
+            exchange_id = await _resolve_exchange_id(
+                resume_payload=internal_req.resume_payload,
+                session_id=request.effective_session_id(),
+                history_store=get_runtime_context().config.history_store,
+                continuing=internal_req.interrupted_action == "continue",
+                graph_request=internal_req
+                if isinstance(target.definition, GraphAgentDefinition)
+                else None,
+            )
             _enforce_turn_options(
                 request, target, _capability_registry_of(http_request)
             )
@@ -8810,8 +9178,16 @@ def _build_agent_router(
         )
         payloads: list[dict[str, Any]] = []
         expander = _TurnEventExpander(target.definition, internal_req)
+        active_editing = _active_editing_tables(http_request, target)
+        publishers = conversation_publishers(active_editing)
+        target_options = _saved_target_options(publishers, internal_req.turn_options)
         checkpoint = _observe_managed_checkpoint(
-            target.definition, session_id, internal_req.agent_instance_id, None
+            target.definition,
+            session_id,
+            internal_req.agent_instance_id,
+            None,
+            exchange_id,
+            target_options,
         )
         events: AsyncIterator[dict[str, Any]] = _iterate_runtime_event_payloads(
             target.definition,
@@ -8851,21 +9227,11 @@ def _build_agent_router(
                         session_id=session_id,
                         user_id=user_id_str,
                         exchange_id=exchange_id,
+                        publisher_kinds=publishers,
+                        target_options=target_options,
                     )
                 )
         eval_session_id = session_id or str(uuid4())
-        _emit_turn_completed(
-            container,
-            session_id=session_id,
-            exchange_id=exchange_id,
-            user_id=user_id_str,
-            team_id=target.team_id,
-            agent_instance_id=request.agent_instance_id,
-            agent_instance_name=target.agent_instance_name,
-            template_agent_id=target.definition.agent_id,
-            payloads=payloads,
-            turn_start=turn_start,
-        )
         if session_id:
             if history_store is not None:
                 await _write_turn_history(
@@ -8891,8 +9257,23 @@ def _build_agent_router(
                     if checkpoint is not None
                     else None,
                     fork_context=internal_req.context,
-                    fork_editing_tables=_active_editing_tables(http_request, target),
+                    fork_editing_tables=active_editing,
+                    turn_options=internal_req.turn_options,
+                    allow_publication=checkpoint is None or not checkpoint.failed,
+                    continue_exchange=internal_req.interrupted_action == "continue",
                 )
+        _emit_turn_completed(
+            container,
+            session_id=session_id,
+            exchange_id=exchange_id,
+            user_id=user_id_str,
+            team_id=target.team_id,
+            agent_instance_id=request.agent_instance_id,
+            agent_instance_name=target.agent_instance_name,
+            template_agent_id=target.definition.agent_id,
+            payloads=payloads,
+            turn_start=turn_start,
+        )
         return _build_eval_trace(
             payloads=payloads,
             input_text=request.input or "",
@@ -9014,6 +9395,7 @@ def _build_agent_router(
             registry=registry,
             access_token=access_token,
             trace_binding=True,
+            capability_registry=_capability_registry_of(http_request),
         )
         try:
             _enforce_turn_options(
@@ -9031,6 +9413,10 @@ def _build_agent_router(
                     resume_payload=internal_req.resume_payload,
                     session_id=request.effective_session_id(),
                     history_store=get_runtime_context().config.history_store,
+                    continuing=internal_req.interrupted_action == "continue",
+                    graph_request=internal_req
+                    if isinstance(target.definition, GraphAgentDefinition)
+                    else None,
                 )
                 prewritten_initial = await _claim_initial_opening(
                     get_runtime_context().config.history_store,
@@ -9492,10 +9878,17 @@ def create_agent_app(
             security_enabled=security_enabled,
             max_chat_input_chars=config.app.max_chat_input_chars,
             base_url=base_url,
-            conversation_fork_client_id=config.security.conversation_fork_client_id,
+            fork_workload=ForkWorkload.from_config(
+                config.security,
+                config.storage.postgres.sqlite_path
+                if loopback_service(config.ai.knowledge_flow_url)
+                else None,
+            ),
         )
     )
     api_router.include_router(conversation_trace_history_router)
+    api_router.include_router(conversation_search_router)
+    mount_preparation_delivery(api_router, config, capability_registry)
 
     # Capability routers (#1979, RFC §9.1): each capability that ships a
     # `manifest.router` is auto-mounted under `/capabilities/{id}` with the

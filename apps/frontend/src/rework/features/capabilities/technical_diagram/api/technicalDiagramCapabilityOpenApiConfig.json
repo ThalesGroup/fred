@@ -1,0 +1,8 @@
+{
+  "schemaFile": "./openapi.json",
+  "apiFile": "./technicalDiagramCapabilityApi.ts",
+  "apiImport": "technicalDiagramCapabilityApi",
+  "outputFile": "./technicalDiagramCapabilityOpenApi.ts",
+  "exportName": "technicalDiagramCapabilityApi",
+  "hooks": { "queries": true }
+}

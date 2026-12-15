@@ -28,8 +28,25 @@
 
 .header {
   display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: var(--spacing-s) var(--spacing-l);
+}
+
+.headerText {
+  display: flex;
+  flex: 1 1 320px;
   flex-direction: column;
   gap: var(--spacing-2xs);
+}
+
+/* Save and cancel sit at the top so they stay reachable over a long carousel list. */
+.headerActions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--spacing-s);
 }
 
 .title {
@@ -225,17 +242,7 @@
   max-width: 420px;
 }
 
-.footer {
-  display: flex;
-  justify-content: flex-end;
-  align-items: center;
-  gap: var(--spacing-s);
-  border-top: 1px solid var(--outline-variant);
-  padding-top: var(--spacing-m);
-}
-
 .unsaved {
-  margin-right: auto;
   color: var(--on-surface-retreat);
   font: var(--font-body-small);
 }

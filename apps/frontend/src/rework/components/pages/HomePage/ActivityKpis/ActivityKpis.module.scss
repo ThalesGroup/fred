@@ -38,11 +38,26 @@
   gap: var(--spacing-m);
 }
 
+.grid[data-count="4"] {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+@media (max-width: 1000px) {
+  .grid[data-count="4"] {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 .card {
   border: 1px solid var(--outline-muted);
   border-radius: var(--radius-m);
   background: var(--surface-container);
   padding: var(--spacing-m);
+}
+
+.section[data-variant="advanced"] .card {
+  border: 0;
+  border-radius: var(--radius-xs);
 }
 
 .top {

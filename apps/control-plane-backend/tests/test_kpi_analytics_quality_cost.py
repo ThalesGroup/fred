@@ -19,22 +19,25 @@ from typing import Any, cast
 import pytest
 from _kpi_test_doubles import (
     SINCE,
-    TEAM_TERMS,
+    TEAMS,
     UNTIL,
     USER,
     FakeKpiStore,
-    model,
-    periods,
-    value,
+    Shape,
+    by_period,
+    filters,
 )
 from control_plane_backend.kpi.presets import analytics_agents
-from control_plane_backend.kpi.presets.analytics_common import TURN_ERRORS
 from control_plane_backend.kpi.presets.analytics_quality_cost import (
+    TURN_ERRORS,
     query_analytics_quality_cost,
 )
 from control_plane_backend.kpi.presets.common import CREATION_ASSISTANT_LABEL
 from fred_core.common import TeamId
+from fred_core.kpi.kpi_reader_structures import AggValue, KPIRow
 from fred_core.kpi.model_impact_factors import ModelImpactFactors
+
+AGENT, MODEL = "dims.agent_instance_id", "dims.model_name"
 
 
 @pytest.fixture(autouse=True)
@@ -54,51 +57,52 @@ def priced(monkeypatch: pytest.MonkeyPatch) -> None:
     )
 
 
-def _period(errors: int, turns: int) -> dict[str, Any]:
+def _tokens(
+    model: str, input_tokens: float, output_tokens: float, **key: str
+) -> KPIRow:
+    values: dict[str, AggValue] = {
+        "input": input_tokens,
+        "output": output_tokens,
+        "cached": 0,
+    }
+    return KPIRow(key={MODEL: model, **key}, count=1, values=values)
+
+
+def _agent(agent_id: str, users: int, name: str | None = None, team: str | None = None):
+    return KPIRow(
+        key={AGENT: agent_id},
+        count=1,
+        values={"users": users, "name": name, "team": team},
+    )
+
+
+def _period(errors: int, turns: int, agents: Shape | None = None) -> Shape:
+    big, small = _tokens("big", 10_000, 0), _tokens("small", 40_000, 10_000)
+    big.values["turns"], small.values["turns"] = 30, 70
     return {
-        "turns": {"doc_count": turns, "users": value(5)},
-        "errors": {"doc_count": errors},
-        "tokens": {
-            "by_model": {
-                "buckets": [
-                    model("big", 10_000, 0, turns={"doc_count": 30}),
-                    model("small", 40_000, 10_000, turns={"doc_count": 70}),
-                ]
-            }
-        },
+        (): [KPIRow(count=0, values={"errors": errors, "turns": turns, "users": 5})],
+        (MODEL,): [big, small],
+        **(agents or {}),
     }
 
 
-_AGENTS = {
-    "aggregations": {
-        "by_agent": {
-            "buckets": [
-                {
-                    "key": "Cheap",
-                    "users": value(10),
-                    "by_model": {"buckets": [model("small", 900, 100)]},
-                },
-                {
-                    "key": CREATION_ASSISTANT_LABEL,
-                    "users": value(0),
-                    "by_model": {"buckets": [model("big", 1000, 0)]},
-                },
-            ]
-        }
-    }
+_AGENTS: Shape = {
+    (AGENT, MODEL): [
+        _tokens("small", 900, 100, **{AGENT: "Cheap"}),
+        _tokens("big", 1000, 0, **{AGENT: CREATION_ASSISTANT_LABEL}),
+    ],
+    (AGENT,): [_agent("Cheap", 10), _agent(CREATION_ASSISTANT_LABEL, 0)],
 }
 
 
 @pytest.mark.asyncio
 async def test_quality_cost() -> None:
-    store = FakeKpiStore(
-        periods=periods(_period(3, 100), _period(1, 50)), by_agent=_AGENTS
-    )
+    store = by_period(_period(3, 100, _AGENTS), _period(1, 50))
     result = await query_analytics_quality_cost(
         cast(Any, store), user=USER, since=SINCE, until=UNTIL, request=cast(Any, None)
     )
 
-    assert store.body()["aggs"]["periods"]["aggs"]["errors"]["filter"] == TURN_ERRORS
+    assert any(a.where == TURN_ERRORS for q in store.queries for a in q.select)
     assert result.failed_turn_rate.current == pytest.approx(0.03)
     assert result.failed_turn_rate.previous == pytest.approx(0.02)
     assert result.cost_eur.current == pytest.approx(10)
@@ -129,18 +133,8 @@ async def test_quality_cost_filters_selected_teams() -> None:
         request=cast(Any, None),
         team_ids=(TeamId("a"), TeamId("b")),
     )
-    assert TEAM_TERMS in store.filters() and TEAM_TERMS in store.filters("by_agent")
+    assert all(TEAMS in filters(q.where) for q in store.queries)
     assert result.failed_turn_rate.current is None and result.models == []
-
-
-def _named(instance_id: str, name: str, team: str, users: int) -> dict[str, Any]:
-    source = {"dims": {"agent_instance_name": name, "team_id": team}}
-    return {
-        "key": instance_id,
-        "users": value(users),
-        "latest_dims": {"hits": {"hits": [{"_source": source}]}},
-        "by_model": {"buckets": [model("small", 900, 100)]},
-    }
 
 
 @pytest.mark.asyncio
@@ -151,24 +145,20 @@ async def test_agents_sharing_a_name_stay_apart(
         return {t: f"Team {t}" for t in team_ids}
 
     monkeypatch.setattr(analytics_agents, "resolve_team_names", _names)
-    by_agent = {
-        "aggregations": {
-            "by_agent": {
-                "buckets": [
-                    _named("id-a", "Assistant", "a", 3),
-                    _named("id-b", "Assistant", "b", 5),
-                ]
-            }
-        }
+    agents: Shape = {
+        (AGENT, MODEL): [
+            _tokens("small", 900, 100, **{AGENT: "id-a"}),
+            _tokens("small", 900, 100, **{AGENT: "id-b"}),
+        ],
+        (AGENT,): [
+            _agent("id-a", 3, "Assistant", "a"),
+            _agent("id-b", 5, "Assistant", "b"),
+        ],
     }
-    store = FakeKpiStore(
-        periods=periods(_period(1, 10), _period(1, 10)), by_agent=by_agent
-    )
+    store = by_period(_period(1, 10, agents), _period(1, 10))
     result = await query_analytics_quality_cost(
         cast(Any, store), user=USER, since=SINCE, until=UNTIL, request=cast(Any, None)
     )
-    by_agent_terms = store.body("by_agent")["aggs"]["by_agent"]["terms"]
-    assert by_agent_terms["field"] == "dims.agent_instance_id"
     assert sorted((a.label, a.users) for a in result.agents) == [
         ("Assistant - Team a", 3),
         ("Assistant - Team b", 5),

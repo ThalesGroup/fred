@@ -89,6 +89,16 @@ instructions](docs/swift/ux/COMPONENT-UX.md#guided-tutorial-featuresonboarding--
 Use the [add-guided-tour skill](.claude/skills/add-guided-tour/SKILL.md) to add
 or update a tour.
 
+## Help Center maintenance
+
+For every user-facing behavior change, check which Help Center articles are
+affected, just as for guided tours. Add, update or remove the relevant articles
+in the same PR, including coverage for new user-facing features and capabilities.
+Keep French and English content under
+`apps/frontend/src/rework/features/helpCenter/content/` aligned with the shipped
+behavior. Before merging, verify that instructions, navigation, links and any
+screenshots match the updated UI and its availability conditions.
+
 ## Author review before readiness
 
 Before declaring implementation ready or requesting final PR review, apply
@@ -126,6 +136,23 @@ changes. Explicit user instructions take precedence over this workflow.
 PR titles must use `<type>(#<issue-number>): <short title>`, where `type` is
 `fix`, `feat`, `chore`, `docs`, `impr`, `ci`, `perf` or other. Use the primary tracking issue number
 and write the title in English.
+
+## Temporary Weaver porting notes
+
+Until `weaver` is the default branch and all developers work directly on it,
+include **Architecture decisions and Weaver porting notes** in section 3 of
+every PR description. In a stack, describe each PR's own decisions and link
+its prerequisites. Update the notes when review changes a decision.
+
+- Explain each architectural choice and the constraint or trade-off behind it.
+- Identify the behavior and contracts Weaver must preserve, including relevant
+  failure cases. Distinguish these from Swift-specific implementation details.
+- Point to relevant code and tests or steps to verify parity.
+  Flag open questions and assumptions about Weaver that remain unverified.
+
+If the PR has no architectural or porting impact, one sentence explaining why
+is enough. Link to existing design docs for durable rationale. Once both
+transition conditions hold, remove this section and the PR template prompt.
 
 ## Writing and keyboard characters
 

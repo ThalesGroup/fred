@@ -83,7 +83,9 @@ from sqlalchemy.orm import aliased, defer, load_only, undefer
 from control_plane_backend.agent_instances.store import read_agent_tuning
 from control_plane_backend.conversation_traces import capacity
 from control_plane_backend.conversation_traces.catalog import (
+    catalog_failure_rows,
     catalog_rows,
+    catalog_selection,
     content_policy_http_status,
     cursor_revision,
     list_catalog_teams,
@@ -99,6 +101,8 @@ from control_plane_backend.conversation_traces.schemas import (
     ConversationTraceTurn,
     TraceCaptureStatus,
     TraceCatalogFilters,
+    TraceCatalogSelectionEntry,
+    TraceCatalogTurnFailure,
     TraceChatStreamEnd,
     TraceConsentGrant,
     TraceContentAccess,
@@ -1803,10 +1807,29 @@ class ConversationTraceStore:
     ) -> ConversationTraceCatalog:
         limit = filters.limit
         async with use_session(self._sessions) as session:
-            rows = await catalog_rows(
+            postgres = session.get_bind().dialect.name == "postgresql"
+            if filters.selection_only:
+                selection = await catalog_selection(
+                    session,
+                    filters,
+                    postgres=postgres,
+                    local_content_access=local_content_access,
+                )
+                return ConversationTraceCatalog(
+                    conversations=[],
+                    next_cursor=None,
+                    total=len(selection),
+                    selection=[
+                        TraceCatalogSelectionEntry(
+                            session_id=row.session_id, access=row.access
+                        )
+                        for row in selection
+                    ],
+                )
+            rows, total, offset = await catalog_rows(
                 session,
                 filters,
-                postgres=session.get_bind().dialect.name == "postgresql",
+                postgres=postgres,
                 local_content_access=local_content_access,
                 limit=limit,
                 cursor=cursor,
@@ -1828,6 +1851,11 @@ class ConversationTraceStore:
                     access=TraceContentAccess(row.access),
                     has_active_consent=row.grant_id is not None,
                     latest_started_at=_utc(row.latest_started_at),
+                    last_error_at=_utc(row.last_error_at)
+                    if row.last_error_at is not None
+                    else None,
+                    has_diagnostics=row.has_diagnostics,
+                    recorded_turn_count=row.recorded_turn_count or 0,
                     outcome=TraceOutcome(row.outcome),
                     chat_stream_end=row.chat_stream_end,
                     failure_category=TraceFailureCategory(row.failure_category)
@@ -1855,6 +1883,46 @@ class ConversationTraceStore:
             next_cursor=f"v2|{cursor_revision(last._mapping, filters.sort)}|{last.session_id}"
             if last is not None
             else None,
+            total=total,
+            offset=offset if filters.include_total else None,
+        )
+
+    async def catalog_turn_failures(
+        self, session_id: str
+    ) -> list[TraceCatalogTurnFailure]:
+        async with use_session(self._sessions) as session:
+            rows = await catalog_failure_rows(session, session_id)
+        ordinals = {
+            row.exchange_id: row.turn_number
+            for row in rows
+            if row.turn_number is not None
+        }
+        concrete_statuses = {
+            (row.exchange_id, row.outcome)
+            for row in rows
+            if row.http_status is not None
+            and row.outcome != TraceFailureCategory.CONTENT_POLICY_BLOCKED.value
+        }
+        failures = {
+            (row.exchange_id, row.outcome, row.http_status): TraceCatalogTurnFailure(
+                exchange_id=row.exchange_id,
+                turn_number=ordinals.get(row.exchange_id),
+                outcome=row.outcome,
+                http_status=row.http_status,
+            )
+            for row in rows
+            if row.http_status is not None
+            or (row.exchange_id, row.outcome) not in concrete_statuses
+        }
+        return sorted(
+            failures.values(),
+            key=lambda row: (
+                row.turn_number is None,
+                row.turn_number or 0,
+                row.exchange_id,
+                row.outcome,
+                row.http_status or 0,
+            ),
         )
 
     async def list_teams(self) -> list[TraceTeamOption]:

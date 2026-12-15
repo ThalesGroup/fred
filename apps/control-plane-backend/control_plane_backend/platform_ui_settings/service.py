@@ -175,6 +175,8 @@ async def _home_settings(
     )
     return PlatformHomeSettings(
         layout=home_layout_or_classic(stored.layout),
+        show_trends=stored.show_trends,
+        show_responsible_ai=stored.show_responsible_ai,
         featured=featured,
         ask_agent=ask_agent,
         candidates=[
@@ -226,12 +228,16 @@ async def set_platform_home(
             for entry in request.featured
         ],
         ask_agent_instance_id=request.ask_agent_instance_id,
+        show_trends=request.show_trends,
+        show_responsible_ai=request.show_responsible_ai,
         updated_by=user.uid,
     )
     emit_audit_log(
         "platform.home.updated",
         actor_uid=user.uid,
         layout=request.layout,
+        show_trends=stored.show_trends,
+        show_responsible_ai=stored.show_responsible_ai,
         featured=ids,
         ask_agent=request.ask_agent_instance_id,
     )

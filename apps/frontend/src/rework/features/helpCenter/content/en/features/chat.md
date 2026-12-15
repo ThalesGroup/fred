@@ -20,6 +20,16 @@ The list on the left keeps your conversations. A **Group by agent** switch
 changes the display (off by default). You can **resume** one, **start** a new
 one, or **delete** one.
 
+Select the magnifying glass in **Conversations** to search your messages and
+final replies in the current personal or team space. Each result shows the
+agent, conversation title, and message date. The matching words or phrase appear
+in bold in the excerpt. Select a result to open the matching message with a brief
+highlight. Choose **Show more results** to see up to five more conversations once
+they are ready. The next group is prepared while you browse the results. If the
+search reaches its time limit, choose **Try again** to continue. The dialog tells
+you when all results are shown and gives the total number of matching messages
+when available.
+
 To rename a conversation, click its title and edit it in place. Press Enter or
 leave the field to save, or press Escape to cancel.
 
@@ -33,8 +43,13 @@ Use **Branch from this reply** to start a separate conversation from a
 completed reply. The branch keeps the conversation through that reply and
 starts with the source title. Older replies may lack this action.
 
-While the branch is preparing, its row shows a spinner. You can send messages
-when the branch is ready. It inherits attachments sent by the selected reply
+To branch from the latest reply, send `/fork` on its own.
+If preparation fails, open the branch and choose **Retry preparation** when
+available. This retries the same branch.
+
+While the branch is being prepared, a spinner appears in the conversation
+and in the sidebar. The input field and tools become available again when the branch is
+ready. It inherits attachments sent by the selected reply
 that are still available, along with Office exports whose versions can be
 identified. You can resume editing in the chat when the reply captured the
 Word, PowerPoint Builder or Excel editing state. Files created by Deep agents

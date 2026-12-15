@@ -18,6 +18,7 @@
 
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type {
   AgentTemplateSummary,
@@ -152,20 +153,22 @@ const inputLabelled = (label: string) => {
   return document.getElementById(node!.htmlFor) as HTMLInputElement | HTMLTextAreaElement;
 };
 
-function renderModal(takenNames: ReadonlySet<string> = new Set()) {
+function renderModal(takenNames: ReadonlySet<string> = new Set(), template = TEMPLATE) {
   const onSubmit = vi.fn().mockResolvedValue(undefined);
   act(() => {
     root.render(
-      <AgentFormModal
-        isOpen
-        isSubmitting={false}
-        mode="create"
-        teamId="team-1"
-        takenNames={takenNames}
-        templates={[TEMPLATE]}
-        onClose={vi.fn()}
-        onSubmit={onSubmit}
-      />,
+      <MemoryRouter>
+        <AgentFormModal
+          isOpen
+          isSubmitting={false}
+          mode="create"
+          teamId="team-1"
+          takenNames={takenNames}
+          templates={[template]}
+          onClose={vi.fn()}
+          onSubmit={onSubmit}
+        />
+      </MemoryRouter>,
     );
   });
   return onSubmit;
@@ -305,5 +308,103 @@ describe("AgentFormModal + creation assistant (real body and dialog)", () => {
       displayName: DRAFT.name,
       selectedCapabilityIds: ["team_wiki"],
     });
+  });
+
+  it("locks required tools while saving their custom settings", async () => {
+    const onSubmit = renderModal(undefined, {
+      ...TEMPLATE,
+      inherited_capability_ids: ["spreadsheet", "document_extract"],
+      available_capabilities: [
+        {
+          id: "spreadsheet",
+          version: "1",
+          name: "Spreadsheet",
+          description: "Generate spreadsheets",
+          icon: "table_chart",
+        },
+        {
+          id: "document_extract",
+          version: "1",
+          name: "Extract information",
+          description: "Read a document",
+          icon: "find_in_page",
+          config_fields: [{ key: "require_confirmation", type: "boolean", title: "Confirm extraction", default: true }],
+        },
+      ],
+    });
+
+    await click("rework.teams.formAgent.sections.tools");
+    expect(buttonWith("rework.teams.formAgent.capabilities.packs.spreadsheet.title")).toBeUndefined();
+    expect(document.body.textContent).toContain("rework.teams.formAgent.capabilities.requiredSection");
+
+    act(() =>
+      document
+        .querySelector<HTMLInputElement>('input[aria-label="rework.teams.formAgent.capabilities.viewToggle.aria"]')!
+        .click(),
+    );
+    const spreadsheet = document.querySelector<HTMLInputElement>('input[aria-label="Spreadsheet"]')!;
+    expect(spreadsheet.checked).toBe(true);
+    expect(spreadsheet.disabled).toBe(true);
+    act(() => spreadsheet.click());
+    expect(spreadsheet.checked).toBe(true);
+    const confirmation = [...document.querySelectorAll("label")]
+      .find((label) => label.textContent?.includes("Confirm extraction"))!
+      .querySelector<HTMLInputElement>("input")!;
+    expect(confirmation.checked).toBe(true);
+    act(() => confirmation.click());
+
+    await click("rework.teams.formAgent.sections.commitments");
+    typeInto(
+      inputLabelled("rework.teams.formAgent.fields.usageStatement.label") as HTMLTextAreaElement,
+      "Internal use.",
+    );
+    await click("rework.create");
+    expect(onSubmit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        selectedCapabilityIds: [],
+        capabilityConfigValues: { document_extract: { require_confirmation: false } },
+      }),
+    );
+  });
+
+  it("preserves a required diagram tool when applying suggested tools", async () => {
+    const onSubmit = renderModal(undefined, {
+      ...TEMPLATE,
+      inherited_capability_ids: ["technical_diagram"],
+      available_capabilities: [
+        ...(TEMPLATE.available_capabilities ?? []),
+        {
+          id: "technical_diagram",
+          version: "1",
+          name: "Technical diagrams",
+          description: "Editable draw.io diagrams",
+          icon: "schema",
+        },
+      ],
+    });
+
+    await click("rework.teams.formAgent.sections.tools");
+    const advanced = document.querySelector<HTMLInputElement>(
+      'input[aria-label="rework.teams.formAgent.capabilities.viewToggle.aria"]',
+    )!;
+    act(() => advanced.click());
+    const diagram = () => document.querySelector<HTMLInputElement>('input[aria-label="Technical diagrams"]')!;
+    expect(diagram().checked).toBe(true);
+    expect(diagram().disabled).toBe(true);
+
+    await applyDraftThroughDialog();
+    expect(diagram().checked).toBe(true);
+
+    await click("rework.teams.formAgent.sections.commitments");
+    typeInto(
+      inputLabelled("rework.teams.formAgent.fields.usageStatement.label") as HTMLTextAreaElement,
+      "Internal use.",
+    );
+    await click("rework.create");
+    expect(onSubmit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        selectedCapabilityIds: ["team_wiki"],
+      }),
+    );
   });
 });

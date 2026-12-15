@@ -18,15 +18,16 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Awaitable, Callable
 
 import httpx
-from fastapi import Request
+from fastapi import BackgroundTasks, Request
 from fred_core.kpi.base_kpi_writer import BaseKPIWriter
+from fred_core.security.fork_workload import ForkWorkload, uses_loopback_credential
 from fred_core.sql import make_session_factory
 from fred_core.store.base_content_store import ContentStore
 from fred_core.tasks.service import TaskService
 from fred_core.teams.metadata_store import TeamMetadataStore
 
 if TYPE_CHECKING:
-    from fred_core.kpi.opensearch_kpi_store import OpenSearchKPIStore
+    from fred_core.kpi.base_kpi_store import BaseKPIStore
     from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
     from temporalio.client import Client as TemporalClient
 
@@ -125,7 +126,10 @@ class ProductServiceDependencies:
     get_prompt_category_store: Callable[[], PromptCategoryStore]
     get_team_wiki_store: Callable[[], TeamWikiStore]
     get_kpi_writer: Callable[[], BaseKPIWriter]
-    get_kpi_store: Callable[[], "OpenSearchKPIStore | None"]
+    get_kpi_store: Callable[[], "BaseKPIStore | None"]
+    get_kpi_stores_for_erasure: Callable[
+        [], "tuple[Callable[[], BaseKPIStore | None], ...]"
+    ]
     get_policy_catalog: Callable[[], ConversationPolicyCatalog]
     get_purge_queue_store: Callable[[], PurgeQueueStore]
     get_task_service: Callable[[], TaskService]
@@ -138,6 +142,9 @@ class ProductServiceDependencies:
     )
     get_content_store: Callable[[], ContentStore] | None = None
     get_service_bearer: Callable[[], Awaitable[str]] | None = None
+    fork_workload: ForkWorkload = ForkWorkload()
+    background_tasks: BackgroundTasks | None = None
+    preparation_ids: list[str] | None = None
 
 
 def build_product_service_dependencies(
@@ -158,8 +165,16 @@ def build_product_service_dependencies(
     Example:
     - `deps = build_product_service_dependencies(container)`
     """
+    config = container.configuration
     return ProductServiceDependencies(
-        configuration=container.configuration,
+        configuration=config,
+        fork_workload=ForkWorkload(
+            client_id=config.security.m2m.client_id,
+            loopback_only=config.app.address in {"127.0.0.1", "::1", "localhost"}
+            and uses_loopback_credential(
+                config.security, config.storage.postgres.sqlite_path
+            ),
+        ),
         team_dependencies=build_team_service_dependencies(container),
         get_agent_instance_store=container.get_agent_instance_store,
         get_agent_marketplace_store=container.get_agent_marketplace_store,
@@ -188,6 +203,7 @@ def build_product_service_dependencies(
         get_team_wiki_store=container.get_team_wiki_store,
         get_kpi_writer=container.get_kpi_writer,
         get_kpi_store=container.get_kpi_store,
+        get_kpi_stores_for_erasure=container.get_kpi_stores_for_erasure,
         get_policy_catalog=container.get_policy_catalog,
         get_purge_queue_store=container.get_purge_queue_store,
         get_task_service=container.get_task_service,
@@ -201,7 +217,9 @@ def build_product_service_dependencies(
     )
 
 
-def get_product_service_dependencies(request: Request) -> ProductServiceDependencies:
+def get_product_service_dependencies(
+    request: Request, background_tasks: BackgroundTasks
+) -> ProductServiceDependencies:
     """
     Resolve request-scoped product-service collaborators from FastAPI state.
 
@@ -216,4 +234,6 @@ def get_product_service_dependencies(request: Request) -> ProductServiceDependen
     Example:
     - `deps: ProductServiceDependencies = Depends(get_product_service_dependencies)`
     """
-    return build_product_service_dependencies(get_application_container(request))
+    deps = build_product_service_dependencies(get_application_container(request))
+    deps.background_tasks = background_tasks
+    return deps

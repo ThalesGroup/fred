@@ -23,7 +23,7 @@ import type { CommandDescriptor } from "../../../../../slices/runtime/runtimeOpe
 import type { ThreadMessage } from "@rework/types/thread";
 import { isImageAttachment, type SessionAttachment } from "@rework/types/attachments";
 import type { AttachmentImagePreviewRequest } from "@core/utils/fetchAttachmentImagePreview";
-import { isInlineHttpFailure } from "@rework/utils/traceUtils";
+import { chatFailureMessages, isInlineHttpFailure } from "@rework/utils/traceUtils";
 import { HitlPrompt, type HitlQuestionState } from "@shared/molecules/HitlPrompt/HitlPrompt.tsx";
 import { HitlAnswerSummary } from "@shared/molecules/HitlAnswerSummary/HitlAnswerSummary";
 import { UserTurn } from "@shared/organisms/UserTurn/UserTurn";
@@ -40,6 +40,7 @@ interface ConversationThreadProps {
   onRetryHitlAvailability?: () => void;
   onRetryPendingMessage?: (messageId: string) => void;
   messages: ThreadMessage[];
+  searchMatch?: { rank: number; key: string };
   sessionId?: string | null;
   sessionAttachments?: readonly SessionAttachment[];
   hasAttachmentInventory?: boolean;
@@ -86,6 +87,7 @@ export const ConversationThread = memo(function ConversationThread({
   onRetryHitlAvailability,
   onRetryPendingMessage,
   messages,
+  searchMatch,
   sessionId,
   sessionAttachments,
   hasAttachmentInventory = false,
@@ -139,8 +141,9 @@ export const ConversationThread = memo(function ConversationThread({
   return (
     <ChatMessagesArea isEmpty={messages.length === 0 && !isStreaming} isLoading={isLoading} emptyState={emptyState}>
       {messages.map((msg) => {
+        const matched = searchMatch != null && msg.historyRanks?.includes(searchMatch.rank);
         if (msg.role === "hitl_response" && msg.hitlAnswerSummary) {
-          return <HitlAnswerSummary key={msg.id} summary={msg.hitlAnswerSummary} />;
+          return <HitlAnswerSummary key={msg.id} summary={msg.hitlAnswerSummary} searchMatch={matched} />;
         }
         if (msg.role === "user" || msg.role === "hitl_response") {
           // hitl_response's `text` is the raw persisted choice_id ("proceed" /
@@ -160,6 +163,7 @@ export const ConversationThread = memo(function ConversationThread({
             <UserTurn
               key={`${sessionId ?? ""}/${msg.id}`}
               turnId={msg.role === "user" ? msg.id : undefined}
+              searchMatch={matched}
               text={key ? t(key) : msg.text}
               steeringState={msg.steeringState}
               onRetryPending={
@@ -198,18 +202,19 @@ export const ConversationThread = memo(function ConversationThread({
             />
           );
         }
-        let policyError: (typeof msg.traceMessages)[number] | undefined;
-        for (const message of msg.traceMessages) {
-          if (message.channel === "error" && message.metadata?.content_notice) policyError = message;
-        }
-        const terminalError = policyError?.metadata?.support_error_ref
-          ? policyError
-          : msg.traceMessages.find((message) => message.channel === "error" && message.metadata?.support_error_ref);
+        const { policyError, terminalError } = chatFailureMessages(msg.traceMessages);
         const errorRef = terminalError?.metadata?.support_error_ref;
         const contentNotice = policyError?.metadata?.content_notice;
+        const matchedCall =
+          searchMatch &&
+          Object.entries(msg.hitlAnswerSummariesByCallId ?? {}).find(
+            ([, answer]) => answer.historyRank === searchMatch.rank,
+          );
         return (
           <Fragment key={msg.id}>
             <AssistantTurn
+              searchMatch={matched}
+              searchMatchCall={searchMatch && matchedCall && { callId: matchedCall[0], key: searchMatch.key }}
               inheritedLocalDocuments={msg.inheritedLocalDocuments}
               forkExchangeId={
                 !readOnly && msg.forkExchangeId && forkAnchors?.has(msg.forkExchangeId) ? msg.forkExchangeId : undefined

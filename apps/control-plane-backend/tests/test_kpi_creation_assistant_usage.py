@@ -20,12 +20,13 @@ from datetime import datetime, timezone
 from typing import Any
 
 import pytest
+from _kpi_test_doubles import QueryStore, filters
 from control_plane_backend.kpi.presets.common import (
-    BY_AGENT_SCOPE_FILTER,
-    CREATION_ASSISTANT_ANSWERED_FILTER,
+    BY_AGENT_SCOPE,
+    CREATION_ASSISTANT_ANSWERED,
     CREATION_ASSISTANT_LABEL,
     CREATION_ASSISTANT_METRIC,
-    TOKEN_USAGE_FILTER,
+    TOKEN_USAGE,
     TURN_COMPLETED_METRIC,
 )
 from control_plane_backend.kpi.presets.creation_assistant_usage import (
@@ -41,21 +42,7 @@ from control_plane_backend.kpi.presets.user_token_usage_over_time import (
     query_user_token_usage_over_time,
 )
 from fred_core import KeycloakUser
-
-
-class _Store:
-    index = "kpi-events"
-
-    def __init__(self, response: dict[str, Any] | None = None) -> None:
-        self.bodies: list[dict[str, Any]] = []
-        self._response = response or {}
-        self.client = self
-
-    def search(self, index: str, body: dict[str, Any]) -> dict[str, Any]:
-        del index
-        self.bodies.append(body)
-        return self._response
-
+from fred_core.kpi.kpi_reader_structures import KPIFilter, KPIRow, between, eq
 
 _USER = KeycloakUser(uid="alice", username="alice", roles=[], email=None)
 _WINDOW = {
@@ -63,12 +50,6 @@ _WINDOW = {
     "until": datetime(2026, 10, 8, tzinfo=timezone.utc),
     "request": None,
 }
-
-
-async def _filters(handler: Any, store: _Store | None = None) -> list[Any]:
-    store = store or _Store()
-    await handler(store, user=_USER, **_WINDOW)
-    return store.bodies[0]["query"]["bool"]["filter"]
 
 
 _TOKEN_PRESETS = [
@@ -83,31 +64,27 @@ _TOKEN_PRESETS = [
 async def test_token_presets_read_turns_and_creation_assistant_drafts(
     handler: Any,
 ) -> None:
-    filters = await _filters(handler)
-    assert TOKEN_USAGE_FILTER in filters
-    assert {"term": {"metric.name": TURN_COMPLETED_METRIC}} not in filters
+    store = QueryStore([])
+    await handler(store, user=_USER, **_WINDOW)
+    (q,) = store.queries
+    assert TOKEN_USAGE in q.where.all
+    assert eq("metric.name", TURN_COMPLETED_METRIC) not in q.where.all
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("handler", [query_user_token_usage_by_agent])
-async def test_by_agent_buckets_creation_assistant_drafts_under_their_label(
-    handler: Any,
-) -> None:
-    buckets = [
-        {
-            "key": CREATION_ASSISTANT_LABEL,
-            "sum_input": {"value": 120.0},
-            "sum_output": {"value": 80.0},
-            "by_model": {"buckets": []},
-        }
-    ]
-    store = _Store({"aggregations": {"by_agent": {"buckets": buckets}}})
+async def test_by_agent_buckets_creation_assistant_drafts_under_their_label() -> None:
+    row = KPIRow(
+        key={"dims.agent_instance_name": CREATION_ASSISTANT_LABEL},
+        count=1,
+        values={"input": 120.0, "output": 80.0},
+    )
+    store = QueryStore([row])
 
-    result = await handler(store, user=_USER, **_WINDOW)
+    result = await query_user_token_usage_by_agent(store, user=_USER, **_WINDOW)  # type: ignore[arg-type]
 
-    body = store.bodies[0]
-    assert BY_AGENT_SCOPE_FILTER in body["query"]["bool"]["filter"]
-    assert body["aggs"]["by_agent"]["terms"]["missing"] == CREATION_ASSISTANT_LABEL
+    (q,) = store.queries
+    assert BY_AGENT_SCOPE in q.where.all
+    assert q.group_by[0].missing == CREATION_ASSISTANT_LABEL
     assert [(r.label, r.value) for r in result.rows] == [
         (CREATION_ASSISTANT_LABEL, 200)
     ]
@@ -115,31 +92,15 @@ async def test_by_agent_buckets_creation_assistant_drafts_under_their_label(
 
 @pytest.mark.asyncio
 async def test_creation_assistant_usage_sums_tokens_of_assistant_calls_only() -> None:
-    store = _Store(
-        {
-            "hits": {"total": {"value": 3, "relation": "eq"}},
-            "aggregations": {
-                "sum_input": {"value": 900.0},
-                "sum_output": {"value": 300.0},
-            },
-        }
-    )
+    store = QueryStore([KPIRow(count=3, values={"input": 900.0, "output": 300.0})])
 
     result = await query_creation_assistant_usage(store, user=_USER, **_WINDOW)  # type: ignore[arg-type]
 
-    body = store.bodies[0]
-    filters = body["query"]["bool"]["filter"]
-    assert CREATION_ASSISTANT_ANSWERED_FILTER in filters
-    assert TURN_COMPLETED_METRIC not in repr(filters)
-    assert {
-        "range": {
-            "@timestamp": {
-                "gte": _WINDOW["since"].isoformat(),
-                "lt": _WINDOW["until"].isoformat(),
-            }
-        }
-    } in filters
-    assert body["track_total_hits"] is True
+    (q,) = store.queries
+    where = list(filters(q.where))
+    assert CREATION_ASSISTANT_ANSWERED in where
+    assert eq("metric.name", TURN_COMPLETED_METRIC) not in where
+    assert between(_WINDOW["since"], lt=_WINDOW["until"]) in where
     assert (result.total_tokens, result.input_tokens, result.output_tokens) == (
         1200,
         900,
@@ -150,24 +111,22 @@ async def test_creation_assistant_usage_sums_tokens_of_assistant_calls_only() ->
 
 @pytest.mark.asyncio
 async def test_creation_assistant_usage_is_zero_without_events() -> None:
-    result = await query_creation_assistant_usage(_Store(), user=_USER, **_WINDOW)  # type: ignore[arg-type]
+    result = await query_creation_assistant_usage(QueryStore([]), user=_USER, **_WINDOW)  # type: ignore[arg-type]
     assert (result.total_tokens, result.drafts) == (0, 0)
 
 
-def _matches(clause: dict[str, Any], doc: dict[str, Any]) -> bool:
-    """The few OpenSearch filter clauses these presets use, on a flat doc."""
-    ((kind, arg),) = clause.items()
-    if kind == "term":
-        ((field, value),) = arg.items()
-        return doc.get(field) == value
-    if kind == "exists":
-        return arg["field"] in doc
-    if kind == "bool":
-        must = all(_matches(c, doc) for c in arg.get("filter", []))
-        should = arg.get("should", [])
-        hits = sum(_matches(c, doc) for c in should)
-        return must and hits >= arg.get("minimum_should_match", 0)
-    raise AssertionError(f"unsupported clause {kind}")
+def _matches(f: KPIFilter, doc: dict[str, Any]) -> bool:
+    """The few filter tests these presets use, on a flat doc."""
+    if f.field is not None:
+        if f.values is not None:
+            return doc.get(f.field) in f.values
+        assert f.exists, f"unsupported test on {f.field}"
+        return f.field in doc
+    return (
+        all(_matches(c, doc) for c in f.all)
+        and (not f.any or any(_matches(c, doc) for c in f.any))
+        and not any(_matches(c, doc) for c in f.none)
+    )
 
 
 _ANSWERED = {
@@ -181,13 +140,13 @@ _TURN = {"metric.name": TURN_COMPLETED_METRIC}
 
 def test_token_usage_skips_creation_assistant_events_without_tokens() -> None:
     # A timeout or provider error is emitted without tokens: no empty bucket.
-    assert _matches(TOKEN_USAGE_FILTER, _ANSWERED)
-    assert _matches(TOKEN_USAGE_FILTER, _TURN)
-    assert not _matches(TOKEN_USAGE_FILTER, _TIMED_OUT)
-    assert not _matches(TOKEN_USAGE_FILTER, {"metric.name": "agent.other"})
+    assert _matches(TOKEN_USAGE, _ANSWERED)
+    assert _matches(TOKEN_USAGE, _TURN)
+    assert not _matches(TOKEN_USAGE, _TIMED_OUT)
+    assert not _matches(TOKEN_USAGE, {"metric.name": "agent.other"})
 
 
 def test_creation_assistant_drafts_count_answered_calls_only() -> None:
-    assert _matches(CREATION_ASSISTANT_ANSWERED_FILTER, _ANSWERED)
-    assert not _matches(CREATION_ASSISTANT_ANSWERED_FILTER, _TIMED_OUT)
-    assert not _matches(CREATION_ASSISTANT_ANSWERED_FILTER, _TURN)
+    assert _matches(CREATION_ASSISTANT_ANSWERED, _ANSWERED)
+    assert not _matches(CREATION_ASSISTANT_ANSWERED, _TIMED_OUT)
+    assert not _matches(CREATION_ASSISTANT_ANSWERED, _TURN)

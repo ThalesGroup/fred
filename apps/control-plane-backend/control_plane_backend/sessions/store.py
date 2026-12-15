@@ -14,12 +14,13 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from uuid import uuid4
 
 from fred_core.common import TeamId
 from fred_core.sql import make_session_factory, use_session
-from sqlalchemy import case, delete, func, or_, select, update
+from sqlalchemy import case, delete, func, or_, select, tuple_, update
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
@@ -52,6 +53,16 @@ class SessionMetadataAlreadyExistsError(Exception):
 
 class SessionMetadataAgentMissingError(Exception):
     """Raised when creating a managed conversation after its agent disappeared."""
+
+
+@dataclass(frozen=True)
+class ConversationSearchCandidate:
+    session_id: str
+    title: str | None
+    agent_instance_id: str
+    agent_display_name: str | None
+    runtime_id: str | None
+    created_at: datetime
 
 
 class SessionMetadataRecord:
@@ -412,6 +423,79 @@ class SessionMetadataStore:
             )
         async with use_session(self._sessions, session) as s:
             return list(await s.scalars(hidden))
+
+    @staticmethod
+    def _searchable_conversations(team_id: TeamId, user_id: str):
+        row = SessionMetadataRow
+        return (
+            row.team_id == str(team_id),
+            row.user_id == user_id,
+            row.deleted_at.is_(None),
+            row.trace_retained_after_delete.is_(False),
+            row.trace_erasing.is_(False),
+            row.agent_instance_id.is_not(None),
+            or_(
+                row.conversation_fork.is_(None),
+                row.conversation_fork["status"].as_string() == "ready",
+            ),
+        )
+
+    async def conversation_search_page(
+        self,
+        team_id: TeamId,
+        user_id: str,
+        *,
+        limit: int,
+        before: tuple[datetime, str] | None,
+    ) -> list[ConversationSearchCandidate]:
+        row = SessionMetadataRow
+        agent = AgentInstanceRow
+        query = (
+            select(
+                row.session_id,
+                row.title,
+                row.agent_instance_id,
+                func.coalesce(agent.display_name, row.agent_display_name),
+                func.coalesce(row.source_runtime_id, agent.source_runtime_id),
+                row.created_at,
+            )
+            .outerjoin(
+                agent,
+                (agent.agent_instance_id == row.agent_instance_id)
+                & (agent.team_id == row.team_id),
+            )
+            .where(*self._searchable_conversations(team_id, user_id))
+            .order_by(row.created_at.desc(), row.session_id.desc())
+            .limit(limit)
+        )
+        if before is not None:
+            query = query.where(
+                tuple_(row.created_at, row.session_id) < tuple_(*before)
+            )
+        async with use_session(self._sessions) as session:
+            return [
+                ConversationSearchCandidate(
+                    session_id, title, agent_id, agent_name, runtime_id, created_at
+                )
+                for session_id, title, agent_id, agent_name, runtime_id, created_at in await session.execute(
+                    query
+                )
+                if agent_id is not None
+            ]
+
+    async def searchable_conversation_ids(
+        self, team_id: TeamId, user_id: str, session_ids: list[str]
+    ) -> list[str]:
+        row = SessionMetadataRow
+        async with use_session(self._sessions) as session:
+            return list(
+                await session.scalars(
+                    select(row.session_id).where(
+                        *self._searchable_conversations(team_id, user_id),
+                        row.session_id.in_(session_ids),
+                    )
+                )
+            )
 
     async def list_by_team(
         self,

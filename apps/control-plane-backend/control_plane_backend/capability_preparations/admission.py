@@ -12,7 +12,7 @@ import re
 from collections import Counter
 from dataclasses import dataclass
 from datetime import timedelta
-from typing import Mapping, Sequence
+from typing import AbstractSet, Mapping, Sequence
 from uuid import uuid4
 
 from fred_core.store.base_content_store import ContentStore
@@ -131,8 +131,10 @@ async def persist_agent_preparations(
     selected_ids: Sequence[str],
     capability_config: Mapping[str, dict[str, object]],
     staged: Sequence[StagedAsset],
-) -> None:
+    retained_ids: AbstractSet[str] = frozenset(),
+) -> list[str]:
     """Upsert current intentions in the same transaction as the agent revision."""
+    created: list[str] = []
     current_rows = (
         (
             await session.execute(
@@ -155,7 +157,7 @@ async def persist_agent_preparations(
         if entry.preparation is not None and entry.id in selected_ids
     }
     for cap_id, row in current.items():
-        if cap_id not in declarations:
+        if cap_id not in declarations and cap_id not in retained_ids:
             row.is_current = False
             row.superseded_at = utcnow()
             if row.state in ("pending", "running"):
@@ -285,6 +287,7 @@ async def persist_agent_preparations(
                 previous.state = "obsolete"
             await session.flush()
         preparation_id = str(uuid4())
+        created.append(preparation_id)
         revision = str(uuid4())
         session.add(
             CapabilityPreparationRow(
@@ -321,3 +324,4 @@ async def persist_agent_preparations(
                     asset_id=asset_id,
                 )
             )
+    return created

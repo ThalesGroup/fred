@@ -54,6 +54,9 @@ const h = vi.hoisted(() => ({
   }[],
   refetch: (async () => {}) as () => Promise<{ error?: unknown } | void>,
   refreshDiscovery: () => ({ unwrap: async () => ({ sources: [], pod_chat_default_available: true }) }),
+  setAgentDefault: vi.fn(),
+  showSuccess: vi.fn(),
+  showError: vi.fn(),
 }));
 const translate = vi.hoisted(
   () => (key: string, opts?: { defaultValue?: string; count?: number; content?: string }) => {
@@ -99,6 +102,7 @@ vi.mock("../../../../../slices/controlPlane/controlPlaneApiEnhancements", () => 
     return h.allTeams;
   },
   useSetCapabilityDefaultOnMutation: () => [vi.fn(), { isLoading: false }],
+  useSetCapabilityAgentDefaultMutation: () => [h.setAgentDefault, { isLoading: false }],
   useSetModelReasoningMutation: () => [vi.fn(), { isLoading: false }],
   useLazyCapabilityRevokeImpactQuery: () => [vi.fn(), { data: undefined, isFetching: false }],
   // The always-mounted PlatformModelBindingsPanel child calls this
@@ -126,7 +130,7 @@ vi.mock("../../../../../slices/controlPlane/controlPlaneApiEnhancements", () => 
 }));
 
 vi.mock("@shared/molecules/Toast/ToastProvider", () => ({
-  useToast: () => ({ showSuccess: vi.fn(), showError: vi.fn(), showWarn: vi.fn(), showInfo: vi.fn() }),
+  useToast: () => ({ showSuccess: h.showSuccess, showError: h.showError, showWarn: vi.fn(), showInfo: vi.fn() }),
 }));
 vi.mock("@hooks/useFrontendFeatureFlag.ts", () => ({
   useFrontendFeatureFlag: () => ({ enabled: h.applicationsEnabled, isLoading: false }),
@@ -173,6 +177,9 @@ function render(): string {
 }
 
 beforeEach(() => {
+  h.setAgentDefault.mockReset();
+  h.showSuccess.mockClear();
+  h.showError.mockClear();
   h.applicationsEnabled = false;
   h.canAdmin = false;
   h.discoverySources = [];
@@ -1025,6 +1032,43 @@ describe("FeaturesPage platform settings action", () => {
     ).toHaveLength(1);
     expect(rows[1].lastElementChild?.querySelector("button")).toBeNull();
   });
+});
+
+it.each([
+  [false, "agentDefaultEnabled"],
+  [true, "agentDefaultDisabled"],
+  [false, "agentDefaultError"],
+] as const)("reports the auto-add update from %s with %s", async (current, message) => {
+  const failed = message === "agentDefaultError";
+  const unwrap = failed
+    ? vi.fn().mockRejectedValue(new Error("Save failed"))
+    : vi.fn().mockResolvedValue({ enabled: !current });
+  h.setAgentDefault.mockReturnValue({ unwrap });
+  h.list = {
+    data: { items: [cap({ id: "technical_diagram", kind: "tool", agent_default: current })] },
+    isLoading: false,
+    isError: false,
+  };
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  try {
+    await act(async () => root.render(<FeaturesPage />));
+    const control = container.querySelector<HTMLInputElement>(
+      'input[aria-label="rework.admin.capabilities.agentDefaultLabel"]',
+    )!;
+    await act(async () => control.click());
+    expect(h.setAgentDefault).toHaveBeenCalledWith({
+      capabilityId: "technical_diagram",
+      setCapabilityAgentDefaultRequest: { enabled: !current },
+    });
+    const toast = failed ? h.showError : h.showSuccess;
+    expect(toast).toHaveBeenCalledWith(expect.objectContaining({ summary: `rework.admin.capabilities.${message}` }));
+    expect(failed ? h.showSuccess : h.showError).not.toHaveBeenCalled();
+  } finally {
+    act(() => root.unmount());
+    container.remove();
+  }
 });
 
 it("opens the global Skills inventory without choosing a team or agent", async () => {

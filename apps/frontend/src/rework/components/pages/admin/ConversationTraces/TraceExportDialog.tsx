@@ -9,7 +9,7 @@ import styles from "./ConversationTraces.module.css";
 import { TRACE_TRANSLATION_PREFIX } from "./traceControls";
 import { traceContentExportModes, type TraceContentExportMode } from "./traceExport";
 
-/** Present the same evidence choices for individual, selected, and filtered trace exports. */
+/** Present the same evidence choices for individual and selected trace exports. */
 export function TraceExportDialog({
   open,
   title,

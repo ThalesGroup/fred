@@ -32,6 +32,8 @@ import type { HomePeriod } from "../HomePage.tsx";
 import { formatCompactTokens, homePeriodRange } from "../homePeriod.ts";
 import CleanupDialog, { type CleanupGroup, type CleanupItem } from "../CleanupDialog/CleanupDialog.tsx";
 import styles from "./ResponsibleAiSection.module.scss";
+import Button from "@shared/atoms/Button/Button.tsx";
+import SectionMarker from "../SectionMarker/SectionMarker.tsx";
 
 const nf = (maximumFractionDigits: number) => new Intl.NumberFormat("fr-FR", { maximumFractionDigits });
 
@@ -55,11 +57,16 @@ interface Indicator {
 interface ResponsibleAiSectionProps {
   period: HomePeriod;
   kpiAvailable?: boolean;
+  variant?: "default" | "advanced";
 }
 
 /** Home page: clean up inactive conversations and, when KPI reads are available,
  * show token usage and footprint over the selected period. */
-export default function ResponsibleAiSection({ period, kpiAvailable = true }: ResponsibleAiSectionProps) {
+export default function ResponsibleAiSection({
+  period,
+  kpiAvailable = true,
+  variant = "default",
+}: ResponsibleAiSectionProps) {
   const { t } = useTranslation();
   const { showSuccess } = useToast();
   const [footprintInfoOpen, setFootprintInfoOpen] = useState(false);
@@ -135,21 +142,32 @@ export default function ResponsibleAiSection({ period, kpiAvailable = true }: Re
     ? "…"
     : inactiveError
       ? "—"
-      : `${conversationsCount} conversation${conversationsCount > 1 ? "s" : ""} inactive${conversationsCount > 1 ? "s" : ""}`;
+      : t("rework.home.responsible.inactiveConversations", { count: conversationsCount });
 
   const indicators: Indicator[] = [
     {
       tone: "warn",
       icon: "forum",
       value: conversationsValue,
-      caption: "depuis plus de 5 jours",
+      caption: t("rework.home.responsible.inactiveCaption", { count: INACTIVE_DAYS }),
       cleanupKind: "conversations",
     },
   ];
   if (kpiAvailable) {
     indicators.push(
-      { tone: "info", icon: "show_chart", value: tokensValue, caption: `consommés sur les ${period} derniers jours` },
-      { tone: "eco", icon: "cloud", value: footprintValue, caption: "empreinte estimée de vos échanges", info: true },
+      {
+        tone: "info",
+        icon: "show_chart",
+        value: tokensValue,
+        caption: t("rework.home.responsible.tokensCaption", { count: period }),
+      },
+      {
+        tone: "eco",
+        icon: "cloud",
+        value: footprintValue,
+        caption: t("rework.home.responsible.footprintCaption"),
+        info: true,
+      },
     );
   }
 
@@ -168,10 +186,13 @@ export default function ResponsibleAiSection({ period, kpiAvailable = true }: Re
   };
 
   return (
-    <section className={styles.section} aria-label={t("rework.home.responsible.title")}>
+    <section className={styles.section} data-variant={variant} aria-label={t("rework.home.responsible.title")}>
       <div className={styles.head}>
-        <Icon category="outlined" type="auto_awesome" />
-        <h2 className={styles.title}>{t("rework.home.responsible.title")}</h2>
+        {variant !== "advanced" && <Icon category="outlined" type="auto_awesome" />}
+        <h2 className={styles.title}>
+          {variant === "advanced" && <SectionMarker />}
+          {t("rework.home.responsible.title")}
+        </h2>
       </div>
 
       <div className={styles.card}>
@@ -185,7 +206,19 @@ export default function ResponsibleAiSection({ period, kpiAvailable = true }: Re
                 <div className={styles.value}>{ind.value}</div>
                 <div className={styles.caption}>{ind.caption}</div>
               </div>
-              {ind.cleanupKind && (
+              {ind.cleanupKind && variant === "advanced" && (
+                <Button
+                  type="button"
+                  size="small"
+                  color="secondary"
+                  variant="outlined"
+                  icon={{ category: "outlined", type: "delete_sweep" }}
+                  onClick={() => setCleanupKind(ind.cleanupKind ?? null)}
+                >
+                  {t("rework.home.responsible.cleanupTool.aria")}
+                </Button>
+              )}
+              {ind.cleanupKind && variant !== "advanced" && (
                 <Tooltip text={t("rework.home.responsible.cleanupTool.aria")}>
                   <IconButton
                     size="small"

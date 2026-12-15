@@ -71,6 +71,7 @@ class CapabilityIdentity(BaseModel):
     session_id: str | None = None
     team_id: str | None = None
     agent_instance_id: str | None = None
+    exchange_id: str | None = None
 
 
 StoredT = TypeVar("StoredT", bound=BaseModel)

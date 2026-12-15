@@ -41,6 +41,7 @@ from dataclasses import replace
 from typing import Literal, TypedDict, cast
 
 from fred_core.kpi import BaseKPIWriter
+from fred_core.model.sse_relay import RelayFrameOrigin, set_relay_frame_origin
 from fred_core.store import VectorSearchHit
 from fred_sdk.contracts.builtin_tool_refs import TOOL_REF_READ_IMAGE
 from fred_sdk.contracts.context import (
@@ -609,13 +610,17 @@ class _TransportBackedReActExecutor(Executor[ReActInput, ReActOutput]):
         recovery_buffer: list[str] = []
         recovery_buffer_chars = 0
 
-        def _assistant_delta(text: str) -> AssistantDeltaRuntimeEvent | None:
+        def _assistant_delta(
+            text: str, origin: RelayFrameOrigin | None = None
+        ) -> AssistantDeltaRuntimeEvent | None:
             nonlocal sequence
             nonlocal round_preamble_chars, round_preamble_started_at
 
             if not text:
                 return None
             event = AssistantDeltaRuntimeEvent(sequence=sequence, delta=text)
+            if origin is not None:
+                set_relay_frame_origin(event, origin)
             sequence += 1
             if round_preamble_started_at is None:
                 round_preamble_started_at = time.monotonic()
@@ -832,16 +837,20 @@ class _TransportBackedReActExecutor(Executor[ReActInput, ReActOutput]):
                                 source="model_native",
                             )
                             sequence += 1
-                        yield ThoughtDeltaEvent(
+                        thought_delta = ThoughtDeltaEvent(
                             sequence=sequence,
                             thought_id=model_native_thought_id,
                             delta=fragment,
                         )
+                        if decoded.relay_origin is not None:
+                            set_relay_frame_origin(thought_delta, decoded.relay_origin)
+                        yield thought_delta
                         sequence += 1
                     stream_is_mistral = is_mistral_model_name(
                         model_name or last_model_name or self._model_name
                     )
                     buffered = ""
+                    text_origin = None
                     if recovery_marker_seen:
                         if decoded.text:
                             recovery_buffer.append(decoded.text)
@@ -889,6 +898,7 @@ class _TransportBackedReActExecutor(Executor[ReActInput, ReActOutput]):
                             buffered += decoded.text_after_reference
                         _reset_recovery_probe()
                     elif decoded.text:
+                        had_buffered_text = recovery_probe
                         if stream_is_mistral and self._available_tool_names:
                             buffered = _buffer_tool_name_suffix(decoded.text)
                             if not buffered:
@@ -898,13 +908,15 @@ class _TransportBackedReActExecutor(Executor[ReActInput, ReActOutput]):
                                 buffered = "".join(recovery_buffer)
                                 _reset_recovery_probe()
                             buffered += decoded.text
+                        if not had_buffered_text:
+                            text_origin = decoded.relay_origin
                     if buffered:
                         # Close the reasoning block before the first answer delta so
                         # the UI accordion ends cleanly ahead of the response.
                         closed = _close_model_native_thought()
                         if closed is not None:
                             yield closed
-                        assistant_event = _assistant_delta(buffered)
+                        assistant_event = _assistant_delta(buffered, text_origin)
                         if assistant_event is not None:
                             yield assistant_event
                     continue

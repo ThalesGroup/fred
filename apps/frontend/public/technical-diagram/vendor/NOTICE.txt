@@ -1,0 +1,3 @@
+Draw.io viewer from the Apache-2.0 release v32.8.3.
+https://github.com/jgraph/drawio/blob/v32.8.3/src/main/webapp/js/viewer.min.js
+SHA-256 21ac276f22415464cdbc15b5daa1e84a37276043ff4b296433a6e6e13cb0d03a

@@ -393,6 +393,19 @@ describe("explicit skill selection on user turns", () => {
   });
 });
 
+it("renders and anchors searchable code parts in user messages and final replies", () => {
+  const rows = toThreadMessages(
+    [
+      msg({ rank: 0, role: "user", parts: [{ type: "code", code: "export const city = 'Paris';" }] }),
+      msg({ rank: 1, parts: [{ type: "code", language: "sh", code: "pwd\n~~~" }] }),
+      msg({ rank: 2, role: "system", parts: [{ type: "code", code: "internal record" }] }),
+    ],
+    false,
+  );
+  expect(rows[0]).toMatchObject({ role: "user", historyRanks: [0], text: "export const city = 'Paris';" });
+  expect(rows[1]).toMatchObject({ role: "assistant", historyRanks: [1], text: "\n\n~~~~sh\npwd\n~~~\n~~~~\n\n" });
+});
+
 describe("toThreadMessages — raw ui_part retention (#1977)", () => {
   it("keeps link, geo, capability, and unknown parts on the assistant row", () => {
     const messages = [

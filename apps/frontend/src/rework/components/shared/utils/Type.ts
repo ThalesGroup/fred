@@ -147,6 +147,7 @@ export const materialIcons = [
   "chat",
   "contact_support",
   "hub",
+  "schema",
   "chat_bubble",
   "admin_panel_settings",
   "download",

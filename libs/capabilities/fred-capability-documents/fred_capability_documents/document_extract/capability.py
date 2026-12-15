@@ -68,6 +68,7 @@ class DocumentExtractCapability(
 
     manifest = CapabilityManifest(
         id="document_extract",
+        supports_default_activation=True,
         # Pre-GA: version stays 0.1.0 while the platform has not shipped.
         version="0.1.4",
         name="capability.document_extract.name",
@@ -154,6 +155,10 @@ class DocumentExtractCapability(
                 content = f"No items matching {what_to_extract!r} were found in the processed text."
             else:
                 content = result.extraction
+            content += (
+                f"\n\n[Document extraction: {result.item_count} matching items "
+                f"in {result.chunks_processed} processed text chunks.]"
+            )
             if result.truncated:
                 content += (
                     "\n\n[Note: the document exceeded the processing cap and "

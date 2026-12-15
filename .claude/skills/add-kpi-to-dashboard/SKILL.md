@@ -9,8 +9,8 @@ Add a new KPI metric end-to-end, from backend preset to dashboard chart. Follow 
 ## Context — how the KPI pipeline works
 
 ```
-KPIWriter (fred-core)              writes events to OpenSearch
-  → preset handler                 queries OpenSearch, returns a typed Pydantic response
+KPIWriter (fred-core)              writes events to the KPI store (OpenSearch or PostgreSQL)
+  → preset handler                 runs a neutral KPIQuery on it, returns a typed Pydantic response
   → FastAPI route                  auto-mounted at GET /kpi/presets/<name>
   → OpenAPI schema                 regenerated from source
   → controlPlaneOpenApi.ts         generated from OpenAPI (never hand-edit)
@@ -41,18 +41,18 @@ Before writing anything, confirm:
 
 ## Steps 2 & 3 — Create and register the backend preset
 
-See `apps/control-plane-backend/control_plane_backend/kpi/README.md` for the full preset authoring guide: file skeleton, OpenSearch query patterns, `resolve_interval()` usage, and registration in `__init__.py`.
+See `apps/control-plane-backend/control_plane_backend/kpi/README.md` for the full preset authoring guide: file skeleton, `KPIQuery` patterns, `resolve_interval()` usage, and registration in `__init__.py`. A preset never reaches a store's own client: its query must run on every KPI store.
 
-**If your preset filters or groups on a new dimension field** (a `dim.*` key not yet in the index mapping), you must also:
+**If your preset filters or groups on a new dimension field** (a `dim.*` key not yet in the OpenSearch index mapping; PostgreSQL reads any field of the stored event), you must also:
 1. Add the field to `KPI_INDEX_MAPPING` in `libs/fred-core/fred_core/kpi/opensearch_kpi_store.py` (under `dims.properties`); `ensure_ready()` adds it to already-deployed indexes on startup.
-2. Past events stay unsearchable on that field until reindexed: say so in the PR's migration note.
+2. Past OpenSearch events stay unsearchable on that field until reindexed: say so in the PR's migration note.
 
 Use these existing presets as models:
 - Time-series: `sessions_over_time.py` (calendar buckets: `analytics_activity_over_time.py`)
 - Period vs previous period: `analytics_overview.py` (helpers in `analytics_common.py`)
 - Label/value: `user_token_usage_by_model.py`
 
-If you wish to test your Opensearch query, the dev Opensearch is running in docker, you can query it with user `admin` and password `Azerty123_`.
+To try a query on real events, run it through the store your dev stack uses: the dev OpenSearch (user `admin`, password `Azerty123_`) or the `kpi_events` table of the dev PostgreSQL.
 
 ---
 

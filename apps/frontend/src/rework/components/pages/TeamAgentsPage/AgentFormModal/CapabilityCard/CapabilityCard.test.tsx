@@ -129,6 +129,30 @@ describe("CapabilityCard included with the agent", () => {
   });
 });
 
+it.each([{ included: true as const }, { checked: true, disabled: true, onToggle: () => {} }])(
+  "explains platform activation on hover for a required capability (%o)",
+  (props) => {
+    const container = document.body.appendChild(document.createElement("div"));
+    const root = createRoot(container);
+    const hoverHeader = () => {
+      const name = [...container.querySelectorAll("span")].find((span) => span.textContent === "Slides");
+      act(() => name?.dispatchEvent(new MouseEvent("mouseover", { bubbles: true })));
+      return document.querySelector('[role="tooltip"]');
+    };
+
+    try {
+      act(() => root.render(<CapabilityCard name="Slides" {...props} />));
+      expect(hoverHeader()).toBeNull();
+
+      act(() => root.render(<CapabilityCard name="Slides" platformDefault {...props} />));
+      expect(hoverHeader()?.textContent).toBe("rework.teams.formAgent.capabilities.platformDefaultHint");
+    } finally {
+      act(() => root.unmount());
+      container.remove();
+    }
+  },
+);
+
 const renderWithBadge = (badge?: React.ReactNode) =>
   renderToStaticMarkup(
     <CapabilityCard name="Slides" checked={false} disabled={false} onToggle={() => {}} badge={badge} />,

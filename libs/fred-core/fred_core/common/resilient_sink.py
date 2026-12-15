@@ -45,7 +45,7 @@ import logging
 import queue
 import threading
 import time
-from typing import Any, Protocol
+from typing import Any, Protocol, cast
 
 logger = logging.getLogger(__name__)
 
@@ -148,6 +148,10 @@ class ResilientSinkStore:
                 f"{type(self._wrapped).__name__} does not support query()"
             )
         return query_fn(q)
+
+    def anonymise_for_session(self, session_id: str) -> int:
+        """Direct, not queued: erasure must know what was changed, and fail loudly."""
+        return cast(Any, self._wrapped).anonymise_for_session(session_id)
 
     # -- writes: bounded, non-blocking, fail-open ------------------------------
     def index_event(self, event: Any) -> None:

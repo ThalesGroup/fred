@@ -736,6 +736,176 @@
                   "type": "object",
                   "additionalProperties": false
                 },
+                "postgres": {
+                  "description": "The PostgreSQL KPI store, on its own connection and pool. Its password is\n`FRED_POSTGRES_PASSWORD`, as for `storage.postgres`. The `kpi_events` table\nis migrated by the control-plane tree, so it lives in that database.",
+                  "properties": {
+                    "type": {
+                      "const": "postgres",
+                      "default": "postgres",
+                      "title": "Type",
+                      "type": "string"
+                    },
+                    "host": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "default": null,
+                      "description": "PostgreSQL host",
+                      "title": "Host"
+                    },
+                    "port": {
+                      "default": 5432,
+                      "title": "Port",
+                      "type": "integer"
+                    },
+                    "sqlite_path": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "default": null,
+                      "description": "Path to the SQLite database file (for local dev/testing).",
+                      "title": "Sqlite Path"
+                    },
+                    "database": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "default": null,
+                      "title": "Database"
+                    },
+                    "username": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "default": null,
+                      "title": "Username"
+                    },
+                    "password": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "title": "Password"
+                    },
+                    "echo": {
+                      "default": false,
+                      "description": "SQLAlchemy echo flag.",
+                      "title": "Echo",
+                      "type": "boolean"
+                    },
+                    "pool_size": {
+                      "anyOf": [
+                        {
+                          "type": "integer"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "default": null,
+                      "description": "Optional pool size for the engine.",
+                      "title": "Pool Size"
+                    },
+                    "max_overflow": {
+                      "anyOf": [
+                        {
+                          "type": "integer"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "default": null,
+                      "description": "Optional max_overflow for SQLAlchemy pool (defaults to SQLAlchemy's 10 if unset).",
+                      "title": "Max Overflow"
+                    },
+                    "pool_timeout": {
+                      "anyOf": [
+                        {
+                          "type": "integer"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "default": null,
+                      "description": "Seconds to wait for a connection from the pool before timing out.",
+                      "title": "Pool Timeout"
+                    },
+                    "pool_recycle": {
+                      "anyOf": [
+                        {
+                          "type": "integer"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "default": null,
+                      "description": "Recycle connections after this many seconds (prevents stale TCP / server timeouts).",
+                      "title": "Pool Recycle"
+                    },
+                    "pool_pre_ping": {
+                      "anyOf": [
+                        {
+                          "type": "boolean"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "default": null,
+                      "description": "Enable SQLAlchemy pool_pre_ping to evict stale connections.",
+                      "title": "Pool Pre Ping"
+                    },
+                    "connect_args": {
+                      "anyOf": [
+                        {
+                          "additionalProperties": true,
+                          "type": "object"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "default": null,
+                      "description": "Optional connect_args passed to SQLAlchemy.",
+                      "title": "Connect Args"
+                    },
+                    "enabled": {
+                      "default": false,
+                      "title": "Enabled",
+                      "type": "boolean"
+                    }
+                  },
+                  "title": "KpiPostgresSinkConfig",
+                  "type": "object",
+                  "additionalProperties": false
+                },
                 "process_metrics_interval_sec": {
                   "default": 10,
                   "description": "Emit process/SQL-pool KPIs every N seconds. 0 to disable.",

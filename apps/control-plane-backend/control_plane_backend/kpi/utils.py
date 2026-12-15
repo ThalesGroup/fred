@@ -14,12 +14,15 @@
 
 from __future__ import annotations
 
-from datetime import datetime
-from typing import Any, Literal
+from datetime import date, datetime, time, timedelta, timezone
+from typing import Literal
+from zoneinfo import ZoneInfo
+
+from fred_core.kpi.kpi_reader_structures import TimeUnit
 
 
 def resolve_interval(since: datetime, until: datetime) -> tuple[str, str]:
-    """Return (opensearch_fixed_interval, strftime_format) for the given range.
+    """Return (fixed_interval, strftime_format) for the given range.
 
     Thresholds mirror the frontend getPrecisionForRange() in timeAxis.ts.
     """
@@ -36,18 +39,93 @@ def resolve_interval(since: datetime, until: datetime) -> tuple[str, str]:
     return "1d", "%Y-%m-%d"
 
 
-Bucket = Literal["auto", "hour", "day", "week", "month"]
-CalendarBucket = Literal["hour", "day", "week", "month"]
-
-_CALENDAR_INTERVALS: dict[CalendarBucket, str] = {
-    "hour": "1h",
-    "day": "1d",
-    "week": "1w",
-    "month": "1M",
+# The calendar unit of each `resolve_interval` interval (UTC buckets).
+INTERVAL_UNITS: dict[str, TimeUnit] = {
+    "1s": "second",
+    "1m": "minute",
+    "1h": "hour",
+    "1d": "day",
+}
+_CLOCK_STEPS: dict[str, timedelta] = {
+    "second": timedelta(seconds=1),
+    "minute": timedelta(minutes=1),
+    "hour": timedelta(hours=1),
 }
 
 
-# Upper bound on buckets per read, well below OpenSearch's `search.max_buckets`.
+def _clock_floor(at: datetime, unit: TimeUnit) -> datetime:
+    at = at.replace(microsecond=0)
+    if unit != "second":
+        at = at.replace(second=0)
+    return at.replace(minute=0) if unit == "hour" else at
+
+
+def _local_hour_starts(
+    since: datetime, until: datetime, zone: ZoneInfo
+) -> list[datetime]:
+    local = since.astimezone(zone)
+    first = local.astimezone(timezone.utc) - (local - _clock_floor(local, "hour"))
+    # A fractional clock change can put the first truncation in the preceding hour.
+    local = first.astimezone(zone)
+    first -= local - _clock_floor(local, "hour")
+    end = until.astimezone(timezone.utc)
+
+    # UTC offsets are under a day, so this covers every possible wall-clock hour.
+    wall = (first - timedelta(days=1)).replace(
+        tzinfo=None, minute=0, second=0, microsecond=0
+    )
+    stop = (end + timedelta(days=1)).replace(tzinfo=None)
+    starts: set[datetime] = set()
+    while wall <= stop:
+        for fold in (0, 1):
+            candidate = wall.replace(tzinfo=zone, fold=fold).astimezone(timezone.utc)
+            if (
+                first <= candidate <= end
+                and candidate.astimezone(zone).replace(tzinfo=None) == wall
+            ):
+                starts.add(candidate)
+        wall += timedelta(hours=1)
+    return [at.astimezone(zone) for at in sorted(starts)]
+
+
+def _next_day(day: date, unit: TimeUnit) -> date:
+    if unit == "month":
+        return (day.replace(day=28) + timedelta(days=4)).replace(day=1)
+    return day + timedelta(days=7 if unit == "week" else 1)
+
+
+def bucket_starts(
+    since: datetime, until: datetime, unit: TimeUnit, tz: str = "UTC"
+) -> list[datetime]:
+    """Start of every bucket touching [since, until] in `tz`, empty ones included:
+    KPI stores return only the buckets holding events."""
+    zone = ZoneInfo(tz)
+    if unit == "hour" and tz != "UTC":
+        return _local_hour_starts(since, until, zone)
+    local = since.astimezone(zone)
+    starts: list[datetime] = []
+    if unit in _CLOCK_STEPS:
+        # Step in UTC: a local clock repeats or skips an hour at a DST change.
+        at = _clock_floor(local, unit).astimezone(timezone.utc)
+        while at <= until:
+            starts.append(at.astimezone(zone))
+            at += _CLOCK_STEPS[unit]
+        return starts
+    day = local.date()
+    if unit == "week":
+        day -= timedelta(days=day.weekday())
+    elif unit == "month":
+        day = day.replace(day=1)
+    while (start := datetime.combine(day, time(), zone)) <= until:
+        starts.append(start)
+        day = _next_day(day, unit)
+    return starts
+
+
+Bucket = Literal["auto", "hour", "day", "week", "month"]
+CalendarBucket = Literal["hour", "day", "week", "month"]
+
+# Upper bound on buckets per read.
 MAX_CALENDAR_BUCKETS = 1000
 _BUCKET_DAYS: dict[CalendarBucket, float] = {
     "hour": 1 / 24,
@@ -74,25 +152,3 @@ def resolve_bucket(bucket: Bucket, since: datetime, until: datetime) -> Calendar
     if days <= 180:
         return "week"
     return "month"
-
-
-def calendar_histogram(
-    since: datetime, until: datetime, bucket: CalendarBucket, tz: str
-) -> dict[str, Any]:
-    """A `date_histogram` on calendar buckets in `tz`, keyed by ISO bucket start.
-
-    Bounds are epoch millis: the agg `format` would otherwise parse them.
-    """
-    return {
-        "date_histogram": {
-            "field": "@timestamp",
-            "calendar_interval": _CALENDAR_INTERVALS[bucket],
-            "time_zone": tz,
-            "format": "yyyy-MM-dd'T'HH:mm" if bucket == "hour" else "yyyy-MM-dd",
-            "min_doc_count": 0,
-            "extended_bounds": {
-                "min": int(since.timestamp() * 1000),
-                "max": int(until.timestamp() * 1000),
-            },
-        }
-    }

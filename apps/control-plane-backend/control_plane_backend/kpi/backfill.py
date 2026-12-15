@@ -39,6 +39,7 @@ from fred_core.kpi.opensearch_kpi_store import OpenSearchKPIStore
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from control_plane_backend.config.models import Configuration
 from control_plane_backend.models.session_metadata_models import SessionMetadataRow
 
 logger = logging.getLogger(__name__)
@@ -295,15 +296,32 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
+def opensearch_kpi_store(configuration: Configuration) -> OpenSearchKPIStore | None:
+    """The OpenSearch KPI index this command rewrites, when one is configured."""
+    index = configuration.observability.kpi.opensearch
+    storage = configuration.storage.opensearch
+    if not index.enabled or storage is None:
+        return None
+    return OpenSearchKPIStore(
+        host=storage.host,
+        username=storage.username,
+        password=storage.password,
+        secure=storage.secure,
+        verify_certs=storage.verify_certs,
+        index=index.index,
+    )
+
+
 async def _run(args: argparse.Namespace) -> int:
     from control_plane_backend.app.container import build_application_container
     from control_plane_backend.config.loader import load_configuration
 
-    container = build_application_container(load_configuration())
-    store = container.get_kpi_store()
+    configuration = load_configuration()
+    store = opensearch_kpi_store(configuration)
     if store is None:
         logger.error("[KPI][BACKFILL] no OpenSearch KPI store configured")
         return 2
+    container = build_application_container(configuration)
     verb = "would update" if args.dry_run else "updated"
     if args.step in ("reindex", "all"):
         count = reindex_turns(store, args.since, dry_run=args.dry_run)

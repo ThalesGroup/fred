@@ -13,8 +13,8 @@
 // limitations under the License.
 
 import { DragEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Link } from "react-router-dom";
-import { useSelector } from "react-redux";
+import { Link, useLocation } from "react-router-dom";
+import { useDispatch, useSelector } from "react-redux";
 import { useTranslation } from "react-i18next";
 import { ConversationThread } from "./ConversationThread/ConversationThread";
 import { ManagedChatWelcome } from "./ManagedChatWelcome";
@@ -25,6 +25,7 @@ import type { InlinePromptTarget } from "@shared/molecules/RichInputField/Inline
 import { SessionTitleEditor } from "@shared/molecules/SessionTitleEditor/SessionTitleEditor";
 import SkillDetailPanel from "@shared/molecules/SkillDetailPanel/SkillDetailPanel";
 import CommandPromptPanel from "@shared/molecules/CommandPromptPanel/CommandPromptPanel";
+import { DeleteChatDialog } from "@shared/organisms/ChatList/DeleteChatDialog";
 import { CommandMenu } from "@shared/molecules/CommandMenu/CommandMenu";
 import { FullReasoningPanel } from "@shared/molecules/FullReasoningPanel/FullReasoningPanel";
 import { DebugRawDrawer } from "@shared/molecules/DebugRawDrawer/DebugRawDrawer";
@@ -53,12 +54,26 @@ import { rememberPanelClosed, rememberPanelOpen } from "../../../features/capabi
 import { ComposerControlSlot } from "../../../features/capabilities/ComposerControlSlot";
 import { COMPOSER_CHIP_WIDGETS, ReasoningChip } from "../../../features/capabilities/ReasoningChip";
 import { ChatLauncherRail } from "../../../features/capabilities/ChatLauncherRail";
-import { selectSidePanelOpenRequest } from "../../../features/capabilities/sidePanelOpenRequestSlice";
+import {
+  requestSidePanelOpen,
+  selectSidePanelOpenRequest,
+} from "../../../features/capabilities/sidePanelOpenRequestSlice";
+import {
+  DIAGRAM_CAPABILITY,
+  DiagramHistoryUrlContext,
+  diagramPart,
+  rememberDiagram,
+  rememberedDiagram,
+  selectDiagram,
+  selectDiagramSession,
+} from "../../../features/capabilities/technical_diagram/diagramState";
+import { useOpenSessionId } from "../../../features/capabilities/useOpenSessionId";
 import PromptSelectionChatPanel from "@shared/molecules/PromptSelectionChatPanel/PromptSelectionChatPanel.tsx";
 import type { CommandDescriptor } from "../../../../slices/runtime/runtimeOpenApi";
 import { conversationTokenTotals } from "./toThreadMessages";
 import { useChatAutoScroll } from "../../../core/hooks/useChatAutoScroll";
 import { useRefetchOnWindowFocus } from "../../../core/hooks/crossSessionRefresh";
+import { readOnce } from "@rework/core/utils/readOnce";
 import { useConversationJump } from "../../../core/hooks/useConversationJump";
 import { useOutlineScrollSpy } from "../../../core/hooks/useOutlineScrollSpy";
 import { ChatNavPanelToggle } from "./ChatNavPanelToggle";
@@ -94,7 +109,11 @@ import IconButton from "@shared/atoms/IconButton/IconButton";
 import { resolveAgentIcon } from "@shared/utils/agentIcon";
 import { useFrontendProperties } from "../../../../hooks/useFrontendProperties";
 import { Tooltip } from "@shared/atoms/Tooltip/Tooltip";
-import { useTranscribeAudioKnowledgeFlowV1AudioTranscriptionsPostMutation } from "../../../../slices/knowledgeFlow/knowledgeFlowOpenApi";
+import {
+  knowledgeFlowApi,
+  useTranscribeAudioKnowledgeFlowV1AudioTranscriptionsPostMutation,
+} from "../../../../slices/knowledgeFlow/knowledgeFlowOpenApi";
+import type { store } from "../../../../common/store";
 import { transcribeAudioClip } from "./knowledgeFlowTranscription";
 import styles from "./ManagedChatPage.module.scss";
 
@@ -119,6 +138,7 @@ const MODEL_READ_MIN_AGE_MS = 30_000;
 
 export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: string; agentInstanceId: string }) {
   const { t, i18n } = useTranslation();
+  const { key: navigationKey, search: locationSearch } = useLocation();
   const { agentsNicknameSingular, agentIconName } = useFrontendProperties();
   const { showError } = useToast();
 
@@ -163,7 +183,7 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
   // against the live message list below, so reasoning streams into the open drawer
   // as deltas arrive. Trace rows open it through TraceDrawerProvider.
   const [selectedTraceKey, setSelectedTraceKey] = useState<string | null>(null);
-  const traceDrawerApi = useMemo(
+  const traceDrawerActions = useMemo(
     () => ({
       openTrace: (entry: TraceEntry) => {
         const skill = entry.kind === "solo" ? skillLoadOf(entry.message) : null;
@@ -213,20 +233,100 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
     void refetchEffectiveChatModel();
   }, [modelReadAt, refetchEffectiveChatModel]);
   useRefetchOnWindowFocus(refetchStaleModelRead, agentDeleted);
-  const chat = useManagedChat({ teamId, agentInstanceId, effectiveChatModel, modelReadFailed });
+  const diagramSessionId = useOpenSessionId();
+  const diagramSession = useSelector((state: Parameters<typeof selectDiagramSession>[0]) =>
+    selectDiagramSession(state, diagramSessionId),
+  );
+  const diagramSelection = diagramSession?.selection;
+  const selectedDiagram = diagramSelection?.ref;
+  const chat = useManagedChat({
+    teamId,
+    agentInstanceId,
+    effectiveChatModel,
+    modelReadFailed,
+    diagramSelection: selectedDiagram,
+  });
+  const attachmentNames = useMemo(() => {
+    const names = new Map<string, string>();
+    for (const { documentUid, name } of chat.persistedAttachments) {
+      if (documentUid) names.set(documentUid, name);
+    }
+    return names;
+  }, [chat.persistedAttachments]);
+  const dispatch = useDispatch<typeof store.dispatch>();
+  const loadCorpusDocumentName = useCallback(
+    (uid: string) =>
+      dispatch(async (dispatch, getState) => {
+        const endpoint = knowledgeFlowApi.endpoints.getDocumentMetadataKnowledgeFlowV1DocumentsMetadataDocumentUidGet;
+        const args = { documentUid: encodeURIComponent(uid) };
+        const cached = endpoint.select(args)(getState()).data;
+        const { identity } =
+          cached ??
+          (await readOnce((options) => dispatch(endpoint.initiate(args, options)), AbortSignal.timeout(15_000)));
+        return identity.document_uid === uid ? identity.document_name : undefined;
+      }),
+    [dispatch],
+  );
+  const traceDrawerApi = useMemo(
+    () => ({ ...traceDrawerActions, conversationMessages: chat.messages, attachmentNames, loadCorpusDocumentName }),
+    [traceDrawerActions, chat.messages, attachmentNames, loadCorpusDocumentName],
+  );
   const fork = useConversationFork(
     teamId,
     chat.sessionId,
     chat.executionDisabled,
     chat.threadMessages,
-    chat.waitResponse,
+    chat.waitResponse || Boolean(chat.pendingHitl) || chat.isResumingHitl || chat.isRetryingSubmission,
   );
+  const forkBusy = fork.queued || fork.busy;
   const forkStatus = chat.sessionData?.fork_status;
-  const forkPending = forkStatus === "preparing" || forkStatus === "failed";
-  // File panels query the branch's contents after the worker finishes the copy.
-  const forkPanelsPending = forkPending || (chat.sessionId?.startsWith("fork-") && !chat.sessionData);
+  // The reservation can reach the sidebar before the first session read returns.
+  // A queued command stays silent until the reservation actually starts.
+  const loadingBranch =
+    chat.sessionId?.startsWith("fork-") && !chat.sessionData && !chat.sessionUnavailable && !chat.sessionNotFound;
+  const openingBranch =
+    forkStatus === "ready" &&
+    !chat.historyUnavailable &&
+    ((!chat.isHistorySettled && !chat.threadMessages.length) ||
+      (chat.isHistorySettled && chat.isHydratingAttachments && !chat.hasAttachmentInventory));
+  const preparingFork =
+    fork.busy ||
+    loadingBranch ||
+    openingBranch ||
+    forkStatus === "preparing" ||
+    (forkStatus === "failed" && fork.retrying);
+  const forkPending = preparingFork || forkStatus === "failed";
   const forkSourceId = chat.sessionData?.fork_source_session_id;
   const forkSourceStatus = chat.sessionData?.fork_source_status;
+  const knownDiagram = diagramSession?.known;
+  const panelCapabilityIds =
+    knownDiagram && !chat.capabilityIds.includes(DIAGRAM_CAPABILITY)
+      ? [...chat.capabilityIds, DIAGRAM_CAPABILITY]
+      : chat.capabilityIds;
+  const initializedDiagramSession = useRef<string | null>(null);
+  useEffect(() => {
+    const sessionId = chat.sessionId;
+    if (!sessionId || initializedDiagramSession.current === sessionId || forkPending || !chat.isHistorySettled) return;
+    initializedDiagramSession.current = sessionId;
+    if (selectedDiagram) return;
+    const remembered = rememberedDiagram(sessionId);
+    if (remembered) {
+      dispatch(selectDiagram({ sessionId, ...remembered }));
+    } else if (forkStatus === "ready") {
+      const inherited = chat.threadMessages
+        .flatMap((message) => message.uiParts)
+        .map(diagramPart)
+        .reverse()
+        .find((ref) => !!ref);
+      if (inherited) {
+        dispatch(selectDiagram({ sessionId, ref: inherited }));
+        dispatch(requestSidePanelOpen({ capabilityId: DIAGRAM_CAPABILITY, widget: DIAGRAM_CAPABILITY }));
+      }
+    }
+  }, [chat.sessionId, chat.isHistorySettled, chat.threadMessages, dispatch, forkPending, forkStatus, selectedDiagram]);
+  useEffect(() => {
+    if (chat.sessionId && diagramSelection) rememberDiagram(chat.sessionId, diagramSelection);
+  }, [chat.sessionId, diagramSelection]);
   // The chat hook needs the model read, so its verdict comes back through state.
   if (chat.isReadOnly !== agentDeleted) setAgentDeleted(chat.isReadOnly);
   const lastModelReadSessionId = useRef(chat.sessionId);
@@ -332,6 +432,7 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
     activePushDrawer?.kind === "skill-file" ? findTraceEntry(chat.messages, activePushDrawer.entryKey) : null;
   const previewFile = fileTraceEntry ? skillFileReadOf(fileTraceEntry) : null;
   const isInitialState =
+    !forkPending &&
     chat.threadMessages.length === 0 &&
     !chat.waitResponse &&
     !conversationUnresolved &&
@@ -340,6 +441,26 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
     !chat.historyUnavailable;
 
   const showThread = !chat.sessionNotFound && !isInitialState;
+  const searchRank = useMemo(() => {
+    const raw = new URLSearchParams(locationSearch).get("message");
+    const rank = raw && /^-?\d+$/.test(raw) ? Number(raw) : NaN;
+    return Number.isSafeInteger(rank) ? rank : undefined;
+  }, [locationSearch]);
+  // Revalidation may replace cached history and reset the scroll position.
+  const searchMatchReady = useMemo(
+    () =>
+      showThread &&
+      !forkPending &&
+      chat.isHistorySettled &&
+      chat.sessionId != null &&
+      searchRank !== undefined &&
+      chat.messages.some((message) => message.session_id === chat.sessionId && message.rank === searchRank),
+    [chat.isHistorySettled, chat.messages, chat.sessionId, forkPending, searchRank, showThread],
+  );
+  const searchMatch = useMemo(
+    () => (searchMatchReady && searchRank !== undefined ? { rank: searchRank, key: navigationKey } : undefined),
+    [navigationKey, searchMatchReady, searchRank],
+  );
   const attachmentsCount = chat.persistedAttachments.length + chat.pendingAttachmentCleanup.length;
 
   const conversationTokens = useMemo(() => conversationTokenTotals(chat.threadMessages), [chat.threadMessages]);
@@ -386,6 +507,7 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
     hasAnswerText: Boolean(lastTurn?.isStreaming && lastTurn.text),
     traceCount: lastTurn?.traceMessages.length ?? 0,
     isAwaitingHuman: chat.pendingHitl != null,
+    searchMatchKey: searchMatch?.key,
   });
   // ── Outline rail ────────────────────────────────────────────────────────
   // Frozen while a turn runs: the rail then takes no input, so it can never
@@ -417,12 +539,12 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
   // (ExecutionPreparation.chat_controls) include an `attach_files` descriptor —
   // supersedes the retired `EffectiveChatOptions.attach_files`.
   const allowChatAttachments =
-    !chat.executionDisabled && chat.chatControls.some((control) => control.widget === "attach_files");
+    !forkPending && !chat.executionDisabled && chat.chatControls.some((control) => control.widget === "attach_files");
   const awaitingHumanAnswer =
     hitlHoldsComposer(chat.pendingHitl, chat.sessionId) ||
     (chat.sessionId !== null && chat.resumingAgentQuestionSessionId === chat.sessionId);
   // Drop and paste reach the whole page: they follow the composer, held while a question waits.
-  const acceptsDroppedFiles = allowChatAttachments && !awaitingHumanAnswer;
+  const acceptsDroppedFiles = allowChatAttachments && !awaitingHumanAnswer && !forkBusy;
 
   // The rail's attachments launcher. Offered when the agent still exposes
   // attaching OR the conversation already holds files: an older session whose
@@ -631,17 +753,14 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
   const hasToolControls = chat.chatControls.some(
     (control) => control.widget !== "attach_files" && !COMPOSER_CHIP_WIDGETS.has(control.widget),
   );
-  const composerControlsDisabled =
-    chat.executionDisabled ||
-    chat.waitResponse ||
-    chat.isLoadingHistory ||
-    (chat.sessionId !== null && chat.isHydratingAttachments) ||
-    awaitingHumanAnswer;
   const composerInputDisabled =
+    forkPending ||
+    forkBusy ||
     chat.executionDisabled ||
     chat.isLoadingHistory ||
     (chat.sessionId !== null && chat.isHydratingAttachments) ||
     awaitingHumanAnswer;
+  const composerControlsDisabled = composerInputDisabled || chat.waitResponse;
   // A question asked from the home page: copied into the composer, then sent
   // under the same conditions as the send button, once the agent is known.
   useInitialPrompt({
@@ -651,10 +770,26 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
     ready:
       !composerInputDisabled && !chat.waitResponse && !chat.attachmentsUploading && chat.agentInstance !== undefined,
   });
-  // Slash commands and inline skills. Owns the menu and resolves the
-  // first token on submit, so `Tab` then `Enter` and `Enter` from the open
-  // menu reach the same send.
+  const [clearTarget, setClearTarget] = useState<string | null>(null);
+  useEffect(() => setClearTarget(null), [teamId, agentInstanceId, chat.sessionId]);
+  const startFresh = () => {
+    chat.setInput("");
+    chat.startNewConversation();
+  };
   const commands = useComposerCommands({
+    onChatAction: (action) => {
+      if (composerSendDisabled) return;
+      if (action === "fork") {
+        chat.setInput("");
+        fork.forkLatest();
+        return;
+      }
+      if (chat.waitResponse) return;
+      if (action === "clear" && chat.sessionId) {
+        chat.setInput("");
+        setClearTarget(chat.sessionId);
+      } else startFresh();
+    },
     teamId,
     agentInstanceId,
     personalTeamId: activeTeam?.id,
@@ -685,9 +820,11 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
   // One identity for every token and across keystrokes, so no token is
   // rebuilt as the user types: the activated token says which prompt it is.
   const openPromptPreview = useCallback(
-    ({ promptId, promptTeamId, command, name }: InlinePromptTarget) => {
+    ({ promptId, promptTeamId, command, prefix = "/", name }: InlinePromptTarget) => {
       const open = previewPromptIdRef.current === promptId;
-      setActivePushDrawer(open ? null : { kind: "prompt-preview", promptId, promptTeamId, command, promptName: name });
+      setActivePushDrawer(
+        open ? null : { kind: "prompt-preview", promptId, promptTeamId, command: prefix + command, promptName: name },
+      );
       if (!open) void fetchPromptPreview({ teamId: promptTeamId, promptId });
     },
     [fetchPromptPreview],
@@ -738,6 +875,12 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
   const selectedPromptAnchor = selectedPrompt ? TOUR_ANCHORS.chatSelectedPrompt : undefined;
   const demoPromptReady = !!selectedPrompt && commands.composerValue.slice(selectedPrompt.to).trim().length > 0;
   const tourBlocksSend = useTourBlocksSend(demoPromptReady);
+  const composerSendDisabled =
+    composerInputDisabled ||
+    chat.attachmentsUploading ||
+    chat.inputTooLong ||
+    chat.waitingForContentExplanation ||
+    tourBlocksSend;
   const composer = (
     <RichInputField
       tourAnchor={composerTourAnchor}
@@ -747,7 +890,14 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
       onSend={() => {
         if (!tourBlocksSend) commands.submit();
       }}
-      onInterrupt={chat.waitResponse && !chat.waitingForContentExplanation ? chat.handleAbort : undefined}
+      onInterrupt={
+        chat.waitResponse && !chat.waitingForContentExplanation
+          ? () => {
+              fork.cancelQueuedFork();
+              chat.handleAbort();
+            }
+          : undefined
+      }
       placeholder={
         chat.isReadOnly
           ? t("chatbot.readOnlyComposerPlaceholder")
@@ -763,13 +913,7 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
         !chat.executionDisabled && commands.menu ? <CommandMenu {...commands.menu} teamName={team?.name} /> : undefined
       }
       disabled={composerInputDisabled}
-      sendDisabled={
-        composerInputDisabled ||
-        chat.attachmentsUploading ||
-        chat.inputTooLong ||
-        chat.waitingForContentExplanation ||
-        tourBlocksSend
-      }
+      sendDisabled={composerSendDisabled}
       characterCount={chat.inputCharacterCount}
       characterLimit={chat.maxChatInputChars}
       enableVoiceInput
@@ -848,10 +992,12 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
     // a usable list shows the whole text under its single command.
     const entry =
       turn.promptIndex === undefined ? undefined : usablePromptList(turn.command, turn.text)?.[turn.promptIndex];
+    const offset = entry?.draft_offset ?? turn.command.draft_command_offset ?? 0;
+    const prefix = turn.command.draft_text?.[offset] === "$" ? "$" : "/";
     setActivePushDrawer({
       kind: "command-prompt",
       text: entry ? turn.text.slice(entry.text_offset, entry.text_offset + entry.text_length) : turn.text,
-      command: (entry ?? turn.command).command,
+      command: prefix + (entry ?? turn.command).command,
       promptName: (entry ?? turn.command).prompt_name ?? null,
     });
   }, []);
@@ -880,6 +1026,21 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
 
   return (
     <TraceDrawerProvider value={traceDrawerApi}>
+      {clearTarget && clearTarget === chat.sessionId && (
+        <DeleteChatDialog
+          key={clearTarget}
+          resetConversation
+          teamId={teamId}
+          agentInstanceId={agentInstanceId}
+          sessionId={clearTarget}
+          label={chat.sessionTitle ?? clearTarget}
+          onClose={() => setClearTarget(null)}
+          onDeleted={() => {
+            setClearTarget(null);
+            if (new URLSearchParams(window.location.search).get("session") === clearTarget) startFresh();
+          }}
+        />
+      )}
       <div
         className={styles.page}
         data-shell-inset="none"
@@ -937,6 +1098,7 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
                         <SessionTitleEditor
                           key={chat.sessionId}
                           title={chat.sessionTitle}
+                          disabled={preparingFork}
                           onCommit={chat.commitTitle}
                         />
                       )}
@@ -962,7 +1124,7 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
                           {t("chatbot.conversationTokenUsage.total", { count: conversationTokens.total_tokens })}
                         </span>
                       )}
-                      {chat.sessionId && !chat.executionDisabled && (
+                      {!forkPending && chat.sessionId && !chat.executionDisabled && (
                         <Tooltip text={t("chatbot.newConversation")}>
                           <IconButton
                             variant="icon"
@@ -1030,7 +1192,7 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
                       </div>
                     ) : forkPending ? (
                       <div className={styles.forkNotice}>
-                        {forkStatus === "preparing" ? (
+                        {preparingFork ? (
                           <span role="status">
                             <Spinner size={18} decorative />
                             {t("chatbot.fork.preparing")}
@@ -1062,12 +1224,13 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
                         onRetryHitlAvailability={chat.retryHitlAvailability}
                         onRetryPendingMessage={chat.retryPendingMessage}
                         messages={chat.threadMessages}
+                        searchMatch={searchMatch}
                         sessionId={chat.sessionId}
                         sessionAttachments={chat.persistedAttachments}
                         hasAttachmentInventory={chat.hasAttachmentInventory}
                         forkAnchors={fork.anchors}
                         onFork={fork.fork}
-                        forkBusy={fork.busy}
+                        forkBusy={forkBusy}
                         pendingHitl={chat.pendingHitl}
                         pendingHitlTabs={chat.pendingHitlTabs}
                         onSelectHitlTab={chat.selectHitlTab}
@@ -1091,7 +1254,7 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
                       />
                     )}
                   </div>
-                  {showThread && (
+                  {showThread && !forkPending && (
                     <ConversationOutlineRail
                       turnIds={outlineTurnIds}
                       activeId={activeTurnId}
@@ -1106,14 +1269,14 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
                   {todoAnnouncement}
                 </span>
 
-                {todoPanelSessionId && todoSnapshot && hasRemainingTodos && (
+                {!forkPending && todoPanelSessionId && todoSnapshot && hasRemainingTodos && (
                   <div className={styles.todoPanelSlot}>
                     <AgentTodoPanel sessionId={todoPanelSessionId} todos={presentedTodos} />
                   </div>
                 )}
 
                 {showThread && (
-                  <div className={styles.inputOverlay} data-tour={selectedPromptAnchor}>
+                  <div className={styles.inputOverlay} data-tour={selectedPromptAnchor} inert={preparingFork}>
                     {!forkPending && (chat.historyUnavailable || chat.sessionUnavailable) && (
                       <p className={styles.conversationNotice} role="status">
                         {t("chatbot.historyUnavailable")}
@@ -1127,15 +1290,19 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
             </div>
           </div>
 
-          {!chat.sessionNotFound && (
+          {!chat.sessionNotFound && !forkPending && (
             <>
               {/* Capability side-panel slot — sibling of the left stack: its push
             drawer reflows the chat card, header included. */}
-              <CapabilitySidePanelHost
-                capabilityIds={forkPanelsPending ? [] : chat.capabilityIds}
-                activeKey={activeCapabilityKey}
-                onActiveKeyChange={handleCapabilityPanelChange}
-              />
+              <DiagramHistoryUrlContext.Provider
+                value={chat.sessionData ? (chat.sessionData.messages_url ?? null) : undefined}
+              >
+                <CapabilitySidePanelHost
+                  capabilityIds={panelCapabilityIds}
+                  activeKey={activeCapabilityKey}
+                  onActiveKeyChange={handleCapabilityPanelChange}
+                />
+              </DiagramHistoryUrlContext.Provider>
 
               <SkillDetailPanel
                 open={!!previewSkillName || activePushDrawer?.kind === "skill-file"}
@@ -1256,7 +1423,8 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
             {/* Launcher rail — page-root sibling of the body, outside the cards, at
             the far right. */}
             <ChatLauncherRail
-              capabilityIds={forkPanelsPending ? [] : chat.capabilityIds}
+              inert={preparingFork}
+              capabilityIds={forkPending ? [] : panelCapabilityIds}
               activeKey={activeCapabilityKey}
               onActiveKeyChange={handleCapabilityPanelChange}
               launchers={railLaunchers}

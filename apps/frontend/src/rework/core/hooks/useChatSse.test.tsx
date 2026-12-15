@@ -90,8 +90,10 @@ vi.mock("../../../security/KeycloakService", () => ({
 }));
 
 import { KeyCloakService } from "../../../security/KeycloakService";
+import { requestSidePanelOpen } from "../../features/capabilities/sidePanelOpenRequestSlice";
 import { groupTraceEntries } from "../../utils/traceUtils";
 import { toolFailureDetail } from "../../utils/toolFailureTrace";
+import { projectToolDetail } from "../../utils/toolDetailProjection";
 
 let prepareExecutionImpl: (args: unknown) => Promise<unknown> = async () => ({
   execute_stream_url: "/runtime/agents-v2/agents/execute/stream",
@@ -544,11 +546,16 @@ describe("useChatSse — send() ordering barrier and prepare-execution failure h
     const details = (messages: typeof latest.messages) =>
       groupTraceEntries(messages)
         .filter((entry) => entry.kind === "combo")
-        .map(toolFailureDetail);
+        .map((entry) => {
+          const failure = toolFailureDetail(entry);
+          return failure
+            ? { ...failure, request: projectToolDetail(entry, { content: "", payload: undefined }).request }
+            : null;
+        });
     const live = details(latest.messages);
     expect(live).toHaveLength(2);
     expect(live[0]).toMatchObject({
-      arguments: { document_uids: ["bad-id"] },
+      request: [{ label: "document_uids", value: ["bad-id"] }],
       errorKey: "rework.chatTrace.failure.authentication",
     });
     expect(live[1]).toBeNull();
@@ -894,6 +901,59 @@ describe("useChatSse — send() ordering barrier and prepare-execution failure h
     expect(final?.metadata?.model_call_usage).toBeUndefined();
     expect(final?.metadata?.token_usage?.total_tokens).toBe(107);
     expect(final?.metadata?.context_tokens).toBe(100);
+    fetchSpy.mockRestore();
+  });
+
+  it("keeps the draft when fresh preparation removes its selected diagram tool", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+    mount();
+    await act(async () => {
+      expect(
+        await latest.send("Edit this diagram", "session-1", undefined, {
+          technical_diagram: { diagram_id: "9f32801b-45d0-41c5-829d-a04d07757379", revision_id: "a".repeat(64) },
+        }),
+      ).toBe(false);
+    });
+    expect(onTurnStartedMock).not.toHaveBeenCalled();
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(onErrorMock).toHaveBeenCalledWith(expect.stringContaining("chatbot.diagramTargetUnavailable"));
+    fetchSpy.mockRestore();
+  });
+
+  it("opens the diagram drawer on the first published reply even after a draft tool result", async () => {
+    const diagram = {
+      type: "technical_diagram",
+      title: "Architecture",
+      diagram_id: "9f32801b-45d0-41c5-829d-a04d07757379",
+      revision_id: "a".repeat(64),
+    };
+    const response = (part: typeof diagram) =>
+      new Response(
+        [
+          { kind: "tool_result", call_id: "diagram-call", ui_parts: [part] },
+          { kind: "final", content: "Diagram ready", ui_parts: [part] },
+        ]
+          .map((event) => `data: ${JSON.stringify(event)}\n\n`)
+          .join(""),
+      );
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(response(diagram))
+      .mockResolvedValueOnce(response({ ...diagram, revision_id: "b".repeat(64) }));
+    mount();
+
+    await act(async () => {
+      await latest.send("Create a diagram", "session-1");
+    });
+    const openRequests = () => dispatchMock.mock.calls.filter(([action]) => requestSidePanelOpen.match(action));
+    expect(openRequests()).toEqual([
+      [requestSidePanelOpen({ capabilityId: "technical_diagram", widget: "technical_diagram" })],
+    ]);
+
+    await act(async () => {
+      await latest.send("Edit the diagram", "session-1");
+    });
+    expect(openRequests()).toHaveLength(1);
     fetchSpy.mockRestore();
   });
 
@@ -1657,7 +1717,7 @@ describe("useChatSse — send() ordering barrier and prepare-execution failure h
     prepareExecutionImpl = async () => ({
       execute_stream_url: "/runtime/agents-v2/agents/execute/stream",
       chat_controls: [],
-      capability_base_urls: {},
+      capability_base_urls: { document_access: "/runtime/document-access" },
       context_prompt_text: "session prompt",
       chat_default_profile_id: "default.chat.team",
       reasoning_enabled_model_ids: ["model__x__y"],
@@ -1677,7 +1737,7 @@ describe("useChatSse — send() ordering barrier and prepare-execution failure h
         "proceed",
         undefined,
         { selected_document_libraries_ids: ["lib-1"] },
-        { document_access: { library_tag_ids: ["lib-1"], document_uids: [] } },
+        { document_access: { library_tag_ids: ["lib-1"], document_uids: [] }, removed_tool: {} },
       );
     });
 

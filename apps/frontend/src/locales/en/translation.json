@@ -371,6 +371,27 @@
         "plainText": "Plain text"
       }
     },
+    "technical_diagram": {
+      "name": "Technical diagrams",
+      "description": "Create and revise native draw.io diagrams in chat.",
+      "panel": { "technical_diagram": { "title": "Diagrams", "launcher": "Diagrams" } },
+      "cardAria": "Technical diagram",
+      "openAction": "Open diagram",
+      "open": "Open diagram: {{title}}",
+      "tabs": "Diagrams in this conversation",
+      "tools": "Diagram controls",
+      "historical": "Earlier revision",
+      "latest": "Latest revision",
+      "zoomIn": "Zoom in",
+      "zoomOut": "Zoom out",
+      "fit": "Fit diagram",
+      "download": "Download diagram",
+      "formatDrawio": "Draw.io (.drawio)",
+      "formatPng": "PNG image (.png)",
+      "downloadError": "The diagram could not be downloaded.",
+      "loading": "Loading diagram...",
+      "unavailable": "This diagram revision is unavailable."
+    },
     "spreadsheet": {
       "name": "Generate an Excel file",
       "description": "Ability to create a downloadable Excel workbook with typed columns and totals.",
@@ -931,6 +952,7 @@
       "attachment": "Attachment"
     },
     "fork": {
+      "noReply": "Cannot branch from the latest reply. Check that the Branch action is available.",
       "action": "Branch from this reply",
       "branch": "Conversation branch",
       "preparing": "Preparing branch...",
@@ -951,8 +973,8 @@
       "citationAria": "Open source “{{name}}” ({{host}}) in a new tab"
     },
     "commandTurn": {
-      "open": "Open the prompt behind the /{{command}} command",
-      "openWithText": "Open the prompt behind the /{{command}} command, followed by “{{appended}}”",
+      "open": "Open the prompt behind the {{prefix}}{{command}} command",
+      "openWithText": "Open the prompt behind the {{prefix}}{{command}} command, followed by “{{appended}}”",
       "panelTitle": "Command prompt",
       "previewLoading": "Loading the prompt…",
       "previewEmpty": "This prompt is empty.",
@@ -964,22 +986,30 @@
         "team": "Team \"{{name}}\"",
         "teamFallback": "Team",
         "personal": "Personal space",
-        "platform": "Platform skills"
+        "platform": "Platform skills",
+        "actions": "Commands"
+      },
+      "actions": {
+        "new": "New conversation with the same agent",
+        "fork": "Branch from the latest reply",
+        "clear": "Delete this conversation and start over"
       },
       "loading": "Loading commands…",
-      "error": "The commands could not be loaded. Type / again to retry.",
+      "error": "The commands could not be loaded. Type / or $ again to retry.",
       "none": "No command yet. Add one to any of your personal prompts from the Prompts page. In a team, an editor can also add one to a team prompt.",
       "noMatch": "No command matches.",
       "runErrorSummary": "Could not run the command",
-      "runErrorDetail": "The prompt behind the /{{command}} command could not be read. Please try again in a moment.",
-      "runErrorStale": "The /{{command}} command is no longer available: its prompt was deleted or renamed, or it comes from another agent or team. Remove it from your message and choose it again.",
+      "runErrorDetail": "The prompt behind the {{command}} command could not be read. Please try again in a moment.",
+      "runErrorStale": "The {{command}} command is no longer available: its prompt was deleted or renamed, or it comes from another agent or team. Remove it from your message and choose it again.",
       "runErrorTooMany": "A message can hold at most {{limit}} prompt commands. Remove a few, then send again."
     },
-    "composerPlaceholder": "Ask your question, or type / for a command",
+    "composerPlaceholder": "Ask your question, or type / or $ for a command",
+    "diagramTargetUnavailable": "Diagram editing is no longer available for this conversation. Your message is still in the composer.",
     "steering": {
       "pending": "Waiting for the agent",
       "retry": "Retry pending message",
       "textOnly": "Only plain text can be sent during an active turn",
+      "waitForDiagram": "Wait for the current reply to finish before sending a message targeting this diagram.",
       "unavailable": "Could not send this message. Please try again.",
       "waiting": "Your previous message is starting its turn. Please wait."
     },
@@ -1073,9 +1103,6 @@
       "insertErrorDetail": "The prompt content could not be loaded. Please try again."
     },
     "attachments": {
-      "notice": "Attachment notice: {{name}}",
-      "documentTruncated": "Document partially available: some text was not stored when attached. {{agentsNicknameSingular}} cannot read the missing part or guarantee a complete answer.",
-      "previewTruncated": "Shortened preview: this display does not show all available content. This does not mean the document or tabular dataset is truncated.",
       "processingDone": "Done",
       "processingFailed": "Failed",
       "processingFast": "Fast processing",
@@ -1886,6 +1913,28 @@
     },
     "admin": {
       "conversationTraces": {
+        "personalSpace": "Personal space",
+        "personalSpaces": "Personal spaces",
+        "lastRecorded": "Last recording",
+        "lastError": "Last error",
+        "noRecordedError": "None",
+        "turns": "Turns",
+        "recordedTurns": "Number of recorded turns",
+        "perPage": "Per page",
+        "visibleRange_one": "Showing {{start, number}} to {{end, number}} of {{count, number}} conversation",
+        "visibleRange_other": "Showing {{start, number}} to {{end, number}} of {{count, number}} conversations",
+        "emptyCount": "0 conversations",
+        "selectAllMatching": "Select all matching conversations",
+        "selectionChanged": "The conversation count decreased. The selection was cleared.",
+        "selectionError": "Could not select the conversations. Try again.",
+        "selectionTooLarge": "Too many conversations to select. Narrow the filters and try again.",
+        "failures": {
+          "title": "Errors and blocks by turn",
+          "close": "Close errors and blocks by turn",
+          "unknownTurn": "Unnumbered turn",
+          "empty": "No errors or blocks recorded.",
+          "error": "Could not load errors and blocks by turn."
+        },
         "filtersLabel": "Trace filters",
         "searchLabel": "Search traces",
         "searchPlaceholder": "User, agent, conversation, error reference, or outcome",
@@ -1908,6 +1957,10 @@
           "masked": "Masked"
         },
         "outcomePicker": {
+          "errors": "Errors",
+          "normal": "Normal operation",
+          "unknown": "Undetermined status",
+          "selectAll": "Select all",
           "count_one": "{{count}} outcome",
           "count_other": "{{count}} outcomes",
           "all": "All outcomes",
@@ -1925,12 +1978,7 @@
         "deleteDiagnostics": "Delete diagnostics",
         "exportConversation": "Export conversation",
         "exportSelected": "Export selected",
-        "exportAll": "Export all",
-        "exportAllTitle": "Export all matching conversations",
-        "exportAllHelp": "Download trace evidence for every conversation matching the current time range and filters, across all pages.",
-        "exportAllFinding": "Finding matching conversations...",
         "exportAllProgress": "{{done, number}} of {{total, number}} conversations prepared...",
-        "exportAllEmpty": "No conversations currently match these filters. Refresh the list and try again.",
         "exportAllTooLarge": "The export exceeds {{limit, number}} MiB. Choose a shorter time range or add filters and try again.",
         "exportAllSingleTooLarge": "Conversation {{sessionId}} exceeds the export limit. Narrow the filters to export the other conversations.",
         "exportAllSingleTimeout": "Exporting conversation {{sessionId}} timed out. Try again or narrow the filters to export the other conversations.",
@@ -2010,6 +2058,7 @@
         "overviewTeam": "Team",
         "overviewAgent": "Agent",
         "agentInstanceId": "Agent instance ID",
+        "agentIdLabel": "Agent ID:",
         "overviewKind": "Agent kind {{kind}}",
         "userId": "User ID",
         "contact": {
@@ -2053,7 +2102,8 @@
         },
         "traceId": "Trace ID",
         "spanId": "Span ID",
-        "callIds": "Call identifiers",
+        "callIds": "Call IDs ({{count}})",
+        "unidentifiedCall": "Unidentified call",
         "callId": "call ID",
         "notFound": "This conversation trace is unavailable.",
         "inspectorError": "The conversation trace could not be loaded.",
@@ -2061,10 +2111,10 @@
         "localAccess": "Local content access",
         "savedHistory": "Saved history",
         "historyMasked": "This turn has no active consent for support to read its saved content.",
-        "viewHistory": "View saved history",
-        "hideHistory": "Hide saved history",
         "historyLoading": "Loading saved history...",
+        "historyMore": "Show more messages",
         "historyUnavailable": "Saved history is unavailable.",
+        "historyRecordedAt": "Recorded on {{date}} at {{time}}",
         "access": {
           "masked": "Masked",
           "shared": "Shared",
@@ -2112,6 +2162,9 @@
           "http": "HTTP",
           "tabs": "Tool evidence tabs",
           "input": "Tool input",
+          "originalArguments": "Original arguments",
+          "sentArguments": "Sent arguments",
+          "effectiveArgumentsUnavailable": "The arguments could not be extracted from this HTTP capture.",
           "output": "Actual tool output",
           "modelResult": "Result sent to the model",
           "masked": "This tool evidence falls outside the shared content cutoff.",
@@ -2171,12 +2224,31 @@
         },
         "http": {
           "evidenceTitle": "Model call evidence",
+          "infoTab": "Information",
           "langchainTab": "LangChain",
           "title": "Model HTTP exchange",
-          "exchangeTab": "HTTP exchange",
+          "exchangeTab": "HTTP",
           "sseTab": "SSE stream",
           "evidenceTabs": "Model call evidence",
-          "modelCall": "Model call",
+          "modelCall": "LLM call",
+          "turnNumber": "Turn {{number}}",
+          "turnStart": "Turn start",
+          "callDuration": "Call duration",
+          "llmGap": "Gap between LLM calls",
+          "unknownValue": "Unavailable",
+          "capture": "Capture",
+          "captureValue": {
+            "complete": "Complete",
+            "partial": "Incomplete",
+            "unavailable": "Unavailable"
+          },
+          "captureDetails": "Capture details",
+          "missingHttp": "Part of the HTTP exchange was not retained.",
+          "missingResponseBody": "Reading the response body was interrupted.",
+          "missingResponseHeaders": "No response headers received.",
+          "missingHttpEvidence": "HTTP exchange not retained.",
+          "missingLangchain": "Part of the LangChain capture was not retained.",
+          "missingLangchainEvidence": "LangChain capture unavailable.",
           "attempt": "Attempt {{number}}",
           "noStatus": "No response headers",
           "model": "Effective model",
@@ -2184,7 +2256,7 @@
           "duration": "HTTP duration",
           "failureStage": "Failure stage",
           "noFailure": "None recorded",
-          "release": "Fred release",
+          "release": "Platform release",
           "checkpointStatus": "Turn checkpoint",
           "checkpoint": {
             "persisted": "Checkpoint saved",
@@ -2201,11 +2273,15 @@
           "hide": "Hide HTTP exchange",
           "toolRequest": "HTTP request",
           "toolResponse": "HTTP response",
-          "request": "Provider request",
+          "request": "HTTP request",
           "response": "Provider response",
           "headers": "Diagnostic headers",
-          "downloadOriginal": "Download recorded bytes",
+          "downloadOriginal": "Download",
+          "downloadBody": "Download recorded HTTP body",
           "downloadPage": "Download this page",
+          "openSse": "Open SSE stream",
+          "showRawStream": "Raw stream",
+          "hideRawStream": "Hide raw stream",
           "decodedBody": "Decoded response body",
           "bodyRange": "Bytes {{first, number}}-{{last, number}} of {{total, number}}",
           "bodyPages": "{{body}} pages",
@@ -2251,20 +2327,33 @@
           "releaseAttempt": "Fred {{release}} / attempt {{attempt}}"
         },
         "sse": {
-          "title": "SSE timeline",
-          "provider": "Provider to Fred",
-          "outgoing": "Fred to client",
+          "title": "Stream timeline",
+          "provider": "Provider",
+          "outgoing": "Interface",
+          "legend": "SSE legend",
+          "relayP95": "Relay latency P95",
+          "relayUnavailable": "Unavailable",
+          "relayUnavailableReason": "This capture contains no relay latency measurements.",
+          "relayMeasuredHint": "Time between receiving a provider fragment and sending it from the server.",
+          "relaySamples_one": "{{count}} pair measured",
+          "relaySamples_other": "{{count}} pairs measured",
+          "relaySampled": "{{count}} of {{total}} pairs measured",
+          "relayDistribution": "Distribution",
+          "relayDistributionTitle": "Relay latency distribution",
+          "relayMinimum": "Minimum",
+          "relayMedian": "Median",
+          "relayMaximum": "Maximum",
+          "relayBuckets": "Distribution of measured pairs by latency",
+          "relayDelayColumn": "Latency (ms)",
+          "selectedFrame": "{{source}} - {{frame}}",
           "unavailable": "No SSE timeline is available for this turn.",
           "loading": "Loading SSE evidence...",
           "turnElapsed": "Turn clock spans {{duration}}",
           "fit": "Fit data events",
-          "reset": "Reset zoom",
-          "frameCount": "Frames {{count}}",
-          "markerCount": "Markers shown {{count}}",
-          "headersAt": "Headers at {{time}}",
-          "headersUnavailable": "Recorded headers are unavailable.",
-          "headersMasked": "Reading headers requires consent for this part of the turn.",
-          "headersEmpty": "No diagnostic headers were present.",
+          "frameCount_one": "{{count}} recorded frame",
+          "frameCount_other": "{{count}} recorded frames",
+          "markerCount_one": "{{count}} recorded marker",
+          "markerCount_other": "{{count}} recorded markers",
           "lastAt": "Last frame at {{time}}",
           "gap": "Longest silence {{duration}}",
           "ended": "{{reason}} at {{time}}",
@@ -2279,10 +2368,18 @@
           "windowBounds": "{{start}} to {{end}}",
           "dragWindowHelp": "Drag the edges to resize or the middle to pan. The arrow keys work on each control.",
           "frame": "SSE frame content",
-          "viewRaw": "View original frame",
+          "loadingFrame": "Loading the selected frame...",
+          "viewRaw": "View raw",
           "viewJson": "View JSON",
+          "rawFrame": "Raw SSE",
           "download": "Download original frame",
           "masked": "Reading the original frame requires consent for this part of the turn.",
+          "streamHeaders": "Stream headers",
+          "headersFrom": "{{source}} at {{time}}",
+          "previousHeaders": "Previous header capture",
+          "nextHeaders": "Next header capture",
+          "headersUnavailable": "Recorded headers are unavailable.",
+          "headersEmpty": "No diagnostic headers were present.",
           "frameUnavailable": "The original frame is unavailable.",
           "availability": {
             "captured": "Captured",
@@ -2335,11 +2432,49 @@
         "storageUsage": "Storage usage",
         "pageCount_one": "{{count}} conversation on this page",
         "pageCount_other": "{{count}} conversations on this page",
+        "information": "Information",
+        "captureDetails": "Capture details",
+        "inspectionViews": "Inspector views",
+        "callDetails": "Call details",
+        "turnDetails": "Turn details",
+        "overviewConversation": "Conversation",
+        "overviewTitle": "User, team and {{agent}}",
+        "turnCount_one": "{{count}} turn",
+        "turnCount_other": "{{count}} turns",
+        "timing": {
+          "title": "Timeline",
+          "turnStart": "Turn start",
+          "turnEnd": "Turn end",
+          "turnDuration": "Turn duration",
+          "start": "Start",
+          "end": "End",
+          "duration": "Duration",
+          "llmGap": "Gap between LLM calls",
+          "measure": "Duration / gap",
+          "noCalls": "No call timing was captured.",
+          "unavailable": "Unavailable",
+          "llm": "LLM",
+          "tool": "Tool",
+          "modelCall": "LLM call",
+          "phases": "Provider stream phases",
+          "silence": "Silence",
+          "reasoning": "Reasoning",
+          "text": "Final response",
+          "firstTextLabel": "First text",
+          "firstText": "Received",
+          "firstOutgoing": "Sent",
+          "relativeTime": "Relative time",
+          "streamClock": "Stream clock",
+          "wallClock": "Turn clock",
+          "loadingPhases": "Loading stream phases...",
+          "phasesUnavailable": "Open SSE stream for frame timings."
+        },
         "callTree": "Turns and calls",
         "fullscreen": {
           "enter": "View {{label}} fullscreen",
           "exit": "Exit fullscreen",
           "text": "Text",
+          "wrapLines": "Wrap lines",
           "error": "Fullscreen is unavailable in this browser window."
         },
         "toggleTurnCalls": "Toggle calls for {{turn}}",
@@ -2348,7 +2483,6 @@
         "loadingCalls": "Loading calls...",
         "callsUnavailable": "Some call metadata could not be loaded.",
         "callPages": "Call pages",
-        "jumpToFailedCall": "Go to last failed model call",
         "maskedEvidence": "Content is masked",
         "masking": {
           "loading": "Loading masked evidence...",
@@ -2437,11 +2571,17 @@
           "capability": "Feature",
           "enabledTeams": "Access",
           "defaultOn": "Enabled for all",
+          "agentDefault": "Auto-add",
           "health": "Health",
           "reasoning": "Reasoning",
           "actions": "Actions",
           "settings": "Settings"
         },
+        "agentDefaultLabel": "Require {{name}} on eligible agents",
+        "agentDefaultHint": "Require this tool on agents in spaces where it is available. Turning off auto-add restores manual selection.",
+        "agentDefaultEnabled": "Auto-add enabled for {{name}}",
+        "agentDefaultDisabled": "Auto-add disabled for {{name}}",
+        "agentDefaultError": "Could not update auto-add",
         "enabledTeams": {
           "teams_one": "{{count}} team",
           "teams_other": "{{count}} teams",
@@ -3619,6 +3759,12 @@
       "awaitingConfirmation": "awaiting confirmation…",
       "cancelledByUser": "cancelled by the user",
       "details": "Details",
+      "documentReadStep": {
+        "start": "Starts reading",
+        "passage": "Reads a passage",
+        "otherPassage": "Reads another passage",
+        "readAgain": "Passage already read"
+      },
       "documents_one": "{{count}} document",
       "documents_other": "{{count}} documents",
       "executionTime": "Execution time: {{duration}}",
@@ -3633,6 +3779,8 @@
       "rows_other": "{{count}} rows",
       "running": "running…",
       "show": "Show the agent's reasoning and tool calls",
+      "showMore_one": "Show {{count}} more item",
+      "showMore_other": "Show {{count}} more items",
       "copyFullResponse": "The response copy button copies the complete recorded response.",
       "sqlQuery": "Query:",
       "sqlResponse": "Response:",
@@ -3678,8 +3826,6 @@
         "categorical": "Category",
         "showCatalogPreview": "Show first 20 lines",
         "showFullCatalog": "Show all",
-        "showMore_one": "Show {{count}} more item",
-        "showMore_other": "Show {{count}} more items",
         "tableNumber": "Table {{number}}",
         "tablesHeading_one": "Table and columns",
         "tablesHeading_other": "{{count}} tables and columns",
@@ -3691,6 +3837,28 @@
         "success": "Success",
         "unavailable": "Unavailable",
         "unknown": "Unknown"
+      },
+      "toolDetail": {
+        "request": "Request",
+        "result": "Result",
+        "preview": "Preview",
+        "messages": {
+          "cancelled": "You cancelled this call before it ran.",
+          "emptyDocument": "The document contains no readable text.",
+          "emptyExtraction": "The tool found no items matching the request in the processed text.",
+          "emptyPostgresCatalog": "The catalog returned no tables.",
+          "emptyPostgresRows": "The query returned no rows.",
+          "endOfDocument": "End of document reached.",
+          "extractionLimited": "The tool processed the beginning and the end of the document. Some middle content may have been skipped.",
+          "noPassages": "No passages were returned for this search.",
+          "noResultDetails": "No displayable result details were recorded for this call.",
+          "pending": "The result will appear here when the call finishes.",
+          "presentationPending": "The presentation still needs to be built.",
+          "presentationPlan": "The tool proposed a presentation outline.",
+          "presentationUnchanged": "The presentation stayed the same.",
+          "unavailable": "This call has no result because the request could not be resumed.",
+          "unknown": "The conversation history does not say whether this call finished."
+        }
       },
       "toolLabels": {
         "platform": {
@@ -3707,7 +3875,14 @@
             "search": "Searching data"
           },
           "text": {
-            "search_documents_using_vectorization": "Searching documents"
+            "search_documents_using_vectorization": "Searching documents",
+            "knowledge_search": "Searching the document collection",
+            "knowledge_similarity_search": "Finding similar passages",
+            "similarity_search": "Finding similar passages",
+            "get_document_chunks_ordered": "Reading document passages in order",
+            "get_visual_evidence_artifact": "Retrieving a document image",
+            "rerank_documents": "Reordering search results",
+            "test_post_success": "Checking the text service response"
           },
           "opensearchOps": {
             "os_health": "Checking OpenSearch health",
@@ -3743,6 +3918,25 @@
             "prometheus_labels": "Listing Prometheus labels",
             "prometheus_label_values": "Listing values of a Prometheus label",
             "prometheus_targets": "Checking Prometheus scrape targets"
+          },
+          "resources": {
+            "write_report": "Saving a report in a library",
+            "get_resource_creation_schema": "Reading the resource creation schema",
+            "create_resource": "Creating a resource",
+            "update_resource": "Updating a resource",
+            "get_resource": "Reading resource details",
+            "list_resources_by_kind": "Listing resources",
+            "delete_resource": "Deleting a resource",
+            "list_tags": "Listing libraries",
+            "get_tag": "Reading library details",
+            "list_tag_members": "Listing library members",
+            "create_tag": "Creating a library",
+            "update_tag": "Updating a library",
+            "delete_tag": "Deleting a library",
+            "share_tag": "Granting library access",
+            "unshare_tag": "Removing library access",
+            "resolve_document_scope": "Checking document scope",
+            "get_tag_corpus_type_stats": "Counting documents in the library"
           }
         },
         "capabilities": {
@@ -3758,7 +3952,9 @@
             "read_document": "Reading a document",
             "summarize_document": "Summarizing a document",
             "extract_from_document": "Extracting information from a document",
-            "find_similar_passages": "Finding similar passages"
+            "find_similar_passages": "Finding similar passages",
+            "read_image": "Inspecting an image",
+            "traces_summarize_conversation": "Summarizing the conversation"
           },
           "writableDocument": {
             "open_writable_document": "Opening a Word document",
@@ -3784,6 +3980,7 @@
           },
           "pptFiller": {
             "list_images_in_folder": "Finding images for a PowerPoint presentation",
+            "list_presentation_images": "Finding images for a PowerPoint presentation",
             "fill_ppt_template": "Creating a PowerPoint presentation",
             "build_presentation": "Creating a PowerPoint presentation"
           },
@@ -3797,6 +3994,12 @@
           "platformOps": {
             "postgres_list_tables": "Reviewing available data",
             "postgres_run_query": "Reading database data"
+          },
+          "artifact": {
+            "create_spreadsheet": "Creating an Excel workbook",
+            "create_technical_diagram": "Creating a technical diagram",
+            "inspect_technical_diagram": "Inspecting a technical diagram",
+            "edit_technical_diagram": "Editing a technical diagram"
           }
         },
         "deep": {
@@ -3809,7 +4012,13 @@
           "execute": "Running a command",
           "concat_files": "Combining files",
           "task": "Delegating work to an assistant",
-          "write_todos": "Updating the plan"
+          "write_todos": "Updating the plan",
+          "read_file_page": "Reading a file excerpt",
+          "delete": "Deleting a workspace item",
+          "delete_file": "Deleting a file",
+          "upload_file": "Adding a file to the workspace",
+          "download_file": "Retrieving a workspace file",
+          "stat_file_or_directory": "Reading file information"
         },
         "skills": {
           "load_skill": "Loading instructions",
@@ -3899,6 +4108,10 @@
       },
       "prompts": {
         "title": "Community prompts",
+        "popularTitle": "Most used prompts",
+        "popularEmpty": "No prompt has been used yet.",
+        "popularUses_one": "{{count}} use",
+        "popularUses_other": "{{count}} uses",
         "searchPlaceholder": "Search a prompt...",
         "clearSearch": "Clear search",
         "loading": "Loading prompts...",
@@ -4072,6 +4285,11 @@
         "trending": "Trending"
       },
       "responsible": {
+        "inactiveConversations_one": "{{count}} inactive conversation",
+        "inactiveConversations_other": "{{count}} inactive conversations",
+        "inactiveCaption": "for more than {{count}} days",
+        "tokensCaption": "used in the last {{count}} days",
+        "footprintCaption": "estimated footprint of your conversations",
         "title": "Responsible AI",
         "footprintInfo": {
           "aria": "How is this estimate calculated?",
@@ -4113,6 +4331,8 @@
       },
       "search": {
         "placeholder": "Search agents, teams, prompts…",
+        "placeholderShort": "Search agents, prompts...",
+        "placeholderSmall": "Search...",
         "empty": "No results.",
         "groups": {
           "agents": "Agents",
@@ -4123,6 +4343,7 @@
       "recentAgents": {
         "title": "Recently used agents",
         "suggestedTitle": "Agents available to you",
+        "yourAgents": "Your {{agentsNicknamePlural}}",
         "loading": "Loading agents...",
         "error": "Agents could not be loaded.",
         "retry": "Retry",
@@ -4155,9 +4376,15 @@
         "deltaDown": "▼ {{pct}}% ({{abs}})",
         "deltaFlat": "flat",
         "vsPrevious": "vs previous period",
-        "periodCaption": "over the last {{count}} days"
+        "periodCaption": "over the last {{count}} days",
+        "usageTitle": "Usage",
+        "usageLegend": "Tokens used per day",
+        "consumptionTitle": "Consumption",
+        "tokens": "Tokens"
       },
       "advanced": {
+        "welcome": "Welcome to {{siteDisplayName}}",
+        "welcomeNamed": "{{name}}, welcome to {{siteDisplayName}}",
         "featuredTitle": "Featured",
         "pause": "Pause the rotation",
         "play": "Resume the rotation",
@@ -4170,8 +4397,8 @@
         "chatWith": "Chat with {{name}}",
         "highlightsTitle": "What it does for you",
         "allAgents": "All agents",
-        "askTitle": "A question? Ask the agent: {{name}}",
-        "askPlaceholder": "Ask {{name}} anything…",
+        "askTitle": "Get started with {{name}}",
+        "askPlaceholder": "Ask your question...",
         "askLabel": "Your question to {{name}}",
         "askHint": "Your question opens a new conversation with {{name}}, who answers it right away."
       }
@@ -4491,6 +4718,9 @@
         "answering": "Answer in progress",
         "awaitingInput": "Awaiting reply",
         "deleteDialog": {
+          "resetTitle": "Reset this conversation?",
+          "resetMessage": "This deletes {{name}}, including its history, checkpoints, attachments and generated files, according to your space's retention policy. You cannot undo this action.",
+          "resetConfirm": "Delete and start over",
           "checkingConsent": "Checking whether this conversation is shared with support...",
           "consentError": "Could not check whether this conversation is shared. Try again.",
           "consentChanged": "The diagnostics shared with support have changed. Review the current options before confirming again.",
@@ -4509,6 +4739,33 @@
         },
         "emptyManaged": "No conversations yet. Start a new chat with a managed {{agentsNicknameSingular}}.",
         "groupByAgent": "Group by {{agentsNicknameSingular}}",
+        "search": {
+          "title": "Search conversations",
+          "field": "Text to search for",
+          "placeholder": "Search your messages and replies",
+          "hint": "Find a passage in your conversations.",
+          "loading": "Searching...",
+          "loadingMore": "Preparing more results...",
+          "error": "Search failed. Try again.",
+          "timeout": "The search reached its time limit. Try again to continue.",
+          "partial": "Some conversation history in this space is unavailable.",
+          "noMatches": "No conversations match your search.",
+          "results": "Matching conversations",
+          "matchCount_one": "{{count}} matching conversation",
+          "matchCount_other": "{{count}} matching conversations",
+          "addedCount_one": "{{count}} new conversation found",
+          "addedCount_other": "{{count}} new conversations found",
+          "messageCount_one": "{{count}} matching message",
+          "messageCount_other": "{{count}} matching messages",
+          "untitled": "Untitled conversation",
+          "author": {
+            "user": "You",
+            "assistant": "Reply"
+          },
+          "retry": "Try again",
+          "more": "Show more results",
+          "end": "All results are shown."
+        },
         "openConversation": "Open",
         "loading": "Loading...",
         "title": "Chat",
@@ -5105,6 +5362,9 @@
         "advancedSettings": "Advanced settings",
         "capabilities": {
           "header": "Turn on capabilities for your agent",
+          "inheritedHint": "Required by the platform. You can edit its settings.",
+          "platformDefaultHint": "The platform enables this capability by default.",
+          "requiredSection": "Required by the platform",
           "learnMore": "Learn more",
           "viewToggle": {
             "advanced": "Advanced",
@@ -5226,7 +5486,7 @@
             "description": "Description"
           },
           "capabilitiesHeading": "Recommended capabilities",
-          "noCapabilities": "No capability recommended: the agent will answer from its instructions alone.",
+          "noCapabilities": "No additional tools recommended.",
           "selectHint": "Select the assistant's proposals you want to apply.",
           "applyHint": "Apply fills in only the ticked items; ticked capabilities replace the current selection. Nothing is saved until you save the agent.",
           "overwrite": {
@@ -5467,6 +5727,10 @@
       "home": {
         "title": "Home page",
         "layoutLabel": "Home page offered to users",
+        "showTrends": "Show most used prompts on the home page",
+        "showTrendsHint": "Adds the \"Trends\" tab, which ranks the most used published prompts. Turned off, the tab and its shortcut disappear.",
+        "showResponsibleAi": "Show the responsible AI section on the home page",
+        "showResponsibleAiHint": "Shows each user their inactive conversations to clean up, the tokens they used and the estimated footprint of their exchanges. Turned off, the section disappears from both home pages.",
         "layouts": {
           "classic": "Simple home",
           "advanced": "Advanced home"
@@ -5506,7 +5770,13 @@
         "loadFailed": "Could not load the home page settings. Reload the page.",
         "subtitle": "Choose the home page offered to every user and the agents it features. Saved for the whole platform.",
         "unavailableHint": "Hidden from users: agent disabled, suspended or outside the default teams.",
-        "unsaved": "Unsaved changes"
+        "unsaved": "Unsaved changes",
+        "leaveDialog": {
+          "title": "Leave without saving?",
+          "message": "Your home page changes are not saved. If you leave this page, they will be lost.",
+          "confirm": "Leave",
+          "cancel": "Stay"
+        }
       },
       "tutorial": {
         "title": "Offer the platform guide automatically",
@@ -6410,11 +6680,11 @@
         },
         "home": {
           "title": "Home",
-          "body": "Your starting point: the agents you used recently and a search to quickly find an agent or a team."
+          "body": "Find your {{agentsNicknamePlural}}, search, and, when available, a field to ask a question directly."
         },
         "marketplace": {
           "title": "Marketplace",
-          "body": "The platform's catalog. Browse open teams to join them, and discover the agents and prompts other teams have published so you can reuse them in yours."
+          "body": "Browse open teams, published {{agentsNicknamePlural}} and prompts. Find the most used prompts in the prompt catalog."
         },
         "help": {
           "title": "Help Center",
@@ -6430,7 +6700,7 @@
       "chat": {
         "composer": {
           "title": "Ask your question",
-          "body": "Write your request as you would to a colleague: the more precise it is (context, expected format), the better the answer. You can also dictate it with the microphone. Type / to insert one of your team's prompt commands or one of the agent's skills: a ready-made procedure."
+          "body": "Write your request as you would to a colleague: the more precise it is (context, expected format), the better the answer. You can also dictate it with the microphone. Type / or $ to insert one of your team's prompt commands or one of the agent's skills: a ready-made procedure."
         },
         "actions": {
           "title": "Add context",
@@ -6506,11 +6776,11 @@
         },
         "fork": {
           "title": "Branch from a reply",
-          "body": "Use Branch to continue from this reply in a new conversation. The branch keeps the context, available attachments sent by then, and eligible Office exports."
+          "body": "Choose Branch on a reply or use /fork to branch from the latest one. You can send messages again after the context, available attachments and eligible Office exports are copied."
         },
         "trace": {
           "title": "How the agent worked",
-          "body": "Under each answer, expand this summary to see the reasoning and the tools called. Click a step to see its details."
+          "body": "Under each answer, expand this summary to see the reasoning and the tools called. When a document is read in parts, each reading step shows whether it starts the read, visits another passage, or reads the same passage again. Select a tool call to see what the tool was asked to do and what it returned."
         },
         "title": {
           "title": "Rename the conversation",
@@ -6518,11 +6788,11 @@
         },
         "typeSlash": {
           "title": "Commands and skills",
-          "body": "Type / in the input field to open the command list."
+          "body": "Type / or $ in the input field to open the command list."
         },
         "menu": {
           "title": "The command list",
-          "body": "It gathers the team's prompts, yours and, under \"Platform skills\", the agent's skills. Pick one with ↑/↓ then Enter, or keep typing to filter."
+          "body": "Prompts and skills are added to your message. With /, selecting /new, /fork or /clear under Commands runs it immediately. Deletion requires confirmation."
         },
         "skill": {
           "title": "Use a skill",
@@ -6530,7 +6800,7 @@
         },
         "send": {
           "title": "Send",
-          "body": "The chosen skill or command shows as a tag in your message; click it to review its content. Add your request and send: the agent follows the procedure."
+          "body": "Click the prompt or skill label to review its content. Add your request and send the message."
         }
       },
       "pending": {
@@ -6553,7 +6823,7 @@
         },
         "prompts": {
           "title": "Shared prompts",
-          "body": "The team's prompts. Those with a command start when you type / in the team's conversations."
+          "body": "The team's prompts. Those with a command start when you type / or $ in the team's conversations."
         },
         "wiki": {
           "title": "Wiki",
@@ -6562,6 +6832,10 @@
         "conversations": {
           "title": "Your conversations",
           "body": "Your recent conversations with this team's agents, to pick up an exchange where you left it."
+        },
+        "conversationSearch": {
+          "title": "Search conversations",
+          "body": "Use the magnifying glass to find text in your messages and replies in this space. Matching text appears in bold. Select a result to open the message. The next group is prepared automatically."
         },
         "settings": {
           "title": "Members and settings",
@@ -6643,7 +6917,7 @@
         },
         "capabilities": {
           "title": "Basic capabilities",
-          "body": "Turn on only what the agent needs: Attachments to read the conversation's files, Team documents to search its resources... A greyed-out capability is not enabled for your space. Can't find a capability? \"Advanced\" lists them all. Then click Next or open the Commitments tab."
+          "body": "Turn on only what the agent needs: Attachments to read the conversation's files, Team documents to search its resources... Capabilities required by the platform stay active. You can edit their settings. Can't find a capability? \"Advanced\" lists them all. Then click Next or open the Commitments tab."
         },
         "goHome": {
           "title": "Head home",
@@ -6695,7 +6969,7 @@
         },
         "intro": {
           "title": "Prompts and skills: what are they?",
-          "body": "A prompt is a ready-made request you save to reuse: \"Proofread this text\", \"Summarize in 5 points\"... With a command, you start it by typing / in a conversation. A skill is a procedure the platform gives some agents. Before starting, make sure you can open a conversation from your personal space. Then create your first prompt."
+          "body": "A prompt is a ready-made request you save to reuse: \"Proofread this text\", \"Summarize in 5 points\"... With a command, you start it by typing / or $ in a conversation. A skill is a procedure the platform gives some agents. Before starting, make sure you can open a conversation from your personal space. Then create your first prompt."
         },
         "goHome": {
           "title": "Head home",
@@ -6719,11 +6993,11 @@
         },
         "typeSlash": {
           "title": "Open the command menu",
-          "body": "Type / in the message field to see your commands."
+          "body": "Type / or $ in the message field to see your commands."
         },
         "selectPrompt": {
           "title": "Select your proofreading prompt",
-          "body": "Choose a prompt from the / menu. Use the highlighted command to try the prompt you just saved. You can also click Next to see the example text."
+          "body": "Choose a prompt from the command menu. Use the highlighted command to try the prompt you just saved. You can also click Next to see the example text."
         },
         "sendExample": {
           "title": "Send a text to proofread",
@@ -6739,7 +7013,7 @@
           "title": "Read the result",
           "body": "Compare the corrected text with the original. Your saved prompt supplied the proofreading instructions. Use the same command in another conversation to proofread a different text."
         },
-        "commandHelp": "Enter a command so you can select this prompt from the / menu in the demo.",
+        "commandHelp": "Enter a command so you can select this prompt from the command menu in the demo.",
         "form": {
           "title": "Your first prompt",
           "body": "Fill in the form, then click Create or use Next to find the button. Use proofread as the command, or choose another short name if it is already taken.",
@@ -6769,10 +7043,18 @@
       },
       "conversation-traces": {
         "label": "Conversation traces",
-        "summary": "Understand content block outcomes in the technical console.",
+        "summary": "Browse outcomes and errors by turn in the technical console.",
         "outcomes": {
-          "title": "Identify the code for a content block",
-          "body": "Content blocked 400 and Content blocked 422 show the confirmed provider response status. When the evidence does not identify a code, the console shows Content blocked."
+          "title": "Filter outcomes and read errors",
+          "body": "In the Result filter, check Errors or Normal operation to select a group. Hover over an error or block badge to see events by turn. Last error shows the start of the latest failed, interrupted, or blocked turn. Select its heading to sort the conversations."
+        },
+        "open": {
+          "title": "Open a conversation trace",
+          "body": "Select a conversation to open its inspector."
+        },
+        "inspect": {
+          "title": "Replay a conversation or inspect a call",
+          "body": "Select a turn, model call or tool in the left pane. Switch between Conversation and Details to view the recorded chat, timing or captured payloads. Under Input / output, switch from original to sent arguments when an MCP capture is available. In the SSE stream, open Distribution next to P95 to explore the measured delays."
         }
       },
       "wiki": {

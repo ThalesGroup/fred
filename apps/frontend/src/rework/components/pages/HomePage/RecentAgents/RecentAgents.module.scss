@@ -27,9 +27,22 @@
 
 .head {
   display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--spacing-s);
+  width: 100%;
+  color: var(--on-surface-retreat);
+}
+
+.heading {
+  display: flex;
   align-items: center;
   gap: var(--spacing-xs);
-  color: var(--on-surface-retreat);
+}
+
+.search {
+  width: calc((100% - var(--spacing-s)) / 2);
+  min-width: 0;
 }
 
 .title {
@@ -38,27 +51,35 @@
   font: var(--font-body-medium);
 }
 
-/* Horizontal launcher row; wraps rather than overflowing on narrow viewports.
- * 12px gap between tiles, per spec. */
+$tile-width: 220px;
+$tile-gap: 12px;
+$two-tiles: 2 * $tile-width + $tile-gap;
+$three-tiles: 3 * $tile-width + 2 * $tile-gap;
+
+.section[data-variant="compact"] .head {
+  justify-content: center;
+  text-align: center;
+}
+
 .row {
-  --cols: 3;
+  --row-width: #{$three-tiles};
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
-  gap: 12px;
-
-  /* Explicit width from the column count (2 → 2, 4 → 2 + 2, 5 → 3 + 2): a
-   * fit-content row would shrink to its tiles' text and stack them. */
-  width: calc(var(--cols) * 220px + (var(--cols) - 1) * 12px);
-  max-width: 100%;
+  gap: $tile-gap;
+  width: min(100%, var(--row-width));
 
   &[data-count="1"] {
-    --cols: 1;
+    --row-width: #{$tile-width};
   }
 
   &[data-count="2"],
   &[data-count="4"] {
-    --cols: 2;
+    --row-width: #{$two-tiles};
+  }
+
+  > * {
+    flex: 0 0 min(100%, #{$tile-width});
   }
 }
 
@@ -78,28 +99,21 @@
 
 /* Rows of three equal cards; an incomplete last row is centered (5 → 3 + 2). */
 .grid {
-  --gap: var(--spacing-s);
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: var(--gap);
+  --agent-role-lines: 2;
+  --agent-description-lines: 4;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--spacing-s);
   width: 100%;
 
   /* Same minimum height as the team agents page grid. */
   > * {
-    flex: 0 0 calc((100% - 2 * var(--gap)) / 3);
     min-height: 200px;
   }
 }
 
-@media (max-width: 900px) {
-  .grid > * {
-    flex-basis: calc((100% - var(--gap)) / 2);
-  }
-}
-
-@media (max-width: 600px) {
-  .grid > * {
-    flex-basis: 100%;
+@media (max-width: 950px) {
+  .grid {
+    grid-template-columns: 1fr;
   }
 }

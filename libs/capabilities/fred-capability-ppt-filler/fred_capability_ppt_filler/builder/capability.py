@@ -63,6 +63,8 @@ from langchain.agents.middleware.types import ModelRequest, ModelResponse
 from langchain_core.messages import BaseMessage, SystemMessage, ToolMessage
 from langchain_core.tools import BaseTool, StructuredTool
 from pydantic import BaseModel, Field, computed_field, model_validator
+from sqlalchemy.ext.asyncio import AsyncConnection
+from sqlalchemy.sql import Select
 
 from fred_capability_ppt_filler.builder import analysis_job
 from fred_capability_ppt_filler.builder.analysis import (
@@ -93,7 +95,11 @@ from fred_capability_ppt_filler.builder.analysis_job import (
 )
 from fred_capability_ppt_filler.builder.assign import VarietyCheck
 from fred_capability_ppt_filler.builder.builtin import builtin_template, sha256_of
-from fred_capability_ppt_filler.builder.deck_plans import DeckPlanRow
+from fred_capability_ppt_filler.builder.deck_plans import (
+    DeckPlanPayloadRow,
+    DeckPlanRow,
+    copy_plan_payloads,
+)
 from fred_capability_ppt_filler.builder.image_library import (
     CATALOG_FILE,
     IMAGES_SLOT,
@@ -969,10 +975,12 @@ _TEMPLATES = {
 _BUILD_INSTRUCTIONS = (
     "PPT BUILDER: this agent builds PowerPoint presentations with the 'build_presentation' tool on "
     "{template}; it cannot switch template: an editor of the agent uploads another in its settings, "
-    "never in the chat. When the user asks, in any "
-    "wording or language, to produce, generate, create or prepare a PPT, PowerPoint, presentation, deck or "
-    "slides, you MUST call 'build_presentation'; never answer with slide content in the chat instead. "
-    "Build directly: write the plan — one entry per slide with its takeaway, its content, then optionally its kind — and "
+    "never in the chat. For PowerPoint requests, call 'build_presentation'. "
+    "If 'fill_ppt_template' is also available, use it for the configured Filler template and for generic "
+    "PowerPoint requests. Use 'build_presentation' when the user explicitly chooses PPT Builder "
+    "or asks to revise a deck it built. Deliver the presentation through a tool call. "
+    "Build directly with build_presentation by writing one plan entry per slide with its takeaway, "
+    "its content and optionally its kind, then "
     "call the tool in this answer, choosing the audience and length yourself when the user does not say. "
     "{outline} Ground the content in "
     "the documents when the agent has document tools and the request refers to them. Keep every text "
@@ -1315,11 +1323,25 @@ class PptBuilderCapability(
 ):
     """Generate a presentation from a chat plan (see the module docstring)."""
 
-    conversation_state_tables = ("cap_ppt_builder_deck_plan",)
+    conversation_state_tables = (DeckPlanRow.__tablename__,)
+    conversation_cleanup_tables = (DeckPlanPayloadRow.__tablename__,)
+
+    async def copy_conversation_version_assets(
+        self,
+        connection: AsyncConnection,
+        source_session_id: str,
+        target_session_id: str,
+        versions: Select[tuple[Any]],
+        max_bytes: int,
+    ) -> int:
+        return await copy_plan_payloads(
+            connection, source_session_id, target_session_id, versions, max_bytes
+        )
 
     manifest = CapabilityManifest(
         id=PPT_BUILDER_CAPABILITY_ID,
-        version="0.1.3",
+        supports_default_activation=True,
+        version="0.1.4",
         name="capability.ppt_builder.name",
         description="capability.ppt_builder.description",
         icon="co_present",
@@ -1396,7 +1418,7 @@ class PptBuilderCapability(
         chat_parts=[],
         side_panels=[SidePanelSpec(widget="ppt_preview_pane")],
         router=_build_router(),
-        tables=[AnalysisRow, DeckPlanRow],
+        tables=[AnalysisRow, DeckPlanRow, DeckPlanPayloadRow],
         # The build tool's description and `kind` enum come from the analysis.
         execution_models=("react",),
         available_to_subagents=False,

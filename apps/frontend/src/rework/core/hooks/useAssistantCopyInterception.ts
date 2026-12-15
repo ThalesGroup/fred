@@ -34,7 +34,7 @@ function closestCopyable(node: Node | null): Element | null {
  * since a single listener there covers every turn including ones added by
  * streaming without re-attaching.
  */
-export function useAssistantCopyInterception(containerRef: RefObject<HTMLElement>) {
+export function useAssistantCopyInterception(containerRef: RefObject<HTMLElement | null>) {
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;

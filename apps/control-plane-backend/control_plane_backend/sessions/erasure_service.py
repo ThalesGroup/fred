@@ -30,10 +30,14 @@ rows are *anonymised* (identifiers nulled), not deleted (RFC §3.3).
 from __future__ import annotations
 
 import asyncio
+import re
+from collections.abc import Callable
 
 import httpx
 from fred_core.common import TeamId
+from fred_core.filesystem.office_files import OFFICE_SESSION_PATTERN
 from fred_core.history.managed_session_erasure import SESSION_ERASURE_HEADER
+from fred_core.kpi.base_kpi_store import BaseKPIStore
 from fred_core.security.backend_to_backend_auth import (
     M2MBearerAuth,
     RefreshableTokenProvider,
@@ -49,6 +53,7 @@ STORE_SESSION_METADATA = "session_metadata"
 STORE_KPI = "kpi"
 STORE_CHECKPOINT = "runtime_checkpoint"
 STORE_CONVERSATION_FILESYSTEM = "runtime_conversation_filesystem"
+STORE_EXPORTS = "workspace_exports"
 STORE_HISTORY = "runtime_history"
 STORE_WIKI_PROPOSALS = "wiki_proposals"
 
@@ -226,11 +231,9 @@ class ConversationErasureService:
             and self._token_provider is None
         ):
             try:
-                if deps.get_service_bearer is None:
-                    raise RuntimeError(
-                        "Fork erasure requires the runtime service credential"
-                    )
-                runtime_authorization = await deps.get_service_bearer()
+                runtime_authorization = await deps.fork_workload.bearer(
+                    base_url, deps.get_service_bearer
+                )
             except Exception:
                 base_url, resolve_error = (
                     None,
@@ -264,6 +267,15 @@ class ConversationErasureService:
                     base_url, session_id, runtime_authorization
                 )
                 receipt.stores.append(filesystem_result)
+                # The runtime already purges fork exports. For ordinary chats
+                # only Control Plane has the workload credential for this call.
+                if (
+                    filesystem_result.ok
+                    and session.fork is None
+                    and session.agent_instance_id
+                ):
+                    filesystem_result = await self._erase_workspace_exports(session_id)
+                    receipt.stores.append(filesystem_result)
                 if filesystem_result.ok:
                     receipt.stores.append(
                         await self._erase_runtime_history(
@@ -403,26 +415,29 @@ class ConversationErasureService:
         return source.base_url, None
 
     async def _anonymise_kpi(self, session_id: str) -> StoreErasureResult:
-        """Anonymise the session's KPI rows (RFC §3.3 default: anonymise, not delete).
+        """Remove identifiers from every retained KPI history before deleting metadata."""
 
-        KPI is an analytics aggregate — the identifiers are nulled so counts stay
-        intact but the link to a person is severed; `deleted_count` reports the
-        number of rows anonymised. The KPI store is optional (no OpenSearch in
-        some deployments): an absent store is a no-op ok entry (nothing to
-        anonymise), not an error. Like every store the call is isolated — a
-        failure records ok=false and never aborts the fan-out. The store call is
-        synchronous (OpenSearch client), so it runs off the event loop.
-        """
-        store = self._deps.get_kpi_store()
-        if store is None:
-            return StoreErasureResult(store=STORE_KPI, deleted_count=0, ok=True)
-        try:
-            updated = await asyncio.to_thread(store.anonymise_for_session, session_id)
-            return StoreErasureResult(store=STORE_KPI, deleted_count=updated, ok=True)
-        except Exception as exc:
-            return StoreErasureResult(
-                store=STORE_KPI, ok=False, error=f"kpi anonymise failed: {exc}"
+        async def erase(load_store: Callable[[], BaseKPIStore | None]) -> int:
+            store = load_store()
+            return (
+                await asyncio.to_thread(store.anonymise_for_session, session_id)
+                if store
+                else 0
             )
+
+        results = await asyncio.gather(
+            *(erase(load) for load in self._deps.get_kpi_stores_for_erasure()),
+            return_exceptions=True,
+        )
+        errors = [
+            str(result) for result in results if isinstance(result, BaseException)
+        ]
+        return StoreErasureResult(
+            store=STORE_KPI,
+            deleted_count=sum(result for result in results if isinstance(result, int)),
+            ok=not errors,
+            error="kpi anonymise failed: " + ", ".join(errors) if errors else None,
+        )
 
     async def _erase_runtime_checkpoint(
         self,
@@ -545,6 +560,30 @@ class ConversationErasureService:
                     f"parseable: {exc}"
                 ),
             )
+
+    async def _erase_workspace_exports(self, session_id: str) -> StoreErasureResult:
+        """Knowledge Flow resolves the fenced session's scope from persisted metadata."""
+        try:
+            if not re.fullmatch(OFFICE_SESSION_PATTERN, session_id):
+                raise ValueError("Invalid export directory")
+            base = self._deps.configuration.platform.knowledge_flow_base_url.rstrip("/")
+            response = await self._deps.get_runtime_http_client().delete(
+                f"{base}/internal/conversation-fork/office/{session_id}",
+                headers={
+                    "Authorization": await self._deps.fork_workload.bearer(
+                        base, self._deps.get_service_bearer
+                    )
+                },
+            )
+            if response.status_code != 204:
+                raise RuntimeError("Export erasure not confirmed")
+        except Exception as exc:
+            return StoreErasureResult(
+                store=STORE_EXPORTS,
+                ok=False,
+                error=f"Workspace export erasure failed ({type(exc).__name__})",
+            )
+        return StoreErasureResult(store=STORE_EXPORTS, ok=True)
 
     async def _erase_runtime_history(
         self,

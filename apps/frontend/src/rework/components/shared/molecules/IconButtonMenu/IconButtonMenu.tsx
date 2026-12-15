@@ -167,7 +167,10 @@ export default function IconButtonMenu<T>({
 
   const onListKeyDown = (event: ReactKeyboardEvent) => {
     const position = enabled.indexOf(activeIndex);
-    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+    if (event.key === "Escape") {
+      event.stopPropagation();
+      setIsOpen(false);
+    } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
       const down = event.key === "ArrowDown";
       const next =
@@ -184,7 +187,7 @@ export default function IconButtonMenu<T>({
     }
   };
 
-  const buttonId = button?.id ?? `${baseId}-trigger`;
+  const buttonId = button?.id ?? iconButton?.id ?? `${baseId}-trigger`;
   const triggerProps = {
     "aria-haspopup": "listbox" as const,
     "aria-expanded": isOpen,
@@ -197,7 +200,7 @@ export default function IconButtonMenu<T>({
       {button ? (
         <Button {...button} {...triggerProps} id={buttonId} type="button" />
       ) : (
-        <IconButton {...iconButton} {...triggerProps} />
+        <IconButton {...iconButton} {...triggerProps} id={buttonId} />
       )}
       {isOpen &&
         createPortal(
@@ -212,7 +215,7 @@ export default function IconButtonMenu<T>({
             <Menu
               options={options}
               baseId={baseId}
-              labelledBy={button ? buttonId : undefined}
+              labelledBy={buttonId}
               activeId={options[activeIndex] ? `${baseId}-opt-${options[activeIndex].key}` : undefined}
               onChange={choose}
             />

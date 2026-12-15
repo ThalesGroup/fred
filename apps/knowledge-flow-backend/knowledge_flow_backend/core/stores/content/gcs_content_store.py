@@ -25,7 +25,7 @@ from fred_core.common.gcs_client import build_gcs_client
 from google.auth.transport.requests import Request as GoogleAuthRequest
 from google.cloud.exceptions import NotFound
 
-from knowledge_flow_backend.core.stores.content.base_content_store import BaseContentStore, FileMetadata, StoredObjectInfo
+from knowledge_flow_backend.core.stores.content.base_content_store import BaseContentStore, DocumentFileSelector, FileMetadata, StoredObjectInfo
 
 logger = logging.getLogger(__name__)
 
@@ -235,16 +235,17 @@ class GcsContentStore(BaseContentStore):
                 blob.delete()
                 logger.info("[CONTENT][GCS] Deleted '%s' from bucket '%s'", blob.name, bucket_name)
 
-    def get_local_copy(self, document_uid: str, destination_dir: Path) -> Path:
-        blobs = list(self.client.list_blobs(self.document_bucket_name, prefix=f"{document_uid}/"))
+    def get_local_copy(self, document_uid: str, destination_dir: Path, *, select_files: DocumentFileSelector | None = None) -> Path:
+        """Download the selected stored paths into the worker's directory."""
+        blobs = {Path(blob.name).relative_to(document_uid): blob for blob in self.client.list_blobs(self.document_bucket_name, prefix=f"{document_uid}/")}
         if not blobs:
             raise FileNotFoundError(f"[CONTENT][GCS] No content found for document: {document_uid}")
 
-        for blob in blobs:
-            relative_path = Path(blob.name).relative_to(document_uid)
+        paths = blobs.keys() if select_files is None else select_files(blobs.keys())
+        for relative_path in paths:
             target_path = destination_dir / relative_path
             target_path.parent.mkdir(parents=True, exist_ok=True)
-            blob.download_to_filename(str(target_path))
+            blobs[relative_path].download_to_filename(str(target_path))
 
         logger.info("[CONTENT][GCS] Restored document %s to %s", document_uid, destination_dir)
         return destination_dir

@@ -36,6 +36,11 @@ from collections.abc import AsyncGenerator, AsyncIterator
 from typing import cast
 
 import pytest
+from fred_core.model.sse_relay import (
+    RelayFrameOrigin,
+    get_relay_frame_origin,
+    set_relay_frame_origin,
+)
 from fred_runtime.react.middleware.tool_call_recovery import (
     RECOVERED_TOOL_CALL_TEXT_METADATA_KEY,
     ToolCallTextRecoveryMiddleware,
@@ -362,11 +367,13 @@ async def test_split_tool_name_is_held_without_streaming_recovered_syntax() -> N
         ],
         response_metadata={RECOVERED_TOOL_CALL_TEXT_METADATA_KEY: True},
     )
+    prefix = AIMessageChunk(
+        content=[{"type": "text", "text": "Looking up the answer. read"}]
+    )
+    origin = RelayFrameOrigin("attempt", 0, 100)
+    set_relay_frame_origin(prefix, origin)
     events = [
-        (
-            "messages",
-            (AIMessageChunk(content=[{"type": "text", "text": "read"}]), {}),
-        ),
+        ("messages", (prefix, {})),
         (
             "messages",
             (AIMessageChunk(content=[{"type": "text", "text": "_query"}]), {}),
@@ -405,6 +412,11 @@ async def test_split_tool_name_is_held_without_streaming_recovered_syntax() -> N
     assert "read" not in streamed
     assert "_query" not in streamed
     assert '"sql"' not in streamed
+    assert [
+        (event.delta, get_relay_frame_origin(event))
+        for event in collected
+        if isinstance(event, AssistantDeltaRuntimeEvent)
+    ] == [("Looking up the answer. ", origin)]
     assert [
         event.tool_name
         for event in collected

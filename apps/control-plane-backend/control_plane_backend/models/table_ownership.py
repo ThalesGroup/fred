@@ -75,6 +75,7 @@ import_module("control_plane_backend.models.model_discovery_models")
 import_module("control_plane_backend.models.model_display_name_models")
 import_module("control_plane_backend.models.platform_skill_policy_models")
 import_module("control_plane_backend.models.users_preferences_models")
+import_module("fred_core.kpi.kpi_event_models")
 
 # CoreBase tables whose migrations this tree owns — explicit names, never
 # derived from CoreBase.metadata (that would claim every backend's tables).
@@ -82,6 +83,7 @@ SHARED_CORE_TABLES: frozenset[str] = frozenset(
     {
         "users",
         "session",
+        "kpi_events",
         "teammetadata",
         "platform_access_settings",
         "platform_access_users",

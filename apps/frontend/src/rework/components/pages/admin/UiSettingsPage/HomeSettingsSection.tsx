@@ -14,11 +14,14 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { useBeforeUnload, useBlocker } from "react-router-dom";
 import Button from "@shared/atoms/Button/Button.tsx";
 import Icon from "@shared/atoms/Icon/Icon.tsx";
 import IconButton from "@shared/atoms/IconButton/IconButton.tsx";
 import TextArea from "@shared/atoms/TextArea/TextArea.tsx";
 import TextInput from "@shared/atoms/TextInput/TextInput.tsx";
+import Switch from "@shared/atoms/Switch/Switch.tsx";
+import { ConfirmationDialog } from "@shared/molecules/ConfirmationDialog/ConfirmationDialog";
 import Select from "@shared/molecules/Select/Select.tsx";
 import SelectableCard from "@shared/molecules/SelectableCard/SelectableCard.tsx";
 import { useToast } from "@shared/molecules/Toast/ToastProvider";
@@ -71,9 +74,16 @@ function highlightLines(text: string): string[] {
     .filter(Boolean);
 }
 
-function toRequest(layout: HomeLayout, drafts: DraftAgent[], askAgent: string): SetPlatformHomeRequest {
+function toRequest(
+  layout: HomeLayout,
+  drafts: DraftAgent[],
+  askAgent: string,
+  visibility: { showTrends: boolean; showResponsibleAi: boolean },
+): SetPlatformHomeRequest {
   return {
     layout,
+    show_trends: visibility.showTrends,
+    show_responsible_ai: visibility.showResponsibleAi,
     ask_agent_instance_id: askAgent || null,
     featured: drafts.map((draft) => ({
       agent_instance_id: draft.agent_instance_id,
@@ -118,6 +128,8 @@ export default function HomeSettingsSection() {
   const [drafts, setDraftsState] = useState<DraftAgent[]>([]);
   // Agent id of the question field; "" means none, which hides the field.
   const [askAgent, setAskAgentState] = useState("");
+  const [showTrends, setShowTrendsState] = useState(true);
+  const [showResponsibleAi, setShowResponsibleAiState] = useState(true);
   // Set by any admin edit: a refetch must then refresh agent facts, not wipe the draft.
   const editing = useRef(false);
   const setLayout = (next: HomeLayout) => {
@@ -140,6 +152,8 @@ export default function HomeSettingsSection() {
     setLayoutState(settings.layout ?? "classic");
     setDraftsState(toDrafts(settings));
     setAskAgentState(settings.ask_agent?.agent_instance_id ?? "");
+    setShowTrendsState(settings.show_trends ?? true);
+    setShowResponsibleAiState(settings.show_responsible_ai ?? true);
     setServerError(undefined);
   };
   useEffect(() => {
@@ -152,14 +166,27 @@ export default function HomeSettingsSection() {
     setDraftsState((current) => current.map((draft) => withFreshAgent(draft, data)));
   }, [data]);
 
-  const request = toRequest(layout, drafts, askAgent);
+  const request = toRequest(layout, drafts, askAgent, { showTrends, showResponsibleAi });
   const dirty = useMemo(
     () =>
       !data ||
       JSON.stringify(request) !==
-        JSON.stringify(toRequest(data.layout ?? "classic", toDrafts(data), data.ask_agent?.agent_instance_id ?? "")),
+        JSON.stringify(
+          toRequest(data.layout ?? "classic", toDrafts(data), data.ask_agent?.agent_instance_id ?? "", {
+            showTrends: data.show_trends ?? true,
+            showResponsibleAi: data.show_responsible_ai ?? true,
+          }),
+        ),
     [data, request],
   );
+  const unsaved = data !== undefined && dirty;
+  // The router catches the side menu and Back; the browser's own prompt covers reload and tab close.
+  const leaveBlocker = useBlocker(
+    ({ currentLocation, nextLocation }) => unsaved && currentLocation.pathname !== nextLocation.pathname,
+  );
+  useBeforeUnload((event) => {
+    if (unsaved) event.preventDefault();
+  });
   // The saved agent stays listed when it is no longer a candidate, flagged as hidden.
   const savedAsk = data?.ask_agent;
   const askChoices = [
@@ -214,10 +241,33 @@ export default function HomeSettingsSection() {
   return (
     <section className={styles.section} aria-labelledby="home-settings-title">
       <header className={styles.header}>
-        <h2 id="home-settings-title" className={styles.title}>
-          {t("rework.uiSettings.home.title")}
-        </h2>
-        <p className={styles.hint}>{t("rework.uiSettings.home.subtitle")}</p>
+        <div className={styles.headerText}>
+          <h2 id="home-settings-title" className={styles.title}>
+            {t("rework.uiSettings.home.title")}
+          </h2>
+          <p className={styles.hint}>{t("rework.uiSettings.home.subtitle")}</p>
+        </div>
+        <div className={styles.headerActions}>
+          {unsaved && <span className={styles.unsaved}>{t("rework.uiSettings.home.unsaved")}</span>}
+          <Button
+            color="secondary"
+            variant="outlined"
+            size="small"
+            disabled={locked || !dirty}
+            onClick={() => data && reset(data)}
+          >
+            {t("rework.uiSettings.home.cancel")}
+          </Button>
+          <Button
+            color="primary"
+            variant="filled"
+            size="small"
+            disabled={locked || !dirty || invalid}
+            onClick={() => void persist()}
+          >
+            {t("rework.uiSettings.home.save")}
+          </Button>
+        </div>
       </header>
       {isError && (
         <p className={styles.error} role="alert">
@@ -243,165 +293,214 @@ export default function HomeSettingsSection() {
       </div>
 
       <div className={styles.field}>
-        <span className={styles.label}>{t("rework.uiSettings.home.askLabel")}</span>
-        <p className={styles.hint}>{t("rework.uiSettings.home.askHint")}</p>
-        <div className={styles.addSelect}>
-          <Select
-            size="small"
-            compact
-            ariaLabel={t("rework.uiSettings.home.askLabel")}
+        <div className={styles.labelRow}>
+          <span id="home-trends-label" className={styles.label}>
+            {t("rework.uiSettings.home.showTrends")}
+          </span>
+          <Switch
+            aria-labelledby="home-trends-label"
+            aria-describedby="home-trends-hint"
+            checked={showTrends}
             disabled={locked}
-            value={askAgent}
-            onChange={setAskAgent}
-            search={{
-              placeholder: t("rework.uiSettings.home.searchPlaceholder"),
-              noMatchMessage: t("rework.uiSettings.home.noMatch"),
+            onChange={(event) => {
+              editing.current = true;
+              setShowTrendsState(event.target.checked);
             }}
-            options={[
-              { key: "none", value: "", label: t("rework.uiSettings.home.askNone") },
-              ...askChoices.map((agent) => ({
-                key: agent.agent_instance_id,
-                value: agent.agent_instance_id,
-                label: agent.display_name,
-                description: agent.hidden ? t("rework.uiSettings.home.unavailable") : (agent.team_name ?? undefined),
-              })),
-            ]}
           />
         </div>
+        <p id="home-trends-hint" className={styles.hint}>
+          {t("rework.uiSettings.home.showTrendsHint")}
+        </p>
       </div>
 
       <div className={styles.field}>
         <div className={styles.labelRow}>
-          <span className={styles.label}>{t("rework.uiSettings.home.featuredLabel")}</span>
-          <span className={styles.counter}>
-            {drafts.length} / {MAX_FEATURED}
+          <span id="home-responsible-ai-label" className={styles.label}>
+            {t("rework.uiSettings.home.showResponsibleAi")}
           </span>
+          <Switch
+            aria-labelledby="home-responsible-ai-label"
+            aria-describedby="home-responsible-ai-hint"
+            checked={showResponsibleAi}
+            disabled={locked}
+            onChange={(event) => {
+              editing.current = true;
+              setShowResponsibleAiState(event.target.checked);
+            }}
+          />
         </div>
-        <p className={styles.hint}>{t("rework.uiSettings.home.featuredHint", { max: MAX_FEATURED })}</p>
-        {drafts.length === 0 && (
-          <div className={styles.empty}>
-            <Icon category="outlined" type="star" />
-            <span>{t("rework.uiSettings.home.empty")}</span>
-          </div>
-        )}
-        <ol className={styles.list}>
-          {drafts.map((draft, index) => {
-            const error = highlightsError(draft.highlights);
-            return (
-              <li key={draft.agent_instance_id} className={styles.item} data-available={draft.available}>
-                <div className={styles.itemHead}>
-                  <span className={styles.position}>{index + 1}</span>
-                  <span className={styles.agentIcon} aria-hidden="true">
-                    <Icon category="outlined" type="smart_toy" />
-                  </span>
-                  <span className={styles.identity}>
-                    <span className={styles.name} title={draft.display_name}>
-                      {draft.display_name}
-                    </span>
-                    {draft.team_name && <span className={styles.team}>{draft.team_name}</span>}
-                  </span>
-                  {!draft.available && (
-                    <span className={styles.unavailable} title={t("rework.uiSettings.home.unavailableHint")}>
-                      <Icon category="outlined" type="visibility_off" />
-                      {t("rework.uiSettings.home.unavailable")}
-                    </span>
-                  )}
-                  <span className={styles.actions}>
-                    <IconButton
-                      variant="icon"
-                      size="small"
-                      icon={{ category: "outlined", type: "arrow_upward" }}
-                      disabled={locked || index === 0}
-                      onClick={() => move(index, -1)}
-                      aria-label={t("rework.uiSettings.home.moveUp", { name: draft.display_name })}
-                    />
-                    <IconButton
-                      variant="icon"
-                      size="small"
-                      icon={{ category: "outlined", type: "arrow_downward" }}
-                      disabled={locked || index === drafts.length - 1}
-                      onClick={() => move(index, 1)}
-                      aria-label={t("rework.uiSettings.home.moveDown", { name: draft.display_name })}
-                    />
-                    <IconButton
-                      variant="icon"
-                      size="small"
-                      icon={{ category: "outlined", type: "close" }}
-                      disabled={locked}
-                      onClick={() => setDrafts((current) => current.filter((_, i) => i !== index))}
-                      aria-label={t("rework.uiSettings.home.remove", { name: draft.display_name })}
-                    />
-                  </span>
-                </div>
-                <div className={styles.extras}>
-                  <TextInput
-                    size="small"
-                    label={t("rework.uiSettings.home.badgeLabel")}
-                    explanation={t("rework.uiSettings.home.badgeHint")}
-                    maxLength={MAX_BADGE}
-                    value={draft.badge}
-                    disabled={locked}
-                    onChange={(event) => update(index, { badge: event.target.value })}
-                  />
-                  <TextArea
-                    label={t("rework.uiSettings.home.highlightsLabel")}
-                    explanation={t("rework.uiSettings.home.highlightsHint", {
-                      max: MAX_HIGHLIGHTS,
-                      length: MAX_HIGHLIGHT_LENGTH,
-                    })}
-                    rows={MAX_HIGHLIGHTS}
-                    value={draft.highlights}
-                    disabled={locked}
-                    error={
-                      error &&
-                      t(`rework.uiSettings.home.highlightsError.${error}`, {
-                        max: MAX_HIGHLIGHTS,
-                        length: MAX_HIGHLIGHT_LENGTH,
-                      })
-                    }
-                    onChange={(event) => update(index, { highlights: event.target.value })}
-                  />
-                </div>
-              </li>
-            );
-          })}
-        </ol>
-
-        <div className={styles.addRow}>
-          <div className={styles.addSelect}>
-            <Select
-              size="small"
-              compact
-              ariaLabel={t("rework.uiSettings.home.addLabel")}
-              placeholder={t("rework.uiSettings.home.addPlaceholder")}
-              emptyMessage={t("rework.uiSettings.home.noCandidate")}
-              disabled={locked || drafts.length >= MAX_FEATURED}
-              value={toAdd}
-              onChange={setToAdd}
-              search={{
-                placeholder: t("rework.uiSettings.home.searchPlaceholder"),
-                noMatchMessage: t("rework.uiSettings.home.noMatch"),
-              }}
-              options={candidates.map((agent) => ({
-                key: agent.agent_instance_id,
-                value: agent.agent_instance_id,
-                label: agent.display_name,
-                description: agent.team_name ?? undefined,
-              }))}
-            />
-          </div>
-          <Button
-            color="primary"
-            variant="tonal"
-            size="small"
-            icon={{ category: "outlined", type: "add" }}
-            disabled={locked || !toAdd || drafts.length >= MAX_FEATURED}
-            onClick={add}
-          >
-            {t("rework.uiSettings.home.add")}
-          </Button>
-        </div>
+        <p id="home-responsible-ai-hint" className={styles.hint}>
+          {t("rework.uiSettings.home.showResponsibleAiHint")}
+        </p>
       </div>
+
+      {/* The simple home shows neither field; their values stay saved for the advanced one. */}
+      {layout === "advanced" && (
+        <>
+          <div className={styles.field}>
+            <span className={styles.label}>{t("rework.uiSettings.home.askLabel")}</span>
+            <p className={styles.hint}>{t("rework.uiSettings.home.askHint")}</p>
+            <div className={styles.addSelect}>
+              <Select
+                size="small"
+                compact
+                ariaLabel={t("rework.uiSettings.home.askLabel")}
+                disabled={locked}
+                value={askAgent}
+                onChange={setAskAgent}
+                search={{
+                  placeholder: t("rework.uiSettings.home.searchPlaceholder"),
+                  noMatchMessage: t("rework.uiSettings.home.noMatch"),
+                }}
+                options={[
+                  { key: "none", value: "", label: t("rework.uiSettings.home.askNone") },
+                  ...askChoices.map((agent) => ({
+                    key: agent.agent_instance_id,
+                    value: agent.agent_instance_id,
+                    label: agent.display_name,
+                    description: agent.hidden
+                      ? t("rework.uiSettings.home.unavailable")
+                      : (agent.team_name ?? undefined),
+                  })),
+                ]}
+              />
+            </div>
+          </div>
+
+          <div className={styles.field}>
+            <div className={styles.labelRow}>
+              <span className={styles.label}>{t("rework.uiSettings.home.featuredLabel")}</span>
+              <span className={styles.counter}>
+                {drafts.length} / {MAX_FEATURED}
+              </span>
+            </div>
+            <p className={styles.hint}>{t("rework.uiSettings.home.featuredHint", { max: MAX_FEATURED })}</p>
+            {drafts.length === 0 && (
+              <div className={styles.empty}>
+                <Icon category="outlined" type="star" />
+                <span>{t("rework.uiSettings.home.empty")}</span>
+              </div>
+            )}
+            <ol className={styles.list}>
+              {drafts.map((draft, index) => {
+                const error = highlightsError(draft.highlights);
+                return (
+                  <li key={draft.agent_instance_id} className={styles.item} data-available={draft.available}>
+                    <div className={styles.itemHead}>
+                      <span className={styles.position}>{index + 1}</span>
+                      <span className={styles.agentIcon} aria-hidden="true">
+                        <Icon category="outlined" type="smart_toy" />
+                      </span>
+                      <span className={styles.identity}>
+                        <span className={styles.name} title={draft.display_name}>
+                          {draft.display_name}
+                        </span>
+                        {draft.team_name && <span className={styles.team}>{draft.team_name}</span>}
+                      </span>
+                      {!draft.available && (
+                        <span className={styles.unavailable} title={t("rework.uiSettings.home.unavailableHint")}>
+                          <Icon category="outlined" type="visibility_off" />
+                          {t("rework.uiSettings.home.unavailable")}
+                        </span>
+                      )}
+                      <span className={styles.actions}>
+                        <IconButton
+                          variant="icon"
+                          size="small"
+                          icon={{ category: "outlined", type: "arrow_upward" }}
+                          disabled={locked || index === 0}
+                          onClick={() => move(index, -1)}
+                          aria-label={t("rework.uiSettings.home.moveUp", { name: draft.display_name })}
+                        />
+                        <IconButton
+                          variant="icon"
+                          size="small"
+                          icon={{ category: "outlined", type: "arrow_downward" }}
+                          disabled={locked || index === drafts.length - 1}
+                          onClick={() => move(index, 1)}
+                          aria-label={t("rework.uiSettings.home.moveDown", { name: draft.display_name })}
+                        />
+                        <IconButton
+                          variant="icon"
+                          size="small"
+                          icon={{ category: "outlined", type: "close" }}
+                          disabled={locked}
+                          onClick={() => setDrafts((current) => current.filter((_, i) => i !== index))}
+                          aria-label={t("rework.uiSettings.home.remove", { name: draft.display_name })}
+                        />
+                      </span>
+                    </div>
+                    <div className={styles.extras}>
+                      <TextInput
+                        size="small"
+                        label={t("rework.uiSettings.home.badgeLabel")}
+                        explanation={t("rework.uiSettings.home.badgeHint")}
+                        maxLength={MAX_BADGE}
+                        value={draft.badge}
+                        disabled={locked}
+                        onChange={(event) => update(index, { badge: event.target.value })}
+                      />
+                      <TextArea
+                        label={t("rework.uiSettings.home.highlightsLabel")}
+                        explanation={t("rework.uiSettings.home.highlightsHint", {
+                          max: MAX_HIGHLIGHTS,
+                          length: MAX_HIGHLIGHT_LENGTH,
+                        })}
+                        rows={MAX_HIGHLIGHTS}
+                        value={draft.highlights}
+                        disabled={locked}
+                        error={
+                          error &&
+                          t(`rework.uiSettings.home.highlightsError.${error}`, {
+                            max: MAX_HIGHLIGHTS,
+                            length: MAX_HIGHLIGHT_LENGTH,
+                          })
+                        }
+                        onChange={(event) => update(index, { highlights: event.target.value })}
+                      />
+                    </div>
+                  </li>
+                );
+              })}
+            </ol>
+
+            <div className={styles.addRow}>
+              <div className={styles.addSelect}>
+                <Select
+                  size="small"
+                  compact
+                  ariaLabel={t("rework.uiSettings.home.addLabel")}
+                  placeholder={t("rework.uiSettings.home.addPlaceholder")}
+                  emptyMessage={t("rework.uiSettings.home.noCandidate")}
+                  disabled={locked || drafts.length >= MAX_FEATURED}
+                  value={toAdd}
+                  onChange={setToAdd}
+                  search={{
+                    placeholder: t("rework.uiSettings.home.searchPlaceholder"),
+                    noMatchMessage: t("rework.uiSettings.home.noMatch"),
+                  }}
+                  options={candidates.map((agent) => ({
+                    key: agent.agent_instance_id,
+                    value: agent.agent_instance_id,
+                    label: agent.display_name,
+                    description: agent.team_name ?? undefined,
+                  }))}
+                />
+              </div>
+              <Button
+                color="primary"
+                variant="tonal"
+                size="small"
+                icon={{ category: "outlined", type: "add" }}
+                disabled={locked || !toAdd || drafts.length >= MAX_FEATURED}
+                onClick={add}
+              >
+                {t("rework.uiSettings.home.add")}
+              </Button>
+            </div>
+          </div>
+        </>
+      )}
 
       {serverError && (
         <p className={styles.error} role="alert">
@@ -409,27 +508,16 @@ export default function HomeSettingsSection() {
         </p>
       )}
 
-      <div className={styles.footer}>
-        {data && dirty && <span className={styles.unsaved}>{t("rework.uiSettings.home.unsaved")}</span>}
-        <Button
-          color="secondary"
-          variant="outlined"
-          size="small"
-          disabled={locked || !dirty}
-          onClick={() => data && reset(data)}
-        >
-          {t("rework.uiSettings.home.cancel")}
-        </Button>
-        <Button
-          color="primary"
-          variant="filled"
-          size="small"
-          disabled={locked || !dirty || invalid}
-          onClick={() => void persist()}
-        >
-          {t("rework.uiSettings.home.save")}
-        </Button>
-      </div>
+      <ConfirmationDialog
+        open={leaveBlocker.state === "blocked"}
+        title={t("rework.uiSettings.home.leaveDialog.title")}
+        message={t("rework.uiSettings.home.leaveDialog.message")}
+        confirmLabel={t("rework.uiSettings.home.leaveDialog.confirm")}
+        cancelLabel={t("rework.uiSettings.home.leaveDialog.cancel")}
+        criticalAction
+        onConfirm={() => leaveBlocker.proceed?.()}
+        onCancel={() => leaveBlocker.reset?.()}
+      />
     </section>
   );
 }

@@ -45,8 +45,9 @@ export function webResearchToolKind(name: string): WebResearchToolKind | null {
 const str = (value: unknown): string => (typeof value === "string" ? value : "");
 
 /** The query or URL the call targeted, for the trace row and drawer header. */
-export function webResearchTarget(kind: WebResearchToolKind, args: Record<string, unknown>): string {
-  return kind === "fetchUrl" ? str(args.url) : str(args.query);
+export function webResearchTarget(kind: WebResearchToolKind, args: Record<string, unknown>) {
+  const label = kind === "fetchUrl" ? "url" : "query";
+  return { label, value: str(args[label]) };
 }
 
 export function parseWebResearchResult(content: string): WebResearchTraceResult | null {

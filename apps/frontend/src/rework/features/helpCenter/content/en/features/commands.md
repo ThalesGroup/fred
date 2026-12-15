@@ -1,18 +1,20 @@
 ---
 title: Commands
 order: 45
-description: Run a prompt from the input field, by typing /.
+description: Run a prompt from the input field, by typing / or $.
 icon: bolt
 ---
 
 # Commands
 
 A **command** is a shortcut to a prompt, yours or a team's. In a conversation,
-type `/` followed by its name: when you send, the agent receives the prompt's
+type `/` or `$` followed by its name: when you send, the agent receives the prompt's
 text directly, without going through the library.
 
 It pays off on the requests you make over and over: a review, a summary, a
 framed search.
+
+You can mix both prefixes in one message, for example `$summary /proofread`.
 
 ## Give a prompt a command
 
@@ -33,9 +35,33 @@ usual from the library.
 When you import a prompt whose command is already taken in the receiving
 space, a suffix is added (`/summary-2`) so both stay reachable.
 
+## Manage the conversation
+
+Type `/` and choose a row under **Commands** with a click, **Enter** or **Tab**.
+The command runs as soon as you select it. If you type the full command on
+its own, press **Enter** to run it.
+
+- `/new` opens a new conversation with the same agent. You can return to
+  the previous one from the conversation list.
+- `/fork` branches from the latest assistant reply. The original conversation
+  remains available.
+- `/clear` asks for confirmation before deleting the conversation and starting
+  over with the same agent. Support access is revoked. History, checkpoints,
+  attachments and generated files are erased according to your space's
+  retention policy.
+
+If the agent is still working, `/fork` silently waits for the current reply
+and any messages already queued. The branch opens automatically. Stopping
+the reply or leaving the conversation cancels the command. If branching is
+unavailable on the latest reply, you see an error. Earlier replies are never
+selected automatically.
+
+`$new`, `$fork` and `$clear` can still invoke prompts or skills with those names.
+They never trigger conversation actions.
+
 ## Run a command
 
-In a conversation's input field, type `/`: the list of commands opens above
+In a conversation's input field, type `/` or `$`: the list of commands opens above
 it. You can do this anywhere in your message, even when the field already
 contains text: start the command after a space or on a new line.
 
@@ -43,29 +69,27 @@ Keep typing to search. The list keeps the commands whose name contains what
 you type, in upper or lower case, and puts first the ones whose name starts
 with it.
 
-The list comes in three parts, each under its own title:
+The list can contain up to four sections.
 
 1. **Team "name of the team"**: the commands of the conversation's team;
 2. **Personal space**: your own commands, offered whatever the agent;
-3. **Platform skills**: the skills the agent can use.
+3. **Platform skills** for the skills available to the agent.
+4. **Commands** for managing the conversation, only when you start a message with `/`.
 
 A part with nothing to offer does not appear. In your personal space, your
 commands are listed once, under **Personal space**. If the commands cannot be
-loaded, the list says so: type `/` again to retry.
+loaded, the list says so: type `/` or `$` again to retry.
 
 If the team and you have a command with the same name, it appears in both
 parts: pick the row you want, and that exact prompt is the one that runs. If
 you type the name without picking a row, the team's command comes first, then
 yours if the team has none.
 
-- **↓** and **↑** walk the list;
-- **Enter**, **Tab** or a click add the command to your message, without
-  sending anything;
-- once the command is added, **Enter** sends the message;
+- **↓** and **↑** move through the list.
+- A click, **Enter** or **Tab** immediately runs an action under **Commands**.
+- For a prompt or skill, the same gesture inserts it into your message.
+  You can add text before pressing **Enter** to send.
 - **Esc** closes the list and keeps what you typed.
-
-So it takes two presses of Enter to run a command picked from the list: the
-first adds it, the second sends. In between, you can complete your message.
 
 The added command shows as a small label in your message. Click it to read the
 prompt's text again before sending. The label holds as long as the command
@@ -103,21 +127,21 @@ To adapt a prompt before sending it, go through the library instead: see
 
 Some agents come with skills: ready-made procedures provided by the platform.
 When the agent offers some, they appear in the list under **Platform skills**.
-Type `/`, choose a skill with **↑/↓** then **Enter**, **Tab** or a click, and
+Type `/` or `$`, choose a skill with **↑/↓** then **Enter**, **Tab** or a click, and
 add a request if you wish. For example:
 
 `/meeting-minutes Summarize these meeting notes: we chose option A; Alex will draft the proposal.`
 
-As with a command, choosing a skill adds it to your message without sending
+As with a prompt, choosing a skill adds it to your message without sending
 anything: press Enter again or use the send button. You can send
 `/meeting-minutes` alone: the agent uses what the conversation already
 contains or asks you for the missing notes. Some skills show, after their
 name, a hint of what is useful to give them; it is never mandatory.
 
-The skill stays where you insert it in the text. Typing its exact name with a
-slash, then a space (for example `/meeting-minutes `), also selects it;
+The skill stays where you insert it in the text. Typing its exact name after
+`/` or `$`, then a space (for example `$meeting-minutes `), also selects it;
 pasting uses the same format. Copying the whole message or selecting only the
-skill's name keeps `/skill-name`. If a prompt has the same name as a skill,
+skill's name keeps the original prefix. If a prompt has the same name as a skill,
 pick the row you want in the list: their icon tells them apart.
 
 The skills offered depend on the chosen agent. The instructions of a selected

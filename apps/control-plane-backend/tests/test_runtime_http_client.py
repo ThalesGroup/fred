@@ -26,7 +26,8 @@ async def test_runtime_http_client_is_reused_and_closed(
     """Runtime calls reuse one client, which application shutdown closes."""
 
     class _Client:
-        def __init__(self, *, timeout: float) -> None:
+        def __init__(self, *, timeout: float, trust_env: bool) -> None:
+            self.trust_env = trust_env
             self.timeout = timeout
             self.closed = False
 
@@ -50,8 +51,24 @@ async def test_runtime_http_client_is_reused_and_closed(
 
     assert first is second
     assert created == [first]
-    assert first.timeout == 15.0
+    assert created[0].timeout == 15.0
+    assert created[0].trust_env
 
     await context.shutdown()
 
     assert created[0].closed is True
+
+
+@pytest.mark.asyncio
+async def test_local_preparation_token_bypasses_proxies_without_fork_credentials(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    config_path = Path(__file__).parents[1] / "config" / "configuration.yaml"
+    monkeypatch.setenv("CONFIG_FILE", str(config_path))
+    config = load_configuration()
+    config.security.conversation_fork_client_id = None
+    context = ApplicationContext(config)
+    try:
+        assert not context.get_runtime_http_client().trust_env
+    finally:
+        await context.shutdown()

@@ -242,6 +242,8 @@ server {
         proxy_set_header X-Real-IP \$remote_addr;
         proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto \$scheme;
+        # Conversation search can run for 60 seconds after authentication.
+        proxy_read_timeout 75s;
     }
 
     location /evaluation/ {

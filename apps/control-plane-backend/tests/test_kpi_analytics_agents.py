@@ -21,12 +21,14 @@ import pytest
 from _kpi_test_doubles import (
     PREVIOUS_SINCE,
     SINCE,
-    TEAM_TERMS,
+    TEAMS,
     UNTIL,
     USER,
     FakeKpiStore,
-    periods,
-    value,
+    Shape,
+    by_period,
+    filters,
+    groups,
 )
 from control_plane_backend.kpi.presets import (
     analytics_agents,
@@ -34,6 +36,7 @@ from control_plane_backend.kpi.presets import (
 )
 from control_plane_backend.kpi.presets.analytics_agents import query_analytics_agents
 from fred_core.common import TeamId
+from fred_core.kpi.kpi_reader_structures import KPIOrder, KPIRow, eq, exists, none_of
 
 
 def _instance(team: str, *capabilities: str) -> Any:
@@ -94,43 +97,38 @@ def instances(monkeypatch: pytest.MonkeyPatch) -> _Instances:
     return store
 
 
-def _period(agents: float) -> dict[str, Any]:
+_TOP = KPIRow(
+    key={"dims.agent_instance_id": "agent-1"},
+    count=40,
+    values={"users": 12, "conversations": 9, "name": "Helper", "team": "a"},
+)
+_USAGE = [
+    KPIRow(
+        key={"dims.capability_id": "document_access"},
+        count=10,
+        values={"agents": 1, "users": 3, "failed": 1},
+    ),
+    KPIRow(
+        key={"dims.capability_id": "retired_cap"},
+        count=4,
+        values={"agents": 1, "users": 1, "failed": 0},
+    ),
+]
+
+
+def _period(agents: float, usage: list[KPIRow] | None = None) -> Shape:
+    activity = {
+        "agents_used": agents,
+        "agents_created": 2,
+        "documents_added": 30,
+        "teams_feeding_corpus": 4,
+        "corpus_searches": 99,
+    }
     return {
-        "turns": {"agents": value(agents)},
-        "created": {"doc_count": 2},
-        "documents": {"doc_count": 30, "team_space": {"teams": value(4)}},
-        "searches": {"doc_count": 99},
+        (): [KPIRow(count=0, values=activity)],
+        ("dims.agent_instance_id",): [_TOP],
+        ("dims.capability_id",): usage or [],
     }
-
-
-_TOP = {
-    "aggregations": {
-        "by_agent": {
-            "buckets": [
-                {
-                    "key": "agent-1",
-                    "doc_count": 40,
-                    "users": value(12),
-                    "conversations": value(9),
-                    "latest_dims": {
-                        "hits": {
-                            "hits": [
-                                {
-                                    "_source": {
-                                        "dims": {
-                                            "agent_instance_name": "Helper",
-                                            "team_id": "a",
-                                        }
-                                    }
-                                }
-                            ]
-                        }
-                    },
-                }
-            ]
-        }
-    }
-}
 
 
 async def _run(store: FakeKpiStore, **kwargs: Any):
@@ -146,11 +144,11 @@ async def _run(store: FakeKpiStore, **kwargs: Any):
 
 @pytest.mark.asyncio
 async def test_platform_scope(instances: _Instances) -> None:
-    store = FakeKpiStore(periods=periods(_period(8), _period(6)), by_agent=_TOP)
+    store = by_period(_period(8), _period(6))
     result = await _run(store)
 
-    top_order = store.body("by_agent")["aggs"]["by_agent"]["terms"]["order"]
-    assert top_order == [{"conversations": "desc"}, {"users": "desc"}]
+    (top,) = [q for q in store.queries if groups(q) == ("dims.agent_instance_id",)]
+    assert top.order_by == [KPIOrder(by="conversations"), KPIOrder(by="users")]
     assert result.agents_used.current == 8 and result.agents_used.previous == 6
     assert result.agents_created.current == 2
     assert result.agents_created_published.model_dump() == {
@@ -182,11 +180,12 @@ async def test_platform_scope(instances: _Instances) -> None:
 
 @pytest.mark.asyncio
 async def test_team_scope_drops_corpus_searches(instances: _Instances) -> None:
-    store = FakeKpiStore(periods=periods(_period(1), _period(1)), by_agent=_TOP)
+    store = by_period(_period(1), _period(1))
     result = await _run(store, team_ids=(TeamId("a"), TeamId("b")))
 
-    assert TEAM_TERMS in store.filters() and TEAM_TERMS in store.filters("by_agent")
-    assert "searches" not in store.body()["aggs"]["periods"]["aggs"]
+    assert all(TEAMS in filters(q.where) for q in store.queries)
+    aliases = {a.alias for q in store.queries for a in q.select}
+    assert "corpus_searches" not in aliases
     assert result.corpus_searches is None
     assert instances.published_args[1] == ["a", "b"]
     assert instances.calls == ["all"]
@@ -196,37 +195,11 @@ async def test_team_scope_drops_corpus_searches(instances: _Instances) -> None:
     }
 
 
-_USAGE = {
-    "aggregations": {
-        "by_capability": {
-            "buckets": [
-                {
-                    "key": "document_access",
-                    "doc_count": 10,
-                    "agents": value(1),
-                    "users": value(3),
-                    "failed": {"doc_count": 1},
-                },
-                {
-                    "key": "retired_cap",
-                    "doc_count": 4,
-                    "agents": value(1),
-                    "users": value(1),
-                    "failed": {"doc_count": 0},
-                },
-            ]
-        }
-    }
-}
-
-
 @pytest.mark.asyncio
 async def test_capability_usage_joins_tool_calls_with_equipped_agents(
     instances: _Instances,
 ) -> None:
-    store = FakeKpiStore(
-        periods=periods(_period(1), _period(1)), by_agent=_TOP, by_capability=_USAGE
-    )
+    store = by_period(_period(1, _USAGE), _period(1))
     result = await _run(store, team_ids=(TeamId("a"), TeamId("b")))
 
     rows = {c.capability_id: c for c in result.capabilities}
@@ -238,14 +211,12 @@ async def test_capability_usage_joins_tool_calls_with_equipped_agents(
     assert rows["retired_cap"].agents_equipped == 0 and rows["retired_cap"].calls == 4
     assert [c.capability_id for c in result.capabilities][-1] == "retired_cap"
 
-    body = store.body("by_capability")
-    filters = body["query"]["bool"]["filter"]
-    assert {"term": {"metric.name": "agent.tool_latency_ms"}} in filters
-    assert {"exists": {"field": "dims.capability_id"}} in filters
-    assert TEAM_TERMS in filters
-    assert body["query"]["bool"]["must_not"] == [
-        {"term": {"dims.status": "awaiting_human"}}
-    ]
+    (usage,) = [q for q in store.queries if groups(q) == ("dims.capability_id",)]
+    where = list(filters(usage.where))
+    assert eq("metric.name", "agent.tool_latency_ms") in where
+    assert exists("dims.capability_id") in where
+    assert TEAMS in where
+    assert none_of(eq("dims.status", "awaiting_human")) in where
 
 
 @pytest.mark.asyncio
@@ -253,7 +224,7 @@ async def test_web_research_row_is_dropped_when_the_capability_is_disabled(
     instances: _Instances,
 ) -> None:
     instances.web_research = False
-    store = FakeKpiStore(periods=periods(_period(1), _period(1)), by_agent=_TOP)
+    store = by_period(_period(1), _period(1))
     result = await _run(store)
 
     assert "web_research" not in {c.capability_id for c in result.capabilities}

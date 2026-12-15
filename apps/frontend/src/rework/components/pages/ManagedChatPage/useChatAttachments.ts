@@ -16,8 +16,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useDispatch, useStore } from "react-redux";
 import { useTranslation } from "react-i18next";
 import { v4 as uuidv4 } from "uuid";
-import { useFrontendProperties } from "../../../../hooks/useFrontendProperties.ts";
-import { useToast } from "@shared/molecules/Toast/ToastProvider";
 import { useApiErrorToast } from "@core/hooks/useApiErrorToast.ts";
 import { normalizeApiError } from "@core/errors/normalizeApiError.ts";
 import {
@@ -325,9 +323,7 @@ export function useChatAttachments({
     [dispatch, forgetCapabilityCopies, store, teamId],
   );
   const { t } = useTranslation();
-  const { agentsNicknameSingular } = useFrontendProperties();
   const { notifyApiError } = useApiErrorToast();
-  const { showWarn } = useToast();
   const [allAttachments, setAttachments] = useState<ChatAttachment[]>([]);
   const [confirmedAttachments, setConfirmedAttachments] = useState<{ sessionId: string; row: SessionAttachment }[]>([]);
   const [deletedAttachments, setDeletedAttachments] = useState<ReadonlyMap<string, ReadonlySet<string>>>(new Map());
@@ -508,13 +504,6 @@ export function useChatAttachments({
             notifyCapabilities(file, ingestionSessionId, id),
           ]);
           fastIngestResult = fastIngest;
-          // A tabular dataset comes from the original file; its text preview may be clipped.
-          const warning =
-            fastIngest?.truncated && !fastIngest.tabular_available
-              ? t("chatbot.attachments.documentTruncated", { agentsNicknameSingular })
-              : fastIngest?.summary_truncated || (fastIngest?.tabular_available && fastIngest.truncated)
-                ? t("chatbot.attachments.previewTruncated")
-                : null;
           const preview = fastIngest?.summary_md || t("chatbot.sessionAttachments.noSummary");
 
           const persisted = await persistAttachmentMutation({
@@ -525,7 +514,7 @@ export function useChatAttachments({
               name: file.name,
               mime: file.type || null,
               size_bytes: file.size,
-              summary_md: warning ? `> ${warning}\n\n${preview}` : preview,
+              summary_md: preview,
               document_uid: fastIngest?.document_uid || null,
             },
           }).unwrap();
@@ -534,10 +523,6 @@ export function useChatAttachments({
             ...prev,
             { sessionId: ingestionSessionId, row: toSessionAttachment(persisted) },
           ]);
-
-          if (warning) {
-            showWarn({ summary: t("chatbot.attachments.notice", { name: file.name }), detail: warning });
-          }
 
           emitLocalTaskEvent(
             dispatch,
@@ -605,7 +590,6 @@ export function useChatAttachments({
       await Promise.all(files.filter((file) => file.size > 0).map(ingestFile));
     },
     [
-      agentsNicknameSingular,
       deleteFastArtifactsMutation,
       dispatch,
       fastIngestAttachment,
@@ -613,7 +597,6 @@ export function useChatAttachments({
       notifyCapabilities,
       persistAttachmentMutation,
       sessionId,
-      showWarn,
       t,
       teamId,
     ],

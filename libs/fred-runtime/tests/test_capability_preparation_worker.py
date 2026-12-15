@@ -12,9 +12,13 @@ import httpx
 import pytest
 from fred_runtime.app.config import AgentPodConfig
 from fred_runtime.capabilities import preparation_worker
+from fred_runtime.capabilities.preparation_service import (
+    PreparationService,
+    RetryablePreparationError,
+    WorkerAssetReader,
+)
 from fred_runtime.capabilities.preparation_worker import (
     CapabilityPreparationActivities,
-    WorkerAssetReader,
     build_workflow_runner,
 )
 from fred_runtime.capabilities.preparation_workflow import CapabilityPreparationWorkflow
@@ -26,7 +30,6 @@ from fred_sdk.contracts.capability.preparation import (
     PreparationWork,
 )
 from temporalio import workflow
-from temporalio.exceptions import ApplicationError
 from temporalio.workflow import _Definition
 
 
@@ -245,8 +248,9 @@ async def test_stalled_activity_heartbeats_until_cancelled(
         started.set()
         await asyncio.Event().wait()
 
-    worker = object.__new__(CapabilityPreparationActivities)
-    monkeypatch.setattr(worker, "prepare_once", stalled)
+    worker = CapabilityPreparationActivities(
+        cast(PreparationService, SimpleNamespace(prepare_once=stalled))
+    )
     monkeypatch.setattr(
         preparation_worker.activity, "heartbeat", lambda: heartbeats.append(None)
     )
@@ -319,15 +323,15 @@ async def test_new_worker_instance_resumes_without_serving_pod_state() -> None:
         base_url="http://control-plane/control-plane/v1",
         transport=httpx.MockTransport(handler),
     ) as client:
-        first = CapabilityPreparationActivities(
+        first = PreparationService(
             cast(CapabilityRegistry, Registry(Capability(fail=True))),
             client,
             cast(Any, filesystem),
             config,
         )
-        with pytest.raises(ApplicationError):
+        with pytest.raises(RetryablePreparationError):
             await first.prepare_once(str(preparation_id), 1, "job-token")
-        second = CapabilityPreparationActivities(
+        second = PreparationService(
             cast(CapabilityRegistry, Registry(Capability())),
             client,
             cast(Any, filesystem),
@@ -424,7 +428,7 @@ async def test_failed_attempt_removes_unpublished_artifacts() -> None:
         base_url="http://control-plane/control-plane/v1",
         transport=httpx.MockTransport(handler),
     ) as client:
-        worker = CapabilityPreparationActivities(
+        worker = PreparationService(
             cast(CapabilityRegistry, Registry(Capability(fail_after_write=True))),
             client,
             cast(Any, filesystem),
@@ -491,7 +495,7 @@ async def test_two_installed_capabilities_use_the_same_worker_path() -> None:
         base_url="http://control-plane/control-plane/v1",
         transport=httpx.MockTransport(handler),
     ) as client:
-        worker = CapabilityPreparationActivities(
+        worker = PreparationService(
             cast(
                 CapabilityRegistry, Registry(Capability(), reverse=ReverseCapability())
             ),
@@ -568,7 +572,7 @@ async def test_cleanup_deletes_only_the_leased_preparation_prefix() -> None:
         base_url="http://control-plane/control-plane/v1",
         transport=httpx.MockTransport(handler),
     ) as client:
-        worker = CapabilityPreparationActivities(
+        worker = PreparationService(
             cast(CapabilityRegistry, Registry(Capability())),
             client,
             cast(Any, filesystem),

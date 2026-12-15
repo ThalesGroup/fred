@@ -878,7 +878,12 @@ const injectedRtkApi = api.injectEndpoints({
       GetMarketplacePromptsControlPlaneV1MarketplacePromptsGetApiResponse,
       GetMarketplacePromptsControlPlaneV1MarketplacePromptsGetApiArg
     >({
-      query: () => ({ url: `/control-plane/v1/marketplace/prompts` }),
+      query: (queryArg) => ({
+        url: `/control-plane/v1/marketplace/prompts`,
+        params: {
+          limit: queryArg.limit,
+        },
+      }),
     }),
     getMarketplacePromptDetailControlPlaneV1MarketplacePromptsPromptIdGet: build.query<
       GetMarketplacePromptDetailControlPlaneV1MarketplacePromptsPromptIdGetApiResponse,
@@ -960,6 +965,13 @@ const injectedRtkApi = api.injectEndpoints({
       GetTeamSessionsControlPlaneV1TeamsTeamIdSessionsGetApiArg
     >({
       query: (queryArg) => ({ url: `/control-plane/v1/teams/${queryArg.teamId}/sessions` }),
+    }),
+    searchConversations: build.mutation<SearchConversationsApiResponse, SearchConversationsApiArg>({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/teams/${queryArg.teamId}/conversation-search`,
+        method: "POST",
+        body: queryArg.conversationSearchRequest,
+      }),
     }),
     getMyHomeAgentsControlPlaneV1MeHomeAgentsGet: build.query<
       GetMyHomeAgentsControlPlaneV1MeHomeAgentsGetApiResponse,
@@ -1344,6 +1356,16 @@ const injectedRtkApi = api.injectEndpoints({
         url: `/control-plane/v1/admin/capabilities/${queryArg.capabilityId}/default-on`,
         method: "PUT",
         body: queryArg.setCapabilityDefaultOnRequest,
+      }),
+    }),
+    putCapabilityAgentDefaultControlPlaneV1AdminCapabilitiesCapabilityIdAgentDefaultPut: build.mutation<
+      PutCapabilityAgentDefaultControlPlaneV1AdminCapabilitiesCapabilityIdAgentDefaultPutApiResponse,
+      PutCapabilityAgentDefaultControlPlaneV1AdminCapabilitiesCapabilityIdAgentDefaultPutApiArg
+    >({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/admin/capabilities/${queryArg.capabilityId}/agent-default`,
+        method: "PUT",
+        body: queryArg.setCapabilityAgentDefaultRequest,
       }),
     }),
     putCapabilityPersonalScopeControlPlaneV1AdminCapabilitiesCapabilityIdPersonalScopePut: build.mutation<
@@ -1875,9 +1897,12 @@ const injectedRtkApi = api.injectEndpoints({
         url: `/control-plane/v1/admin/conversation-traces`,
         params: {
           failed_only: queryArg.failedOnly,
+          technical_failures_only: queryArg.technicalFailuresOnly,
+          completed_only: queryArg.completedOnly,
           outcomes: queryArg.outcomes,
           include_content_policy_blocked: queryArg.includeContentPolicyBlocked,
           team_ids: queryArg.teamIds,
+          personal_spaces: queryArg.personalSpaces,
           user_id: queryArg.userId,
           consent: queryArg.consent,
           query: queryArg.query,
@@ -1889,8 +1914,16 @@ const injectedRtkApi = api.injectEndpoints({
           direction: queryArg.direction,
           limit: queryArg.limit,
           cursor: queryArg.cursor,
+          include_total: queryArg.includeTotal,
+          selection_only: queryArg.selectionOnly,
         },
       }),
+    }),
+    listConversationTraceFailures: build.query<
+      ListConversationTraceFailuresApiResponse,
+      ListConversationTraceFailuresApiArg
+    >({
+      query: (queryArg) => ({ url: `/control-plane/v1/admin/conversation-traces/${queryArg.sessionId}/failures` }),
     }),
     recordChatStreamStop: build.mutation<RecordChatStreamStopApiResponse, RecordChatStreamStopApiArg>({
       query: (queryArg) => ({
@@ -3595,7 +3628,9 @@ export type PostUnpublishPromptControlPlaneV1TeamsTeamIdPromptsPromptIdUnpublish
 };
 export type GetMarketplacePromptsControlPlaneV1MarketplacePromptsGetApiResponse =
   /** status 200 Successful Response */ MarketplacePromptSummary[];
-export type GetMarketplacePromptsControlPlaneV1MarketplacePromptsGetApiArg = void;
+export type GetMarketplacePromptsControlPlaneV1MarketplacePromptsGetApiArg = {
+  limit?: number;
+};
 export type GetMarketplacePromptDetailControlPlaneV1MarketplacePromptsPromptIdGetApiResponse =
   /** status 200 Successful Response */ MarketplacePromptDetail;
 export type GetMarketplacePromptDetailControlPlaneV1MarketplacePromptsPromptIdGetApiArg = {
@@ -3650,6 +3685,11 @@ export type GetTeamSessionsControlPlaneV1TeamsTeamIdSessionsGetApiResponse =
   /** status 200 Successful Response */ SessionListItem[];
 export type GetTeamSessionsControlPlaneV1TeamsTeamIdSessionsGetApiArg = {
   teamId: string;
+};
+export type SearchConversationsApiResponse = /** status 200 Successful Response */ ConversationSearchResponse;
+export type SearchConversationsApiArg = {
+  teamId: string;
+  conversationSearchRequest: ConversationSearchRequest;
 };
 export type GetMyHomeAgentsControlPlaneV1MeHomeAgentsGetApiResponse =
   /** status 200 Successful Response */ HomeAgentsResponse;
@@ -3914,6 +3954,12 @@ export type PutCapabilityDefaultOnControlPlaneV1AdminCapabilitiesCapabilityIdDef
 export type PutCapabilityDefaultOnControlPlaneV1AdminCapabilitiesCapabilityIdDefaultOnPutApiArg = {
   capabilityId: string;
   setCapabilityDefaultOnRequest: SetCapabilityDefaultOnRequest;
+};
+export type PutCapabilityAgentDefaultControlPlaneV1AdminCapabilitiesCapabilityIdAgentDefaultPutApiResponse =
+  /** status 200 Successful Response */ CapabilityAgentDefaultResult;
+export type PutCapabilityAgentDefaultControlPlaneV1AdminCapabilitiesCapabilityIdAgentDefaultPutApiArg = {
+  capabilityId: string;
+  setCapabilityAgentDefaultRequest: SetCapabilityAgentDefaultRequest;
 };
 export type PutCapabilityPersonalScopeControlPlaneV1AdminCapabilitiesCapabilityIdPersonalScopePutApiResponse =
   /** status 200 Successful Response */ CapabilityPersonalScopeResult;
@@ -4230,9 +4276,12 @@ export type ListConversationTraceTeamsApiArg = void;
 export type ListConversationTracesApiResponse = /** status 200 Successful Response */ ConversationTraceCatalog;
 export type ListConversationTracesApiArg = {
   failedOnly?: boolean;
+  technicalFailuresOnly?: boolean;
+  completedOnly?: boolean;
   outcomes?: (TraceOutcome | TraceFailureCategory | TraceChatStreamEnd | "in_progress")[];
   includeContentPolicyBlocked?: boolean;
   teamIds?: string[];
+  personalSpaces?: boolean;
   userId?: string | null;
   consent?: TraceConsentFilter;
   query?: string;
@@ -4244,6 +4293,12 @@ export type ListConversationTracesApiArg = {
   direction?: "asc" | "desc";
   limit?: number;
   cursor?: string | null;
+  includeTotal?: boolean;
+  selectionOnly?: boolean;
+};
+export type ListConversationTraceFailuresApiResponse = /** status 200 Successful Response */ TraceCatalogTurnFailure[];
+export type ListConversationTraceFailuresApiArg = {
+  sessionId: string;
 };
 export type RecordChatStreamStopApiResponse = unknown;
 export type RecordChatStreamStopApiArg = {
@@ -5968,6 +6023,7 @@ export type CapabilityCatalogEntry = {
   assets?: AssetSlot[];
   preparation?: PreparationSpec | null;
   team_scope?: TeamScopePolicy;
+  supports_default_activation?: boolean;
   kind?: "tool" | "agent" | "model" | "app" | "knowledge_base";
   execution_models?: ("react" | "graph")[];
   route_base_url?: string | null;
@@ -6008,6 +6064,8 @@ export type AgentTemplateSummary = {
   available_capabilities?: CapabilityCatalogEntry[];
   /** Whether this template genuinely participates in capability selection, unfiltered by the team's can_use grants — unlike available_capabilities, which an empty team grant also empties. False means the agent offers no free selection: every entry of available_capabilities is included with it, always active and configurable, and a submitted selection is ignored. */
   supports_capabilities?: boolean;
+  /** Capabilities required by platform auto-add for eligible instances of this template. */
+  inherited_capability_ids?: string[];
   /** Capability ids this template activates by default (RFC AGENT-CAPABILITY §2), verbatim from the pod's `definition.default_mcp_servers` — MCP-derived and native ids alike. Unlike `available_capabilities` this list is NOT filtered by the team's `can_use`: intersect the two client-side to get the defaults a team may actually activate. The agent-creation form uses it to pre-tick a new instance's capabilities so a template's declared defaults are not silently dropped by an explicit empty selection.
     
     Affects NEW instances only. An instance enrolled before this field existed persisted a genuine `selected_capability_ids: []` (the form always submitted an explicit selection), which is indistinguishable from a deliberate 'no capabilities' — so `materialize_default_capability_selections` skips it by design (it backfills `None` rows only). Such instances do not gain their template's defaults retroactively and must be re-ticked by hand. */
@@ -6068,7 +6126,10 @@ export type ManagedAgentInstanceSummary = {
           [key: string]: string | number | number | boolean;
         };
   };
-  /** Capability activation policy for this instance (#1974). Null means inherit the template default selection; [] means no capabilities; a non-empty list means exactly that set. */
+  excluded_inherited_capability_ids?: string[];
+  /** Capabilities required by platform auto-add in the team agent list. */
+  inherited_capability_ids?: string[] | null;
+  /** Explicit selection for this instance. Null follows the template's selection. The team agent list reports inherited tools separately. */
   selected_capability_ids?: string[] | null;
   /** Per-capability stored config envelopes ({'schema_version', 'config'}) keyed by capability id, as validated by the pod at save time. The edit form re-renders the capability's config_fields from the inner 'config' object. */
   capability_config?: {
@@ -6104,9 +6165,11 @@ export type CreateAgentInstanceRequest = {
           [key: string]: string | number | number | boolean;
         };
   } | null;
-  /** Optional capability activation policy (#1974). None means inherit the template default selection; [] means activate no capabilities; a non-empty list means activate exactly that set. IDs not advertised by the template's source pod are rejected with HTTP 422. */
+  /** Optional explicit capability selection. None follows the template selection. The platform activates required tools separately. IDs not advertised by the template's source pod are rejected with HTTP 422. */
   capability_ids?: string[] | null;
-  /** Optional per-capability configuration values keyed by capability id (the capability's config_fields values). Each selected capability's slice is round-tripped to the source pod for validation; the pod-returned stored envelope is persisted verbatim. Values for unselected capabilities are ignored. */
+  /** Legacy compatibility field. It does not affect capability activation. */
+  excluded_inherited_capability_ids?: string[];
+  /** Optional per-capability configuration values keyed by capability id. You can configure manually selected tools and tools required by the platform. The source pod validates the values and returns the stored envelope. Values for inactive tools are ignored. */
   capability_config_values?: {
     [key: string]: {
       [key: string]: any;
@@ -6166,9 +6229,11 @@ export type UpdateAgentInstanceRequest = {
           [key: string]: string | number | number | boolean;
         };
   } | null;
-  /** Replaces the capability activation policy (#1974). Omit to leave the current selection unchanged; pass null to reset to the template default; pass [] to deactivate all capabilities; pass a non-empty list to activate exactly that set. IDs not advertised by the source pod are rejected with HTTP 422. */
+  /** Replaces the explicit capability selection. Omit to keep the selection or pass null to follow the template. The selection status of tools required by the platform is preserved while auto-add is active. IDs not advertised by the source pod are rejected with HTTP 422. */
   capability_ids?: string[] | null;
-  /** Replaces the per-capability configuration values (keyed by capability id). Omit to keep the stored configs; pass null to reset every selected capability to its defaults. Each selected capability's effective config is re-validated by the source pod and the returned stored envelope is persisted verbatim. */
+  /** Legacy compatibility field. It does not affect capability activation. */
+  excluded_inherited_capability_ids?: string[] | null;
+  /** Replaces the per-capability configuration values (keyed by capability id). Omit to keep the stored configs; pass null to reset active tools to defaults. Settings for inactive tools eligible for auto-add are retained. The source pod validates submitted settings for manually selected and required tools. */
   capability_config_values?: {
     [key: string]: {
       [key: string]: any;
@@ -6398,8 +6463,9 @@ export type ManagedAgentTuning = {
   fields?: ManagedAgentFieldSpec[];
   /** Chat profile this instance's conversations start on, above the team default. None follows the team default, including later changes. Validated on write against the team's usable and enabled models on the instance's pod; the pod re-checks it every turn. Legacy `reasoning_enabled` / `reasoning_default_on` keys in stored rows are ignored. */
   recommended_chat_profile_id?: string | null;
-  /** Capability activation policy (#1974, RFC AGENT-CAPABILITY §3.8). None means inherit the template default selection; [] means activate no capabilities; a non-empty list means activate exactly that set. Validated at save time against the capabilities the instance's bound pod advertises (unknown ids -> HTTP 422). */
+  /** Explicit capability selection. None follows the template selection and [] clears the explicit selection. The platform may contribute inherited tools separately. Validated against the capabilities the instance's bound pod advertises (unknown ids -> HTTP 422). */
   selected_capability_ids?: string[] | null;
+  excluded_inherited_capability_ids?: string[];
   /** Per-capability stored config keyed by capability id. Each slice is the pod-validated {'schema_version', 'config'} envelope returned by the pod's validate-config round-trip, persisted VERBATIM — opaque to control-plane; the pod is the schema authority (RFC §3.8). Asset binaries never appear here — only KF storage keys. */
   capability_config?: {
     [key: string]: {
@@ -6428,6 +6494,7 @@ export type ManagedAgentRuntimeBinding = {
   owner_team_id: string;
   enabled?: boolean;
   tuning: ManagedAgentTuning;
+  inherited_capability_ids?: string[];
   preparation_results?: {
     [key: string]: string;
   };
@@ -6481,6 +6548,32 @@ export type CreateSessionRequest = {
   agent_instance_id?: string | null;
   title?: string | null;
 };
+export type ConversationSearchResult = {
+  session_id: string;
+  role: "user" | "assistant";
+  excerpt: string;
+  message_rank?: number | null;
+  message_timestamp?: string | null;
+  matching_messages?: number | null;
+  agent_instance_id: string;
+  agent_display_name?: string | null;
+  title?: string | null;
+};
+export type ConversationSearchCursor = {
+  created_at: string;
+  session_id: string;
+};
+export type ConversationSearchResponse = {
+  results: ConversationSearchResult[];
+  next_page?: ConversationSearchCursor | null;
+  history_unavailable?: boolean;
+  timed_out?: boolean;
+};
+export type ConversationSearchRequest = {
+  query: string;
+  before?: ConversationSearchCursor | null;
+  limit?: number | null;
+};
 export type HomeAgentsResponse = {
   agents: ManagedAgentInstanceSummary[];
   history_unavailable?: boolean;
@@ -6492,6 +6585,8 @@ export type FeaturedHomeAgent = {
 };
 export type HomeShowcaseResponse = {
   layout?: "classic" | "advanced";
+  show_trends?: boolean;
+  show_responsible_ai?: boolean;
   featured?: FeaturedHomeAgent[];
   ask_agent?: ManagedAgentInstanceSummary | null;
   /** Chat message limit of the question agent's runtime pod; null when unpublished or not read in time (the chat still enforces it). */
@@ -6763,6 +6858,8 @@ export type CapabilityEnablementItem = {
   team_scope: TeamScopePolicy;
   /** Whether the platform-wide default_on marker is set. */
   default_on: boolean;
+  /** Mandatory inclusion on eligible agents. Null means auto-add is unavailable for this tool. */
+  agent_default?: boolean | null;
   /** Teams carrying an explicit `enabled` grant. */
   enabled_team_ids?: string[];
   /** Teams carrying an explicit `disabled` opt-out (the tri-state 'disabled' position). For a default_on capability it also subtracts from the inherited roster. */
@@ -6853,6 +6950,13 @@ export type CapabilityDefaultOnResult = {
 };
 export type SetCapabilityDefaultOnRequest = {
   default_on: boolean;
+};
+export type CapabilityAgentDefaultResult = {
+  capability_id: string;
+  enabled: boolean;
+};
+export type SetCapabilityAgentDefaultRequest = {
+  enabled: boolean;
 };
 export type CapabilityPersonalScopeResult = {
   capability_id: string;
@@ -7321,6 +7425,8 @@ export type HomeAgentChoice = {
 };
 export type PlatformHomeSettings = {
   layout?: "classic" | "advanced";
+  show_trends?: boolean;
+  show_responsible_ai?: boolean;
   featured?: AdminFeaturedAgent[];
   ask_agent?: AdminHomeAgent | null;
   /** Enabled agents of the default teams, the only ones an admin can add. */
@@ -7335,6 +7441,8 @@ export type FeaturedAgentEntry = {
 };
 export type SetPlatformHomeRequest = {
   layout?: "classic" | "advanced";
+  show_trends?: boolean | null;
+  show_responsible_ai?: boolean | null;
   featured?: FeaturedAgentEntry[];
   /** Agent of the advanced home question field; none hides the field. */
   ask_agent_instance_id?: string | null;
@@ -7398,6 +7506,9 @@ export type ConversationTraceSummary = {
   access: TraceContentAccess;
   has_active_consent?: boolean;
   latest_started_at: string;
+  last_error_at?: string | null;
+  has_diagnostics?: boolean;
+  recorded_turn_count?: number;
   outcome: TraceOutcome;
   chat_stream_end?: TraceChatStreamEnd | null;
   failure_category?: TraceFailureCategory | null;
@@ -7406,12 +7517,25 @@ export type ConversationTraceSummary = {
   availability: TraceAvailability;
   support_error_ref?: string | null;
 };
+export type TraceCatalogSelectionEntry = {
+  session_id: string;
+  access: TraceContentAccess;
+};
 export type ConversationTraceCatalog = {
   conversations: ConversationTraceSummary[];
   next_cursor: string | null;
+  total?: number | null;
+  offset?: number | null;
+  selection?: TraceCatalogSelectionEntry[] | null;
 };
 export type TraceConsentFilter = "all" | "shared" | "masked";
-export type TraceCatalogSort = "latest" | "title" | "user" | "team" | "outcome" | "consent";
+export type TraceCatalogSort = "latest" | "last_error" | "title" | "user" | "team" | "outcome" | "consent";
+export type TraceCatalogTurnFailure = {
+  exchange_id: string;
+  turn_number: number | null;
+  outcome: TraceOutcome | TraceFailureCategory | TraceChatStreamEnd | "in_progress";
+  http_status?: number | null;
+};
 export type TraceHistoryBoundary = {
   exchange_id: string;
   first_rank: number;
@@ -7854,6 +7978,12 @@ export type TraceSseEnding =
   | "transport_error"
   | "http_rejected"
   | "not_sse";
+export type TraceSseRelay = {
+  counts_ms: {
+    [key: string]: number;
+  };
+  pair_count: number;
+};
 export type TraceSseLane = {
   ref: string;
   started_ms: number;
@@ -7866,6 +7996,7 @@ export type TraceSseLane = {
   ending: TraceSseEnding;
   frame_count: number;
   page_starts_ms?: number[];
+  relay?: TraceSseRelay | null;
 };
 export type TraceSseSegment = {
   observed_through_rank: number | null;
@@ -8978,6 +9109,7 @@ export const {
   usePostTeamSessionControlPlaneV1TeamsTeamIdSessionsPostMutation,
   useGetTeamSessionsControlPlaneV1TeamsTeamIdSessionsGetQuery,
   useLazyGetTeamSessionsControlPlaneV1TeamsTeamIdSessionsGetQuery,
+  useSearchConversationsMutation,
   useGetMyHomeAgentsControlPlaneV1MeHomeAgentsGetQuery,
   useLazyGetMyHomeAgentsControlPlaneV1MeHomeAgentsGetQuery,
   useGetMyHomeControlPlaneV1MeHomeGetQuery,
@@ -9030,6 +9162,7 @@ export const {
   usePutTeamCapabilityControlPlaneV1AdminCapabilitiesCapabilityIdTeamsTeamIdPutMutation,
   useDeleteTeamCapabilityControlPlaneV1AdminCapabilitiesCapabilityIdTeamsTeamIdDeleteMutation,
   usePutCapabilityDefaultOnControlPlaneV1AdminCapabilitiesCapabilityIdDefaultOnPutMutation,
+  usePutCapabilityAgentDefaultControlPlaneV1AdminCapabilitiesCapabilityIdAgentDefaultPutMutation,
   usePutCapabilityPersonalScopeControlPlaneV1AdminCapabilitiesCapabilityIdPersonalScopePutMutation,
   usePatchCapabilityReasoningControlPlaneV1AdminCapabilitiesCapabilityIdReasoningPatchMutation,
   useGetModelDiscoveryControlPlaneV1AdminModelDiscoveryGetQuery,
@@ -9125,6 +9258,8 @@ export const {
   useLazyListConversationTraceTeamsQuery,
   useListConversationTracesQuery,
   useLazyListConversationTracesQuery,
+  useListConversationTraceFailuresQuery,
+  useLazyListConversationTraceFailuresQuery,
   useRecordChatStreamStopMutation,
   useGetTraceConsentQuery,
   useLazyGetTraceConsentQuery,

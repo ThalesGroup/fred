@@ -4,6 +4,7 @@ dist
 coverage
 dockerfiles
 .vite
+public/technical-diagram/vendor/viewer.min.js
 
 # Generated Natural Earth geometry is a compact, static offline asset.
 src/rework/features/capabilities/geo/offlineBasemap/*.json

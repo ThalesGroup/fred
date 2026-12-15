@@ -59,7 +59,15 @@ export function AnalyticsTeamSelector({
   onChange,
   teams,
   loaded,
-}: ScopeProps & { onChange: (ids: string[]) => void; teams: TeamOption[]; loaded: boolean }) {
+  compact,
+  ariaLabel,
+}: ScopeProps & {
+  onChange: (ids: string[]) => void;
+  teams: TeamOption[];
+  loaded: boolean;
+  compact?: boolean;
+  ariaLabel?: string;
+}) {
   const { t } = useAnalyticsTranslation();
   const options: CheckboxOption<string>[] = teams.map((team) => ({
     value: team.team_id,
@@ -73,6 +81,8 @@ export function AnalyticsTeamSelector({
       onChange={onChange}
       options={options}
       loading={!loaded}
+      compact={compact}
+      ariaLabel={ariaLabel}
       triggerLabel={scopeLabel(value, teams, t)}
       labels={{
         title: t("rework.analytics.scope.title"),

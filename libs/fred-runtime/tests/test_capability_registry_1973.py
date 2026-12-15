@@ -178,6 +178,17 @@ def test_default_on_with_all_default_team_settings_passes_boot() -> None:
     registry.validate(env={})
 
 
+def test_agent_default_requires_a_valid_default_stored_config() -> None:
+    registry = CapabilityRegistry()
+    capability = _capability("cap_default", supports_default_activation=True)
+    type(capability).StoredConfigModel = _RequiredTeamSettings
+
+    with pytest.raises(
+        CapabilityRegistrationError, match="cap_default.*empty agent and stored config"
+    ):
+        registry.register(capability)
+
+
 # ---------------------------------------------------------------------------
 # execution_models — a middleware()-only capability must declare it
 # explicitly, or it silently claims Graph compatibility it doesn't have

@@ -42,6 +42,11 @@ operations:
     review_status: approved
     required_permission: can_manage_conversation_traces_and_own_credential
   - service: control-plane
+    method: GET
+    path: /control-plane/v1/admin/conversation-traces/{session_id}/failures
+    review_status: approved
+    required_permission: can_manage_conversation_traces_and_own_credential
+  - service: control-plane
     method: POST
     path: /control-plane/v1/admin/conversation-traces/delete
     review_status: approved
@@ -798,6 +803,11 @@ operations:
     review_status: approved
     required_permission: can_use_team_applications # Response items are additionally filtered by app#can_use on app:<raw-app-id>.
   - service: control-plane
+    method: POST
+    path: /control-plane/v1/teams/{team_id}/conversation-search
+    review_status: pending_review
+    required_permission: can_read_conversations # A caller's own visible conversations only.
+  - service: control-plane
     method: PATCH
     path: /control-plane/v1/teams/{team_id}
     review_status: pending_review
@@ -1429,6 +1439,11 @@ operations:
     path: /control-plane/v1/admin/capabilities/{capability_id}/default-on
     review_status: approved
     required_permission: can_manage # Capability rows use capability#can_manage (can_manage_capabilities from organization); app__ rows use the equivalent organization#can_manage_capabilities gate before exact configured-app resolution; kb__ rows use the organization#can_manage_platform gate before published-definition resolution. app__ and kb__ grants are written on their own ReBAC type.
+  - service: control-plane
+    method: PUT
+    path: /control-plane/v1/admin/capabilities/{capability_id}/agent-default
+    review_status: pending_review
+    required_permission: can_manage # Automatic inclusion for eligible agents still requires each space's can_use grant.
   - service: control-plane
     method: PUT
     path: /control-plane/v1/admin/capabilities/{capability_id}/personal-scope

@@ -100,12 +100,15 @@ function formatSignedDelta(delta: number): string {
 
 interface ActivityKpisProps {
   period: HomePeriod;
+  /** `advanced`: flat cards under the activity view's own title. */
+  variant?: "default" | "advanced";
+  tokenTotal?: string;
 }
 
 /** Home page — top row of activity indicators (new conversations, messages
  * sent, agents used) over the selected period, each with its change vs the
  * previous same-length period. Live: self-scoped KPI presets (#2298). */
-export default function ActivityKpis({ period }: ActivityKpisProps) {
+export default function ActivityKpis({ period, variant = "default", tokenTotal }: ActivityKpisProps) {
   const { t } = useTranslation();
 
   // Memoise the range on `period`: a fresh `until` every render would change
@@ -124,13 +127,15 @@ export default function ActivityKpis({ period }: ActivityKpisProps) {
   ];
 
   return (
-    <section className={styles.section} aria-label={t("rework.home.activity.title")}>
-      <div className={styles.head}>
-        <Icon category="outlined" type="show_chart" />
-        <h2 className={styles.title}>{t("rework.home.activity.title")}</h2>
-      </div>
+    <section className={styles.section} data-variant={variant} aria-label={t("rework.home.activity.title")}>
+      {variant === "default" && (
+        <div className={styles.head}>
+          <Icon category="outlined" type="show_chart" />
+          <h2 className={styles.title}>{t("rework.home.activity.title")}</h2>
+        </div>
+      )}
 
-      <div className={styles.grid}>
+      <div className={styles.grid} data-count={tokenTotal === undefined ? 3 : 4}>
         {kpis.map((kpi) => {
           // Every chip shares the neutral secondary styling; "new" reuses one.
           const styleClass = kpi.dir === "new" ? styles.up : styles[kpi.dir];
@@ -159,6 +164,15 @@ export default function ActivityKpis({ period }: ActivityKpisProps) {
             </div>
           );
         })}
+        {tokenTotal !== undefined && (
+          <div className={styles.card}>
+            <div className={styles.top}>
+              <span className={styles.label}>{t("rework.home.activity.tokens")}</span>
+            </div>
+            <div className={styles.value}>{tokenTotal}</div>
+            <div className={styles.caption}>{t("rework.home.activity.periodCaption", { count: period })}</div>
+          </div>
+        )}
       </div>
     </section>
   );

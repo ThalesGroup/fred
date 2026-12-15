@@ -21,8 +21,17 @@ deployment-factory post-install step grants that role to `agentic`. Neither toke
 nor secrets are saved.
 
 The generated `apps/*/config/.delegation.local.json` files are ignored by Git.
-`make run` and `make run-worker` explicitly pass them to the shared loader through
-`FRED_LOCAL_DELEGATION_FILE`; production entrypoints do not discover these files.
+`make run` and `make run-worker` pass the discovered path to the shared loader
+through `FRED_MAKE_DELEGATION_FILE`. The loader checks the selected YAML after
+loading the application's `.env`. You can keep these files when switching to
+single-user `configuration.yaml` with no profile, user authentication, M2M or
+ReBAC. That configuration ignores Make's discovery. Production entrypoints
+do not discover these files.
+
+An explicit `FRED_LOCAL_DELEGATION_FILE` takes precedence. A nonempty path is
+always validated, including on an unauthenticated workstation. An empty value
+suppresses discovery without changing the YAML's own delegation settings.
+
 The files only switch on one direction of each application's own
 `security.delegation` block: `act_for_people` for Fred Agents, which calls the
 others for a person, and `accept_delegated_calls` for Control Plane and Knowledge

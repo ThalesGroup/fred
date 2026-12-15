@@ -248,8 +248,8 @@ not available yet: add them in Excel from the data. No colors by value, no
 macros. Only the last file created in the conversation can be changed; the agent
 does not pick up a file you edited yourself in Excel. Edits that cannot preserve
 existing formula references are refused with an explanation. Some formulas are not
-available, such as random numbers and links to websites or other files. Deleting the
-conversation does not yet delete the files it produced.
+available, such as random numbers and links to websites or other files. Workbooks and their previews are erased
+with the conversation according to your space's retention policy.
 
 **The preview** — the **Preview** button on the file card opens the workbook
 beside the conversation: one tab per sheet, amounts and dates in your

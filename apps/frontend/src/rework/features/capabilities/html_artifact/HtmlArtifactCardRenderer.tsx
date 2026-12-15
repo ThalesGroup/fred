@@ -29,15 +29,13 @@
 import { useEffect } from "react";
 import { useDispatch } from "react-redux";
 import { useTranslation } from "react-i18next";
-import Icon from "@shared/atoms/Icon/Icon";
-import Button from "@shared/atoms/Button/Button";
+import ArtifactCard from "@shared/molecules/ArtifactCard/ArtifactCard";
 import { requestSidePanelOpen } from "../sidePanelOpenRequestSlice";
 import { useMountSessionId } from "../useOpenSessionId";
 import type { UiPartRendererProps } from "../types";
 import { CAPABILITY_ID, type HtmlArtifactPartData } from "./types";
 import { selectHtmlArtifact, upsertFromPart } from "./htmlArtifactSlice";
 import HtmlArtifactDownloadButton from "./HtmlArtifactDownloadButton";
-import styles from "./HtmlArtifactCardRenderer.module.css";
 
 // Module-level so the heuristic survives card remounts within one page load.
 const seenKeys = new Set<string>();
@@ -79,31 +77,14 @@ export function HtmlArtifactCardRenderer({ part }: UiPartRendererProps) {
   const title = art.title || t("capability.html_artifact.untitled", { defaultValue: "HTML artifact" });
 
   return (
-    <div
-      className={styles.card}
-      role="note"
-      aria-label={t("capability.html_artifact.card.aria", { defaultValue: "HTML artifact" })}
-    >
-      <div className={styles.header}>
-        <span className={styles.icon} aria-hidden>
-          <Icon category="outlined" type="web" />
-        </span>
-        <span className={styles.title} title={title}>
-          {title}
-        </span>
-        <HtmlArtifactDownloadButton html={art.html} css={art.css} title={title} />
-      </div>
-      <div className={styles.footer}>
-        <Button
-          color="primary"
-          variant="text"
-          size="small"
-          icon={{ category: "outlined", type: "web" }}
-          onClick={openPane}
-        >
-          {t("capability.html_artifact.card.open", { defaultValue: "Open preview" })}
-        </Button>
-      </div>
-    </div>
+    <ArtifactCard
+      title={title}
+      ariaLabel={t("capability.html_artifact.card.aria", { defaultValue: "HTML artifact" })}
+      icon="web"
+      openLabel={t("capability.html_artifact.card.open", { defaultValue: "Open preview" })}
+      openAlignment="end"
+      onOpen={openPane}
+      tools={<HtmlArtifactDownloadButton html={art.html} css={art.css} title={title} />}
+    />
   );
 }

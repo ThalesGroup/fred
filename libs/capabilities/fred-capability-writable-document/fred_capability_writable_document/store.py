@@ -15,10 +15,7 @@
 """Persistence for the writable_document capability (#1905, RFC §7.1).
 
 Why this module exists:
-- the capability owns ONE table, `cap_writable_document_docs`, on its OWN
-  isolated `DeclarativeBase` with NO foreign keys (the boot hygiene contract the
-  registry enforces): `session_id` and `user_id` reference core ids as plain
-  columns so install/uninstall ordering stays free
+- document rows reference immutable Markdown stored by conversation and digest
 - the store is reached through an OVERRIDABLE module-level provider
   (`get_writable_document_store`). Production resolves a `SqlWritableDocumentStore`
   built lazily from the pod's own Postgres config; offline tests substitute an
@@ -37,21 +34,44 @@ from __future__ import annotations
 
 import uuid
 from abc import ABC, abstractmethod
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from typing import Literal
+from hashlib import sha256
+from typing import Any, Literal, cast
 
 from fred_core.history.history_models import SessionHistoryRow
 from fred_core.history.managed_session_erasure import open_managed_session_write_fence
 from fred_sdk.contracts.execution import is_managed_fork_session_id
-from sqlalchemy import DateTime, String, Text, select
+from sqlalchemy import (
+    DateTime,
+    Index,
+    Integer,
+    String,
+    Table,
+    Text,
+    column,
+    delete,
+    false,
+    func,
+    insert,
+    literal,
+    select,
+    text,
+    true,
+    update,
+)
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.ext.asyncio import (
+    AsyncConnection,
     AsyncEngine,
     AsyncSession,
     async_sessionmaker,
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+from sqlalchemy.sql import Select
 
 WritableDocumentAuthor = Literal["agent", "user"]
 
@@ -76,7 +96,7 @@ def new_document_id() -> str:
 
 
 class WritableDocumentBase(DeclarativeBase):
-    """Isolated declarative base for the writable_document capability's table."""
+    """Isolated declarative base for the writable_document capability's tables."""
 
 
 class WritableDocumentDoc(WritableDocumentBase):
@@ -97,7 +117,7 @@ class WritableDocumentDoc(WritableDocumentBase):
     # against this (a document is only reachable by its owner).
     user_id: Mapped[str] = mapped_column(String(128), nullable=False, index=True)
     title: Mapped[str] = mapped_column(String, nullable=False)
-    content_md: Mapped[str] = mapped_column(Text, nullable=False)
+    content_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
     updated_by: Mapped[str] = mapped_column(String(16), nullable=False)
     # When the agent was last told about a user edit (Swift replacement for Kea's
     # orchestrator last-activity bookkeeping). NULL after a user edit → pending
@@ -110,6 +130,131 @@ class WritableDocumentDoc(WritableDocumentBase):
     )
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=_utcnow
+    )
+
+
+class WritableDocumentContent(WritableDocumentBase):
+    __tablename__ = "cap_writable_document_contents"
+
+    session_id: Mapped[str] = mapped_column(String(128), primary_key=True)
+    sha256: Mapped[str] = mapped_column(String(64), primary_key=True)
+    content_md: Mapped[str] = mapped_column(Text, nullable=False)
+    size: Mapped[int] = mapped_column(Integer, nullable=False)
+
+    retained: Mapped[bool] = mapped_column(nullable=False, server_default=false())
+
+
+Index(
+    "ix_cap_writable_document_contents_unretained",
+    WritableDocumentContent.session_id,
+    postgresql_where=~WritableDocumentContent.retained,
+    sqlite_where=~WritableDocumentContent.retained,
+)
+
+_LIVE_CONTENT = (
+    WritableDocumentDoc.session_id == WritableDocumentContent.session_id
+) & (WritableDocumentDoc.content_sha256 == WritableDocumentContent.sha256)
+
+
+async def pin_document_contents(
+    connection: AsyncConnection, session_id: str
+) -> list[str]:
+    digests = sorted(
+        set(
+            await connection.scalars(
+                select(WritableDocumentDoc.content_sha256)
+                .join_from(WritableDocumentDoc, WritableDocumentContent, _LIVE_CONTENT)
+                .where(WritableDocumentDoc.session_id == session_id)
+                .with_for_update(of=WritableDocumentDoc)
+            )
+        )
+    )
+    if digests:
+        await connection.execute(
+            update(WritableDocumentContent)
+            .where(
+                WritableDocumentContent.session_id == session_id,
+                ~WritableDocumentContent.retained,
+                WritableDocumentContent.sha256.in_(digests),
+            )
+            .values(retained=True)
+        )
+    return digests
+
+
+async def store_document_contents(
+    connection: AsyncConnection, session_id: str, contents: Iterable[str]
+) -> dict[str, str]:
+    digests: dict[str, str] = {}
+    payloads = []
+    for markdown in dict.fromkeys(contents):
+        body = markdown.encode()
+        digest = sha256(body).hexdigest()
+        digests[markdown] = digest
+        payloads.append(
+            dict(
+                session_id=session_id,
+                sha256=digest,
+                content_md=markdown,
+                size=len(body),
+            )
+        )
+    table = cast(Table, WritableDocumentContent.__table__)
+    upsert = pg_insert if connection.dialect.name == "postgresql" else sqlite_insert
+    await connection.execute(upsert(table).on_conflict_do_nothing(), payloads)
+    return digests
+
+
+async def copy_document_contents(
+    connection: AsyncConnection,
+    source: str,
+    target: str,
+    versions: Select[tuple[Any]],
+    max_bytes: int,
+) -> int:
+    states = versions.subquery()
+    documents = (
+        func.jsonb_array_elements(states.c.state[WritableDocumentDoc.__tablename__])
+        .table_valued(column("value", JSONB))
+        .lateral()
+    )
+    required = (
+        select(documents.c.value["content_sha256"].astext.label("sha256"))
+        .select_from(states.join(documents, true()))
+        .distinct()
+        .subquery()
+    )
+    content = WritableDocumentContent
+    scope = content.session_id == source, content.sha256.in_(select(required.c.sha256))
+    count, size = (
+        await connection.execute(
+            select(func.count(), func.coalesce(func.sum(content.size), 0)).where(*scope)
+        )
+    ).one()
+    if count != await connection.scalar(select(func.count()).select_from(required)):
+        raise ValueError("editing_version_unavailable")
+    if size > max_bytes:
+        raise ValueError("editing_version_limit")
+    await connection.execute(
+        insert(cast(Table, content.__table__)).from_select(
+            ["session_id", "sha256", "content_md", "size", "retained"],
+            select(
+                literal(target),
+                content.sha256,
+                content.content_md,
+                content.size,
+                true(),
+            ).where(*scope),
+        )
+    )
+    return size
+
+
+def _documents():
+    return select(WritableDocumentDoc, WritableDocumentContent.content_md).join_from(
+        WritableDocumentDoc,
+        WritableDocumentContent,
+        _LIVE_CONTENT,
     )
 
 
@@ -135,13 +280,13 @@ class WritableDocumentRecord:
     updated_at: datetime | None = None
 
 
-def _to_record(row: WritableDocumentDoc) -> WritableDocumentRecord:
+def _to_record(row: WritableDocumentDoc, markdown: str) -> WritableDocumentRecord:
     return WritableDocumentRecord(
         session_id=row.session_id,
         document_id=row.document_id,
         user_id=row.user_id,
         title=row.title,
-        content_md=row.content_md,
+        content_md=markdown,
         updated_by=("user" if row.updated_by == "user" else "agent"),
         agent_notified_at=row.agent_notified_at,
         created_at=row.created_at,
@@ -189,8 +334,11 @@ class WritableDocumentStore(ABC):
 class SqlWritableDocumentStore(WritableDocumentStore):
     """Async SQLAlchemy-backed store over ``cap_writable_document_docs``."""
 
-    def __init__(self, sessionmaker: async_sessionmaker[AsyncSession]) -> None:
+    def __init__(
+        self, sessionmaker: async_sessionmaker[AsyncSession], *, managed: bool = False
+    ) -> None:
         self._sessionmaker = sessionmaker
+        self._managed = managed
 
     async def upsert(self, record: WritableDocumentRecord) -> WritableDocumentRecord:
         async with self._sessionmaker() as session:
@@ -200,68 +348,105 @@ class SqlWritableDocumentStore(WritableDocumentStore):
                         SessionHistoryRow.session_id == record.session_id,
                         SessionHistoryRow.user_id == record.user_id,
                     )
-                    if await session.scalar(existing.limit(1)) is None or not (
-                        await open_managed_session_write_fence(
-                            session, record.session_id
-                        )
-                    ):
+                    if await session.scalar(existing.limit(1)) is None:
                         raise PermissionError("Conversation is unavailable")
-                row = await session.get(
-                    WritableDocumentDoc, (record.session_id, record.document_id)
-                )
-                now = _utcnow()
-                if row is None:
-                    row = WritableDocumentDoc(
-                        session_id=record.session_id,
-                        document_id=record.document_id,
-                        user_id=record.user_id,
-                        title=record.title,
-                        content_md=record.content_md,
-                        updated_by=record.updated_by,
-                        agent_notified_at=record.agent_notified_at,
-                        created_at=record.created_at or now,
-                        updated_at=now,
+                postgres = session.get_bind().dialect.name == "postgresql"
+                if postgres:
+                    await session.execute(text("SET LOCAL lock_timeout = '1s'"))
+                    await session.execute(
+                        select(
+                            func.pg_advisory_xact_lock(func.hashtext(record.session_id))
+                        )
                     )
-                    session.add(row)
-                else:
-                    # Preserve created_at; overwrite the mutable content/authorship.
-                    row.user_id = record.user_id
-                    row.title = record.title
-                    row.content_md = record.content_md
-                    row.updated_by = record.updated_by
-                    row.agent_notified_at = record.agent_notified_at
-                    row.updated_at = now
-                await session.flush()
-                return _to_record(row)
+                if (
+                    self._managed
+                    or postgres
+                    or is_managed_fork_session_id(record.session_id)
+                ) and not await open_managed_session_write_fence(
+                    session, record.session_id
+                ):
+                    raise PermissionError("Conversation is unavailable")
+                digests = await store_document_contents(
+                    await session.connection(), record.session_id, [record.content_md]
+                )
+                digest = digests[record.content_md]
+                now = _utcnow()
+                values = {
+                    "user_id": record.user_id,
+                    "title": record.title,
+                    "content_sha256": digest,
+                    "updated_by": record.updated_by,
+                    "agent_notified_at": record.agent_notified_at,
+                    "updated_at": now,
+                }
+                upsert = (
+                    pg_insert
+                    if session.get_bind().dialect.name == "postgresql"
+                    else sqlite_insert
+                )
+                row = (
+                    await session.scalars(
+                        upsert(WritableDocumentDoc)
+                        .values(
+                            session_id=record.session_id,
+                            document_id=record.document_id,
+                            created_at=record.created_at or now,
+                            **values,
+                        )
+                        .on_conflict_do_update(
+                            index_elements=[
+                                WritableDocumentDoc.session_id,
+                                WritableDocumentDoc.document_id,
+                            ],
+                            set_=values,
+                        )
+                        .returning(WritableDocumentDoc)
+                    )
+                ).one()
+                active = select(WritableDocumentDoc.content_sha256).where(
+                    WritableDocumentDoc.session_id == record.session_id
+                )
+                await session.execute(
+                    delete(WritableDocumentContent).where(
+                        WritableDocumentContent.session_id == record.session_id,
+                        ~WritableDocumentContent.retained,
+                        WritableDocumentContent.sha256.not_in(active),
+                    )
+                )
+                return _to_record(row, record.content_md)
 
     async def get(
         self, session_id: str, document_id: str
     ) -> WritableDocumentRecord | None:
         async with self._sessionmaker() as session:
-            row = await session.get(WritableDocumentDoc, (session_id, document_id))
-            return _to_record(row) if row is not None else None
+            result = await session.execute(
+                _documents().where(
+                    WritableDocumentDoc.session_id == session_id,
+                    WritableDocumentDoc.document_id == document_id,
+                )
+            )
+            row = result.one_or_none()
+            return _to_record(*row) if row is not None else None
 
     async def list_for_session(self, session_id: str) -> list[WritableDocumentRecord]:
         async with self._sessionmaker() as session:
             result = await session.execute(
-                select(WritableDocumentDoc).where(
-                    WritableDocumentDoc.session_id == session_id
-                )
+                _documents().where(WritableDocumentDoc.session_id == session_id)
             )
-            return [_to_record(row) for row in result.scalars().all()]
+            return [_to_record(row, markdown) for row, markdown in result]
 
     async def list_user_edited_unnotified(
         self, session_id: str
     ) -> list[WritableDocumentRecord]:
         async with self._sessionmaker() as session:
             result = await session.execute(
-                select(WritableDocumentDoc).where(
+                _documents().where(
                     WritableDocumentDoc.session_id == session_id,
                     WritableDocumentDoc.updated_by == "user",
                     WritableDocumentDoc.agent_notified_at.is_(None),
                 )
             )
-            return [_to_record(row) for row in result.scalars().all()]
+            return [_to_record(row, markdown) for row, markdown in result]
 
     async def mark_agent_notified(
         self, session_id: str, document_id: str, ts: datetime
@@ -313,7 +498,7 @@ def get_writable_document_store() -> WritableDocumentStore:
 
     if _provider is not None:
         return _provider()
-    return SqlWritableDocumentStore(_default_sessionmaker())
+    return SqlWritableDocumentStore(_default_sessionmaker(), managed=True)
 
 
 def set_store_provider(provider: Callable[[], WritableDocumentStore]) -> None:

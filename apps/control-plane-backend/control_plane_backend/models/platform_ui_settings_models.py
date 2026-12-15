@@ -24,6 +24,7 @@ from sqlalchemy import (
     Integer,
     String,
     false,
+    true,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -61,6 +62,12 @@ class PlatformUiSettingsRow(Base):
     # Opaque mode id: the frontend falls back to "classic" for one it does not ship.
     home_layout: Mapped[str] = mapped_column(
         String(32), nullable=False, default="classic", server_default="classic"
+    )
+    home_show_trends: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default=true()
+    )
+    home_show_responsible_ai: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default=true()
     )
     # Agent the advanced home's question field talks to; none hides the field.
     home_ask_agent_instance_id: Mapped[str | None] = mapped_column(

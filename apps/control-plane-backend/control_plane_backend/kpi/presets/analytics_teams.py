@@ -19,33 +19,39 @@ Member counts come from `analytics_teams_catalog`; the page joins them in.
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Sequence
 from datetime import datetime
-from typing import Any
 
 from fastapi import Request
 from fred_core import KeycloakUser
 from fred_core.common import TeamId
-from fred_core.kpi.opensearch_kpi_store import OpenSearchKPIStore
+from fred_core.kpi.base_kpi_store import BaseKPIStore
+from fred_core.kpi.kpi_reader_structures import (
+    GroupKey,
+    KPIAgg,
+    KPIQuery,
+    KPIRow,
+    all_of,
+)
 from pydantic import AwareDatetime, BaseModel
 
 from control_plane_backend.kpi.counted_days import ALL_DAYS, CountedDays
 from control_plane_backend.kpi.presets.analytics_common import (
-    SESSIONS,
-    TEAM_SPACE,
-    TURNS,
+    SESSION_EVENTS,
+    TEAM_SPACE_EVENTS,
     PeriodValue,
     Windows,
-    distinct,
-    period_buckets,
     ratio,
-    search,
-    two_period_body,
+    read_periods,
 )
 from control_plane_backend.kpi.presets.base import PresetDef
+from control_plane_backend.kpi.presets.common import TURNS, scope_where
 from control_plane_backend.kpi.presets.team_names import resolve_team_names
 
 TEAMS_SIZE = 1000
+BY_SCOPE = GroupKey(field="dims.scope_type")
+BY_TEAM = GroupKey(field="dims.team_id")
 
 
 class AnalyticsTeamUsageRow(BaseModel):
@@ -68,46 +74,13 @@ class AnalyticsTeamsResponse(BaseModel):
     previous_since: AwareDatetime
 
 
-def teams_body(
-    windows: Windows, team_ids: Sequence[str], user_ids: Sequence[str] | None = None
-) -> dict[str, Any]:
-    return two_period_body(
-        windows,
-        team_ids,
-        [TURNS, SESSIONS],
-        {
-            "by_scope": {
-                "filter": SESSIONS,
-                "aggs": {"scopes": {"terms": {"field": "dims.scope_type", "size": 10}}},
-            },
-            "team_turns": {
-                "filter": {"bool": {"filter": [TURNS, TEAM_SPACE]}},
-                "aggs": {
-                    "teams": {
-                        "terms": {"field": "dims.team_id", "size": TEAMS_SIZE},
-                        "aggs": {"users": distinct("dims.user_id")},
-                    }
-                },
-            },
-        },
-        user_ids=user_ids,
-    )
-
-
-def _scope_counts(bucket: dict[str, Any]) -> tuple[float, float]:
-    counts = {
-        str(b["key"]): float(b["doc_count"])
-        for b in bucket.get("by_scope", {}).get("scopes", {}).get("buckets", [])
-    }
+def _scope_counts(rows: Sequence[KPIRow]) -> tuple[float, float]:
+    counts = {row.text(BY_SCOPE.name): float(row.count) for row in rows}
     return counts.get("team", 0.0), counts.get("personal", 0.0)
 
 
-def _team_buckets(bucket: dict[str, Any]) -> list[dict[str, Any]]:
-    return bucket.get("team_turns", {}).get("teams", {}).get("buckets", [])
-
-
 async def query_analytics_teams(
-    store: OpenSearchKPIStore,
+    store: BaseKPIStore,
     *,
     user: KeycloakUser,
     since: datetime,
@@ -120,26 +93,42 @@ async def query_analytics_teams(
     # Authorization already resolved by the router (kpi/api.py, KpiScope).
     del user
     windows = Windows.of(since, until, days)
-    response = await search(store, teams_body(windows, team_ids, user_ids))
-    current, previous = period_buckets(response)
-
-    previous_messages = {
-        str(b["key"]): int(b["doc_count"]) for b in _team_buckets(previous)
-    }
-    current_buckets = _team_buckets(current)
-    names = await resolve_team_names(request, [str(b["key"]) for b in current_buckets])
-    rows = [
-        AnalyticsTeamUsageRow(
-            team_id=str(b["key"]),
-            name=names.get(str(b["key"]), str(b["key"])),
-            active_members=int(b.get("users", {}).get("value") or 0),
-            messages=int(b["doc_count"]),
-            messages_previous=previous_messages.get(str(b["key"]), 0),
+    scope = scope_where(team_ids, user_ids)
+    (current, previous), (scopes_now, scopes_before) = await asyncio.gather(
+        read_periods(
+            store,
+            windows,
+            KPIQuery(
+                where=all_of(TURNS, TEAM_SPACE_EVENTS, *scope),
+                group_by=[BY_TEAM],
+                select=[KPIAgg(alias="users", op="distinct", field="dims.user_id")],
+                limit=TEAMS_SIZE,
+            ),
+        ),
+        read_periods(
+            store,
+            windows,
+            KPIQuery(where=all_of(SESSION_EVENTS, *scope), group_by=[BY_SCOPE]),
+        ),
+    )
+    previous_messages = {row.text(BY_TEAM.name) or "": row.count for row in previous}
+    names = await resolve_team_names(
+        request, [row.text(BY_TEAM.name) or "" for row in current]
+    )
+    rows = []
+    for row in current:
+        team_id = row.text(BY_TEAM.name) or ""
+        rows.append(
+            AnalyticsTeamUsageRow(
+                team_id=team_id,
+                name=names.get(team_id, team_id),
+                active_members=int(row.number("users")),
+                messages=row.count,
+                messages_previous=previous_messages.get(team_id, 0),
+            )
         )
-        for b in current_buckets
-    ]
     active_teams = PeriodValue(
-        current=float(len(current_buckets)), previous=float(len(previous_messages))
+        current=float(len(current)), previous=float(len(previous_messages))
     )
 
     if team_ids:
@@ -150,8 +139,8 @@ async def query_analytics_teams(
             until=until,
             previous_since=windows.previous_since,
         )
-    team_now, personal_now = _scope_counts(current)
-    team_before, personal_before = _scope_counts(previous)
+    team_now, personal_now = _scope_counts(scopes_now)
+    team_before, personal_before = _scope_counts(scopes_before)
     team = PeriodValue(current=team_now, previous=team_before)
     personal = PeriodValue(current=personal_now, previous=personal_before)
     total = PeriodValue(

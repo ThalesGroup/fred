@@ -144,7 +144,7 @@ export const ADVANCED_CHAT_TOUR: TourDefinition = {
       key: "typeSlash",
       anchor: TOUR_ANCHORS.chatComposer,
       side: "top",
-      typeToContinue: "/",
+      continueWhenShown: TOUR_ANCHORS.chatCommandMenu,
       keepFocus: true,
       helpPage: "features/commands",
     },
@@ -169,7 +169,13 @@ export const ADVANCED_CHAT_TOUR: TourDefinition = {
     { key: "sentImages", anchor: TOUR_ANCHORS.chatSentImages, side: "bottom", lazy: true, lookOnly: true },
     { key: "tools", anchor: TOUR_ANCHORS.chatTools, side: "top" },
     { key: "reasoning", anchor: TOUR_ANCHORS.chatReasoning, side: "top" },
-    { key: "trace", anchor: TOUR_ANCHORS.chatTrace, side: "bottom", helpPage: "features/chat" },
+    {
+      key: "trace",
+      anchor: TOUR_ANCHORS.chatTraceActivity,
+      side: "bottom",
+      allowedAnchors: [TOUR_ANCHORS.chatTraceDetails],
+      helpPage: "features/chat",
+    },
     { key: "fork", anchor: TOUR_ANCHORS.chatFork, side: "bottom", lazy: true },
     {
       key: "title",
@@ -230,7 +236,7 @@ function toPersonalSpace(target?: { page: TourAnchor; nav: TourAnchor }): TourSt
 
 export const TEAM_TOUR: TourDefinition = {
   id: "team",
-  version: 2,
+  version: 3,
   group: "discover",
   icon: "groups",
   spansPages: true,
@@ -262,13 +268,14 @@ export const TEAM_TOUR: TourDefinition = {
     { key: "prompts", anchor: TOUR_ANCHORS.navPrompts, side: "right", lazy: true },
     { key: "wiki", anchor: TOUR_ANCHORS.navWiki, side: "right", lazy: true },
     { key: "conversations", anchor: TOUR_ANCHORS.conversations, side: "right", lazy: true },
+    { key: "conversationSearch", anchor: TOUR_ANCHORS.conversationSearch, side: "right", lazy: true, lookOnly: true },
     { key: "settings", anchor: TOUR_ANCHORS.teamSettings, side: "right", lazy: true },
   ],
 };
 
 export const PERSONAL_SPACE_TOUR: TourDefinition = {
   id: "personal-space",
-  version: 2,
+  version: 3,
   group: "discover",
   icon: "person",
   spansPages: true,
@@ -284,6 +291,14 @@ export const PERSONAL_SPACE_TOUR: TourDefinition = {
     { key: "agents", anchor: TOUR_ANCHORS.navAgents, side: "right", lazy: true },
     { key: "resources", anchor: TOUR_ANCHORS.navResources, side: "right", lazy: true },
     { key: "prompts", anchor: TOUR_ANCHORS.navPrompts, side: "right", lazy: true },
+    {
+      key: "conversationSearch",
+      textFrom: "team",
+      anchor: TOUR_ANCHORS.conversationSearch,
+      side: "right",
+      lazy: true,
+      lookOnly: true,
+    },
     { key: "usage", anchor: TOUR_ANCHORS.personalUsage, side: "right", lazy: true },
   ],
 };
@@ -681,13 +696,31 @@ export const CONVERSATION_TRACES_FEATURE = "conversation-traces";
 
 const CONVERSATION_TRACES_TOUR: TourDefinition = {
   id: "conversation-traces",
-  version: 1,
+  version: 2,
+  spansPages: true,
   group: "discover",
   icon: "find_in_page",
   page: TOUR_ANCHORS.conversationTraces,
   requiresFeature: CONVERSATION_TRACES_FEATURE,
   whereKey: "rework.onboarding.where.conversationTraces",
-  steps: [{ key: "outcomes", anchor: TOUR_ANCHORS.conversationTraceResults, side: "top", lookOnly: true }],
+  steps: [
+    { key: "outcomes", anchor: TOUR_ANCHORS.conversationTraceResults, side: "top", lookOnly: true },
+    {
+      key: "open",
+      anchor: TOUR_ANCHORS.conversationTraceOpen,
+      side: "right",
+      clickToContinue: true,
+      when: (onScreen) => onScreen(TOUR_ANCHORS.conversationTraceOpen),
+    },
+    {
+      key: "inspect",
+      anchor: TOUR_ANCHORS.conversationTraceInspector,
+      side: "left",
+      waitFor: true,
+      lookOnly: true,
+      when: (onScreen) => onScreen(TOUR_ANCHORS.conversationTraceOpen),
+    },
+  ],
 };
 
 const INITIAL_DISCOVER_TOURS: readonly TourDefinition[] = [

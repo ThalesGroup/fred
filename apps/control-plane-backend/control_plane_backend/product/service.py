@@ -91,6 +91,11 @@ from control_plane_backend.agent_instances.suspension import (
     reconcile_instance_suspension,
     settle_readiness_after_save,
 )
+from control_plane_backend.capabilities.agent_defaults import (
+    advertised_agent_defaults,
+    allowed_agent_defaults,
+    list_agent_defaults,
+)
 from control_plane_backend.capabilities.authz import (
     can_team_use_capability,
     filter_entries_by_usable,
@@ -101,9 +106,12 @@ from control_plane_backend.capability_preparations.admission import (
     persist_agent_preparations,
     stage_assets,
 )
+from control_plane_backend.capability_preparations.delivery import schedule_preparations
 from control_plane_backend.capability_preparations.readiness import (
+    PreparationStatus,
     agent_preparation_readiness,
-    current_agent_snapshot,
+    current_agent_preparations,
+    preparation_snapshot,
 )
 from control_plane_backend.capability_preparations.service import (
     current_agent_results,
@@ -780,6 +788,27 @@ async def _runtime_execution_metadata_for_source(
         None,
     )
     return list(merged.values()), max_chat_input_chars
+
+
+async def _inherited_defaults_by_template(
+    base_url: str, defaults: set[str]
+) -> dict[str, list[str]]:
+    if not defaults:
+        return {}
+    try:
+        templates = await _fetch_runtime_templates(base_url, include_non_public=True)
+    except Exception:
+        logger.debug(
+            "Failed to fetch template defaults from %s", base_url, exc_info=True
+        )
+        return {}
+    return {
+        template.template_agent_id: advertised_agent_defaults(
+            template.available_capabilities, defaults, execution_model=template.kind
+        )
+        for template in templates
+        if template.supports_capabilities
+    }
 
 
 AGENT_CAPABILITY_NAMESPACE_PREFIX = "agent__"
@@ -1549,9 +1578,10 @@ async def _apply_capability_selection(
     deps: ProductServiceDependencies | None = None,
     asset_uploads: Mapping[str, Sequence[CapabilityAssetFile]] | None = None,
     supports_capabilities: bool = True,
+    execution_model: str = "react",
     template_agent_id: str | None = None,
     recommended_chat_profile_id: str | None = None,
-) -> ManagedAgentTuning:
+) -> tuple[ManagedAgentTuning, list[str]]:
     """
     Resolve one save's capability selection into pod-validated tuning slices
     (#1974, RFC AGENT-CAPABILITY §3.8).
@@ -1560,21 +1590,21 @@ async def _apply_capability_selection(
     - `selected_ids`: None = the template's default MCP-server selection
       (`default_capability_ids`, RFC §8.1 amendment), narrowed to the subset
       the team `can_use` — silently, no 403, since this is an implicit
-      default rather than a deliberate team request; [] = none; else exact
-      set, validated against the pod-advertised catalog (unknown → 422)
-    - the resolved effective selection is ALWAYS persisted as an explicit
-      list — `selected_capability_ids` is never left `None` after this
+      default rather than a deliberate team request. Validate any explicit
+      list against the pod-advertised catalog (unknown → 422).
+    - persist the resolved manual selection as an explicit list — `selected_capability_ids` is never left `None` after this
       function runs. This closes the gap where a `None` row skipped every
       ReBAC check (both here and in the capability-revocation sweeps, which
       scan `selected_capability_ids` and silently ignored `None` rows) and
       lets a team obtain an admin-gated capability for free by submitting no
       selection. See `docs/swift/rfc/AGENT-CAPABILITY-RFC.md` §8.1.
-    - every ACTIVE capability's effective config is round-tripped through the
-      pod: the submitted values when provided, else the previously stored
+    - required defaults cannot be removed or turned into a manual selection.
+      Return their effective ids separately for validating config and assets.
+    - explicit capabilities and customized required tools round-trip config
+      through the pod: the submitted values when provided, else the previously stored
       config (`reset_values=True` forces defaults), else {}; the returned
       envelope is persisted verbatim
-    - values for unselected capabilities are ignored (same policy as the MCP
-      config path)
+    - inactive auto-add eligible tools keep their previously validated config
     - when `deps` is supplied, every EXPLICITLY selected capability is gated
       on ReBAC `can_use` checked with the TARGET TEAM as subject (CAPAB-01 /
       #1980, RFC §8.1): a team may not save an agent using an admin-gated
@@ -1585,8 +1615,18 @@ async def _apply_capability_selection(
       ignores any submitted selection, as the runtime does: its included
       defaults always take the template-default path, configured like any other
     """
+    required: set[str] = set()
     if not supports_capabilities:
         selected_ids = None
+    elif deps is not None:
+        candidates = set(
+            advertised_agent_defaults(
+                available,
+                await list_agent_defaults(deps),
+                execution_model=execution_model,
+            )
+        )
+        required = await allowed_agent_defaults(deps, team_id, candidates)
     if selected_ids is not None:
         _validate_capability_ids(
             submitted_ids=selected_ids,
@@ -1609,7 +1649,7 @@ async def _apply_capability_selection(
                     "(CAPAB-01 / RFC §8.1).",
                     http_status=403,
                 )
-        effective_ids = list(selected_ids)
+        manual_ids = list(selected_ids)
     else:
         # Template-default path: narrow to what the pod actually advertises
         # for this template, then to what the team is currently authorized to
@@ -1617,7 +1657,7 @@ async def _apply_capability_selection(
         # this team already has" rather than blocking every fresh team's
         # first save.
         candidate_ids = _advertised_defaults(available, default_capability_ids)
-        effective_ids = await template_default_capability_ids(
+        manual_ids = await template_default_capability_ids(
             available, default_capability_ids, team_id, deps
         )
         # 2026-07-19 fix B (GitHub #2004 item 5, depends_on fast-follow
@@ -1628,7 +1668,7 @@ async def _apply_capability_selection(
         # in `capabilities/enablement.py`) cannot catch: a dependency
         # capability disabled for this team AFTER the agent capability was
         # already granted. Reject instead of degrading silently.
-        if candidate_ids and not effective_ids:
+        if candidate_ids and not manual_ids:
             raise EnrollmentError(
                 f"Cannot complete {context_label}: none of this template's "
                 f"default capabilities ({sorted(candidate_ids)!r}) are usable "
@@ -1637,11 +1677,34 @@ async def _apply_capability_selection(
                 http_status=422,
             )
 
+    previous = tuning.selected_capability_ids or []
+    manual_ids = list(
+        dict.fromkeys(
+            [
+                *(cap_id for cap_id in manual_ids if cap_id not in required),
+                *(cap_id for cap_id in previous if cap_id in required),
+            ]
+        )
+    )
+    active_ids = list(dict.fromkeys([*manual_ids, *sorted(required)]))
+    if inactive_uploads := sorted(set(asset_uploads or ()).difference(active_ids)):
+        raise EnrollmentError(
+            f"Uploaded files target an unselected capability: {', '.join(inactive_uploads)}",
+            http_status=422,
+        )
+    configured_ids = [
+        cap_id
+        for cap_id in active_ids
+        if cap_id in manual_ids
+        or cap_id in tuning.capability_config
+        or cap_id in (submitted_values or {})
+        or cap_id in (asset_uploads or {})
+    ]
     routing_params = (
         await _capability_save_routing_params(
             deps, team_id, template_agent_id, recommended_chat_profile_id
         )
-        if deps is not None and template_agent_id is not None and effective_ids
+        if deps is not None and template_agent_id is not None and configured_ids
         else None
     )
 
@@ -1668,15 +1731,22 @@ async def _apply_capability_selection(
         return cap_id, envelope
 
     envelope_pairs = await asyncio.gather(
-        *(_build_envelope(cap_id) for cap_id in effective_ids)
+        *(_build_envelope(cap_id) for cap_id in configured_ids)
     )
-    envelopes: dict[str, dict[str, Any]] = dict(envelope_pairs)
+    # An inactive tool keeps its settings for a later explicit activation.
+    eligible = {entry.id for entry in available if entry.supports_default_activation}
+    envelopes = {
+        cap_id: envelope
+        for cap_id, envelope in tuning.capability_config.items()
+        if cap_id in eligible and cap_id not in active_ids
+    }
+    envelopes.update(envelope_pairs)
     return tuning.model_copy(
         update={
-            "selected_capability_ids": effective_ids,
+            "selected_capability_ids": manual_ids,
             "capability_config": envelopes,
         }
-    )
+    ), active_ids
 
 
 async def list_agent_templates(
@@ -1711,7 +1781,10 @@ async def list_agent_templates(
     # One ListObjects per request drives the whole catalog filter (RFC §8.1),
     # checked with the team as subject — the route already verified the user
     # belongs to `team_id`.
-    usable_ids = await usable_capability_ids(deps.team_dependencies.rebac, team_id)
+    usable_ids, agent_defaults = await asyncio.gather(
+        usable_capability_ids(deps.team_dependencies.rebac, team_id),
+        list_agent_defaults(deps),
+    )
 
     templates: list[AgentTemplateSummary] = []
     for source in deps.configuration.platform.runtime_catalog_sources:
@@ -1742,6 +1815,9 @@ async def list_agent_templates(
                 and template_cap_id not in usable_ids
             ):
                 continue
+            available_capabilities = filter_entries_by_usable(
+                template.available_capabilities, usable_ids
+            )
             templates.append(
                 AgentTemplateSummary(
                     template_id=f"{source.runtime_id}:{template.template_agent_id}",
@@ -1753,8 +1829,15 @@ async def list_agent_templates(
                     category=template.kind,
                     capabilities=[template.kind],
                     default_tuning_fields=template.default_tuning.fields,
-                    available_capabilities=filter_entries_by_usable(
-                        template.available_capabilities, usable_ids
+                    available_capabilities=available_capabilities,
+                    inherited_capability_ids=(
+                        advertised_agent_defaults(
+                            available_capabilities,
+                            agent_defaults,
+                            execution_model=template.kind,
+                        )
+                        if template.supports_capabilities
+                        else []
                     ),
                     supports_capabilities=template.supports_capabilities,
                     # Unfiltered on purpose: this is the template's DECLARED
@@ -1849,23 +1932,56 @@ async def list_managed_agent_instances(
     records = await _refresh_pending_readiness(
         deps, await store.list_by_team(team_id), authorization=authorization
     )
-    preparation_verdicts = await _preparation_verdicts(deps, records)
+    defaults = (
+        await allowed_agent_defaults(deps, team_id, await list_agent_defaults(deps))
+        if records
+        else set()
+    )
+    runtime_ids = {record.source_runtime_id for record in records}
+    sources = [
+        source
+        for source in deps.configuration.platform.runtime_catalog_sources
+        if source.enabled and source.runtime_id in runtime_ids
+    ]
+    catalogs = await asyncio.gather(
+        *(
+            asyncio.gather(
+                _fetch_mcp_catalog(source.base_url),
+                _inherited_defaults_by_template(source.base_url, defaults),
+            )
+            for source in sources
+        )
+    )
+    catalogs_by_source = dict(
+        zip((source.runtime_id for source in sources), catalogs, strict=True)
+    )
 
-    # Build a catalog-per-source map for drift detection; failures → "unavailable".
-    catalog_by_source: dict[str, dict[str, bool] | None] = {}
-    for source in deps.configuration.platform.runtime_catalog_sources:
-        if not source.enabled:
-            continue
-        catalog_by_source[source.runtime_id] = await _fetch_mcp_catalog(source.base_url)
-
+    inherited_by_agent = {
+        record.agent_instance_id: catalogs_by_source.get(
+            record.source_runtime_id, (None, {})
+        )[1].get(record.source_agent_id, [])
+        for record in records
+    }
+    preparation_verdicts = await _preparation_verdicts(
+        deps,
+        records,
+        {
+            record.agent_instance_id: set(
+                record.tuning.selected_capability_ids or ()
+            ).union(inherited_by_agent[record.agent_instance_id])
+            for record in records
+        },
+    )
     summaries: list[ManagedAgentInstanceSummary] = []
     for record in records:
-        catalog = catalog_by_source.get(record.source_runtime_id)
+        catalog, _ = catalogs_by_source.get(record.source_runtime_id, (None, {}))
+        inherited = inherited_by_agent[record.agent_instance_id]
         if catalog is None:
             summaries.append(
                 _record_to_summary(
                     record,
                     runtime_status="unavailable",
+                    inherited_capability_ids=inherited,
                     preparation_verdict=preparation_verdicts.get(
                         record.agent_instance_id
                     ),
@@ -1888,6 +2004,7 @@ async def list_managed_agent_instances(
             _record_to_summary(
                 record,
                 catalog_warnings=warnings,
+                inherited_capability_ids=inherited,
                 preparation_verdict=preparation_verdicts.get(record.agent_instance_id),
             )
         )
@@ -2623,15 +2740,41 @@ async def recheck_agent_instance_readiness(
     updated = await apply_capability_readiness(
         deps, record, authorization=authorization
     )
-    verdicts = await _preparation_verdicts(deps, [updated])
+    source = next(
+        (
+            source
+            for source in deps.configuration.platform.runtime_catalog_sources
+            if source.enabled and source.runtime_id == record.source_runtime_id
+        ),
+        None,
+    )
+    inherited: list[str] = []
+    if source is not None:
+        allowed = await allowed_agent_defaults(
+            deps, team_id, await list_agent_defaults(deps)
+        )
+        by_template = await _inherited_defaults_by_template(source.base_url, allowed)
+        inherited = by_template.get(record.source_agent_id, [])
+    verdicts = await _preparation_verdicts(
+        deps,
+        [updated],
+        {
+            updated.agent_instance_id: set(
+                updated.tuning.selected_capability_ids or ()
+            ).union(inherited)
+        },
+    )
     return _record_to_summary(
-        updated, preparation_verdict=verdicts.get(updated.agent_instance_id)
+        updated,
+        inherited_capability_ids=inherited,
+        preparation_verdict=verdicts.get(updated.agent_instance_id),
     )
 
 
 async def _preparation_verdicts(
     deps: ProductServiceDependencies,
     records: Sequence[AgentInstanceRecord],
+    active_ids_by_agent: Mapping[str, set[str]],
 ) -> dict[str, ReadinessVerdict]:
     session_factory_provider = getattr(deps, "get_sql_session_factory", None)
     if not records or session_factory_provider is None:
@@ -2644,7 +2787,10 @@ async def _preparation_verdicts(
         for team_id, ids in by_team.items():
             verdicts.update(
                 await agent_preparation_readiness(
-                    session, team_id=team_id, agent_instance_ids=ids
+                    session,
+                    team_id=team_id,
+                    agent_instance_ids=ids,
+                    active_ids_by_agent=active_ids_by_agent,
                 )
             )
     return verdicts
@@ -2689,6 +2835,7 @@ def _record_to_summary(
     runtime_status: Literal["ok", "unavailable"] = "ok",
     catalog_warnings: list[str] | None = None,
     preparation_verdict: ReadinessVerdict | None = None,
+    inherited_capability_ids: list[str] | None = None,
 ) -> ManagedAgentInstanceSummary:
     """
     Build one frontend-facing summary from a DB-backed agent instance record.
@@ -2732,6 +2879,8 @@ def _record_to_summary(
         created_by=record.created_by,
         updated_by=record.updated_by,
         tuning_field_values=record.tuning.values,
+        excluded_inherited_capability_ids=record.tuning.excluded_inherited_capability_ids,
+        inherited_capability_ids=inherited_capability_ids,
         selected_capability_ids=(
             list(record.tuning.selected_capability_ids)
             if record.tuning.selected_capability_ids is not None
@@ -3187,6 +3336,9 @@ async def enroll_agent_instance(
             "description": request.description or request.display_name,
             "usage_statement": request.usage_statement,
             "recommended_chat_profile_id": request.recommended_chat_profile_id,
+            "excluded_inherited_capability_ids": list(
+                dict.fromkeys(request.excluded_inherited_capability_ids)
+            ),
         }
     )
     if request.tuning_field_values:
@@ -3206,7 +3358,7 @@ async def enroll_agent_instance(
     # `capability_ids` — the default (no-selection) path is exactly what must
     # be ReBAC-checked and materialized (CAPAB-01 / #1980, RFC §8.1 amendment;
     # a `None` selection previously skipped this check entirely).
-    tuning = await _apply_capability_selection(
+    tuning, active_capability_ids = await _apply_capability_selection(
         tuning,
         selected_ids=request.capability_ids,
         submitted_values=request.capability_config_values,
@@ -3221,6 +3373,7 @@ async def enroll_agent_instance(
         deps=deps,
         asset_uploads=asset_uploads,
         supports_capabilities=template.supports_capabilities,
+        execution_model=template.kind,
         template_agent_id=template.template_agent_id,
         recommended_chat_profile_id=request.recommended_chat_profile_id,
     )
@@ -3256,7 +3409,7 @@ async def enroll_agent_instance(
             staged = await stage_assets(
                 content_store,
                 available=template.available_capabilities,
-                selected_ids=tuning.selected_capability_ids or [],
+                selected_ids=active_capability_ids,
                 uploads=asset_uploads,
             )
         except ValueError as exc:
@@ -3265,6 +3418,7 @@ async def enroll_agent_instance(
             raise EnrollmentError(
                 "Capability asset storage is unavailable.", http_status=503
             ) from exc
+    new_preparations: list[str] = []
     try:
         if preparation_enabled:
             if deps.get_sql_session_factory is None:
@@ -3279,13 +3433,13 @@ async def enroll_agent_instance(
                         session=session,
                         recommended_capability_id=recommended_capability_id,
                     )
-                    await persist_agent_preparations(
+                    new_preparations = await persist_agent_preparations(
                         session,
                         owner_id=agent_instance_id,
                         team_id=str(team_id),
                         runtime_id=source.runtime_id,
                         available=template.available_capabilities,
-                        selected_ids=tuning.selected_capability_ids or [],
+                        selected_ids=active_capability_ids,
                         capability_config=tuning.capability_config,
                         staged=staged,
                     )
@@ -3305,9 +3459,12 @@ async def enroll_agent_instance(
         if content_store is not None:
             await cleanup_staged_assets(content_store, staged)
         raise
+    schedule_preparations(deps, new_preparations)
     created = await settle_capability_save(deps, created, authorization=authorization)
     emit_agent_created_kpi(created, user=user, deps=deps)
-    preparation_verdicts = await _preparation_verdicts(deps, [created])
+    preparation_verdicts = await _preparation_verdicts(
+        deps, [created], {created.agent_instance_id: set(active_capability_ids)}
+    )
     return _record_to_summary(
         created,
         preparation_verdict=preparation_verdicts.get(created.agent_instance_id),
@@ -3409,6 +3566,7 @@ async def update_agent_instance(
     tuning_fields_set = request.model_fields_set
     new_tuning: ManagedAgentTuning | None = None
     preparation_catalog: Sequence[CapabilityCatalogEntry] = ()
+    active_capability_ids = record.tuning.selected_capability_ids or []
     if {
         "tuning_field_values",
         "capability_ids",
@@ -3482,7 +3640,7 @@ async def update_agent_instance(
                 if "capability_ids" in tuning_fields_set
                 else base.selected_capability_ids
             )
-            base = await _apply_capability_selection(
+            base, active_capability_ids = await _apply_capability_selection(
                 base,
                 selected_ids=selected,
                 submitted_values=(
@@ -3504,6 +3662,7 @@ async def update_agent_instance(
                 deps=deps,
                 asset_uploads=asset_uploads,
                 supports_capabilities=template.supports_capabilities,
+                execution_model=template.kind,
                 template_agent_id=record.source_agent_id,
                 recommended_chat_profile_id=(
                     request.recommended_chat_profile_id
@@ -3512,6 +3671,15 @@ async def update_agent_instance(
                 ),
             )
         new_tuning = base
+
+    if request.excluded_inherited_capability_ids is not None:
+        new_tuning = (new_tuning or record.tuning).model_copy(
+            update={
+                "excluded_inherited_capability_ids": list(
+                    dict.fromkeys(request.excluded_inherited_capability_ids)
+                ),
+            }
+        )
 
     if request.role is not None:
         # A role rename is a plain string edit — unlike tuning_field_values/
@@ -3565,8 +3733,7 @@ async def update_agent_instance(
             staged = await stage_assets(
                 content_store,
                 available=preparation_catalog,
-                selected_ids=(new_tuning or record.tuning).selected_capability_ids
-                or [],
+                selected_ids=active_capability_ids,
                 uploads=asset_uploads,
             )
         except ValueError as exc:
@@ -3586,7 +3753,10 @@ async def update_agent_instance(
             updated_by=user.uid,
             recommended_capability_id=recommended_capability_id,
             keep_stored_recommendation=not recommendation_set,
+            keep_stored_inherited_exclusions=request.excluded_inherited_capability_ids
+            is None,
         )
+        new_preparations: list[str] = []
         if preparation_enabled:
             if deps.get_sql_session_factory is None:
                 raise EnrollmentError(
@@ -3597,15 +3767,17 @@ async def update_agent_instance(
                 async with session.begin():
                     updated = await store.update(**update_kwargs, session=session)
                     if updated is not None:
-                        await persist_agent_preparations(
+                        new_preparations = await persist_agent_preparations(
                             session,
                             owner_id=agent_instance_id,
                             team_id=str(team_id),
                             runtime_id=record.source_runtime_id,
                             available=preparation_catalog,
-                            selected_ids=updated.tuning.selected_capability_ids or [],
+                            selected_ids=active_capability_ids,
                             capability_config=updated.tuning.capability_config,
                             staged=staged,
+                            retained_ids=updated.tuning.capability_config.keys()
+                            - set(active_capability_ids),
                         )
         else:
             updated = await store.update(**update_kwargs)
@@ -3621,6 +3793,7 @@ async def update_agent_instance(
         if content_store is not None:
             await cleanup_staged_assets(content_store, staged)
         raise
+    schedule_preparations(deps, new_preparations)
     # A save that re-validated every ACTIVE capability slice through the pod
     # resolves any earlier suspension (RFC §3.9); readiness then decides, in
     # one write, whether the agent is available or `capability_pending`.
@@ -3649,7 +3822,9 @@ async def update_agent_instance(
             logger.exception("[control-plane][kpi] Failed to emit agent.updated")
     if updated is None:
         return None
-    preparation_verdicts = await _preparation_verdicts(deps, [updated])
+    preparation_verdicts = await _preparation_verdicts(
+        deps, [updated], {updated.agent_instance_id: set(active_capability_ids)}
+    )
     return _record_to_summary(
         updated,
         preparation_verdict=preparation_verdicts.get(updated.agent_instance_id),
@@ -3919,15 +4094,6 @@ async def prepare_execution(
             "can run.",
             http_status=409,
         )
-    preparation_verdict = (await _preparation_verdicts(deps, [instance])).get(
-        instance.agent_instance_id
-    )
-    if preparation_verdict is not None and not preparation_verdict.ready:
-        raise ExecutionPreparationError(
-            f"Agent instance {agent_instance_id!r} is waiting for capability "
-            f"preparation: {', '.join(preparation_verdict.capability_ids)}.",
-            http_status=409,
-        )
     # --- #1975 suspension guard — END -------------------------------------
 
     source = next(
@@ -3997,30 +4163,55 @@ async def prepare_execution(
             # contract stays a single scalar (fred-sdk/fred-runtime untouched).
             context_prompt_text = "\n\n".join(resolved) or None
 
-    # Instance-bound capability route base URLs (#1979, RFC §9.1): the same
-    # ingress-relative pattern the pod advertises on the template catalog
-    # (`{prefix}/capabilities/{id}`), resolved here for the capabilities this
-    # instance actually selected so the in-session UI calls them directly.
-    selected_capability_ids = instance.tuning.selected_capability_ids or []
-    capability_base_urls = {
-        cap_id: f"{prefix}/capabilities/{cap_id}" for cap_id in selected_capability_ids
-    }
-
     # Chat-time composer controls (#1976, RFC §3.3/§3.7): computed per capability
     # on the pod at session prep, version-keyed cache-aside, never persisted.
     # Descriptors ship on ExecutionPreparation — the slot the retired
     # `effective_chat_options` occupied. Best-effort: an unreachable pod yields
     # no controls this prep (logged), never a failed prep.
-    (
-        available_capabilities,
-        max_chat_input_chars,
-    ) = await _runtime_execution_metadata_for_source(source.base_url)
+    tuning = instance.tuning
+    explicit = tuning.selected_capability_ids or []
+    with _pod_catalog_fetch_scope():
+        (
+            (available_capabilities, max_chat_input_chars),
+            agent_defaults,
+        ) = await asyncio.gather(
+            _runtime_execution_metadata_for_source(source.base_url),
+            list_agent_defaults(deps),
+        )
+        allowed = await allowed_agent_defaults(deps, team_id, agent_defaults)
+        inherited_by_template = await _inherited_defaults_by_template(
+            source.base_url, allowed
+        )
+    inherited = inherited_by_template.get(instance.source_agent_id)
+    if inherited:
+        tuning = tuning.model_copy(
+            update={
+                "selected_capability_ids": list(dict.fromkeys([*explicit, *inherited]))
+            }
+        )
+    preparation_verdict = (
+        await _preparation_verdicts(
+            deps,
+            [instance],
+            {instance.agent_instance_id: set(tuning.selected_capability_ids or ())},
+        )
+    ).get(instance.agent_instance_id)
+    if preparation_verdict is not None and not preparation_verdict.ready:
+        raise ExecutionPreparationError(
+            f"Agent instance {agent_instance_id!r} is waiting for capability "
+            f"preparation: {', '.join(preparation_verdict.capability_ids)}.",
+            http_status=409,
+        )
+    capability_base_urls = {
+        cap_id: f"{prefix}/capabilities/{cap_id}"
+        for cap_id in tuning.selected_capability_ids or []
+    }
     # Only a caller's own bearer is ever presented to the pod.
     chat_controls = (
         []
         if isinstance(user, AssertedUser)
         else await _resolve_chat_controls(
-            instance.tuning,
+            tuning,
             available_capabilities,
             source.base_url,
             authorization=authorization,
@@ -4233,7 +4424,7 @@ async def get_runtime_binding_for_team(
         )
         results: dict[str, str] = {}
         platform_settings: dict[str, dict[str, object]] = {}
-        preparation_verdict = None
+        agent_preparations: Sequence[PreparationStatus] = ()
         runtime_sources = getattr(
             getattr(getattr(deps, "configuration", None), "platform", None),
             "runtime_catalog_sources",
@@ -4263,7 +4454,7 @@ async def get_runtime_binding_for_team(
                         )
                         results.update(platform_results)
             else:
-                results, preparation_verdict = await current_agent_snapshot(
+                agent_preparations = await current_agent_preparations(
                     session,
                     agent_instance_id=agent_instance_id,
                     team_id=str(team_id),
@@ -4282,7 +4473,7 @@ async def get_runtime_binding_for_team(
             policy,
             results,
             platform_settings,
-            preparation_verdict,
+            agent_preparations,
         )
 
     async def _team_snapshot():
@@ -4348,6 +4539,7 @@ async def get_runtime_binding_for_team(
             prompt,
             disabled_skills,
             assistant.title_model_profile_id if assistant else None,
+            await list_agent_defaults(deps, session=session),
         )
 
     (team_result, trace_eligible), platform_result = await asyncio.gather(
@@ -4362,8 +4554,13 @@ async def get_runtime_binding_for_team(
         routing_policy,
         preparation_results,
         platform_preparation_settings,
-        preparation_verdict,
+        agent_preparations,
     ) = team_result
+    if instance.suspension_reason == SuspensionReason.CAPABILITY_ACCESS_REVOKED.value:
+        raise ExecutionPreparationError(
+            "A capability selected by this agent is no longer available in this space.",
+            http_status=409,
+        )
     (
         reasoning_enabled_model_ids,
         platform_chat_model_binding,
@@ -4373,6 +4570,7 @@ async def get_runtime_binding_for_team(
         platform_prompt,
         disabled_skills,
         title_model_profile_id,
+        agent_defaults,
     ) = platform_result
     confirmed_removed_chat_profiles = {
         profile_id: item["id"]
@@ -4383,10 +4581,15 @@ async def get_runtime_binding_for_team(
     # Ship only the settings slices of the capabilities this instance selected
     # (CAPAB-01, RFC §8.2); the pod carries each to `CapabilityContext`.
     selected = set(instance.tuning.selected_capability_ids or [])
+    inherited = await allowed_agent_defaults(deps, team_id, agent_defaults)
+    prepared_results, preparation_verdict = preparation_snapshot(
+        agent_preparations, selected.union(inherited)
+    )
+    preparation_results = {**prepared_results, **preparation_results}
     team_capability_settings = {
         cap_id: settings
         for cap_id, settings in all_team_settings.items()
-        if cap_id in selected
+        if cap_id in selected or cap_id in inherited
     }
     return ManagedAgentRuntimeBinding(
         agent_instance_id=instance.agent_instance_id,
@@ -4395,6 +4598,7 @@ async def get_runtime_binding_for_team(
         owner_team_id=instance.team_id,
         enabled=instance.enabled,
         tuning=instance.tuning,
+        inherited_capability_ids=sorted(inherited),
         preparation_results=preparation_results,
         platform_preparation_settings=platform_preparation_settings,
         preparation_blocked=(
@@ -4910,6 +5114,8 @@ async def set_prompt_published(
 
 async def list_marketplace_prompts(
     deps: ProductServiceDependencies,
+    *,
+    limit: int = 500,
 ) -> list[MarketplacePromptSummary]:
     """Return every published prompt across all teams, with the author team name.
 
@@ -4923,7 +5129,7 @@ async def list_marketplace_prompts(
     """
 
     store = deps.get_prompt_store()
-    records = await store.list_published()
+    records = await store.list_published(limit=limit)
     if not records:
         return []
 

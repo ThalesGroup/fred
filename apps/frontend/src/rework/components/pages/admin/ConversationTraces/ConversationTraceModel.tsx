@@ -139,43 +139,49 @@ export function ConversationTraceModel({
     return <MaskedTracePayload sessionId={sessionId} exchangeId={turn.exchange_id} ref={model.ref} kind="model" />;
   const evidence = query.currentData;
   if (!evidence) return <p role="status">{t("loading")}</p>;
+  const normalizations = (evidence.normalization ?? []).flatMap((attempt, index) =>
+    attempt.status === "corrected" || attempt.status === "unavailable" || attempt.partial || attempt.rewrites.length
+      ? [{ attempt, number: index + 1 }]
+      : [],
+  );
   return (
     <div className={styles.httpContent}>
-      <section aria-label={t("normalizationTitle")} className={styles.httpPayload}>
-        <h4>{t("normalizationTitle")}</h4>
-        {evidence.normalization?.length ? (
-          evidence.normalization.map((attempt, index) => (
+      {(normalizations.length > 0 || !!evidence.origins?.length) && (
+        <section
+          aria-label={normalizations.length > 0 ? t("normalizationTitle") : undefined}
+          className={styles.httpPayload}
+        >
+          {normalizations.length > 0 && <h4>{t("normalizationTitle")}</h4>}
+          {normalizations.map(({ attempt, number }) => (
             <Normalization
               key={attempt.attempt_ref}
               sessionId={sessionId}
               exchangeId={turn.exchange_id}
               attempt={attempt}
-              number={index + 1}
+              number={number}
             />
-          ))
-        ) : (
-          <p>{t("normalization.unavailable")}</p>
-        )}
-        {!!evidence.origins?.length && (
-          <ul>
-            {evidence.origins.map((origin) => (
-              <li key={origin.exchange_id + origin.call_id}>
-                <TraceInspectorLink
-                  className={styles.back}
-                  search={new URLSearchParams({
-                    turn: origin.exchange_id,
-                    rank: String(origin.history_rank),
-                    call: origin.call_id,
-                    view: "langchain",
-                  }).toString()}
-                >
-                  {origin.turn_number != null ? t("originTurn", { number: origin.turn_number }) : t("originCall")}
-                </TraceInspectorLink>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
+          ))}
+          {!!evidence.origins?.length && (
+            <ul>
+              {evidence.origins.map((origin) => (
+                <li key={origin.exchange_id + origin.call_id}>
+                  <TraceInspectorLink
+                    className={styles.back}
+                    search={new URLSearchParams({
+                      turn: origin.exchange_id,
+                      rank: String(origin.history_rank),
+                      call: origin.call_id,
+                      view: "langchain",
+                    }).toString()}
+                  >
+                    {origin.turn_number != null ? t("originTurn", { number: origin.turn_number }) : t("originCall")}
+                  </TraceInspectorLink>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
       <Snapshot label={t("input")} snapshot={evidence.input} unavailable={t("inputUnavailable")} modelRequest />
       <Snapshot
         label={t(evidence.output_state === "partial" ? "partialOutput" : "output")}

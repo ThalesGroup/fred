@@ -32,6 +32,7 @@ export interface TextInputProps extends Omit<ComponentPropsWithRef<"input">, "si
    *  exclusive with `icon` — both sit at the field's left edge. */
   prefix?: string;
   compact?: boolean;
+  focusStyle?: "border";
   showCharacterCount?: boolean;
   /** Shrinks the input's own height (shared ComponentSize scale). Omit to
    *  keep the existing default height — every other TextInput call site is
@@ -48,6 +49,7 @@ export default function TextInput({
   suffix,
   prefix,
   compact = false,
+  focusStyle,
   showCharacterCount = true,
   size,
   maxLength,
@@ -128,6 +130,7 @@ export default function TextInput({
     <div
       className={`${styles.input} ${disabled ? styles.disabled : ""} ${hasError ? styles.error : ""}`}
       data-compact={compact}
+      data-focus-style={focusStyle}
       data-size={size}
     >
       {label && (

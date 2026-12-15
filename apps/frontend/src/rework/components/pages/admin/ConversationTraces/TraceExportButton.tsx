@@ -1,12 +1,19 @@
 // Copyright Thales 2026
 // SPDX-License-Identifier: Apache-2.0
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import Button from "@shared/atoms/Button/Button";
 import { downloadFile } from "../../../../../utils/downloadUtils";
 import { TRACE_TRANSLATION_PREFIX } from "./traceControls";
-import { exportErrorKey, requestTraceArchive, type TraceContentExportMode } from "./traceExport";
+import {
+  downloadTraceArchives,
+  exportErrorKey,
+  requestTraceArchive,
+  TraceExportError,
+  traceExportBundleLimitMiB,
+  type TraceContentExportMode,
+} from "./traceExport";
 import { TraceExportDialog } from "./TraceExportDialog";
 
 export function TraceExportButton({
@@ -23,20 +30,54 @@ export function TraceExportButton({
   const { t } = useTranslation(undefined, { keyPrefix: TRACE_TRANSLATION_PREFIX });
   const [targets, setTargets] = useState<{ sessionIds: string[]; canExportFull: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<ReturnType<typeof exportErrorKey>>();
+  const [progress, setProgress] = useState<{ done: number; total: number }>();
+  const [error, setError] = useState<{ key: ReturnType<typeof exportErrorKey>; sessionId?: string }>();
+  const exportRequest = useRef<AbortController | null>(null);
+  useEffect(() => () => exportRequest.current?.abort(), []);
+
+  function close() {
+    exportRequest.current?.abort();
+    exportRequest.current = null;
+    setTargets(null);
+    setBusy(false);
+    setProgress(undefined);
+  }
 
   async function startExport(mode: TraceContentExportMode) {
-    if (busy || !targets || (mode === "shared_content" && !targets.canExportFull)) return;
+    if (exportRequest.current || !targets || (mode === "shared_content" && !targets.canExportFull)) return;
+    const request = new AbortController();
+    exportRequest.current = request;
     setBusy(true);
     setError(undefined);
     try {
-      const { blob, filename } = await requestTraceArchive({ session_ids: targets.sessionIds, mode });
-      downloadFile(blob, filename);
-      setTargets(null);
+      if (targets.sessionIds.length > 100) {
+        await downloadTraceArchives(
+          targets.sessionIds,
+          mode,
+          (done, total) => {
+            if (!request.signal.aborted) setProgress({ done, total });
+          },
+          request.signal,
+        );
+      } else {
+        const { blob, filename } = await requestTraceArchive({ session_ids: targets.sessionIds, mode }, request.signal);
+        request.signal.throwIfAborted();
+        downloadFile(blob, filename);
+      }
+      if (!request.signal.aborted) setTargets(null);
     } catch (error) {
-      setError(exportErrorKey(error));
+      if (!request.signal.aborted) {
+        setError({
+          key: exportErrorKey(error),
+          sessionId: error instanceof TraceExportError ? error.sessionId : undefined,
+        });
+      }
     } finally {
-      setBusy(false);
+      if (!request.signal.aborted) {
+        exportRequest.current = null;
+        setBusy(false);
+        setProgress(undefined);
+      }
     }
   }
 
@@ -62,12 +103,17 @@ export function TraceExportButton({
         title={t("exportTitle")}
         help={t("exportHelp", { count: targets?.sessionIds.length ?? 0 })}
         canExportFull={targets?.canExportFull}
-        status={busy ? t("exportPreparing") : undefined}
-        error={error ? t(error) : undefined}
+        status={
+          progress && progress.done < progress.total
+            ? t("exportAllProgress", progress)
+            : busy
+              ? t("exportPreparing")
+              : undefined
+        }
+        error={error ? t(error.key, { limit: traceExportBundleLimitMiB, sessionId: error.sessionId }) : undefined}
+        cancelWhilePreparing
         onChoose={(mode) => void startExport(mode)}
-        onClose={() => {
-          if (!busy) setTargets(null);
-        }}
+        onClose={close}
       />
     </>
   );

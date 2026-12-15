@@ -36,17 +36,19 @@ Design discussion: [issue #3208](https://github.com/ThalesGroup/fred/issues/3208
   external workbooks and DDE are refused; plain text starting with `=`, `+`, `-`
   or `@` stays literal, DDE-looking text is refused. No macros.
 - Revisions: `changes` (add/remove/edit columns, rows and cells, rename, add or
-  remove sheets, move rows) apply to the last delivered request, stored per
-  conversation and agent in `cap_spreadsheet_workbook` (`store.py`, own Alembic
-  tree `spreadsheet_migrations/`, version table `cap_spreadsheet_alembic_version`);
-  existing formulas follow the rows, columns and sheets (`revisions.py`). Unsafe
-  structural edits are refused, including row shifts affecting relative
+  remove sheets, move rows) apply to the last delivered request. A live row in
+  `cap_spreadsheet_workbook` points to immutable request content in
+  `cap_spreadsheet_workbook_specs`. Live workbooks and conversation checkpoints
+  reuse identical content within the same conversation. A fork copies each
+  required spec once to its own conversation, and erasure removes that
+  conversation's workbook state and specs. Existing formulas follow the rows,
+  columns and sheets (`revisions.py`). Unsafe structural edits are refused,
+  including row shifts affecting relative
   cross-sheet column formulas; provide a replacement formula in the same changes.
   Overlapping dynamic arrays and spills into cells already read as empty are
   refused rather than cached with incorrect values.
 - Each call writes a new file and a new card; nothing is overwritten. Revisions
-  are named `-v2`, `-v3`, and the chat marks the latest version. Files and
-  stored bases are not yet removed when the conversation is erased.
+  are named `-v2`, `-v3`, and the chat marks the latest version.
 - The workbook records the requesting user's display name as its author and
   last modifier, falling back to their user ID when no display name is available.
 - The file and a JSON preview (first 500 rows per sheet, totals computed for
@@ -62,6 +64,9 @@ platform administrator opens it per team.
 Installing this package IS the registration: the `fred.capabilities` entry point
 points the fred-agents pod at `SpreadsheetCapability`. It is wired into the pod
 as an editable path dependency of `apps/fred-agents`.
+
+The capability's Alembic tree is `spreadsheet_migrations/` and uses
+`cap_spreadsheet_alembic_version`.
 
 ## Dev
 

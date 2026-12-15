@@ -19,7 +19,7 @@ import SearchInput from "@shared/molecules/SearchInput/SearchInput.tsx";
 import Select from "@shared/molecules/Select/Select.tsx";
 import { capabilityValidationErrorText } from "./capabilityValidationErrors";
 import type { OptionModel } from "@models/Option.model.ts";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useParams } from "react-router-dom";
 import { useConfirmationDialog } from "@shared/molecules/ConfirmationDialog/ConfirmationDialogProvider";
@@ -199,10 +199,14 @@ export default function TeamAgentsPage() {
     currentData: currentTemplates,
     isLoading: isLoadingTemplates,
     isError: isTemplatesError,
+    refetch: refetchTemplates,
   } = useGetTeamAgentTemplatesControlPlaneV1TeamsTeamIdAgentTemplatesGetQuery(
     { teamId: teamId || "" },
     { skip: !teamId || !canManageAgents },
   );
+  useEffect(() => {
+    if (teamId && canManageAgents && (isEnrollOpen || editingInstance)) void refetchTemplates?.();
+  }, [teamId, canManageAgents, isEnrollOpen, editingInstance, refetchTemplates]);
   const availableTemplates = currentTemplates ?? [];
 
   // Must stay above the early returns below - a hook after them renders a
