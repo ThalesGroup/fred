@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Iterable
 from typing import TYPE_CHECKING
 
@@ -99,3 +100,22 @@ async def allowed_agent_defaults(
         )
     usable = await usable_capability_ids(rebac, team_id)
     return defaults if usable is None else defaults.intersection(usable)
+
+
+async def allowed_capability_candidates_by_team(
+    deps: ProductServiceDependencies, candidates: dict[TeamId, set[str]]
+) -> dict[TeamId, set[str]]:
+    """Check each team's candidate capabilities once for bulk inventory readers."""
+    slots = asyncio.Semaphore(12)
+
+    async def resolve(team_id: TeamId, ids: set[str]) -> tuple[TeamId, set[str]]:
+        async with slots:
+            return team_id, await allowed_agent_defaults(deps, team_id, ids)
+
+    async with asyncio.TaskGroup() as group:
+        tasks = [
+            group.create_task(resolve(team_id, ids))
+            for team_id, ids in candidates.items()
+            if ids
+        ]
+    return dict(task.result() for task in tasks)

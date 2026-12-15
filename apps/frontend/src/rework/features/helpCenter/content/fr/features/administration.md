@@ -180,6 +180,19 @@ l'export ; ce choix est gardé pour vous.
 classeur, avec les mêmes chiffres et explications. Il ne contient ni noms, ni
 adresses e-mail, ni messages.
 
+## L'export Compliance
+
+Dans **Administration > Compliance**, choisissez la période d'usage, puis
+cliquez sur **Télécharger l'export ZIP**. Sélectionnez **12 derniers mois
+clos** pour une reprise historique ou **Dernier mois clos** pour le suivi
+mensuel. Les mois suivent le fuseau Europe/Paris.
+
+Le ZIP contient un classeur des équipes collaboratives avec leurs
+administrateurs et leur effectif, ainsi qu'un classeur de leurs assistants
+avec un onglet d'usage mensuel. Les noms et e-mails proviennent de l'annuaire
+configuré. Les cellules d'usage vides signalent des données indisponibles.
+L'export est disponible aux administrateurs de la plateforme.
+
 ## Les analytiques d'une équipe
 
 La page **Analytiques** d'une équipe (dans ses réglages) montre à un

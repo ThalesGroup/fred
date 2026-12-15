@@ -5944,3 +5944,31 @@ percentiles can differ between engines because OpenSearch uses estimates.
 The KPI backfill command writes to OpenSearch only. Keep both connections
 configured across a cutover or rollback while both retain identifiable events.
 Session erasure covers the retained history as well as the active store.
+
+## 79. Contract Notes - compliance inventory export (2026-12-15)
+
+`GET /control-plane/v1/admin/compliance/export` requires
+`organization.can_manage_platform` and the caller's own credential. It
+returns a non-cacheable ZIP with two XLSX workbooks. Enforced ReBAC is
+required. The authenticated bootstrap reports `compliance_export_available`
+so the administration page and guided tour follow the same gate. A successful export
+emits `compliance.inventory.exported` with the actor and aggregate counts.
+
+- Teams use the collaborative team registry. The member count is the union
+  of effective membership roles. Only active team-admin roles are listed
+  by name. Details come from the configured directory, with account IDs as
+  a fallback. Agent creators use the same directory.
+- Agents use the registered managed instances. Suspended and disabled are
+  distinct. A deleted instance leaves the inventory. The attestation date
+  remains blank until the product records an attestation.
+- Monthly usage uses `agent.turn_completed` in the active KPI store, grouped
+  by managed instance ID. `months` defaults to 12 and accepts 1 through 12
+  closed calendar months in Europe/Paris. Missing coverage remains blank.
+  OpenSearch estimates distinct observed accounts. PostgreSQL counts known
+  account IDs exactly. KPI outages leave the inventory available and the
+  workbook marks usage unavailable.
+- Assigned capabilities combine the managed selection and applicable inherited
+  platform defaults. The runtime template catalogue supplies declared tool
+  references. An older
+  or unavailable runtime leaves the field blank. The download omits tool
+  configuration and conversation contents.

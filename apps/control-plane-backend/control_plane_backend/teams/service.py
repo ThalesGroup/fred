@@ -2123,6 +2123,33 @@ async def _bulk_team_membership(
     return admin_ids_map, member_ids_map, my_relations_map, pending_admin_ids_map
 
 
+async def team_admins_and_member_counts(
+    rebac: RebacEngine, team_ids: list[TeamId]
+) -> dict[TeamId, tuple[set[str], int | None]]:
+    """Read fresh admin IDs and member counts for an authorized inventory export."""
+    slots = asyncio.Semaphore(12)
+
+    async def read(team_id: TeamId) -> tuple[TeamId, tuple[set[str], int | None]]:
+        async with slots:
+            relations = await rebac.list_direct_relations(
+                RebacReference(Resource.TEAM, team_id),
+                consistency_token=RebacEngine.HIGHER_CONSISTENCY,
+            )
+        if isinstance(relations, RebacDisabledResult):
+            return team_id, (set(), None)
+        roles = _fold_team_role_relations(relations)
+        admins = {
+            uid
+            for uid, assigned in roles.items()
+            if UserTeamRelation.TEAM_ADMIN in assigned
+        }
+        return team_id, (admins, len(roles))
+
+    async with asyncio.TaskGroup() as group:
+        tasks = [group.create_task(read(team_id)) for team_id in team_ids]
+    return dict(task.result() for task in tasks)
+
+
 async def team_member_ids(
     rebac: RebacEngine, team_ids: list[TeamId]
 ) -> dict[TeamId, set[str]]:

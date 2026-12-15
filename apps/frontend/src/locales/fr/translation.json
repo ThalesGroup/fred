@@ -1893,6 +1893,17 @@
       }
     },
     "admin": {
+      "compliance": {
+        "title": "Compliance",
+        "subtitle": "Téléchargez deux classeurs Excel sur les équipes collaboratives et leurs {{agentsNicknamePlural}}.",
+        "period": "Période d'usage",
+        "year": "12 derniers mois clos",
+        "month": "Dernier mois clos",
+        "export": "Télécharger l'export ZIP",
+        "preparing": "Préparation de l'export...",
+        "busy": "Les exports sont occupés. Réessayez dans quelques instants.",
+        "error": "Le téléchargement a échoué. Réessayez."
+      },
       "conversationTraces": {
         "personalSpace": "Espace personnel",
         "personalSpaces": "Espaces personnels",
@@ -6721,6 +6732,7 @@
       "close": "Fermer",
       "where": {
         "chat": "Ouvrez une conversation avec un agent : cette partie démarrera automatiquement.",
+        "compliance": "Ouvrez Administration, puis Compliance.",
         "conversationTraces": "Ouvrez les traces de conversation dans la console technique."
       },
       "dialog": {
@@ -7020,6 +7032,14 @@
         "submit": {
           "title": "Créez votre prompt",
           "body": "Cliquez sur Créer pour enregistrer le prompt. Si le bouton est désactivé ou si vous souhaitez modifier un champ, cliquez sur Précédent pour revenir au formulaire."
+        }
+      },
+      "compliance-export": {
+        "label": "Exporter l'inventaire de conformité",
+        "summary": "Consultez les équipes, leurs administrateurs et les chiffres d'usage mensuels.",
+        "download": {
+          "title": "Téléchargez les deux classeurs",
+          "body": "Pour le premier export, choisissez 12 derniers mois clos. Pour le suivi courant, choisissez Dernier mois clos. Télécharger l'export ZIP récupère les deux classeurs."
         }
       },
       "conversation-traces": {

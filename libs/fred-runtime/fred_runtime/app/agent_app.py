@@ -1501,6 +1501,7 @@ class _AgentTemplateSummary(BaseModel):
     description_by_lang: dict[str, str] | None = None
     kind: ExecutionCategory
     default_tuning: AgentTuning
+    declared_tool_refs: list[str] = Field(default_factory=list)
     available_mcp_servers: list[MCPServerConfiguration] = Field(default_factory=list)
     # Filtered by supports_capabilities below: only the template's included
     # defaults for one that opts out, so a coincidentally pod-registered
@@ -7207,6 +7208,9 @@ def _build_agent_router(
                 description_by_lang=getattr(definition, "description_by_lang", None),
                 kind=definition.execution_category,
                 default_tuning=_definition_to_agent_tuning(definition),
+                declared_tool_refs=[
+                    ref.tool_ref for ref in definition.declared_tool_refs
+                ],
                 available_mcp_servers=_available_mcp_servers_for_definition(definition),
                 available_capabilities=_template_capability_entries(
                     definition, all_capability_entries

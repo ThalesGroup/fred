@@ -305,6 +305,8 @@ class OpenSearchKPIStore(BaseKPIStore):
         after = None
         while True:
             response = self.client.search(index=self.index, body=search_body(q, after))
+            if response.get("timed_out") or response.get("_shards", {}).get("failed"):
+                raise OpenSearchException("KPI search returned incomplete results")
             page, after = parse(q, response)
             rows.extend(page)
             if after is None:

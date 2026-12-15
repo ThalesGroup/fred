@@ -70,6 +70,16 @@ describe("isProtectedAllowed", () => {
     expect(isProtectedAllowed("admin", accessManager)).toBe(false);
   });
 
+  it("only offers compliance to a platform admin with enforced permissions", () => {
+    expect(isProtectedAllowed("complianceExport", caps({ canAdmin: true }))).toBe(false);
+    expect(
+      isProtectedAllowed("complianceExport", caps({ canObservePlatform: true, complianceExportAvailable: true })),
+    ).toBe(false);
+    expect(isProtectedAllowed("complianceExport", caps({ canAdmin: true, complianceExportAvailable: true }))).toBe(
+      true,
+    );
+  });
+
   it("denies a platform_observer the admin tier", () => {
     expect(isProtectedAllowed("admin", caps({ canObservePlatform: true }))).toBe(false);
   });

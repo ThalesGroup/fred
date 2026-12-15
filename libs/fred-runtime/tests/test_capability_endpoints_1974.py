@@ -57,6 +57,7 @@ from fred_sdk.contracts.models import (
     GraphDefinition,
     GraphNodeDefinition,
     MCPServerRef,
+    ToolRefRequirement,
 )
 from langchain.agents.middleware import AgentMiddleware
 from langchain_core.messages import AIMessage
@@ -172,7 +173,7 @@ class _ProbeCapability(AgentCapability[_ProbeConfig, _ProbeConfig, EmptyModel]):
 
 
 def _app_with_capabilities(
-    tmp_path, monkeypatch, *capabilities, model=None, **config_kwargs
+    tmp_path, monkeypatch, *capabilities, model=None, definition=None, **config_kwargs
 ):
     # Offline pods have no models catalog; stub the factory like every other
     # agent_app test does.
@@ -185,7 +186,7 @@ def _app_with_capabilities(
         ),
         raising=True,
     )
-    definition = _EchoAgent()
+    definition = definition or _EchoAgent()
     app = create_agent_app(
         registry={definition.agent_id: definition},
         config=_build_test_config(tmp_path, **config_kwargs),
@@ -207,11 +208,18 @@ def _app_with_capabilities(
 
 
 def test_templates_advertise_pod_capabilities(tmp_path, monkeypatch) -> None:
-    client = _app_with_capabilities(tmp_path, monkeypatch, TracerEchoCapability())
+    definition = _EchoAgent(
+        declared_tool_refs=(ToolRefRequirement(tool_ref="knowledge_search"),)
+    )
+    client = _app_with_capabilities(
+        tmp_path, monkeypatch, TracerEchoCapability(), definition=definition
+    )
     try:
         response = client.get("/pod/v1/agents/templates")
         assert response.status_code == 200
-        entries = response.json()[0]["available_capabilities"]
+        template = response.json()[0]
+        assert template["declared_tool_refs"] == ["knowledge_search"]
+        entries = template["available_capabilities"]
         # `fred-runtime` declares NO `fred.capabilities` entry point of its
         # own — it ships the framework, not a capability — so discovery in its
         # test venv finds nothing and the only entry here is the fixture the

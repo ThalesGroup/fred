@@ -73,6 +73,7 @@ export interface Conversation {
 }
 
 export interface UserCapabilities {
+  complianceExportAvailable?: boolean;
   canDebug: boolean;
   canAdmin: boolean;
   canObservePlatform: boolean;

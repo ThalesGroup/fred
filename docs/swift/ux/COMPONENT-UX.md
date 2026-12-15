@@ -6894,3 +6894,10 @@ title, and description. Choosing a card starts the export. Full export includes
 original evidence where consent covers it and masked evidence elsewhere. For
 a single unshared conversation, the Full export card is disabled and explains
 why. The dialog reports a changed selection or grant and prompts for a retry.
+
+## Admin Compliance (2026-12-15)
+
+The platform administrator sees **Compliance** in Administration. The
+usage-period selector offers the last completed calendar month and the last
+12. **Download ZIP export** retrieves the team and agent workbooks together.
+The Discover catalogue offers a guided tour to the same role.

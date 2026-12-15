@@ -1893,6 +1893,17 @@
       }
     },
     "admin": {
+      "compliance": {
+        "title": "Compliance",
+        "subtitle": "Download two Excel workbooks about collaborative teams and their {{agentsNicknamePlural}}.",
+        "period": "Usage period",
+        "year": "Last 12 completed months",
+        "month": "Last completed month",
+        "export": "Download ZIP export",
+        "preparing": "Preparing the export...",
+        "busy": "Other exports are in progress. Try again shortly.",
+        "error": "The download failed. Try again."
+      },
       "conversationTraces": {
         "personalSpace": "Personal space",
         "personalSpaces": "Personal spaces",
@@ -6721,6 +6732,7 @@
       "close": "Close",
       "where": {
         "chat": "Open a conversation with an agent: this part will start automatically.",
+        "compliance": "Open Administration, then Compliance.",
         "conversationTraces": "Open conversation traces in the technical console."
       },
       "dialog": {
@@ -7020,6 +7032,14 @@
         "submit": {
           "title": "Create your prompt",
           "body": "Click Create to save the prompt. If the button is unavailable or you need to change a field, click Previous to return to the form."
+        }
+      },
+      "compliance-export": {
+        "label": "Export the compliance inventory",
+        "summary": "Find teams, their administrators and monthly usage figures.",
+        "download": {
+          "title": "Download both workbooks",
+          "body": "For the first export, choose Last 12 completed months. For regular reporting, choose Last completed month. Download ZIP export retrieves both workbooks."
         }
       },
       "conversation-traces": {

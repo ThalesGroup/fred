@@ -3115,6 +3115,17 @@ const injectedRtkApi = api.injectEndpoints({
     >({
       query: () => ({ url: `/control-plane/v1/import-export/reset`, method: "POST" }),
     }),
+    exportComplianceInventory: build.query<ExportComplianceInventoryApiResponse, ExportComplianceInventoryApiArg>({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/admin/compliance/export`,
+        params: {
+          months: queryArg.months,
+          lang: queryArg.lang,
+          agents_nickname_singular: queryArg.agentsNicknameSingular,
+          agents_nickname_plural: queryArg.agentsNicknamePlural,
+        },
+      }),
+    }),
   }),
   overrideExisting: false,
 });
@@ -5295,6 +5306,14 @@ export type PlatformStatsControlPlaneV1ImportExportStatsGetApiArg = void;
 export type ResetPlatformDataControlPlaneV1ImportExportResetPostApiResponse =
   /** status 202 Successful Response */ ResetLaunchResponse;
 export type ResetPlatformDataControlPlaneV1ImportExportResetPostApiArg = void;
+export type ExportComplianceInventoryApiResponse = /** status 200 Successful Response */ Blob;
+export type ExportComplianceInventoryApiArg = {
+  /** Number of closed calendar months. */
+  months?: number;
+  lang?: "fr" | "en";
+  agentsNicknameSingular?: string;
+  agentsNicknamePlural?: string;
+};
 export type HealthResponse = {
   status?: "ok";
   service?: "control-plane";
@@ -5823,6 +5842,8 @@ export type FrontendBootstrap = {
   team_admin_charter_enabled: boolean;
   /** True when an OpenSearch KPI store backs the `/kpi` read routes. When false they answer 503, so the frontend hides KPI surfaces. */
   kpi_analytics_available: boolean;
+  /** Whether platform administrators can download the compliance inventory. */
+  compliance_export_available?: boolean;
   feature_flags: FrontendFeatureFlags;
   permissions: PermissionSummary;
   /** Deployer-configured banner for upload surfaces (document upload drawer, chat attachments), from `platform.frontend.upload_warning` (MIGR-01.01). `None` when the deployment configures none — the frontend then renders nothing. Deliberately on the authenticated bootstrap, not the pre-auth `FrontendConfig`: upload surfaces only render post-auth, and `FrontendConfig` stays minimal. */
@@ -9437,4 +9458,6 @@ export const {
   usePlatformStatsControlPlaneV1ImportExportStatsGetQuery,
   useLazyPlatformStatsControlPlaneV1ImportExportStatsGetQuery,
   useResetPlatformDataControlPlaneV1ImportExportResetPostMutation,
+  useExportComplianceInventoryQuery,
+  useLazyExportComplianceInventoryQuery,
 } = injectedRtkApi;

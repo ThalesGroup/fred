@@ -163,6 +163,19 @@ export; your choice is remembered.
 **Export** downloads the current period and scope as a workbook, with
 the same figures and explanations. It contains no names, emails or messages.
 
+## Compliance export
+
+In **Administration > Compliance**, choose a usage period and select
+**Download ZIP export**. Choose **Last 12 completed months** for a historical
+export, or **Last completed month** for monthly reporting. The report uses
+the Europe/Paris time zone.
+
+The ZIP contains a workbook of collaborative teams with their administrators
+and member counts, plus a workbook of their assistants with a monthly usage
+sheet. Names and email addresses come from the configured directory. Blank
+usage cells indicate unavailable data. The export is available to platform
+administrators.
+
 ## A team's analytics
 
 A team's **Analytics** page (in its settings) shows a team **Admin** the same

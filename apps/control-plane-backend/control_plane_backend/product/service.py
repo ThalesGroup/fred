@@ -94,6 +94,7 @@ from control_plane_backend.agent_instances.suspension import (
 from control_plane_backend.capabilities.agent_defaults import (
     advertised_agent_defaults,
     allowed_agent_defaults,
+    allowed_capability_candidates_by_team,
     list_agent_defaults,
 )
 from control_plane_backend.capabilities.authz import (
@@ -265,6 +266,7 @@ class _RuntimeTemplatePayload:
         description_by_lang: dict[str, str] | None = None,
         kind: str,
         default_tuning: ManagedAgentTuning | None = None,
+        declared_tool_refs: list[str] | None = None,
         available_capabilities: list[CapabilityCatalogEntry] | None = None,
         supports_capabilities: bool = True,
         default_capability_ids: list[str] | None = None,
@@ -279,6 +281,7 @@ class _RuntimeTemplatePayload:
             role=title,
             description=description,
         )
+        self.declared_tool_refs = declared_tool_refs
         self.available_capabilities = available_capabilities or []
         self.supports_capabilities = supports_capabilities
         # The capability ids activated when an instance's `selected_capability_ids`
@@ -353,6 +356,11 @@ class _RuntimeTemplatePayload:
             description_by_lang=data.get("description_by_lang") or None,
             kind=data["kind"],
             default_tuning=tuning,
+            declared_tool_refs=(
+                [ref for ref in tool_refs if isinstance(ref, str) and ref]
+                if isinstance(tool_refs := data.get("declared_tool_refs"), list)
+                else None
+            ),
             # Pod-installed capabilities (#1974) — the same SDK wire model the
             # pod serializes, never a hand-declared parallel copy.
             available_capabilities=available_capabilities,
@@ -464,6 +472,7 @@ async def build_frontend_bootstrap(
             deps.configuration.app.team_admin_charter_version is not None
         ),
         kpi_analytics_available=deps.get_kpi_store() is not None,
+        compliance_export_available=deps.team_dependencies.rebac.enabled,
         feature_flags=deps.configuration.platform.frontend.feature_flags,
         permissions=permissions,
         upload_warning=deps.configuration.platform.frontend.upload_warning,
@@ -640,6 +649,84 @@ async def _fetch_runtime_templates_uncached(
         ) from exc
     payload = response.json()
     return [_RuntimeTemplatePayload.model_validate(item) for item in payload]
+
+
+async def runtime_templates_for_inventory(
+    deps: ProductServiceDependencies,
+    runtime_ids: set[str],
+) -> dict[tuple[str, str], _RuntimeTemplatePayload]:
+    """Fetch each used runtime once for an inventory that includes internal templates."""
+    sources = [
+        source
+        for source in deps.configuration.platform.runtime_catalog_sources
+        if source.enabled and source.runtime_id in runtime_ids
+    ]
+    catalogs = await asyncio.gather(
+        *(
+            _fetch_runtime_templates(source.base_url, include_non_public=True)
+            for source in sources
+        ),
+        return_exceptions=True,
+    )
+    result: dict[tuple[str, str], _RuntimeTemplatePayload] = {}
+    for source, catalog in zip(sources, catalogs, strict=True):
+        if isinstance(catalog, BaseException):
+            logger.warning(
+                "Runtime template inventory unavailable for runtime %s",
+                source.runtime_id,
+            )
+            continue
+        result.update(
+            ((source.runtime_id, template.template_agent_id), template)
+            for template in catalog
+        )
+    return result
+
+
+async def assigned_capabilities_for_inventory(
+    deps: ProductServiceDependencies,
+    agents: list[AgentInstanceRecord],
+    templates: dict[tuple[str, str], _RuntimeTemplatePayload],
+) -> dict[str, list[str] | None]:
+    """Report selections and granted defaults without guessing missing template metadata."""
+    defaults = await list_agent_defaults(deps)
+    candidates = {agent.team_id: set(defaults) for agent in agents}
+    for agent in agents:
+        template = templates.get((agent.source_runtime_id, agent.source_agent_id))
+        if template and (
+            agent.tuning.selected_capability_ids is None
+            or not template.supports_capabilities
+        ):
+            candidates[agent.team_id].update(template.default_capability_ids)
+    allowed_by_team = await allowed_capability_candidates_by_team(deps, candidates)
+
+    result: dict[str, list[str] | None] = {}
+    for agent in agents:
+        selected = agent.tuning.selected_capability_ids
+        template = templates.get((agent.source_runtime_id, agent.source_agent_id))
+        allowed = allowed_by_team.get(agent.team_id, set())
+        if template is None:
+            result[agent.agent_instance_id] = None if allowed & defaults else selected
+            continue
+        if selected is None or not template.supports_capabilities:
+            selected = [
+                cap_id
+                for cap_id in _advertised_defaults(
+                    template.available_capabilities, template.default_capability_ids
+                )
+                if cap_id in allowed
+            ]
+        inherited = (
+            advertised_agent_defaults(
+                template.available_capabilities,
+                allowed & defaults,
+                execution_model=template.kind,
+            )
+            if template.supports_capabilities
+            else []
+        )
+        result[agent.agent_instance_id] = [*selected, *inherited]
+    return result
 
 
 async def _refresh_tuning_contract_from_runtime(

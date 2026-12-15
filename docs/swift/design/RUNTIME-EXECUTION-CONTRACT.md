@@ -8023,3 +8023,11 @@ the Control Plane accepts the failure. A superseded or expired attempt cannot
 publish. Local retry creates a new preparation ID with the original inputs.
 The Temporal dispatcher and worker retain their existing delivery and retry
 policy. See the [local setup and recovery guide](../ops/migrations/local-template-preparation.md).
+
+### 8.129 Runtime template tool declarations (2026-12-15)
+
+`GET /agents/templates` includes `declared_tool_refs`, the tool reference IDs
+declared by the template author. The control plane reads these IDs for its
+Compliance inventory. The catalogue builds the list from the declaration
+without composing the runtime toolset. A matching template with an empty
+list declares no tool references. An older runtime can omit the field.

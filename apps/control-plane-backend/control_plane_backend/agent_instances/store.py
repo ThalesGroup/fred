@@ -465,16 +465,20 @@ class AgentInstanceStore:
     async def list_all(
         self,
         session: AsyncSession | None = None,
+        *,
+        team_ids: Collection[TeamId] | None = None,
     ) -> list[AgentInstanceRecord]:
         """
         Return every managed agent instance across all teams.
 
-        Used by the capability reconciliation sweep (#1975, RFC §3.9), which
-        must re-check every instance's capability availability whenever the
-        aggregated pod manifests change. Team-scoped reads use `list_by_team`.
+        Supply team IDs for inventory reads that only cover selected teams.
+        Reconciliation omits the filter to check every instance.
         """
+        statement = select(AgentInstanceRow)
+        if team_ids is not None:
+            statement = statement.where(AgentInstanceRow.team_id.in_(team_ids))
         async with use_session(self._sessions, session) as s:
-            rows = (await s.execute(select(AgentInstanceRow))).scalars().all()
+            rows = (await s.scalars(statement)).all()
         return [_row_to_record(row) for row in rows]
 
     async def get(
