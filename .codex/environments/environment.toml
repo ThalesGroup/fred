@@ -7,7 +7,11 @@ tool=./scripts/wtf
 if [ ! -f "$tool/src/wtf/task_runner.py" ]; then
     tool="$(git worktree list --porcelain | sed -n '1s/^worktree //p')/scripts/wtf"
 fi
-exec uv run --no-project --with-editable "$tool" wtf setup
+if [ -f "$tool/src/wtf/task_runner.py" ]; then
+    exec uv run --no-project --with-editable "$tool" wtf setup
+fi
+export PATH="$PATH:$HOME/.local/bin"
+exec wtf setup
 """
 
 [[actions]]
@@ -18,5 +22,9 @@ tool=./scripts/wtf
 if [ ! -f "$tool/src/wtf/task_runner.py" ]; then
     tool="$(git worktree list --porcelain | sed -n '1s/^worktree //p')/scripts/wtf"
 fi
-exec uv run --no-project --with-editable "$tool" wtf run
+if [ -f "$tool/src/wtf/task_runner.py" ]; then
+    exec uv run --no-project --with-editable "$tool" wtf run
+fi
+export PATH="$PATH:$HOME/.local/bin"
+exec wtf run
 """
