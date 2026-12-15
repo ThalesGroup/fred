@@ -23,11 +23,15 @@ export interface LinkDeliverableDialogProps {
   /** The project: only its own documents can be linked. */
   spaceId: string;
   deliverableName: string;
+  /** Replaces the "expected deliverable" line, for a document that is not a deliverable. */
+  subtitle?: string;
+  /** Dialog title; "Link a document" by default. */
+  title?: string;
   /** The producing activity's deliverables folder, opened first when known. */
   folderId?: string;
   busy?: boolean;
   onCancel: () => void;
-  onLink: (documentId: string) => void;
+  onLink: (documentId: string, name: string) => void;
 }
 
 /** Picks one existing project document for a deliverable: folders on the left, the current folder's subfolders then documents on the right. */
@@ -35,6 +39,8 @@ export function LinkDeliverableDialog({
   open,
   spaceId,
   deliverableName,
+  subtitle,
+  title,
   folderId,
   busy = false,
   onCancel,
@@ -79,7 +85,7 @@ export function LinkDeliverableDialog({
   const date = new Intl.DateTimeFormat(i18n?.language, { dateStyle: "medium" });
 
   const link = (document: Document) => {
-    if (!busy) onLink(document.id);
+    if (!busy) onLink(document.id, document.name);
   };
 
   const documentRow = (document: Document, place?: string) => (
@@ -157,7 +163,7 @@ export function LinkDeliverableDialog({
   return (
     <Dialog
       open={open}
-      title={t("rework.processes.project.linkTitle")}
+      title={title ?? t("rework.processes.project.linkTitle")}
       confirmLabel={t("rework.processes.project.linkConfirm")}
       confirmDisabled={!selected}
       onConfirm={() => selected && link(selected)}
@@ -176,7 +182,7 @@ export function LinkDeliverableDialog({
         top={
           <div className={styles.header}>
             <span className={styles.subtitle}>
-              {t("rework.processes.project.linkExpected", { name: deliverableName })}
+              {subtitle ?? t("rework.processes.project.linkExpected", { name: deliverableName })}
             </span>
             <div className={styles.search}>
               <SearchInput

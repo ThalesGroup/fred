@@ -96,6 +96,7 @@ const ACTIVITY_ACTIONS: ProcessActivityAction[] = [
 const PHASE_ACTIONS: ProcessPhaseAction[] = [
   "validate_phase",
   "decide_go",
+  "decide_go_with_conditions",
   "decide_no_go",
   "skip_phase",
   "reopen_phase",
@@ -132,6 +133,10 @@ export function toViewState(
           actions: only(PHASE_ACTIONS, phase.actions),
           denied: onlyDenied(PHASE_ACTIONS, phase.denied),
           comment: latestComment(phase.key),
+          checkpoint: phase.checkpoint ?? null,
+          minutes_name: phase.checkpoint?.minutes_document_id
+            ? (documentNames.get(phase.checkpoint.minutes_document_id) ?? null)
+            : null,
           wiki_page_id: wikiPages?.phases?.[phase.key] ?? null,
         },
       ]),
@@ -145,6 +150,7 @@ export function toViewState(
             actions: only(ACTIVITY_ACTIONS, activity.actions),
             denied: onlyDenied(ACTIVITY_ACTIONS, activity.denied),
             validated_by: activity.validated_by ? personName(activity.validated_by) : null,
+            inputs: activity.inputs ?? [],
             wiki_page_id: wikiPages?.activities?.[activity.key] ?? null,
           },
         ]),
@@ -262,11 +268,11 @@ export function toMember({ user }: SpaceMember): ProcessMember {
 export const toRoleHolders = (members: SpaceMember[]): ProcessMember[] =>
   members.filter((member) => member.roles.includes("editor")).map(toMember);
 
-/** Roles that validate an activity, decide a gate or complete the process (mirror of the server). */
+/** Roles that validate an activity, decide a checkpoint or complete the process (mirror of the server). */
 export function validatingRoles(definition: ProcessDefinition): Set<string> {
   const roles = new Set<string>();
   for (const phase of definition.phases) {
-    if (phase.gate?.by) roles.add(phase.gate.by);
+    for (const role of phase.checkpoint?.by ?? []) roles.add(role);
     for (const activity of phase.activities) if (activity.review_by) roles.add(activity.review_by);
   }
   if (definition.completion?.by) roles.add(definition.completion.by);
@@ -331,7 +337,8 @@ export function diffProcesses(before: ProcessDefinition | undefined, after: Proc
   compare(before.phases, after.phases, "phase_added", "phase_removed", (old, updated) => {
     if (old.name !== updated.name || old.description !== updated.description) push("label_changed", updated.name);
     if (!same([...old.needs].sort(), [...updated.needs].sort())) push("needs_changed", updated.name);
-    if (!same(old.gate, updated.gate) || old.optional !== updated.optional) push("gate_changed", updated.name);
+    if (!same(old.checkpoint, updated.checkpoint) || old.optional !== updated.optional)
+      push("checkpoint_changed", updated.name);
     if (old.context !== updated.context) push("context_changed", updated.name);
   });
   const activities = (definition: ProcessDefinition) => definition.phases.flatMap((phase) => phase.activities);

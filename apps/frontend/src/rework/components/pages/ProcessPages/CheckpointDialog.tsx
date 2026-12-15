@@ -1,0 +1,357 @@
+// Copyright Thales 2026
+// SPDX-License-Identifier: Apache-2.0
+
+// A phase's checkpoint, opened from its diamond on the band: what it checks
+// (criteria, required deliverables, deciders), then either the decision form or
+// the recorded decision. One person records the committee's decision; there is
+// no vote per member.
+
+import { useRef, useState, type ReactNode } from "react";
+import { useTranslation } from "react-i18next";
+import Button from "@shared/atoms/Button/Button";
+import ButtonGroup from "@shared/atoms/ButtonGroup/ButtonGroup";
+import Chip from "@shared/atoms/Chip/Chip";
+import StatusBadge, { type StatusBadgeTone } from "@shared/atoms/StatusBadge/StatusBadge";
+import TextArea from "@shared/atoms/TextArea/TextArea";
+import TextInput from "@shared/atoms/TextInput/TextInput";
+import { Dialog } from "@shared/molecules/Dialog/Dialog";
+import Select from "@shared/molecules/Select/Select";
+import { ProcessItem, ProcessItemGroup } from "./ProcessItem";
+import type { ProcessCheckpoint, ProcessPhase } from "./processYaml";
+import type { ProcessActionInput, ProcessMember, ProcessPhaseAction, ProcessViewState } from "./processTypes";
+import styles from "./CheckpointDialog.module.css";
+
+type Outcome = Extract<ProcessPhaseAction, "decide_go" | "decide_go_with_conditions" | "decide_no_go">;
+const OUTCOMES: Outcome[] = ["decide_go", "decide_go_with_conditions", "decide_no_go"];
+/** The diamond's and the badge's state: upcoming until a decision is recorded. */
+export type CheckpointState = "upcoming" | "go" | "go_with_conditions" | "no_go";
+export const CHECKPOINT_TONES: Record<CheckpointState, StatusBadgeTone> = {
+  upcoming: "neutral",
+  go: "success",
+  go_with_conditions: "warning",
+  no_go: "error",
+};
+
+export function checkpointState(status: string | undefined): CheckpointState {
+  return status === "go" || status === "go_with_conditions" || status === "no_go" ? status : "upcoming";
+}
+
+/** Today in the person's time zone, as the date field writes it. */
+const today = () => {
+  const now = new Date();
+  const pad = (value: number) => String(value).padStart(2, "0");
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+};
+
+export interface CheckpointDialogProps {
+  phase: ProcessPhase & { checkpoint: ProcessCheckpoint };
+  state: ProcessViewState;
+  roleName: (key: string) => string;
+  deliverableName: (key: string) => string;
+  /** A required deliverable whose activity was skipped is no longer owed. */
+  excused: (deliverableKey: string) => boolean;
+  holders: (roleKey: string) => string[];
+  personName: (id: string) => string;
+  /** Project members who can take part in a decision. */
+  members: ProcessMember[];
+  /** Why this person cannot record the outcome now; undefined when they can. */
+  whyNot: (action: ProcessPhaseAction) => string | undefined;
+  readOnly: boolean;
+  busy: boolean;
+  /** Opens a project document picker for the minutes, drawn above this dialog. */
+  renderDocumentPicker?: (picker: { onPick: (id: string, name: string) => void; onCancel: () => void }) => ReactNode;
+  onOpenDocument?: (documentId: string, fileName?: string) => void;
+  /** Records the decision; `onDone` runs once the server accepted it. */
+  onDecide: (input: ProcessActionInput, onDone: () => void) => void;
+  onClose: () => void;
+}
+
+export function CheckpointDialog({
+  phase,
+  state,
+  roleName,
+  deliverableName,
+  excused,
+  holders,
+  personName,
+  members,
+  whyNot,
+  readOnly,
+  busy,
+  renderDocumentPicker,
+  onOpenDocument,
+  onDecide,
+  onClose,
+}: CheckpointDialogProps) {
+  const { t, i18n } = useTranslation();
+  const { checkpoint } = phase;
+  const view = state.phases[phase.key];
+  const current = checkpointState(view?.status);
+  const record = current === "upcoming" ? null : view?.checkpoint;
+  const open = view?.status === "ready" || view?.status === "in_progress";
+  const deciding = !readOnly && open;
+
+  const [outcome, setOutcome] = useState<Outcome>("decide_go");
+  const [decidedOn, setDecidedOn] = useState(today);
+  const [conditions, setConditions] = useState("");
+  const [participants, setParticipants] = useState<string[]>([]);
+  const [comment, setComment] = useState("");
+  const [minutes, setMinutes] = useState<{ id: string; name: string } | null>(null);
+  const [picking, setPicking] = useState(false);
+  const pickButton = useRef<HTMLButtonElement>(null);
+
+  const reason = whyNot(outcome);
+  const missingText =
+    (!decidedOn && t("rework.processes.checkpoint.dateRequired")) ||
+    (outcome === "decide_go_with_conditions" &&
+      !conditions.trim() &&
+      t("rework.processes.checkpoint.conditionsRequired")) ||
+    (outcome === "decide_no_go" && !comment.trim() && t("rework.processes.checkpoint.commentRequired")) ||
+    undefined;
+  const deciders = checkpoint.by.length
+    ? checkpoint.by.map(roleName).join(", ")
+    : t("rework.processes.editor.everyone");
+  const named = (ids: string[]) => ids.map(personName).join(", ");
+  const free = members.filter((member) => !participants.includes(member.id));
+
+  // The dialog stays open on a refusal, with what the person typed.
+  const submit = () =>
+    onDecide(
+      {
+        action: outcome,
+        target: phase.key,
+        comment: comment.trim() || undefined,
+        document_id: minutes?.id,
+        decision: {
+          decided_on: decidedOn,
+          conditions: outcome === "decide_go_with_conditions" ? conditions.trim() : undefined,
+          participants,
+        },
+      },
+      onClose,
+    );
+
+  const requirement = (key: string) => {
+    const link = state.deliverables[key];
+    const linked = !!link?.document_id;
+    return (
+      <ProcessItem key={key} icon="description" name={deliverableName(key)} pending={!linked && !excused(key)}>
+        <span className={styles.meta}>
+          {linked
+            ? t("rework.processes.project.linked", { name: link.document_name ?? "" })
+            : excused(key)
+              ? t("rework.processes.checkpoint.excused")
+              : t("rework.processes.project.inputMissing")}
+        </span>
+      </ProcessItem>
+    );
+  };
+
+  return (
+    <>
+      <Dialog
+        open
+        inactive={picking}
+        title={checkpoint.name}
+        titleAddon={
+          <StatusBadge label={t(`rework.processes.checkpoint.state.${current}`)} tone={CHECKPOINT_TONES[current]} />
+        }
+        confirmLabel={t("rework.processes.checkpoint.record")}
+        confirmColor={outcome === "decide_no_go" ? "error" : outcome === "decide_go" ? "success" : "primary"}
+        hideConfirm={!deciding}
+        cancelLabel={deciding ? undefined : t("rework.processes.roles.close")}
+        confirmDisabled={!!reason || !!missingText}
+        footerStart={
+          deciding && (reason || missingText) ? <span className={styles.meta}>{reason ?? missingText}</span> : undefined
+        }
+        busy={busy}
+        maxWidth={560}
+        onCancel={onClose}
+        onConfirm={submit}
+      >
+        <div className={styles.body}>
+          <section className={styles.section} aria-label={t("rework.processes.checkpoint.what")}>
+            <span className={styles.kicker}>{t("rework.processes.checkpoint.after", { phase: phase.name })}</span>
+            <span className={styles.line}>
+              <span className={styles.label}>{t("rework.processes.checkpoint.deciders")}</span>
+              <span className={styles.text}>{deciders}</span>
+            </span>
+            {checkpoint.by.some((role) => holders(role).length > 0) && (
+              <span className={styles.meta}>{named(checkpoint.by.flatMap(holders))}</span>
+            )}
+            {checkpoint.criteria.length > 0 && (
+              <div className={styles.group}>
+                <span className={styles.kicker}>{t("rework.processes.checkpoint.criteria")}</span>
+                <ul className={styles.criteria}>
+                  {checkpoint.criteria.map((criterion) => (
+                    <li key={criterion} className={styles.text}>
+                      {criterion}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            <ProcessItemGroup label={t("rework.processes.checkpoint.requires")}>
+              {checkpoint.requires.map(requirement)}
+            </ProcessItemGroup>
+          </section>
+
+          {record && (
+            <section className={styles.section} aria-label={t("rework.processes.checkpoint.decision")}>
+              <span className={styles.kicker}>{t("rework.processes.checkpoint.decision")}</span>
+              <span className={styles.text}>
+                {t("rework.processes.checkpoint.recordedBy", {
+                  date: new Date(`${record.decided_on}T00:00:00`).toLocaleDateString(i18n?.language),
+                  name: personName(record.recorded_by),
+                })}
+              </span>
+              {record.conditions && (
+                <span className={styles.line}>
+                  <span className={styles.label}>{t("rework.processes.checkpoint.conditions")}</span>
+                  <span className={styles.text}>{record.conditions}</span>
+                </span>
+              )}
+              {record.participants.length > 0 && (
+                <span className={styles.line}>
+                  <span className={styles.label}>{t("rework.processes.checkpoint.participants")}</span>
+                  <span className={styles.text}>{named(record.participants)}</span>
+                </span>
+              )}
+              {record.comment && (
+                <span className={styles.line}>
+                  <span className={styles.label}>{t("rework.processes.project.comment")}</span>
+                  <span className={styles.text}>{record.comment}</span>
+                </span>
+              )}
+              {record.minutes_document_id && (
+                <ProcessItem
+                  icon="description"
+                  name={view?.minutes_name ?? t("rework.processes.checkpoint.minutes")}
+                  secondary={t("rework.processes.checkpoint.minutes")}
+                >
+                  {onOpenDocument && (
+                    <Button
+                      size="small"
+                      color="primary"
+                      variant="text"
+                      onClick={() => onOpenDocument(record.minutes_document_id ?? "", view?.minutes_name ?? undefined)}
+                    >
+                      {t("rework.processes.project.openDocument")}
+                    </Button>
+                  )}
+                </ProcessItem>
+              )}
+            </section>
+          )}
+
+          {deciding && (
+            <section className={styles.section} aria-label={t("rework.processes.checkpoint.form")}>
+              <ButtonGroup
+                size="small"
+                color="primary"
+                variant="radio"
+                fullWidth
+                aria-label={t("rework.processes.checkpoint.outcome")}
+                selectedIndex={OUTCOMES.indexOf(outcome)}
+                onSelectedIndexChange={(index) => setOutcome(OUTCOMES[index])}
+                items={OUTCOMES.map((item) => ({
+                  label: t(`rework.processes.actions.${item}`),
+                  selectedColor: item === "decide_go" ? "success" : item === "decide_no_go" ? "error" : undefined,
+                }))}
+              />
+              {outcome === "decide_no_go" && (
+                <span className={styles.text}>{t("rework.processes.project.noGoConfirm")}</span>
+              )}
+              <TextInput
+                type="date"
+                label={t("rework.processes.checkpoint.decidedOn")}
+                value={decidedOn}
+                max={today()}
+                required
+                onChange={(event) => setDecidedOn(event.target.value)}
+              />
+              {outcome === "decide_go_with_conditions" && (
+                <TextArea
+                  label={t("rework.processes.checkpoint.conditions")}
+                  value={conditions}
+                  rows={3}
+                  required
+                  onChange={(event) => setConditions(event.target.value)}
+                />
+              )}
+              <div className={styles.group}>
+                <span className={styles.label}>{t("rework.processes.checkpoint.participants")}</span>
+                {participants.length > 0 && (
+                  <div className={styles.chips}>
+                    {participants.map((id) => (
+                      <Chip
+                        key={id}
+                        label={personName(id)}
+                        onRemove={() => setParticipants(participants.filter((item) => item !== id))}
+                        removeAriaLabel={t("rework.processes.associate.removeMember", { name: personName(id) })}
+                      />
+                    ))}
+                  </div>
+                )}
+                {free.length > 0 && (
+                  <Select<string>
+                    size="xs"
+                    compact
+                    placeholder={t("rework.processes.checkpoint.addParticipant")}
+                    ariaLabel={t("rework.processes.checkpoint.addParticipant")}
+                    options={free.map((member) => ({ value: member.id, key: member.id, label: member.name }))}
+                    onChange={(id) => setParticipants([...participants, id])}
+                  />
+                )}
+              </div>
+              <TextArea
+                label={t("rework.processes.project.comment")}
+                value={comment}
+                rows={3}
+                required={outcome === "decide_no_go"}
+                onChange={(event) => setComment(event.target.value)}
+              />
+              {renderDocumentPicker && (
+                <div className={styles.group}>
+                  <span className={styles.label}>{t("rework.processes.checkpoint.minutes")}</span>
+                  {minutes && (
+                    <ProcessItem
+                      icon="description"
+                      name={minutes.name}
+                      removeLabel={t("rework.processes.editor.remove", { name: minutes.name })}
+                      onRemove={() => {
+                        setMinutes(null);
+                        pickButton.current?.focus();
+                      }}
+                    />
+                  )}
+                  {/* Always there, so focus comes back to it when the picker closes. */}
+                  <span>
+                    <Button
+                      ref={pickButton}
+                      size="small"
+                      color="primary"
+                      variant="outlined"
+                      icon={{ category: "outlined", type: "attach_file" }}
+                      onClick={() => setPicking(true)}
+                    >
+                      {t(`rework.processes.checkpoint.${minutes ? "changeMinutes" : "pickMinutes"}`)}
+                    </Button>
+                  </span>
+                </div>
+              )}
+            </section>
+          )}
+        </div>
+      </Dialog>
+      {picking &&
+        renderDocumentPicker?.({
+          onPick: (id, name) => {
+            setMinutes({ id, name });
+            setPicking(false);
+          },
+          onCancel: () => setPicking(false),
+        })}
+    </>
+  );
+}

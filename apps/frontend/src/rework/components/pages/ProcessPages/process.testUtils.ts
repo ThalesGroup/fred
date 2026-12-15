@@ -37,7 +37,7 @@ phases:
         inputs: [expected:dce]
         deliverables: [{ key: synthese_dce, name: Synthèse du DCE }]
         review_by: direction
-    gate: { type: go_no_go, by: direction, requires: [synthese_dce] }
+    checkpoint: { name: Go / No-Go, by: direction, requires: [synthese_dce] }
   - key: memoire
     name: Mémoire technique
     needs: [qualification]
@@ -49,8 +49,9 @@ phases:
         inputs: [deliverable:synthese_dce, expected:dce]
         deliverables: [{ key: memoire, name: Mémoire technique }]
         review_by: chef_offre
-    gate:
-      by: direction
+    checkpoint:
+      name: Revue du mémoire
+      by: [direction, chef_offre]
       criteria: [Toutes les exigences du CCTP sont traitées]
       requires: [memoire]
   - key: chiffrage
@@ -61,7 +62,7 @@ phases:
         name: Établir le BPU
         deliverables: [{ key: offre_financiere, name: Offre financière }]
         review_by: direction
-    gate: { by: direction, criteria: [Prix cohérent avec la marge] }
+    checkpoint: { name: Validation du prix, by: direction, criteria: [Prix cohérent avec la marge] }
   - key: depot
     name: Relecture et dépôt
     needs: [memoire, chiffrage]
@@ -115,16 +116,43 @@ export const DEMO_VIEW_STATE: ProcessViewState = {
   phases: {
     qualification: { status: "go", done: 1, total: 1, actions: [], comment: "Marge visée 18 %" },
     memoire: { status: "in_progress", done: 0, total: 1, actions: [] },
-    chiffrage: { status: "in_progress", done: 1, total: 1, actions: ["validate_phase"] },
+    chiffrage: { status: "in_progress", done: 1, total: 1, actions: ["decide_go", "decide_no_go"] },
     depot: { status: "locked", done: 0, total: 3, actions: [] },
   },
   activities: {
-    analyser_dce: { status: "done", actions: [], validated_by: "Camille L." },
-    rediger: { status: "in_progress", actions: ["validate_activity"] },
-    bpu: { status: "done", actions: ["reopen_activity"], validated_by: "Camille L." },
-    verifier_ccap: { status: "todo", actions: [] },
-    relire: { status: "todo", actions: [] },
-    deposer: { status: "todo", actions: [] },
+    analyser_dce: {
+      status: "done",
+      actions: [],
+      validated_by: "Camille L.",
+      inputs: [{ reference: "expected:dce", available: false, document_id: null }],
+    },
+    rediger: {
+      status: "in_progress",
+      actions: ["validate_activity"],
+      inputs: [
+        { reference: "deliverable:synthese_dce", available: true, document_id: "doc-1" },
+        { reference: "expected:dce", available: false, document_id: null },
+      ],
+    },
+    bpu: { status: "done", actions: ["reopen_activity"], validated_by: "Camille L.", inputs: [] },
+    verifier_ccap: {
+      status: "todo",
+      actions: [],
+      inputs: [{ reference: "expected:dce", available: false, document_id: null }],
+    },
+    relire: {
+      status: "todo",
+      actions: [],
+      inputs: [{ reference: "deliverable:note_juridique", available: false, document_id: null }],
+    },
+    deposer: {
+      status: "todo",
+      actions: [],
+      inputs: [
+        { reference: "deliverable:memoire", available: false, document_id: null },
+        { reference: "deliverable:offre_financiere", available: true, document_id: "doc-2" },
+      ],
+    },
   },
   deliverables: {
     synthese_dce: { document_id: "doc-1", document_name: "Synthese_DCE.docx" },

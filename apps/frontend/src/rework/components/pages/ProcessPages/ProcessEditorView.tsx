@@ -3,11 +3,14 @@
 
 // The editor's Vue tab (F3). It draws the parsed YAML and emits edits; the page
 // applies them with `applyProcessEdit` so the YAML stays the only source. It
-// only sets the essentials (who validates); the rest is kept as written.
+// only sets the essentials (who validates, the phase checkpoints and their
+// deciders); the rest is kept as written.
 
 import { Fragment } from "react";
 import { useTranslation } from "react-i18next";
+import Button from "@shared/atoms/Button/Button";
 import Chip from "@shared/atoms/Chip/Chip";
+import IconButton from "@shared/atoms/IconButton/IconButton";
 import Select, { type SelectOption } from "@shared/molecules/Select/Select";
 import { ProcessAgentBrief } from "./ProcessAgentBrief";
 import { ProcessAgentChip, ProcessItem, ProcessItemGroup } from "./ProcessItem";
@@ -23,7 +26,7 @@ import {
 import type { ResolvedProcessAgent } from "./processTypes";
 import styles from "./ProcessEditorView.module.css";
 
-// Select values cannot be null: this one stands for "no role" (everyone / nobody).
+// Select values cannot be null: this one stands for "no role" (nobody).
 const NO_ROLE = "";
 
 export interface ProcessEditorViewProps {
@@ -42,6 +45,11 @@ export function ProcessEditorView({ definition, agents, readOnly = false, onEdit
     label: role.name,
   }));
   const phaseName = new Map(definition.phases.map((phase) => [phase.key, phase.name]));
+  const deliverableName = new Map(
+    definition.phases.flatMap((phase) =>
+      phase.activities.flatMap((activity) => activity.deliverables.map((item) => [item.key, item.name] as const)),
+    ),
+  );
   const number = new Map(definition.phases.map((phase, index) => [phase.key, index + 1]));
   const activityNumber = activityNumbers(definition);
   // The brief of a `process/` agent to create; a team agent reference has none.
@@ -81,57 +89,151 @@ export function ProcessEditorView({ definition, agents, readOnly = false, onEdit
             </div>
           </div>
         </div>
-        <div className={styles.activityBody}>
-          <ProcessItemGroup
-            label={t("rework.processes.editor.agents", { count: resolved.length })}
-            empty={t("rework.processes.editor.noAgent")}
-          >
-            {resolved.map((agent) => (
-              <ProcessItem
-                key={agent.ref}
-                icon="smart_toy"
-                name={agent.display_name}
-                chip={<ProcessAgentChip agent={agent} context="editor" />}
-                secondary={agent.description}
-                removeLabel={t("rework.processes.editor.remove", { name: agent.display_name })}
-                onRemove={
-                  readOnly
-                    ? undefined
-                    : () => onEdit({ kind: "remove_agent", activityKey: activity.key, ref: agent.ref })
-                }
-              >
-                {briefs.has(agent.ref) && (
-                  <ProcessAgentBrief name={agent.display_name} brief={briefs.get(agent.ref) ?? ""} />
-                )}
-              </ProcessItem>
-            ))}
-          </ProcessItemGroup>
-          <ProcessItemGroup
-            label={t("rework.processes.editor.deliverables")}
-            empty={t("rework.processes.editor.noDeliverable")}
-          >
-            {activity.deliverables.map((deliverable) => (
-              <ProcessItem
-                key={deliverable.key}
-                icon="description"
-                name={deliverable.name}
-                secondary={deliverable.description}
-                removeLabel={t("rework.processes.editor.remove", { name: deliverable.name })}
-                onRemove={
-                  readOnly
-                    ? undefined
-                    : () =>
-                        onEdit({
-                          kind: "remove_deliverable",
-                          activityKey: activity.key,
-                          deliverableKey: deliverable.key,
-                        })
-                }
-              />
-            ))}
-          </ProcessItemGroup>
-        </div>
+        {(resolved.length > 0 || activity.deliverables.length > 0) && (
+          <div className={styles.activityBody}>
+            <ProcessItemGroup label={t("rework.processes.editor.agents", { count: resolved.length })}>
+              {resolved.map((agent) => (
+                <ProcessItem
+                  key={agent.ref}
+                  icon="smart_toy"
+                  name={agent.display_name}
+                  chip={<ProcessAgentChip agent={agent} context="editor" />}
+                  secondary={agent.description}
+                  removeLabel={t("rework.processes.editor.remove", { name: agent.display_name })}
+                  onRemove={
+                    readOnly
+                      ? undefined
+                      : () => onEdit({ kind: "remove_agent", activityKey: activity.key, ref: agent.ref })
+                  }
+                >
+                  {briefs.has(agent.ref) && (
+                    <ProcessAgentBrief name={agent.display_name} brief={briefs.get(agent.ref) ?? ""} />
+                  )}
+                </ProcessItem>
+              ))}
+            </ProcessItemGroup>
+            <ProcessItemGroup label={t("rework.processes.editor.deliverables")}>
+              {activity.deliverables.map((deliverable) => (
+                <ProcessItem
+                  key={deliverable.key}
+                  icon="description"
+                  name={deliverable.name}
+                  secondary={deliverable.description}
+                  removeLabel={t("rework.processes.editor.remove", { name: deliverable.name })}
+                  onRemove={
+                    readOnly
+                      ? undefined
+                      : () =>
+                          onEdit({
+                            kind: "remove_deliverable",
+                            activityKey: activity.key,
+                            deliverableKey: deliverable.key,
+                          })
+                  }
+                />
+              ))}
+            </ProcessItemGroup>
+          </div>
+        )}
       </article>
+    );
+  };
+
+  // The phase's exit: its checkpoint (name, deciders, criteria, required deliverables),
+  // or a way to add one; without it any writer validates the phase.
+  const renderCheckpoint = (phase: ProcessPhase) => {
+    const checkpoint = phase.checkpoint;
+    if (!checkpoint) {
+      return readOnly ? null : (
+        <div className={styles.checkpoint}>
+          <span className={styles.checkpointHint}>{t("rework.processes.editor.noCheckpoint")}</span>
+          <Button
+            size="small"
+            color="primary"
+            variant="text"
+            icon={{ category: "outlined", type: "add" }}
+            onClick={() =>
+              onEdit({
+                kind: "add_checkpoint",
+                phaseKey: phase.key,
+                name: t("rework.processes.editor.checkpointDefaultName"),
+              })
+            }
+          >
+            {t("rework.processes.editor.addCheckpoint")}
+          </Button>
+        </div>
+      );
+    }
+    const free = roles.filter((role) => !checkpoint.by.includes(role.value));
+    const setBy = (roleKeys: string[]) => onEdit({ kind: "set_checkpoint_by", phaseKey: phase.key, roleKeys });
+    return (
+      <div className={styles.checkpoint} aria-label={checkpoint.name} role="group">
+        <span className={styles.checkpointTitle}>
+          <span className={styles.kicker}>{t("rework.processes.checkpoint.title")}</span>
+          <span className={styles.checkpointName}>{checkpoint.name}</span>
+        </span>
+        {!readOnly && (
+          <IconButton
+            variant="icon"
+            size="medium"
+            color="on-surface-retreat"
+            icon={{ category: "outlined", type: "delete" }}
+            title={t("rework.processes.editor.removeCheckpoint", { name: checkpoint.name })}
+            aria-label={t("rework.processes.editor.removeCheckpoint", { name: checkpoint.name })}
+            onClick={() => onEdit({ kind: "remove_checkpoint", phaseKey: phase.key })}
+          />
+        )}
+        <div className={styles.checkpointBody}>
+          <span className={styles.kicker}>{t("rework.processes.checkpoint.deciders")}</span>
+          <div className={styles.deciders}>
+            {checkpoint.by.map((key) => {
+              const name = roles.find((role) => role.value === key)?.label ?? key;
+              return (
+                <Chip
+                  key={key}
+                  label={name}
+                  onRemove={readOnly ? undefined : () => setBy(checkpoint.by.filter((item) => item !== key))}
+                  removeAriaLabel={t("rework.processes.editor.remove", { name })}
+                />
+              );
+            })}
+            {checkpoint.by.length === 0 && (
+              <span className={styles.checkpointHint}>{t("rework.processes.editor.everyone")}</span>
+            )}
+            {!readOnly && free.length > 0 && (
+              <div className={styles.smallSelect}>
+                <Select<string>
+                  size="xs"
+                  compact
+                  placeholder={t("rework.processes.editor.addDecider")}
+                  ariaLabel={t("rework.processes.editor.addDeciderTo", { name: checkpoint.name })}
+                  options={free}
+                  onChange={(value) => setBy([...checkpoint.by, value])}
+                />
+              </div>
+            )}
+          </div>
+          {checkpoint.criteria.length > 0 && (
+            <>
+              <span className={styles.kicker}>{t("rework.processes.checkpoint.criteria")}</span>
+              <ul className={styles.criteria}>
+                {checkpoint.criteria.map((criterion) => (
+                  <li key={criterion}>{criterion}</li>
+                ))}
+              </ul>
+            </>
+          )}
+          {checkpoint.requires.length > 0 && (
+            <>
+              <span className={styles.kicker}>{t("rework.processes.checkpoint.requires")}</span>
+              <span className={styles.checkpointHint}>
+                {checkpoint.requires.map((key) => deliverableName.get(key) ?? key).join(", ")}
+              </span>
+            </>
+          )}
+        </div>
+      </div>
     );
   };
 
@@ -159,20 +261,7 @@ export function ProcessEditorView({ definition, agents, readOnly = false, onEdit
       </div>
       <div className={styles.phaseBody}>
         {phase.activities.map(renderActivity)}
-        <div className={styles.gate}>
-          <span className={styles.kicker}>{t("rework.processes.editor.gate")}</span>
-          <div className={styles.gateSelect}>
-            <Select<string>
-              size="xs"
-              compact
-              disabled={readOnly}
-              ariaLabel={t("rework.processes.editor.gateLabel", { phase: phase.name })}
-              value={phase.gate?.by ?? NO_ROLE}
-              options={[{ value: NO_ROLE, key: "everyone", label: t("rework.processes.editor.everyone") }, ...roles]}
-              onChange={(value) => onEdit({ kind: "set_gate_by", phaseKey: phase.key, roleKey: value || null })}
-            />
-          </div>
-        </div>
+        {renderCheckpoint(phase)}
       </div>
     </section>
   );

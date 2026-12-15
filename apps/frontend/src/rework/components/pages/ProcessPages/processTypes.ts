@@ -8,6 +8,8 @@
 import type {
   ActionDenial,
   ActionKind,
+  CheckpointRecord,
+  InputView,
   PhaseStatus,
   ProcessActivityStatus,
   ProcessCorpusPlan,
@@ -15,7 +17,7 @@ import type {
   ProcessStatus,
 } from "../../../../slices/controlPlane/controlPlaneOpenApi";
 
-export type { ProcessActivityStatus, ProcessDiagnostic, ProcessStatus };
+export type { CheckpointRecord, InputView, ProcessActivityStatus, ProcessDiagnostic, ProcessStatus };
 
 /** Where an advised agent comes from; `to_create` is a `process/<key>` entry not created yet. */
 export type ProcessAgentOrigin = "organization" | "team" | "project" | "to_create";
@@ -92,7 +94,7 @@ export type ProcessActivityAction = Extract<
 >;
 export type ProcessPhaseAction = Extract<
   ActionKind,
-  "validate_phase" | "decide_go" | "decide_no_go" | "skip_phase" | "reopen_phase"
+  "validate_phase" | "decide_go" | "decide_go_with_conditions" | "decide_no_go" | "skip_phase" | "reopen_phase"
 >;
 export type ProcessActionKind = ActionKind;
 export type { ActionDenial };
@@ -119,6 +121,10 @@ export interface ProcessViewState {
       denied?: ProcessDeniedAction<ProcessPhaseAction>[];
       decided_by?: string | null;
       comment?: string | null;
+      /** The checkpoint's recorded decision, while the phase stays decided. */
+      checkpoint?: CheckpointRecord | null;
+      /** File name of the decision's minutes, while the document exists. */
+      minutes_name?: string | null;
       /** The phase's page in the project wiki, while it exists. */
       wiki_page_id?: string | null;
     }
@@ -131,6 +137,9 @@ export interface ProcessViewState {
       /** Shown disabled, with the reason. */
       denied?: ProcessDeniedAction<ProcessActivityAction>[];
       validated_by?: string | null;
+      /** What the activity works from: its declared inputs, else every validated
+       *  upstream deliverable and linked expected document (computed by the server). */
+      inputs: InputView[];
       /** The activity's page in the project wiki, once created. */
       wiki_page_id?: string | null;
     }
@@ -155,6 +164,15 @@ export interface ProcessActionInput {
   /** Phase or activity key; empty for `complete_process`. */
   target: string;
   comment?: string;
-  /** For `link_deliverable`: a project document; absent removes the link. */
+  /** For `link_deliverable`: a project document; absent removes the link. For a
+   *  checkpoint decision: its minutes. */
   document_id?: string;
+  /** For a checkpoint decision (`decide_*`). */
+  decision?: {
+    /** YYYY-MM-DD */
+    decided_on: string;
+    conditions?: string;
+    /** Project members' ids. */
+    participants: string[];
+  };
 }

@@ -41,9 +41,11 @@ export interface ProcessDeliverable {
   description?: string;
 }
 
-export interface ProcessGate {
-  type: "approval" | "go_no_go";
-  by?: string;
+/** A named decision point at a phase's exit: Go, Go with conditions or No-Go. */
+export interface ProcessCheckpoint {
+  name: string;
+  /** Decider roles; empty means any writer of the project. One role or a list in the YAML. */
+  by: string[];
   criteria: string[];
   requires: string[];
 }
@@ -55,6 +57,8 @@ export interface ProcessActivity {
   review_by?: string;
   /** `agent` accepts a string or a list in the YAML; always a list here. */
   agent: string[];
+  /** Declared inputs narrow what the activity receives; empty means every validated
+   *  upstream deliverable and expected document, computed by the server. */
   inputs: string[];
   deliverables: ProcessDeliverable[];
   updates: string[];
@@ -69,7 +73,7 @@ export interface ProcessPhase {
   needs: string[];
   context?: string;
   optional: boolean;
-  gate?: ProcessGate;
+  checkpoint?: ProcessCheckpoint;
   activities: ProcessActivity[];
 }
 
@@ -113,6 +117,10 @@ const asTexts = (value: unknown): string[] =>
   asList(value)
     .map(asText)
     .filter((item): item is string => item !== undefined);
+const oneOrMany = (value: unknown): string[] => {
+  const one = asText(value);
+  return one === undefined ? asTexts(value) : [one];
+};
 const named = (value: unknown) => {
   const item = asRecord(value);
   return { key: asText(item.key) ?? "", name: asText(item.name) ?? asText(item.key) ?? "", item };
@@ -120,7 +128,7 @@ const named = (value: unknown) => {
 
 function toActivity(value: unknown): ProcessActivity {
   const { key, name, item } = named(value);
-  const agent = typeof item.agent === "string" ? [item.agent] : asTexts(item.agent);
+  const agent = oneOrMany(item.agent);
   return {
     key,
     name,
@@ -140,7 +148,7 @@ function toActivity(value: unknown): ProcessActivity {
 
 function toPhase(value: unknown): ProcessPhase {
   const { key, name, item } = named(value);
-  const gate = item.gate === undefined || item.gate === null ? undefined : asRecord(item.gate);
+  const checkpoint = item.checkpoint === undefined || item.checkpoint === null ? undefined : asRecord(item.checkpoint);
   return {
     key,
     name,
@@ -148,11 +156,11 @@ function toPhase(value: unknown): ProcessPhase {
     needs: asTexts(item.needs),
     context: asText(item.context),
     optional: item.optional === true,
-    gate: gate && {
-      type: gate.type === "go_no_go" ? "go_no_go" : "approval",
-      by: asText(gate.by),
-      criteria: asTexts(gate.criteria),
-      requires: asTexts(gate.requires),
+    checkpoint: checkpoint && {
+      name: asText(checkpoint.name) ?? "",
+      by: oneOrMany(checkpoint.by),
+      criteria: asTexts(checkpoint.criteria),
+      requires: asTexts(checkpoint.requires),
     },
     activities: asList(item.activities).map(toActivity),
   };
@@ -296,7 +304,9 @@ export type ProcessNodeRef =
 export type ProcessViewEdit =
   | { kind: "set_name"; target: ProcessNodeRef; value: string }
   | { kind: "set_description"; target: ProcessNodeRef; value: string }
-  | { kind: "set_gate_by"; phaseKey: string; roleKey: string | null }
+  | { kind: "add_checkpoint"; phaseKey: string; name: string }
+  | { kind: "remove_checkpoint"; phaseKey: string }
+  | { kind: "set_checkpoint_by"; phaseKey: string; roleKeys: string[] }
   | { kind: "set_review_by"; activityKey: string; roleKey: string | null }
   | { kind: "remove_agent"; activityKey: string; ref: string }
   | { kind: "remove_deliverable"; activityKey: string; deliverableKey: string };
@@ -379,24 +389,35 @@ export function setDescription(text: string, target: ProcessNodeRef, value: stri
   });
 }
 
-/** Sets who validates a phase; null removes `by` ("everyone"), and an emptied gate. */
-export function setGateBy(text: string, phaseKey: string, roleKey: string | null): string {
+/** Adds a checkpoint at a phase's exit, after its activities; an existing one is kept. */
+export function addCheckpoint(text: string, phaseKey: string, name: string): string {
+  const checkpointName = name.trim();
   return edit(text, (document) => {
     const phase = findByKey(document.get("phases"), phaseKey);
-    if (!phase) return false;
-    const gate = phase.get("gate");
-    if (roleKey === null) {
-      if (!isMap(gate)) return false;
-      gate.delete("by");
-      if (gate.items.length === 0) phase.delete("gate");
-      return true;
-    }
-    if (isMap(gate)) {
-      gate.set("by", roleKey);
-      return true;
-    }
-    const created = document.createNode({ by: roleKey }, { flow: true });
-    phase.set("gate", created);
+    if (!phase || !checkpointName || phase.has("checkpoint")) return false;
+    phase.set("checkpoint", document.createNode({ name: checkpointName }, { flow: true }));
+    return true;
+  });
+}
+
+/** Removes a phase's checkpoint: the phase is then validated by any writer. */
+export function removeCheckpoint(text: string, phaseKey: string): string {
+  return edit(text, (document) => findByKey(document.get("phases"), phaseKey)?.delete("checkpoint") ?? false);
+}
+
+/** Sets a checkpoint's decider roles: one is written as a scalar, none removes `by` (any writer). */
+export function setCheckpointBy(text: string, phaseKey: string, roleKeys: string[]): string {
+  return edit(text, (document) => {
+    const checkpoint = findByKey(document.get("phases"), phaseKey)?.get("checkpoint");
+    if (!isMap(checkpoint)) return false;
+    if (roleKeys.length === 0) return checkpoint.delete("by");
+    setAfter(
+      document,
+      checkpoint,
+      "by",
+      roleKeys.length === 1 ? roleKeys[0] : document.createNode(roleKeys, { flow: true }),
+      "name",
+    );
     return true;
   });
 }
@@ -438,7 +459,7 @@ function pruneList(map: YAMLMap, field: string, value: string) {
 }
 
 /**
- * Removes a deliverable and the references to it (inputs, updates, gate
+ * Removes a deliverable and the references to it (inputs, updates, checkpoint
  * requires, completion deliverables), so the view never leaves a dangling key.
  */
 export function removeDeliverable(text: string, activityKey: string, deliverableKey: string): string {
@@ -455,8 +476,8 @@ export function removeDeliverable(text: string, activityKey: string, deliverable
       pruneList(other, "updates", deliverableKey);
     }
     for (const phase of phases(document)) {
-      const gate = phase.get("gate");
-      if (isMap(gate)) pruneList(gate, "requires", deliverableKey);
+      const checkpoint = phase.get("checkpoint");
+      if (isMap(checkpoint)) pruneList(checkpoint, "requires", deliverableKey);
     }
     const completion = document.get("completion");
     if (isMap(completion)) pruneList(completion, "deliverables", deliverableKey);
@@ -471,8 +492,12 @@ export function applyProcessEdit(text: string, change: ProcessViewEdit): string 
       return setName(text, change.target, change.value);
     case "set_description":
       return setDescription(text, change.target, change.value);
-    case "set_gate_by":
-      return setGateBy(text, change.phaseKey, change.roleKey);
+    case "add_checkpoint":
+      return addCheckpoint(text, change.phaseKey, change.name);
+    case "remove_checkpoint":
+      return removeCheckpoint(text, change.phaseKey);
+    case "set_checkpoint_by":
+      return setCheckpointBy(text, change.phaseKey, change.roleKeys);
     case "set_review_by":
       return setReviewBy(text, change.activityKey, change.roleKey);
     case "remove_agent":

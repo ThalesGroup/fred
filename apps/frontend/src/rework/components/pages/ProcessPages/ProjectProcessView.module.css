@@ -102,7 +102,7 @@
   gap: var(--spacing-xs);
 }
 
-/* A gate decision dialog: an optional warning, then the comment. */
+/* A phase action dialog: the comment. */
 .decisionForm {
   display: flex;
   flex-direction: column;
@@ -187,6 +187,80 @@
   background-color: var(--outline-variant);
   width: var(--spacing-l);
   height: 1px;
+}
+
+/* A phase card followed by its checkpoint, on one line of its column. */
+.slot {
+  display: flex;
+  align-items: center;
+}
+
+/* Stretches a parallel phase's link to the column's right edge. */
+.fill {
+  flex: 1;
+}
+
+/* The checkpoint: a diamond on the link after its phase. The button stays square
+   so its focus ring is not turned; the shape inside is. */
+.checkpointNode {
+  display: flex;
+  flex: none;
+  justify-content: center;
+  align-items: center;
+  cursor: pointer;
+  border: none;
+  border-radius: var(--radius-s);
+  background: none;
+  padding: var(--spacing-3xs);
+  width: var(--spacing-xl);
+  height: var(--spacing-xl);
+}
+
+.checkpointNode:focus-visible {
+  outline: 2px solid var(--primary);
+}
+
+.diamond {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  transform: rotate(45deg);
+  box-sizing: border-box;
+  border: 1px solid var(--outline);
+  border-radius: var(--radius-xs);
+  background-color: var(--surface-container);
+  width: var(--spacing-m);
+  height: var(--spacing-m);
+  color: var(--on-surface);
+  font-size: 0.75rem;
+}
+
+/* The mark inside stays upright. */
+.diamond > * {
+  transform: rotate(-45deg);
+  font-size: inherit;
+}
+
+.checkpointNode:hover .diamond {
+  background-color: var(--surface-container-high);
+}
+
+.checkpointNode[data-state="go"] .diamond {
+  border-color: var(--success);
+  background-color: var(--success-container);
+  color: var(--on-success-container);
+}
+
+.checkpointNode[data-state="go_with_conditions"] .diamond {
+  border-color: var(--warning);
+  background-color: var(--warning-container);
+  color: var(--on-warning-container);
+}
+
+.checkpointNode[data-state="no_go"] .diamond {
+  border-color: var(--error);
+  background-color: var(--error-container);
+  color: var(--on-error-container);
 }
 
 .phaseCard {
@@ -329,71 +403,20 @@
   font: var(--font-title-large);
 }
 
-/* The phase's activities as a row of segments, coloured by status. */
-.segments {
-  display: flex;
-  gap: var(--spacing-2xs);
-  min-width: 0;
-}
-
-.segment {
-  flex: 1;
-  border-radius: var(--radius-full);
-  background-color: var(--surface-container-highest);
-  height: var(--spacing-2xs);
-}
-
-.segment[data-status="in_progress"] {
-  background-color: var(--primary);
-}
-
-.segment[data-status="awaiting_validation"] {
-  background-color: var(--warning);
-}
-
-.segment[data-status="done"] {
-  background-color: var(--success);
-}
-
-.segment[data-status="skipped"] {
-  background-color: var(--outline);
-}
-
-.gate {
-  display: flex;
-  flex: 0 1 420px;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--spacing-xs) var(--spacing-m);
-  border: 1px dashed var(--outline);
-  border-radius: var(--radius-l);
-  padding: var(--spacing-s) var(--spacing-m);
-  min-width: 0;
-}
-
-/* "Validation de la phase" with the deciding role right under it. */
-.gateTitle {
-  display: flex;
-  flex-direction: column;
-}
-
-.gateLabel {
-  color: var(--on-surface-retreat);
-  font: var(--font-label-small);
-}
-
-.gateBy {
+/* Who completes the process, on the end card. */
+.endBy {
   color: var(--on-surface);
   font: var(--font-label-large);
 }
 
-/* Title, segments and notes, stacked tight; the buttons sit beside them. */
-.gateMain {
+/* A phase's own buttons: skip, reopen, its checkpoint or its validation. */
+.phaseActions {
   display: flex;
-  flex: 1 1 160px;
-  flex-direction: column;
-  gap: var(--spacing-2xs);
-  min-width: 0;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: var(--spacing-xs);
+  margin-left: auto;
 }
 
 /* The reviewing role, then the avatar of each person holding it. */
@@ -496,12 +519,6 @@
   display: flex;
   flex-wrap: wrap;
   gap: var(--spacing-xs);
-}
-
-/* Gate buttons sit at the card's right edge. */
-.gate .actions {
-  justify-content: flex-end;
-  margin-left: auto;
 }
 
 /* Activity buttons stay on the right, with or without a reviewer beside them. */

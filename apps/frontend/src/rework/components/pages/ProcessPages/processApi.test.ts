@@ -21,7 +21,7 @@ it("lists what a new version changes, and nothing for a first version", () => {
   expect(kinds).toContain("activity_renamed");
 });
 
-it("maps the server view: phase and activity actions, validator name, decision comment", () => {
+it("maps the server view: phase and activity actions, validator name, decision and inputs", () => {
   const view: ProcessView = {
     status: "running",
     current_phase: "p1",
@@ -35,17 +35,25 @@ it("maps the server view: phase and activity actions, validator name, decision c
         document_id: null,
         expected: false,
         is_final: true,
-        link_denied: { reason: "phase_decided", phase: "p1", role: null },
+        link_denied: { reason: "phase_decided", phase: "p1", roles: [] },
       },
     ],
     phases: [
       {
         key: "p1",
-        status: "in_progress",
+        status: "go_with_conditions",
+        checkpoint: {
+          recorded_by: "u1",
+          decided_on: "2026-12-14",
+          conditions: "Margin above 18%",
+          participants: ["u1"],
+          comment: null,
+          minutes_document_id: "doc-m",
+        },
         required_done: 1,
         required_total: 2,
         actions: ["decide_no_go", "start_activity"],
-        denied: [{ action: "skip_phase", denial: { reason: "decider_required", role: "lead", phase: null } }],
+        denied: [{ action: "skip_phase", denial: { reason: "decider_required", roles: ["lead"], phase: null } }],
         activities: [
           {
             key: "a1",
@@ -53,6 +61,7 @@ it("maps the server view: phase and activity actions, validator name, decision c
             validated_by: "u1",
             actions: ["reopen_activity", "decide_go"],
             denied: [],
+            inputs: [{ reference: "expected:brief", available: true, document_id: "doc-b" }],
           },
         ],
       },
@@ -68,7 +77,8 @@ it("maps the server view: phase and activity actions, validator name, decision c
       at: "2026-12-10T10:00:00Z",
     },
   ];
-  const state = toViewState(view, journal, (subject) => (subject === "u1" ? "Camille" : subject), [], {
+  const documents = [{ id: "doc-m", name: "Minutes.docx" }];
+  const state = toViewState(view, journal, (subject) => (subject === "u1" ? "Camille" : subject), documents, {
     root_page_id: "root",
     phases: { p1: "page-p1" },
     activities: {},
@@ -77,18 +87,21 @@ it("maps the server view: phase and activity actions, validator name, decision c
     done: 1,
     total: 2,
     actions: ["decide_no_go"],
-    denied: [{ action: "skip_phase", denial: { reason: "decider_required", role: "lead", phase: null } }],
+    denied: [{ action: "skip_phase", denial: { reason: "decider_required", roles: ["lead"], phase: null } }],
     comment: "Missing price",
     wiki_page_id: "page-p1",
+    checkpoint: expect.objectContaining({ conditions: "Margin above 18%" }),
+    minutes_name: "Minutes.docx",
   });
   expect(state.activities.a1).toMatchObject({
     actions: ["reopen_activity"],
     validated_by: "Camille",
     wiki_page_id: null,
+    inputs: [{ reference: "expected:brief", available: true, document_id: "doc-b" }],
   });
   expect(state.completion_actions).toEqual(["complete_process"]);
   expect(state.completion_denied).toBeNull();
-  expect(state.deliverables.d.link_denied).toEqual({ reason: "phase_decided", phase: "p1", role: null });
+  expect(state.deliverables.d.link_denied).toEqual({ reason: "phase_decided", phase: "p1", roles: [] });
 });
 
 it("finds the deliverables folder of the activity producing a deliverable", () => {

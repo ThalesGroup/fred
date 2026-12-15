@@ -66,17 +66,13 @@ export function ProcessItem({
   );
 }
 
-/** A group of items under a kicker label, with its empty line. */
-export function ProcessItemGroup({ label, empty, children }: { label: string; empty: string; children: ReactNode[] }) {
+/** A group of items under a kicker label; an empty group renders nothing. */
+export function ProcessItemGroup({ label, children }: { label: string; children: ReactNode[] }) {
+  if (children.length === 0) return null;
   return (
     <div className={styles.group}>
       <span className={styles.kicker}>{label}</span>
-      {children.length > 0 ? (
-        children
-      ) : (
-        // A slim inset slot: visibly a gap, one line high.
-        <span className={styles.none}>{empty}</span>
-      )}
+      {children}
     </div>
   );
 }

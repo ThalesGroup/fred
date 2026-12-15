@@ -74,17 +74,18 @@ it("shows actions reserved to a role disabled, with the role", () => {
         done: 0,
         total: 1,
         actions: [],
-        denied: [{ action: "skip_phase", denial: { reason: "decider_required", role: "direction", phase: null } }],
+        denied: [{ action: "skip_phase", denial: { reason: "decider_required", roles: ["direction"], phase: null } }],
       },
     },
     activities: {
       ...DEMO_VIEW_STATE.activities,
       rediger: {
+        ...DEMO_VIEW_STATE.activities.rediger,
         status: "awaiting_validation",
         actions: [],
         denied: [
-          { action: "reopen_activity", denial: { reason: "decider_required", role: "chef_offre", phase: null } },
-          { action: "validate_activity", denial: { reason: "role_required", role: "chef_offre", phase: null } },
+          { action: "reopen_activity", denial: { reason: "decider_required", roles: ["chef_offre"], phase: null } },
+          { action: "validate_activity", denial: { reason: "role_required", roles: ["chef_offre"], phase: null } },
         ],
       },
     },
@@ -108,9 +109,12 @@ it("finishes rather than validates when the review is someone else's", () => {
     activities: {
       ...DEMO_VIEW_STATE.activities,
       rediger: {
+        ...DEMO_VIEW_STATE.activities.rediger,
         status: "in_progress",
         actions: ["cancel_activity", "finish_activity"],
-        denied: [{ action: "validate_activity", denial: { reason: "role_required", role: "chef_offre", phase: null } }],
+        denied: [
+          { action: "validate_activity", denial: { reason: "role_required", roles: ["chef_offre"], phase: null } },
+        ],
       },
     },
   });
@@ -125,11 +129,11 @@ it("freezes the links of a decided phase, with the phase named", () => {
     ...DEMO_VIEW_STATE,
     deliverables: {
       ...DEMO_VIEW_STATE.deliverables,
-      // Required by the Qualification gate, already decided: its input tile is frozen too.
+      // Required by the Qualification checkpoint, already decided: its input tile is frozen too.
       synthese_dce: {
         document_id: "doc-1",
         document_name: "Synthese_DCE.docx",
-        link_denied: { reason: "phase_decided", phase: "qualification", role: null },
+        link_denied: { reason: "phase_decided", phase: "qualification", roles: [] },
       },
     },
   });
@@ -145,7 +149,7 @@ it("freezes the links of a decided phase, with the phase named", () => {
 });
 
 it("disables the links of a finished process and the completion of a non-completer", () => {
-  const finished = { reason: "process_finished" as const, role: null, phase: null };
+  const finished = { reason: "process_finished" as const, roles: [], phase: null };
   render({
     ...DEMO_VIEW_STATE,
     status: "done",
@@ -168,7 +172,7 @@ it("disables the links of a finished process and the completion of a non-complet
     ...DEMO_VIEW_STATE,
     status: "to_validate",
     current_phase: null,
-    completion_denied: { reason: "role_required", role: "direction", phase: null },
+    completion_denied: { reason: "role_required", roles: ["direction"], phase: null },
   });
   act(() => container.querySelector<HTMLButtonElement>('[aria-label^="rework.processes.project.end"]')?.click());
   const [complete] = buttons("rework.processes.actions.complete_process");

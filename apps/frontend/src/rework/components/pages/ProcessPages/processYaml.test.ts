@@ -8,11 +8,13 @@ import {
   applyProcessEdit,
   parseProcessYaml,
   phaseColumns,
+  addCheckpoint,
   removeAgentRef,
+  removeCheckpoint,
   removeDeliverable,
   resolveAgent,
+  setCheckpointBy,
   setDescription,
-  setGateBy,
   setName,
   setReviewBy,
   type ProcessDefinition,
@@ -38,12 +40,15 @@ describe("parseProcessYaml", () => {
     expect(definition.roles.map((role) => role.key)).toEqual(["chef_offre", "expert", "direction"]);
     expect(definition.agents[0]).toMatchObject({ key: "juriste_ccap", skills: ["lecture_documents"] });
     expect(definition.phases.map((item) => item.key)).toEqual(["qualification", "memoire", "chiffrage", "depot"]);
-    expect(definition.phases[0].gate).toEqual({
-      type: "go_no_go",
-      by: "direction",
+    expect(definition.phases[0].checkpoint).toEqual({
+      name: "Go / No-Go",
+      by: ["direction"],
       criteria: [],
       requires: ["synthese_dce"],
     });
+    // A committee is a list of roles; a phase without a checkpoint has none.
+    expect(definition.phases[1].checkpoint?.by).toEqual(["direction", "chef_offre"]);
+    expect(definition.phases[3].checkpoint).toBeUndefined();
     expect(definition.completion?.deliverables).toEqual(["synthese_dce", "memoire", "offre_financiere"]);
   });
 
@@ -102,7 +107,7 @@ describe("activityNumbers", () => {
 
 describe("edit helpers", () => {
   it("leaves an untouched document byte for byte", () => {
-    expect(setGateBy(SPEC_EXAMPLE_YAML, "missing", null)).toBe(SPEC_EXAMPLE_YAML);
+    expect(setCheckpointBy(SPEC_EXAMPLE_YAML, "missing", [])).toBe(SPEC_EXAMPLE_YAML);
   });
 
   it("keeps comments and key order", () => {
@@ -127,29 +132,33 @@ describe("edit helpers", () => {
     expect(setName(SPEC_EXAMPLE_YAML, { kind: "process" }, "  ")).toBe(SPEC_EXAMPLE_YAML);
   });
 
-  it("sets the gate role, creating a flow gate when there is none", () => {
-    const text = SPEC_EXAMPLE_YAML.replace(
-      "    gate: { by: direction, criteria: [Prix cohérent avec la marge] }\n",
-      "",
-    );
-    const next = setGateBy(text, "chiffrage", "chef_offre");
-    expect(next).toContain("gate: {by: chef_offre}");
-    expect(phase(setGateBy(SPEC_EXAMPLE_YAML, "memoire", "expert"), "memoire")?.gate?.by).toBe("expert");
+  it("adds a named checkpoint and keeps an existing one", () => {
+    const next = addCheckpoint(SPEC_EXAMPLE_YAML, "depot", "Revue de dépôt");
+    expect(next).toContain("checkpoint: {name: Revue de dépôt}");
+    expect(phase(next, "depot")?.checkpoint).toEqual({ name: "Revue de dépôt", by: [], criteria: [], requires: [] });
+    expect(addCheckpoint(SPEC_EXAMPLE_YAML, "chiffrage", "Autre")).toBe(SPEC_EXAMPLE_YAML);
   });
 
-  it("removes `by` for everyone, and the gate when nothing else is left", () => {
-    const kept = setGateBy(SPEC_EXAMPLE_YAML, "chiffrage", null);
-    expect(phase(kept, "chiffrage")?.gate).toEqual({
-      type: "approval",
-      by: undefined,
+  it("sets the deciders: one as a scalar, several as a list, none removes `by`", () => {
+    const one = setCheckpointBy(SPEC_EXAMPLE_YAML, "memoire", ["expert"]);
+    expect(one).toContain("      by: expert\n");
+    expect(phase(one, "memoire")?.checkpoint?.by).toEqual(["expert"]);
+    const many = setCheckpointBy(SPEC_EXAMPLE_YAML, "chiffrage", ["direction", "expert"]);
+    expect(many).toContain("checkpoint: {name: Validation du prix, by: [direction, expert]");
+    const none = setCheckpointBy(SPEC_EXAMPLE_YAML, "chiffrage", []);
+    expect(phase(none, "chiffrage")?.checkpoint).toEqual({
+      name: "Validation du prix",
+      by: [],
       criteria: ["Prix cohérent avec la marge"],
       requires: [],
     });
-    const bare = SPEC_EXAMPLE_YAML.replace(
-      "    gate: { by: direction, criteria: [Prix cohérent avec la marge] }",
-      "    gate: { by: direction }",
-    );
-    expect(phase(setGateBy(bare, "chiffrage", null), "chiffrage")?.gate).toBeUndefined();
+    // A phase without a checkpoint gets none from setting deciders.
+    expect(setCheckpointBy(SPEC_EXAMPLE_YAML, "depot", ["expert"])).toBe(SPEC_EXAMPLE_YAML);
+  });
+
+  it("removes a checkpoint", () => {
+    expect(phase(removeCheckpoint(SPEC_EXAMPLE_YAML, "qualification"), "qualification")?.checkpoint).toBeUndefined();
+    expect(removeCheckpoint(SPEC_EXAMPLE_YAML, "depot")).toBe(SPEC_EXAMPLE_YAML);
   });
 
   it("removes a review role", () => {
@@ -172,7 +181,7 @@ describe("edit helpers", () => {
     expect(activity(next, "rediger")?.deliverables).toEqual([]);
     expect(activity(next, "relire")?.updates).toEqual([]);
     expect(activity(next, "deposer")?.inputs).toEqual(["deliverable:offre_financiere"]);
-    expect(phase(next, "memoire")?.gate?.requires).toEqual([]);
+    expect(phase(next, "memoire")?.checkpoint?.requires).toEqual([]);
     expect(definition.completion?.deliverables).toEqual(["synthese_dce", "offre_financiere"]);
     expect(next).toContain("# spécifié ci-dessus");
   });
@@ -188,6 +197,6 @@ describe("edit helpers", () => {
 
   it("leaves invalid YAML untouched", () => {
     const broken = "phases:\n  - key: a\n   name: b\n";
-    expect(setGateBy(broken, "a", "x")).toBe(broken);
+    expect(setCheckpointBy(broken, "a", ["x"])).toBe(broken);
   });
 });

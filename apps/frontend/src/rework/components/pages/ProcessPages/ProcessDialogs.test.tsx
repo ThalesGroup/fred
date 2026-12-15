@@ -259,13 +259,13 @@ describe("LinkDeliverableDialog", () => {
     await act(async () => row("synthese.docx")?.click());
     expect(row("synthese.docx")?.getAttribute("aria-pressed")).toBe("true");
     await act(async () => button("rework.processes.project.linkConfirm")?.click());
-    expect(onLink).toHaveBeenCalledWith("synthese");
+    expect(onLink).toHaveBeenCalledWith("synthese", expect.any(String));
   });
 
   it("links a document on double-click", async () => {
     const onLink = await renderDialog();
     await act(async () => row("synthese.docx")?.dispatchEvent(new MouseEvent("dblclick", { bubbles: true })));
-    expect(onLink).toHaveBeenCalledWith("synthese");
+    expect(onLink).toHaveBeenCalledWith("synthese", expect.any(String));
   });
 
   it("says when a folder holds no document", async () => {
@@ -296,6 +296,6 @@ describe("LinkDeliverableDialog", () => {
     expect(subfolderRows()).toEqual([]);
     await act(async () => row("synthese-2.docx")?.click());
     await act(async () => button("rework.processes.project.linkConfirm")?.click());
-    expect(onLink).toHaveBeenCalledWith("synthese-2");
+    expect(onLink).toHaveBeenCalledWith("synthese-2", expect.any(String));
   });
 });

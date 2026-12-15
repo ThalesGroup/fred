@@ -202,6 +202,8 @@ export default function ProjectOverviewPage() {
     [members.currentData],
   );
   const personName = (subject: string) => memberNames.get(subject) ?? subject;
+  // Anyone who can read the project can take part in a checkpoint decision.
+  const participants = useMemo(() => (members.currentData?.items ?? []).map(toMember), [members.currentData]);
   const applied = useMemo(
     () => (process ? parseProcessYaml(process.applied_yaml).definition : undefined),
     [process?.applied_yaml],
@@ -236,6 +238,13 @@ export default function ProjectOverviewPage() {
         target: input.target || null,
         comment: input.comment ?? null,
         document_id: input.document_id ?? null,
+        decision: input.decision
+          ? {
+              decided_on: input.decision.decided_on,
+              conditions: input.decision.conditions ?? null,
+              participants: input.decision.participants,
+            }
+          : null,
         expected_state_revision: process.state_revision,
       },
     })
@@ -532,7 +541,7 @@ export default function ProjectOverviewPage() {
           roleEditing={{ members: roleHolders, onAssign: assignRole, busy: assigning.isLoading }}
           readOnly={!access.allowed}
           busy={acting.isLoading || openingPage.isLoading}
-          onAction={(input) => runAction(input)}
+          onAction={(input, onDone) => runAction(input, onDone)}
           onAdjust={() => void adjust()}
           onLaunchAgent={launchAgent}
           onLinkDeliverable={(key, inputsOf) => setLinking({ key, inputsOf })}
@@ -540,6 +549,18 @@ export default function ProjectOverviewPage() {
           onOpenDocument={(documentUid, fileName) => setReading({ documentUid, fileName })}
           onOpenWikiPage={(pageId) => void openWikiPage(pageId)}
           onCreateActivityPage={createActivityPage}
+          members={participants}
+          renderDocumentPicker={({ onPick, onCancel }) => (
+            <LinkDeliverableDialog
+              open
+              spaceId={spaceId}
+              title={t("rework.processes.checkpoint.pickMinutes")}
+              deliverableName={t("rework.processes.checkpoint.minutes")}
+              subtitle={t("rework.processes.checkpoint.minutesHint")}
+              onCancel={onCancel}
+              onLink={onPick}
+            />
+          )}
         />
       </>
     );

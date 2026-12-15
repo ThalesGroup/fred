@@ -196,17 +196,56 @@
   gap: var(--spacing-s) var(--spacing-l);
 }
 
-.gate {
+/* The phase's exit: its checkpoint, or a way to add one. */
+.checkpoint {
   display: flex;
   flex-wrap: wrap;
   justify-content: space-between;
   align-items: center;
-  gap: var(--spacing-s);
+  gap: var(--spacing-xs) var(--spacing-s);
   border: 1px dashed var(--outline-variant);
   border-radius: var(--radius-m);
   padding: var(--spacing-xs) var(--spacing-xs) var(--spacing-xs) var(--spacing-s);
 }
 
-.gateSelect {
-  min-width: 200px;
+.checkpointTitle {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.checkpointName {
+  color: var(--on-surface);
+  font: var(--font-title-small);
+}
+
+.checkpointHint {
+  color: var(--on-surface-retreat);
+  font: var(--font-body-small);
+}
+
+/* Deciders, criteria and required deliverables under the title, full width. */
+.checkpointBody {
+  display: flex;
+  flex: 1 1 100%;
+  flex-direction: column;
+  gap: var(--spacing-2xs);
+  min-width: 0;
+}
+
+.deciders {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--spacing-2xs);
+}
+
+.criteria {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-3xs);
+  margin: 0;
+  padding-left: var(--spacing-m);
+  color: var(--on-surface);
+  font: var(--font-body-small);
 }

@@ -43,7 +43,9 @@ it("draws phases, parallel group, agent chips and emits a removal", () => {
   expect(text).toContain("Juriste marchés publics");
   expect(text).toContain("rework.processes.agent.toCreate");
   expect(text).toContain("rework.teams.agents.originKind.team");
-  expect(text).toContain("rework.processes.editor.noAgent");
+  // An empty block is never drawn: "Déposer" has no advised agent.
+  const deposer = container.querySelector('article[aria-label="Déposer sur la plateforme acheteur"]');
+  expect(deposer?.textContent).not.toContain("rework.processes.editor.agents");
   const remove = container.querySelector<HTMLButtonElement>(
     'button[aria-label="rework.processes.editor.remove:Analyste AO"]',
   );
@@ -134,7 +136,11 @@ it("skips an activity with a reason and opens a linked input", () => {
     ...DEMO_VIEW_STATE,
     activities: {
       ...DEMO_VIEW_STATE.activities,
-      rediger: { status: "todo" as const, actions: ["start_activity" as const, "skip_activity" as const] },
+      rediger: {
+        ...DEMO_VIEW_STATE.activities.rediger,
+        status: "todo" as const,
+        actions: ["start_activity" as const, "skip_activity" as const],
+      },
     },
   };
   act(() =>
@@ -206,7 +212,7 @@ it("assigns roles in place and flags a validation whose role has no member", () 
     ),
   );
   const text = container.textContent ?? "";
-  // The current phase's gate is decided by `direction`, who has no member.
+  // The current phase's checkpoint is decided by `direction`, who has no member.
   expect(text).toContain("rework.processes.roles.noMemberFor:Direction commerciale");
   // Its label in the summary is flagged too.
   expect(container.querySelector('[data-unassigned="true"]')?.textContent).toContain("Direction commerciale");
@@ -222,7 +228,7 @@ it("assigns roles in place and flags a validation whose role has no member", () 
   );
   act(() => nobody?.click());
   expect(onAssign).toHaveBeenCalledWith("chef_offre", []);
-  // The gate waiting for `direction` still offers to add a member.
+  // The checkpoint waiting for `direction` still offers to add a member.
   expect(
     container.querySelectorAll('button[aria-label="rework.processes.roles.add:Direction commerciale"]').length,
   ).toBe(1);
@@ -323,4 +329,138 @@ it("hides the wiki page creation from a reader", () => {
     ),
   );
   expect(container.textContent).not.toContain("rework.processes.project.createWikiPage");
+});
+
+it("edits a phase's checkpoint: its deciders, its removal and a new one", () => {
+  const onEdit = vi.fn();
+  act(() => root.render(<ProcessEditorView definition={definition} agents={DEMO_AGENTS} onEdit={onEdit} />));
+  const review = container.querySelector('[role="group"][aria-label="Revue du mémoire"]')!;
+  expect(review.textContent).toContain("Toutes les exigences du CCTP sont traitées");
+  expect(review.textContent).toContain("Mémoire technique");
+  act(() =>
+    review
+      .querySelector<HTMLButtonElement>('button[aria-label="rework.processes.editor.remove:Direction commerciale"]')
+      ?.click(),
+  );
+  expect(onEdit).toHaveBeenCalledWith({ kind: "set_checkpoint_by", phaseKey: "memoire", roleKeys: ["chef_offre"] });
+  act(() =>
+    container
+      .querySelector<HTMLButtonElement>(
+        'button[aria-label="rework.processes.editor.removeCheckpoint:Validation du prix"]',
+      )
+      ?.click(),
+  );
+  expect(onEdit).toHaveBeenCalledWith({ kind: "remove_checkpoint", phaseKey: "chiffrage" });
+  // "Relecture et dépôt" has none: any writer validates it, or one is added.
+  const add = [...container.querySelectorAll("button")].find((button) =>
+    button.textContent?.endsWith("rework.processes.editor.addCheckpoint"),
+  );
+  act(() => add?.click());
+  expect(onEdit).toHaveBeenCalledWith({
+    kind: "add_checkpoint",
+    phaseKey: "depot",
+    name: "rework.processes.editor.checkpointDefaultName",
+  });
+});
+
+it("draws a diamond per checkpoint and records a Go with conditions from its dialog", () => {
+  const onAction = vi.fn();
+  act(() =>
+    root.render(
+      <ProjectProcessView
+        definition={definition}
+        state={DEMO_VIEW_STATE}
+        agents={DEMO_AGENTS}
+        roleAssignments={{ direction: ["u2"] }}
+        personName={(id) => (id === "u1" ? "Camille L." : "Dominique R.")}
+        members={[
+          { id: "u1", name: "Camille L." },
+          { id: "u2", name: "Dominique R." },
+        ]}
+        onAction={onAction}
+      />,
+    ),
+  );
+  const diamonds = [...container.querySelectorAll<HTMLButtonElement>('button[aria-haspopup="dialog"]')];
+  expect(diamonds.map((button) => button.getAttribute("aria-label"))).toEqual([
+    "Go / No-Go · rework.processes.checkpoint.state.go",
+    "Revue du mémoire · rework.processes.checkpoint.state.upcoming",
+    "Validation du prix · rework.processes.checkpoint.state.upcoming",
+  ]);
+  // The old block under the phase title is gone.
+  expect(container.textContent).not.toContain("rework.processes.project.gateTitle");
+  const trigger = diamonds[2];
+  act(() => trigger.click());
+  const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
+  expect(dialog.textContent).toContain("Prix cohérent avec la marge");
+  expect(dialog.contains(document.activeElement)).toBe(true);
+  const outcome = [...dialog.querySelectorAll<HTMLButtonElement>('[role="radio"]')].find(
+    (button) => button.textContent === "rework.processes.actions.decide_go_with_conditions",
+  );
+  act(() => outcome?.click());
+  const confirm = () =>
+    [...dialog.querySelectorAll<HTMLButtonElement>("button")].find(
+      (button) => button.textContent === "rework.processes.checkpoint.record",
+    )!;
+  // The Go with conditions is not offered by the server here, and has no conditions yet.
+  expect(confirm().disabled).toBe(true);
+  const go = [...dialog.querySelectorAll<HTMLButtonElement>('[role="radio"]')].find(
+    (button) => button.textContent === "rework.processes.actions.decide_go",
+  );
+  act(() => go?.click());
+  expect(confirm().disabled).toBe(false);
+  act(() => confirm().click());
+  expect(onAction).toHaveBeenCalledWith(
+    expect.objectContaining({
+      action: "decide_go",
+      target: "chiffrage",
+      decision: expect.objectContaining({ participants: [] }),
+    }),
+    expect.any(Function),
+  );
+});
+
+it("shows a recorded decision with its conditions and participants", () => {
+  const state = {
+    ...DEMO_VIEW_STATE,
+    phases: {
+      ...DEMO_VIEW_STATE.phases,
+      qualification: {
+        ...DEMO_VIEW_STATE.phases.qualification,
+        status: "go_with_conditions" as const,
+        checkpoint: {
+          recorded_by: "u2",
+          decided_on: "2026-12-14",
+          conditions: "Marge minimale 18 %",
+          participants: ["u1", "u2"],
+          comment: null,
+          minutes_document_id: null,
+        },
+      },
+    },
+  };
+  act(() =>
+    root.render(
+      <ProjectProcessView
+        definition={definition}
+        state={state}
+        agents={DEMO_AGENTS}
+        roleAssignments={{}}
+        personName={(id) => (id === "u1" ? "Camille L." : "Dominique R.")}
+        onAction={vi.fn()}
+      />,
+    ),
+  );
+  act(() =>
+    container
+      .querySelector<HTMLButtonElement>(
+        'button[aria-label="Go / No-Go · rework.processes.checkpoint.state.go_with_conditions"]',
+      )
+      ?.click(),
+  );
+  const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
+  expect(dialog.textContent).toContain("Marge minimale 18 %");
+  expect(dialog.textContent).toContain("Camille L., Dominique R.");
+  // A decided checkpoint shows its record, not the form.
+  expect(dialog.querySelector('[role="radio"]')).toBeNull();
 });
