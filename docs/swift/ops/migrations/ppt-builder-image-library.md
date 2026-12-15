@@ -1,6 +1,6 @@
 ---
 schema: 1
-title: "Add a company image library to the presentation builder"
+title: "Add an image library to the presentation builder"
 impact: none
 configuration: none
 configuration_reason: "The library is uploaded from the UI and prepared by the existing capability preparation; no configuration key or default changes."
@@ -18,7 +18,9 @@ wheel, no system library), used to rasterise SVG files.
 
 ## Configuration
 
-No configuration changes are required.
+No configuration changes are required. When the preparation's vision model is
+available, preparing a library makes one vision call per image (four at a time)
+to describe it; an agent saved with `use_vision` off skips it.
 
 ## Upgrade
 
@@ -30,7 +32,8 @@ current preparation until their next save.
 
 In Features > Generate a presentation > Platform settings, upload a ZIP of
 images: the card shows the image count once prepared. In a chat with an agent
-that has no template of its own, ask for a deck using one of those images.
+that has no template of its own, ask for a deck that needs one of those images,
+worded differently from its file name: the agent finds it with `search_images`.
 
 ## Rollback
 
@@ -39,5 +42,5 @@ and are ignored by the previous version.
 
 ## Limitations
 
-Images are listed by path only (no description of their content). SVG files lose
-embedded or external images and scripts when sanitised.
+Without a vision model, images are searched by their file name only. SVG files
+lose embedded or external images and scripts when sanitised.

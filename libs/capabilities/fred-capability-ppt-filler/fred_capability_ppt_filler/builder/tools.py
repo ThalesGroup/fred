@@ -24,7 +24,6 @@ import json
 import logging
 import re
 import time
-import unicodedata
 from collections import Counter
 from functools import lru_cache
 from typing import (
@@ -99,6 +98,9 @@ from fred_capability_ppt_filler.builder.image_library import (
     ImageLibrary,
     image_library,
 )
+from fred_capability_ppt_filler.builder.image_library import (
+    search as search_library,
+)
 from fred_capability_ppt_filler.builder.models import (
     SLIDE_KINDS,
     SlideKind,
@@ -154,6 +156,7 @@ logger = logging.getLogger(__name__)
 PPT_BUILDER_CAPABILITY_ID = "ppt_builder"
 BUILD_TOOL_NAME = "build_presentation"
 LIST_IMAGES_TOOL_NAME = "list_images_in_folder"
+SEARCH_IMAGES_TOOL_NAME = "search_images"
 PLATFORM_IMAGES_KEY = f"{PPT_BUILDER_CAPABILITY_ID}:platform:{IMAGES_SLOT}"
 _TOOL_REF = "ppt_builder_build"
 _PPTX_CONTENT_TYPE = (
@@ -773,8 +776,8 @@ def _unusable(raw: object) -> Optional[str]:
 
 
 _NOT_AN_IMAGE = (
-    "is not a usable image and was left out: use a path or a document_id from "
-    "list_images_in_folder"
+    "is not a usable image and was left out: use an id from search_images or a "
+    "document_id from list_images_in_folder"
 )
 
 
@@ -1458,7 +1461,7 @@ class _BasePlans:
 # --- tools ------------------------------------------------------------------------------------
 
 
-def company_image_library(
+def capability_image_library(
     ctx: "CapabilityContext[PptBuilderConfig, EmptyModel]",
 ) -> Optional[ImageLibrary]:
     """The agent's own library, else the platform's unless it has its own template."""
@@ -1470,83 +1473,57 @@ def company_image_library(
     return image_library(artifacts, PLATFORM_IMAGES_KEY)
 
 
-# Above this many paths the catalogue costs the model more than a second call.
-MAX_LISTED_IMAGES = 200
-_ROOT_CATEGORY = "."
+def build_search_images_tool(library: ImageLibrary) -> BaseTool:
+    """Search the capability's image library by meaning, from the descriptions
+    written at preparation: no model call in the turn."""
 
-
-def _folded(text: str) -> str:
-    """Lower case, no accents, separators as spaces: 'Sécurité_Data' -> 'securite data'."""
-    plain = unicodedata.normalize("NFKD", text)
-    plain = "".join(c for c in plain if not unicodedata.combining(c)).lower()
-    return re.sub(r"[\s/_\-.]+", " ", plain).strip()
-
-
-async def _library_catalog(
-    library: Optional[ImageLibrary],
-    category: Optional[str] = None,
-    query: Optional[str] = None,
-) -> str:
-    if library is not None:
+    async def _search_images(query: str) -> str:
         try:
             images = (await library.catalog()).images
         except Exception:  # noqa: BLE001 - the turn goes on without the library
             logger.warning("[PPTBUILD][TOOL] image library unreadable", exc_info=True)
-            images = []
-        wanted = (category or "").strip().strip("/").lower()
-        if wanted:
-            images = [
-                i for i in images if (i.category or _ROOT_CATEGORY).lower() == wanted
-            ]
-        words = _folded(query or "").split()
-        if words:  # any word matches; the most matched words first
-            scored = [(sum(w in _folded(i.path) for w in words), i) for i in images]
-            images = [i for n, i in sorted(scored, key=lambda x: -x[0]) if n]
-        if not images and (wanted or words):
-            return "No image matches: try other keywords or another category."
-        listed = [
-            {"path": i.path, **({"category": i.category} if i.category else {})}
-            for i in images[:MAX_LISTED_IMAGES]
-        ]
-        if len(images) > MAX_LISTED_IMAGES:
-            counts = Counter(i.category or _ROOT_CATEGORY for i in images)
-            return json.dumps(
-                {
-                    "total": len(images),
-                    "note": f"Only the first {MAX_LISTED_IMAGES} are listed: call again "
-                    "with `query` keywords (e.g. 'lock security') to find the others.",
-                    **(
-                        {"categories": dict(sorted(counts.items()))}
-                        if len(counts) > 1
-                        else {}
-                    ),
-                    "images": listed,
-                },
-                ensure_ascii=False,
+            return (
+                "The image library is unavailable: build the deck without its images."
             )
-        if listed:
-            return json.dumps(listed, ensure_ascii=False)
-    return (
-        "No company image library is available. Pass a folder of the team's resources, "
-        "or build the deck without images."
+        found = search_library(images, query)
+        if not found:
+            return (
+                f"No image matches '{query}'. Try other words, in French or English, or "
+                "build without this image; never make up an image id."
+            )
+        return json.dumps(
+            [
+                {
+                    "id": image.id,
+                    "name": image.path,
+                    **({"description": image.description} if image.description else {}),
+                }
+                for image in found
+            ],
+            ensure_ascii=False,
+        )
+
+    return StructuredTool.from_function(
+        coroutine=_search_images,
+        name=SEARCH_IMAGES_TOOL_NAME,
+        description=(
+            "Search the image library of the presentation (pictograms, logos, pictures). "
+            "Before building, call it whenever a slide would be clearer with a picture, "
+            "describing what you need in a few words (e.g. 'belgian flag', 'cadenas "
+            "sécurité'). Returns the best matches as a JSON list of {id, name, "
+            "description}; pass an id as an image value in build_presentation. Use only "
+            "ids it returned: when none fits, build without that image or ask the user."
+        ),
     )
 
 
 def build_list_images_tool(
     ctx: "CapabilityContext[PptBuilderConfig, EmptyModel]",
 ) -> BaseTool:
-    """The company image library without a folder, else the image documents of
-    one team folder, resolved at call time."""
+    """List the image documents of one team folder, resolved at call time."""
     services = ctx.services
-    library = company_image_library(ctx)
 
-    async def _list_images(
-        folder: Optional[str] = None,
-        category: Optional[str] = None,
-        query: Optional[str] = None,
-    ) -> str:
-        if folder is None or not folder.strip().strip("/"):
-            return await _library_catalog(library, category, query)
+    async def _list_images(folder: str) -> str:
         port = services.document_folders
         if port is None:
             raise RuntimeError(
@@ -1573,14 +1550,22 @@ def build_list_images_tool(
         coroutine=_list_images,
         name=LIST_IMAGES_TOOL_NAME,
         description=(
-            "Without a folder: the company image library (pictograms, photos), a JSON list of "
-            "{path, category}; pass a path (e.g. 'pictos/securite') as an image value in "
-            "build_presentation. Search it with `query` (keywords matched in the paths, e.g. "
-            "'lock security') and/or `category` ('.' for images outside any folder); a large "
-            "library lists its first paths and its categories. With a folder of the team's resources (e.g. 'Images/Sites'): "
-            "a JSON list of {document_id, name}; pass a document_id as an image value. Only "
-            "needed when the plan uses images."
+            "List the image documents in one folder of the team's resources (pass the folder path, "
+            "e.g. 'Images/Sites'). Returns a JSON list of {document_id, name}; pass a document_id as an "
+            "image value in build_presentation. Only needed when the plan uses images."
         ),
+    )
+
+
+def build_image_tools(
+    ctx: "CapabilityContext[PptBuilderConfig, EmptyModel]",
+    library: Optional[ImageLibrary] = None,
+) -> List[BaseTool]:
+    """The team folder listing, plus the library search when a library applies."""
+    library = library if library is not None else capability_image_library(ctx)
+    listing = build_list_images_tool(ctx)
+    return (
+        [listing] if library is None else [listing, build_search_images_tool(library)]
     )
 
 
@@ -1691,7 +1676,7 @@ def _description(
         "'- ' prefix for a sub-bullet, **bold** allowed), columns [{heading, bullets}], items [{number, "
         "heading, text, label, image"
         + (", trend (up, down or flat: an arrow before the number)" if trends else "")
-        + "}], image/images (paths or document_ids from list_images_in_folder), "
+        + "}], image/images (ids from search_images or document_ids from list_images_in_folder), "
         + (
             "table {header, rows} for tabular data (total_row: true when the last row "
             "is a total; highlight_row, highlight_column: the first cell or header of "
@@ -1761,7 +1746,7 @@ def build_builder_tools(
     called = False
     variety = ctx.config.variety_check
     max_uses = ctx.config.variety_max_uses
-    library = company_image_library(ctx)
+    library = capability_image_library(ctx)
 
     # One build at a time: parallel calls of a round are refused by the
     # middleware, this guards the turn's state when the tool is called directly.
@@ -2199,4 +2184,4 @@ def build_builder_tools(
         args_schema=args_schema,
         response_format="content_and_artifact",
     )
-    return [build_tool, build_list_images_tool(ctx)]
+    return [build_tool, *build_image_tools(ctx, library)]

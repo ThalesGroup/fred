@@ -95,15 +95,15 @@ const injectedRtkApi = api.injectEndpoints({
   overrideExisting: false,
 });
 export { injectedRtkApi as pptBuilderCapabilityApi };
-export type GetPptBuilderPlatformImagesApiResponse = /** status 200 Successful Response */ ImageLibraryResponse;
+export type GetPptBuilderPlatformImagesApiResponse = /** status 200 Successful Response */ ImageLibraryResponseRead;
 export type GetPptBuilderPlatformImagesApiArg = void;
-export type PutPptBuilderPlatformImagesApiResponse = /** status 200 Successful Response */ ImageLibraryResponse;
+export type PutPptBuilderPlatformImagesApiResponse = /** status 200 Successful Response */ ImageLibraryResponseRead;
 export type PutPptBuilderPlatformImagesApiArg = {
   bodyPutPptBuilderPlatformImages: BodyPutPptBuilderPlatformImages;
 };
-export type DeletePptBuilderPlatformImagesApiResponse = /** status 200 Successful Response */ ImageLibraryResponse;
+export type DeletePptBuilderPlatformImagesApiResponse = /** status 200 Successful Response */ ImageLibraryResponseRead;
 export type DeletePptBuilderPlatformImagesApiArg = void;
-export type GetPptBuilderAgentImagesApiResponse = /** status 200 Successful Response */ ImageLibraryResponse;
+export type GetPptBuilderAgentImagesApiResponse = /** status 200 Successful Response */ ImageLibraryResponseRead;
 export type GetPptBuilderAgentImagesApiArg = {
   instanceId: string;
   teamId: string;
@@ -144,14 +144,32 @@ export type GetPptBuilderAnalysisPatternsApiArg = {
 export type LibraryImage = {
   /** Readable path without extension, e.g. pictos/securite. */
   path: string;
-  /** Folder of the image. */
-  category?: string | null;
   /** Name of the image in the pack. */
   member: string;
   /** The sanitised SVG in the pack, when rasterised. */
   source?: string | null;
   width: number;
   height: number;
+  /** What the picture shows, written by vision. */
+  description?: string | null;
+  /** French and English search keywords. */
+  keywords?: string[];
+};
+export type LibraryImageRead = {
+  /** Readable path without extension, e.g. pictos/securite. */
+  path: string;
+  /** Name of the image in the pack. */
+  member: string;
+  /** The sanitised SVG in the pack, when rasterised. */
+  source?: string | null;
+  width: number;
+  height: number;
+  /** What the picture shows, written by vision. */
+  description?: string | null;
+  /** French and English search keywords. */
+  keywords?: string[];
+  /** The value build_presentation takes to place this image. */
+  id: string;
 };
 export type RejectedImage = {
   name: string;
@@ -159,6 +177,14 @@ export type RejectedImage = {
 };
 export type ImageLibraryResponse = {
   images?: LibraryImage[];
+  rejected?: RejectedImage[];
+  rejected_count?: number;
+  state?: string | null;
+  error?: string | null;
+  filename?: string | null;
+};
+export type ImageLibraryResponseRead = {
+  images?: LibraryImageRead[];
   rejected?: RejectedImage[];
   rejected_count?: number;
   state?: string | null;

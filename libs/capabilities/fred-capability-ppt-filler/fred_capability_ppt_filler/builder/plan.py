@@ -227,7 +227,7 @@ class PlanItem(BaseModel):
     )
     image: Optional[str] = Field(
         default=None,
-        description="document_id of an image for the item, from list_images_in_folder.",
+        description="An image for the item: an id from search_images or a document_id from list_images_in_folder.",
     )
     trend: Optional[Trend] = Field(
         default=None,
@@ -1146,7 +1146,7 @@ class SlidePlan(BaseModel):
     items: List[PlanItem] = Field(default_factory=list)
     image: Optional[str] = Field(
         default=None,
-        description="document_id of the slide's image, from list_images_in_folder.",
+        description="The slide's image: an id from search_images or a document_id from list_images_in_folder.",
     )
     images: List[str] = Field(
         default_factory=list,

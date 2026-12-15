@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// The company image library (ZIP of pictograms and pictures): the platform's in the
+// The image library (ZIP of pictograms and pictures): the platform's in the
 // admin panel, the agent's own in its form. The agent's ZIP replaces the platform's.
 
 import { useRef, useState } from "react";

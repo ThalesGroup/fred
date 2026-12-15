@@ -12,8 +12,8 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""The company image library: a ZIP prepared into a catalogue and a pack, listed
-by ``list_images_in_folder`` without a folder and placed by its path."""
+"""The image library: a ZIP prepared into a catalogue and a pack, described by
+vision, searched by ``search_images`` and placed by its id."""
 
 from __future__ import annotations
 
@@ -38,14 +38,19 @@ from fred_capability_ppt_filler.builder.image_library import (
     CATALOG_FILE,
     PACK_FILE,
     ImageCatalog,
+    LibraryImage,
+    describe_images,
+    image_id,
     prepare_image_library,
+    search,
 )
 from fred_capability_ppt_filler.builder.tools import (
     BUILD_TOOL_NAME,
     LIST_IMAGES_TOOL_NAME,
     PLATFORM_IMAGES_KEY,
+    SEARCH_IMAGES_TOOL_NAME,
     build_builder_tools,
-    build_list_images_tool,
+    build_image_tools,
 )
 from fred_sdk.contracts.capability import (
     CapabilityContext,
@@ -60,6 +65,7 @@ from fred_sdk.contracts.capability.preparation import (
 from fred_sdk.contracts.runtime import RuntimeServices
 from port_fakes import FakeWorkspace
 from pptx import Presentation
+from pptx.shapes.picture import Picture
 
 
 def _jpeg() -> bytes:
@@ -92,10 +98,9 @@ LIBRARY = _zip(
 
 def test_a_zip_becomes_a_catalogue_and_a_pack_with_a_report():
     catalog, pack = prepare_image_library(LIBRARY)
-    assert [(i.path, i.category) for i in catalog.images] == [
-        ("pictos/securite", "pictos"),
-        ("logo", None),
-    ]
+    assert [i.path for i in catalog.images] == ["pictos/securite", "logo"]
+    assert catalog.images[0].id == image_id("Pictos/Securite") != catalog.images[1].id
+    assert catalog.images[0].id.startswith("img_")
     assert (catalog.images[0].width, catalog.images[0].height) == (20, 10)
     rejected = {r.name: r.reason for r in catalog.rejected}
     assert set(rejected) == {"pictos/securite.jpeg", "pictos/faux.png", "notes.txt"}
@@ -176,10 +181,16 @@ class _Bound:
     """The turn's ``PreparationArtifactsPort`` with the platform library published."""
 
     def __init__(
-        self, key: str = PLATFORM_IMAGES_KEY, library: bytes = LIBRARY
+        self,
+        key: str = PLATFORM_IMAGES_KEY,
+        library: bytes = LIBRARY,
+        descriptions: Optional[dict[str, tuple[str, list[str]]]] = None,
     ) -> None:
         self.key = key
         catalog, pack = prepare_image_library(library)
+        for image in catalog.images:
+            if image.path in (descriptions or {}):
+                image.description, image.keywords = (descriptions or {})[image.path]
         self.files = {CATALOG_FILE: catalog.model_dump_json().encode(), PACK_FILE: pack}
         self.reads: list[str] = []
 
@@ -223,25 +234,62 @@ def _ctx(
     )
 
 
+def _search_tool(ctx) -> Any:
+    tools = {t.name: cast(Any, t) for t in build_image_tools(ctx)}
+    assert LIST_IMAGES_TOOL_NAME in tools
+    return tools.get(SEARCH_IMAGES_TOOL_NAME)
+
+
+DESCRIBED = {
+    "pictos/securite": ("A padlock pictogram.", ["cadenas", "padlock", "sécurité"]),
+    "logo": ("A blue rectangle logo.", ["logo", "bleu", "blue"]),
+}
+
+
 @pytest.mark.asyncio
-async def test_list_images_without_a_folder_returns_the_catalogue():
-    bound = _Bound()
-    listed = await cast(Any, build_list_images_tool(_ctx(bound))).coroutine()
-    assert listed == (
-        '[{"path": "pictos/securite", "category": "pictos"}, {"path": "logo"}]'
-    )
+async def test_search_finds_an_image_by_its_description_not_only_its_name():
+    bound = _Bound(descriptions=DESCRIBED)
+    found = json.loads(await _search_tool(_ctx(bound)).coroutine(query="Cadenas"))
+    assert found == [
+        {
+            "id": image_id("pictos/securite"),
+            "name": "pictos/securite",
+            "description": "A padlock pictogram.",
+        }
+    ]
     # The pack is read only when a deck places an image.
     assert bound.reads == [CATALOG_FILE]
 
 
 @pytest.mark.asyncio
-async def test_an_agent_with_its_own_template_gets_no_platform_image():
-    tool = cast(Any, build_list_images_tool(_ctx(_Bound(), own_template=True)))
-    assert "No company image library" in await tool.coroutine(folder=" / ")
+async def test_search_without_a_match_says_so_and_forbids_made_up_ids():
+    answer = await _search_tool(_ctx(_Bound())).coroutine(query="drapeau belge")
+    assert "No image matches" in answer and "never make up" in answer
+
+
+def test_search_ranks_the_name_first_and_ignores_short_words():
+    images = [
+        LibraryImage(path="other", member="1", width=1, height=1, description="a flag"),
+        LibraryImage(path="flags/belgium", member="2", width=1, height=1),
+        LibraryImage(
+            path="x", member="3", width=1, height=1, keywords=["drapeau", "belge"]
+        ),
+    ]
+    assert [i.path for i in search(images, "flag of belgium")] == [
+        "flags/belgium",
+        "other",
+    ]
+    assert [i.path for i in search(images, "le drapeau belge")] == ["x"]
+    assert search(images, "de la") == []
 
 
 @pytest.mark.asyncio
-async def test_build_places_a_library_image_by_its_path(monkeypatch):
+async def test_an_agent_with_its_own_template_gets_no_platform_image():
+    assert _search_tool(_ctx(_Bound(), own_template=True)) is None
+
+
+@pytest.mark.asyncio
+async def test_build_places_a_library_image_by_its_id(monkeypatch):
     async def _no_pdf(_bytes: bytes, *, suffix: str, **_options):
         return None
 
@@ -259,11 +307,11 @@ async def test_build_places_a_library_image_by_its_path(monkeypatch):
         t.name: cast(Any, t)
         for t in build_builder_tools(_ctx(bound, workspace=workspace), load, inventory)
     }
-    assert LIST_IMAGES_TOOL_NAME in tools
+    assert {LIST_IMAGES_TOOL_NAME, SEARCH_IMAGES_TOOL_NAME} <= tools.keys()
     text, result = await tools[BUILD_TOOL_NAME].coroutine(
         slides=[
             {"title": "Kick-off", "subtitle": "Team"},
-            {"title": "Safety first", "image": "Pictos/Securite.png"},
+            {"title": "Safety first", "image": image_id("pictos/securite").upper()},
         ]
     )
     assert not result.is_error, text
@@ -303,7 +351,7 @@ def test_an_svg_is_sanitised_and_rasterised_with_its_source_kept():
 async def test_the_agent_s_own_library_wins_even_with_its_own_template():
     bound = _Bound(key="ppt_builder")
     ctx = _ctx(bound, own_template=True, own_images=True)
-    assert "pictos/securite" in await cast(Any, build_list_images_tool(ctx)).coroutine()
+    assert "pictos/securite" in await _search_tool(ctx).coroutine(query="securite")
 
 
 @pytest.mark.asyncio
@@ -348,19 +396,69 @@ async def test_an_agent_s_removed_template_is_not_analysed_again():
     assert result.reference.endswith(CATALOG_FILE)
 
 
+class _Vision:
+    """A vision port that describes each picture from the prompt's file name."""
+
+    def __init__(self, fail: str = "") -> None:
+        self.fail = fail
+        self.calls = 0
+
+    async def available(self) -> bool:
+        return True
+
+    async def describe(self, image: bytes, prompt: str) -> str:
+        self.calls += 1
+        assert image.startswith(b"\xff\xd8")  # a JPEG on white
+        if self.fail and self.fail in prompt:
+            raise RuntimeError("provider down")
+        name = prompt.split("'")[1]
+        return f'Sure: {{"description": "About {name}.", "keywords": ["Cadenas", "cadenas", " "]}}'
+
+
 @pytest.mark.asyncio
-async def test_a_large_library_lists_a_page_and_is_searched_by_keyword(monkeypatch):
-    monkeypatch.setattr(tools_mod, "MAX_LISTED_IMAGES", 1)
-    tool = cast(Any, build_list_images_tool(_ctx(_Bound())))
-    page = json.loads(await tool.coroutine())
-    assert (page["total"], page["categories"]) == (2, {".": 1, "pictos": 1})
-    assert len(page["images"]) == 1 and "query" in page["note"]
-    # One crowded category still lists paths: never a dead end.
-    assert await tool.coroutine(query="Sécurité") == (
-        '[{"path": "pictos/securite", "category": "pictos"}]'
+async def test_vision_describes_each_image_and_a_failure_costs_only_that_one():
+    catalog, pack = prepare_image_library(LIBRARY)
+    vision = _Vision(fail="logo")
+    assert await describe_images(catalog, pack, cast(Any, vision)) == 1
+    securite, logo = catalog.images
+    assert (securite.description, securite.keywords) == (
+        "About pictos/securite.",
+        ["cadenas"],
     )
-    assert await tool.coroutine(category=".") == '[{"path": "logo"}]'
-    assert "No image matches" in await tool.coroutine(query="cadenas")
+    assert (logo.description, logo.keywords) == (None, [])
+    assert vision.calls == 2
+
+
+@pytest.mark.asyncio
+async def test_prepare_stores_the_descriptions_unless_vision_is_turned_off():
+    work, assets = _work(LIBRARY)
+    artifacts = _Artifacts()
+    result = await PptBuilderCapability().prepare(
+        PreparationContext(
+            work=work, assets=assets, artifacts=artifacts, vision=cast(Any, _Vision())
+        )
+    )
+    assert result.summary == "Prepared 2 images, 2 described, 3 files ignored"
+    catalog = ImageCatalog.model_validate_json(artifacts.data[result.reference])
+    assert catalog.images[0].description == "About pictos/securite."
+
+    vision = _Vision()
+    work = work.model_copy(update={"config": {"use_vision": False}})
+    await PptBuilderCapability().prepare(
+        PreparationContext(
+            work=work, assets=assets, artifacts=_Artifacts(), vision=cast(Any, vision)
+        )
+    )
+    assert vision.calls == 0
+
+
+@pytest.mark.asyncio
+async def test_a_plan_without_a_library_id_never_reads_the_library():
+    bound = _Bound()
+    library = tools_mod.capability_image_library(_ctx(bound))
+    assert library is not None
+    assert await library.lookup({"12c246c0b2a8471cb94b7e6de449cb45", "belgium"}) == {}
+    assert bound.reads == []
 
 
 def _rgba_square() -> bytes:
@@ -399,12 +497,13 @@ async def test_a_pictogram_is_fitted_whole_and_a_photo_fills_its_frame(
     text, result = await tools[BUILD_TOOL_NAME].coroutine(
         slides=[
             {"title": "Kick-off", "subtitle": "Team"},
-            {"title": "Safe", "image": name},
+            {"title": "Safe", "image": image_id(name)},
         ]
     )
     assert not result.is_error, text
     deck = Presentation(io.BytesIO(workspace.writes[-1]["content"]))
-    (shape,) = [s for sl in deck.slides for s in sl.shapes if s.shape_type == 13]
+    (found,) = [s for sl in deck.slides for s in sl.shapes if s.shape_type == 13]
+    shape = cast(Picture, found)
     cropped = any(
         (shape.crop_left, shape.crop_right, shape.crop_top, shape.crop_bottom)
     )

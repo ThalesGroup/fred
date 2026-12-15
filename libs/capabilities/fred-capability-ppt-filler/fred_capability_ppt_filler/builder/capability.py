@@ -100,6 +100,7 @@ from fred_capability_ppt_filler.builder.image_library import (
     MAX_LIBRARY_UPLOAD_BYTES,
     PACK_FILE,
     ImageCatalog,
+    describe_images,
     prepare_image_library,
 )
 from fred_capability_ppt_filler.builder.labelling import label_inventory
@@ -123,7 +124,7 @@ from fred_capability_ppt_filler.builder.tools import (
     answer_stage,
     approval_question,
     build_builder_tools,
-    build_list_images_tool,
+    build_image_tools,
     round_refusal,
 )
 from fred_capability_ppt_filler.capability import (
@@ -1094,7 +1095,7 @@ class _PptBuilderMiddleware(AgentMiddleware):
             args_schema=generic.args_schema,
             response_format="content_and_artifact",
         )
-        self.tools = [deferred, build_list_images_tool(ctx)]
+        self.tools = [deferred, *build_image_tools(ctx)]
 
     def _messages(self) -> Sequence[BaseMessage]:
         return self._history
@@ -1378,7 +1379,7 @@ class PptBuilderCapability(
             AssetSlot(
                 key=TEMPLATE_SLOT, accepted_types=[".pptx"], min_count=0, max_count=1
             ),
-            # The company image library: its own platform selection, prepared apart.
+            # The image library: its own platform selection, prepared apart.
             AssetSlot(
                 key=IMAGES_SLOT, accepted_types=[".zip"], min_count=0, max_count=1
             ),
@@ -1481,11 +1482,21 @@ class PptBuilderCapability(
         # A platform failure keeps the active library; an agent is never blocked.
         if not catalog.images and ctx.work.owner_kind == "platform":
             raise ValueError("The image library holds no usable JPEG, PNG or SVG image")
+        described = 0
+        vision = ctx.vision
+        if (
+            vision is not None
+            and ctx.work.config.get("use_vision") is not False
+            and await vision.available()
+        ):
+            described = await describe_images(catalog, pack, vision)
         prefix = f"capability-results/{ctx.work.preparation_id}/{ctx.work.attempt}/"
         await ctx.artifacts.write(prefix + PACK_FILE, pack)
         reference = prefix + CATALOG_FILE
         await ctx.artifacts.write(reference, catalog.model_dump_json().encode("utf-8"))
         summary = f"Prepared {len(catalog.images)} images"
+        if described:
+            summary += f", {described} described"
         if catalog.rejected_count:
             summary += f", {catalog.rejected_count} files ignored"
         return PreparationResult(reference=reference, summary=summary)
