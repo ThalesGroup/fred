@@ -119,7 +119,9 @@ pub(super) async fn load(
 }
 
 /// The leaves whose deliverables folder holds a live document: their work started,
-/// whoever filed it and however (an upload, an agent's copy, a move).
+/// whoever filed it and however (an upload, an agent's copy, a move). A former leaf
+/// that got activities keeps its folder and may be listed: its status reads its
+/// activities, never this.
 async fn filed(
     conn: &mut PgConnection,
     space_id: Uuid,
@@ -241,15 +243,16 @@ pub(crate) async fn filled_by(
         .valid_definition()
         .cloned()
         .ok_or_else(|| AppError::Internal(anyhow::anyhow!("stored applied process is invalid")))?;
+    let tree = def.tree();
     for (key, document) in links {
         let mut entry = FilledDeliverable {
             activity_number: None,
             activity_name: None,
             checkpoint_name: None,
             deliverable_key: key.to_owned(),
-            deliverable_name: def.document_name(key).to_owned(),
+            deliverable_name: tree.document_name(key).to_owned(),
         };
-        match def.producer(key) {
+        match tree.producer(key) {
             Some(bp::Producer::Work(item)) => {
                 entry.activity_number = Some(item.number());
                 entry.activity_name = Some(item.work.name.clone());
@@ -1110,9 +1113,9 @@ async fn act_in_transaction(
     .await?;
     // A leaf in progress gets its Wiki page, however it started: from its card, with a
     // link, or with a document filed in its deliverables folder since.
-    let leaves: Vec<bp::WorkItem<'_>> = def.leaves().collect();
-    let started: Vec<&str> = leaves
-        .iter()
+    let tree = def.tree();
+    let started: Vec<&str> = tree
+        .leaves()
         .filter(|item| {
             bp::work_status(&state, item.work) == bp::WorkStatus::InProgress
                 && !row.wiki_pages.work.contains_key(&item.work.key)
@@ -1242,7 +1245,7 @@ pub(super) async fn open_activity_page(
     let (mut tx, space) = mutation(&s, user, space_id).await?;
     let row = load(&mut tx, space.id, true).await?;
     let def = applied(&row)?;
-    if def.work_item(&activity_key).is_none() {
+    if def.tree().item(&activity_key).is_none() {
         return Err(AppError::NotFound);
     }
     let pages = corpus::pages(

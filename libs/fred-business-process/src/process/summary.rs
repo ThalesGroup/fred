@@ -13,9 +13,11 @@ const MAX_LISTED: usize = 20;
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, ToSchema)]
 pub struct DraftChange {
     /// `process_written`, `label_changed`, `process_changed`, `role_added`,
-    /// `role_removed`, `agent_specified`, `agent_removed`, `agent_spec_changed`,
-    /// `phase_added`, `phase_removed`, `phase_renamed`, `phase_changed`,
-    /// `activity_added`, `activity_removed`, `activity_renamed`, `activity_moved`,
+    /// `role_removed`, `role_changed`, `agent_specified`, `agent_removed`,
+    /// `agent_spec_changed`, `phase_added`, `phase_removed`, `phase_renamed`,
+    /// `phase_moved` (it becomes an activity), `phase_changed`, `activity_added`,
+    /// `activity_removed`, `activity_renamed`, `activity_moved` (another parent, or it
+    /// becomes a phase),
     /// `activity_changed`, `checkpoint_added`, `checkpoint_removed`,
     /// `checkpoint_changed`, `deliverable_added` or `deliverable_removed`.
     pub kind: String,
@@ -77,7 +79,7 @@ fn compare(all: &mut Vec<DraftChange>, before: &ProcessDefinition, after: &Proce
     for role in &after.roles {
         match keyed(&before.roles, |r| &r.key, &role.key) {
             None => push(all, "role_added", &role.name, None),
-            Some((_, old)) if old != role => push(all, "process_changed", &role.name, None),
+            Some((_, old)) if old != role => push(all, "role_changed", &role.name, None),
             _ => {}
         }
     }
@@ -112,18 +114,16 @@ fn compare(all: &mut Vec<DraftChange>, before: &ProcessDefinition, after: &Proce
             push(all, "checkpoint_removed", &checkpoint.name, None);
         }
     }
-    let (old_work, new_work) = (before.work(), after.work());
-    let find =
-        |items: &'_ [WorkItem<'_>], key: &str| items.iter().position(|item| item.work.key == key);
+    let (old_tree, new_tree) = (before.tree(), after.tree());
     let kind = |item: &WorkItem<'_>, what: &str| {
         format!(
             "{}_{what}",
             if item.is_phase() { "phase" } else { "activity" }
         )
     };
-    for item in &new_work {
+    for item in new_tree.work() {
         let position = Some(item.number());
-        let Some(old) = find(&old_work, &item.work.key).map(|i| &old_work[i]) else {
+        let Some(old) = old_tree.item(&item.work.key) else {
             push(all, &kind(item, "added"), &item.work.name, position);
             continue;
         };
@@ -131,12 +131,13 @@ fn compare(all: &mut Vec<DraftChange>, before: &ProcessDefinition, after: &Proce
         if old_work_fields.name != new_work_fields.name {
             push(
                 all,
-                &kind(item, "renamed"),
+                &kind(old, "renamed"),
                 &item.work.name,
                 position.clone(),
             );
-        } else if old.parent().map(|p| &p.key) != item.parent().map(|p| &p.key) {
-            push(all, "activity_moved", &item.work.name, position.clone());
+        }
+        if super::apply::moved(old, item).is_some() {
+            push(all, &kind(old, "moved"), &item.work.name, position.clone());
         }
         for deliverable in &new_work_fields.deliverables {
             if !old_work_fields
@@ -166,15 +167,22 @@ fn compare(all: &mut Vec<DraftChange>, before: &ProcessDefinition, after: &Proce
                 );
             }
         }
-        if old_work_fields.name == new_work_fields.name
-            && (own_changed(old_work_fields, new_work_fields)
-                || place_changed(before, after, &item.work.key))
-        {
+        // Across a change of level, its move says the new place: `needs` and the
+        // place change meaning with it, as in the apply plan.
+        let changed = if old.is_phase() == item.is_phase() {
+            own_changed(old_work_fields, new_work_fields) || place_changed(old, item)
+        } else {
+            own_changed(
+                &super::apply::across_levels(old_work_fields),
+                &super::apply::across_levels(new_work_fields),
+            )
+        };
+        if changed {
             push(all, &kind(item, "changed"), &item.work.name, position);
         }
     }
-    for item in &old_work {
-        if find(&new_work, &item.work.key).is_none() {
+    for item in old_tree.work() {
+        if new_tree.item(&item.work.key).is_none() {
             push(
                 all,
                 &kind(item, "removed"),
@@ -199,21 +207,21 @@ fn own_changed(old: &Work, new: &Work) -> bool {
     comparable(old, new) != comparable(new, old)
 }
 
-/// What a phase comes after, whether it is optional, or whether an activity is required.
-fn place_changed(before: &ProcessDefinition, after: &ProcessDefinition, key: &str) -> bool {
-    match (before.phase(key), after.phase(key)) {
-        (Some(old), Some(new)) => old.needs != new.needs || old.optional != new.optional,
-        _ => {
-            let required = |def: &ProcessDefinition| {
-                let item = def.work_item(key)?;
-                let parent = item.parent()?;
-                parent
-                    .activities
-                    .iter()
-                    .find(|a| a.key == key)
-                    .map(|a| a.required)
-            };
-            required(before) != required(after)
-        }
+/// What a phase comes after, whether it is optional, or whether an activity is
+/// required; a change of level is said as a move.
+fn place_changed(old: &WorkItem<'_>, new: &WorkItem<'_>) -> bool {
+    let own_required = |item: &WorkItem<'_>| {
+        item.parent().and_then(|parent| {
+            parent
+                .activities
+                .iter()
+                .find(|a| a.key == item.work.key)
+                .map(|a| a.required)
+        })
+    };
+    if old.is_phase() {
+        old.phase.needs != new.phase.needs || old.phase.optional != new.phase.optional
+    } else {
+        own_required(old) != own_required(new)
     }
 }

@@ -273,7 +273,8 @@ const CONCURRENT_DRAFTS: usize = 3;
 fn draft_input(spec: &AgentSpec, def: &ProcessDefinition, project: &str) -> String {
     let reference = format!("process/{}", spec.key);
     let mut work = Vec::new();
-    for item in def.leaves() {
+    let tree = def.tree();
+    for item in tree.leaves() {
         let serves = match &item.work.agent {
             Some(bp::AgentRefs::One(one)) => one == &reference,
             Some(bp::AgentRefs::Many(many)) => many.iter().any(|r| r == &reference),

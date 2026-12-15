@@ -58,7 +58,8 @@ fn run(def: &ProcessDefinition, state: &ProcessState, request: ProcessAction) ->
 #[test]
 fn work_is_numbered_depth_first_in_yaml_order() {
     let def = definition(NESTED);
-    let numbers: Vec<(String, &str, bool)> = def
+    let tree = def.tree();
+    let numbers: Vec<(String, &str, bool)> = tree
         .work()
         .iter()
         .map(|item| (item.number(), item.work.key.as_str(), item.work.is_leaf()))
@@ -74,7 +75,7 @@ fn work_is_numbered_depth_first_in_yaml_order() {
             ("2".to_owned(), "submit", true),
         ]
     );
-    let costing = def.work_item("costing").unwrap();
+    let costing = tree.item("costing").unwrap();
     assert_eq!(costing.path(), "phases[0].activities[1].activities[1]");
     assert_eq!(costing.phase.key, "frame");
     assert_eq!(
@@ -87,11 +88,13 @@ fn work_is_numbered_depth_first_in_yaml_order() {
     );
     assert!(!costing.required);
     assert_eq!(
-        def.leaves().map(|i| i.work.key.clone()).collect::<Vec<_>>(),
+        tree.leaves()
+            .map(|i| i.work.key.clone())
+            .collect::<Vec<_>>(),
         ["review", "architecture", "costing", "submit"]
     );
     // A leaf phase produces its own deliverables.
-    assert!(matches!(def.producer("receipt"), Some(Producer::Work(item)) if item.is_phase()));
+    assert!(matches!(tree.producer("receipt"), Some(Producer::Work(item)) if item.is_phase()));
 }
 
 #[test]
@@ -197,6 +200,21 @@ fn a_reading_error_deep_in_a_phase_is_located_at_its_key() {
     let retired = find(&report, "unknown_key");
     assert_eq!(retired.path, "phases[0].activities[1].context");
     assert!(retired.message.contains("now `guidance`"), "{retired:?}");
+    // The message says no place of its own: the serde one is the phase's, not this.
+    assert!(!unknown.message.contains(" at "), "{unknown:?}");
+    // An error inside a deliverable is placed at the deliverable and its key.
+    let yaml = NESTED.replace(
+        "{ key: archi, name: Architecture file }",
+        "{ key: archi, name: Architecture file, fromat: docx }",
+    );
+    let report = parse_process(&yaml, ProcessScope::Team);
+    let unknown = find(&report, "unknown_key");
+    assert_eq!(
+        unknown.path,
+        "phases[0].activities[1].activities[0].deliverables[0].fromat"
+    );
+    assert_eq!(unknown.line, Some(26));
+    assert!(!unknown.message.contains(" at "), "{unknown:?}");
 }
 
 #[test]
@@ -318,7 +336,7 @@ fn a_leaf_works_from_done_work_of_its_phase_at_any_depth_never_its_own() {
 }
 
 #[test]
-fn progress_of_a_leaf_that_gets_activities_goes() {
+fn a_leaf_that_gets_activities_drops_its_progress_once_confirmed() {
     let def = definition(NESTED);
     let state = run(
         &def,
@@ -331,15 +349,42 @@ fn progress_of_a_leaf_that_gets_activities_goes() {
     ));
     let next = reconcile_state(&grown, &state);
     assert!(!next.activities.contains_key("review"));
-    // Adding activities under it is one change, said once.
+    // Its recorded progress goes: the person confirms it, as for removed work.
     let plan = diff_for_apply(&def, &grown, &state);
-    let rules: Vec<(&str, &str)> = plan
-        .direct
-        .iter()
-        .map(|c| (c.rule.as_str(), c.target.as_str()))
-        .collect();
-    assert!(rules.contains(&("activity_changed", "review")), "{rules:?}");
-    assert!(rules.contains(&("activity_added", "prepare")), "{rules:?}");
+    let rules = |changes: &[ApplyChange]| -> Vec<(String, String)> {
+        changes
+            .iter()
+            .map(|c| (c.rule.clone(), c.target.clone()))
+            .collect()
+    };
+    assert_eq!(
+        rules(&plan.to_confirm),
+        [("activity_split_with_work".to_owned(), "review".to_owned())]
+    );
+    let direct = rules(&plan.direct);
+    assert!(
+        direct.contains(&("activity_changed".into(), "review".into())),
+        "{direct:?}"
+    );
+    assert!(
+        direct.contains(&("activity_added".into(), "prepare".into())),
+        "{direct:?}"
+    );
+    // Without anything recorded on it, the same change needs no confirmation.
+    let plan = diff_for_apply(&def, &grown, &ProcessState::default());
+    assert!(plan.to_confirm.is_empty(), "{plan:?}");
+    // A leaf phase given activities says it the same way.
+    let submitted = run(&def, &state, act(ActionKind::DecideGo, "go"));
+    let submitted = run(&def, &submitted, act(ActionKind::SkipActivity, "submit"));
+    let split = definition(&NESTED.replace(
+        "    deliverables: [{ key: receipt, name: Receipt }]\n",
+        "    activities:\n      - { key: send, name: Send, deliverables: [{ key: receipt, name: Receipt }] }\n",
+    ));
+    let plan = diff_for_apply(&def, &split, &submitted);
+    assert_eq!(
+        rules(&plan.to_confirm),
+        [("phase_split_with_work".to_owned(), "submit".to_owned())]
+    );
     // Removing a parent says it once, with the work done below it.
     let pruned = definition(&NESTED.replace(
         "      - key: solution\n        name: Solution\n        guidance: Start from the reference architecture.\n        activities:\n          - key: architecture\n            name: Architecture\n            deliverables: [{ key: archi, name: Architecture file }]\n          - key: costing\n            name: Costing\n            required: false\n",
@@ -380,7 +425,8 @@ fn context_becomes_guidance_with_the_text_kept() {
     let merged = upgraded.replace("context: x, ", "");
     assert_eq!(
         definition(&merged)
-            .work_item("c")
+            .tree()
+            .item("c")
             .unwrap()
             .work
             .guidance
@@ -454,5 +500,94 @@ fn activities_may_follow_each_other_without_waiting() {
     assert_eq!(
         find(&report, "needs_later_activity").path,
         "phases[0].activities[1].activities[0].needs[0]"
+    );
+}
+
+#[test]
+fn a_change_of_parent_is_named_by_level_and_keeps_the_other_changes() {
+    let def = definition(NESTED);
+    let rules = |changes: &[ApplyChange]| -> Vec<(String, String)> {
+        changes
+            .iter()
+            .map(|c| (c.rule.clone(), c.target.clone()))
+            .collect()
+    };
+    let described = |after: &ProcessDefinition| -> Vec<(String, String)> {
+        super::summary::describe(Some(&def), Some(after))
+            .changes
+            .into_iter()
+            .map(|c| (c.kind, c.target))
+            .collect()
+    };
+    // The review moves under the solution and changes its owner in the same apply.
+    let moved = definition(
+        &NESTED
+            .replace(
+                "      - key: review\n        name: Review meeting\n        owner: lead\n        contributors: [expert]\n        deliverables: [{ key: minutes, name: Minutes }]\n",
+                "",
+            )
+            .replace(
+                "            required: false\n",
+                "            required: false\n          - key: review\n            name: Review meeting\n            owner: expert\n            deliverables: [{ key: minutes, name: Minutes }]\n",
+            ),
+    );
+    let direct = rules(&diff_for_apply(&def, &moved, &ProcessState::default()).direct);
+    assert!(
+        direct.contains(&("activity_moved".into(), "review".into())),
+        "{direct:?}"
+    );
+    assert!(
+        direct.contains(&("activity_changed".into(), "review".into())),
+        "{direct:?}"
+    );
+    let listed = described(&moved);
+    assert!(
+        listed.contains(&("activity_moved".into(), "Review meeting".into())),
+        "{listed:?}"
+    );
+    assert!(
+        listed.contains(&("activity_changed".into(), "Review meeting".into())),
+        "{listed:?}"
+    );
+    // A phase that becomes an activity is a phase move, said once.
+    let fold = |owner: &str| {
+        definition(
+            &NESTED
+                .replace(
+                    "  - key: submit\n    name: Submit\n    needs: [go]\n    owner: expert\n    deliverables: [{ key: receipt, name: Receipt }]\n",
+                    "",
+                )
+                .replace(
+                    "            required: false\n",
+                    &format!("            required: false\n      - {{ key: submit, name: Submit, owner: {owner}, deliverables: [{{ key: receipt, name: Receipt }}] }}\n"),
+                ),
+        )
+    };
+    let folded = fold("expert");
+    let direct = rules(&diff_for_apply(&def, &folded, &ProcessState::default()).direct);
+    let submit: Vec<_> = direct.iter().filter(|(_, t)| t == "submit").collect();
+    assert_eq!(
+        submit,
+        [&("phase_moved".to_owned(), "submit".to_owned())],
+        "{direct:?}"
+    );
+    let listed = described(&folded);
+    let submit: Vec<_> = listed.iter().filter(|(_, t)| t == "Submit").collect();
+    assert_eq!(
+        submit,
+        [&("phase_moved".to_owned(), "Submit".to_owned())],
+        "{listed:?}"
+    );
+    // Its other fields still compare: a new owner is a change at its new level.
+    let handed = fold("lead");
+    let direct = rules(&diff_for_apply(&def, &handed, &ProcessState::default()).direct);
+    assert!(
+        direct.contains(&("activity_changed".into(), "submit".into())),
+        "{direct:?}"
+    );
+    let listed = described(&handed);
+    assert!(
+        listed.contains(&("activity_changed".into(), "Submit".into())),
+        "{listed:?}"
     );
 }

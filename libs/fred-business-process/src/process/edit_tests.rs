@@ -175,7 +175,7 @@ fn diagnostic_paths_are_accepted() {
     .unwrap();
     let def = out.report.definition.unwrap();
     assert_eq!(
-        def.work_item("bpu").unwrap().work.guidance.as_deref(),
+        def.tree().item("bpu").unwrap().work.guidance.as_deref(),
         Some("Prix publics")
     );
 }
@@ -199,7 +199,10 @@ fn add_before_an_item_and_create_a_missing_list() {
         .collect();
     assert_eq!(keys, ["bpu", "metres", "marge"]);
     assert_eq!(def.expected[0].key, "dce");
-    assert_eq!(def.work_item("bpu").unwrap().work.inputs, ["expected:dce"]);
+    assert_eq!(
+        def.tree().item("bpu").unwrap().work.inputs,
+        ["expected:dce"]
+    );
     assert!(out.yaml.contains("# Prices first."));
 }
 

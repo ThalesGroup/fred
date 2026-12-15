@@ -226,8 +226,9 @@ async fn folder_tree(
 ) -> AppResult<ProcessFolders> {
     let words = words(language);
     let mut next = mapped.clone();
+    let tree = def.tree();
     // Depth first: a parent's folder is ensured before its activities'.
-    for item in def.work() {
+    for item in tree.work() {
         let parent = match item.parent() {
             None => None,
             Some(parent) => match next.work.get(&parent.key) {
@@ -241,7 +242,7 @@ async fn folder_tree(
             space,
             parent,
             old.map(|f| f.folder_id),
-            &work_title(&item),
+            &work_title(item),
             pass,
         )
         .await?;
@@ -267,7 +268,13 @@ async fn folder_tree(
             .await?;
             (Some(inputs), Some(deliverables))
         } else {
-            (None, None)
+            // A leaf that got activities keeps its folders with their documents,
+            // neither moved nor deleted: they are no longer shown in the process,
+            // and they serve again if it becomes a leaf once more.
+            (
+                old.and_then(|f| f.inputs_folder_id),
+                old.and_then(|f| f.deliverables_folder_id),
+            )
         };
         next.work.insert(
             item.work.key.clone(),
@@ -311,11 +318,11 @@ async fn folder_tree(
     }
     // A removed phase or activity keeps its folder, without its number, so
     // it no longer looks like part of the current process.
-    let current: BTreeSet<String> = def.work().into_iter().map(|i| i.work.key.clone()).collect();
+    let current: BTreeSet<&str> = tree.work().iter().map(|i| i.work.key.as_str()).collect();
     let removed = mapped
         .work
         .iter()
-        .filter(|(key, _)| !current.contains(*key))
+        .filter(|(key, _)| !current.contains(key.as_str()))
         .map(|(_, f)| f.folder_id)
         .collect::<Vec<_>>();
     for id in removed {
@@ -471,14 +478,15 @@ async fn page_tree(
         return Ok(next);
     };
     next.root_page_id = Some(root);
-    let work = def.work();
+    let tree = def.tree();
+    let work = tree.work();
     // An activity's page goes under its parent's: opening it opens the pages above it.
     let mut opened: BTreeSet<&str> = BTreeSet::new();
     for item in work.iter().filter(|i| open.contains(&i.work.key.as_str())) {
         opened.insert(item.work.key.as_str());
         opened.extend(item.ancestors.iter().map(|a| a.key.as_str()));
     }
-    for item in &work {
+    for item in work {
         let key = &item.work.key;
         let parent = match item.parent() {
             None => root,
@@ -612,7 +620,8 @@ pub(super) async fn follow_up(
     target: &str,
     event: FollowUp<'_>,
 ) -> AppResult<ProcessWikiPages> {
-    let item = def.work_item(target);
+    let tree = def.tree();
+    let item = tree.item(target);
     let pages = pages(conn, space, person, def, mapped, &[target]).await?;
     // A Wiki file holding the page title leaves the phase or activity without a page.
     let Some(&page) = pages.work.get(target) else {
@@ -896,7 +905,8 @@ pub(super) async fn live(
 ) -> AppResult<(ProcessFolders, ProcessWikiPages)> {
     // Removed phases and activities keep their mapping (a key that comes back
     // finds its folder again) but are no longer shown.
-    let work = def.work();
+    let tree = def.tree();
+    let work = tree.work();
     let work_keys: BTreeSet<&str> = work.iter().map(|i| i.work.key.as_str()).collect();
     let checkpoint_keys: BTreeSet<&str> = def.checkpoints.iter().map(|c| c.key.as_str()).collect();
     let all = |f: &WorkFolders| {

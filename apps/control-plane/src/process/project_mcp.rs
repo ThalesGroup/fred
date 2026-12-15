@@ -390,10 +390,16 @@ struct Opened {
 
 /// A phase or an activity designated by number ("1.2") or key; refused with the valid
 /// numbers.
-fn find_work<'a>(def: &'a ProcessDefinition, designation: &str) -> AppResult<bp::WorkItem<'a>> {
+fn find_work<'a>(tree: &bp::WorkTree<'a>, designation: &str) -> AppResult<bp::WorkItem<'a>> {
     let wanted = designation.trim();
-    let all = def.work();
-    let listed: Vec<String> = all
+    let found = tree
+        .item(wanted)
+        .or_else(|| tree.work().iter().find(|item| item.number() == wanted));
+    if let Some(item) = found {
+        return Ok(item.clone());
+    }
+    let listed: Vec<String> = tree
+        .work()
         .iter()
         .take(LISTED_WORK)
         .map(|item| {
@@ -405,15 +411,11 @@ fn find_work<'a>(def: &'a ProcessDefinition, designation: &str) -> AppResult<bp:
             )
         })
         .collect();
-    all.into_iter()
-        .find(|item| item.number() == wanted || item.work.key == wanted)
-        .ok_or_else(|| {
-            AppError::Unprocessable(format!(
-                "No phase or activity `{}` in this process. Designate one by its number: {}.",
-                truncate(wanted, 64),
-                listed.join(", ")
-            ))
-        })
+    Err(AppError::Unprocessable(format!(
+        "No phase or activity `{}` in this process. Designate one by its number: {}.",
+        truncate(wanted, 64),
+        listed.join(", ")
+    )))
 }
 
 /// A role's name from its key, as the process defines it.
@@ -626,7 +628,7 @@ impl Reading {
             .expected
             .iter()
             .map(|e| e.key.as_str())
-            .chain(def.deliverables().map(|(_, d)| d.key.as_str()))
+            .chain(def.tree().deliverables().map(|(_, d)| d.key.as_str()))
             .filter_map(|key| linked(&opened.row.state, key))
             .chain(input_documents.filter_map(|id| Uuid::parse_str(id).ok()))
             .collect();
@@ -699,7 +701,7 @@ impl Reading {
         }
     }
 
-    fn inputs(&self, view: &bp::WorkView) -> Vec<InputState> {
+    fn inputs(&self, tree: &bp::WorkTree<'_>, view: &bp::WorkView) -> Vec<InputState> {
         let def = self.def();
         view.inputs
             .iter()
@@ -715,12 +717,11 @@ impl Reading {
                     .split_once(':')
                     .unwrap_or(("", &input.reference));
                 let known = kind != "document"
-                    && (def.expected.iter().any(|e| e.key == key)
-                        || def.deliverables().any(|(_, d)| d.key == key));
+                    && (def.expected.iter().any(|e| e.key == key) || tree.producer(key).is_some());
                 // Unavailable, a deliverable says which work is meant to produce it.
                 let available = input.available && document.is_some();
                 let produced_by = (kind == "deliverable" && !available)
-                    .then(|| def.producer(key))
+                    .then(|| tree.producer(key))
                     .flatten()
                     .map(|producer| match producer {
                         bp::Producer::Work(item) => item.number(),
@@ -728,7 +729,7 @@ impl Reading {
                     });
                 InputState {
                     key: input.reference.clone(),
-                    name: known.then(|| name(def.document_name(key))),
+                    name: known.then(|| name(tree.document_name(key))),
                     available,
                     produced_by,
                     document,
@@ -738,22 +739,28 @@ impl Reading {
     }
 
     /// A phase or an activity, with its activities below it when `nested`.
-    fn work_state(&self, item: &bp::WorkItem<'_>, nested: bool) -> WorkState {
+    fn work_state(
+        &self,
+        tree: &bp::WorkTree<'_>,
+        item: &bp::WorkItem<'_>,
+        nested: bool,
+    ) -> WorkState {
         let def = self.def();
         let view = self.work_view(&item.work.key);
         let phase = def.phase(&item.work.key).filter(|_| item.is_phase());
         let leaf = item.work.is_leaf().then(|| LeafState {
             your_actions: view.map(|w| self.yours(&w.actions)).unwrap_or_default(),
             inputs_declared: !item.work.inputs.is_empty(),
-            inputs: view.map(|w| self.inputs(w)).unwrap_or_default(),
+            inputs: view.map(|w| self.inputs(tree, w)).unwrap_or_default(),
             deliverables: self.deliverables(&item.work.deliverables),
             deliverables_folder: self.work_folders.get(&item.work.key).cloned(),
         });
         let activities = if nested {
-            def.work()
+            item.work
+                .activities
                 .iter()
-                .filter(|child| child.parent().is_some_and(|p| p.key == item.work.key))
-                .map(|child| self.work_state(child, true))
+                .filter_map(|child| tree.item(&child.key))
+                .map(|child| self.work_state(tree, child, true))
                 .collect()
         } else {
             Vec::new()
@@ -861,7 +868,7 @@ impl Reading {
             .collect()
     }
 
-    fn work_element(&self, item: &bp::WorkItem<'_>) -> Element {
+    fn work_element(&self, tree: &bp::WorkTree<'_>, item: &bp::WorkItem<'_>) -> Element {
         let def = self.def();
         let mut within = self.process_guidance();
         // Each work above it, its phase first, numbered by the prefix of its position.
@@ -880,14 +887,15 @@ impl Reading {
                 });
             }
         }
-        let children = def
-            .work()
-            .into_iter()
-            .filter(|child| child.parent().is_some_and(|p| p.key == item.work.key))
+        let children = item
+            .work
+            .activities
+            .iter()
+            .filter_map(|child| tree.item(&child.key))
             .map(|child| self.work_ref(child.number(), child.work))
             .collect();
         let element = WorkElement {
-            state: self.work_state(item, false),
+            state: self.work_state(tree, item, false),
             description: item.work.description.clone(),
             guidance: item.work.guidance.clone(),
             within,
@@ -907,11 +915,11 @@ impl Reading {
         }
     }
 
-    fn role_element(&self, role: &bp::ProcessRole) -> Element {
+    fn role_element(&self, tree: &bp::WorkTree<'_>, role: &bp::ProcessRole) -> Element {
         let def = self.def();
-        let work = def.work();
         let refs = |pick: &dyn Fn(&bp::Work) -> bool| {
-            work.iter()
+            tree.work()
+                .iter()
                 .filter(|item| pick(item.work))
                 .map(|item| self.work_ref(item.number(), item.work))
                 .collect::<Vec<_>>()
@@ -942,7 +950,8 @@ fn linked(state: &bp::ProcessState, key: &str) -> Option<Uuid> {
 async fn read_state(state: &AppState, bound: &Conversation) -> AppResult<ProcessStateOut> {
     let reading = Reading::load(state, bound).await?;
     let def = reading.def();
-    let work = def.work();
+    let tree = def.tree();
+    let work = tree.work();
     let deciding = def.deciding_roles();
     let roles: &RoleAssignments = &reading.opened.row.role_assignments;
     Ok(ProcessStateOut {
@@ -968,7 +977,7 @@ async fn read_state(state: &AppState, bound: &Conversation) -> AppResult<Process
         phases: work
             .iter()
             .filter(|item| item.is_phase())
-            .map(|item| reading.work_state(item, true))
+            .map(|item| reading.work_state(&tree, item, true))
             .collect(),
         checkpoints: def
             .checkpoints
@@ -1001,12 +1010,13 @@ async fn read_element(
 ) -> AppResult<Element> {
     let reading = Reading::load(state, bound).await?;
     let def = reading.def();
+    let tree = def.tree();
     let wanted = input.key.trim();
     if let Some(role) = wanted.strip_prefix("role:") {
         return def
             .role(role.trim())
-            .map(|role| reading.role_element(role))
-            .ok_or_else(|| unknown_element(def, role));
+            .map(|role| reading.role_element(&tree, role))
+            .ok_or_else(|| unknown_element(&tree, role));
     }
     if let Some(checkpoint) = def.checkpoint(wanted) {
         let element = CheckpointElement {
@@ -1017,16 +1027,17 @@ async fn read_element(
         };
         return Ok(Element::Checkpoint(element));
     }
-    if let Ok(item) = find_work(def, wanted) {
-        return Ok(reading.work_element(&item));
+    if let Ok(item) = find_work(&tree, wanted) {
+        return Ok(reading.work_element(&tree, &item));
     }
     def.role(wanted)
-        .map(|role| reading.role_element(role))
-        .ok_or_else(|| unknown_element(def, wanted))
+        .map(|role| reading.role_element(&tree, role))
+        .ok_or_else(|| unknown_element(&tree, wanted))
 }
 
-fn unknown_element(def: &ProcessDefinition, wanted: &str) -> AppError {
-    let work: Vec<String> = def
+fn unknown_element(tree: &bp::WorkTree<'_>, wanted: &str) -> AppError {
+    let def = tree.definition();
+    let work: Vec<String> = tree
         .work()
         .iter()
         .take(LISTED_WORK)
@@ -1051,8 +1062,9 @@ async fn propose(
     input: ProposeDeliverableLink,
 ) -> AppResult<Proposal> {
     let opened = open(state, bound).await?;
+    let tree = opened.def.tree();
     let producer = match (input.activity.as_deref(), input.checkpoint.as_deref()) {
-        (Some(work), None) => Designated::Work(find_work(&opened.def, work)?),
+        (Some(work), None) => Designated::Work(find_work(&tree, work)?),
         (None, Some(checkpoint)) => {
             Designated::Checkpoint(find_checkpoint(&opened.def, checkpoint)?)
         }
@@ -1312,19 +1324,21 @@ mod tests {
     #[test]
     fn work_is_designated_by_number_or_key() {
         let def = definition();
-        assert_eq!(find_work(&def, " 1.2 ").unwrap().work.key, "risks");
-        assert_eq!(find_work(&def, "write").unwrap().number(), "2.1");
-        assert_eq!(find_work(&def, "2").unwrap().work.key, "answer");
+        let tree = def.tree();
+        assert_eq!(find_work(&tree, " 1.2 ").unwrap().work.key, "risks");
+        assert_eq!(find_work(&tree, "write").unwrap().number(), "2.1");
+        assert_eq!(find_work(&tree, "2").unwrap().work.key, "answer");
     }
 
     #[test]
     fn unknown_work_lists_the_valid_numbers() {
         let def = definition();
-        let message = find_work(&def, "3.1").err().unwrap().client_message();
+        let tree = def.tree();
+        let message = find_work(&tree, "3.1").err().unwrap().client_message();
         assert!(message.contains("No phase or activity `3.1`"), "{message}");
         assert!(message.contains("1.1 read_rfp (Lire le DCE)"), "{message}");
         assert!(message.contains("2.1 write (Rédiger)"), "{message}");
-        let message = unknown_element(&def, "nope").client_message();
+        let message = unknown_element(&tree, "nope").client_message();
         assert!(message.contains("Roles: lead."), "{message}");
     }
 

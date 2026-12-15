@@ -825,9 +825,10 @@ checkpoints:
 #[test]
 fn a_checkpoint_files_its_own_deliverables() {
     let def = definition(WITH_MINUTES);
-    assert_eq!(def.document_name("review_minutes"), "Compte rendu");
+    let tree = def.tree();
+    assert_eq!(tree.document_name("review_minutes"), "Compte rendu");
     assert!(matches!(
-        def.producer("review_minutes"),
+        tree.producer("review_minutes"),
         Some(Producer::Checkpoint(c)) if c.key == "review"
     ));
     let lead = BTreeSet::from(["lead".to_owned()]);

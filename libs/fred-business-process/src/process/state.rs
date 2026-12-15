@@ -7,7 +7,7 @@
 //! Work is never validated. Who records a checkpoint's decision, and the lock, are the
 //! rules an action can break.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
@@ -471,8 +471,8 @@ pub fn process_status(def: &ProcessDefinition, state: &ProcessState) -> ProcessS
 }
 
 /// A deliverable no one will produce: its leaf was skipped.
-fn excused(def: &ProcessDefinition, state: &ProcessState, key: &str) -> bool {
-    matches!(def.producer(key), Some(Producer::Work(item))
+fn excused(tree: &WorkTree<'_>, state: &ProcessState, key: &str) -> bool {
+    matches!(tree.producer(key), Some(Producer::Work(item))
         if work_status(state, item.work) == WorkStatus::Skipped)
 }
 
@@ -494,22 +494,19 @@ fn is_go(state: &ProcessState, checkpoint: &str) -> bool {
 /// The checkpoints locking `phase` and every activity in it, at any depth: those it
 /// comes after, directly or through other phases, not decided Go nor Go with
 /// conditions, in process order. Phase `needs` alone never lock anything.
-pub fn locked_by<'d>(
-    def: &'d ProcessDefinition,
-    state: &ProcessState,
-    phase: &Phase,
-) -> Vec<&'d str> {
-    let upstream = def.upstream(&phase.key);
-    def.checkpoints
+pub fn locked_by<'d>(tree: &WorkTree<'d>, state: &ProcessState, phase: &Phase) -> Vec<&'d str> {
+    let upstream = tree.upstream(&phase.key);
+    tree.definition()
+        .checkpoints
         .iter()
-        .filter(|c| upstream.contains(&c.key) && !is_go(state, &c.key))
+        .filter(|c| upstream.contains(c.key.as_str()) && !is_go(state, &c.key))
         .map(|c| c.key.as_str())
         .collect()
 }
 
 /// A checkpoint's `requires` still to link: shown to its committee, never in its way.
 pub fn missing_requires<'d>(
-    def: &'d ProcessDefinition,
+    tree: &WorkTree<'d>,
     state: &ProcessState,
     checkpoint: &'d Checkpoint,
 ) -> Vec<&'d str> {
@@ -517,7 +514,7 @@ pub fn missing_requires<'d>(
         .requires
         .iter()
         .map(String::as_str)
-        .filter(|key| !linked(state, key) && !excused(def, state, key))
+        .filter(|key| !linked(state, key) && !excused(tree, state, key))
         .collect()
 }
 
@@ -526,14 +523,13 @@ pub fn missing_requires<'d>(
 /// expected documents linked, then the deliverables linked of what is behind it
 /// upstream: the done leaves of its own phase, at any depth, and of the phases it
 /// comes after, directly or not, and the decided checkpoints on the way (see
-/// `ProcessDefinition::upstream_producers`). Agents and the project page read this
-/// one list.
-pub fn work_inputs(
-    def: &ProcessDefinition,
+/// `WorkTree::upstream_producers`). Agents and the project page read this one list.
+pub fn work_inputs<'a>(
+    tree: &WorkTree<'a>,
     state: &ProcessState,
-    leaf: &WorkItem<'_>,
+    leaf: &WorkItem<'a>,
 ) -> Vec<InputView> {
-    let done = |key: &str| def.producer(key).is_some_and(|p| produced(state, &p));
+    let done = |key: &str| tree.producer(key).is_some_and(|p| produced(state, p));
     if !leaf.work.inputs.is_empty() {
         return leaf
             .work
@@ -571,11 +567,12 @@ pub fn work_inputs(
             document_id: Some(id.to_owned()),
         })
     };
-    let expected = def
+    let expected = tree
+        .definition()
         .expected
         .iter()
         .filter_map(|e| available("expected", &e.key));
-    let upstream = def
+    let upstream = tree
         .upstream_producers(leaf)
         .filter(|p| produced(state, p))
         .flat_map(|p| p.deliverables())
@@ -612,6 +609,7 @@ pub fn derive_view(
     state: &ProcessState,
     actor: &Actor<'_>,
 ) -> ProcessView {
+    let tree = def.tree();
     // Actions the state allows, split into the actor's and the denied ones. What a
     // person types with an action (comment, decision details) is checked on submission.
     let offer = |kinds: &[ActionKind], target: &str| {
@@ -625,7 +623,7 @@ pub fn derive_view(
                 document_id: None,
                 decision: None,
             };
-            if check_action(def, state, &request).is_err() {
+            if check_state(&tree, state, &request).is_err() {
                 continue;
             }
             match check_actor(def, &request, actor) {
@@ -650,13 +648,13 @@ pub fn derive_view(
         }
         phases.push(PhaseView {
             key: phase.key.clone(),
-            locked_by: locked_by(def, state, phase)
+            locked_by: locked_by(&tree, state, phase)
                 .into_iter()
                 .map(str::to_owned)
                 .collect(),
         });
     }
-    let work: Vec<WorkView> = def
+    let work: Vec<WorkView> = tree
         .work()
         .iter()
         .map(|item| {
@@ -675,14 +673,16 @@ pub fn derive_view(
                     Vec::new()
                 },
                 inputs: if leaf {
-                    work_inputs(def, state, item)
+                    work_inputs(&tree, state, item)
                 } else {
                     Vec::new()
                 },
             }
         })
         .collect();
-    let status_of = |key: &str| work.iter().find(|w| w.key == key).map(|w| w.status);
+    let statuses: HashMap<&str, WorkStatus> =
+        work.iter().map(|w| (w.key.as_str(), w.status)).collect();
+    let status_of = |key: &str| statuses.get(key).copied();
     let current_phase = def
         .phases
         .iter()
@@ -708,7 +708,7 @@ pub fn derive_view(
                     .checkpoints
                     .get(&checkpoint.key)
                     .map(|c| c.record.clone()),
-                missing: missing_requires(def, state, checkpoint)
+                missing: missing_requires(&tree, state, checkpoint)
                     .into_iter()
                     .map(str::to_owned)
                     .collect(),
@@ -734,7 +734,7 @@ pub fn derive_view(
             document_id: link(&e.key),
         })
         .collect();
-    deliverables.extend(def.deliverables().map(|(_, d)| DeliverableView {
+    deliverables.extend(tree.deliverables().map(|(_, d)| DeliverableView {
         key: d.key.clone(),
         expected: false,
         is_final: is_final(&d.key, false),
@@ -833,10 +833,19 @@ pub fn check_action(
     state: &ProcessState,
     request: &ProcessAction,
 ) -> Result<(), ActionRefusal> {
+    check_state(&def.tree(), state, request)
+}
+
+fn check_state(
+    tree: &WorkTree<'_>,
+    state: &ProcessState,
+    request: &ProcessAction,
+) -> Result<(), ActionRefusal> {
     use ActionKind as A;
+    let def = tree.definition();
     match request.action {
         A::StartActivity | A::FinishActivity | A::SkipActivity | A::ReopenActivity => {
-            let Some(item) = def.work_item(target(request)?) else {
+            let Some(item) = tree.item(target(request)?) else {
                 return refuse(RefusalKind::NotFound, "Unknown phase or activity.");
             };
             if !item.work.is_leaf() {
@@ -844,7 +853,7 @@ pub fn check_action(
                     "Its status comes from its activities: act on them, one at a time.",
                 );
             }
-            unlocked(def, state, item.phase)?;
+            unlocked(tree, state, item.phase)?;
             let current = work_status(state, item.work);
             use WorkStatus as S;
             let ok = match request.action {
@@ -876,8 +885,8 @@ pub fn check_action(
         }
         A::LinkDeliverable => {
             let key = target(request)?;
-            match def.producer(key) {
-                Some(Producer::Work(item)) => unlocked(def, state, item.phase),
+            match tree.producer(key) {
+                Some(Producer::Work(item)) => unlocked(tree, state, item.phase),
                 Some(Producer::Checkpoint(_)) => Ok(()),
                 None if def.expected.iter().any(|e| e.key == key) => Ok(()),
                 None => refuse(RefusalKind::NotFound, "Unknown deliverable."),
@@ -887,12 +896,8 @@ pub fn check_action(
 }
 
 /// A conflict naming the checkpoints that lock `phase`, when some do.
-fn unlocked(
-    def: &ProcessDefinition,
-    state: &ProcessState,
-    phase: &Phase,
-) -> Result<(), ActionRefusal> {
-    let holding = locked_by(def, state, phase);
+fn unlocked(tree: &WorkTree<'_>, state: &ProcessState, phase: &Phase) -> Result<(), ActionRefusal> {
+    let holding = locked_by(tree, state, phase);
     if holding.is_empty() {
         return Ok(());
     }

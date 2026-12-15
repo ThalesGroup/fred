@@ -45,8 +45,50 @@ fn differs<T: Serialize>(a: &T, b: &T) -> bool {
     serde_json::to_value(a).ok() != serde_json::to_value(b).ok()
 }
 
-fn find<'d, 'a>(items: &'d [WorkItem<'a>], key: &str) -> Option<&'d WorkItem<'a>> {
-    items.iter().find(|item| item.work.key == key)
+/// Its own fields without `needs`: what is compared across a change of level, where
+/// `needs` names checkpoints and phases on one side and activities on the other.
+pub(super) fn across_levels(work: &Work) -> Work {
+    Work {
+        needs: Vec::new(),
+        ..work.own_fields()
+    }
+}
+
+/// The rule prefix and the word of a phase or an activity.
+fn level(item: &WorkItem<'_>) -> (&'static str, &'static str) {
+    if item.is_phase() {
+        ("phase", "Phase")
+    } else {
+        ("activity", "Activity")
+    }
+}
+
+/// An activity's own `required`; a phase answers with its `optional`.
+fn required(item: &WorkItem<'_>) -> bool {
+    match item.parent() {
+        Some(parent) => parent
+            .activities
+            .iter()
+            .find(|a| a.key == item.work.key)
+            .is_none_or(|a| a.required),
+        None => !item.phase.optional,
+    }
+}
+
+/// What a change of place says: a phase that becomes an activity, an activity that
+/// becomes a phase, or an activity under another parent. None when it stays.
+pub(super) fn moved(old: &WorkItem<'_>, new: &WorkItem<'_>) -> Option<String> {
+    let name = &new.work.name;
+    match (old.parent(), new.parent()) {
+        (None, None) => None,
+        (Some(was), Some(is)) if was.key == is.key => None,
+        (None, Some(is)) => Some(format!(
+            "Phase `{name}` becomes an activity of `{}`.",
+            is.name
+        )),
+        (Some(_), None) => Some(format!("Activity `{name}` becomes a phase.")),
+        (Some(_), Some(is)) => Some(format!("Activity `{name}` moves under `{}`.", is.name)),
+    }
 }
 
 /// Work started or done on it, or below it.
@@ -84,15 +126,14 @@ pub fn diff_for_apply(
             ));
         }
     }
-    let (before, after) = (applied.work(), draft.work());
-    for old in &before {
-        let kind = if old.is_phase() { "phase" } else { "activity" };
-        let what = if old.is_phase() { "Phase" } else { "Activity" };
-        let Some(new) = find(&after, &old.work.key) else {
+    let (before, after) = (applied.tree(), draft.tree());
+    for old in before.work() {
+        let (kind, what) = level(old);
+        let Some(new) = after.item(&old.work.key) else {
             // Said once, for the highest work removed: its activities go with it.
             if old
                 .parent()
-                .is_some_and(|parent| find(&after, &parent.key).is_none())
+                .is_some_and(|parent| after.item(&parent.key).is_none())
             {
                 continue;
             }
@@ -114,13 +155,22 @@ pub fn diff_for_apply(
             }
             continue;
         };
-        if old.parent().map(|p| &p.key) != new.parent().map(|p| &p.key) {
-            plan.direct.push(change(
-                "activity_moved",
+        if let Some(message) = moved(old, new) {
+            plan.direct
+                .push(change(&format!("{kind}_moved"), &old.work.key, message));
+        }
+        // A leaf given activities reads its status from them from now on: what was
+        // recorded on it goes, so the person confirms it.
+        if old.work.is_leaf() && !new.work.is_leaf() && state.activities.contains_key(&old.work.key)
+        {
+            plan.to_confirm.push(change(
+                &format!("{kind}_split_with_work"),
                 &old.work.key,
-                format!("`{}` moves elsewhere in the process.", new.work.name),
+                format!(
+                    "{what} `{}` now has activities: its status comes from them, and what was recorded on it leaves the process; the journal keeps it, and its inputs and deliverables folders stay with their documents.",
+                    new.work.name
+                ),
             ));
-            continue;
         }
         match (applied.phase(&old.work.key), draft.phase(&new.work.key)) {
             (Some(old_phase), Some(new_phase)) => {
@@ -141,29 +191,37 @@ pub fn diff_for_apply(
                     ));
                 }
             }
-            _ => {
+            (None, None)
                 if differs(&old.work.own_fields(), &new.work.own_fields())
-                    || old.required != new.required
-                {
-                    plan.direct.push(change(
-                        "activity_changed",
-                        &old.work.key,
-                        format!("Activity `{}` changes.", new.work.name),
-                    ));
-                }
+                    || required(old) != required(new) =>
+            {
+                plan.direct.push(change(
+                    "activity_changed",
+                    &old.work.key,
+                    format!("Activity `{}` changes.", new.work.name),
+                ));
             }
+            // A change of level: its move says it, and its other fields are compared.
+            (old_phase, new_phase)
+                if old_phase.is_some() != new_phase.is_some()
+                    && differs(&across_levels(old.work), &across_levels(new.work)) =>
+            {
+                let (kind, what) = level(new);
+                plan.direct.push(change(
+                    &format!("{kind}_changed"),
+                    &old.work.key,
+                    format!("{what} `{}` changes.", new.work.name),
+                ));
+            }
+            _ => {}
         }
     }
-    for new in &after {
-        let added = |key: &str| find(&before, key).is_none();
+    for new in after.work() {
+        let added = |key: &str| before.item(key).is_none();
         if !added(&new.work.key) || new.parent().is_some_and(|parent| added(&parent.key)) {
             continue;
         }
-        let (kind, what) = if new.is_phase() {
-            ("phase", "Phase")
-        } else {
-            ("activity", "Activity")
-        };
+        let (kind, what) = level(new);
         plan.direct.push(change(
             &format!("{kind}_added"),
             &new.work.key,
@@ -261,7 +319,7 @@ fn document_keys(def: &ProcessDefinition) -> BTreeSet<&str> {
     def.expected
         .iter()
         .map(|e| e.key.as_str())
-        .chain(def.deliverables().map(|(_, d)| d.key.as_str()))
+        .chain(def.tree().deliverables().map(|(_, d)| d.key.as_str()))
         .collect()
 }
 
@@ -271,7 +329,8 @@ fn document_keys(def: &ProcessDefinition) -> BTreeSet<&str> {
 pub fn reconcile_state(def: &ProcessDefinition, state: &ProcessState) -> ProcessState {
     let mut next = state.clone();
     let documents = document_keys(def);
-    let leaves: BTreeSet<&str> = def.leaves().map(|item| item.work.key.as_str()).collect();
+    let tree = def.tree();
+    let leaves: BTreeSet<&str> = tree.leaves().map(|item| item.work.key.as_str()).collect();
     next.deliverables
         .retain(|key, _| documents.contains(key.as_str()));
     next.activities
@@ -305,7 +364,7 @@ pub fn rewrite_agents(
         }
     };
     let error = |e: oneyaml::EditError| e.to_string();
-    for item in def.work() {
+    for item in def.tree().work() {
         let path = format!("{}.agent", item.path());
         match &item.work.agent {
             Some(AgentRefs::One(reference)) => match target(reference) {

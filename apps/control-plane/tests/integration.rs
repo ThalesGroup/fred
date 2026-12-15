@@ -49,6 +49,8 @@ mod knowledge_bases;
 mod organization_prompt_settings;
 #[path = "support/process.rs"]
 mod process;
+#[path = "support/process_nested.rs"]
+mod process_nested;
 #[path = "support/sql_boundary.rs"]
 mod sql_boundary;
 use environment::{Env, env, named_space};

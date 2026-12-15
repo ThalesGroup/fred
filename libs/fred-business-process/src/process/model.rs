@@ -1,3 +1,5 @@
+use std::collections::{BTreeSet, HashMap};
+
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
@@ -363,55 +365,11 @@ pub struct Completion {
 }
 
 impl ProcessDefinition {
-    /// Every phase and activity, depth first in YAML order: a phase, then its
-    /// activities, each followed by its own.
-    pub fn work(&self) -> Vec<WorkItem<'_>> {
-        fn below<'a>(
-            out: &mut Vec<WorkItem<'a>>,
-            phase: &'a Phase,
-            parent: &WorkItem<'a>,
-            activities: &'a [Activity],
-        ) {
-            for (index, activity) in activities.iter().enumerate() {
-                let mut position = parent.position.clone();
-                position.push(index);
-                let mut ancestors = parent.ancestors.clone();
-                ancestors.push(parent.work);
-                let item = WorkItem {
-                    position,
-                    phase,
-                    work: &activity.work,
-                    ancestors,
-                    required: parent.required && activity.required,
-                };
-                out.push(item.clone());
-                below(out, phase, &item, &activity.activities);
-            }
-        }
-        let mut out = Vec::new();
-        for (index, phase) in self.phases.iter().enumerate() {
-            let item = WorkItem {
-                position: vec![index],
-                phase,
-                work: &phase.work,
-                ancestors: Vec::new(),
-                required: true,
-            };
-            out.push(item.clone());
-            below(&mut out, phase, &item, &phase.activities);
-        }
-        out
-    }
-
-    /// The phases and activities without activities of their own: the work people
-    /// finish, skip or reopen, and the only one that produces deliverables.
-    pub fn leaves(&self) -> impl Iterator<Item = WorkItem<'_>> {
-        self.work().into_iter().filter(|item| item.work.is_leaf())
-    }
-
-    /// A phase or an activity at any depth, by key.
-    pub fn work_item(&self, key: &str) -> Option<WorkItem<'_>> {
-        self.work().into_iter().find(|item| item.work.key == key)
+    /// The phases and activities laid out once, with what produces each deliverable
+    /// and what each phase and checkpoint comes after. Build it once per call and
+    /// look things up in it: everything that walks the work reads from it.
+    pub fn tree(&self) -> WorkTree<'_> {
+        WorkTree::new(self)
     }
 
     pub fn phase(&self, key: &str) -> Option<&Phase> {
@@ -436,88 +394,18 @@ impl ProcessDefinition {
             .unwrap_or_default()
     }
 
-    /// Every producer of deliverables: the leaves in process order, then the
-    /// checkpoints.
-    pub fn producers(&self) -> impl Iterator<Item = Producer<'_>> {
-        self.leaves()
-            .map(Producer::Work)
-            .chain(self.checkpoints.iter().map(Producer::Checkpoint))
-    }
-
-    /// Every deliverable, with what produces it.
-    pub fn deliverables(&self) -> impl Iterator<Item = (Producer<'_>, &Deliverable)> {
-        self.producers().flat_map(|producer| {
-            producer
-                .deliverables()
-                .iter()
-                .map(move |d| (producer.clone(), d))
-        })
-    }
-
-    /// The leaf or checkpoint producing a deliverable.
-    pub fn producer(&self, deliverable: &str) -> Option<Producer<'_>> {
-        self.deliverables()
-            .find(|(_, d)| d.key == deliverable)
-            .map(|(producer, _)| producer)
-    }
-
-    /// The name people know a deliverable or expected document by; its key when unknown.
-    pub fn document_name<'a>(&'a self, key: &'a str) -> &'a str {
-        self.deliverables()
-            .find(|(_, d)| d.key == key)
-            .map(|(_, d)| d.name.as_str())
-            .or_else(|| {
-                self.expected
-                    .iter()
-                    .find(|e| e.key == key)
-                    .map(|e| e.name.as_str())
-            })
-            .map_or(key, str::trim)
-    }
-
     /// Roles that decide at a checkpoint; their decisions wait while no one holds them.
-    pub fn deciding_roles(&self) -> std::collections::BTreeSet<&str> {
+    pub fn deciding_roles(&self) -> BTreeSet<&str> {
         self.checkpoints
             .iter()
             .flat_map(|checkpoint| checkpoint.by.iter().map(String::as_str))
             .collect()
     }
 
-    /// Phases and checkpoints reachable upstream through `needs`, excluding `key`.
-    pub fn upstream(&self, key: &str) -> std::collections::BTreeSet<String> {
-        let mut found = std::collections::BTreeSet::new();
-        let mut frontier = vec![key.to_owned()];
-        while let Some(current) = frontier.pop() {
-            for need in self.needs_of(&current) {
-                if found.insert(need.clone()) {
-                    frontier.push(need.clone());
-                }
-            }
-        }
-        found.remove(key);
-        found
-    }
-
-    /// What produces the deliverables a leaf works from when it declares no `inputs`:
-    /// the other leaves of its phase, whatever their depth, those of every phase it
-    /// comes after through `needs`, directly or not, and the checkpoints on the way, in
-    /// process order. Never the leaf itself: its own deliverables are its output.
-    pub fn upstream_producers<'a>(
-        &'a self,
-        leaf: &WorkItem<'a>,
-    ) -> impl Iterator<Item = Producer<'a>> + 'a {
-        let upstream = self.upstream(&leaf.phase.key);
-        let (phase, key) = (leaf.phase.key.as_str(), leaf.work.key.as_str());
-        self.producers().filter(move |producer| match producer {
-            Producer::Work(item) if item.phase.key == phase => item.work.key != key,
-            other => upstream.contains(other.step()),
-        })
-    }
-
     /// Every agent reference of a phase or an activity, with its YAML path.
     pub fn agent_refs(&self) -> Vec<(String, &str)> {
         let mut refs = Vec::new();
-        for item in self.work() {
+        for item in self.tree().work() {
             let path = item.path();
             match &item.work.agent {
                 Some(AgentRefs::One(one)) => refs.push((format!("{path}.agent"), one.as_str())),
@@ -530,5 +418,201 @@ impl ProcessDefinition {
             }
         }
         refs
+    }
+}
+
+/// A process's work laid out once (see [`ProcessDefinition::tree`]): every phase and
+/// activity depth first in YAML order, indexed by key, the producers of deliverables
+/// indexed by deliverable and by the phase or checkpoint they belong to, and the phases
+/// and checkpoints each phase and checkpoint comes after.
+pub struct WorkTree<'a> {
+    def: &'a ProcessDefinition,
+    items: Vec<WorkItem<'a>>,
+    by_key: HashMap<&'a str, usize>,
+    /// The leaves in process order, then the checkpoints.
+    producers: Vec<Producer<'a>>,
+    by_deliverable: HashMap<&'a str, (usize, &'a Deliverable)>,
+    /// Producer positions by the phase or checkpoint `needs` orders them by.
+    by_step: HashMap<&'a str, Vec<usize>>,
+    upstream: HashMap<&'a str, BTreeSet<&'a str>>,
+    none: BTreeSet<&'a str>,
+}
+
+impl<'a> WorkTree<'a> {
+    fn new(def: &'a ProcessDefinition) -> Self {
+        fn below<'a>(
+            out: &mut Vec<WorkItem<'a>>,
+            phase: &'a Phase,
+            parent: &WorkItem<'a>,
+            activities: &'a [Activity],
+        ) {
+            for (index, activity) in activities.iter().enumerate() {
+                let mut position = parent.position.clone();
+                position.push(index);
+                let mut ancestors = parent.ancestors.clone();
+                ancestors.push(parent.work);
+                let item = WorkItem {
+                    position,
+                    phase,
+                    work: &activity.work,
+                    ancestors,
+                    required: parent.required && activity.required,
+                };
+                out.push(item.clone());
+                below(out, phase, &item, &activity.activities);
+            }
+        }
+        let mut items = Vec::new();
+        for (index, phase) in def.phases.iter().enumerate() {
+            let item = WorkItem {
+                position: vec![index],
+                phase,
+                work: &phase.work,
+                ancestors: Vec::new(),
+                required: true,
+            };
+            items.push(item.clone());
+            below(&mut items, phase, &item, &phase.activities);
+        }
+        let mut by_key = HashMap::with_capacity(items.len());
+        for (index, item) in items.iter().enumerate() {
+            by_key.entry(item.work.key.as_str()).or_insert(index);
+        }
+        let producers: Vec<Producer<'a>> = items
+            .iter()
+            .filter(|item| item.work.is_leaf())
+            .cloned()
+            .map(Producer::Work)
+            .chain(def.checkpoints.iter().map(Producer::Checkpoint))
+            .collect();
+        let mut by_deliverable = HashMap::new();
+        let mut by_step: HashMap<&str, Vec<usize>> = HashMap::new();
+        for (index, producer) in producers.iter().enumerate() {
+            by_step.entry(producer.step()).or_default().push(index);
+            for deliverable in producer.deliverables() {
+                by_deliverable
+                    .entry(deliverable.key.as_str())
+                    .or_insert((index, deliverable));
+            }
+        }
+        let needs: HashMap<&str, &[String]> = def
+            .phases
+            .iter()
+            .map(|p| (p.key.as_str(), p.needs.as_slice()))
+            .chain(
+                def.checkpoints
+                    .iter()
+                    .map(|c| (c.key.as_str(), c.needs.as_slice())),
+            )
+            .collect();
+        let upstream = needs
+            .keys()
+            .map(|&step| {
+                let mut found = BTreeSet::new();
+                let mut frontier = vec![step];
+                while let Some(current) = frontier.pop() {
+                    for need in needs.get(current).copied().unwrap_or_default() {
+                        if found.insert(need.as_str()) {
+                            frontier.push(need.as_str());
+                        }
+                    }
+                }
+                found.remove(step);
+                (step, found)
+            })
+            .collect();
+        Self {
+            def,
+            items,
+            by_key,
+            producers,
+            by_deliverable,
+            by_step,
+            upstream,
+            none: BTreeSet::new(),
+        }
+    }
+
+    pub fn definition(&self) -> &'a ProcessDefinition {
+        self.def
+    }
+
+    /// Every phase and activity, depth first in YAML order: a phase, then its
+    /// activities, each followed by its own.
+    pub fn work(&self) -> &[WorkItem<'a>] {
+        &self.items
+    }
+
+    /// The phases and activities without activities of their own: the work people
+    /// finish, skip or reopen, and the only one that produces deliverables.
+    pub fn leaves(&self) -> impl Iterator<Item = &WorkItem<'a>> {
+        self.items.iter().filter(|item| item.work.is_leaf())
+    }
+
+    /// A phase or an activity at any depth, by key.
+    pub fn item(&self, key: &str) -> Option<&WorkItem<'a>> {
+        self.by_key.get(key).map(|&index| &self.items[index])
+    }
+
+    /// Every producer of deliverables: the leaves in process order, then the
+    /// checkpoints.
+    pub fn producers(&self) -> &[Producer<'a>] {
+        &self.producers
+    }
+
+    /// Every deliverable, with what produces it.
+    pub fn deliverables(&self) -> impl Iterator<Item = (&Producer<'a>, &'a Deliverable)> {
+        self.producers
+            .iter()
+            .flat_map(|producer| producer.deliverables().iter().map(move |d| (producer, d)))
+    }
+
+    /// The leaf or checkpoint producing a deliverable.
+    pub fn producer(&self, deliverable: &str) -> Option<&Producer<'a>> {
+        self.by_deliverable
+            .get(deliverable)
+            .map(|&(index, _)| &self.producers[index])
+    }
+
+    /// The name people know a deliverable or expected document by; its key when unknown.
+    pub fn document_name<'k>(&self, key: &'k str) -> &'k str
+    where
+        'a: 'k,
+    {
+        self.by_deliverable
+            .get(key)
+            .map(|(_, d)| d.name.as_str())
+            .or_else(|| {
+                self.def
+                    .expected
+                    .iter()
+                    .find(|e| e.key == key)
+                    .map(|e| e.name.as_str())
+            })
+            .map_or(key, str::trim)
+    }
+
+    /// Phases and checkpoints reachable upstream of a phase or checkpoint through
+    /// `needs`, excluding itself; none for an unknown key.
+    pub fn upstream(&self, step: &str) -> &BTreeSet<&'a str> {
+        self.upstream.get(step).unwrap_or(&self.none)
+    }
+
+    /// What produces the deliverables a leaf works from when it declares no `inputs`:
+    /// the other leaves of its phase, whatever their depth, those of every phase it
+    /// comes after through `needs`, directly or not, and the checkpoints on the way, in
+    /// process order. Never the leaf itself: its own deliverables are its output.
+    pub fn upstream_producers(&self, leaf: &WorkItem<'a>) -> impl Iterator<Item = &Producer<'a>> {
+        let phase = leaf.phase.key.as_str();
+        let mut positions: Vec<usize> = std::iter::once(phase)
+            .chain(self.upstream(phase).iter().copied())
+            .flat_map(|step| self.by_step.get(step).into_iter().flatten().copied())
+            .filter(|&index| match &self.producers[index] {
+                Producer::Work(item) => item.work.key != leaf.work.key,
+                Producer::Checkpoint(_) => true,
+            })
+            .collect();
+        positions.sort_unstable();
+        positions.into_iter().map(|index| &self.producers[index])
     }
 }

@@ -302,6 +302,9 @@ pub struct ProcessFolders {
     pub checkpoints: BTreeMap<String, Uuid>,
 }
 
+// Stored, a leaf that got activities keeps its inputs and deliverables folders with
+// their documents, so nothing filed there is orphaned; `corpus::live` serves them as
+// None while it is a parent, and they serve again if it becomes a leaf once more.
 #[derive(Clone, Serialize, Deserialize, ToSchema)]
 pub struct WorkFolders {
     pub folder_id: Uuid,
