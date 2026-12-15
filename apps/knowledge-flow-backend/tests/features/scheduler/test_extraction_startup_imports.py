@@ -32,9 +32,13 @@ _CHILD_STARTUP = """
 import json, sys
 from knowledge_flow_backend.application_context import ApplicationContext
 from knowledge_flow_backend.common.config_loader import load_configuration
+from knowledge_flow_backend.common.structures import InMemoryVectorStorage
 from knowledge_flow_backend.core.processing_pipeline_manager import ProcessingPipelineManager
 
-ApplicationContext(load_configuration())
+# The vector store is irrelevant here, and chroma is an optional extra CI also runs without.
+config = load_configuration()
+config.storage.vector_store = InMemoryVectorStorage(type="in_memory")
+ApplicationContext(config)
 ProcessingPipelineManager.create_with_default(ApplicationContext.get_instance(), include_output=False)
 print(json.dumps(sorted(m for m in sys.modules if m.split(".")[0] in {heavy})))
 """
