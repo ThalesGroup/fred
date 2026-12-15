@@ -1364,10 +1364,10 @@ def _prepare_and_render(
     An unusable picture is left out (the renderer reports it), never fatal."""
     images = {}
     for document_id, raw in prefetched.items():
-        if isinstance(raw, Exception):
+        if not isinstance(raw, bytes):
             continue
         try:
-            images[document_id] = prepare_picture(raw)  # type: ignore[arg-type]
+            images[document_id] = prepare_picture(raw)
         except NotAnImageError:
             continue
     result = render_deck(

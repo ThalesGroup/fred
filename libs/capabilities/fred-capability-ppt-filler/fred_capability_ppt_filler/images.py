@@ -17,7 +17,7 @@
 from __future__ import annotations
 
 import io
-from typing import Tuple
+from typing import Tuple, cast
 
 from PIL import Image, UnidentifiedImageError
 
@@ -85,13 +85,14 @@ def has_transparency(image_bytes: bytes) -> bool:
     try:
         with open_picture(image_bytes) as image:
             if "A" in image.getbands():
-                return image.getchannel("A").getextrema()[0] < 255
-            if "transparency" in image.info:
+                alpha = image.getchannel("A")
+            elif "transparency" in image.info:
                 alpha = image.convert("RGBA").getchannel("A")
-                return alpha.getextrema()[0] < 255
+            else:
+                return False
+            return cast(tuple[int, int], alpha.getextrema())[0] < 255
     except (OSError, ValueError):
         return False
-    return False
 
 
 def fit_inside_box(

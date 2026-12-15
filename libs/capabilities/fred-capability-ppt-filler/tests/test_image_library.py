@@ -57,12 +57,14 @@ from fred_sdk.contracts.capability import (
 )
 from fred_sdk.contracts.capability.preparation import (
     PreparationAsset,
+    PreparationAssetReader,
     PreparationContext,
     PreparationWork,
 )
 from fred_sdk.contracts.runtime import RuntimeServices
 from port_fakes import FakeWorkspace
 from pptx import Presentation
+from pptx.shapes.picture import Picture
 
 
 def _jpeg() -> bytes:
@@ -208,7 +210,9 @@ async def test_an_unreadable_agent_zip_leaves_its_valid_template_ready(monkeypat
         capability_mod, "convert_office_bytes_to_pdf", AsyncMock(return_value=None)
     )
     result = await PptBuilderCapability().prepare(
-        PreparationContext(work=work, assets=assets, artifacts=artifacts)
+        PreparationContext(
+            work=work, assets=cast(PreparationAssetReader, assets), artifacts=artifacts
+        )
     )
 
     assert result.reference.endswith("inventory.json")
@@ -233,7 +237,7 @@ class _Bound:
     def has_result(self, capability_id: str) -> bool:
         return capability_id == self.key
 
-    def settings(self, capability_id: str) -> dict:
+    def settings(self, capability_id: str) -> dict[str, object]:
         return {}
 
     async def read_result(self, capability_id: str) -> Optional[bytes]:
@@ -336,7 +340,7 @@ async def test_build_places_a_library_image_by_its_path(monkeypatch):
         shape
         for slide in deck.slides
         for shape in slide.shapes
-        if shape.shape_type == 13  # MSO_SHAPE_TYPE.PICTURE
+        if isinstance(shape, Picture)
     ]
     assert pictures
 
@@ -497,7 +501,7 @@ async def test_a_pictogram_is_fitted_whole_and_a_photo_fills_its_frame(
     )
     assert not result.is_error, text
     deck = Presentation(io.BytesIO(workspace.writes[-1]["content"]))
-    (shape,) = [s for sl in deck.slides for s in sl.shapes if s.shape_type == 13]
+    (shape,) = [s for sl in deck.slides for s in sl.shapes if isinstance(s, Picture)]
     cropped = any(
         (shape.crop_left, shape.crop_right, shape.crop_top, shape.crop_bottom)
     )
@@ -524,7 +528,7 @@ async def test_edit_keeps_library_picture_after_a_replacement(monkeypatch):
     def build(color: tuple[int, int, int]):
         bound = _Bound(library=_zip({"logo.png": _rgba_square(255, color)}))
         return next(
-            tool.coroutine
+            cast(Any, tool).coroutine
             for tool in build_builder_tools(
                 _ctx(bound, workspace=workspace), load, inventory
             )
@@ -547,7 +551,7 @@ async def test_edit_keeps_library_picture_after_a_replacement(monkeypatch):
         shape
         for slide in deck.slides
         for shape in slide.shapes
-        if shape.shape_type == 13
+        if isinstance(shape, Picture)
     ]
     with Image.open(io.BytesIO(shape.image.blob)) as image:
         assert image.convert("RGB").getpixel((0, 0)) == (255, 0, 0)
