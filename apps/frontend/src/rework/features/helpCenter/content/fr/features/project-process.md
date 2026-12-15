@@ -59,8 +59,10 @@ phase liste ses activités en petites cartes : numéro, nom et une icône d'éta
 celles qui se suivent sont l'une sous l'autre, celles menées en parallèle côte
 à côte, et une activité qui en regroupe d'autres les montre dans sa carte. Le
 survol d'une petite carte affiche le nom complet. Cliquez une phase ou une
-petite carte : son détail s'affiche sous les phases, avec en haut son chemin
-(groupe, phase, activités au-dessus d'elle), dont chaque étape se clique. Les
+petite carte : son détail s'affiche sous les phases, avec en haut son chemin :
+le groupe, simple repère, puis la phase et les activités au-dessus d'elle, qui
+s'ouvrent d'un clic. Le détail d'une activité montre ses propres consignes ;
+celles de la phase et du groupe sont sur leur détail. Les
 activités y sont précédées de leur numéro (1.2, 1.2.1). Une activité qui en
 regroupe d'autres montre leurs cartes à l'intérieur de la sienne ; son état
 vient d'elles et elle n'a pas de bouton. Les consignes d'un groupe

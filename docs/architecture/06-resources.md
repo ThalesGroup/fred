@@ -133,7 +133,10 @@ phases the level below (`3`, `3.1`, `3.1.2`). A group's phases must be convex
 in the flow: no phase outside it lies downstream of one of its phases and
 upstream of another, else the group cannot be drawn as one frame; a checkpoint
 in that span belongs to the group's frame, and one inside two groups' spans is
-refused. An empty group is an error, since it would frame nothing and take no
+refused. Groups also follow one another as blocks: one comes after another when
+one of its phases or framed checkpoints has a member of the other upstream, and
+two groups each after the other are refused (`group_order_cycle`). A phase in a
+`needs` cycle is left to the cycle error. An empty group is an error, since it would frame nothing and take no
 number; group phases written apart in the YAML only warn, as numbers would then
 jump. A group gets no folder nor Wiki page: the numbers already sort its phases
 together, and the project's content keeps one level per phase, so moving a phase
@@ -255,7 +258,11 @@ page shows one calendar.
 The project MCP offers `read_process_state`, the light view with numbers,
 statuses, `after` orders, inputs and deliverables, and `read_process_element`:
 one group, phase, activity, checkpoint or role in full, with its guidance, the
-guidance of the process and of what holds it (a phase's group included), its owner, contributor or deciding roles,
+guidance of the process and of what holds it (a phase's group included). The
+interface shows an element's own guidance only, a phase adding its group's: its
+path leads to the rest, where an agent, which cannot navigate, gets the chain in
+one read. It reads keys before numbers, so a group number never hides a phase
+keyed with digits. The tool also returns its owner, contributor or deciding roles,
 and its inputs, deliverables and children.
 
 An agent with the project process capability files a deliverable the same way as

@@ -58,7 +58,9 @@ cards: number, name and a status icon; those that follow one another stand one
 below the other, those run in parallel side by side, and an activity that
 holds others shows them in its card. Hovering a small card shows the full
 name. Click a phase or a small card: its detail shows under the phases, with
-its path on top (group, phase, the activities above it), each step clickable.
+its path on top: the group, as a label, then the phase and the activities above
+it, each opening with a click. An activity's detail shows its own guidance; the
+phase's and the group's are on their own detail.
 There, activities are preceded by their number (1.2, 1.2.1). An activity that
 holds others shows their cards inside its own; its state comes from them and
 it has no button. A group's guidance shows with each of its phases. A phase without activities shows its own work

@@ -90,7 +90,8 @@ Behavior changes:
   follow one another; a phase joins with `group`. A group takes one number and its
   phases the level below (`3`, `3.1`, `3.1.2`); it orders nothing, has no folder or
   Wiki page, and frames the checkpoints between its phases. An empty group, an unknown
-  group or a phase outside the group standing between two of its phases is an error;
+  group, a phase outside the group standing between two of its phases, or two groups
+  each coming after the other is an error;
   group phases written apart in the YAML only warn. `read_process_element` reads a
   group by key or number, and a phase's guidance chain includes its group's.
 - The project process graph shows each phase's activities as small cards (number,
