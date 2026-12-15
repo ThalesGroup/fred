@@ -271,6 +271,7 @@ async def test_search_finds_an_image_by_its_description_not_only_its_name():
 async def test_search_without_a_match_says_so_and_forbids_made_up_ids():
     answer = await _search_tool(_ctx(_Bound())).coroutine(query="drapeau belge")
     assert "No image matches" in answer and "never make up" in answer
+    assert "tell the user" in answer
 
 
 def test_search_ranks_the_name_first_and_ignores_short_words():
@@ -691,5 +692,5 @@ async def test_a_partial_match_says_which_words_found_nothing():
     bound = _Bound(descriptions=DESCRIBED)
     answer = await _search_tool(_ctx(bound)).coroutine(query="cadenas belge")
     note, listed = answer.split("\n", 1)
-    assert "No image matches 'belge'" in note
+    assert "No image matches 'belge'" in note and "tell the user" in note
     assert json.loads(listed)[0]["name"] == "pictos/securite"

@@ -1490,7 +1490,8 @@ def build_search_images_tool(library: ImageLibrary) -> BaseTool:
         if not found:
             return (
                 f"No image matches '{query}'. Try other words, in French or English, or "
-                "build without this image; never make up an image id."
+                "build without this image; never make up an image id. In your final "
+                f"answer, tell the user the image library has no image of '{query}'."
             )
         listed = json.dumps(
             [
@@ -1506,10 +1507,13 @@ def build_search_images_tool(library: ImageLibrary) -> BaseTool:
         # A partial match must not pass for the image asked for.
         missing = unmatched_words(found[0], query)
         if missing:
+            words = ", ".join(repr(w) for w in missing)
             return (
-                f"No image matches {', '.join(repr(w) for w in missing)}: these only "
-                "match the other words. Use one only if it fits, else build without "
-                "it or ask the user.\n" + listed
+                f"No image matches {words}: these only match the other words. Use one "
+                "only if it fits, else build without it or ask the user; never pass "
+                "another image off as the one asked for. If you build without it, tell "
+                f"the user in your final answer that the image library has no {words}."
+                "\n" + listed
             )
         return listed
 
