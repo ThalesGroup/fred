@@ -7,7 +7,7 @@ make install-wtf
 ```
 
 You can also run the version in the current checkout with
-`uv run --no-project --with ./scripts/wtf wtf <command>`.
+`uv run --no-project --with-editable ./scripts/wtf wtf <command>`.
 
 ## Prepare and run a worktree
 
