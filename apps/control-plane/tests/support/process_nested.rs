@@ -487,6 +487,172 @@ async fn process_nested_work_is_laid_out_and_read_by_agents() {
     assert!(kept);
 }
 
+/// Phases 2.1 and 2.2 in group 2 with the checkpoint between them; 1 and 3 stand alone.
+const GROUPED: &str = "schema: 2
+key: grouped
+name: Grouped
+guidance: Respect the client's vocabulary.
+roles:
+  - { key: lead, name: Lead }
+groups:
+  - key: prepare
+    name: Prepare bid
+    guidance: One team, one voice.
+phases:
+  - key: qualify
+    name: Qualify
+    deliverables: [{ key: decision, name: Decision }]
+  - key: baseline
+    name: Baseline
+    group: prepare
+    needs: [qualify]
+    activities:
+      - { key: solution, name: Solution, deliverables: [{ key: archi, name: Architecture file }] }
+  - key: define
+    name: Define
+    group: prepare
+    needs: [bko]
+    deliverables: [{ key: offer, name: Offer }]
+  - key: submit
+    name: Submit
+    needs: [define]
+    deliverables: [{ key: receipt, name: Receipt }]
+checkpoints:
+  - { key: bko, name: Bid kick-off, needs: [baseline], by: lead }
+";
+
+/// A group numbers its phases below its own number, in folders and pages that stay
+/// flat; an agent reads the group by key or number, a phase and the checkpoint between
+/// its phases carry the group's guidance, and the state lists it. Disposable database only.
+#[tokio::test]
+#[ignore = "needs disposable Postgres"]
+async fn process_groups_number_phases_and_are_read_by_agents() {
+    let pool = super::environment::database::database().await;
+    let (_, _, project) = spaces(&pool).await;
+    let identity = IdentityServer::start().await;
+    let app = app(&pool, &identity).await;
+    let associated = request(
+        &app,
+        &identity,
+        Some("editor"),
+        "POST",
+        &format!("/spaces/{project}/process"),
+        json!({"source": {"yaml": GROUPED}, "role_assignments": {"lead": ["editor"]}}),
+    )
+    .await;
+    assert_eq!(associated.0, 201, "{associated:?}");
+
+    // No folder for the group: its phases stay at the top, numbered within it.
+    let work = associated.1["folders"]["work"].clone();
+    for (key, name) in [
+        ("qualify", "1 Qualify"),
+        ("baseline", "2.1 Baseline"),
+        ("define", "2.2 Define"),
+        ("submit", "3 Submit"),
+    ] {
+        assert_eq!(
+            folder(&pool, project, &work[key]["folder_id"]).await,
+            (name.into(), None),
+            "{key}"
+        );
+    }
+    assert_eq!(
+        folder(&pool, project, &work["solution"]["folder_id"]).await,
+        (
+            "2.1.1 Solution".into(),
+            Some(uuid(&work["baseline"]["folder_id"]))
+        )
+    );
+
+    let (session, template) = (Uuid::new_v4(), Uuid::new_v4());
+    let agent = crate::reviewed_agent(
+        &pool,
+        project,
+        Some(template),
+        "native",
+        "editor",
+        json!({}),
+    )
+    .await;
+    sqlx::query("insert into session_metadata (session_id,user_id,space_id,agent_instance_id,template_id,runtime_id,agent_display_name,agent_configuration_revision) values ($1,$2,$3,$4,$5,'native','Assistant',1)")
+        .bind(session).bind("editor").bind(project).bind(agent).bind(template).execute(&pool).await.unwrap();
+    let transport = [
+        ("host", "control-plane-backend:8222".into()),
+        ("accept", "application/json, text/event-stream".into()),
+        ("mcp-protocol-version", "2025-03-26".into()),
+    ];
+    let tool = |name: &'static str, arguments: Value| {
+        let app = app.clone();
+        let identity = &identity;
+        let transport = transport.clone();
+        async move {
+            let response = request_with_headers(
+                &app,
+                identity,
+                Some("editor"),
+                "POST",
+                &format!("/spaces/{project}/project-process/mcp?session_id={session}"),
+                json!({"jsonrpc":"2.0","id":1,"method":"tools/call",
+                    "params":{"name": name,"arguments": arguments}}),
+                &transport,
+            )
+            .await;
+            assert_eq!(response.0, 200, "{response:?}");
+            response.1["result"]["structuredContent"].clone()
+        }
+    };
+
+    // The group by key or by number: its guidance, its phases and its checkpoint.
+    for key in ["prepare", "2"] {
+        let group = tool("read_process_element", json!({"key": key})).await;
+        assert_eq!(
+            (&group["kind"], &group["number"], &group["guidance"]),
+            (&json!("group"), &json!("2"), &json!("One team, one voice.")),
+            "{group}"
+        );
+        let phases: Vec<&str> = group["phases"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|phase| phase["number"].as_str().unwrap())
+            .collect();
+        assert_eq!(phases, ["2.1", "2.2"], "{group}");
+        assert_eq!(group["checkpoints"], json!(["bko"]), "{group}");
+    }
+    // An activity of a group's phase carries the process, the group, then the phase.
+    let solution = tool("read_process_element", json!({"key": "2.1.1"})).await;
+    let levels: Vec<(&str, Option<&str>)> = solution["within"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|within| (within["level"].as_str().unwrap(), within["number"].as_str()))
+        .collect();
+    assert_eq!(
+        levels,
+        [("process", None), ("group", Some("2"))],
+        "{solution}"
+    );
+    // The checkpoint between its phases stands in the group too.
+    let bko = tool("read_process_element", json!({"key": "bko"})).await;
+    assert!(
+        bko["within"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|within| within["level"] == "group" && within["number"] == "2"),
+        "{bko}"
+    );
+    // The state lists the group with its phases.
+    let state = tool("read_process_state", json!({})).await;
+    assert_eq!(
+        state["groups"],
+        json!([{"number": "2", "key": "prepare", "name": "Prepare bid",
+            "phases": ["2.1", "2.2"], "checkpoints": ["bko"]}]),
+        "{state}"
+    );
+    assert_eq!(state["numbers"]["2.1.1"], "solution", "{state}");
+}
+
 /// Instance maps written before nested work (`phases` and `activities`) merge into
 /// `work` once, a key shared by both stops the migration instead of losing an entry,
 /// and a `context` becomes `guidance` with a new revision for each text it changes,

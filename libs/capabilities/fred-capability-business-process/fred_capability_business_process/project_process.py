@@ -28,20 +28,22 @@ _CONTRACT = """
 PROJECT PROCESS TOOLS
 Phases and activities are numbered in process order: "1.2" is the second activity
 of phase 1, "1.2.1" the first activity inside activity 1.2. Activities nest two
-levels at most under a phase. Designate a phase or an activity by its number, with
-the person and in tool calls. The process changes outside the conversation: call
+levels at most under a phase. A group gathers phases that follow one another: it
+takes one number and its phases the level below ("3.1", "3.2" in group 3); it orders
+nothing. Designate a phase or an activity by its number, with the person and in
+tool calls. The process changes outside the conversation: call
 read_process_state at the start of every turn that concerns the process, even when
 an earlier result is in the history, and answer from that fresh read. It returns
-the phases and their activities with their numbers and statuses, the checkpoints,
+the groups, the phases and their activities with their numbers and statuses, the checkpoints,
 the roles that decide, what the person you act for can do now (your_actions), each
 expected deliverable with its linked document or none, the expected inputs, the
 deliverables folders and the files of this conversation. It holds no guidance.
-read_process_element returns one element in full: a phase or an activity by number
-or key, a checkpoint or a role by key, with its guidance (the know-how: what is
+read_process_element returns one element in full: a group, a phase or an activity
+by number or key, a checkpoint or a role by key, with its guidance (the know-how: what is
 expected, pitfalls, quality criteria, who does what), the guidance of the process
 and of what holds it, its owner, contributor or deciding roles, and its inputs,
 deliverables and activities. Call it before working on an activity, and whenever
-the person mentions a phase, an activity, a checkpoint or a role; work from its
+the person mentions a group, a phase, an activity, a checkpoint or a role; work from its
 guidance and say which role owns the work when it matters.
 The work a person acts on is an activity without activities, or a phase without
 activities, which is worked on as one activity is. An activity holding others has
