@@ -107,10 +107,20 @@
   color: var(--tertiary);
 }
 
+.gridArea {
+  display: flex;
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
 /* The only scroll area: headings and the workbook header row stay frozen in it. */
 .gridScroll {
   flex: 1;
   background-color: var(--surface-container);
+  min-width: 0;
   min-height: 0;
   overflow: auto;
 }
@@ -124,8 +134,18 @@
   font-variant-numeric: tabular-nums;
 }
 
+.grid.columnMeasure {
+  position: absolute;
+  visibility: hidden;
+  inset: 0 auto auto 0;
+  width: max-content;
+  table-layout: auto;
+  pointer-events: none;
+}
+
 .grid th,
 .grid td {
+  --sheet-cell-block-borders: 1px;
   box-sizing: border-box;
   border-right: 1px solid var(--outline-muted);
   border-bottom: 1px solid var(--outline-muted);
@@ -196,6 +216,105 @@
   height: var(--spacing-l);
 }
 
+.colHead {
+  position: relative;
+}
+
+.resizeHandle {
+  position: absolute;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  touch-action: none;
+}
+
+.columnResizeHandle {
+  cursor: col-resize;
+  inset: 0 0 0 auto;
+  width: var(--spacing-s);
+}
+
+.rowResizeHandle {
+  cursor: row-resize;
+  inset: auto 0 0;
+  height: var(--spacing-xs);
+}
+
+.fitSheetHandle {
+  cursor: pointer;
+  inset: 0;
+}
+
+.fitSheetHandle::before {
+  position: absolute;
+  right: var(--spacing-2xs);
+  bottom: var(--spacing-2xs);
+  border: var(--spacing-2xs) solid transparent;
+  border-right-color: var(--outline);
+  border-bottom-color: var(--outline);
+  content: "";
+}
+
+.fitSheetHandle:is(:hover, :focus-visible)::before {
+  border-right-color: var(--primary);
+  border-bottom-color: var(--primary);
+}
+
+.fitStatus {
+  display: grid;
+  position: absolute;
+  place-content: center;
+  z-index: 4;
+  cursor: progress;
+  inset: 0;
+  background-color: var(--surface-container);
+}
+
+.resizeHandle:is(:hover, :focus-visible, [data-dragging])::after {
+  position: absolute;
+  inset: 0;
+  content: "";
+}
+
+.columnResizeHandle::after {
+  border-right: 2px solid var(--primary);
+}
+
+.rowResizeHandle::after {
+  border-bottom: 2px solid var(--primary);
+}
+
+.resizeHandle:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: -2px;
+}
+
+.resizeGuide {
+  position: absolute;
+  visibility: hidden;
+  z-index: 3;
+  pointer-events: none;
+}
+
+.resizeGuide[data-axis="column"] {
+  visibility: visible;
+  inset: 0 auto 0 0;
+  border-right: 1px solid var(--primary);
+}
+
+.resizeGuide[data-axis="row"] {
+  visibility: visible;
+  inset: 0 0 auto;
+  border-bottom: 1px solid var(--primary);
+}
+
+.rowSizedText {
+  display: block;
+  max-height: calc(var(--sheet-row-height) - 2 * var(--spacing-3xs) - var(--sheet-cell-block-borders));
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .grid .headerRow th {
   background-color: var(--surface-container-high);
   font: var(--font-body-small-emphasized);
@@ -210,6 +329,7 @@
 
 .grid .totals td,
 .grid .totals th {
+  --sheet-cell-block-borders: 2px;
   border-top: 1px solid var(--outline);
   font: var(--font-body-small-emphasized);
 }

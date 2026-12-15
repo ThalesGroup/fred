@@ -139,6 +139,284 @@ describe("SpreadsheetPane", () => {
     expect(cells('th[scope="row"]')).toEqual(["1", "2", "3", "4"]);
   });
 
+  it("resizes one column and one row independently and keeps both when switching sheets", async () => {
+    await render();
+    const table = container.querySelector("table")!;
+    const widths = () =>
+      [...container.querySelectorAll<HTMLTableColElement>("col")].slice(1).map((col) => col.style.width);
+    const original = widths();
+    const originalTableWidth = parseFloat(table.style.width);
+    vi.spyOn(table, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, originalTableWidth * 8, 160));
+    const handle = table.querySelector<HTMLButtonElement>('[data-resize-axis="column"][data-resize-index="1"]')!;
+    handle.setPointerCapture = vi.fn();
+    const pointer = (target: HTMLButtonElement, type: string, clientX = 0, clientY = 0) =>
+      act(async () => {
+        target.dispatchEvent(
+          new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: 1, clientX, clientY }),
+        );
+      });
+
+    await pointer(handle, "pointerdown", 120);
+    await pointer(handle, "pointermove", 200);
+    const resized = [...original];
+    resized[1] = `${parseFloat(original[1]) + 10}ch`;
+    expect(container.querySelector("[data-axis=column]")).not.toBeNull();
+    expect(widths()).toEqual(original);
+
+    await pointer(handle, "pointercancel", 200);
+    expect(widths()).toEqual(original);
+    expect(container.querySelector("[data-axis=column]")).toBeNull();
+    await pointer(handle, "pointerdown", 120);
+    await pointer(handle, "pointermove", 200);
+    await pointer(handle, "pointerup", 200);
+    expect(widths()).toEqual(resized);
+    expect(table.style.width).toBe(`${originalTableWidth + 10}ch`);
+
+    const rowHandle = container.querySelector<HTMLButtonElement>('[data-resize-axis="row"][data-resize-index="2"]')!;
+    const row = rowHandle.closest("tr")!;
+    vi.spyOn(row, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 400, 24));
+    rowHandle.setPointerCapture = vi.fn();
+    await pointer(rowHandle, "pointerdown", 10, 70);
+    await pointer(rowHandle, "pointermove", 10, 102);
+    expect(container.querySelector("[data-axis=row]")).not.toBeNull();
+    expect(row.style.height).toBe("");
+    await pointer(rowHandle, "pointerup", 10, 102);
+    expect(row.style.height).toBe("56px");
+    expect(row.nextElementSibling?.getAttribute("style")).toBeNull();
+
+    const [budget, detail] = container.querySelectorAll<HTMLButtonElement>('[role="tab"]');
+    await act(async () => detail.click());
+    expect(widths()).toHaveLength(1);
+    expect(container.querySelector("tbody tr")?.getAttribute("style")).toBeNull();
+    await act(async () => budget.click());
+    expect(widths()).toEqual(resized);
+    expect(container.querySelector<HTMLTableRowElement>("tbody tr")?.style.height).toBe("56px");
+  });
+
+  it("resizes the selected column from its keyboard handle without changing the selection", async () => {
+    await render();
+    await act(async () => container.querySelector<HTMLElement>('[data-cell="2:1"]')!.click());
+    const cell = container.querySelector<HTMLTableColElement>("col:nth-child(3)")!;
+    const initial = cell.style.width;
+    const handle = container.querySelector<HTMLButtonElement>('[data-resize-axis="column"][data-resize-index="1"]')!;
+    expect(handle.tabIndex).toBe(0);
+    handle.focus();
+
+    await act(async () => handle.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true })));
+    expect(cell.style.width).toBe(`${parseFloat(initial) + 2}ch`);
+    expect(cells("output")).toEqual(["B2"]);
+    expect(document.activeElement).toBe(handle);
+  });
+
+  it("reaches the dividers of rows and columns covered by merges using the keyboard", async () => {
+    state.load = {
+      status: "ready",
+      preview: {
+        version: 1,
+        sheets: [
+          {
+            name: "Merged",
+            columns: Array.from({ length: 2 }, () => ({ header: "", type: "text" as const })),
+            has_header: false,
+            rows: [["Merged across two rows"], [], ["Another merge"]],
+            row_count: 3,
+            totals: null,
+            layout: {
+              merges: [
+                [1, 0, 2, 1],
+                [3, 0, 3, 1],
+              ],
+              styles: {},
+              column_widths: [14, 14],
+              row_heights: {},
+            },
+          },
+        ],
+      },
+    };
+    await render();
+    const handle = (axis: "row" | "column", index: number) =>
+      container.querySelector<HTMLButtonElement>(`[data-resize-axis="${axis}"][data-resize-index="${index}"]`)!;
+    const jump = async (target: HTMLButtonElement, key: string) => {
+      target.focus();
+      await act(async () => target.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, shiftKey: true })));
+    };
+
+    expect(handle("row", 2).tabIndex).toBe(-1);
+    await jump(handle("row", 1), "ArrowDown");
+    expect(document.activeElement).toBe(handle("row", 2));
+    await jump(handle("column", 0), "ArrowRight");
+    expect(document.activeElement).toBe(handle("column", 1));
+    expect(cells("output")).toEqual(["A1"]);
+  });
+
+  it("fits a column to its widest line while leaving a multi-column merge out of the fit", async () => {
+    state.load = {
+      status: "ready",
+      preview: {
+        version: 1,
+        sheets: [
+          {
+            name: "Notes",
+            columns: Array.from({ length: 2 }, () => ({ header: "", type: "text" as const })),
+            has_header: false,
+            rows: [["A long merged heading"], ["Short\nWidest line", "Other column"]],
+            row_count: 2,
+            totals: null,
+            layout: {
+              merges: [[1, 0, 1, 1]],
+              styles: { "2:0": { wrap: true } },
+              column_widths: [8, 20],
+              row_heights: {},
+            },
+          },
+        ],
+      },
+    };
+    await render();
+    const table = container.querySelector("table")!;
+    vi.spyOn(table, "getBoundingClientRect").mockImplementation(
+      () => new DOMRect(0, 0, parseFloat(table.style.width) * 8, 80),
+    );
+    let measured: string[] = [];
+    const measure = vi.spyOn(HTMLTableElement.prototype, "getBoundingClientRect").mockImplementation(function (
+      this: HTMLTableElement,
+    ) {
+      measured = [...this.querySelectorAll("td, th")].map(text);
+      expect(this.querySelector("td")?.style.whiteSpace).toBe("pre-wrap");
+      return new DOMRect(0, 0, 90, 20);
+    });
+    try {
+      const handle = table.querySelector('[data-resize-axis="column"][data-resize-index="0"]')!;
+      await act(async () => handle.dispatchEvent(new MouseEvent("dblclick", { bubbles: true })));
+      expect(measured).toEqual(["Short\nWidest line"]);
+      expect(table.querySelectorAll("col")[1].style.width).toBe("11.4ch");
+      expect(table.querySelectorAll("col")[2].style.width).toBe("20ch");
+      expect(container.querySelectorAll("table")).toHaveLength(1);
+    } finally {
+      measure.mockRestore();
+    }
+  });
+
+  it("fits a row to the tallest cell through its keyboard handle", async () => {
+    await render();
+    const range = document.createRange();
+    let textMeasured: string | null = null;
+    vi.spyOn(range, "selectNodeContents").mockImplementation((node) => {
+      textMeasured = node.textContent;
+    });
+    vi.spyOn(range, "getBoundingClientRect").mockImplementation(
+      () => new DOMRect(0, 0, 100, textMeasured === "Rent" ? 1760 : 16),
+    );
+    const createRange = vi.spyOn(document, "createRange").mockReturnValue(range);
+    try {
+      const handle = container.querySelector('[data-resize-axis="row"][data-resize-index="2"]')!;
+      await act(async () => handle.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 0 })));
+      expect(handle.closest("tr")?.style.height).toBe("1760px");
+      expect(cells("output")).toEqual(["A1"]);
+    } finally {
+      createRange.mockRestore();
+    }
+  });
+
+  it("fits the current sheet from the corner, measuring row heights at the new column widths", async () => {
+    await render();
+    const table = container.querySelector("table")!;
+    const widths = () => [...table.querySelectorAll("col")].slice(1).map((col) => col.style.width);
+    const initial = widths();
+    vi.spyOn(table, "getBoundingClientRect").mockImplementation(
+      () => new DOMRect(0, 0, parseFloat(table.style.width) * 8, 160),
+    );
+    const cellWidths = new Map([
+      ["Line", 79],
+      ["Amount", 87],
+      ["Rate", 95],
+      ["Due", 103],
+    ]);
+    const measure = vi.spyOn(HTMLTableElement.prototype, "getBoundingClientRect").mockImplementation(function (
+      this: HTMLTableElement,
+    ) {
+      return new DOMRect(0, 0, cellWidths.get(text(this.querySelector("th"))), 20);
+    });
+    const fitted = ["10ch", "11ch", "12ch", "13ch"];
+    const range = document.createRange();
+    vi.spyOn(range, "getBoundingClientRect").mockImplementation(() => {
+      expect(widths()).toEqual(fitted);
+      return new DOMRect(0, 0, 100, 32);
+    });
+    const createRange = vi.spyOn(document, "createRange").mockReturnValue(range);
+    try {
+      const corner = table.querySelector('[aria-label="capability.spreadsheet.fitSheet"]')!;
+      await act(async () => corner.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 })));
+      expect(widths()).toEqual(initial);
+      await act(async () => corner.dispatchEvent(new MouseEvent("dblclick", { bubbles: true, detail: 2 })));
+      expect(widths()).toEqual(fitted);
+      expect(
+        [...table.querySelectorAll<HTMLTableRowElement>("[data-sheet-row]")].map((row) => row.style.height),
+      ).toEqual(["32px", "32px", "32px", "32px"]);
+      expect(cells("output")).toEqual(["A1"]);
+      const [, detail] = container.querySelectorAll<HTMLButtonElement>('[role="tab"]');
+      await act(async () => detail.click());
+      expect(container.querySelector("tbody tr")?.getAttribute("style")).toBeNull();
+    } finally {
+      measure.mockRestore();
+      createRange.mockRestore();
+    }
+  });
+
+  it("leaves space for text across both kinds of merge when fitting the whole sheet", async () => {
+    state.load = {
+      status: "ready",
+      preview: {
+        version: 1,
+        sheets: [
+          {
+            name: "Merged",
+            columns: Array.from({ length: 2 }, () => ({ header: "", type: "text" as const })),
+            has_header: false,
+            rows: [["Wide heading"], ["Tall\nmerge", "B"], [null, "C"]],
+            row_count: 3,
+            totals: null,
+            layout: {
+              merges: [
+                [1, 0, 1, 1],
+                [2, 0, 3, 0],
+              ],
+              styles: { "2:0": { wrap: true } },
+              column_widths: [14, 14],
+              row_heights: {},
+            },
+          },
+        ],
+      },
+    };
+    await render();
+    const table = container.querySelector("table")!;
+    vi.spyOn(table, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, parseFloat(table.style.width) * 8, 160));
+    const measure = vi.spyOn(HTMLTableElement.prototype, "getBoundingClientRect").mockImplementation(function (
+      this: HTMLTableElement,
+    ) {
+      return new DOMRect(0, 0, text(this.querySelector("td")) === "Wide heading" ? 223 : 20, 20);
+    });
+    const range = document.createRange();
+    let tallCell = false;
+    vi.spyOn(range, "selectNodeContents").mockImplementation((node) => {
+      tallCell = node.textContent === "Tall\nmerge";
+    });
+    vi.spyOn(range, "getBoundingClientRect").mockImplementation(() => new DOMRect(0, 0, 100, tallCell ? 120 : 20));
+    const createRange = vi.spyOn(document, "createRange").mockReturnValue(range);
+    try {
+      const corner = table.querySelector('[aria-label="capability.spreadsheet.fitSheet"]')!;
+      await act(async () => corner.dispatchEvent(new MouseEvent("dblclick", { bubbles: true })));
+      expect([...table.querySelectorAll("col")].slice(1).map((col) => col.style.width)).toEqual(["14ch", "14ch"]);
+      expect(table.querySelector<HTMLTableRowElement>('[data-sheet-row="2"]')?.style.height).toBe("60px");
+      expect(table.querySelector<HTMLTableRowElement>('[data-sheet-row="3"]')?.style.height).toBe("60px");
+    } finally {
+      measure.mockRestore();
+      createRange.mockRestore();
+    }
+  });
+
   it("formats currency, percent and dates in the user's locale and aligns numbers right", async () => {
     await render();
     const first = [...container.querySelectorAll("tbody tr:first-child td")];

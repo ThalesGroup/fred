@@ -63,6 +63,7 @@ function hex(color: string | undefined): string | undefined {
 export function cellCss(style: SpreadsheetCellStyle | undefined): CSSProperties | undefined {
   if (!style) return undefined;
   const border = style.border;
+  const borderWidth = border ? borderWidths[border] : undefined;
   return {
     backgroundColor: hex(style.fill),
     color: hex(style.font_color),
@@ -75,8 +76,9 @@ export function cellCss(style: SpreadsheetCellStyle | undefined): CSSProperties 
     verticalAlign: style.vertical_align === "center" ? "middle" : style.vertical_align,
     whiteSpace: style.wrap === undefined ? undefined : style.wrap ? "pre-wrap" : "nowrap",
     overflowWrap: style.wrap ? "anywhere" : undefined,
-    borderWidth: border ? borderWidths[border] : undefined,
+    borderWidth,
     borderStyle: border ? (border === "dashed" || border === "dotted" ? border : "solid") : undefined,
     borderColor: border ? hex(style.border_color) : undefined,
+    ...(borderWidth === undefined ? {} : { "--sheet-cell-block-borders": `${2 * borderWidth}px` }),
   };
 }

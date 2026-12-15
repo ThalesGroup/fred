@@ -288,8 +288,13 @@ supprimés avec la conversation selon les règles de conservation de votre espac
 
 **L'aperçu** - Le bouton **Aperçu** ouvre une vue en lecture seule à côté de
 la conversation. Il affiche les cellules fusionnées, les couleurs et les
-autres styles des 500 premières lignes de chaque feuille. Téléchargez le
-fichier pour modifier les cellules dans Excel ou voir le reste de la feuille.
+autres styles des 500 premières lignes de chaque feuille. Faites glisser le
+bord droit d'un en-tête de colonne ou le bord inférieur d'un numéro de ligne
+pour le redimensionner. Double-cliquez sur le bord pour ajuster la dimension au
+contenu de l'aperçu. Double-cliquez dans le coin supérieur gauche de la grille
+pour ajuster toutes les colonnes et les lignes de la feuille affichée.
+Téléchargez le fichier pour modifier les cellules dans Excel ou voir le reste
+de la feuille.
 
 **Un exemple** - « Mets ces dépenses dans un fichier Excel avec un titre
 fusionné, une ligne d'en-tête bleue, les montants en euros et le total surligné. »

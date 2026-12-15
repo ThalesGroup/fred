@@ -4483,11 +4483,19 @@ shapes are served locally.
 The spreadsheet card opens a read-only workbook beside the chat. The grid
 uses the workbook's static styles and merged ranges. Its column widths and row
 heights follow the workbook dimensions, with browser text and wrapping metrics.
-A merged cell
-shows its top-left address in the formula bar, and arrow keys move past the
-merged range. The preview shows the first 500 rows of each sheet and any
-computed totals row. Users download the Excel file to work with its native
-cells.
+Drag the right edge of a column heading or the bottom edge of a row heading to
+resize it. A divider follows the pointer, and the new size applies on release.
+A focused handle responds to the arrow keys on its axis. Hold Shift
+with an arrow to reach an adjacent handle. Double-click or press Enter to fit
+the text of the cells in that column or row. Use the same gesture or key on
+the top-left corner to fit the entire current sheet, with row heights measured
+after adjusting column widths. An individual fit uses cells contained within
+that column or row. The entire-sheet fit shares any extra space needed for
+merged cells across the affected columns or rows. Each sheet retains its sizes
+while switching tabs in the same preview. A merged cell shows its top-left
+address in the formula bar, and arrow keys move past the merged range. The
+preview shows the first 500 rows of each sheet and any computed totals row.
+Users download the Excel file to work with its native cells.
 
 ### `WritableDocumentPane` (writable_document capability)
 

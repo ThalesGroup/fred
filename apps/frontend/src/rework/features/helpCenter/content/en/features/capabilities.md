@@ -263,8 +263,11 @@ with the conversation according to your space's retention policy.
 
 **The preview** - The **Preview** button opens a read-only view beside the
 conversation. It shows merged cells, colors and other formatting from the
-workbook for the first 500 rows of each sheet. Download the file to edit the
-cells in Excel or see the rest of the sheet.
+workbook for the first 500 rows of each sheet. Drag the right edge of a column
+heading or the bottom edge of a row number to resize it. Double-click either
+edge to fit the content shown in the preview. Double-click the top-left corner
+of the grid to fit all the columns and rows on the current sheet. Download the
+file to edit the cells in Excel or see the rest of the sheet.
 
 **An example** - "Put these expenses into an Excel file with a merged title,
 a blue header row, amounts in euros and a highlighted total."
