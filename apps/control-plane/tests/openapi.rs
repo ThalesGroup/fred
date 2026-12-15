@@ -257,8 +257,10 @@ fn all_registered_routes_have_a_unique_operation_and_auth_contract() {
         "post /folders",
         "patch /folders/{id}",
         "delete /folders/{id}",
+        "put /folders/{id}/parent",
         "post /folders/{id}/documents",
         "post /folders/{id}/documents/preflight",
+        "post /folders/{id}/documents/copies",
         "get /spaces/{id}/entries",
         "get /spaces/{id}/storage",
         "get /spaces/{id}/document-uploads",
@@ -268,12 +270,19 @@ fn all_registered_routes_have_a_unique_operation_and_auth_contract() {
         "put /document-uploads/{id}/acknowledgment",
         "get /documents/{id}/content",
         "delete /documents/{id}",
+        "patch /documents/{id}",
+        "put /documents/{id}/folder",
+        "get /documents/{id}/versions",
+        "post /documents/{id}/versions",
+        "post /documents/{id}/versions/copies",
+        "get /documents/{id}/versions/{version_id}/content",
         "post /documents/{id}/processing",
         "get /documents/{id}/processing",
         "get /documents/{id}/preview",
         "put /documents/{id}/retrievable",
         "get /document-processing/retrievable/{id}",
         "post /document-processing/retrievable/{id}",
+        "post /document-processing/retrievable/{id}/abandon",
         "get /document-processing/{id}/work",
         "post /document-processing/{id}/claim",
         "post /document-processing/{id}/commit",
@@ -897,7 +906,8 @@ fn document_deletion_is_exposed_without_legacy_metadata_and_ingest_routes() {
         .unwrap();
     assert_eq!(
         document.keys().map(String::as_str).collect::<Vec<_>>(),
-        ["delete"]
+        // An editor renames a document in place; metadata stays read-only otherwise.
+        ["delete", "patch"]
     );
     for status in ["200", "202"] {
         assert_eq!(
