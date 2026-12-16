@@ -117,17 +117,20 @@ for the supported journey and limits.
 
 A business process is one YAML document: roles, phases with the phases or
 checkpoints they follow (`needs`), activities, optional checkpoints between
-phases, and optional completion criteria and final deliverables. Phases and
+phases or between the activities of a phase or an activity, and optional
+completion criteria and final deliverables. Phases and
 activities share one work shape (name, short `description`, Markdown
 `guidance`, `owner` and `contributors` role keys, agent, inputs, deliverables,
-nested `activities`); a phase adds `optional`, an activity `required`.
+nested `activities` and the `checkpoints` between them); a phase adds
+`optional`, an activity `required`.
 Activities nest at most two levels under a phase. Work without activities is a
 leaf, the only thing people act on, a phase included; a parent carries no agent,
 inputs nor deliverables and reads its status from its children. Keys are unique
 across phases, activities and checkpoints. Numbers (`1`, `1.2`, `1.2.1`) come
 from the YAML order and are never stored. An activity's `needs` names activities
 beside it (same parent) that come first: an order shown as "after 1.2", validated
-against cycles, never a lock. `guidance`, also on the process, checkpoints and
+against cycles, never a lock; it may also name a checkpoint beside it, which
+does lock it. `guidance`, also on the process, checkpoints and
 roles, holds the know-how agents read (20,000 characters at most); the light
 state tools leave it out. A process guides people and agents
 and shares progress; checkpoints are the only decisions it records and the only
@@ -151,8 +154,9 @@ draft is saved but cannot be published or applied.
   once started from its card, once a deliverable is linked or once a document
   sits in its deliverables folder, whoever saved it. A parent, phase or
   activity, reads its status from its children: to do while all are, done once
-  every owed child is done or skipped with one done, skipped when all were
-  skipped, in progress otherwise. Nothing changed in a team reaches a project without an explicit
+  every owed child is done or skipped with one done and every checkpoint
+  between its activities is decided, skipped when all were skipped, in progress
+  otherwise. Nothing changed in a team reaches a project without an explicit
   association.
 - `process_event` is the immutable journal. Each decision carries a request id,
   unique per project, so a retried request returns the current state.
@@ -183,6 +187,16 @@ decision only and locks those phases again; the journal and a "decision
 cancelled" Wiki line remain. The process is done once the phases it owes are done (an
 optional phase nobody started is not owed) and every checkpoint is decided.
 
+A phase, or an activity with activities, may hold its own `checkpoints`: the
+same decision, one level down, between its activities. Their `needs` name
+activities beside them; an activity beside them naming one in its `needs`,
+directly or through other activities there, is locked with all its work until
+that checkpoint is decided Go or Go with conditions, and a No-Go stops the
+process. Nothing outside that parent waits for it. Their deliverables get a
+folder of their own under `Decisions` and are upstream of the work after them.
+The UI draws each phase's content with the top-level graph layout, recursively,
+these checkpoints as diamonds on the lines between activities.
+
 `initialize-schema` upgrades stored definitions after the migrations, in one
 idempotent transaction that keeps YAML comments: each former phase `gate`
 becomes a checkpoint after its phase; activity `review_by` and `completion.by`
@@ -198,8 +212,9 @@ instance's folder and Wiki page maps, formerly split by phase and activity, into
 one `work` map keyed like the process.
 
 A leaf receives every deliverable of done work or a decided checkpoint upstream
-(any other leaf of its phase, at any depth, and the phases and checkpoints its
-phase transitively needs, never itself) and every linked expected document. Declared `inputs` narrow that set and require each entry; only they
+(any other leaf of its phase, at any depth, the checkpoints between activities
+it comes after, and the phases and checkpoints its phase transitively needs,
+never itself) and every linked expected document. Declared `inputs` narrow that set and require each entry; only they
 signal a missing input. The `fred-business-process` library computes this once
 for the view, the project MCP tool and the warnings.
 
@@ -242,8 +257,10 @@ page shows one calendar.
 
 The project MCP offers `read_process_state`, the light view with numbers,
 statuses, `after` orders, inputs and deliverables, and `read_process_element`:
-one phase, activity, checkpoint or role in full, with its guidance, the guidance
-of the process and of what holds it. The interface shows an element's own
+one phase, activity, checkpoint (between phases or activities) or role in full,
+with its guidance, the guidance of the process and of what holds it; a phase or
+activity also lists the checkpoints it comes after with their decision and
+conditions (`checkpoints_before`). The interface shows an element's own
 guidance only: its path leads to the rest, where an agent, which cannot
 navigate, gets the chain in one read. The tool also returns its owner,
 contributor or deciding roles,

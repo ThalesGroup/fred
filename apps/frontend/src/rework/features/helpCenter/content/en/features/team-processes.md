@@ -47,7 +47,7 @@ The editor shows the same process in two ways, chosen at the top:
   deliverables of its own, such as minutes, are written in the YAML or with
   the assistant. Decision points are the only decisions the process records,
   and the only thing that holds the work back: until one is decided Go, the
-  phases after it are locked. Phases run in parallel meet at a single
+  work after it is locked. Phases run in parallel meet at a single
   decision point.
 - An activity can hold others, two levels at most under a phase. Each gets a
   number that follows the order of the text: 1 for the first phase, 1.2 for
@@ -62,9 +62,16 @@ The editor shows the same process in two ways, chosen at the top:
   **guidance** holds the whole know-how: what is expected, pitfalls, quality
   criteria. The process and each phase, activity, decision point and role can
   have its own; it stays folded on screen and agents read it before working.
-- A decision between two phases becomes a decision point. A review held
-  during a phase becomes an activity named like the meeting, for example
-  "Business and financial review", with the minutes as its deliverable.
+- A decision between two phases becomes a decision point. A decision a
+  committee takes during a phase, for example a bid kick-off before the
+  writing, becomes a decision point between its activities: it is written in
+  the phase, or in the activity that holds those activities, under
+  `checkpoints`, and the activities after it name it in their `needs`. They
+  stay locked, with all their activities, until its Go. A phase or an activity
+  is done only once its activities are done and those decision points decided.
+- A review that only produces minutes stays an activity named like the
+  meeting, for example "Business and financial review", with the minutes as
+  its deliverable.
 - **YAML**: the full text of the process, for those who prefer writing.
 
 Both stay in sync. If the text contains an error, the view shows the last

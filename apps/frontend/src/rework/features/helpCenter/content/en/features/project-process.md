@@ -49,22 +49,25 @@ by the team does not change it.
 ## Following the process
 
 The process guides the work and shows where it stands. Only one thing holds
-it back: a decision point not yet decided Go locks the phases after it (see
-below). The **Process** tab of the Overview shows the phases in order. Each phase lists its activities as small
-cards: number, name and a status icon; those that follow one another stand one
-below the other, those run in parallel side by side, and an activity that
-holds others shows them in its card. A phase
-still to do shows its status in colour, to stand out at a glance. Click a phase or a small card: its detail shows under the phases, with
-its path on top: the phase and the activities above it, each opening with a
-click. An activity's detail shows its own guidance; the phase's is on its own
-detail.
-There, activities are preceded by their number (1.2, 1.2.1). An activity that
-holds others shows their cards inside its own; its state comes from them and
-it has no button. A phase without activities shows its own work
-directly, as an activity does. When the process names them, a card also shows
-the **owner** and **contributors**, and "After 1.1" for an activity that
-follows another: a suggested order, never a lock. The folded **Guidance**
-opens with a click. For each activity without activities:
+it back: a decision point not yet decided Go locks the work after it (see
+below). The **Process** tab of the Overview shows the phases in order. The
+inside of each phase reads like the process itself: work that follows goes
+from left to right, joined by lines, and work run in parallel stacks in a
+column. Each activity is a card, with "Activity 1.2" above its name and a
+status icon. An activity that holds others shows its status on that line, and
+its activities below, drawn the same way. Cards take the size of their
+content, and a padlock marks locked work. A phase still to do shows its status
+in colour, to stand out at a glance. Click a phase or a card: its detail shows
+under the phases, with its path on top: the phase and the activities above
+it, each opening with a click. An activity's detail shows its own guidance;
+the phase's is on its own detail. There, activities are preceded by their
+number (1.2, 1.2.1). An activity that holds others shows their cards inside
+its own; its state comes from them and it has no button. A phase without
+activities shows its own work directly, as an activity does. When the process
+names them, a card also shows the **owner** and **contributors**, and "After
+1.1" for an activity that follows another: a suggested order, never a lock.
+The folded **Guidance** opens with a click. For each activity without
+activities:
 
 - its state, at the top of the card: **To do**, **In progress**, **Done** or
   **Skipped**. An activity moves to **In progress** by itself, as soon as its
@@ -87,11 +90,14 @@ opens with a click. For each activity without activities:
 A card shows only what exists: an activity without an advised agent or
 deliverable has no empty block. A phase, like an activity that
 holds others, is **Done** once its required activities are done or skipped
-with at least one done, and **Skipped** when all were skipped. An optional
+with at least one done and the decision points between its activities are
+decided, and **Skipped** when all were skipped. An optional
 phase nobody started is not owed.
 
-A review within a phase, for example a meeting to review the proposal, is an
-activity like any other: its deliverable is the minutes.
+A review within a phase that only shares minutes, for example a meeting to
+review the proposal, is an activity like any other: its deliverable is the
+minutes. When a committee decides what comes next there, it is a decision
+point between activities (see below).
 
 ## Decision points
 
@@ -128,6 +134,17 @@ decision and **Reopen the decision**, with a required reason, for the deciders
 and the project **Owner**. Reopening clears the decision, which stays in the
 history, and locks the phases after it again; the Wiki notes that it was
 cancelled.
+
+A decision point can also stand inside a phase, or inside an activity that
+holds others, between its activities: for example a bid kick-off before the
+writing, or a board review before the filing. It is decided the same way. Its
+diamond sits on the line, between the activities it waits for and those that
+follow it, with its name underneath; clicking it opens its detail, with its
+path on top (phase › activity › decision point). Until it is decided **Go** or
+**Go with conditions**, the activities after it are locked, with all their
+activities; a No-Go stops the process. Its deliverables go in its folder under
+**Decisions**, like those of a decision point between phases, and the work
+after it receives them.
 
 The process is done once the phases it owes are done and every decision point
 is decided.

@@ -76,6 +76,18 @@ Behavior changes:
 - A checkpoint may declare its own `deliverables` (its minutes, for one), filed in a
   folder named after it under a top-level `Decisions` folder created on apply, linked
   like an activity's and usable by later phases. A decision no longer takes a document.
+- A phase, or an activity with activities, may declare its own `checkpoints` between
+  its activities, with the same fields: their `needs` name activities beside them, and
+  an activity beside them that names one in its `needs` stays locked, with all its
+  work, until it is decided Go or Go with conditions; a No-Go stops the process. Keys
+  stay unique across the process. A parent is done only once its activities are and
+  its checkpoints are decided. Their deliverables are filed in their own folder under
+  `Decisions` and become inputs of the work after them. `read_process_element` reads a
+  nested checkpoint by key, and a phase or activity lists the checkpoints it comes after
+  with their decision and conditions (`checkpoints_before`). The process assistant
+  proposes one when a committee decides inside a phase; a review that only shares
+  minutes stays an activity. The key is optional and stored data is unchanged: no
+  migration.
 - Activities nest up to two levels under a phase and are numbered from the YAML order
   (`1`, `1.2`, `1.2.1`). Work without activities, a phase included, is what people act
   on; a parent reads its status from its children: done once every owed child is done
@@ -86,8 +98,12 @@ Behavior changes:
   `read_process_element` MCP tool, never by `read_process_state`. Phases and activities
   take an `owner` and `contributors` (role keys), and an activity a `needs` naming the
   activities beside it that come first: an order shown as "after 1.2", never a lock.
-- The project process graph shows each phase's activities as small cards (number,
-  name, status icon) that open them; the detail starts with its clickable path. A phase
+- The project process graph draws each phase's content with the same layout as the
+  top-level graph, recursively: sequential work left to right, parallel work stacked,
+  checkpoints between activities as diamonds on the line. Each activity card reads
+  "Activity 1.2" above its name, sizes to its content and shows a lock while a
+  checkpoint holds it; a parent shows its status there and its own graph below. Cards
+  open the detail, which starts with its clickable path. A phase
   still to do shows its status in the primary colour, and the phase card no longer
   shows a progress bar.
 - A leaf receives every deliverable of done work elsewhere in its phase or of upstream
@@ -104,6 +120,8 @@ Behavior changes:
 - Edit an agent's Engagement: the agent cannot be enabled until a person reviews it.
 - Record a Go with conditions on a checkpoint before its phase is done: the phase's Wiki
   page shows the decision and the following phase loses its lock.
+- In a phase declaring a checkpoint between its activities, the activity after it is
+  locked; record a Go and it can be started.
 
 These are functional acceptance steps, not a record of completed deployed validation.
 

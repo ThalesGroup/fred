@@ -50,25 +50,27 @@ version publiée par l'équipe ne la change pas.
 ## Suivre le processus
 
 Le processus guide le travail et montre où il en est. Une seule chose le
-retient : un point de décision pas encore décidé Go verrouille les phases qui
-le suivent (voir plus bas). L'onglet **Processus** de la Vue d'ensemble montre
-les phases dans l'ordre. Chaque
-phase liste ses activités en petites cartes : numéro, nom et une icône d'état ;
-celles qui se suivent sont l'une sous l'autre, celles menées en parallèle côte
-à côte, et une activité qui en regroupe d'autres les montre dans sa carte. Une phase encore à faire affiche son état en
-couleur, pour se repérer d'un coup d'œil. Cliquez une phase ou une
-petite carte : son détail s'affiche sous les phases, avec en haut son chemin :
-la phase et les activités au-dessus d'elle, qui s'ouvrent d'un clic. Le détail
-d'une activité montre ses propres consignes ; celles de la phase sont sur son
-détail. Les
-activités y sont précédées de leur numéro (1.2, 1.2.1). Une activité qui en
-regroupe d'autres montre leurs cartes à l'intérieur de la sienne ; son état
-vient d'elles et elle n'a pas de bouton. Une phase sans activités affiche directement son propre
-travail, comme une activité. Une carte indique aussi, quand le processus les
-nomme, le **porteur** et les **contributeurs**, et « Après 1.1 » pour une
-activité qui en suit une autre : un ordre conseillé, jamais un verrou. Les
-**Consignes**, repliées, s'ouvrent d'un clic. Pour chaque activité sans
-activités :
+retient : un point de décision pas encore décidé Go verrouille le travail qui
+le suit (voir plus bas). L'onglet **Processus** de la Vue d'ensemble montre
+les phases dans l'ordre. L'intérieur de chaque phase se lit comme le processus
+lui-même : le travail qui se suit va de gauche à droite, relié par des traits,
+et le travail mené en parallèle s'empile en colonne. Chaque activité est une
+carte, avec « Activité 1.2 » au-dessus de son nom et une icône d'état. Une
+activité qui en regroupe d'autres affiche son état sur cette ligne, et ses
+activités dessous, dessinées de la même façon. Les cartes prennent la taille
+de leur contenu, et un cadenas marque le travail verrouillé. Une phase encore
+à faire affiche son état en couleur, pour se repérer d'un coup d'œil. Cliquez
+une phase ou une carte : son détail s'affiche sous les phases, avec en haut
+son chemin : la phase et les activités au-dessus d'elle, qui s'ouvrent d'un
+clic. Le détail d'une activité montre ses propres consignes ; celles de la
+phase sont sur son détail. Les activités y sont précédées de leur numéro (1.2,
+1.2.1). Une activité qui en regroupe d'autres montre leurs cartes à
+l'intérieur de la sienne ; son état vient d'elles et elle n'a pas de bouton.
+Une phase sans activités affiche directement son propre travail, comme une
+activité. Une carte indique aussi, quand le processus les nomme, le
+**porteur** et les **contributeurs**, et « Après 1.1 » pour une activité qui
+en suit une autre : un ordre conseillé, jamais un verrou. Les **Consignes**,
+repliées, s'ouvrent d'un clic. Pour chaque activité sans activités :
 
 - son état, en haut de la carte : **À faire**, **En cours**, **Terminée** ou
   **Ignorée**. Une activité passe **En cours** d'elle-même, dès qu'on lance
@@ -91,11 +93,14 @@ activités :
 Une carte n'affiche que ce qui existe : une activité sans agent conseillé ni
 livrable n'a pas de bloc vide. Une phase, comme une activité qui en regroupe
 d'autres, est **Terminée** quand ses activités obligatoires sont terminées ou
-ignorées, l'une au moins terminée ; **Ignorée** quand toutes ont été ignorées.
+ignorées, l'une au moins terminée, et que les points de décision placés entre
+ses activités sont décidés ; **Ignorée** quand toutes ont été ignorées.
 Une phase facultative que personne n'a commencée n'est pas due.
 
-Une relecture au sein d'une phase, par exemple une réunion de relecture du
-mémoire, est une activité comme les autres : son livrable est le compte rendu.
+Une relecture au sein d'une phase qui ne fait que partager un compte rendu,
+par exemple une réunion de relecture du mémoire, est une activité comme les
+autres : son livrable est le compte rendu. Quand un comité y décide de la
+suite, c'est un point de décision entre activités (voir plus bas).
 
 ## Les points de décision
 
@@ -136,6 +141,18 @@ décision**, avec un motif obligatoire, réservé aux décideurs et au
 **Responsable** du projet. Rouvrir efface la décision, qui reste dans
 l'historique, et verrouille de nouveau les phases qui suivent ; le Wiki note
 qu'elle a été annulée.
+
+Un point de décision peut aussi se placer à l'intérieur d'une phase, ou d'une
+activité qui en regroupe d'autres, entre ses activités : par exemple un
+lancement de la réponse avant la rédaction, ou une revue du comité avant le
+dépôt. Il se décide de la même façon. Son losange est sur le trait, entre les
+activités qu'il attend et celles qui le suivent, avec son nom dessous ; le
+cliquer ouvre son détail, avec en haut son chemin (phase › activité › point de
+décision). Tant qu'il n'est pas décidé **Go** ou **Go sous conditions**, les
+activités qui le suivent sont verrouillées, avec toutes leurs activités ; un
+No-Go arrête le processus. Ses livrables se rangent dans son dossier sous
+**Décisions**, comme ceux d'un point de décision entre phases, et le travail
+qui le suit les reçoit.
 
 Le processus est terminé quand les phases dues sont terminées et tous les
 points de décision décidés.
