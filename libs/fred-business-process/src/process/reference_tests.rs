@@ -201,23 +201,12 @@ fn edited(value: serde_json::Value) -> (EditOutcome, ProcessDefinition) {
     (out, def)
 }
 
-/// The fixed references: kind, field, holder (number), reference, now.
-fn fixed(out: &EditOutcome) -> Vec<String> {
+/// The fixed references, as said to the person.
+fn fixed(out: &EditOutcome) -> Vec<&str> {
     out.changes
         .references
         .iter()
-        .map(|r| {
-            let holder = match &r.position {
-                Some(number) => format!("{} ({number})", r.holder),
-                None => r.holder.clone(),
-            };
-            let now = if r.now.is_empty() {
-                String::new()
-            } else {
-                format!(" -> {}", r.now.join(", "))
-            };
-            format!("{} {}: {holder} / {}{now}", r.kind, r.field, r.reference)
-        })
+        .map(|r| r.summary.as_str())
         .collect()
 }
 
@@ -240,10 +229,10 @@ fn removing_a_phase_drops_the_references_to_its_deliverables() {
     assert_eq!(
         fixed(&out),
         [
-            "reference_removed needs: Comité / Mémoire",
-            "reference_removed inputs: Déposer (4.1) / Mémoire technique",
-            "reference_removed requires: Comité / Mémoire technique",
-            "reference_removed completion: Offre / Mémoire technique",
+            "checkpoint «Comité» no longer decides on «Mémoire».",
+            "activity 4.1 «Déposer» no longer works from «Mémoire technique».",
+            "«Mémoire technique» is no longer presented to checkpoint «Comité».",
+            "«Mémoire technique» is no longer a final deliverable of the process.",
         ]
     );
 }
@@ -261,8 +250,8 @@ fn removing_a_phase_puts_what_came_after_it_after_what_it_came_after() {
     assert_eq!(
         fixed(&out),
         [
-            "needs_repointed needs: Mémoire (2) / Organisation -> Go",
-            "needs_repointed needs: Chiffrage (3) / Organisation -> Go",
+            "phase 2 «Mémoire» now comes after «Go» instead of «Organisation».",
+            "phase 3 «Chiffrage» now comes after «Go» instead of «Organisation».",
         ]
     );
     // The removal itself is said once, with the number it had.
@@ -292,8 +281,8 @@ fn removing_a_checkpoint_repoints_its_followers_and_drops_its_minutes() {
     assert_eq!(
         fixed(&out),
         [
-            "needs_repointed needs: Dépôt (5) / Comité -> Mémoire, Chiffrage",
-            "reference_removed inputs: Déposer (5.1) / Compte rendu",
+            "phase 5 «Dépôt» now comes after «Mémoire», «Chiffrage» instead of «Comité».",
+            "activity 5.1 «Déposer» no longer works from «Compte rendu».",
         ]
     );
 }
@@ -345,8 +334,8 @@ fn a_checkpoint_left_deciding_on_nothing_keeps_its_diagnostic() {
     assert_eq!(
         fixed(&out),
         [
-            "reference_removed needs: Go / Qualification",
-            "reference_removed requires: Go / Synthèse",
+            "checkpoint «Go» no longer decides on «Qualification».",
+            "«Synthèse» is no longer presented to checkpoint «Go».",
         ]
     );
 }
@@ -366,8 +355,8 @@ fn moving_an_activity_to_another_phase_leaves_no_order_behind() {
     assert_eq!(
         fixed(&out),
         [
-            "needs_repointed needs: Revue du mémoire / Illustrer -> Rédiger",
-            "reference_removed needs: Illustrer (4.2) / Rédiger",
+            "activity 4.2 «Illustrer» no longer comes after «Rédiger».",
+            "checkpoint «Revue du mémoire» now comes after «Rédiger» instead of «Illustrer».",
         ]
     );
 }
@@ -397,34 +386,9 @@ fn a_phase_moved_into_another_becomes_an_activity_without_phase_order() {
     assert_eq!(
         fixed(&out),
         [
-            "reference_removed needs: Comité / Chiffrage",
-            "reference_removed needs: Chiffrage (3.4) / Organisation",
+            "activity 3.4 «Chiffrage» no longer comes after «Organisation».",
+            "checkpoint «Comité» no longer decides on «Chiffrage».",
         ]
-    );
-}
-
-#[test]
-fn each_fixed_reference_says_itself_in_a_sentence() {
-    let (out, _) = edited(json!([{"op": "remove", "path": "phases.memo"}]));
-    let said: Vec<&str> = out
-        .changes
-        .references
-        .iter()
-        .map(|r| r.summary.as_str())
-        .collect();
-    assert_eq!(
-        said,
-        [
-            "checkpoint «Comité» no longer decides on «Mémoire».",
-            "activity 4.1 «Déposer» no longer works from «Mémoire technique».",
-            "«Mémoire technique» is no longer presented to checkpoint «Comité».",
-            "«Mémoire technique» is no longer a final deliverable of the process.",
-        ]
-    );
-    let (out, _) = edited(json!([{"op": "remove", "path": "phases.planning"}]));
-    assert_eq!(
-        out.changes.references[0].summary,
-        "phase 2 «Mémoire» now comes after «Go» instead of «Organisation»."
     );
 }
 
@@ -478,4 +442,106 @@ fn a_checkpoint_nothing_comes_after_is_said_to_hold_nothing_back() {
             .iter()
             .all(|d| d.rule != "checkpoint_locks_nothing")
     );
+}
+
+#[test]
+fn an_element_removed_then_added_back_in_one_batch_keeps_its_references() {
+    let memo = definition(DRAFT).phase("memo").unwrap().clone();
+    let (out, def) = edited(json!([
+        {"op": "remove", "path": "phases.memo"},
+        {"op": "add", "path": "phases", "before": "pricing", "value": memo}
+    ]));
+    assert!(out.report.is_valid(), "{:?}", out.report.diagnostics);
+    assert_eq!(
+        def.checkpoint("committee").unwrap().needs,
+        ["memo", "pricing"]
+    );
+    assert_eq!(
+        def.completion.unwrap().deliverables,
+        ["memoire", "prix", "receipt"]
+    );
+    assert!(out.changes.references.is_empty(), "{:?}", fixed(&out));
+}
+
+#[test]
+fn a_deliverable_moved_to_another_producer_keeps_its_references() {
+    let (out, def) = edited(json!([
+        {"op": "remove", "path": "phases.memo.activities.write.deliverables.memoire"},
+        {"op": "add", "path": "phases.memo.activities.illustrate.deliverables",
+         "value": {"key": "memoire", "name": "Mémoire technique"}}
+    ]));
+    assert!(out.changes.references.is_empty(), "{:?}", fixed(&out));
+    let submit = &def.phase("submission").unwrap().activities[0];
+    assert_eq!(submit.inputs[0], "deliverable:memoire");
+    assert_eq!(
+        def.checkpoint("committee").unwrap().requires,
+        ["memoire", "prix"]
+    );
+}
+
+#[test]
+fn a_set_that_drops_an_activity_fixes_its_references() {
+    let (out, def) = edited(json!([{
+        "op": "set", "path": "phases.memo.activities",
+        "value": [{"key": "write", "name": "Rédiger",
+                   "deliverables": [{"key": "memoire", "name": "Mémoire technique"}]},
+                  {"key": "reread", "name": "Relire", "needs": ["memo_review"], "updates": ["memoire"]}]
+    }]));
+    // The checkpoint that decided on `illustrate` decides on what it came after.
+    assert_eq!(def.phase("memo").unwrap().checkpoints[0].needs, ["write"]);
+    assert_eq!(
+        fixed(&out),
+        ["checkpoint «Revue du mémoire» now comes after «Rédiger» instead of «Illustrer»."]
+    );
+}
+
+#[test]
+fn an_unreadable_result_says_its_references_were_not_checked() {
+    let out = apply(json!([{"op": "remove", "path": "phases.memo.name"}])).unwrap();
+    assert!(out.report.definition.is_none());
+    assert_eq!(out.changes.references[0].kind, "not_checked");
+}
+
+#[test]
+fn a_checkpoint_keeps_its_decision_only_on_work_still_beside_it() {
+    // The committee also names a checkpoint (an error of its own): that is no work, so
+    // losing `pricing` leaves it deciding on `memo`'s predecessor instead of nothing.
+    let yaml = DRAFT.replace("needs: [memo, pricing]", "needs: [go, pricing]");
+    let out = apply_operations(
+        &yaml,
+        ProcessScope::Team,
+        &serde_json::from_value::<Vec<ProcessOperation>>(
+            json!([{"op": "remove", "path": "phases.pricing"}]),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    let def = out.report.definition.unwrap();
+    assert_eq!(
+        def.checkpoint("committee").unwrap().needs,
+        ["go", "planning"]
+    );
+}
+
+#[test]
+fn a_checkpoint_under_a_repeated_key_is_placed_under_its_own_holder() {
+    // Two activities named `write`: the checkpoint stands under the second phase's.
+    let yaml = DRAFT.replace(
+        "{ key: price, name: Chiffrer",
+        "{ key: write, name: Chiffrer",
+    );
+    let yaml = yaml.replace(
+        "      - { key: write, name: Chiffrer, deliverables: [{ key: prix, name: Offre financière }] }\n",
+        "      - key: write\n        name: Chiffrer\n        activities:\n          - { key: a, name: A }\n          - { key: b, name: B }\n        checkpoints:\n          - { key: inner, name: Interne, needs: [a] }\n",
+    );
+    let def = parse_process(&yaml, ProcessScope::Team).definition.unwrap();
+    let inner = outline(&def)
+        .into_iter()
+        .find(|e| e.name == "Interne")
+        .unwrap();
+    assert_eq!(
+        inner.path,
+        "phases.pricing.activities.write.checkpoints.inner"
+    );
+    assert_eq!(inner.after, ["4.1.1"]);
 }

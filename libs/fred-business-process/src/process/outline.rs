@@ -65,14 +65,30 @@ pub fn outline(def: &ProcessDefinition) -> Vec<OutlineEntry> {
         })
         .collect();
     for checkpoint in tree.checkpoints() {
-        let (mut path, list) = match checkpoint.parent() {
-            None => (Path::new(), &def.checkpoints),
-            Some(parent) => {
-                let holder = tree
-                    .item(&parent.key)
-                    .map_or_else(Path::new, |item| work_path(def, item));
-                (holder, &parent.checkpoints)
-            }
+        // The work it stands between, found by identity: a key used twice must not
+        // lead through the other element.
+        let holder = checkpoint.parent().and_then(|parent| {
+            tree.work()
+                .iter()
+                .find(|item| std::ptr::eq(item.work, parent))
+        });
+        let (mut path, list, beside, prefix) = match (checkpoint.parent(), holder) {
+            (Some(parent), Some(item)) => (
+                work_path(def, item),
+                &parent.checkpoints,
+                parent
+                    .activities
+                    .iter()
+                    .map(|a| &a.work)
+                    .collect::<Vec<_>>(),
+                format!("{}.", item.number()),
+            ),
+            _ => (
+                Path::new(),
+                &def.checkpoints,
+                def.phases.iter().map(|p| &p.work).collect(),
+                String::new(),
+            ),
         };
         let index = list
             .iter()
@@ -89,10 +105,12 @@ pub fn outline(def: &ProcessDefinition) -> Vec<OutlineEntry> {
             number: None,
             name: checkpoint.name.clone(),
             path: path.to_string(),
+            // The numbers of the work beside it that it decides on.
             after: checkpoint
                 .needs
                 .iter()
-                .filter_map(|need| tree.item(need).map(WorkItem::number))
+                .filter_map(|need| beside.iter().position(|w| &w.key == need))
+                .map(|index| format!("{prefix}{}", index + 1))
                 .collect(),
         });
     }

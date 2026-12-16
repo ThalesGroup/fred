@@ -1,9 +1,10 @@
-//! What a removal or a move would leave pointing at nothing, fixed as the editor
-//! does: the work that came after a removed element comes after what it came after,
-//! and nothing refers to a removed deliverable any more. The draft keeps its order,
-//! layout and comments; each fixed reference is reported to the person.
+//! What an edit would leave pointing at nothing, fixed as the editor does, once per
+//! batch from what the whole batch changed: the work that came after a removed
+//! element comes after what it came after, an element moved to another level leaves
+//! its order there, and nothing refers to a removed deliverable any more. The draft
+//! keeps its order, layout and comments; each fixed reference is said to the person.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use oneyaml::{Document, EditError};
 use serde::Serialize;
@@ -12,308 +13,292 @@ use utoipa::ToSchema;
 use super::model::*;
 use super::parse::settings;
 
-/// A reference an edit changed so that nothing points at what it removed or moved.
+/// A reference an edit fixed so that nothing points at what it removed or moved.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, ToSchema)]
 pub struct ReferenceChange {
-    /// `needs_repointed`: it came after the removed or moved element and now comes
-    /// after what that element came after (`now`). `reference_removed`: the
-    /// reference is gone.
+    /// `needs_repointed`, `reference_removed`, or `not_checked` when the edited
+    /// draft does not read as a process.
     pub kind: String,
-    /// Where the reference was: `needs`, `inputs`, `updates`, `requires` or
-    /// `completion`.
-    pub field: String,
-    /// The phase, activity or checkpoint holding it, by name; the process for
-    /// `completion`.
-    pub holder: String,
-    /// The holder's number, for a phase or an activity.
-    #[schema(required = true)]
-    pub position: Option<String>,
-    /// What it referred to, by name.
-    pub reference: String,
-    /// For `needs_repointed`: what it comes after now, by name.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub now: Vec<String>,
     /// The change in one sentence, to tell the person.
     pub summary: String,
 }
 
-/// A fixed reference, its holder and new targets by key until the edit ends.
-#[derive(Debug)]
-pub(super) struct Fixed {
-    kind: &'static str,
-    field: &'static str,
-    /// None for `completion`.
-    holder: Option<String>,
-    reference: String,
-    now: Vec<String>,
+/// Where `needs` are read: between phases, or between the activities of a work.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Level<'a> {
+    Phases,
+    Inside(&'a str),
 }
 
-/// The document read as a process; none when it does not read as one.
-pub(super) fn definition_of(doc: &Document) -> Option<ProcessDefinition> {
-    oneyaml::from_str_with(&doc.to_string(), &settings()).ok()
+/// A phase, an activity or a checkpoint, with what `needs` and a sentence need.
+struct Element<'a> {
+    key: &'a str,
+    name: &'a str,
+    needs: &'a [String],
+    level: Level<'a>,
+    /// Its YAML path, as diagnostics write it.
+    path: String,
+    checkpoint: bool,
+    /// How a sentence designates it: `phase 2 «Name»`, `checkpoint «Name»`.
+    label: String,
 }
 
-/// A removed or moved element: its name and what it came after.
-struct Gone {
-    name: String,
-    needs: Vec<String>,
+fn elements<'a>(tree: &WorkTree<'a>) -> Vec<Element<'a>> {
+    let level = |parent: Option<&'a Work>| parent.map_or(Level::Phases, |w| Level::Inside(&w.key));
+    let work = tree.work().iter().map(|item| Element {
+        key: &item.work.key,
+        name: &item.work.name,
+        needs: &item.work.needs,
+        level: level(item.parent()),
+        path: item.path(),
+        checkpoint: false,
+        label: format!(
+            "{} {} «{}»",
+            if item.is_phase() { "phase" } else { "activity" },
+            item.number(),
+            item.work.name
+        ),
+    });
+    let checkpoints = tree.checkpoints().iter().map(|c| Element {
+        key: &c.checkpoint.key,
+        name: &c.checkpoint.name,
+        needs: &c.checkpoint.needs,
+        level: level(c.parent()),
+        path: c.path.clone(),
+        checkpoint: true,
+        label: format!("checkpoint «{}»", c.checkpoint.name),
+    });
+    work.chain(checkpoints).collect()
 }
 
-/// The level `needs` are read at: the work holding the element, none between phases.
-fn level_of<'a>(tree: &WorkTree<'a>, key: &str) -> Option<Option<&'a str>> {
-    match (tree.item(key), tree.checkpoint(key)) {
-        (Some(item), _) => Some(item.parent().map(|parent| parent.key.as_str())),
-        (None, Some(checkpoint)) => Some(checkpoint.parent().map(|parent| parent.key.as_str())),
-        (None, None) => None,
+fn by_key<'e, 'a>(elements: &'e [Element<'a>]) -> HashMap<&'a str, &'e Element<'a>> {
+    let mut map = HashMap::new();
+    for element in elements {
+        map.entry(element.key).or_insert(element);
     }
+    map
 }
 
-fn gone_element(tree: &WorkTree<'_>, key: &str) -> Option<Gone> {
-    match (tree.item(key), tree.checkpoint(key)) {
-        (Some(item), _) => Some(Gone {
-            name: item.work.name.clone(),
-            needs: item.work.needs.clone(),
-        }),
-        (None, Some(checkpoint)) => Some(Gone {
-            name: checkpoint.name.clone(),
-            needs: checkpoint.needs.clone(),
-        }),
-        (None, None) => None,
-    }
+fn definition(text: &str) -> Option<ProcessDefinition> {
+    oneyaml::from_str_with(text, &settings()).ok()
 }
 
-/// After a removal turned `before` into `doc`: what came after a removed phase,
-/// activity or checkpoint comes after what it came after; references to a removed
-/// deliverable are dropped.
-pub(super) fn after_removal(
-    doc: &mut Document,
-    before: &ProcessDefinition,
-    fixed: &mut Vec<Fixed>,
-) -> Result<(), EditError> {
-    let Some(after) = definition_of(doc) else {
-        return Ok(());
+/// Fixes the references the batch turning `before` into `doc` left dangling.
+/// Nothing to compare with when `before` does not read as a process.
+pub(super) fn fix(doc: &mut Document, before: &str) -> Result<Vec<ReferenceChange>, EditError> {
+    let Some(old_def) = definition(before) else {
+        return Ok(Vec::new());
     };
-    let (old, new) = (before.tree(), after.tree());
-    let elements = old
-        .work()
+    let Some(new_def) = definition(&doc.to_string()) else {
+        return Ok(vec![ReferenceChange {
+            kind: "not_checked".into(),
+            summary: "The edited draft does not read as a process: references to removed or moved elements were not checked.".into(),
+        }]);
+    };
+    let (old_tree, new_tree) = (old_def.tree(), new_def.tree());
+    let (old, new) = (elements(&old_tree), elements(&new_tree));
+    let (old_keys, new_keys) = (by_key(&old), by_key(&new));
+    // Elements that left a level: removed, or now at another one.
+    let departed: BTreeMap<&str, &Element<'_>> = old_keys
         .iter()
-        .map(|item| item.work.key.as_str())
-        .chain(old.checkpoints().iter().map(|c| c.key.as_str()));
-    let gone: BTreeMap<String, Gone> = elements
-        .filter(|key| new.item(key).is_none() && new.checkpoint(key).is_none())
-        .filter_map(|key| Some((key.to_owned(), gone_element(&old, key)?)))
+        .filter(|(key, element)| {
+            new_keys
+                .get(*key)
+                .is_none_or(|now| now.level != element.level)
+        })
+        .map(|(key, element)| (*key, *element))
         .collect();
-    let deliverables: BTreeMap<String, String> = old
-        .deliverables()
-        .filter(|(_, d)| new.producer(&d.key).is_none())
-        .map(|(_, d)| (d.key.clone(), d.name.clone()))
-        .collect();
-    repoint_needs(doc, &new, &gone, None, fixed)?;
-    drop_deliverables(doc, &after, &deliverables, fixed)
+    let mut said = Vec::new();
+    for holder in &new {
+        let moved = departed.contains_key(holder.key);
+        // What left the holder's level, with what it came after there.
+        let gone = |need: &str| departed.get(need).filter(|d| d.level == holder.level);
+        let replacement = |need: &str| -> Option<Vec<String>> {
+            if moved {
+                // Its order belongs to the level it left: it keeps what is beside it now.
+                let beside = new_keys
+                    .get(need)
+                    .is_some_and(|n| n.level == holder.level && n.key != holder.key);
+                return (!beside).then(Vec::new);
+            }
+            gone(need)?;
+            let keeps_work = holder.checkpoint
+                && holder
+                    .needs
+                    .iter()
+                    .any(|n| gone(n).is_none() && new_tree.item(n).is_some());
+            if keeps_work {
+                return Some(Vec::new());
+            }
+            Some(
+                expand(&departed, holder.level, need)
+                    .into_iter()
+                    .filter(|key| *key != holder.key)
+                    .filter(|key| !holder.checkpoint || new_tree.item(key).is_some())
+                    .map(str::to_owned)
+                    .collect(),
+            )
+        };
+        let path = format!("{}.needs", holder.path);
+        let changed = rewrite(doc, &path, holder.needs, holder.checkpoint, replacement)?;
+        for need in changed {
+            let reference = old_keys
+                .get(need.as_str())
+                .map_or(need.as_str(), |e| e.name);
+            let now = replacement(&need).unwrap_or_default();
+            said.push(match (now.is_empty(), holder.checkpoint) {
+                (false, _) => ReferenceChange {
+                    kind: "needs_repointed".into(),
+                    summary: format!(
+                        "{} now comes after «{}» instead of «{reference}».",
+                        holder.label,
+                        now.iter()
+                            .map(|k| new_keys.get(k.as_str()).map_or(k.as_str(), |e| e.name))
+                            .collect::<Vec<_>>()
+                            .join("», «")
+                    ),
+                },
+                (true, true) => removed(format!(
+                    "{} no longer decides on «{reference}».",
+                    holder.label
+                )),
+                (true, false) => removed(format!(
+                    "{} no longer comes after «{reference}».",
+                    holder.label
+                )),
+            });
+        }
+    }
+    drop_deliverables(doc, &old_tree, &new_def, &new_keys, &mut said)?;
+    Ok(said)
 }
 
-/// After a move turned `before` into `doc`: when `key` left its level (another
-/// parent, or a phase becoming an activity), what came after it there comes after
-/// what it came after, and it keeps only the `needs` that name work beside it now.
-pub(super) fn after_move(
-    doc: &mut Document,
-    before: &ProcessDefinition,
+fn removed(summary: String) -> ReferenceChange {
+    ReferenceChange {
+        kind: "reference_removed".into(),
+        summary,
+    }
+}
+
+/// What `key` came after at `level`, through the other elements that left it.
+fn expand<'a>(
+    departed: &BTreeMap<&str, &Element<'a>>,
+    level: Level<'_>,
     key: &str,
-    fixed: &mut Vec<Fixed>,
-) -> Result<(), EditError> {
-    let Some(after) = definition_of(doc) else {
-        return Ok(());
-    };
-    let (old, new) = (before.tree(), after.tree());
-    let (Some(from), Some(to)) = (level_of(&old, key), level_of(&new, key)) else {
-        return Ok(());
-    };
-    if from == to {
-        return Ok(());
-    }
-    let Some(moved) = gone_element(&old, key) else {
-        return Ok(());
-    };
-    let own_needs = moved.needs.clone();
-    let gone = BTreeMap::from([(key.to_owned(), moved)]);
-    repoint_needs(doc, &new, &gone, Some(from), fixed)?;
-    // What it named belongs to the level it left: it keeps what is beside it now.
-    let beside: HashSet<&str> = new
-        .work()
-        .iter()
-        .map(|item| item.work.key.as_str())
-        .chain(new.checkpoints().iter().map(|c| c.key.as_str()))
-        .filter(|other| *other != key && level_of(&new, other) == Some(to))
-        .collect();
-    // A checkpoint's `needs` is required: emptied, it stays and its diagnostic says so.
-    let (path, required) = match (new.item(key), new.checkpoint(key)) {
-        (Some(item), _) => (item.path(), false),
-        (None, Some(checkpoint)) => (checkpoint.path.clone(), true),
-        (None, None) => return Ok(()),
-    };
-    let dropped = rewrite(
-        doc,
-        &format!("{path}.needs"),
-        &own_needs,
-        required,
-        |need| (!beside.contains(need)).then(Vec::new),
-    )?;
-    for need in dropped {
-        fixed.push(Fixed {
-            kind: "reference_removed",
-            field: "needs",
-            holder: Some(key.to_owned()),
-            reference: gone_element(&old, &need).map_or(need, |element| element.name),
-            now: Vec::new(),
-        });
-    }
-    Ok(())
-}
-
-/// What `key` came after, through the other gone elements it came after.
-fn expand(gone: &BTreeMap<String, Gone>, key: &str) -> Vec<String> {
+) -> Vec<&'a str> {
+    let gone = |key: &str| departed.get(key).filter(|d| d.level == level).copied();
     let mut out = Vec::new();
     let mut visited = HashSet::from([key.to_owned()]);
-    let mut stack: Vec<String> = gone[key].needs.iter().rev().cloned().collect();
+    let mut stack: Vec<&'a str> = gone(key).map_or(Vec::new(), |d| {
+        d.needs.iter().rev().map(String::as_str).collect()
+    });
     while let Some(need) = stack.pop() {
-        if !visited.insert(need.clone()) {
+        if !visited.insert(need.to_owned()) {
             continue;
         }
-        match gone.get(&need) {
-            Some(through) => stack.extend(through.needs.iter().rev().cloned()),
+        match gone(need) {
+            Some(through) => stack.extend(through.needs.iter().rev().map(String::as_str)),
             None => out.push(need),
         }
     }
     out
 }
 
-/// Repoints the `needs` naming a gone element, at `level` only when given. Work
-/// comes after what the element came after; a checkpoint, which decides on work
-/// only, just loses it, unless that leaves it deciding on nothing.
-fn repoint_needs(
-    doc: &mut Document,
-    tree: &WorkTree<'_>,
-    gone: &BTreeMap<String, Gone>,
-    level: Option<Option<&str>>,
-    fixed: &mut Vec<Fixed>,
-) -> Result<(), EditError> {
-    if gone.is_empty() {
-        return Ok(());
-    }
-    let mut holders: Vec<(String, &str, &[String], bool)> = tree
-        .work()
-        .iter()
-        .map(|item| {
-            (
-                item.path(),
-                item.work.key.as_str(),
-                item.work.needs.as_slice(),
-                false,
-            )
-        })
-        .collect();
-    holders.extend(
-        tree.checkpoints()
-            .iter()
-            .map(|c| (c.path.clone(), c.key.as_str(), c.needs.as_slice(), true)),
-    );
-    for (path, holder, needs, decides) in holders {
-        if level.is_some_and(|level| level_of(tree, holder) != Some(level))
-            || !needs.iter().any(|need| gone.contains_key(need))
-        {
-            continue;
+/// A list naming deliverables, and what dropping one of its entries means.
+#[derive(Clone, Copy)]
+enum Field {
+    Inputs,
+    Updates,
+    Requires,
+    Completion,
+}
+
+impl Field {
+    /// The deliverable an entry names; inputs name `deliverable:<key>`.
+    fn names(self, entry: &str) -> Option<&str> {
+        match self {
+            Self::Inputs => entry.strip_prefix("deliverable:"),
+            _ => Some(entry),
         }
-        let keeps_work = needs.iter().any(|need| !gone.contains_key(need));
-        let replacement = |need: &str| -> Vec<String> {
-            if decides && keeps_work {
-                return Vec::new();
+    }
+
+    fn dropped(self, holder: &str, deliverable: &str) -> String {
+        match self {
+            Self::Inputs => format!("{holder} no longer works from «{deliverable}»."),
+            Self::Updates => format!("{holder} no longer revises «{deliverable}»."),
+            Self::Requires => format!("«{deliverable}» is no longer presented to {holder}."),
+            Self::Completion => {
+                format!("«{deliverable}» is no longer a final deliverable of the process.")
             }
-            expand(gone, need)
-                .into_iter()
-                .filter(|key| key != holder && (!decides || tree.item(key).is_some()))
-                .collect()
-        };
-        rewrite(doc, &format!("{path}.needs"), needs, decides, |need| {
-            gone.contains_key(need).then(|| replacement(need))
-        })?;
-        for need in needs.iter().filter(|need| gone.contains_key(*need)) {
-            let now = replacement(need);
-            fixed.push(Fixed {
-                kind: if now.is_empty() {
-                    "reference_removed"
-                } else {
-                    "needs_repointed"
-                },
-                field: "needs",
-                holder: Some(holder.to_owned()),
-                reference: gone[need].name.clone(),
-                now,
-            });
         }
     }
-    Ok(())
 }
 
 /// Drops `inputs`, `updates`, `requires` and `completion` references to the
 /// deliverables no longer produced.
 fn drop_deliverables(
     doc: &mut Document,
+    old: &WorkTree<'_>,
     def: &ProcessDefinition,
-    deliverables: &BTreeMap<String, String>,
-    fixed: &mut Vec<Fixed>,
+    elements: &HashMap<&str, &Element<'_>>,
+    said: &mut Vec<ReferenceChange>,
 ) -> Result<(), EditError> {
-    if deliverables.is_empty() {
+    let tree = def.tree();
+    let gone: BTreeMap<&str, &str> = old
+        .deliverables()
+        .filter(|(_, d)| tree.producer(&d.key).is_none())
+        .map(|(_, d)| (d.key.as_str(), d.name.as_str()))
+        .collect();
+    if gone.is_empty() {
         return Ok(());
     }
-    let tree = def.tree();
-    // Its path, holder, field and entries; inputs name `deliverable:<key>`.
-    let mut lists: Vec<(String, Option<&str>, &'static str, &[String])> = Vec::new();
+    let label = |key: &str| {
+        elements
+            .get(key)
+            .map_or_else(String::new, |e| e.label.clone())
+    };
+    // Each list: its path, its field, its holder and its entries.
+    let mut lists: Vec<(String, Field, String, &[String])> = Vec::new();
     for item in tree.work() {
-        let (at, key) = (item.path(), Some(item.work.key.as_str()));
-        lists.push((format!("{at}.inputs"), key, "inputs", &item.work.inputs));
-        lists.push((format!("{at}.updates"), key, "updates", &item.work.updates));
+        let (at, holder) = (item.path(), label(&item.work.key));
+        lists.push((
+            format!("{at}.inputs"),
+            Field::Inputs,
+            holder.clone(),
+            &item.work.inputs,
+        ));
+        lists.push((
+            format!("{at}.updates"),
+            Field::Updates,
+            holder,
+            &item.work.updates,
+        ));
     }
     for checkpoint in tree.checkpoints() {
-        let (at, key) = (&checkpoint.path, Some(checkpoint.key.as_str()));
+        let path = format!("{}.requires", checkpoint.path);
         lists.push((
-            format!("{at}.requires"),
-            key,
-            "requires",
+            path,
+            Field::Requires,
+            label(&checkpoint.key),
             &checkpoint.requires,
         ));
     }
     if let Some(completion) = &def.completion {
-        let deliverables = completion.deliverables.as_slice();
+        let path = "completion.deliverables".to_owned();
         lists.push((
-            "completion.deliverables".into(),
-            None,
-            "completion",
-            deliverables,
+            path,
+            Field::Completion,
+            String::new(),
+            &completion.deliverables,
         ));
     }
-    let deliverable = |field: &str, entry: &str| -> String {
-        match field {
-            "inputs" => entry
-                .strip_prefix("deliverable:")
-                .unwrap_or_default()
-                .to_owned(),
-            _ => entry.to_owned(),
-        }
-    };
-    for (path, holder, field, entries) in lists {
+    for (path, field, holder, entries) in lists {
         let dropped = rewrite(doc, &path, entries, false, |entry| {
-            deliverables
-                .contains_key(&deliverable(field, entry))
-                .then(Vec::new)
+            gone.contains_key(field.names(entry)?).then(Vec::new)
         })?;
         for entry in dropped {
-            fixed.push(Fixed {
-                kind: "reference_removed",
-                field,
-                holder: holder.map(str::to_owned),
-                reference: deliverables[&deliverable(field, &entry)].clone(),
-                now: Vec::new(),
-            });
+            let name = field.names(&entry).map_or(entry.as_str(), |key| gone[key]);
+            said.push(removed(field.dropped(&holder, name)));
         }
     }
     Ok(())
@@ -374,65 +359,4 @@ fn rewrite(
         drop(doc.remove_path(path)?);
     }
     Ok(changed)
-}
-
-/// The fixed references, by name and number in the edited draft.
-pub(super) fn describe(fixed: Vec<Fixed>, def: Option<&ProcessDefinition>) -> Vec<ReferenceChange> {
-    let tree = def.map(ProcessDefinition::tree);
-    // Its name, its number, and how a sentence designates it.
-    let element = |key: &str| -> (String, Option<String>, String) {
-        let found = tree
-            .as_ref()
-            .and_then(|tree| match (tree.item(key), tree.checkpoint(key)) {
-                (Some(item), _) => {
-                    let kind = if item.is_phase() { "phase" } else { "activity" };
-                    let (name, number) = (item.work.name.clone(), item.number());
-                    let label = format!("{kind} {number} «{name}»");
-                    Some((name, Some(number), label))
-                }
-                (None, Some(checkpoint)) => {
-                    let label = format!("checkpoint «{}»", checkpoint.name);
-                    Some((checkpoint.name.clone(), None, label))
-                }
-                (None, None) => None,
-            });
-        found.unwrap_or_else(|| (key.to_owned(), None, format!("«{key}»")))
-    };
-    fixed
-        .into_iter()
-        .map(|fixed| {
-            let (holder, position, label) = match &fixed.holder {
-                Some(key) => element(key),
-                None => {
-                    let name = def.map_or_else(String::new, |d| d.name.clone());
-                    (name, None, "the process".into())
-                }
-            };
-            let now: Vec<String> = fixed.now.iter().map(|key| element(key).0).collect();
-            let reference = fixed.reference;
-            let summary = match (fixed.kind, fixed.field) {
-                ("needs_repointed", _) => format!(
-                    "{label} now comes after «{}» instead of «{reference}».",
-                    now.join("», «")
-                ),
-                (_, "needs") if label.starts_with("checkpoint") => {
-                    format!("{label} no longer decides on «{reference}».")
-                }
-                (_, "needs") => format!("{label} no longer comes after «{reference}»."),
-                (_, "inputs") => format!("{label} no longer works from «{reference}»."),
-                (_, "updates") => format!("{label} no longer revises «{reference}»."),
-                (_, "requires") => format!("«{reference}» is no longer presented to {label}."),
-                _ => format!("«{reference}» is no longer a final deliverable of the process."),
-            };
-            ReferenceChange {
-                kind: fixed.kind.into(),
-                field: fixed.field.into(),
-                holder,
-                position,
-                reference,
-                now,
-                summary,
-            }
-        })
-        .collect()
 }

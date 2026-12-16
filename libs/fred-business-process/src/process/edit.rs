@@ -10,7 +10,7 @@ use utoipa::ToSchema;
 use super::parse::{
     MAX_TOTAL_CHARS, ProcessReport, ProcessScope, closest, parse_process, settings,
 };
-use super::references::{self, Fixed};
+use super::references::{self, ReferenceChange};
 use super::summary::{DraftChanges, describe};
 
 /// At most this many operations per call.
@@ -160,7 +160,8 @@ deliverables are dropped.
 `to` (default: its own list), before the item `before` names, or at the end. Moved \
 to another parent, what came after it there comes after what it came after, and it \
 keeps only the `needs` beside it.
-Both list the references they fixed in `changes.references`.
+Whatever the operations, an edit fixes the references they leave dangling, once for \
+the whole batch, and lists them in `changes.references`.
 A checkpoint between two phases is added to the root `checkpoints`, needing the phase \
 before it, and the phase after it then needs the checkpoint instead; \
 `phases.<key>.checkpoints` only holds checkpoints between that phase's own activities.
@@ -387,11 +388,7 @@ fn drop_emptied(doc: &mut Document, list: &Path) -> Result<(), oneyaml::EditErro
     Ok(())
 }
 
-fn apply_one(
-    doc: &mut Document,
-    operation: &ProcessOperation,
-    fixed: &mut Vec<Fixed>,
-) -> Result<(), EditRefusal> {
+fn apply_one(doc: &mut Document, operation: &ProcessOperation) -> Result<(), EditRefusal> {
     match operation {
         ProcessOperation::Set { path, value } => {
             let target = resolve(doc, path)?;
@@ -450,19 +447,15 @@ fn apply_one(
         ProcessOperation::Remove { path } => {
             let target = resolve(doc, path)?;
             existing(doc, &target, path)?;
-            let before = references::definition_of(doc);
             // The removed entry and its comments are dropped on purpose.
             drop(doc.remove_path(&target).map_err(|e| edit_error(e, path))?);
             let mut list = target.clone();
             list.pop();
             drop_emptied(doc, &list).map_err(|e| edit_error(e, path))?;
-            if let Some(before) = before {
-                references::after_removal(doc, &before, fixed).map_err(|e| edit_error(e, path))?;
-            }
         }
         ProcessOperation::Move { path, to, before } => {
             let source = resolve(doc, path)?;
-            let moved = item_name(existing(doc, &source, path)?);
+            existing(doc, &source, path)?;
             if !matches!(source.segments().last(), Some(PathSegment::Index(_))) {
                 return Err(refusal(
                     "invalid_operation",
@@ -484,9 +477,6 @@ fn apply_one(
             }
             let mut from = source.clone();
             from.pop();
-            let previous = (from != destination)
-                .then(|| references::definition_of(doc))
-                .flatten();
             // Item names stay valid after the removal; positions are read after it.
             let destination_text = destination.to_string();
             let removed = doc.remove_path(&source).map_err(|e| edit_error(e, path))?;
@@ -498,10 +488,6 @@ fn apply_one(
                 .map_err(|e| edit_error(e, path))?
                 .insert_removed_at(index, removed)
                 .map_err(|e| edit_error(e.into_parts().0, path))?;
-            if let (Some(previous), Some(moved)) = (previous, moved) {
-                references::after_move(doc, &previous, &moved, fixed)
-                    .map_err(|e| edit_error(e, path))?;
-            }
         }
     }
     Ok(())
@@ -511,7 +497,7 @@ fn finish(
     before: &str,
     yaml: String,
     scope: ProcessScope,
-    fixed: Vec<Fixed>,
+    references: Vec<ReferenceChange>,
 ) -> Result<EditOutcome, EditRefusal> {
     if yaml.chars().count() > MAX_TOTAL_CHARS {
         return Err(refusal(
@@ -544,7 +530,7 @@ fn finish(
             None => DraftChanges::default(),
         }
     };
-    changes.references = references::describe(fixed, report.definition.as_ref());
+    changes.references = references;
     Ok(EditOutcome {
         yaml,
         report,
@@ -579,14 +565,17 @@ pub fn apply_operations(
             format!("The current draft cannot be read ({error}); it must be corrected first."),
         )
     })?;
-    let mut fixed = Vec::new();
     for (index, operation) in operations.iter().enumerate() {
-        apply_one(&mut doc, operation, &mut fixed).map_err(|mut error| {
+        apply_one(&mut doc, operation).map_err(|mut error| {
             error.operation = Some(index);
             error
         })?;
     }
-    finish(yaml, doc.to_string(), scope, fixed)
+    // References are fixed once, from what the whole batch changed: an element
+    // removed and added back, or a deliverable moved to another producer, is kept.
+    let references = references::fix(&mut doc, yaml)
+        .map_err(|e| refusal("invalid_operation", ".", e.to_string()))?;
+    finish(yaml, doc.to_string(), scope, references)
 }
 
 /// Writes a whole process, only over an empty draft (creation, conversion).
