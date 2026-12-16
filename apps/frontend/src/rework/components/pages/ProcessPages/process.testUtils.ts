@@ -1,7 +1,14 @@
 // Copyright Thales 2026
 // SPDX-License-Identifier: Apache-2.0
 
+import { createElement, type ReactElement } from "react";
+import { MemoryRouter } from "react-router-dom";
 import type { ProcessViewState, ResolvedProcessAgent } from "./processTypes";
+
+/** The project's process view in a router: its panel opens on `item` when given, else
+ *  on where the work stands. A re-render keeps the address as the view left it. */
+export const inRouter = (view: ReactElement, item?: string) =>
+  createElement(MemoryRouter, { initialEntries: [item ? `/?item=${encodeURIComponent(item)}` : "/"] }, view);
 
 // The spec example ("réponse à un appel d'offres"), with a few optional
 // descriptions so the views show them. Used by the tests.

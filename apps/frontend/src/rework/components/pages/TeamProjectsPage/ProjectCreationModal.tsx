@@ -152,7 +152,8 @@ export default function ProjectCreationModal({ teamId, onClose }: { teamId: stri
       }
     }
     onClose();
-    navigate(`/team/${projectId}/overview`);
+    // With a process, its overview; even after a failed association, which it offers again.
+    navigate(`/team/${projectId}/${chosen ? "overview" : "agents"}`);
   };
 
   return (

@@ -9,12 +9,14 @@ icon: dashboard_2
 
 A project can follow a process: its phases, activities and expected
 deliverables then show in the project's **Overview**, and everyone sees where
-the work stands.
+the work stands. A project that follows a process opens on its Overview. A
+project without a process has no Overview: it opens on its agents.
 
 ## Associating a process
 
-In a project, open **Overview** in the left menu. As long as the project has
-no process, the **Activity** tab offers **Associate a business process** (you
+The process is chosen when creating the project, in **Business process** of
+the **New project** window. If associating fails, the project is still created
+and opens on its Overview, which offers **Associate a business process** (you
 need to be an **Editor** of the project). The window that opens gives two
 choices:
 
@@ -51,26 +53,43 @@ by the team does not change it.
 
 The process guides the work and shows where it stands. Only one thing holds
 it back: a decision point not yet decided Go locks the work after it (see
-below). The **Process** tab of the Overview shows the phases in order. The
-inside of each phase reads like the process itself: work that follows goes
+below). The Overview starts with the **Process** card: its name, its state,
+its roles, **History** and **Adjust process**. The process graph fills the rest
+of the page and shows the phases in order. The inside of each phase reads like the process itself: work that follows goes
 from left to right, joined by lines, and work run in parallel stacks in a
 column. Each activity is a card, with "Activity 1.2" above its name and a
 status icon. An activity that holds others shows its status on that line, and
 its activities below, drawn the same way. Cards take the size of their
 content; locked work is dimmed, its activities included. A phase still to do shows its status
-in colour, to stand out at a glance. Click a phase or a card: its detail shows
-under the phases, with its path on top: the phase and the activities above
-it, each opening with a click. An activity's detail shows its own guidance;
-the phase's is on its own detail. There, activities are preceded by their
-number (1.2, 1.2.1). An activity that holds others shows their cards inside
-its own; its state comes from them and it has no button. A phase without
-activities shows its own work directly, as an activity does. When the process
-names them, a card also shows the **owner** and **contributors**, and "After
+in colour, to stand out at a glance.
+
+Click a phase, a card or a decision point: its detail opens in a panel, on the
+right of the graph. The graph moves so the chosen card stays in sight beside
+the panel; clicking another card changes the detail without closing the
+panel. On a small screen, the panel sits under the graph. The cross or the
+Escape key closes the panel. When you arrive on the Overview, the panel is
+already open on what is in progress furthest upstream: an activity in
+progress, or a decision whose awaited work is finished. Otherwise it opens on
+the next work to do, or on the end of the process once everything is done.
+After a No-Go, it opens on the decision that stopped the process. The page
+address keeps what is open: reloading it, or sending it to a colleague, opens
+the same detail again.
+
+The panel shows only the work of what you chose, preceded by its number (1.2,
+1.2.1): its state, its description, its own guidance (the phase's is on the
+phase) and its wiki page. An activity, or a phase without activities, shows
+its **Activity work** or **Phase work** card there. A phase or an activity
+that holds others shows its progress; its activities are chosen in the graph.
+Its state comes from them and it has no button. When the process does not
+describe a phase or an activity without activities yet (no description, agent
+or expected deliverable), its card says so and offers **Adjust process**; it
+is run and finished like the others. When the process names them, the detail
+also shows the **owner** and **contributors**, and "After
 1.1" for an activity that follows another: a suggested order, never a lock.
 The folded **Guidance** opens with a click. For each activity without
 activities:
 
-- its state, at the top of the card: **To do**, **In progress**, **Done** or
+- its state, at the top of the panel: **To do**, **In progress**, **Done** or
   **Skipped**. An activity moves to **In progress** by itself, as soon as its
   agent is launched from the card or a document lands in its **Deliverables**
   folder, saved by a person or by an agent;
@@ -88,7 +107,7 @@ activities:
   project Wiki. When an activity is finished or reopened, its **Automatic
   follow-up** notes it with the date and the person's name.
 
-A card shows only what exists: an activity without an advised agent or
+The panel shows only what exists: an activity without an advised agent or
 deliverable has no empty block. A phase, like an activity that
 holds others, is **Done** once its required activities are done or skipped
 with at least one done and the decision points between its activities are
@@ -108,7 +127,7 @@ records. It shows as a diamond, with its name underneath, between the phases
 it waits for and those that follow it: grey until it is decided, green for a
 **Go** or a **Go with conditions** (its mark tells them apart), red for a **No-Go**. When several
 phases run in parallel, their links meet at a single decision point. Click the
-diamond: its detail shows under the phases, in place of a phase's:
+diamond: its detail opens in the panel:
 
 - its description, the **criteria** to check and the **inputs**, the
   deliverables the committee examines, with those not linked yet: a pointer
@@ -143,8 +162,8 @@ holds others, between its activities: for example a bid kick-off before the
 writing, or a board review before the filing. It is decided the same way, once
 the phase or activity holding it is no longer locked. Its
 diamond sits on the line, between the activities it waits for and those that
-follow it, with its name underneath; clicking it opens its detail, with its
-path on top (phase › activity › decision point). Until it is decided **Go** or
+follow it, with its name underneath; clicking it opens its detail in the
+panel. Until it is decided **Go** or
 **Go with conditions**, the activities after it are locked, with all their
 activities; a No-Go stops the process. Its deliverables go in its folder under
 **Decisions**, like those of a decision point between phases, and the work
@@ -153,7 +172,7 @@ after it receives them.
 The process is done once the phases it owes are done and every decision point
 is decided.
 
-**History** lists every action, with its author, date and comment.
+**History**, on the Process card, lists every action, with its author, date and comment.
 
 ## Linking deliverables
 

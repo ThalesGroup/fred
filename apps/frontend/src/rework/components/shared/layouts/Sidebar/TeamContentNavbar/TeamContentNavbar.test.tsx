@@ -72,6 +72,7 @@ vi.mock("../../../../../../slices/controlPlane/controlPlaneApiEnhancements", () 
     return { currentData: skip ? undefined : h.userPictureUrl };
   },
   useMySpacesQuery: () => ({ currentData: h.memberships, isError: h.membershipError }),
+  useProcessGetProjectQuery: () => ({ currentData: undefined, isError: false }),
   useWikiAvailabilityQuery: (
     args: { spaceId: string },
     options: { skip: boolean; refetchOnMountOrArgChange: boolean },

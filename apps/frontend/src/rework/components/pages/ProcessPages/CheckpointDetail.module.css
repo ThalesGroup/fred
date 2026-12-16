@@ -39,12 +39,12 @@
   color: var(--on-error-container);
 }
 
-/* The header, laid out like a phase's: the diamond in place of the number. */
+/* The header, laid out like a phase's: the diamond in place of the number, the panel's
+   close button at the end of the line. */
 .head {
   display: flex;
-  flex-wrap: wrap;
   align-items: flex-start;
-  gap: var(--spacing-m) var(--spacing-l);
+  gap: var(--spacing-m);
 }
 
 .mark {
@@ -66,7 +66,7 @@
 
 .title {
   display: flex;
-  flex: 1 1 360px;
+  flex: 1 1 0;
   flex-direction: column;
   gap: var(--spacing-2xs);
   min-width: 0;
@@ -101,10 +101,10 @@
   font: var(--font-body-medium);
 }
 
-/* What it decides on, then the decision: two cards side by side, as activities are. */
+/* What it decides on, then the decision, one under the other in the panel. */
 .cards {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  display: flex;
+  flex-direction: column;
   gap: var(--spacing-m);
 }
 

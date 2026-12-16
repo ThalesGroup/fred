@@ -1,27 +1,28 @@
 // Copyright Thales 2026
 // SPDX-License-Identifier: Apache-2.0
 
-// The project's process (F2): a band of phase cards, left to right with
-// parallel phases stacked, checkpoint diamonds standing where the phases they
-// decide on converge, ending on a "Fin" card. A phase card draws its own activities
-// and checkpoints the same way inside it, and so does an activity holding activities:
-// a graph in the graph, each card and diamond selecting its item. Under the band, the
-// selected phase's or activity's detail with its path: its activities' cards (a parent
-// activity holds its own), or, without activities, its own work; else the selected
-// checkpoint's detail and decision, with its path when it stands inside the work. The
+// The project's process (F2): the process card, then the graph filling the page: a band
+// of phase cards, left to right with parallel phases stacked, checkpoint diamonds
+// standing where the phases they decide on converge, ending on a "Fin" card. A phase
+// card draws its own activities and checkpoints the same way inside it, and so does an
+// activity holding activities: a graph in the graph, each card and diamond selecting its
+// item. The selected item's work opens in a side panel over the graph's right side
+// (under the graph on a narrow screen), named in the address so a reload or a shared
+// link reopens it: a phase's or an activity's head, and its own work when it has no
+// activities; a checkpoint's detail and decision; the end's final deliverables. The
 // process guides and shares progress; only a checkpoint not decided Go locks the work
 // after it.
 // Statuses and possible actions come from the server's derived view; this component
 // only draws them and emits the action a person clicks.
 
-import { Fragment, useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
+import { useSearchParams } from "react-router-dom";
 import Button from "@shared/atoms/Button/Button";
 import Icon, { type IconProps } from "@shared/atoms/Icon/Icon";
 import IconButton from "@shared/atoms/IconButton/IconButton";
 import StatusBadge, { type StatusBadgeTone } from "@shared/atoms/StatusBadge/StatusBadge";
 import { Dialog } from "@shared/molecules/Dialog/Dialog";
-import { Breadcrumb } from "@shared/molecules/Breadcrumb/Breadcrumb";
 import { lastInputWasKeyboard } from "@shared/utils/useFocusHandoff";
 import ServiceNotice from "@shared/molecules/ServiceNotice/ServiceNotice";
 import { CheckpointDetail, CheckpointDiamond, checkpointState } from "./CheckpointDetail";
@@ -30,6 +31,7 @@ import { ProcessFlow } from "./ProcessFlow";
 import { ProcessMiniCards, ProcessWorkBadge } from "./ProcessMiniCards";
 import { ProcessRoleLine, ProcessRoleTag, UnassignedRoleNotice, type ProcessRoleEditing } from "./ProcessRoleAssign";
 import { decidingRoles } from "./processApi";
+import { PROCESS_END, initialSelection } from "./processSelection";
 import {
   checkpointItems,
   flowColumns,
@@ -40,7 +42,6 @@ import {
   type ProcessDefinition,
   type ProcessPhase,
   type ProcessWork,
-  type ProcessWorkItem,
 } from "./processYaml";
 import type {
   ActionDenial,
@@ -72,6 +73,8 @@ export interface ProjectProcessViewProps {
   onAction: (action: ProcessActionInput, onDone?: () => void) => void;
   /** Opens the editor on the project's draft. */
   onAdjust?: () => void;
+  /** Opens the process's history, from the process card. */
+  onShowHistory?: () => void;
   /** Opens the chat of the agent of a leaf (an activity or a phase without activities). */
   onLaunchAgent?: (activityKey: string, agent: ResolvedProcessAgent) => void;
   /** Opens an agent's page, where an agent awaiting its review gets its Engagement validated. */
@@ -89,7 +92,11 @@ export interface ProjectProcessViewProps {
   onCreateActivityPage?: (activityKey: string) => void;
 }
 
-const END = "__end__";
+const END = PROCESS_END;
+/** The address's query parameter naming the item open in the panel. */
+const ITEM_PARAM = "item";
+/** The air kept between a selected card and the edges of the visible graph, in pixels. */
+const REVEAL_MARGIN = 24;
 const WORK_TONES: Record<ProcessWorkStatus, StatusBadgeTone> = {
   todo: "neutral",
   in_progress: "info",
@@ -129,6 +136,7 @@ export function ProjectProcessView({
   busy = false,
   onAction,
   onAdjust,
+  onShowHistory,
   onLaunchAgent,
   onOpenAgent,
   onLinkDeliverable,
@@ -139,45 +147,89 @@ export function ProjectProcessView({
 }: ProjectProcessViewProps) {
   const { t } = useTranslation();
   const columns = flowColumns(definition);
-  // A phase, an activity, a checkpoint (their keys never clash) or the end.
-  const [selected, setSelected] = useState<string>(state.current_phase ?? definition.phases[0]?.key ?? END);
-  const strip = useRef<HTMLDivElement | null>(null);
-  // Opened from the keyboard, a detail takes the focus on its title, with its ring.
-  const detailTitle = useRef<HTMLHeadingElement | null>(null);
-  const [focusDetail, setFocusDetail] = useState<"keyboard" | "pointer" | null>(null);
+  const items = workItems(definition);
+  // Every checkpoint, between phases or inside the work, with the work holding it.
+  const placedCheckpoints = checkpointItems(definition);
+  const allCheckpoints = placedCheckpoints.map((item) => item.checkpoint);
 
-  // Centered on the current phase when it opens, without moving the page.
+  // A phase, an activity, a checkpoint (their keys never clash) or the end, named in the
+  // address; none while the panel is closed. A key the process no longer has opens nothing.
+  const [params, setParams] = useSearchParams();
+  const requested = params.get(ITEM_PARAM);
+  const selected =
+    requested &&
+    (requested === END ||
+      items.some((item) => item.work.key === requested) ||
+      allCheckpoints.some((checkpoint) => checkpoint.key === requested))
+      ? requested
+      : null;
+  const setSelected = (key: string | null) =>
+    setParams(
+      (current) => {
+        const next = new URLSearchParams(current);
+        if (key) next.set(ITEM_PARAM, key);
+        else next.delete(ITEM_PARAM);
+        return next;
+      },
+      // Selecting is not a navigation: Back leaves the page rather than stepping through cards.
+      { replace: true },
+    );
+  // Arriving without an item, the panel opens on where the work stands.
   useEffect(() => {
-    const container = strip.current;
-    const current = container?.querySelector<HTMLElement>("[data-current='true']");
-    if (!container || !current) return;
-    const left = current.getBoundingClientRect().left - container.getBoundingClientRect().left;
-    container.scrollLeft += left - (container.clientWidth - current.offsetWidth) / 2;
+    if (!selected) setSelected(initialSelection(definition, state));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  const strip = useRef<HTMLElement | null>(null);
+  const panel = useRef<HTMLElement | null>(null);
+  // Opened by a person, the panel takes the focus on its title; the ring only follows the keyboard.
+  const detailTitle = useRef<HTMLHeadingElement | null>(null);
+  // The item whose title takes the focus once its panel shows, and how it was opened.
+  const [focusDetail, setFocusDetail] = useState<{ key: string; by: "keyboard" | "pointer" } | null>(null);
+  const graphCard = (key: string) =>
+    [...(strip.current?.querySelectorAll<HTMLElement>("[data-item]") ?? [])].find((node) => node.dataset.item === key);
+
+  // The selected card is never left behind the panel: the graph scrolls it into the part
+  // the panel leaves visible, and the panel follows a change of the selection.
+  useLayoutEffect(() => {
+    const container = strip.current;
+    const card = selected ? graphCard(selected) : undefined;
+    if (container && card) revealCard(container, card, panel.current);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selected]);
   useEffect(() => {
-    if (!focusDetail) return;
+    // The address may change after the request: the focus waits for the item's panel.
+    if (!focusDetail || focusDetail.key !== selected) return;
     // A pointer leaves the page where it is; the ring only follows the keyboard.
     detailTitle.current?.focus({
-      preventScroll: focusDetail === "pointer",
-      focusVisible: focusDetail === "keyboard",
+      preventScroll: focusDetail.by === "pointer",
+      focusVisible: focusDetail.by === "keyboard",
     } as FocusOptions);
     setFocusDetail(null);
   }, [focusDetail, selected]);
   const inputFocus = () => (lastInputWasKeyboard() ? "keyboard" : "pointer");
-  // A phase, a small card or a checkpoint: from the keyboard the detail takes the
-  // focus; a click leaves it on the card clicked, which stays.
+  // A phase, a small card or a checkpoint opens its work in the panel, which takes the focus.
   const select = (key: string) => {
     if (key !== selected) setSelected(key);
-    if (inputFocus() === "keyboard") setFocusDetail("keyboard");
+    setFocusDetail({ key, by: inputFocus() });
   };
-  // A step of the path is gone once its detail opens: the focus goes to the title
-  // whatever opened it, so it is never lost.
-  const openFromPath = (key: string) => {
-    setSelected(key);
-    setFocusDetail(inputFocus());
+  // Closing gives the focus back to the selected card in the graph.
+  const close = () => {
+    const card = selected ? graphCard(selected) : undefined;
+    setSelected(null);
+    card?.focus({ preventScroll: true, focusVisible: lastInputWasKeyboard() } as FocusOptions);
+  };
+  // Escape closes the panel from the graph or the panel, not from a field being typed in
+  // nor from a dialog opened over the page.
+  const closeOnEscape = (event: KeyboardEvent<HTMLElement>) => {
+    if (event.key !== "Escape" || event.defaultPrevented || !selected) return;
+    const target = event.target;
+    if (!(target instanceof HTMLElement) || !event.currentTarget.contains(target)) return;
+    if (target.isContentEditable || target.closest("input, textarea, select")) return;
+    event.preventDefault();
+    close();
   };
 
-  const items = workItems(definition);
   const itemOf = new Map(items.map((item) => [item.work.key, item]));
   const number = (key: string) => itemOf.get(key)?.number;
   const workView = (key: string) => state.work[key] ?? NO_WORK_VIEW;
@@ -193,9 +245,6 @@ export function ProjectProcessView({
     key && holders(key).length === 0 ? (
       <UnassignedRoleNotice role={{ key, name: roleName(key) ?? key }} editing={editing} />
     ) : null;
-  // Every checkpoint, between phases or inside the work, with the work holding it.
-  const placedCheckpoints = checkpointItems(definition);
-  const allCheckpoints = placedCheckpoints.map((item) => item.checkpoint);
   const deliverables = new Map(
     [...items.map((item) => item.work), ...allCheckpoints]
       .flatMap((producer) => producer.deliverables)
@@ -223,13 +272,6 @@ export function ProjectProcessView({
   const lockedBy = (key: string) => workView(key).locked_by;
   const lockedText = (keys: string[]) =>
     t("rework.processes.project.locked", { names: keys.map(checkpointName).join(", ") });
-  // In a detail, a card shows the locks that start at it: the card holding it shows the others.
-  const ownLocks = (key: string) => {
-    const ancestors = itemOf.get(key)?.ancestors ?? [];
-    const holder = ancestors[ancestors.length - 1];
-    const inherited = holder ? lockedBy(holder.key) : [];
-    return lockedBy(key).filter((checkpoint) => !inherited.includes(checkpoint));
-  };
   // On the band, every locked card reads as locked, those inside a locked card too.
   const lockOf = (key: string) => {
     const locks = lockedBy(key);
@@ -259,12 +301,12 @@ export function ProjectProcessView({
       <div
         key={phase.key}
         className={`${styles.phaseCard} ${selected === phase.key ? styles.selected : ""}`}
-        data-current={state.current_phase === phase.key}
         data-locked={locks.length > 0 || undefined}
       >
         <button
           type="button"
           className={styles.phaseMain}
+          data-item={phase.key}
           aria-pressed={selected === phase.key}
           // Its cards show the progress; the button says it in words, in steps: its
           // activities and its checkpoints.
@@ -474,45 +516,6 @@ export function ProjectProcessView({
     );
   };
 
-  // An activity's card. A parent holds its activities' cards, in the process's
-  // order; its status comes from them, so it has no buttons of its own.
-  const renderActivity = (item: ProcessWorkItem, nested = false) => {
-    const work = item.work;
-    const view = workView(work.key);
-    return (
-      <article
-        key={work.key}
-        className={nested ? `${styles.activity} ${styles.nested}` : styles.activity}
-        aria-label={`${item.number} ${work.name}`}
-      >
-        <div className={styles.activityTitle}>
-          <span className={styles.cardHead}>
-            <span className={styles.kicker}>
-              {t("rework.processes.editor.activityNumber", { number: item.number })}
-              {"required" in work && !work.required && ` · ${t("rework.processes.editor.optional")}`}
-            </span>
-            <StatusBadge label={t(`rework.processes.activityStatus.${view.status}`)} tone={WORK_TONES[view.status]} />
-          </span>
-          <span className={styles.activityName}>{work.name}</span>
-          {work.description && <span className={styles.description}>{work.description}</span>}
-          {renderWorkMeta(work, ownLocks(work.key))}
-          {renderWikiAction(work)}
-        </div>
-        <ProcessGuidance text={work.guidance} />
-        {isLeaf(work) ? (
-          renderLeafBody(work)
-        ) : (
-          <div className={styles.children}>
-            {work.activities.map((child) => {
-              const childItem = itemOf.get(child.key);
-              return childItem ? renderActivity(childItem, true) : null;
-            })}
-          </div>
-        )}
-      </article>
-    );
-  };
-
   /** Why the person cannot take a checkpoint action now, when the server does not offer it. */
   const whyNotAtCheckpoint = (checkpoint: ProcessCheckpoint, action: ProcessCheckpointAction) => {
     const view = state.checkpoints[checkpoint.key];
@@ -529,6 +532,7 @@ export function ProjectProcessView({
       <button
         type="button"
         className={`${styles.checkpointNode} ${selected === checkpoint.key ? styles.selected : ""}`}
+        data-item={checkpoint.key}
         aria-pressed={selected === checkpoint.key}
         aria-label={`${checkpoint.name} · ${t(`rework.processes.checkpoint.state.${current}`)}`}
         onClick={() => select(checkpoint.key)}
@@ -542,8 +546,7 @@ export function ProjectProcessView({
   };
 
   // The selected phase or activity, else the selected checkpoint with the work holding it.
-  const selectedWork = itemOf.get(selected);
-  const selectedIsPhase = !!selectedWork && selectedWork.ancestors.length === 0;
+  const selectedWork = selected ? itemOf.get(selected) : undefined;
   const selectedCheckpointItem = placedCheckpoints.find((item) => item.checkpoint.key === selected);
   const selectedCheckpoint = selectedCheckpointItem?.checkpoint;
   // The phase or activity holding it, for a checkpoint between activities.
@@ -557,6 +560,181 @@ export function ProjectProcessView({
     [...new Set(checkpoints.flatMap((checkpoint) => checkpoint.by))].map((role) => (
       <Fragment key={role}>{unassigned(role)}</Fragment>
     ));
+
+  const closeButton = (
+    <IconButton
+      variant="icon"
+      size="medium"
+      color="on-surface-retreat"
+      icon={{ category: "outlined", type: "close" }}
+      title={t("rework.processes.project.closeDetail")}
+      aria-label={t("rework.processes.project.closeDetail")}
+      onClick={close}
+    />
+  );
+
+  // A phase or an activity: its head, then, without activities, the card of its own work.
+  // A phase or an activity holding activities shows its progress: the graph shows them.
+  const renderWorkDetail = (work: ProcessWork, number: string, isPhase: boolean) => {
+    const view = workView(work.key);
+    const leaf = isLeaf(work);
+    // Work the process does not describe yet is still run and finished like the rest.
+    const sparse =
+      leaf &&
+      !work.description &&
+      !work.guidance?.trim() &&
+      work.agent.length === 0 &&
+      work.deliverables.length === 0 &&
+      work.inputs.length === 0;
+    return (
+      <>
+        <div className={styles.detailHead}>
+          <span className={styles.phaseNumber} aria-hidden="true">
+            {number}
+          </span>
+          <div className={styles.detailTitle}>
+            <span className={styles.kicker}>
+              {t(isPhase ? "rework.processes.editor.phase" : "rework.processes.editor.activityNumber", { number })}
+              {"required" in work && !work.required && ` · ${t("rework.processes.editor.optional")}`}
+            </span>
+            <span className={styles.phaseTitleLine}>
+              <h2 ref={detailTitle} tabIndex={-1} className={styles.phaseName}>
+                {work.name}
+              </h2>
+              <StatusBadge
+                label={t(`rework.processes.${isPhase ? "phaseStatus" : "activityStatus"}.${view.status}`)}
+                tone={WORK_TONES[view.status]}
+              />
+            </span>
+          </div>
+          {closeButton}
+        </div>
+        {work.description && <span className={styles.description}>{work.description}</span>}
+        {!leaf && (
+          <span className={styles.meta}>
+            {t("rework.processes.project.progress", { done: view.done, total: view.total })}
+          </span>
+        )}
+        {renderWorkMeta(work, lockedBy(work.key))}
+        {/* A checkpoint still to decide after this work waits for its deciders. */}
+        {unassignedDeciders(
+          allCheckpoints.filter(
+            (checkpoint) => checkpoint.needs.includes(work.key) && !state.checkpoints[checkpoint.key]?.record,
+          ),
+        )}
+        {renderWikiAction(work)}
+        {/* Its own guidance only: the phase's is on the phase. Agents, who cannot
+            navigate, read the whole chain. */}
+        <ProcessGuidance text={work.guidance} />
+        {leaf && (
+          <section
+            className={styles.workCard}
+            aria-label={t(isPhase ? "rework.processes.project.phaseWork" : "rework.processes.project.activityWork")}
+          >
+            <span className={styles.kicker}>
+              {t(isPhase ? "rework.processes.project.phaseWork" : "rework.processes.project.activityWork")}
+            </span>
+            {sparse && (
+              <>
+                <span className={styles.description}>
+                  {t(isPhase ? "rework.processes.project.sparsePhase" : "rework.processes.project.sparseActivity")}
+                </span>
+                {onAdjust && !readOnly && (
+                  <Button
+                    size="small"
+                    color="primary"
+                    variant="text"
+                    icon={{ category: "outlined", type: "edit" }}
+                    onClick={onAdjust}
+                  >
+                    {t("rework.processes.project.adjust")}
+                  </Button>
+                )}
+              </>
+            )}
+            {renderLeafBody(work)}
+          </section>
+        )}
+      </>
+    );
+  };
+
+  const renderDetail = () => {
+    if (selectedWork) return renderWorkDetail(selectedWork.work, selectedWork.number, !selectedWork.ancestors.length);
+    if (selectedCheckpoint)
+      return (
+        <CheckpointDetail
+          // A new decision or a reopening starts the form afresh.
+          key={`${selectedCheckpoint.key}:${state.checkpoints[selectedCheckpoint.key]?.status ?? "upcoming"}`}
+          checkpoint={selectedCheckpoint}
+          // Between activities, it waits while the work holding it is locked.
+          locked={selectedCheckpointHolder && renderLockNotice(lockedBy(selectedCheckpointHolder.key))}
+          state={state}
+          workName={workName}
+          roleName={(key) => roleName(key) ?? key}
+          deliverableName={(key) => deliverables.get(key)?.name ?? key}
+          holders={holders}
+          personName={personName}
+          whyNot={(action) => whyNotAtCheckpoint(selectedCheckpoint, action)}
+          notices={
+            state.checkpoints[selectedCheckpoint.key]?.record ? undefined : unassignedDeciders([selectedCheckpoint])
+          }
+          headAction={closeButton}
+          readOnly={readOnly}
+          busy={busy}
+          titleRef={detailTitle}
+          linkButton={linkButton}
+          onLinkDeliverable={onLinkDeliverable}
+          onUnlinkDeliverable={onUnlinkDeliverable}
+          onOpenDocument={onOpenDocument}
+          // The detail is drawn afresh once the server accepted: focus goes back to its title.
+          onDecide={(input, onDone) =>
+            act(input, () => {
+              onDone();
+              setFocusDetail({ key: selectedCheckpoint.key, by: inputFocus() });
+            })
+          }
+        />
+      );
+    return (
+      <>
+        <div className={styles.detailHead}>
+          <div className={styles.detailTitle}>
+            <span className={styles.kicker}>{t("rework.processes.project.end")}</span>
+            <h2 ref={detailTitle} tabIndex={-1} className={styles.phaseName}>
+              {t("rework.processes.project.endName")}
+            </h2>
+          </div>
+          {closeButton}
+        </div>
+        <div className={styles.workCard}>
+          <ProcessItemGroup label={t("rework.processes.project.finalDeliverables")}>
+            {finals.map((key) => {
+              const link = state.deliverables[key];
+              return (
+                <ProcessItem
+                  key={key}
+                  icon="description"
+                  name={deliverables.get(key)?.name ?? key}
+                  secondary={deliverables.get(key)?.description}
+                  pending={!link?.document_id}
+                >
+                  {link?.document_id && (
+                    <span className={styles.meta}>
+                      {t("rework.processes.project.linked", { name: link.document_name ?? "" })}
+                    </span>
+                  )}
+                </ProcessItem>
+              );
+            })}
+          </ProcessItemGroup>
+        </div>
+      </>
+    );
+  };
+  const panelLabel = selectedWork
+    ? selectedWork.work.name
+    : (selectedCheckpoint?.name ?? t("rework.processes.project.endName"));
 
   return (
     <div className={styles.view}>
@@ -595,6 +773,17 @@ export function ProjectProcessView({
               aria-label={t("rework.processes.roles.edit")}
               onClick={() => setEditingRoles(true)}
             />
+          )}
+          {onShowHistory && (
+            <Button
+              size="small"
+              color="primary"
+              variant="outlined"
+              icon={{ category: "outlined", type: "history" }}
+              onClick={onShowHistory}
+            >
+              {t("rework.processes.journal.title")}
+            </Button>
           )}
           {onAdjust && !readOnly && (
             <Button
@@ -650,12 +839,10 @@ export function ProjectProcessView({
         </Dialog>
       )}
 
-      <section className={styles.band} aria-label={t("rework.processes.project.phases")}>
-        <span className={styles.bandHead}>
-          <span className={styles.bandTitle}>{t("rework.processes.project.phases")}</span>
-          <span className={styles.meta}>{t("rework.processes.project.phasesHint")}</span>
-        </span>
-        <div ref={strip} className={styles.strip}>
+      {/* The graph fills the page; the panel stands over its right side, or under it on a
+          narrow screen. */}
+      <div className={styles.stage} data-panel-open={!!selected || undefined} onKeyDown={closeOnEscape}>
+        <section ref={strip} className={styles.strip} aria-label={t("rework.processes.project.phases")}>
           <ProcessFlow
             columns={[
               ...columns.map((column) =>
@@ -674,6 +861,7 @@ export function ProjectProcessView({
                     <button
                       type="button"
                       className={`${styles.endNode} ${styles[`end_${state.status}`]} ${selected === END ? styles.selected : ""}`}
+                      data-item={END}
                       aria-pressed={selected === END}
                       aria-label={`${t("rework.processes.project.end")} · ${t(`rework.processes.processStatus.${state.status}`)}`}
                       onClick={() => select(END)}
@@ -685,174 +873,39 @@ export function ProjectProcessView({
               ],
             ]}
           />
-        </div>
-      </section>
-
-      {selectedWork ? (
-        <section className={styles.detail} aria-label={selectedWork.work.name}>
-          {/* Where it stands: its phase and the activities above it, each opening its
-              own detail. */}
-          <Breadcrumb
-            compact
-            label={t("rework.processes.project.path")}
-            segments={[
-              ...selectedWork.ancestors.map((ancestor) => ({
-                label: `${number(ancestor.key)} ${ancestor.name}`,
-                onClick: () => openFromPath(ancestor.key),
-              })),
-              { label: `${selectedWork.number} ${selectedWork.work.name}` },
-            ]}
-          />
-          <div className={styles.detailHead}>
-            <span className={styles.phaseNumber} aria-hidden="true">
-              {selectedWork.number}
-            </span>
-            <div className={styles.detailTitle}>
-              <span className={styles.kicker}>
-                {selectedIsPhase
-                  ? isLeaf(selectedWork.work)
-                    ? t("rework.processes.editor.phase", { number: selectedWork.number })
-                    : t("rework.processes.project.phaseActivities", { number: selectedWork.number })
-                  : t("rework.processes.editor.activityNumber", { number: selectedWork.number })}
-                {"required" in selectedWork.work &&
-                  !selectedWork.work.required &&
-                  ` · ${t("rework.processes.editor.optional")}`}
-              </span>
-              {/* The wiki page follows the title on its line, to keep the head short. */}
-              <span className={styles.phaseTitleLine}>
-                <h2 ref={detailTitle} tabIndex={-1} className={styles.phaseName}>
-                  {selectedWork.work.name}
-                </h2>
-                {renderWikiAction(selectedWork.work)}
-              </span>
-              {selectedWork.work.description && (
-                <span className={styles.description}>{selectedWork.work.description}</span>
-              )}
-              {renderWorkMeta(selectedWork.work, lockedBy(selectedWork.work.key))}
-              {/* A checkpoint still to decide after this work waits for its deciders. */}
-              {unassignedDeciders(
-                allCheckpoints.filter(
-                  (checkpoint) =>
-                    checkpoint.needs.includes(selectedWork.work.key) && !state.checkpoints[checkpoint.key]?.record,
-                ),
-              )}
-            </div>
-          </div>
-          {/* An activity shows its own guidance only: the path leads to its phase's.
-              Agents, who cannot navigate, read the whole chain. */}
-          <ProcessGuidance text={selectedWork.work.guidance} />
-          {isLeaf(selectedWork.work) ? (
-            // Work without activities is worked on here, in a card as wide as an activity's.
-            <div className={styles.activities}>
-              <div className={styles.activity}>
-                <span className={styles.cardHead}>
-                  <span className={styles.kicker}>
-                    {t(
-                      selectedIsPhase ? "rework.processes.project.phaseWork" : "rework.processes.project.activityWork",
-                    )}
-                  </span>
-                  <StatusBadge
-                    label={t(
-                      `rework.processes.${selectedIsPhase ? "phaseStatus" : "activityStatus"}.${workView(selectedWork.work.key).status}`,
-                    )}
-                    tone={WORK_TONES[workView(selectedWork.work.key).status]}
-                  />
-                </span>
-                {renderLeafBody(selectedWork.work)}
-              </div>
-            </div>
-          ) : (
-            <div className={styles.activities}>
-              {/* The process's own order: a status change never moves a card. */}
-              {selectedWork.work.activities.map((activity) => {
-                const item = itemOf.get(activity.key);
-                return item ? renderActivity(item) : null;
-              })}
-            </div>
-          )}
         </section>
-      ) : selectedCheckpointItem && selectedCheckpoint ? (
-        <section className={styles.detail} aria-label={selectedCheckpoint.name}>
-          {/* Inside the work, the path leads to the phase and the activities holding it. */}
-          {selectedCheckpointItem.path.length > 0 && (
-            <Breadcrumb
-              compact
-              label={t("rework.processes.project.path")}
-              segments={[
-                ...selectedCheckpointItem.path.map((work) => ({
-                  label: `${number(work.key)} ${work.name}`,
-                  onClick: () => openFromPath(work.key),
-                })),
-                { label: selectedCheckpoint.name },
-              ]}
-            />
-          )}
-          <CheckpointDetail
-            // A new decision or a reopening starts the form afresh.
-            key={`${selectedCheckpoint.key}:${state.checkpoints[selectedCheckpoint.key]?.status ?? "upcoming"}`}
-            checkpoint={selectedCheckpoint}
-            // Between activities, it waits while the work holding it is locked.
-            locked={selectedCheckpointHolder && renderLockNotice(lockedBy(selectedCheckpointHolder.key))}
-            state={state}
-            workName={workName}
-            roleName={(key) => roleName(key) ?? key}
-            deliverableName={(key) => deliverables.get(key)?.name ?? key}
-            holders={holders}
-            personName={personName}
-            whyNot={(action) => whyNotAtCheckpoint(selectedCheckpoint, action)}
-            notices={
-              state.checkpoints[selectedCheckpoint.key]?.record ? undefined : unassignedDeciders([selectedCheckpoint])
-            }
-            readOnly={readOnly}
-            busy={busy}
-            titleRef={detailTitle}
-            linkButton={linkButton}
-            onLinkDeliverable={onLinkDeliverable}
-            onUnlinkDeliverable={onUnlinkDeliverable}
-            onOpenDocument={onOpenDocument}
-            // The detail is drawn afresh once the server accepted: focus goes back to its title.
-            onDecide={(input, onDone) =>
-              act(input, () => {
-                onDone();
-                setFocusDetail(inputFocus());
-              })
-            }
-          />
-        </section>
-      ) : (
-        <section className={styles.detail} aria-label={t("rework.processes.project.endName")}>
-          <div className={styles.endGrid}>
-            <div className={styles.activity}>
-              <span className={styles.kicker}>{t("rework.processes.project.end")}</span>
-              <h2 ref={detailTitle} tabIndex={-1} className={styles.activityName}>
-                {t("rework.processes.project.endName")}
-              </h2>
-            </div>
-            <div className={styles.activity}>
-              <ProcessItemGroup label={t("rework.processes.project.finalDeliverables")}>
-                {finals.map((key) => {
-                  const link = state.deliverables[key];
-                  return (
-                    <ProcessItem
-                      key={key}
-                      icon="description"
-                      name={deliverables.get(key)?.name ?? key}
-                      secondary={deliverables.get(key)?.description}
-                      pending={!link?.document_id}
-                    >
-                      {link?.document_id && (
-                        <span className={styles.meta}>
-                          {t("rework.processes.project.linked", { name: link.document_name ?? "" })}
-                        </span>
-                      )}
-                    </ProcessItem>
-                  );
-                })}
-              </ProcessItemGroup>
-            </div>
-          </div>
-        </section>
-      )}
+        {selected && (
+          <section ref={panel} className={styles.panel} aria-label={panelLabel}>
+            {renderDetail()}
+          </section>
+        )}
+      </div>
     </div>
   );
+}
+
+/** How far to scroll so the span [start, end] fits in [min, max]; its start first when it cannot fit. */
+function scrollShift(start: number, end: number, min: number, max: number) {
+  if (start < min) return start - min;
+  if (end > max) return Math.min(end - max, start - min);
+  return 0;
+}
+
+/** Scrolls the graph so a card stands whole in the part the panel leaves visible, or its
+ *  start when it is wider. Only a panel over the graph hides cards; under it, none. */
+function revealCard(container: HTMLElement, card: HTMLElement, panel: HTMLElement | null) {
+  const box = container.getBoundingClientRect();
+  let right = box.right;
+  const covered = panel?.getBoundingClientRect();
+  if (
+    covered &&
+    covered.left < box.right &&
+    covered.right > box.left &&
+    covered.top < box.bottom &&
+    covered.bottom > box.top
+  )
+    right = Math.min(right, covered.left);
+  const target = card.getBoundingClientRect();
+  container.scrollLeft += scrollShift(target.left, target.right, box.left + REVEAL_MARGIN, right - REVEAL_MARGIN);
+  container.scrollTop += scrollShift(target.top, target.bottom, box.top + REVEAL_MARGIN, box.bottom - REVEAL_MARGIN);
 }

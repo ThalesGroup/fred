@@ -11,7 +11,7 @@
   min-height: 0;
 }
 
-/* Reading fills the card: the header stays in place and only the tab's content scrolls. */
+/* Reading fills the card: only the process scrolls, never the shell. */
 .readingPage {
   height: 100%;
 }
@@ -33,11 +33,6 @@
 /* A scrolling column never squeezes its blocks to fit. */
 .readingScroll > * {
   flex-shrink: 0;
-}
-
-/* The overview keeps its process card close to the page header. */
-.overviewPage {
-  gap: var(--spacing-s);
 }
 
 /* The list page keeps its filter tabs close to the title. */
@@ -137,10 +132,4 @@
 .journalMeta {
   color: var(--on-surface-retreat);
   font: var(--font-body-small);
-}
-
-/* The overview tabs beside the page title: a little air after the title. */
-.titleTabs {
-  display: flex;
-  margin-inline-start: var(--spacing-s);
 }

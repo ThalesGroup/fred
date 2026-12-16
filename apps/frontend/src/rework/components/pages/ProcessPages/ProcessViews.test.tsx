@@ -22,6 +22,7 @@ import {
   ACTIVITY_CARDS_EXAMPLE_YAML,
   DEMO_AGENTS,
   DEMO_VIEW_STATE,
+  inRouter,
   NESTED_CHECKPOINTS_EXAMPLE_YAML,
   NESTED_EXAMPLE_YAML,
   SPEC_EXAMPLE_YAML,
@@ -42,6 +43,9 @@ afterEach(() => {
 });
 
 const definition = parseProcessYaml(SPEC_EXAMPLE_YAML).definition!;
+/** The side panel, found from its close button. */
+const panel = () =>
+  container.querySelector('button[aria-label="rework.processes.project.closeDetail"]')?.closest("section") ?? null;
 
 it("draws phases, parallel group, agent chips and emits a removal", () => {
   const onEdit = vi.fn();
@@ -85,24 +89,27 @@ it("shows an agent's brief clamped and opens it whole in a dialog", () => {
   }
 });
 
-it("shows the current phase's activities, Skip then Finish, and emits an activity action", () => {
+it("opens on the activity in progress, its work in the panel, Skip then Finish, and emits an action", () => {
   const onAction = vi.fn();
   act(() =>
     root.render(
-      <ProjectProcessView
-        definition={definition}
-        state={DEMO_VIEW_STATE}
-        agents={DEMO_AGENTS}
-        roleAssignments={{ chef_offre: ["u1"] }}
-        onAction={onAction}
-      />,
+      inRouter(
+        <ProjectProcessView
+          definition={definition}
+          state={DEMO_VIEW_STATE}
+          agents={DEMO_AGENTS}
+          roleAssignments={{ chef_offre: ["u1"] }}
+          onAction={onAction}
+        />,
+      ),
     ),
   );
   const text = container.textContent ?? "";
-  expect(text).toContain("Rédiger le mémoire");
-  // Another phase's activities show only as small cards in the graph, never in the detail.
-  const detail = container.querySelector<HTMLElement>('section[aria-label="Mémoire technique"]')!;
-  expect(detail.textContent).not.toContain("Établir le BPU");
+  // Without an item in the address, the panel opens on the most upstream work in progress.
+  const panel = container.querySelector<HTMLElement>('section[aria-label="Rédiger le mémoire"]')!;
+  expect(panel.textContent).toContain("rework.processes.activityStatus.in_progress");
+  // Other activities show only as small cards in the graph, never in the panel.
+  expect(panel.textContent).not.toContain("Établir le BPU");
   expect(
     container.querySelector('button[aria-label="3.1 Établir le BPU, rework.processes.activityStatus.done"]'),
   ).not.toBeNull();
@@ -110,8 +117,7 @@ it("shows the current phase's activities, Skip then Finish, and emits an activit
   expect(container.querySelector('button[aria-label^="rework.processes.project.end ·"]')).not.toBeNull();
   // Each checkpoint diamond carries its name under it.
   expect(text).toContain("Revue de l'offre");
-  const card = container.querySelector('article[aria-label="2.1 Rédiger le mémoire"]')!;
-  expect(card.textContent).toContain("rework.processes.activityStatus.in_progress");
+  const card = panel.querySelector('section[aria-label="rework.processes.project.activityWork"]')!;
   // A button's text starts with its icon's name.
   const buttons = [...card.querySelectorAll<HTMLButtonElement>("button")]
     .map((button) => (button.textContent ?? "").replace(/^.*?(?=rework\.processes\.actions\.)/, ""))
@@ -129,19 +135,23 @@ it("offers only Reopen once an activity is done, and no action row to a reader",
   const render = (readOnly: boolean) =>
     act(() =>
       root.render(
-        <ProjectProcessView
-          definition={definition}
-          state={{ ...DEMO_VIEW_STATE, current_phase: "chiffrage" }}
-          agents={DEMO_AGENTS}
-          roleAssignments={{}}
-          readOnly={readOnly}
-          onAction={onAction}
-        />,
+        inRouter(
+          <ProjectProcessView
+            definition={definition}
+            state={DEMO_VIEW_STATE}
+            agents={DEMO_AGENTS}
+            roleAssignments={{}}
+            readOnly={readOnly}
+            onAction={onAction}
+          />,
+          "bpu",
+        ),
       ),
     );
   render(false);
-  const card = () => container.querySelector('article[aria-label="3.1 Établir le BPU"]')!;
-  expect(card().textContent).toContain("rework.processes.activityStatus.done");
+  const panel = () => container.querySelector('section[aria-label="Établir le BPU"]')!;
+  const card = () => panel()!.querySelector('section[aria-label="rework.processes.project.activityWork"]')!;
+  expect(panel()!.textContent).toContain("rework.processes.activityStatus.done");
   const labels = [...card().querySelectorAll("button")].map((button) => button.textContent);
   expect(labels).toEqual(["rework.processes.actions.reopen_activity"]);
   act(() => card().querySelector("button")?.click());
@@ -162,17 +172,21 @@ it("locks a phase until its checkpoint's Go, and says a No-Go stopped the proces
   };
   act(() =>
     root.render(
-      <ProjectProcessView
-        definition={definition}
-        state={state}
-        agents={DEMO_AGENTS}
-        roleAssignments={{}}
-        onAction={vi.fn()}
-        onLinkDeliverable={onLinkDeliverable}
-        onUnlinkDeliverable={vi.fn()}
-      />,
+      inRouter(
+        <ProjectProcessView
+          definition={definition}
+          state={state}
+          agents={DEMO_AGENTS}
+          roleAssignments={{}}
+          onAction={vi.fn()}
+          onLinkDeliverable={onLinkDeliverable}
+          onUnlinkDeliverable={vi.fn()}
+        />,
+      ),
     ),
   );
+  // A stopped process opens on the decision that stopped it.
+  expect(container.querySelector('section[aria-label="Go / No-Go"]')).not.toBeNull();
   const depot = [...container.querySelectorAll<HTMLButtonElement>("button[aria-pressed]")].find((button) =>
     button.textContent?.includes("Relecture et dépôt"),
   )!;
@@ -199,18 +213,16 @@ it("locks a phase until its checkpoint's Go, and says a No-Go stopped the proces
   expect(container.textContent).not.toContain("decisionAwaited");
   expect(container.textContent).toContain("rework.processes.project.stopped");
   expect(container.textContent).toContain("rework.processes.project.stoppedBy:Go / No-Go");
-  // A locked phase still opens; its activities are read, never worked on: no link.
-  act(() => depot.click());
-  const detail = container.querySelector<HTMLElement>('section[aria-label="Relecture et dépôt"]')!;
-  expect(detail.textContent).toContain("Vérifier les clauses du CCAP");
+  // Locked work still opens; it is read, never worked on: no link.
+  act(() => inner.click());
+  const detail = container.querySelector<HTMLElement>('section[aria-label="Vérifier les clauses du CCAP"]')!;
+  expect(detail.textContent).toContain("rework.processes.project.opensAfter:Revue de l'offre");
   expect(detail.textContent).not.toContain("rework.processes.project.linkDocument");
-  // A phase that is not locked offers the link.
-  act(() =>
-    [...container.querySelectorAll<HTMLButtonElement>("button[aria-pressed]")]
-      .find((button) => button.textContent?.includes("Qualification"))!
-      .click(),
+  // Work that is not locked offers the link.
+  act(() => container.querySelector<HTMLButtonElement>('button[aria-label^="1.1 Analyser le DCE, "]')!.click());
+  expect(container.querySelector('section[aria-label="Analyser le DCE"]')?.textContent).toContain(
+    "rework.processes.project.unlinkDocument",
   );
-  expect(container.textContent).toContain("rework.processes.project.unlinkDocument");
   // The process guides: no completion button at its end, and no status on its card.
   act(() =>
     container.querySelector<HTMLButtonElement>('button[aria-label^="rework.processes.project.end ·"]')?.click(),
@@ -225,15 +237,17 @@ it("links an input from its tile, in the activity's inputs folder for an expecte
   const onUnlinkDeliverable = vi.fn();
   act(() =>
     root.render(
-      <ProjectProcessView
-        definition={definition}
-        state={DEMO_VIEW_STATE}
-        agents={DEMO_AGENTS}
-        roleAssignments={{ chef_offre: ["u1"] }}
-        onAction={vi.fn()}
-        onLinkDeliverable={onLinkDeliverable}
-        onUnlinkDeliverable={onUnlinkDeliverable}
-      />,
+      inRouter(
+        <ProjectProcessView
+          definition={definition}
+          state={DEMO_VIEW_STATE}
+          agents={DEMO_AGENTS}
+          roleAssignments={{ chef_offre: ["u1"] }}
+          onAction={vi.fn()}
+          onLinkDeliverable={onLinkDeliverable}
+          onUnlinkDeliverable={onUnlinkDeliverable}
+        />,
+      ),
     ),
   );
   const inputs = [...container.querySelectorAll("span")].find(
@@ -264,14 +278,16 @@ it("skips an activity without a dialog, never offers Start, and opens a linked i
   };
   act(() =>
     root.render(
-      <ProjectProcessView
-        definition={definition}
-        state={state}
-        agents={DEMO_AGENTS}
-        roleAssignments={{ chef_offre: ["u1"] }}
-        onAction={onAction}
-        onOpenDocument={onOpenDocument}
-      />,
+      inRouter(
+        <ProjectProcessView
+          definition={definition}
+          state={state}
+          agents={DEMO_AGENTS}
+          roleAssignments={{ chef_offre: ["u1"] }}
+          onAction={onAction}
+          onOpenDocument={onOpenDocument}
+        />,
+      ),
     ),
   );
   // The linked upstream deliverable opens; the DCE, not linked yet, has no open action.
@@ -302,26 +318,29 @@ it("assigns roles in place and flags a decision whose role has no member", () =>
   };
   act(() =>
     root.render(
-      <ProjectProcessView
-        definition={definition}
-        state={DEMO_VIEW_STATE}
-        agents={agents}
-        roleAssignments={{ chef_offre: ["u1"] }}
-        personName={(id) => (id === "u1" ? "Camille L." : "Dominique R.")}
-        roleEditing={{
-          members: [
-            { id: "u1", name: "Camille L." },
-            { id: "u2", name: "Dominique R." },
-          ],
-          onAssign,
-        }}
-        onAction={vi.fn()}
-        onLaunchAgent={onLaunchAgent}
-      />,
+      inRouter(
+        <ProjectProcessView
+          definition={definition}
+          state={DEMO_VIEW_STATE}
+          agents={agents}
+          roleAssignments={{ chef_offre: ["u1"] }}
+          personName={(id) => (id === "u1" ? "Camille L." : "Dominique R.")}
+          roleEditing={{
+            members: [
+              { id: "u1", name: "Camille L." },
+              { id: "u2", name: "Dominique R." },
+            ],
+            onAssign,
+          }}
+          onAction={vi.fn()}
+          onLaunchAgent={onLaunchAgent}
+        />,
+        "memoire",
+      ),
     ),
   );
   const text = container.textContent ?? "";
-  // The checkpoint after the current phase is decided by `direction`, who has no member.
+  // The checkpoint after the phase open in the panel is decided by `direction`, who has no member.
   expect(text).toContain("rework.processes.roles.noMemberFor:Direction commerciale");
   // Its label in the summary is flagged too.
   expect(container.querySelector('[data-unassigned="true"]')?.textContent).toContain("Direction commerciale");
@@ -341,6 +360,7 @@ it("assigns roles in place and flags a decision whose role has no member", () =>
   expect(
     container.querySelectorAll('button[aria-label="rework.processes.roles.add:Direction commerciale"]').length,
   ).toBe(1);
+  act(() => container.querySelector<HTMLButtonElement>('button[aria-label^="2.1 Rédiger le mémoire, "]')!.click());
   const launch = [...container.querySelectorAll("button")].find((button) =>
     button.getAttribute("aria-label")?.startsWith("rework.agentCard.chat · "),
   );
@@ -351,20 +371,24 @@ it("assigns roles in place and flags a decision whose role has no member", () =>
 it("is read-only without role editing and hides the launch of an agent without instance", () => {
   act(() =>
     root.render(
-      <ProjectProcessView
-        definition={definition}
-        state={DEMO_VIEW_STATE}
-        agents={DEMO_AGENTS}
-        roleAssignments={{}}
-        readOnly
-        onAction={vi.fn()}
-        onLaunchAgent={vi.fn()}
-      />,
+      inRouter(
+        <ProjectProcessView
+          definition={definition}
+          state={DEMO_VIEW_STATE}
+          agents={DEMO_AGENTS}
+          roleAssignments={{}}
+          readOnly
+          onAction={vi.fn()}
+          onLaunchAgent={vi.fn()}
+        />,
+        "memoire",
+      ),
     ),
   );
   expect(container.textContent).toContain("rework.processes.roles.noMemberFor:Chef d'offre");
   expect(container.querySelector('button[aria-label^="rework.processes.roles.add"]')).toBeNull();
   expect(container.querySelector('button[aria-label="rework.processes.roles.edit"]')).toBeNull();
+  act(() => container.querySelector<HTMLButtonElement>('button[aria-label^="2.1 Rédiger le mémoire, "]')!.click());
   const chats = [...container.querySelectorAll<HTMLButtonElement>("button")].filter((button) =>
     button.getAttribute("aria-label")?.startsWith("rework.agentCard.chat · "),
   );
@@ -380,21 +404,23 @@ it("opens the wiki pages of a phase and an activity, and creates a missing activ
   };
   act(() =>
     root.render(
-      <ProjectProcessView
-        definition={definition}
-        state={state}
-        agents={DEMO_AGENTS}
-        roleAssignments={{ chef_offre: ["u1"] }}
-        onAction={vi.fn()}
-        onOpenWikiPage={onOpenWikiPage}
-        onCreateActivityPage={onCreateActivityPage}
-      />,
+      inRouter(
+        <ProjectProcessView
+          definition={definition}
+          state={state}
+          agents={DEMO_AGENTS}
+          roleAssignments={{ chef_offre: ["u1"] }}
+          onAction={vi.fn()}
+          onOpenWikiPage={onOpenWikiPage}
+          onCreateActivityPage={onCreateActivityPage}
+        />,
+        "memoire",
+      ),
     ),
   );
   const byText = (label: string) =>
     [...container.querySelectorAll<HTMLButtonElement>("button")].filter((button) => button.textContent === label);
-  // The phase has its page, linked right after its title; the activity "rediger" has
-  // none yet.
+  // The phase has its page, in its panel under its title.
   expect(byText("rework.processes.project.wikiPage")).toHaveLength(1);
   expect(byText("rework.processes.project.wikiPage")[0].parentElement?.querySelector("h2")?.textContent).toBe(
     "Mémoire technique",
@@ -406,6 +432,8 @@ it("opens the wiki pages of a phase and an activity, and creates a missing activ
   ).toBe(false);
   act(() => byText("rework.processes.project.wikiPage")[0].click());
   expect(onOpenWikiPage).toHaveBeenCalledWith("page-phase");
+  // The activity "rediger" has none yet.
+  act(() => container.querySelector<HTMLButtonElement>('button[aria-label^="2.1 Rédiger le mémoire, "]')!.click());
   act(() => byText("rework.processes.project.createWikiPage")[0].click());
   expect(onCreateActivityPage).toHaveBeenCalledWith("rediger");
 
@@ -415,35 +443,39 @@ it("opens the wiki pages of a phase and an activity, and creates a missing activ
   };
   act(() =>
     root.render(
-      <ProjectProcessView
-        definition={definition}
-        state={withPage}
-        agents={DEMO_AGENTS}
-        roleAssignments={{ chef_offre: ["u1"] }}
-        readOnly
-        onAction={vi.fn()}
-        onOpenWikiPage={onOpenWikiPage}
-        onCreateActivityPage={onCreateActivityPage}
-      />,
+      inRouter(
+        <ProjectProcessView
+          definition={definition}
+          state={withPage}
+          agents={DEMO_AGENTS}
+          roleAssignments={{ chef_offre: ["u1"] }}
+          readOnly
+          onAction={vi.fn()}
+          onOpenWikiPage={onOpenWikiPage}
+          onCreateActivityPage={onCreateActivityPage}
+        />,
+      ),
     ),
   );
   expect(byText("rework.processes.project.createWikiPage")).toHaveLength(0);
-  act(() => byText("rework.processes.project.wikiPage")[1].click());
+  act(() => byText("rework.processes.project.wikiPage")[0].click());
   expect(onOpenWikiPage).toHaveBeenLastCalledWith("page-activity");
 });
 
 it("hides the wiki page creation from a reader", () => {
   act(() =>
     root.render(
-      <ProjectProcessView
-        definition={definition}
-        state={DEMO_VIEW_STATE}
-        agents={DEMO_AGENTS}
-        roleAssignments={{}}
-        readOnly
-        onAction={vi.fn()}
-        onCreateActivityPage={vi.fn()}
-      />,
+      inRouter(
+        <ProjectProcessView
+          definition={definition}
+          state={DEMO_VIEW_STATE}
+          agents={DEMO_AGENTS}
+          roleAssignments={{}}
+          readOnly
+          onAction={vi.fn()}
+          onCreateActivityPage={vi.fn()}
+        />,
+      ),
     ),
   );
   expect(container.textContent).not.toContain("rework.processes.project.createWikiPage");
@@ -571,7 +603,7 @@ it("draws and edits checkpoints between activities in the editor, as those betwe
   expect(addAfterRead()).toBeNull();
 });
 
-it("selects a checkpoint as a phase, shows its detail under the band and records a decision", () => {
+it("selects a checkpoint as a phase, shows its detail in the panel and records a decision", () => {
   const onAction = vi.fn();
   const onLinkDeliverable = vi.fn();
   const state = {
@@ -583,15 +615,17 @@ it("selects a checkpoint as a phase, shows its detail under the band and records
   };
   act(() =>
     root.render(
-      <ProjectProcessView
-        definition={definition}
-        state={state}
-        agents={DEMO_AGENTS}
-        roleAssignments={{ direction: ["u2"] }}
-        personName={(id) => (id === "u1" ? "Camille L." : "Dominique R.")}
-        onAction={onAction}
-        onLinkDeliverable={onLinkDeliverable}
-      />,
+      inRouter(
+        <ProjectProcessView
+          definition={definition}
+          state={state}
+          agents={DEMO_AGENTS}
+          roleAssignments={{ direction: ["u2"] }}
+          personName={(id) => (id === "u1" ? "Camille L." : "Dominique R.")}
+          onAction={onAction}
+          onLinkDeliverable={onLinkDeliverable}
+        />,
+      ),
     ),
   );
   const checkpoints = [...container.querySelectorAll<HTMLButtonElement>("button[aria-pressed]")].filter((button) =>
@@ -656,13 +690,15 @@ it("selects a checkpoint as a phase, shows its detail under the band and records
 it("draws one diamond where parallel phases converge, each phase linked to it", () => {
   act(() =>
     root.render(
-      <ProjectProcessView
-        definition={definition}
-        state={DEMO_VIEW_STATE}
-        agents={DEMO_AGENTS}
-        roleAssignments={{}}
-        onAction={vi.fn()}
-      />,
+      inRouter(
+        <ProjectProcessView
+          definition={definition}
+          state={DEMO_VIEW_STATE}
+          agents={DEMO_AGENTS}
+          roleAssignments={{}}
+          onAction={vi.fn()}
+        />,
+      ),
     ),
   );
   const memoire = [...container.querySelectorAll<HTMLButtonElement>("button[aria-pressed]")].find((button) =>
@@ -698,14 +734,16 @@ it("shows a recorded decision with its conditions and who recorded it", () => {
   };
   act(() =>
     root.render(
-      <ProjectProcessView
-        definition={definition}
-        state={state}
-        agents={DEMO_AGENTS}
-        roleAssignments={{}}
-        personName={(id) => (id === "u1" ? "Camille L." : "Dominique R.")}
-        onAction={vi.fn()}
-      />,
+      inRouter(
+        <ProjectProcessView
+          definition={definition}
+          state={state}
+          agents={DEMO_AGENTS}
+          roleAssignments={{}}
+          personName={(id) => (id === "u1" ? "Camille L." : "Dominique R.")}
+          onAction={vi.fn()}
+        />,
+      ),
     ),
   );
   act(() =>
@@ -748,41 +786,46 @@ const NESTED_STATE: ProcessViewState = {
   deliverables: {},
 };
 
-it("draws a parent activity with its own activities, their order and who carries them", () => {
+it("opens a parent activity on its progress and who carries it, and its leaves on their order", () => {
   const onAction = vi.fn();
   act(() =>
     root.render(
-      <ProjectProcessView
-        definition={nested}
-        state={NESTED_STATE}
-        agents={{}}
-        roleAssignments={{}}
-        onAction={onAction}
-      />,
+      inRouter(
+        <ProjectProcessView
+          definition={nested}
+          state={NESTED_STATE}
+          agents={{}}
+          roleAssignments={{}}
+          onAction={onAction}
+        />,
+        "customer",
+      ),
     ),
   );
-  const parent = container.querySelector<HTMLElement>('article[aria-label="1.1 Know the customer"]')!;
-  // The parent holds its activities' cards; its status comes from them, so no button.
-  const children = [...parent.querySelectorAll("article")].map((card) => card.getAttribute("aria-label"));
-  expect(children).toEqual(["1.1.1 Map the people", "1.1.2 Meet them"]);
-  const ownButtons = [...parent.querySelectorAll("button")].filter((button) => button.closest("article") === parent);
-  expect(ownButtons.some((button) => button.textContent?.includes("rework.processes.actions"))).toBe(false);
-  expect(parent.textContent).toContain("rework.processes.project.owner:Sales");
-  expect(parent.textContent).toContain("rework.processes.project.contributors:Capture lead");
+  const card = (label: string) => container.querySelector<HTMLButtonElement>(`button[aria-label^="${label}, "]`)!;
+  // The parent shows its progress and who carries it; its activities stay in the graph,
+  // and its status comes from them, so no button.
+  expect(panel()!.getAttribute("aria-label")).toBe("Know the customer");
+  expect(panel()!.textContent).toContain("rework.processes.project.progress:1|2");
+  expect(panel()!.textContent).toContain("rework.processes.project.owner:Sales");
+  expect(panel()!.textContent).toContain("rework.processes.project.contributors:Capture lead");
+  expect(panel()!.textContent).not.toContain("Map the people");
+  expect(panel()!.textContent).not.toContain("rework.processes.actions");
   // An activity that follows another says so, by number; one that does not says nothing.
-  const meet = parent.querySelector<HTMLElement>('article[aria-label="1.1.2 Meet them"]')!;
-  expect(meet.textContent).toContain("rework.processes.project.after:1.1.1");
-  const map = parent.querySelector<HTMLElement>('article[aria-label="1.1.1 Map the people"]')!;
-  expect(map.textContent).not.toContain("rework.processes.project.after");
+  act(() => card("1.1.2 Meet them").click());
+  expect(panel()!.textContent).toContain("rework.processes.project.after:1.1.1");
   // The leaf acts on its own key.
-  const finish = [...meet.querySelectorAll("button")].find((button) =>
+  const finish = [...panel()!.querySelectorAll("button")].find((button) =>
     button.textContent?.endsWith("rework.processes.actions.finish_activity"),
   );
   act(() => finish?.click());
   expect(onAction).toHaveBeenCalledWith({ action: "finish_activity", target: "meet" });
+  act(() => card("1.1.1 Map the people").click());
+  expect(panel()!.getAttribute("aria-label")).toBe("Map the people");
+  expect(panel()!.textContent).not.toContain("rework.processes.project.after");
   // Guidance stays closed until asked for.
-  const review = container.querySelector<HTMLElement>('article[aria-label="1.2 Capture review"]')!;
-  const toggle = review.querySelector<HTMLButtonElement>("button[aria-expanded]")!;
+  act(() => card("1.2 Capture review").click());
+  const toggle = panel()!.querySelector<HTMLButtonElement>("button[aria-expanded]")!;
   expect(toggle.getAttribute("aria-expanded")).toBe("false");
   expect(toggle.textContent).toContain("rework.processes.project.guidance");
 });
@@ -790,14 +833,16 @@ it("draws a parent activity with its own activities, their order and who carries
 it("shows a role's guidance folded in the roles dialog, and nothing for a role without", () => {
   act(() =>
     root.render(
-      <ProjectProcessView
-        definition={nested}
-        state={NESTED_STATE}
-        agents={{}}
-        roleAssignments={{}}
-        roleEditing={{ members: [{ id: "u1", name: "Camille L." }], onAssign: vi.fn() }}
-        onAction={vi.fn()}
-      />,
+      inRouter(
+        <ProjectProcessView
+          definition={nested}
+          state={NESTED_STATE}
+          agents={{}}
+          roleAssignments={{}}
+          roleEditing={{ members: [{ id: "u1", name: "Camille L." }], onAssign: vi.fn() }}
+          onAction={vi.fn()}
+        />,
+      ),
     ),
   );
   act(() => container.querySelector<HTMLButtonElement>('button[aria-label="rework.processes.roles.edit"]')?.click());
@@ -816,13 +861,15 @@ it("works on a phase without activities as on an activity", () => {
   const onAction = vi.fn();
   act(() =>
     root.render(
-      <ProjectProcessView
-        definition={nested}
-        state={NESTED_STATE}
-        agents={{}}
-        roleAssignments={{}}
-        onAction={onAction}
-      />,
+      inRouter(
+        <ProjectProcessView
+          definition={nested}
+          state={NESTED_STATE}
+          agents={{}}
+          roleAssignments={{}}
+          onAction={onAction}
+        />,
+      ),
     ),
   );
   const card = [...container.querySelectorAll<HTMLButtonElement>("button[aria-pressed]")].find((button) =>
@@ -875,13 +922,15 @@ const CARDS_STATE: ProcessViewState = {
 it("shows each phase's activities as small cards that open them", () => {
   act(() =>
     root.render(
-      <ProjectProcessView
-        definition={withCards}
-        state={CARDS_STATE}
-        agents={{}}
-        roleAssignments={{}}
-        onAction={vi.fn()}
-      />,
+      inRouter(
+        <ProjectProcessView
+          definition={withCards}
+          state={CARDS_STATE}
+          agents={{}}
+          roleAssignments={{}}
+          onAction={vi.fn()}
+        />,
+      ),
     ),
   );
   // Activities in sequence go left to right, those in parallel stack in one column; a
@@ -905,51 +954,96 @@ it("shows each phase's activities as small cards that open them", () => {
   expect(defineCard.parentElement!.querySelectorAll("button").length).toBe(1);
   // A small card has no tooltip: the button's name carries its full name.
   expect(costing.getAttribute("aria-describedby")).toBeNull();
-  // A small card opens its activity, with its path. Clicked, the focus stays on the card
-  // and the page does not move; from the keyboard, it moves to the detail's title.
+  // A small card opens its activity in the panel, which takes the focus on its title:
+  // without a ring after a click, the page not moving; with one from the keyboard.
   act(() => {
     costing.dispatchEvent(new Event("pointerdown", { bubbles: true }));
     costing.click();
   });
-  const detail = container.querySelector<HTMLElement>('section[aria-label="Costing"]')!;
-  expect(document.activeElement).not.toBe(detail.querySelector("h2"));
+  expect(costing.getAttribute("aria-pressed")).toBe("true");
+  const detail = panel()!;
+  expect(detail.getAttribute("aria-label")).toBe("Costing");
+  expect(document.activeElement).toBe(detail.querySelector("h2"));
+  // Its leaf work is there, with its buttons, and its own guidance only; no path: the
+  // graph shows where it stands.
+  expect(detail.textContent).toContain("rework.processes.actions.finish_activity");
+  expect(detail.textContent).toContain("rework.processes.project.guidance");
+  expect(detail.querySelector("nav")).toBeNull();
+  // The close button gives the focus back to the card, the panel gone.
+  act(() =>
+    detail.querySelector<HTMLButtonElement>('button[aria-label="rework.processes.project.closeDetail"]')!.click(),
+  );
+  expect(panel()).toBeNull();
+  expect(costing.getAttribute("aria-pressed")).toBe("false");
+  expect(document.activeElement).toBe(costing);
+  // Opened from the keyboard, Escape closes it the same way.
   act(() => {
     document.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
     costing.click();
   });
-  expect(document.activeElement).toBe(detail.querySelector("h2"));
-  const path = detail.querySelector("nav")!;
-  expect([...path.querySelectorAll("li")].map((item) => item.firstElementChild?.textContent)).toEqual([
-    "2 Baseline",
-    "2.1 Solution",
-    "2.1.2 Costing",
-  ]);
-  expect(costing.getAttribute("aria-pressed")).toBe("true");
-  // Its leaf work is there, with its buttons.
-  expect(detail.textContent).toContain("rework.processes.actions.finish_activity");
-  // The phase and the activities above are links.
-  expect([...path.querySelectorAll("button")].map((button) => button.textContent)).toEqual([
-    "2 Baseline",
-    "2.1 Solution",
-  ]);
-  // An activity shows its own guidance only: the path leads to the rest.
-  expect(detail.textContent).toContain("rework.processes.project.guidance");
-  // Going up the path opens the parent, which shows its activities as cards. The step
-  // clicked is gone: the focus goes to the new title rather than being lost.
-  const up = [...path.querySelectorAll("button")].find((button) => button.textContent === "2.1 Solution")!;
+  expect(document.activeElement).toBe(panel()!.querySelector("h2"));
   act(() => {
-    up.dispatchEvent(new Event("pointerdown", { bubbles: true }));
-    up.click();
+    document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
   });
-  const parent = container.querySelector<HTMLElement>('section[aria-label="Solution"]')!;
-  expect(document.activeElement).toBe(parent.querySelector("h2"));
-  expect(parent.querySelector('article[aria-label="2.1.2 Costing"]')).not.toBeNull();
-  // The phase head still opens the phase.
+  expect(panel()).toBeNull();
+  expect(document.activeElement).toBe(costing);
+  // The parent opens on its progress, without its activities' cards.
+  act(() => solution.click());
+  expect(panel()!.getAttribute("aria-label")).toBe("Solution");
+  expect(panel()!.textContent).toContain("rework.processes.project.progress:1|2");
+  expect(panel()!.textContent).not.toContain("Costing");
+  // The phase head opens the phase.
   const baseline = [...container.querySelectorAll<HTMLButtonElement>("button[aria-pressed]")].find((button) =>
     button.textContent?.includes("Baseline"),
   )!;
   act(() => baseline.click());
-  expect(container.querySelector<HTMLElement>('section[aria-label="Baseline"]')).not.toBeNull();
+  expect(panel()!.getAttribute("aria-label")).toBe("Baseline");
+});
+
+it("tells that the process does not describe a phase yet, and offers to adjust it", () => {
+  const onAdjust = vi.fn();
+  const render = (readOnly: boolean) =>
+    act(() =>
+      root.render(
+        inRouter(
+          <ProjectProcessView
+            definition={withCards}
+            state={CARDS_STATE}
+            agents={{}}
+            roleAssignments={{}}
+            readOnly={readOnly}
+            onAction={vi.fn()}
+            onAdjust={onAdjust}
+          />,
+          "submit",
+        ),
+      ),
+    );
+  render(false);
+  const work = () => panel()!.querySelector('section[aria-label="rework.processes.project.phaseWork"]')!;
+  expect(work().textContent).toContain("rework.processes.project.sparsePhase");
+  const adjust = [...work().querySelectorAll("button")].find((button) =>
+    button.textContent?.endsWith("rework.processes.project.adjust"),
+  )!;
+  act(() => adjust.click());
+  expect(onAdjust).toHaveBeenCalledOnce();
+  // A phase the process describes says nothing of the kind.
+  act(() =>
+    [...container.querySelectorAll<HTMLButtonElement>("button[aria-pressed]")]
+      .find((button) => button.textContent?.includes("Define"))!
+      .click(),
+  );
+  expect(work().textContent).toContain("Offer");
+  expect(work().textContent).not.toContain("rework.processes.project.sparsePhase");
+  // A reader reads it, without the way to adjust.
+  render(true);
+  act(() =>
+    [...container.querySelectorAll<HTMLButtonElement>("button[aria-pressed]")]
+      .find((button) => button.textContent?.includes("Submit"))!
+      .click(),
+  );
+  expect(work().textContent).toContain("rework.processes.project.sparsePhase");
+  expect(panel()!.textContent).not.toContain("rework.processes.project.adjust");
 });
 
 it("makes a phase still to do stand out on the band", () => {
@@ -959,7 +1053,9 @@ it("makes a phase still to do stand out on the band", () => {
   };
   act(() =>
     root.render(
-      <ProjectProcessView definition={withCards} state={state} agents={{}} roleAssignments={{}} onAction={vi.fn()} />,
+      inRouter(
+        <ProjectProcessView definition={withCards} state={state} agents={{}} roleAssignments={{}} onAction={vi.fn()} />,
+      ),
     ),
   );
   const badgeOf = (name: string) =>
@@ -998,11 +1094,13 @@ const BID_STATE: ProcessViewState = {
   deliverables: {},
 };
 
-it("draws checkpoints between activities as diamonds that open their decision, with their path", () => {
+it("draws checkpoints between activities as diamonds that open their decision", () => {
   const onAction = vi.fn();
   act(() =>
     root.render(
-      <ProjectProcessView definition={bid} state={BID_STATE} agents={{}} roleAssignments={{}} onAction={onAction} />,
+      inRouter(
+        <ProjectProcessView definition={bid} state={BID_STATE} agents={{}} roleAssignments={{}} onAction={onAction} />,
+      ),
     ),
   );
   const diamond = (label: string) => container.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!;
@@ -1016,13 +1114,8 @@ it("draws checkpoints between activities as diamonds that open their decision, w
   expect(qa.getAttribute("aria-pressed")).toBe("true");
   const detail = container.querySelector<HTMLElement>('section[aria-label="QA"]')!;
   expect(detail.textContent).toContain("rework.processes.checkpoint.after:Offre technique");
-  // Its path: the phase and the activity holding it, each opening its own detail.
-  const path = detail.querySelector("nav")!;
-  expect([...path.querySelectorAll("li")].map((item) => item.firstElementChild?.textContent)).toEqual([
-    "1 Prepare Bid",
-    "1.2 Rédaction de l'offre",
-    "QA",
-  ]);
+  // No path: the graph shows where it stands.
+  expect(detail.querySelector("nav")).toBeNull();
   // Decided by its key, whatever its level.
   const record = [...detail.querySelectorAll<HTMLButtonElement>("button")].find(
     (button) => button.textContent === "rework.processes.checkpoint.record",
@@ -1032,30 +1125,24 @@ it("draws checkpoints between activities as diamonds that open their decision, w
     expect.objectContaining({ action: "decide_go", target: "qa" }),
     expect.any(Function),
   );
-  act(() =>
-    [...path.querySelectorAll("button")].find((button) => button.textContent === "1.2 Rédaction de l'offre")!.click(),
-  );
-  expect(container.querySelector('section[aria-label="Rédaction de l\'offre"]')).not.toBeNull();
-  // A checkpoint between the phase's activities: the path holds the phase only.
+  // A checkpoint between the phase's activities opens the same way.
   act(() => diamond("BKO — Bid Kick-Off · rework.processes.checkpoint.state.go").click());
-  const bko = container.querySelector<HTMLElement>('section[aria-label="BKO — Bid Kick-Off"]')!;
-  expect([...bko.querySelectorAll("nav li")].map((item) => item.firstElementChild?.textContent)).toEqual([
-    "1 Prepare Bid",
-    "BKO — Bid Kick-Off",
-  ]);
+  expect(panel()!.getAttribute("aria-label")).toBe("BKO — Bid Kick-Off");
 });
 
 it("locks an activity behind a checkpoint between activities, with its lock on its card", () => {
   act(() =>
     root.render(
-      <ProjectProcessView
-        definition={bid}
-        state={BID_STATE}
-        agents={{}}
-        roleAssignments={{}}
-        onAction={vi.fn()}
-        onLinkDeliverable={vi.fn()}
-      />,
+      inRouter(
+        <ProjectProcessView
+          definition={bid}
+          state={BID_STATE}
+          agents={{}}
+          roleAssignments={{}}
+          onAction={vi.fn()}
+          onLinkDeliverable={vi.fn()}
+        />,
+      ),
     ),
   );
   const finalize = container.querySelector<HTMLButtonElement>('button[aria-label^="1.3 Finaliser et déposer, "]')!;
@@ -1068,20 +1155,22 @@ it("locks an activity behind a checkpoint between activities, with its lock on i
   // An activity holding activities shows a Locked chip in place of its status.
   act(() =>
     root.render(
-      <ProjectProcessView
-        definition={bid}
-        state={{
-          ...BID_STATE,
-          work: {
-            ...BID_STATE.work,
-            write_offer: { ...BID_STATE.work.write_offer, locked_by: ["bko"] },
-            technical: { ...BID_STATE.work.technical, locked_by: ["bko"] },
-          },
-        }}
-        agents={{}}
-        roleAssignments={{}}
-        onAction={vi.fn()}
-      />,
+      inRouter(
+        <ProjectProcessView
+          definition={bid}
+          state={{
+            ...BID_STATE,
+            work: {
+              ...BID_STATE.work,
+              write_offer: { ...BID_STATE.work.write_offer, locked_by: ["bko"] },
+              technical: { ...BID_STATE.work.technical, locked_by: ["bko"] },
+            },
+          }}
+          agents={{}}
+          roleAssignments={{}}
+          onAction={vi.fn()}
+        />,
+      ),
     ),
   );
   const writing = container.querySelector<HTMLButtonElement>('button[aria-label^="1.2 Rédaction de l\'offre, "]')!;
@@ -1110,7 +1199,9 @@ it("tells why a checkpoint between activities waits while the work holding it is
   };
   act(() =>
     root.render(
-      <ProjectProcessView definition={bid} state={state} agents={{}} roleAssignments={{}} onAction={vi.fn()} />,
+      inRouter(
+        <ProjectProcessView definition={bid} state={state} agents={{}} roleAssignments={{}} onAction={vi.fn()} />,
+      ),
     ),
   );
   act(() =>

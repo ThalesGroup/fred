@@ -4,7 +4,8 @@
 
 // "Ajuster" opens the editor on the server's saved draft, closing saves the last
 // typing at once, and a draft left in conflict reopens instead of doing nothing.
-// Opening an activity's agent starts the activity silently.
+// Opening an activity's agent starts the activity silently. Without a process, a project
+// has no overview: only whoever can associate one stays, to do it.
 // The server is a fake keeping the draft and its revision; the heavy children are stubs.
 
 import type { ReactNode } from "react";
@@ -20,7 +21,10 @@ const server = vi.hoisted(() => ({
   yaml: "",
   saves: [] as { yaml: string; base: number }[],
   failReloads: 0,
+  // The project has no process: the server answers 404.
+  missing: false,
 }));
+const access = vi.hoisted(() => ({ settled: true, offered: true, allowed: true }));
 const toast = vi.hoisted(() => ({ showWarn: vi.fn(), showSuccess: vi.fn(), notifyApiError: vi.fn() }));
 const acted = vi.hoisted(() => ({ requests: [] as { action: string; target: string | null }[] }));
 const navigate = vi.hoisted(() => vi.fn());
@@ -57,7 +61,11 @@ const projectProcess = () => ({
 const cached = vi.hoisted(() => ({ current: undefined as unknown }));
 
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
-vi.mock("react-router-dom", () => ({ useParams: () => ({ teamId: "project-1" }), useNavigate: () => navigate }));
+vi.mock("react-router-dom", () => ({
+  useParams: () => ({ teamId: "project-1" }),
+  useNavigate: () => navigate,
+  Navigate: ({ to }: { to: string }) => <span>{`navigate:${to}`}</span>,
+}));
 vi.mock("react-redux", () => ({ useDispatch: () => vi.fn() }));
 vi.mock("@shared/molecules/Toast/ToastProvider", () => ({
   useToast: () => ({ showWarn: toast.showWarn, showSuccess: toast.showSuccess }),
@@ -65,7 +73,7 @@ vi.mock("@shared/molecules/Toast/ToastProvider", () => ({
 vi.mock("@core/hooks/useApiErrorToast.ts", () => ({
   useApiErrorToast: () => ({ notifyApiError: toast.notifyApiError }),
 }));
-vi.mock("@core/hooks/useSpaceAccess", () => ({ useSpaceAccess: () => ({ allowed: true, offered: true }) }));
+vi.mock("@core/hooks/useSpaceAccess", () => ({ useSpaceAccess: () => access }));
 vi.mock("../../../../slices/controlPlane/controlPlaneApiEnhancements", () => {
   const unwrapped = <T,>(value: () => Promise<T>) => ({ unwrap: value });
   const mutation = () => [vi.fn(() => unwrapped(() => new Promise(() => undefined))), { isLoading: false }];
@@ -73,10 +81,10 @@ vi.mock("../../../../slices/controlPlane/controlPlaneApiEnhancements", () => {
   return {
     enhancedControlPlaneApi: { util: { upsertQueryData: vi.fn() } },
     useProcessGetProjectQuery: () => ({
-      currentData: cached.current,
+      currentData: server.missing ? undefined : cached.current,
       isLoading: false,
-      isError: false,
-      error: undefined,
+      isError: server.missing,
+      error: server.missing ? { status: 404 } : undefined,
       refetch: () =>
         unwrapped(async () => {
           if (server.failReloads > 0) {
@@ -119,9 +127,6 @@ vi.mock("../../../../slices/controlPlane/controlPlaneApiEnhancements", () => {
     useProcessValidateMutation: mutation,
   };
 });
-vi.mock("@shared/molecules/PageHeader/PageHeader", () => ({
-  default: ({ actions }: { actions?: ReactNode }) => <header>{actions}</header>,
-}));
 vi.mock("./ProcessEditorHead", () => ({
   ProcessEditorHead: ({ actions }: { actions?: ReactNode }) => <header>{actions}</header>,
   AssistantToggle: () => null,
@@ -157,7 +162,6 @@ vi.mock("./ProjectProcessView", () => ({
   ),
 }));
 vi.mock("./ProcessAssistantPanel", () => ({ ProcessAssistantPanel: () => null }));
-vi.mock("./ProjectActivityView", () => ({ ProjectActivityView: () => null }));
 vi.mock("./LinkDeliverableDialog", () => ({ LinkDeliverableDialog: () => null }));
 vi.mock("./ApplyToProjectDialog", () => ({ ApplyToProjectDialog: () => null }));
 vi.mock("./AssociateProcessDialog", () => ({ AssociateProcessDialog: () => null }));
@@ -173,6 +177,8 @@ beforeEach(() => {
   server.yaml = "first: draft\n";
   server.saves = [];
   server.failReloads = 0;
+  server.missing = false;
+  Object.assign(access, { settled: true, offered: true, allowed: true });
   acted.requests = [];
   navigate.mockClear();
   cached.current = projectProcess();
@@ -284,4 +290,18 @@ it("starts an activity still to do when its agent opens, silently, and never one
   await settle();
   expect(acted.requests).toHaveLength(1);
   expect(navigate).toHaveBeenCalledTimes(2);
+});
+
+it("sends a project without a process to its agents, unless the person can associate one", () => {
+  server.missing = true;
+  Object.assign(access, { offered: false, allowed: false });
+  act(() => root.render(<ProjectOverviewPage />));
+  expect(container.textContent).toBe("navigate:/team/project-1/agents");
+  Object.assign(access, { offered: true, allowed: true });
+  act(() => root.render(<ProjectOverviewPage />));
+  expect(container.textContent).toContain("rework.processes.project.noProcess");
+  const associate = [...container.querySelectorAll("button")].find((item) =>
+    item.textContent?.endsWith("rework.processes.associate.title"),
+  );
+  expect(associate?.disabled).toBe(false);
 });

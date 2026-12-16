@@ -57,7 +57,8 @@ export interface ProcessMiniCardsProps {
   statusOf: (key: string) => ProcessWorkStatus;
   /** What a card says while a checkpoint locks it, directly or through the work above it. */
   lockOf: (key: string) => string | undefined;
-  selected: string;
+  /** The item open in the panel, if any. */
+  selected: string | null;
   onSelect: (key: string) => void;
   /** A checkpoint's diamond, drawn as between phases. */
   renderCheckpoint: (checkpoint: ProcessCheckpoint) => ReactNode;
@@ -85,6 +86,7 @@ export function ProcessMiniCards(props: ProcessMiniCardsProps) {
         <button
           type="button"
           className={styles.head}
+          data-item={activity.key}
           aria-pressed={selected === activity.key}
           aria-label={`${number} ${activity.name}, ${lock ?? statusLabel}`}
           onClick={() => onSelect(activity.key)}

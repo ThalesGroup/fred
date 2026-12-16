@@ -1,11 +1,10 @@
 // Copyright Thales 2026
 // SPDX-License-Identifier: Apache-2.0
 
-// A checkpoint, selected from its diamond on the band and shown in place of a phase's
-// detail: what it decides on (its phases or activities, deciders, criteria, the
-// documents presented to it), what it produces (its deliverables, such as its
-// minutes), then either the decision form or the recorded decision, which its deciders
-// can reopen. One person records the committee's decision; there is no vote per member.
+// A checkpoint, selected from its diamond on the band and shown in the side panel:
+// what it decides on (its phases or activities, deciders, criteria, the documents
+// presented to it), what it produces (its deliverables, such as its minutes), then
+// either the decision form or the recorded decision, which its deciders can reopen. One person records the committee's decision; there is no vote per member.
 // A checkpoint is decidable at any time: documents not linked yet are shown, never in
 // the way. Until it is a Go, the work after it is locked.
 
@@ -76,6 +75,8 @@ export interface CheckpointDetailProps {
   notices?: ReactNode;
   /** While the work holding it is locked: the decision it opens after, in place of who decides. */
   locked?: ReactNode;
+  /** At the end of the header's line, such as the button closing the panel holding it. */
+  headAction?: ReactNode;
   readOnly: boolean;
   busy: boolean;
   /** The title, focused when the detail opens from the keyboard. */
@@ -100,6 +101,7 @@ export function CheckpointDetail({
   whyNot,
   notices,
   locked,
+  headAction,
   readOnly,
   busy,
   titleRef,
@@ -238,6 +240,7 @@ export function CheckpointDetail({
           {checkpoint.description && <span className={styles.description}>{checkpoint.description}</span>}
           {notices}
         </div>
+        {headAction}
       </div>
       <ProcessGuidance text={checkpoint.guidance} />
 

@@ -26,7 +26,7 @@ vi.mock("../../shared/atoms/Tooltip/Tooltip", () => ({
   ),
 }));
 import { ProjectProcessView } from "./ProjectProcessView";
-import { DEMO_AGENTS, DEMO_VIEW_STATE, SPEC_EXAMPLE_YAML } from "./process.testUtils";
+import { DEMO_AGENTS, DEMO_VIEW_STATE, SPEC_EXAMPLE_YAML, inRouter } from "./process.testUtils";
 import type { ProcessViewState } from "./processTypes";
 import { parseProcessYaml } from "./processYaml";
 
@@ -47,15 +47,17 @@ const definition = parseProcessYaml(SPEC_EXAMPLE_YAML).definition!;
 const render = (state: ProcessViewState, onAction = vi.fn()) => {
   act(() =>
     root.render(
-      <ProjectProcessView
-        definition={definition}
-        state={state}
-        agents={DEMO_AGENTS}
-        roleAssignments={{ chef_offre: ["u1"], direction: ["u2"] }}
-        onAction={onAction}
-        onLinkDeliverable={vi.fn()}
-        onUnlinkDeliverable={vi.fn()}
-      />,
+      inRouter(
+        <ProjectProcessView
+          definition={definition}
+          state={state}
+          agents={DEMO_AGENTS}
+          roleAssignments={{ chef_offre: ["u1"], direction: ["u2"] }}
+          onAction={onAction}
+          onLinkDeliverable={vi.fn()}
+          onUnlinkDeliverable={vi.fn()}
+        />,
+      ),
     ),
   );
   return onAction;

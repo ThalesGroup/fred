@@ -13,6 +13,7 @@ const h = vi.hoisted(() => ({
   manage: true,
   read: false,
   settled: true,
+  process: { hasProcess: true as boolean | undefined, settled: true },
   section: "members",
   grant: vi.fn(),
   revoke: vi.fn(),
@@ -34,6 +35,7 @@ vi.mock("@core/hooks/useSpaceAccess", () => ({
     settled: h.settled,
   }),
 }));
+vi.mock("@core/hooks/useProjectHasProcess", () => ({ useProjectHasProcess: () => h.process }));
 vi.mock("../../../../slices/controlPlane/controlPlaneApiEnhancements", () => ({
   useMySpacesQuery: () => ({
     currentData: h.spacesLoading
@@ -77,6 +79,7 @@ beforeEach(() => {
   h.manage = true;
   h.read = true;
   h.settled = true;
+  h.process = { hasProcess: true, settled: true };
   h.section = "members";
   h.blocked = {};
   vi.clearAllMocks();
@@ -176,6 +179,18 @@ it.each([
   await render(true);
   expect(container.textContent).toBe(`navigate:/team/pilote/${destination}`);
   expect(h.grant).not.toHaveBeenCalled();
+});
+
+it("lands a reader of a project without a process on its agents, once that is known", async () => {
+  h.kind = "project";
+  h.read = true;
+  h.manage = false;
+  h.process = { hasProcess: undefined, settled: false };
+  await render(true);
+  expect(container.textContent).toBe("common.loading");
+  h.process = { hasProcess: false, settled: true };
+  await render(true);
+  expect(container.textContent).toBe("navigate:/team/pilote/agents");
 });
 
 it("waits for the organization kind and never falls through to agents after a failed lookup", async () => {

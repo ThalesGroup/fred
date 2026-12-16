@@ -172,11 +172,9 @@ address the team's members:
 
 A hidden project cannot be joined freely, even when it is open.
 
-A project's **Overview** has an **Activity** tab: its agents, documents,
-recent Wiki pages, latest members to join and most active agents over 7, 30
-or 90 days. Owners and Analysts also see the tokens used over the same period.
-When the project follows a
-process, the **Process** tab opens first.
+A project that follows a process opens on its **Overview**, which shows that
+process; a project without a process has no Overview and opens on its agents.
+See [A project's process](/help/en/features/project-process).
 
 Until a project sets its own retention period, it follows its team's, then the
 platform's when the team has not set one.

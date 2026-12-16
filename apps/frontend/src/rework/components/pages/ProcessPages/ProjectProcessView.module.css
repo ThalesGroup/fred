@@ -3,10 +3,12 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+/* The process card, then the graph filling what is left of the page. */
 .view {
   display: flex;
+  flex: 1 0 auto;
   flex-direction: column;
-  gap: var(--spacing-l);
+  gap: var(--spacing-m);
   min-width: 0;
 }
 
@@ -135,36 +137,36 @@
   gap: var(--spacing-2xs);
 }
 
-.band {
-  display: flex;
-  flex-direction: column;
-  gap: var(--spacing-xs);
+/* The graph and the panel over its right side. The graph never shrinks for the panel:
+   it scrolls the selected card into the part left visible. */
+.stage {
+  position: relative;
+  flex: 1 0 320px;
   min-width: 0;
 }
 
-.bandHead {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  align-items: baseline;
-  gap: var(--spacing-s);
-}
-
-.bandTitle {
-  color: var(--on-surface);
-  font: var(--font-title-medium);
-}
-
-/* Left to right, with room around the graph; scrolls horizontally when the process
-   is wider than the page. */
+/* Left to right, centred, with room around the graph; scrolls both ways when the
+   process is larger than the page. Its auto margins centre it while it fits and never
+   cut its start once it does not. */
 .strip {
   display: flex;
-  align-items: center;
+  position: absolute;
+  inset: 0;
   padding: var(--spacing-2xl) var(--spacing-xl);
-  overflow-x: auto;
+  overflow: auto;
   /* Hidden until the pointer is over the strip or it holds the focus. */
   scrollbar-color: transparent transparent;
   scrollbar-width: thin;
+}
+
+.strip > * {
+  margin: auto;
+}
+
+/* With the panel open, the graph can scroll its last cards out from under it: as much
+   room as the panel's width (.panel) and its inset. */
+.stage[data-panel-open] > .strip {
+  padding-right: calc(480px + var(--spacing-xl));
 }
 
 .strip:hover,
@@ -369,24 +371,57 @@
   white-space: nowrap;
 }
 
-/* The selected phase as one card holding its activities' cards, or the selected
-   checkpoint's detail. */
-.detail {
+/* The selected item's work, over the graph's right side; it scrolls on its own. */
+.panel {
   display: flex;
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
   flex-direction: column;
   gap: var(--spacing-m);
+  box-sizing: border-box;
+  box-shadow: var(--shadow-m);
   border: 1px solid var(--outline-muted);
   border-radius: var(--radius-l);
-  background-color: var(--surface-container-low);
+  background-color: var(--surface-container);
   padding: var(--spacing-m);
+  width: min(480px, 100%);
+  overflow-y: auto;
 }
 
-/* The phase header, numbered like the editor's phases, straight on the card. */
+/* A narrow screen keeps the graph short and puts the panel under it, its first card in
+   sight without scrolling. */
+@media (max-width: 1100px) {
+  .stage {
+    display: flex;
+    flex: none;
+    flex-direction: column;
+    gap: var(--spacing-m);
+  }
+
+  .strip {
+    position: static;
+    max-height: 55vh;
+  }
+
+  .stage[data-panel-open] > .strip {
+    padding-right: var(--spacing-xl);
+  }
+
+  .panel {
+    position: static;
+    box-shadow: none;
+    width: auto;
+    overflow-y: visible;
+  }
+}
+
+/* The item's header, numbered like the editor's phases, the close button at the end. */
 .detailHead {
   display: flex;
-  flex-wrap: wrap;
   align-items: flex-start;
-  gap: var(--spacing-m) var(--spacing-l);
+  gap: var(--spacing-m);
 }
 
 .phaseNumber {
@@ -406,7 +441,7 @@
 
 .detailTitle {
   display: flex;
-  flex: 1 1 360px;
+  flex: 1 1 0;
   flex-direction: column;
   gap: var(--spacing-2xs);
   min-width: 0;
@@ -418,34 +453,23 @@
   font: var(--font-title-large);
 }
 
-/* The phase's title, then its wiki page link on the same line. */
+/* The item's title, then its status. */
 .phaseTitleLine {
   display: flex;
   flex-wrap: wrap;
-  align-items: baseline;
-  gap: var(--spacing-2xs) var(--spacing-s);
+  align-items: center;
+  gap: var(--spacing-2xs) var(--spacing-xs);
   min-width: 0;
 }
 
-.phaseTitleLine .textAction {
-  align-self: baseline;
-}
-
-/* A detail opened from the keyboard takes the focus on its title. */
-.phaseName:focus-visible,
-.activityName:focus-visible {
+/* A panel opened from the keyboard takes the focus on its title. */
+.phaseName:focus-visible {
   outline: 2px solid var(--primary);
   border-radius: var(--radius-xs);
 }
 
-/* An activity's inputs: a document opens on click, a missing one says so. */
-.activities {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
-  gap: var(--spacing-m);
-}
-
-.activity {
+/* The work of a phase or an activity without activities, or the end's deliverables. */
+.workCard {
   display: flex;
   flex-direction: column;
   gap: var(--spacing-s);
@@ -454,31 +478,6 @@
   background-color: var(--surface-container-high);
   padding: var(--spacing-m);
   min-width: 0;
-}
-
-/* A parent activity's own activities, one under the other in the process's order. */
-.children {
-  display: flex;
-  flex-direction: column;
-  gap: var(--spacing-s);
-}
-
-/* Inside its parent's card: the inner cards' border, the same surface so the
-   agents and deliverables cards keep their contrast. */
-.nested {
-  border-color: var(--outline-variant);
-}
-
-.activityTitle {
-  display: flex;
-  flex-direction: column;
-  gap: var(--spacing-3xs);
-}
-
-.activityName {
-  margin: 0;
-  color: var(--on-surface);
-  font: var(--font-title-medium);
 }
 
 .resources {
@@ -518,10 +517,4 @@
 
 .activityFoot > :only-child {
   margin-left: auto;
-}
-
-.endGrid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
-  gap: var(--spacing-m);
 }

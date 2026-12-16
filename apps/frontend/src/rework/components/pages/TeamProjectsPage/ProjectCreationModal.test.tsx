@@ -117,7 +117,7 @@ it("disables creation once the last owner is removed", async () => {
   expect(body().textContent).toContain("rework.projectCreation.ownerRequired");
 });
 
-it("creates a visible, invitation-only project whose owners are also editors, then opens its overview", async () => {
+it("creates a visible, invitation-only project whose owners are also editors, then opens its agents", async () => {
   await fill();
   await click(button("add-carol"));
   await click(button("rework.create"));
@@ -137,7 +137,8 @@ it("creates a visible, invitation-only project whose owners are also editors, th
   });
   expect(h.associate).not.toHaveBeenCalled();
   expect(onClose).toHaveBeenCalledOnce();
-  expect(h.navigate).toHaveBeenCalledWith("/team/project-1/overview");
+  // Without a process, a project has no overview: it opens on its agents.
+  expect(h.navigate).toHaveBeenCalledWith("/team/project-1/agents");
 });
 
 it("applies the chosen process with all its agents and no role filled", async () => {
