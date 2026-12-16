@@ -64,41 +64,58 @@ const navRoom = vi.hoisted(() => ({
 vi.mock("@core/hooks/useChatNavPanel", () => ({ useChatNavRoom: () => navRoom }));
 
 vi.mock("@shared/atoms/IconButton/IconButton", () => ({
-  default: ({ icon, ...rest }: { icon: { type: string }; "aria-label": string }) => (
-    <button data-icon={icon.type} aria-label={rest["aria-label"]} />
-  ),
+  default: ({
+    icon,
+    "aria-label": label,
+    onClick,
+    "aria-pressed": pressed,
+  }: {
+    icon: { type: string };
+    "aria-label": string;
+    onClick?: React.MouseEventHandler<HTMLButtonElement>;
+    "aria-pressed"?: boolean;
+  }) => <button data-icon={icon.type} aria-label={label} aria-pressed={pressed} onClick={onClick} />,
 }));
 
 vi.mock("@shared/molecules/InlineDrawer/InlineDrawer", () => ({
-  // Mirrors the real drawer on the two things these tests read: its own title
-  // band unless the panel renders one, and open/closed as an ATTRIBUTE — the
-  // real drawer never unmounts its children, it animates width and visibility,
-  // which is what lets a closing panel leave with the slide.
+  // The real drawer keeps its children mounted while it animates closed.
   InlineDrawer: ({
     open,
     title,
     hideHeader,
+    headerActions,
+    fullWidth,
+    onClose,
     resizable,
     children,
   }: {
     open: boolean;
     title: string;
     hideHeader?: boolean;
+    headerActions?: React.ReactNode;
+    fullWidth?: boolean;
+    onClose: () => void;
     resizable: { onOpening: (width: number) => number };
     children: React.ReactNode;
   }) => {
     navRoom.onOpening = resizable.onOpening;
     return (
-      <div data-drawer data-open={open}>
-        {!hideHeader && <div data-drawer-title>{title}</div>}
+      <div data-drawer data-open={open} data-full-width={open && fullWidth}>
+        {!hideHeader && (
+          <div data-drawer-title>
+            {title}
+            {headerActions}
+            <button aria-label="Close panel" onClick={onClose} />
+          </div>
+        )}
         {children}
       </div>
     );
   },
 }));
 
-function StubPanel(_props: CapabilitySidePanelProps) {
-  return <div data-panel />;
+function StubPanel({ headerActions }: CapabilitySidePanelProps) {
+  return <div data-panel>{headerActions}</div>;
 }
 
 const entry = (
@@ -141,6 +158,60 @@ describe("CapabilitySidePanelHost panel drawer", () => {
     state.entries = [entry("demo_echo", "chat", undefined, false)];
 
     expect(render("demo_echo:demo_echo_pane")).toContain("data-drawer-title");
+  });
+
+  it.each([false, true])("expands and restores the mounted file (pane owns header: %s)", (ownsHeader) => {
+    state.entries = [entry("writable_document", "edit_document", () => true, ownsHeader), entry("demo_echo", "chat")];
+    const key = "writable_document:writable_document_pane";
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    const show = (activeKey: string | null) =>
+      act(() => {
+        root.render(
+          <CapabilitySidePanelHost
+            capabilityIds={["writable_document"]}
+            activeKey={activeKey}
+            onActiveKeyChange={() => undefined}
+          />,
+        );
+      });
+
+    navRoom.makeRoom.mockClear();
+    navRoom.releaseRoom.mockClear();
+    show(key);
+    const panel = container.querySelector("[data-panel]");
+    const actions = ownsHeader ? panel : container.querySelector("[data-drawer-title]");
+    const toggle = actions!.querySelector<HTMLButtonElement>('[aria-label="capability.expandPanelWidth"]')!;
+    const drawer = container.querySelector("[data-drawer]");
+    expect(container.querySelectorAll('[aria-label="capability.expandPanelWidth"]')).toHaveLength(1);
+    expect(toggle.dataset.icon).toBe("fullscreen");
+
+    act(() => toggle.click());
+    expect(drawer?.getAttribute("data-full-width")).toBe("true");
+    expect(toggle.dataset.icon).toBe("fullscreen_exit");
+    expect(toggle.getAttribute("aria-pressed")).toBe("true");
+    expect(navRoom.makeRoom).not.toHaveBeenCalled();
+    expect(navRoom.releaseRoom).not.toHaveBeenCalled();
+    expect(toggle.getAttribute("aria-label")).toBe("capability.restorePanelWidth");
+    expect(container.querySelector("[data-panel]")).toBe(panel);
+
+    act(() => toggle.click());
+    expect(drawer?.getAttribute("data-full-width")).toBe("false");
+    expect(container.querySelector("[data-panel]")).toBe(panel);
+
+    act(() => toggle.click());
+    restore.sessionId = "session-2";
+    show(key);
+    expect(drawer?.getAttribute("data-full-width")).toBe("false");
+    restore.sessionId = "session-1";
+    show("demo_echo:demo_echo_pane");
+    expect(drawer?.getAttribute("data-full-width")).toBe("false");
+    show(key);
+    act(() => container.querySelector<HTMLButtonElement>('[aria-label="capability.expandPanelWidth"]')!.click());
+    show(null);
+    show(key);
+    expect(drawer?.getAttribute("data-full-width")).toBe("false");
+    act(() => root.unmount());
   });
 });
 
@@ -443,13 +514,14 @@ describe("CapabilitySidePanelHost — a pane that fails to load", () => {
   const KEY = "writable_document:writable_document_pane";
   const OTHER = "demo_echo:demo_echo_pane";
 
+  const onActiveKeyChange = vi.fn();
   const show = (activeKey: string | null) =>
     act(async () => {
       root.render(
         <CapabilitySidePanelHost
           capabilityIds={["writable_document"]}
           activeKey={activeKey}
-          onActiveKeyChange={() => undefined}
+          onActiveKeyChange={onActiveKeyChange}
         />,
       );
     });
@@ -481,6 +553,44 @@ describe("CapabilitySidePanelHost — a pane that fails to load", () => {
 
     expect(container.querySelector('[role="alert"]')?.textContent).toBe("capability.panelLoadFailed");
     expect(container.querySelector("[data-drawer]")).not.toBeNull();
+  });
+
+  it("restores a closable drawer when an expanded pane owning its header fails", async () => {
+    let fail = false;
+    function FailingPane(props: CapabilitySidePanelProps) {
+      if (fail) throw new Error("Pane render failed");
+      return <StubPanel {...props} />;
+    }
+    state.entries = [{ ...entry("writable_document", "edit_document", () => true, true), Component: FailingPane }];
+    await show(KEY);
+    await act(async () =>
+      container.querySelector<HTMLButtonElement>('[aria-label="capability.expandPanelWidth"]')!.click(),
+    );
+    expect(container.querySelector("[data-drawer]")?.getAttribute("data-full-width")).toBe("true");
+    fail = true;
+    await show(KEY);
+    expect(container.querySelector("[data-drawer]")?.getAttribute("data-full-width")).toBe("false");
+    expect(container.querySelector('[role="alert"]')).not.toBeNull();
+    await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="common.close"]')!.click());
+    expect(onActiveKeyChange).toHaveBeenCalledWith(null);
+
+    fail = false;
+    restore.sessionId = "session-after-failure";
+    await show(KEY);
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+    expect(container.querySelector("[data-panel]")).not.toBeNull();
+    restore.sessionId = "session-1";
+  });
+
+  it("keeps a close action when a pane owning its header fails on its first render", async () => {
+    function BrokenPane() {
+      throw new Error("Unavailable chunk");
+    }
+    state.entries = [{ ...entry("writable_document", "edit_document", () => true, true), Component: BrokenPane }];
+    await show(KEY);
+    expect(container.querySelector('[role="alert"]')).not.toBeNull();
+    await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="common.close"]')!.click());
+    expect(onActiveKeyChange).toHaveBeenCalledWith(null);
   });
 
   it("recovers when another panel is opened", async () => {

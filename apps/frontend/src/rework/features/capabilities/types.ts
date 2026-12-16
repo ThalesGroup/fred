@@ -42,6 +42,8 @@ export interface CapabilitySidePanelProps {
   capabilityId: string;
   /** Close the side-panel column (host owns open state). */
   onClose: () => void;
+  /** Shared drawer controls rendered before close in panes with their own header. */
+  headerActions?: ReactNode;
 }
 
 /**

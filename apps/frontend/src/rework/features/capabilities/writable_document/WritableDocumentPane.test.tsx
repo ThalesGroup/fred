@@ -18,6 +18,7 @@ import type { MDXEditorMethods, MDXEditorProps } from "@mdxeditor/editor";
 import { createRoot } from "react-dom/client";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { CapabilitySidePanelHost } from "../CapabilitySidePanelHost";
 import type { WritableDocumentResponse } from "./api/writableDocumentCapabilityOpenApi";
 
 const state = vi.hoisted(() => ({
@@ -75,7 +76,23 @@ vi.mock("./WritableDocumentDownloadButton", () => ({
 }));
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 
+vi.mock("../index", () => ({ capabilityUiPlugins: [] }));
+vi.mock("@core/hooks/useChatNavPanel", () => ({
+  useChatNavRoom: () => ({ makeRoom: () => 0, releaseRoom: () => undefined }),
+}));
+vi.mock("../sidePanelRegistry", async (importActual) => ({
+  ...(await importActual<typeof import("../sidePanelRegistry")>()),
+  sidePanelsForCapabilities: () => [panelEntry],
+}));
+
 const { WritableDocumentPane } = await import("./WritableDocumentPane");
+
+const panelEntry = {
+  capabilityId: "writable_document",
+  widget: "document",
+  Component: WritableDocumentPane,
+  ownsHeader: true,
+};
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 let container: HTMLDivElement;
@@ -91,11 +108,19 @@ const doc = (overrides: Partial<WritableDocumentResponse> = {}): WritableDocumen
   ...overrides,
 });
 
-async function render() {
+async function render(hosted = false) {
   await act(async () => {
     root.render(
       <MemoryRouter initialEntries={["/?session=s1"]}>
-        <WritableDocumentPane capabilityId="writable_document" onClose={() => undefined} />
+        {hosted ? (
+          <CapabilitySidePanelHost
+            capabilityIds={["writable_document"]}
+            activeKey="writable_document:document"
+            onActiveKeyChange={() => undefined}
+          />
+        ) : (
+          <WritableDocumentPane capabilityId="writable_document" onClose={() => undefined} />
+        )}
       </MemoryRouter>,
     );
   });
@@ -118,6 +143,28 @@ afterEach(async () => {
 });
 
 describe("WritableDocumentPane Markdown import", () => {
+  it("keeps actual unsaved rich-text edits through expansion and split-view restoration", async () => {
+    await render(true);
+    await act(async () => {
+      state.methods?.focus();
+      state.methods?.insertMarkdown("Draft before expanding.");
+    });
+    const editor = container.querySelector('[contenteditable="true"]');
+    expect(state.update).not.toHaveBeenCalled();
+    for (const action of ["expandPanelWidth", "restorePanelWidth"]) {
+      await act(async () => container.querySelector<HTMLButtonElement>(`[aria-label="capability.${action}"]`)!.click());
+      expect(container.querySelector('[contenteditable="true"]')).toBe(editor);
+      expect(state.methods?.getMarkdown()).toContain("Draft before expanding.");
+    }
+    expect(state.sanitize).toHaveBeenCalledTimes(1);
+    await act(async () => vi.advanceTimersByTimeAsync(800));
+    expect(state.update).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        writableDocumentUpdate: { content_md: expect.stringContaining("Draft before expanding.") },
+      }),
+    );
+  });
+
   it("renders literal comparisons in the rich-text editor without saving initialization", async () => {
     await render();
     expect(container.querySelector("textarea")).toBeNull();

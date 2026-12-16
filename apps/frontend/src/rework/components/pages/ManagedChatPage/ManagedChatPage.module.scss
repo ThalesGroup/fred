@@ -74,6 +74,11 @@
     border-top-right-radius: var(--radius-s);
     border-bottom-right-radius: var(--radius-s);
   }
+
+  .pageBody:has(> [data-full-width="true"]) > .leftStack,
+  .page:has(> .pageBody > [data-full-width="true"]) > [data-shell-rail] {
+    display: none;
+  }
 }
 
 /* ── Content row — holds the main column below the header ────────────────── */
