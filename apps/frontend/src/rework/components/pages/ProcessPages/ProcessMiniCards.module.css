@@ -96,6 +96,18 @@
   white-space: nowrap;
 }
 
+/* A locked card is dimmed, as disabled text is; it still opens. */
+.card[data-locked] > .head,
+.card[data-locked] > .head .label,
+.card[data-locked] > .head .lock {
+  color: var(--state-text-disabled);
+}
+
+/* The Locked chip, with the tooltip naming the decision awaited. */
+.lockChip {
+  display: flex;
+}
+
 /* The status reads from the icon at the end, coloured as the status badges are. */
 .icon,
 .lock {

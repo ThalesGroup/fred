@@ -34,7 +34,7 @@ const BAND_TONES: Record<ProcessWorkStatus, StatusBadgeTone> = {
 };
 
 /** A small lock where a status would be; the decision it waits for in its name and tooltip. */
-export function ProcessLock({ label }: { label: string }) {
+function ProcessLock({ label }: { label: string }) {
   return (
     <Tooltip text={label} asChild>
       <span className={styles.lock} role="img" aria-label={label}>
@@ -44,9 +44,19 @@ export function ProcessLock({ label }: { label: string }) {
   );
 }
 
-/** The status of a card holding work, on its head line: a lock while locked. */
+/** The status of a card holding work, on its head line; while locked, a Locked chip
+ *  whose tooltip names the decision it waits for. */
 export function ProcessWorkBadge({ status, label, lock }: { status: ProcessWorkStatus; label: string; lock?: string }) {
-  return lock ? <ProcessLock label={lock} /> : <StatusBadge label={label} tone={BAND_TONES[status]} />;
+  const { t } = useTranslation();
+  return lock ? (
+    <Tooltip text={lock} asChild>
+      <span className={styles.lockChip}>
+        <StatusBadge label={t("rework.processes.project.lockedChip")} tone="neutral" />
+      </span>
+    </Tooltip>
+  ) : (
+    <StatusBadge label={label} tone={BAND_TONES[status]} />
+  );
 }
 
 export interface ProcessMiniCardsProps {
@@ -54,7 +64,7 @@ export interface ProcessMiniCardsProps {
   work: ProcessWork;
   numberOf: (key: string) => string | undefined;
   statusOf: (key: string) => ProcessWorkStatus;
-  /** What a card says when a checkpoint locks it, and not already the card around it. */
+  /** What a card says while a checkpoint locks it, directly or through the work above it. */
   lockOf: (key: string) => string | undefined;
   selected: string;
   onSelect: (key: string) => void;
@@ -79,6 +89,7 @@ export function ProcessMiniCards(props: ProcessMiniCardsProps) {
           .filter(Boolean)
           .join(" ")}
         data-status={status}
+        data-locked={!!lock || undefined}
       >
         <button
           type="button"

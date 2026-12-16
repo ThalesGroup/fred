@@ -422,7 +422,8 @@ export type ProcessNodeRef =
 export type ProcessViewEdit =
   | { kind: "set_name"; target: ProcessNodeRef; value: string }
   | { kind: "set_description"; target: ProcessNodeRef; value: string }
-  | { kind: "add_checkpoint"; afterPhase: string; name: string }
+  /** `after`: the phase, or the activity among its siblings, the checkpoint comes after. */
+  | { kind: "add_checkpoint"; after: string; name: string }
   | { kind: "remove_checkpoint"; checkpointKey: string }
   | { kind: "set_checkpoint_by"; checkpointKey: string; roleKeys: string[] }
   | { kind: "remove_agent"; activityKey: string; ref: string }
@@ -457,9 +458,21 @@ function work(document: Document): YAMLMap[] {
   return [...phases(document), ...activities(document)];
 }
 
+/** Where checkpoints stand: the process between its phases, then each phase or
+ *  activity between its own activities, with the work they stand between. */
+interface CheckpointHolder {
+  holder: YAMLMap;
+  works: YAMLMap[];
+}
+
+function checkpointHolders(document: Document): CheckpointHolder[] {
+  const root = isMap(document.contents) ? [{ holder: document.contents, works: phases(document) }] : [];
+  return [...root, ...work(document).map((map) => ({ holder: map, works: mapsOf(map.get("activities")) }))];
+}
+
 /** Every checkpoint: between phases, then between the activities of each phase or activity. */
 function checkpoints(document: Document): YAMLMap[] {
-  return [...mapsOf(document.get("checkpoints")), ...work(document).flatMap((map) => mapsOf(map.get("checkpoints")))];
+  return checkpointHolders(document).flatMap(({ holder }) => mapsOf(holder.get("checkpoints")));
 }
 
 /** What produces deliverables: the phases and activities, then the checkpoints. */
@@ -533,67 +546,74 @@ const referenceItems = (map: YAMLMap, field: string) => {
   return isSeq(list) ? list.items.filter(isScalar) : [];
 };
 
-/** Points every `needs` entry naming `from` at `to` instead, without a repeat. */
-function repoint(document: Document, from: string, to: string[]) {
-  for (const phase of phases(document)) {
-    const list = phase.get("needs", true);
-    if (!isSeq(list) || !referenceItems(phase, "needs").some((item) => item.value === from)) continue;
-    const kept = list.items.filter((item) => !(isScalar(item) && item.value === from));
-    const present = new Set(kept.filter(isScalar).map((item) => item.value));
+/** Points every `needs` entry of the given work naming `from` at `to` instead, without a repeat. */
+function repoint(document: Document, works: YAMLMap[], from: string, to: string[]) {
+  for (const item of works) {
+    const list = item.get("needs", true);
+    if (!isSeq(list) || !referenceItems(item, "needs").some((entry) => entry.value === from)) continue;
+    const kept = list.items.filter((entry) => !(isScalar(entry) && entry.value === from));
+    const present = new Set(kept.filter(isScalar).map((entry) => entry.value));
     const added = to.filter((key) => !present.has(key)).map((key) => document.createNode(key));
     (list as YAMLSeq).items = [...kept, ...added];
-    if (list.items.length === 0) phase.delete("needs");
+    if (list.items.length === 0) item.delete("needs");
   }
 }
 
 /**
- * Adds a checkpoint right after a phase: it needs the phase, and the phases that
- * needed the phase need it instead. Its key is made from the phase's, unique.
+ * Adds a checkpoint right after a phase, or after an activity among its siblings: it
+ * needs that work, and the work beside it that needed it needs the checkpoint
+ * instead. Its key is made from the work's, unique.
  */
-export function addCheckpoint(text: string, afterPhase: string, name: string): string {
+export function addCheckpoint(text: string, after: string, name: string): string {
   const checkpointName = name.trim();
   return edit(text, (document) => {
-    if (!checkpointName || !findByKey(document.get("phases"), afterPhase)) return false;
+    const place = checkpointHolders(document).find(({ works }) => works.some((map) => keyOf(map) === after));
+    if (!checkpointName || !place) return false;
     // Keys are unique across phases, activities and checkpoints.
     const taken = new Set(
       producers(document)
         .map(keyOf)
         .filter((key) => key !== undefined),
     );
-    let key = `${afterPhase}_review`;
-    for (let n = 2; taken.has(key); n += 1) key = `${afterPhase}_review_${n}`;
-    repoint(document, afterPhase, [key]);
-    const entry = document.createNode({ key, name: checkpointName, needs: [afterPhase] }, { flow: true });
-    const list = document.get("checkpoints", true);
+    let key = `${after}_review`;
+    for (let n = 2; taken.has(key); n += 1) key = `${after}_review_${n}`;
+    repoint(document, place.works, after, [key]);
+    const entry = document.createNode({ key, name: checkpointName, needs: [after] }, { flow: true });
+    const list = place.holder.get("checkpoints", true);
     if (isSeq(list)) list.items.push(entry);
-    else setAfter(document, document.contents as YAMLMap, "checkpoints", document.createNode([entry]), "phases");
+    else {
+      const next = place.holder === document.contents ? "phases" : "activities";
+      setAfter(document, place.holder, "checkpoints", document.createNode([entry]), next);
+    }
     return true;
   });
 }
 
-/** Removes a checkpoint: the phases that needed it need its phases again, and nothing
- *  refers to its deliverables any more. */
+/** Removes a checkpoint, at any level: the work that needed it needs what it needed
+ *  again, and nothing refers to its deliverables any more. */
 export function removeCheckpoint(text: string, checkpointKey: string): string {
   return edit(text, (document) => {
-    const list = document.get("checkpoints", true);
+    const place = checkpointHolders(document).find(({ holder }) => findByKey(holder.get("checkpoints"), checkpointKey));
+    const list = place?.holder.get("checkpoints", true);
     const checkpoint = findByKey(list, checkpointKey);
-    if (!isSeq(list) || !isMap(checkpoint)) return false;
+    if (!place || !isSeq(list) || !checkpoint) return false;
     const needs = referenceItems(checkpoint, "needs").map((item) => String(item.value));
     const owned = mapsOf(checkpoint.get("deliverables"))
       .map(keyOf)
       .filter((key) => key !== undefined);
-    repoint(document, checkpointKey, needs);
+    repoint(document, place.works, checkpointKey, needs);
     list.items = list.items.filter((item) => item !== checkpoint);
-    if (list.items.length === 0) (document.contents as YAMLMap).delete("checkpoints");
+    if (list.items.length === 0) place.holder.delete("checkpoints");
     for (const key of owned) pruneDeliverable(document, key);
     return true;
   });
 }
 
-/** Sets a checkpoint's decider roles: one is written as a scalar, none removes `by` (any writer). */
+/** Sets a checkpoint's decider roles, at any level: one is written as a scalar, none
+ *  removes `by` (any writer). */
 export function setCheckpointBy(text: string, checkpointKey: string, roleKeys: string[]): string {
   return edit(text, (document) => {
-    const checkpoint = findByKey(document.get("checkpoints"), checkpointKey);
+    const checkpoint = checkpoints(document).find((map) => keyOf(map) === checkpointKey);
     if (!isMap(checkpoint)) return false;
     if (roleKeys.length === 0) return checkpoint.delete("by");
     setAfter(
@@ -669,7 +689,7 @@ export function applyProcessEdit(text: string, change: ProcessViewEdit): string 
     case "set_description":
       return setDescription(text, change.target, change.value);
     case "add_checkpoint":
-      return addCheckpoint(text, change.afterPhase, change.name);
+      return addCheckpoint(text, change.after, change.name);
     case "remove_checkpoint":
       return removeCheckpoint(text, change.checkpointKey);
     case "set_checkpoint_by":

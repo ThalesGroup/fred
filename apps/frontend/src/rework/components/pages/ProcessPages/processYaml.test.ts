@@ -157,6 +157,38 @@ describe("checkpoints between activities", () => {
     ]);
   });
 
+  it("adds, removes and sets the deciders of a checkpoint between activities, repointing the work after it", () => {
+    const work = (text: string, key: string) =>
+      workItems(definitionOf(text)).find((item) => item.work.key === key)?.work;
+    // Added after an activity: the activity that needed it now needs the checkpoint.
+    const ordered = NESTED_CHECKPOINTS_EXAMPLE_YAML.replace("needs: [qa] }", "needs: [technical] }");
+    const added = addCheckpoint(ordered, "technical", "Relecture technique");
+    expect(work(added, "write_offer")?.checkpoints.map((item) => [item.key, item.needs])).toEqual([
+      ["qa", ["technical", "pricing"]],
+      ["technical_review", ["technical"]],
+    ]);
+    expect(work(added, "review")?.needs).toEqual(["technical_review"]);
+    // A work without checkpoints yet gets its list after its activities.
+    const first = addCheckpoint(SPEC_EXAMPLE_YAML, "verifier_ccap", "Revue juridique");
+    expect(work(first, "depot")?.checkpoints.map((item) => item.key)).toEqual(["verifier_ccap_review"]);
+    expect(first).toMatch(/activities:[\s\S]*deposer[\s\S]*\n    checkpoints:\n/);
+    // Removed: the work that needed it needs what it needed again.
+    const removed = removeCheckpoint(added, "technical_review");
+    expect(work(removed, "review")?.needs).toEqual(["technical"]);
+    expect(work(removed, "write_offer")?.checkpoints.map((item) => item.key)).toEqual(["qa"]);
+    const bbr = removeCheckpoint(NESTED_CHECKPOINTS_EXAMPLE_YAML, "bbr");
+    expect(work(bbr, "finalize")?.needs).toEqual(["write_offer"]);
+    expect(bbr).not.toContain("bbr_minutes");
+    // The last one gone, its list goes too.
+    expect(removeCheckpoint(NESTED_CHECKPOINTS_EXAMPLE_YAML, "qa")).not.toMatch(/\n {8}checkpoints:/);
+    // Its deciders.
+    const by = setCheckpointBy(NESTED_CHECKPOINTS_EXAMPLE_YAML, "qa", ["board"]);
+    expect(work(by, "write_offer")?.checkpoints[0].by).toEqual(["board"]);
+    expect(work(setCheckpointBy(NESTED_CHECKPOINTS_EXAMPLE_YAML, "bko", []), "prepare_bid")?.checkpoints[0].by).toEqual(
+      [],
+    );
+  });
+
   it("lays a work's activities and checkpoints in columns, as the phases", () => {
     const [phase] = definitionOf(NESTED_CHECKPOINTS_EXAMPLE_YAML).phases;
     const keys = (columns: { key: string }[][]) => columns.map((column) => column.map((item) => item.key));

@@ -175,10 +175,26 @@ it("locks a phase until its checkpoint's Go, and says a No-Go stopped the proces
   const depot = [...container.querySelectorAll<HTMLButtonElement>("button[aria-pressed]")].find((button) =>
     button.textContent?.includes("Relecture et dépôt"),
   )!;
-  // A lock in place of the status, naming the decision it waits for.
-  expect(depot.querySelector('[role="img"]')?.getAttribute("aria-label")).toBe(
+  // A Locked chip in place of the status, the card dimmed; its name says the decision
+  // it waits for.
+  expect(depot.textContent).toContain("rework.processes.project.lockedChip");
+  expect(depot.textContent).not.toContain("rework.processes.phaseStatus");
+  expect(depot.getAttribute("aria-label")).toContain("rework.processes.project.locked:Revue de l'offre");
+  expect(depot.parentElement!.hasAttribute("data-locked")).toBe(true);
+  // Its activities read as locked too: dimmed, a lock at the end of their name.
+  const inner = container.querySelector<HTMLButtonElement>('button[aria-label^="4.1 Vérifier les clauses du CCAP, "]')!;
+  expect(inner.getAttribute("aria-label")).toBe(
+    "4.1 Vérifier les clauses du CCAP, rework.processes.project.locked:Revue de l'offre",
+  );
+  expect(inner.querySelector('[role="img"]')?.getAttribute("aria-label")).toBe(
     "rework.processes.project.locked:Revue de l'offre",
   );
+  expect(inner.parentElement!.hasAttribute("data-locked")).toBe(true);
+  // A workable phase is not dimmed.
+  const qualification = [...container.querySelectorAll<HTMLButtonElement>("button[aria-pressed]")].find((button) =>
+    button.textContent?.includes("Qualification"),
+  )!;
+  expect(qualification.parentElement!.hasAttribute("data-locked")).toBe(false);
   expect(container.textContent).not.toContain("decisionAwaited");
   expect(container.textContent).toContain("rework.processes.project.stopped");
   expect(container.textContent).toContain("rework.processes.project.stoppedBy:Go / No-Go");
@@ -466,9 +482,59 @@ it("edits a checkpoint as its own item: its deciders, its removal and a new one"
   act(() => add?.click());
   expect(onEdit).toHaveBeenCalledWith({
     kind: "add_checkpoint",
-    afterPhase: "depot",
+    after: "depot",
     name: "rework.processes.editor.checkpointDefaultName",
   });
+});
+
+it("draws and edits checkpoints between activities in the editor, as those between phases", () => {
+  const onEdit = vi.fn();
+  const bid = parseProcessYaml(NESTED_CHECKPOINTS_EXAMPLE_YAML).definition!;
+  act(() => root.render(<ProcessEditorView definition={bid} agents={{}} onEdit={onEdit} />));
+  // QA stands in the flow of the activity holding it, between its activities.
+  const writing = container.querySelector<HTMLElement>('article[aria-label="1.2 Rédaction de l\'offre"]')!;
+  const qa = writing.querySelector<HTMLElement>('section[aria-label="QA"]')!;
+  const slot = qa.parentElement!;
+  expect(slot.previousElementSibling).toBeNull();
+  expect(slot.parentElement!.previousElementSibling?.previousElementSibling?.textContent).toContain("Offre technique");
+  expect(qa.textContent).toContain(
+    "rework.processes.checkpoint.after:Offre technique rework.processes.and Offre financière",
+  );
+  // Its deciders and its removal, by its key.
+  act(() =>
+    container
+      .querySelector<HTMLElement>('section[aria-label="BKO — Bid Kick-Off"]')!
+      .querySelector<HTMLButtonElement>('button[aria-label="rework.processes.editor.remove:Board"]')!
+      .click(),
+  );
+  expect(onEdit).toHaveBeenCalledWith({ kind: "set_checkpoint_by", checkpointKey: "bko", roleKeys: [] });
+  act(() =>
+    qa.querySelector<HTMLButtonElement>('button[aria-label="rework.processes.editor.removeCheckpoint:QA"]')!.click(),
+  );
+  expect(onEdit).toHaveBeenCalledWith({ kind: "remove_checkpoint", checkpointKey: "qa" });
+  // One can be added after an activity another one beside it comes after.
+  act(() =>
+    root.render(
+      <ProcessEditorView
+        definition={parseProcessYaml(ACTIVITY_CARDS_EXAMPLE_YAML).definition!}
+        agents={{}}
+        onEdit={onEdit}
+      />,
+    ),
+  );
+  const read = container.querySelector<HTMLElement>('article[aria-label="1.1 Read the tender"]')!;
+  const add = [...read.querySelectorAll("button")].find((button) =>
+    button.textContent?.endsWith("rework.processes.editor.addCheckpoint"),
+  )!;
+  act(() => add.click());
+  expect(onEdit).toHaveBeenCalledWith({
+    kind: "add_checkpoint",
+    after: "read",
+    name: "rework.processes.editor.checkpointDefaultName",
+  });
+  // Not after an activity nothing beside it waits for.
+  const brief = container.querySelector<HTMLElement>('article[aria-label="1.3 Brief"]')!;
+  expect(brief.textContent).not.toContain("rework.processes.editor.addCheckpoint");
 });
 
 it("selects a checkpoint as a phase, shows its detail under the band and records a decision", () => {
@@ -965,6 +1031,29 @@ it("locks an activity behind a checkpoint between activities, with its lock on i
   expect(finalize.querySelector('[role="img"]')?.getAttribute("aria-label")).toBe(
     "rework.processes.project.locked:BBR — Bid Board Review",
   );
+  // An activity holding activities shows a Locked chip in place of its status.
+  act(() =>
+    root.render(
+      <ProjectProcessView
+        definition={bid}
+        state={{
+          ...BID_STATE,
+          work: {
+            ...BID_STATE.work,
+            write_offer: { ...BID_STATE.work.write_offer, locked_by: ["bko"] },
+            technical: { ...BID_STATE.work.technical, locked_by: ["bko"] },
+          },
+        }}
+        agents={{}}
+        roleAssignments={{}}
+        onAction={vi.fn()}
+      />,
+    ),
+  );
+  const writing = container.querySelector<HTMLButtonElement>('button[aria-label^="1.2 Rédaction de l\'offre, "]')!;
+  expect(writing.textContent).toContain("rework.processes.project.lockedChip");
+  expect(writing.querySelector('[role="img"]')).toBeNull();
+  expect(container.querySelector('button[aria-label^="1.2.1 Offre technique, "] [role="img"]')).not.toBeNull();
   // The phase holding it is not locked: it keeps its status.
   const phase = [...container.querySelectorAll<HTMLButtonElement>("button[aria-pressed]")].find((button) =>
     button.textContent?.includes("Prepare Bid"),

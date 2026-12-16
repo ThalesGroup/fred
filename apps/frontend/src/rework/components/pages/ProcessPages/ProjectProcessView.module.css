@@ -351,6 +351,12 @@
   gap: var(--spacing-s);
 }
 
+/* A locked phase is dimmed, as disabled text is; it still opens. */
+.phaseCard[data-locked] > .phaseMain,
+.phaseCard[data-locked] > .phaseMain .cardKicker {
+  color: var(--state-text-disabled);
+}
+
 .cardKicker {
   color: var(--on-surface-retreat);
   font: var(--font-label-medium-emphasized);

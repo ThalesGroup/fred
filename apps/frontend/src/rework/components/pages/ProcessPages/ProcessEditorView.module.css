@@ -250,13 +250,21 @@
   font: var(--font-body-small);
 }
 
-/* A parent activity's own activities, under its title. */
+/* A phase's or a parent activity's own activities and checkpoints, drawn as a flow
+   left to right; it scrolls horizontally when wider than its card. */
 .children {
   display: flex;
-  flex-direction: column;
-  gap: var(--spacing-xs);
+  overflow-x: auto;
 }
 
-.children > .activity {
+/* In a flow, a card keeps a readable width rather than its content's. */
+.leaf,
+.children .checkpointStep {
+  flex: none;
+  width: 300px;
+}
+
+/* Activities inside an activity: a border to set them apart from it. */
+.activity .activity {
   border: 1px solid var(--outline-variant);
 }

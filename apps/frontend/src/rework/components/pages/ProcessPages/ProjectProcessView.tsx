@@ -220,16 +220,17 @@ export function ProjectProcessView({
   const lockedBy = (key: string) => workView(key).locked_by;
   const lockedText = (keys: string[]) =>
     t("rework.processes.project.locked", { names: keys.map(checkpointName).join(", ") });
-  // A card shows the locks that start at it: the card holding it shows the others.
+  // In a detail, a card shows the locks that start at it: the card holding it shows the others.
   const ownLocks = (key: string) => {
     const ancestors = itemOf.get(key)?.ancestors ?? [];
     const holder = ancestors[ancestors.length - 1];
     const inherited = holder ? lockedBy(holder.key) : [];
     return lockedBy(key).filter((checkpoint) => !inherited.includes(checkpoint));
   };
-  const ownLock = (key: string) => {
-    const own = ownLocks(key);
-    return own.length > 0 ? lockedText(own) : undefined;
+  // On the band, every locked card reads as locked, those inside a locked card too.
+  const lockOf = (key: string) => {
+    const locks = lockedBy(key);
+    return locks.length > 0 ? lockedText(locks) : undefined;
   };
   // Why the server says this person cannot take a checkpoint action now.
   const denialText = (denial: ActionDenial) =>
@@ -256,6 +257,7 @@ export function ProjectProcessView({
         key={phase.key}
         className={`${styles.phaseCard} ${selected === phase.key ? styles.selected : ""}`}
         data-current={state.current_phase === phase.key}
+        data-locked={locks.length > 0 || undefined}
       >
         <button
           type="button"
@@ -288,7 +290,7 @@ export function ProjectProcessView({
             work={phase}
             numberOf={number}
             statusOf={(key) => workView(key).status}
-            lockOf={ownLock}
+            lockOf={lockOf}
             selected={selected}
             onSelect={select}
             renderCheckpoint={renderCheckpointNode}
