@@ -48,7 +48,7 @@ import type {
 import type { Mention, SkillInvocation, TurnCommand } from "../../../../slices/runtime/runtimeOpenApi";
 
 /**
- * The composer's command trigger: the menu `/` opens, and the resolution of a
+ * The composer's command trigger: the menu `/` or `$` opens, and the resolution of a
  * command on submit.
  *
  * The menu only ever inserts a command: `Tab`, `Enter` and a click all complete
@@ -57,7 +57,7 @@ import type { Mention, SkillInvocation, TurnCommand } from "../../../../slices/r
 
 /** A composer line that starts with a command, split from its trailing text. */
 export function parseCommandLine(value: string): { command: string; appended: string } | null {
-  const match = /^\/(\S+)(?:\s+([\s\S]*))?$/.exec(value.trim());
+  const match = /^[/$](\S+)(?:\s+([\s\S]*))?$/.exec(value.trim());
   return match ? { command: match[1], appended: (match[2] ?? "").trim() } : null;
 }
 
@@ -174,6 +174,7 @@ function answerOf<T>(source: { missing: boolean; refetch: () => PromiseLike<{ da
 export type PickedMention = { from: number; to: number; name: string; agentId: string };
 
 export interface ComposerCommandsMenu {
+  prefix?: string;
   id: string;
   entries: CommandMenuEntry[];
   activeIndex: number;
@@ -491,6 +492,7 @@ export function useComposerCommands(params: {
   // from being a mode the user cannot leave without clearing the line.
   const [query, setQuery] = useState<string | null>(null);
   const [commandRange, setCommandRange] = useState<{ start: number; end: number }>();
+  const prefix = params.input[commandRange?.start ?? 0];
   const commandRangeRef = useRef(commandRange);
   commandRangeRef.current = commandRange;
   const [selectionRequest, setSelectionRequest] = useState<{ id: number; caret: number }>();
@@ -504,7 +506,7 @@ export function useComposerCommands(params: {
   // sections and the arrow keys walk it in display order.
   const entries = useMemo<CommandMenuEntry[]>(
     () =>
-      query === null
+      (query === null
         ? []
         : query === "skill" || query.startsWith("skill ")
           ? matchByName(skillEntries, query.startsWith("skill ") ? query.slice(6) : "")
@@ -516,8 +518,9 @@ export function useComposerCommands(params: {
                 ),
               ),
               ...matchByName(skillEntries, query),
-            ],
-    [commands, skillEntries, query],
+            ]
+      ).filter((entry) => isCommandTokenAt(prefix + entry.command, 0, entry.command)),
+    [commands, skillEntries, query, prefix],
   );
   const safeIndex = entries.length === 0 ? 0 : Math.min(activeIndex, entries.length - 1);
   // Two distinct states. The panel is shown whenever the trigger is live — with
@@ -623,7 +626,7 @@ export function useComposerCommands(params: {
       const input = paramsRef.current.input;
       const range = completionRange(input, activeRange);
       const name = entry.command;
-      const token = `/${name}`;
+      const token = input[range.start] + name;
       const trailing = input.slice(range.end);
       const separator = /^\s/.test(trailing) ? "" : " ";
       const value = input.slice(0, range.start) + token + separator + trailing;
@@ -737,7 +740,7 @@ export function useComposerCommands(params: {
           return;
         }
         const originalLength = input.trimEnd().length;
-        input = `/${match[1]}${match[2] ? " " + match[2] : ""}`;
+        input = `${input.trimStart()[0]}${match[1]}${match[2] ? " " + match[2] : ""}`;
         choiceOffset = input.length - originalLength;
       }
       // Legacy prefix normalization must preserve the chosen prompt's owner.
@@ -1020,8 +1023,10 @@ export function useComposerCommands(params: {
         : "none";
   const menu = useMemo<ComposerCommandsMenu | null>(
     () =>
-      panelOpen ? { id: listboxId, entries, activeIndex: safeIndex, empty, optionId, onActivate, onFocusEntry } : null,
-    [panelOpen, listboxId, entries, safeIndex, empty, optionId, onActivate, onFocusEntry],
+      panelOpen
+        ? { prefix, id: listboxId, entries, activeIndex: safeIndex, empty, optionId, onActivate, onFocusEntry }
+        : null,
+    [panelOpen, prefix, listboxId, entries, safeIndex, empty, optionId, onActivate, onFocusEntry],
   );
 
   return {

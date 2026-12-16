@@ -44,6 +44,7 @@ const claimKey = vi.fn<(event: import("./RichInputField").CommandKeyEvent) => bo
 function Host({
   disabled = false,
   prompt = false,
+  prefix = "/",
   source = "personal",
   teamName,
   inert = false,
@@ -51,6 +52,7 @@ function Host({
 }: {
   disabled?: boolean;
   prompt?: boolean;
+  prefix?: string;
   source?: "personal" | "team";
   teamName?: string;
   inert?: boolean;
@@ -58,7 +60,7 @@ function Host({
 }) {
   usePastedFiles({ enabled: !disabled, onFiles });
   const [value, setValue] = useState(
-    twoPrompts ? "/hello then /bye Notes" : prompt ? "/hello Notes" : "Before /meeting-minutes after\nAction",
+    twoPrompts ? "/hello then /bye Notes" : prompt ? `${prefix}hello Notes` : "Before /meeting-minutes after\nAction",
   );
   const bye = value.indexOf("/bye ");
   const token = findSkillInvocation(value, ["meeting-minutes"], true);
@@ -77,7 +79,7 @@ function Host({
       inlineSkills={{
         tokens: token ? [{ ...token, description: "Meeting minutes", onOpen }] : [],
         promptTokens: [
-          ...((prompt || twoPrompts) && value.startsWith("/hello ")
+          ...((prompt || twoPrompts) && value.startsWith(`${prefix}hello `)
             ? [
                 {
                   from: 0,
@@ -331,16 +333,17 @@ it("keeps a prompt command copyable, editable and undoable beneath its visual", 
   dispatch.mockRestore();
 });
 
-it("opens the prompt preview from its token, which stays one block and sends nothing", () => {
+it.each(["/", "$"])("opens the %s prompt preview from its atomic token without sending", (prefix) => {
   const mount = (props: Parameters<typeof Host>[0]) =>
     act(() => {
       root.unmount();
       root = createRoot(container);
-      root.render(<Host prompt {...props} />);
+      root.render(<Host prompt prefix={prefix} {...props} />);
     });
   const token = () => container.querySelector<HTMLElement>("[data-kind=prompt]")!;
   mount({});
   expect(token().tagName).toBe("BUTTON");
+  expect(token().textContent).toBe(`chat${prefix}hello`);
   expect((token() as HTMLButtonElement).type).toBe("button");
   expect(token().className).toMatch(/action/);
   expect(token().getAttribute("aria-label")).toBe("chatbot.commandTurn.open");
@@ -351,6 +354,7 @@ it("opens the prompt preview from its token, which stays one block and sends not
     promptId: "p-hello",
     promptTeamId: "personal-1",
     name: "Hello",
+    prefix,
     command: "hello",
   });
   expect(onSend).not.toHaveBeenCalled();
@@ -394,6 +398,7 @@ it("shows two prompt tokens, each one block with its own hint, label and preview
     promptId: "p-bye",
     promptTeamId: "team-1",
     name: "Goodbye",
+    prefix: "/",
     command: "bye",
   });
   act(() => tokens()[0].click());

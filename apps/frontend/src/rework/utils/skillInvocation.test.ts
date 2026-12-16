@@ -6,6 +6,7 @@ import type { CommandDescriptor } from "../../slices/runtime/runtimeOpenApi";
 import {
   assemblePromptTurn,
   findCommandWords,
+  skillInvocationsText,
   isCommandTokenAt,
   MAX_TURN_PROMPTS,
   usablePromptList,
@@ -225,5 +226,34 @@ describe("usablePromptList", () => {
 
   it("refuses a list when the typed line was not stored", () => {
     expect(usablePromptList(withList([first, second], { draft_text: null }), sent.text)).toBeNull();
+  });
+});
+
+describe("mixed command prefixes", () => {
+  it("round-trips each prefix and prompt owner through serialized history", () => {
+    const draft = "$summary /summary $graph /graph";
+    const sent = assemblePromptTurn(draft, [
+      { command: "summary", promptId: "personal-summary", promptName: "Personal", from: 0, to: 8, text: "Private." },
+      { command: "summary", promptId: "team-summary", promptName: "Team", from: 9, to: 17, text: "Shared." },
+    ]);
+    const stored = JSON.parse(JSON.stringify(sent));
+    expect(usablePromptList(stored.command, stored.text)?.map((prompt) => prompt.prompt_id)).toEqual([
+      "personal-summary",
+      "team-summary",
+    ]);
+    expect(skillInvocationsText(stored.text, ["graph"], stored.command)).toBe(draft);
+    expect(findCommandWords(draft).map((token) => draft.slice(token.from, token.to))).toEqual([
+      "$summary",
+      "/summary",
+      "$graph",
+      "/graph",
+    ]);
+  });
+  it("excludes prices and glued tokens while retaining slash numeric names", () => {
+    const draft = "$10 $10.50 $1,200 $-10 $-10.50 x$summary $summary. /10 $summary";
+    expect(findCommandWords(draft).map((token) => draft.slice(token.from, token.to))).toEqual(["/10", "$summary"]);
+    expect(isCommandTokenAt("$10", 0, "10")).toBe(false);
+    expect(isCommandTokenAt("$-10", 0, "-10")).toBe(false);
+    expect(isCommandTokenAt("$summary", 0, "summary")).toBe(true);
   });
 });

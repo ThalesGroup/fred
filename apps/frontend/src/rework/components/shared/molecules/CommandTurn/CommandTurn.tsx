@@ -21,6 +21,7 @@ import styles from "./CommandTurn.module.css";
 interface CommandTurnProps {
   /** The turn's descriptor, or one entry of its prompt list. */
   command: Pick<CommandDescriptor, "command" | "appended_text">;
+  prefix?: string;
   inline?: boolean;
   /** Opens the prompt this turn actually sent. Omit to render it inert. */
   onOpen?: () => void;
@@ -29,7 +30,7 @@ interface CommandTurnProps {
 /** A user turn launched by a prompt command, shown as the command rather than
  *  the prompt behind it. A button, not a decorated span: opening the prompt
  *  must not be a click-only path. */
-export function CommandTurn({ command, onOpen, inline = false }: CommandTurnProps) {
+export function CommandTurn({ command, prefix = "/", onOpen, inline = false }: CommandTurnProps) {
   const { t } = useTranslation();
   const appended = inline ? undefined : command.appended_text?.trim();
 
@@ -41,13 +42,16 @@ export function CommandTurn({ command, onOpen, inline = false }: CommandTurnProp
       disabled={!onOpen}
       aria-label={
         appended
-          ? t("chatbot.commandTurn.openWithText", { command: command.command, appended })
-          : t("chatbot.commandTurn.open", { command: command.command })
+          ? t("chatbot.commandTurn.openWithText", { prefix, command: command.command, appended })
+          : t("chatbot.commandTurn.open", { prefix, command: command.command })
       }
     >
       <span className={`${badgeStyles.badge} ${styles.slug}`} data-kind="prompt" data-surface="bubble">
         <Icon category="outlined" type="chat" />
-        <span className={badgeStyles.name}>/{command.command}</span>
+        <span className={badgeStyles.name}>
+          {prefix}
+          {command.command}
+        </span>
       </span>
       {appended && <span className={styles.appended}> {appended}</span>}
     </button>
