@@ -13,6 +13,7 @@
 // limitations under the License.
 
 import { useDispatch } from "react-redux";
+import { enhancedControlPlaneApi } from "../../../slices/controlPlane/controlPlaneApiEnhancements";
 import { technicalDiagramCapabilityApi } from "../../features/capabilities/technical_diagram/api/technicalDiagramCapabilityApi";
 import {
   DIAGRAM_CAPABILITY,
@@ -663,6 +664,7 @@ export function useChatSse(
         }
 
         case "final": {
+          dispatch(enhancedControlPlaneApi.util.invalidateTags(["McpOAuthConnections"]));
           turn.completed = true;
           const diagrams = event.ui_parts?.flatMap((part) => {
             const ref = diagramPart(part);
@@ -954,6 +956,7 @@ export function useChatSse(
         }
 
         case "execution_error": {
+          dispatch(enhancedControlPlaneApi.util.invalidateTags(["McpOAuthConnections"]));
           turn.completed = false;
           turn.awaitingInput = false;
           const message = event.message ?? i18n.t("rework.chatTrace.failure.unexpected");

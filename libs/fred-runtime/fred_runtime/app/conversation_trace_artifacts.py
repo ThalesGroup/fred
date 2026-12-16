@@ -193,13 +193,17 @@ def _has_standard_replay_headers(
     )
 
 
-def trace_response_headers(source: Iterable[tuple[bytes, bytes]]) -> dict[str, str]:
-    """Keep only the bounded diagnostic allowlist at either response boundary."""
+def trace_response_headers(
+    source: Iterable[tuple[bytes, bytes]], *, secrets: Sequence[str] = ()
+) -> dict[str, str]:
+    """Mask known credentials before bounding the diagnostic header allowlist."""
     headers: dict[str, str] = {}
     for raw_name, value in source:
         raw_name = raw_name.lower()
         if raw_name not in _RESPONSE_HEADER_BYTES:
             continue
+        for secret in secrets:
+            value = value.replace(secret.encode(), b"*" * len(secret))
         name = raw_name.decode("ascii")
         previous = headers.get(name)
         prefix = f"{previous}, " if previous is not None else ""
@@ -343,7 +347,7 @@ class RecordedHttpAttempt:
     request_body: _Body = field(default_factory=_Body)
     response_body: _Body = field(default_factory=_Body)
     response_mask: ImagePayloadMask = field(default_factory=ImagePayloadMask)
-    omit_response_pixels: bool = False
+    omit_response_body: bool = False
     request_complete: bool = False
     request_redacted: bool = False
     response_complete: bool = False
@@ -385,15 +389,19 @@ class RecordedHttpAttempt:
         task.add_done_callback(pending.discard)
         return True
 
-    def headers(self, response: httpx.Response | httpx2.Response) -> None:
+    def headers(
+        self, response: httpx.Response | httpx2.Response, *, secrets: Sequence[str] = ()
+    ) -> None:
         self.status = response.status_code
-        self.response_headers = trace_response_headers(response.headers.raw)
+        self.response_headers = trace_response_headers(
+            response.headers.raw, secrets=secrets
+        )
         is_sse = response.is_success and (
             response.headers.get("content-type", "").split(";", 1)[0].strip().lower()
             == "text/event-stream"
         )
         content_type = response.headers.get("content-type", "").lower()
-        self.omit_response_pixels = content_type.startswith("image/") or (
+        self.omit_response_body = content_type.startswith("image/") or (
             not is_sse
             and self.request_redacted
             and response.headers.get("content-encoding", "identity") != "identity"
@@ -410,7 +418,7 @@ class RecordedHttpAttempt:
             if not self.buffer.closed or self.draining_discarded_body:
                 self.response_body.count_transport(data)
                 if not self.streams_sse:
-                    if self.omit_response_pixels:
+                    if self.omit_response_body:
                         self.response_body.logical_size += len(data)
                         self.buffer.incomplete = True
                     elif not self.response_body.append(
@@ -431,7 +439,7 @@ class RecordedHttpAttempt:
             self.response_complete = (
                 body_complete
                 and not self.response_mask.redacted
-                and not self.omit_response_pixels
+                and not self.omit_response_body
             )
             self.failed = failed
             if self.sse is not None and not self.streams_sse:

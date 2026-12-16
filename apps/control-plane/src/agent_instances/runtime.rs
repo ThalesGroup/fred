@@ -525,6 +525,31 @@ pub(crate) async fn resolve_person_runtime_binding(
     .await
 }
 
+/// Same public resolution used by chat preparation, without exposing private grants.
+pub(crate) async fn person_mcp_bindings(
+    state: &AppState,
+    caller: &CurrentUser,
+    space: Uuid,
+    agent: Uuid,
+) -> AppResult<Vec<crate::mcp_connections::McpBinding>> {
+    let query = RuntimeQuery {
+        person: None,
+        run: None,
+        agent: None,
+        conversation: None,
+        model_source_id: None,
+        model_upstream_id: None,
+        reasoning: None,
+        reasoning_effort: None,
+        resume: false,
+    };
+    Ok(
+        resolve_runtime_binding(state, caller, space, agent, &query, false, None)
+            .await?
+            .mcp_bindings,
+    )
+}
+
 /// Resolve from an authenticated caller; query assertions still require validation.
 #[tracing::instrument(target = "fred.telemetry", name = "control_plane.resolve_runtime", skip_all, fields(user_id = tracing::field::Empty))]
 async fn resolve_runtime_binding(
@@ -670,6 +695,7 @@ async fn resolve_runtime_binding(
         &state.agent_catalog.mcp_credentials,
         &selected,
         state.agent_catalog.knowledge_flow_url.as_deref(),
+        private.then_some(subject),
     )
     .await?;
     let (skills, skill_files) = if template.as_ref().is_some_and(super::supports_skills) {

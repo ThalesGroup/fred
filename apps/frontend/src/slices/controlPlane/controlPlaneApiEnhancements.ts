@@ -209,6 +209,7 @@ function invalidateTraceConsentChange(_result: unknown, error: unknown, { sessio
 const mcpInvalidates = (_result: unknown, _error: unknown, { spaceId }: { spaceId: string }) =>
   [
     { type: "McpConnections", id: spaceId },
+    "McpOAuthConnections",
     { type: "OrganizationCapabilities", id: spaceId },
     { type: "OrganizationAgents", id: spaceId },
     "AgentTemplates",
@@ -258,6 +259,7 @@ export const enhancedControlPlaneApi = controlPlaneApi.enhanceEndpoints({
     "Wiki",
     "AgentMemory",
     "McpConnections",
+    "McpOAuthConnections",
     "SpaceCapabilityPolicies",
   ],
   endpoints: {
@@ -483,6 +485,15 @@ export const enhancedControlPlaneApi = controlPlaneApi.enhanceEndpoints({
     },
     spaceCapabilityPolicies: {
       providesTags: (_result, _error, { spaceId }) => [{ type: "SpaceCapabilityPolicies", id: spaceId }],
+    },
+    listMcpOauthConnections: {
+      providesTags: ["McpOAuthConnections"],
+      keepUnusedDataFor: 0,
+    },
+    startMcpOauthConnection: { extraOptions: { retryUnauthorized: false } },
+    disconnectMcpOauthConnection: {
+      invalidatesTags: ["McpOAuthConnections"],
+      extraOptions: { retryUnauthorized: false },
     },
     mcpConnections: { providesTags: (_result, _error, { spaceId }) => [{ type: "McpConnections", id: spaceId }] },
     createMcpConnection: {
@@ -1297,6 +1308,9 @@ export const {
   useSetOrganizationAgentDefaultMutation,
   useOrganizationCapabilitiesQuery,
   useMcpConnectionsQuery,
+  useListMcpOauthConnectionsQuery,
+  useStartMcpOauthConnectionMutation,
+  useDisconnectMcpOauthConnectionMutation,
   useMcpCredentialsQuery,
   useCreateMcpConnectionMutation,
   useUpdateMcpConnectionMutation,

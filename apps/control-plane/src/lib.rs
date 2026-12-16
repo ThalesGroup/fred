@@ -37,6 +37,7 @@ pub mod authorization;
 pub mod bootstrap;
 pub mod business_process;
 pub mod config;
+mod credential_cipher;
 pub mod db;
 pub mod documents;
 pub mod domain;

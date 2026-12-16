@@ -60,6 +60,7 @@ import {
 } from "../../../utils/traceUtils";
 import { MAX_TURN_PROMPTS, usablePromptList } from "@rework/utils/skillInvocation";
 import { isAgentTodoSnapshotSettled, latestAgentTodoSnapshot, presentAgentTodos } from "../../../utils/agentTodo";
+import { McpOAuthConnections } from "@shared/molecules/McpOAuthConnections/McpOAuthConnections";
 import { ComposerActionsMenu } from "@shared/molecules/ComposerActionsMenu/ComposerActionsMenu";
 import { TOUR_ANCHORS } from "@rework/features/onboarding/tourAnchors";
 import { useTourBlocksSend, useTourLayoutRefresh } from "@rework/features/onboarding/runTour";
@@ -1083,6 +1084,13 @@ function ManagedChatContent({
                 />
               )}
             </ComposerActionsMenu>
+            {!chat.executionDisabled && (
+              <McpOAuthConnections
+                spaceId={space.id}
+                agentInstanceId={agentInstanceId}
+                disabled={composerControlsDisabled}
+              />
+            )}
             {hasToolControls && (
               <ComposerActionsMenu
                 disabled={composerControlsDisabled}

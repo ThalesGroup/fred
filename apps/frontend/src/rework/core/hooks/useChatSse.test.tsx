@@ -61,6 +61,11 @@ declare global {
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
 const dispatchMock = vi.fn();
+vi.mock("../../../slices/controlPlane/controlPlaneApiEnhancements", () => ({
+  enhancedControlPlaneApi: {
+    util: { invalidateTags: (tags: string[]) => ({ type: "mcp/invalidate", payload: tags }) },
+  },
+}));
 vi.mock("react-redux", () => ({
   useDispatch: () => dispatchMock,
 }));

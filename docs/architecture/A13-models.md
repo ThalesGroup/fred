@@ -62,6 +62,23 @@ discovery or a UI check with simulated APIs is not proof of a tool call from a
 deployed pod. This reference establishes responsibilities and contract boundaries;
 it does not certify every deletion, replacement or in-flight execution scenario.
 
+
+The optional OAuth implementation is owned by
+[`mcp_connections::oauth`](../../apps/control-plane/src/mcp_connections/oauth/mod.rs),
+with typed resource grants, organization/person workforce sessions and one-use
+callbacks in migration `0010_mcp_oauth.sql`. The existing managed-MCP publication is
+an administrator's personal inventory ceiling; runtime discovery intersects it with
+the user's inventory. Private admission adds only a grant/configuration identity,
+never a browser-visible token. Credential resolution trusts the existing workload
+and delegated person/run/agent boundary; it does not claim cryptographic proof of
+selection or re-evaluate business permissions after admission.
+
+The [configuration and lifecycle reference](../../apps/control-plane/README.md#personal-oauth-for-external-mcp-connections)
+describes client attestation, key rotation and the absence of a general account-erasure
+journey. This is an implementation contract tested with local providers, not external
+provider deployment evidence; the current demo uses internal Knowledge Flow MCP.
+
+
 ## Responsibility and implementation
 
 | Boundary | Source of truth | Consumer / enforcement |

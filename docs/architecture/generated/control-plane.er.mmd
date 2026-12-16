@@ -163,6 +163,11 @@ erDiagram
 "control_plane.prompt_usage" }o--|| "control_plane.space" : "organization_id"
 "control_plane.prompt_use_receipt" }o--|| "control_plane.session_metadata" : "session_id"
 "control_plane.prompt_use_receipt" }o--|| "control_plane.prompt_usage" : "prompt_id"
+"control_plane.mcp_oauth_grant" }o--|| "control_plane.space" : "organization_id"
+"control_plane.mcp_oauth_grant" }o--|| "control_plane.mcp_connection" : "connection_id, organization_id, configuration_id"
+"control_plane.mcp_oauth_workforce_session" }o--|| "control_plane.space" : "organization_id"
+"control_plane.mcp_oauth_callback" }o--|| "control_plane.space" : "organization_id"
+"control_plane.mcp_oauth_callback" }o--|| "control_plane.mcp_connection" : "connection_id, organization_id, configuration_id"
 
 "control_plane.deletion" {
   uuid id
@@ -520,6 +525,7 @@ erDiagram
   text updated_by
   timestamp_with_time_zone updated_at
   uuid space_id FK
+  uuid configuration_id
 }
 "control_plane.mcp_connection_observation" {
   uuid connection_id FK
@@ -529,6 +535,7 @@ erDiagram
   timestamp_with_time_zone checked_at
   timestamp_with_time_zone last_success_at
   jsonb observed_tools
+  text observed_by
 }
 "control_plane.capability_offer" {
   text source_id FK
@@ -1288,4 +1295,32 @@ erDiagram
   uuid session_id FK
   uuid occurrence_id
   uuid prompt_id FK
+"control_plane.mcp_oauth_grant" {
+  uuid id
+  uuid organization_id FK
+  uuid connection_id FK
+  uuid configuration_id FK
+  text person
+  bytea encrypted_payload
+  uuid lease
+  timestamp_with_time_zone lease_until
+}
+"control_plane.mcp_oauth_workforce_session" {
+  uuid id
+  uuid organization_id FK
+  text person
+  text issuer
+  text client_id
+  bytea encrypted_payload
+  uuid lease
+  timestamp_with_time_zone lease_until
+}
+"control_plane.mcp_oauth_callback" {
+  text state_hash
+  uuid organization_id FK
+  uuid connection_id FK
+  uuid configuration_id FK
+  text person
+  bytea encrypted_payload
+  timestamp_with_time_zone expires_at
 }

@@ -29,7 +29,8 @@ pub mod memory;
 pub(crate) mod preparation;
 mod runtime;
 pub(crate) use runtime::{
-    RuntimeSpace, TitleAdmission, require_executable, resolve_person_runtime_binding,
+    RuntimeSpace, TitleAdmission, person_mcp_bindings, require_executable,
+    resolve_person_runtime_binding,
 };
 pub(crate) mod tuning;
 

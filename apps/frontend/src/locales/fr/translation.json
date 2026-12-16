@@ -1590,6 +1590,21 @@
         "evening": "ce soir",
         "night": "cette nuit"
       }
+    },
+    "mcpOAuth": {
+      "title": "Mes connexions MCP",
+      "enterprise": "SSO d'entreprise",
+      "connected": "Compte connecté",
+      "connectionRequired": "Connexion requise",
+      "connect": "Connecter",
+      "disconnect": "Déconnecter",
+      "action": "{{action}} {{name}}",
+      "popupBlocked": "Le navigateur a bloqué la fenêtre de connexion. Autorisez son ouverture et réessayez.",
+      "completed": "Autorisation terminée. Vous pouvez fermer cette fenêtre.",
+      "error": "Impossible de modifier la connexion. Réessayez.",
+      "personal": "Compte personnel",
+      "reconnect": "Reconnecter",
+      "required": "Connectez ou reconnectez votre compte MCP, puis réessayez."
     }
   },
   "mermaid": {
@@ -7444,7 +7459,8 @@
       "auth": {
         "none": "Sans authentification",
         "bearer": "Jeton Bearer",
-        "api_key": "Clé API"
+        "api_key": "Clé API",
+        "oauth": "OAuth"
       },
       "credential": "Identifiant technique configuré",
       "credentialReady": "Disponible pour la vérification",
@@ -7520,7 +7536,21 @@
       "authorized": "Autorisée dans l'organisation",
       "readyHint": "Sélectionnez cette connexion dans la configuration des agents qui doivent utiliser ses outils.",
       "continue": "Continuer",
-      "manage": "Gérer la connexion"
+      "manage": "Gérer la connexion",
+      "oauth": {
+        "flow": "Méthode de connexion",
+        "authorization_code": "Compte OAuth personnel",
+        "id_jag": "SSO entreprise (ID-JAG)",
+        "issuer": "URL de l'émetteur OAuth",
+        "clientId": "Identifiant du client OAuth",
+        "scopes": "Scopes (séparés par des espaces)",
+        "publicClient": "Client public (sans secret client)",
+        "connectBeforeTest": "Connectez votre propre compte pour tester cette connexion. Les autres utilisateurs connectent leurs propres comptes.",
+        "observedBy": "Observation réalisée avec le compte personnel d'un administrateur.",
+        "inventoryScope": "Cet inventaire est le maximum autorisé. Chaque utilisateur ne peut utiliser que les outils également accessibles à son propre compte externe.",
+        "credential": "Référence du secret client (facultative)",
+        "credentialRequired": "Référence du secret client (obligatoire pour le SSO entreprise)"
+      }
     },
     "consumption": {
       "teamTitle": "Consommation de l'équipe",

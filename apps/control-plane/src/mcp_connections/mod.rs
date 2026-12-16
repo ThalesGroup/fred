@@ -5,6 +5,7 @@
 //! this module owns configuration, observation and admitted technical facts only.
 mod discovery;
 mod http;
+pub mod oauth;
 mod store;
 
 pub(crate) use http::routes;
@@ -26,6 +27,14 @@ pub const MAX_BYTES: usize = 1024 * 1024;
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum McpAuthentication {
     None,
+    Oauth {
+        flow: oauth::OAuthFlow,
+        issuer: String,
+        client_id: String,
+        #[serde(default)]
+        scopes: Vec<String>,
+        credential_binding: Option<String>,
+    },
     Bearer {
         credential_binding: String,
     },
@@ -80,12 +89,30 @@ impl McpConfiguration {
                 "MCP credential destination mismatch"
             );
         }
+        if let McpAuthentication::Oauth {
+            issuer,
+            client_id,
+            scopes,
+            ..
+        } = &self.authentication
+        {
+            ensure!(
+                crate::model_catalog::config::approved_url(issuer, self.allow_insecure_http)
+                    && !client_id.is_empty()
+                    && client_id.len() <= 256
+                    && scopes.len() <= 64
+                    && scopes.iter().all(|scope| !scope.is_empty()
+                        && scope.len() <= 256
+                        && !scope.chars().any(char::is_whitespace)),
+                "invalid MCP OAuth configuration"
+            );
+        }
         Ok(())
     }
 
     pub fn credential_reference(&self) -> Option<&str> {
         match &self.authentication {
-            McpAuthentication::None => None,
+            McpAuthentication::None | McpAuthentication::Oauth { .. } => None,
             McpAuthentication::Bearer { credential_binding }
             | McpAuthentication::ApiKey {
                 credential_binding, ..
@@ -159,8 +186,10 @@ pub enum McpBinding {
         capability_id: String,
         revision: i64,
         display_name: String,
-        configuration: McpConfiguration,
+        configuration: Box<McpConfiguration>,
         tools: Vec<McpTool>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        oauth_grant: Option<oauth::OAuthGrantReference>,
     },
     /// Internal Fred service: no connection, publication or second permission.
     KnowledgeFlowTabular { url: String },
@@ -174,11 +203,13 @@ pub(super) struct Connection {
     pub display_name: String,
     pub description: String,
     pub revision: i64,
+    pub configuration_id: Uuid,
     pub configuration: sqlx::types::Json<McpConfiguration>,
     pub enabled: bool,
     pub observation_revision: Option<i64>,
     pub observation_state: String,
     pub error_code: Option<String>,
+    pub observed_by: Option<String>,
     pub checked_at: Option<chrono::DateTime<chrono::Utc>>,
     pub last_success_at: Option<chrono::DateTime<chrono::Utc>>,
     pub observed_tools: sqlx::types::Json<Vec<McpTool>>,

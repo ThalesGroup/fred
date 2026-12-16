@@ -37,3 +37,39 @@ def test_external_configuration_cannot_request_fred_delegation():
                 "authentication": {"kind": "knowledge_flow_tabular"},
             }
         )
+
+
+def test_oauth_authentication_is_nonsecret_and_accepts_both_flows():
+    for flow in ("authorization_code", "id_jag"):
+        wire = {
+            "url": "https://tools.invalid/mcp",
+            "authentication": {
+                "kind": "oauth",
+                "flow": flow,
+                "issuer": "https://identity.invalid",
+                "client_id": "client",
+                "scopes": ["tools"],
+                "credential_binding": None,
+            },
+        }
+        configuration = McpConfiguration.model_validate(wire)
+        assert (
+            configuration.model_dump(mode="json")["authentication"]
+            == wire["authentication"]
+        )
+        for field in (
+            "client_secret",
+            "access_token",
+            "refresh_token",
+            "authorization_url",
+        ):
+            with pytest.raises(ValidationError):
+                McpConfiguration.model_validate(
+                    {
+                        **wire,
+                        "authentication": {
+                            **wire["authentication"],
+                            field: "browser-value",
+                        },
+                    }
+                )

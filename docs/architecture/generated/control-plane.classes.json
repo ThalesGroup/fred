@@ -737,6 +737,18 @@
       "table": "mcp_connection_observation"
     },
     {
+      "comment": "secret",
+      "table": "mcp_oauth_callback"
+    },
+    {
+      "comment": "secret",
+      "table": "mcp_oauth_grant"
+    },
+    {
+      "comment": "secret",
+      "table": "mcp_oauth_workforce_session"
+    },
+    {
       "comment": "platform",
       "table": "model_offer"
     },

@@ -808,6 +808,69 @@
       ],
       "type": "string"
     },
+    "OAuthClientBinding": {
+      "additionalProperties": false,
+      "description": "Local attestation binds confidential credentials to the issuer, client and resource.",
+      "properties": {
+        "client_id": {
+          "type": "string"
+        },
+        "credential_binding": {
+          "type": "string"
+        },
+        "issuer": {
+          "type": "string"
+        },
+        "resource": {
+          "type": "string"
+        },
+        "secret_env": {
+          "type": "string"
+        },
+        "space_id": {
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "space_id",
+        "credential_binding",
+        "resource",
+        "issuer",
+        "client_id",
+        "secret_env"
+      ],
+      "type": "object"
+    },
+    "OAuthSettings": {
+      "additionalProperties": false,
+      "properties": {
+        "clients": {
+          "items": {
+            "$ref": "#/$defs/OAuthClientBinding"
+          },
+          "type": "array"
+        },
+        "public_base_url": {
+          "description": "Absolute Control Plane API base on the frontend origin, including its ingress path.",
+          "type": "string"
+        },
+        "workforce": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/WorkforceClient"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "public_base_url"
+      ],
+      "type": "object"
+    },
     "ObservabilityConfig": {
       "description": "Developer-only diagnostics configured alongside the application's other YAML settings.",
       "oneOf": [
@@ -983,6 +1046,16 @@
             "$ref": "#/$defs/McpCredentialBinding"
           },
           "type": "array"
+        },
+        "mcp_oauth": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/OAuthSettings"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "model_footprints": {
           "description": "Where each source's inference runs, for the energy and carbon estimates. A source\nwithout one is estimated with the catalog's default footprint, flagged as fallback.",
@@ -1406,6 +1479,26 @@
         "issuer",
         "audience",
         "client_id"
+      ],
+      "type": "object"
+    },
+    "WorkforceClient": {
+      "additionalProperties": false,
+      "properties": {
+        "client_id": {
+          "type": "string"
+        },
+        "issuer": {
+          "type": "string"
+        },
+        "secret_env": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "issuer",
+        "client_id",
+        "secret_env"
       ],
       "type": "object"
     }

@@ -10,6 +10,11 @@ const { prepare, onError, onTurnStarted, recordStop } = vi.hoisted(() => ({
   onError: vi.fn(),
   onTurnStarted: vi.fn(),
 }));
+vi.mock("../../../slices/controlPlane/controlPlaneApiEnhancements", () => ({
+  enhancedControlPlaneApi: {
+    util: { invalidateTags: (tags: string[]) => ({ type: "mcp/invalidate", payload: tags }) },
+  },
+}));
 vi.mock("react-redux", () => ({ useDispatch: () => vi.fn() }));
 vi.mock("../../../slices/controlPlane/controlPlaneOpenApi", () => ({
   usePrepareExecutionMutation: () => [prepare],

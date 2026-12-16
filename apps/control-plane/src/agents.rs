@@ -58,6 +58,8 @@ pub struct PlatformConfig {
     #[serde(default)]
     pub mcp_credentials: Vec<crate::mcp_connections::McpCredentialBinding>,
     #[serde(default)]
+    pub mcp_oauth: Option<crate::mcp_connections::oauth::OAuthSettings>,
+    #[serde(default)]
     #[schema(max_items = 64)]
     pub organization_models: Vec<crate::model_catalog::initialization::OrganizationModels>,
     #[serde(default)]
@@ -83,6 +85,9 @@ impl PlatformConfig {
             crate::embedded_agent::kf_search::endpoint(url)?;
         }
         crate::mcp_connections::validate_credentials(&self.mcp_credentials)?;
+        if let Some(oauth) = &self.mcp_oauth {
+            oauth.validate()?;
+        }
         crate::model_catalog::config::validate_sources(&self.model_sources)?;
         crate::analytics::factors::validate_footprints(
             &self.model_footprints,

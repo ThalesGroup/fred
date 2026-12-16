@@ -28,6 +28,7 @@ unicode-normalization = "0.1"
 percent-encoding = "2"
 regex = "1.13.1"
 ring = "0.17.14"
+jsonwebtoken = { workspace = true }
 sqlx = { workspace = true, features = ["uuid", "chrono", "migrate", "macros", "json"] }
 temporalio-client = "=1.0.0"
 temporalio-common = "=1.0.0"
@@ -51,7 +52,6 @@ image = { version = "0.25", default-features = false, features = ["jpeg", "png",
 rig-core = { version = "=0.46.0", default-features = false }
 opentelemetry.workspace = true
 opentelemetry_sdk = { workspace = true, features = ["testing"] }
-jsonwebtoken = { workspace = true }
 axum = { version = "0.8", features = ["http2"] }
 prost = "0.14"
 flate2 = "1"

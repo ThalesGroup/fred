@@ -19,28 +19,42 @@ pub(super) async fn discover(
     config: &McpConfiguration,
     bindings: &[McpCredentialBinding],
 ) -> Result<Vec<McpTool>, &'static str> {
+    discover_with_token(space_id, config, bindings, None).await
+}
+pub(super) async fn discover_with_token(
+    space_id: uuid::Uuid,
+    config: &McpConfiguration,
+    bindings: &[McpCredentialBinding],
+    oauth_token: Option<String>,
+) -> Result<Vec<McpTool>, &'static str> {
     config
         .validate(space_id, bindings)
         .map_err(|_| "destination_mismatch")?;
-    let secret = config
-        .credential_reference()
-        .map(|reference| {
-            bindings
-                .iter()
-                .find(|b| {
-                    b.space_id == space_id
-                        && b.credential_binding == reference
-                        && b.url == config.url
-                })
-                .and_then(|b| std::env::var(&b.secret_env).ok())
-                .filter(|v| !v.is_empty())
-                .ok_or("credential_missing")
-        })
-        .transpose()?;
+    let secret = if matches!(config.authentication, McpAuthentication::Oauth { .. }) {
+        Some(oauth_token.ok_or("oauth_connection_required")?)
+    } else {
+        config
+            .credential_reference()
+            .map(|reference| {
+                bindings
+                    .iter()
+                    .find(|b| {
+                        b.space_id == space_id
+                            && b.credential_binding == reference
+                            && b.url == config.url
+                    })
+                    .and_then(|b| std::env::var(&b.secret_env).ok())
+                    .filter(|v| !v.is_empty())
+                    .ok_or("credential_missing")
+            })
+            .transpose()?
+    };
     let mut headers = reqwest::header::HeaderMap::new();
     if let Some(secret) = &secret {
         let (name, value) = match &config.authentication {
-            McpAuthentication::Bearer { .. } => ("authorization", format!("Bearer {secret}")),
+            McpAuthentication::Bearer { .. } | McpAuthentication::Oauth { .. } => {
+                ("authorization", format!("Bearer {secret}"))
+            }
             McpAuthentication::ApiKey { header, .. } => (header.as_str(), secret.clone()),
             McpAuthentication::None => {
                 return Err("invalid_configuration");

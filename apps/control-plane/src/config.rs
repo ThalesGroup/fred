@@ -205,6 +205,20 @@ impl Configuration {
             diagnostic.validate()?;
         }
         self.platform.validate()?;
+        if let Some(oauth) = &self.platform.mcp_oauth {
+            let origin = reqwest::Url::parse(&oauth.public_base_url)?
+                .origin()
+                .ascii_serialization();
+            anyhow::ensure!(
+                self.security.user.enabled
+                    && self
+                        .security
+                        .authorized_origins
+                        .iter()
+                        .any(|value| value.trim_end_matches('/') == origin),
+                "MCP OAuth requires authentication and its public URL on an authorized frontend origin"
+            );
+        }
         if self.platform.knowledge_flow_url.is_some() {
             // Match the startup branches that leave AppState::directory absent.
             if self.security.user_directory == crate::users::DirectoryKind::Local {

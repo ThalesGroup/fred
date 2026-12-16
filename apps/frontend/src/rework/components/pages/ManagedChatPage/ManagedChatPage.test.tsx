@@ -81,6 +81,7 @@ const showError = vi.hoisted(() => vi.fn());
 const fileRead = vi.hoisted(() => ({ query: vi.fn(), refetch: vi.fn(), isUninitialized: true }));
 
 const deleteConversation = vi.hoisted(() => vi.fn());
+vi.mock("@shared/molecules/McpOAuthConnections/McpOAuthConnections", () => ({ McpOAuthConnections: () => null }));
 vi.mock("@core/hooks/useDeleteConversation", () => ({ useDeleteConversation: () => deleteConversation }));
 const navigation = { key: "visit", search: "" };
 vi.mock("react-router-dom", () => ({

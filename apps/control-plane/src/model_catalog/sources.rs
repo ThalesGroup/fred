@@ -23,10 +23,6 @@ use base64::{Engine, engine::general_purpose::STANDARD};
 use fred_rust_sdk::inference::{
     ModelAuth, ModelAuthKind, ModelConnection, ModelDialect, ModelRoute, ModelWire,
 };
-use ring::{
-    aead,
-    rand::{SecureRandom, SystemRandom},
-};
 use serde::Deserialize;
 use sqlx::{PgConnection, types::Json as SqlJson};
 use utoipa::ToSchema;
@@ -201,32 +197,13 @@ fn credential_unavailable() -> AppError {
     )
 }
 
-fn key() -> AppResult<aead::LessSafeKey> {
-    let value =
-        std::env::var("MODEL_CATALOG_ENCRYPTION_KEY").map_err(|_| credential_unavailable())?;
-    let bytes = STANDARD
-        .decode(value)
-        .map_err(|_| credential_unavailable())?;
-    let key =
-        aead::UnboundKey::new(&aead::AES_256_GCM, &bytes).map_err(|_| credential_unavailable())?;
-    Ok(aead::LessSafeKey::new(key))
-}
-
 fn seal(source_id: &str, api_root: &str, token: &str) -> AppResult<Vec<u8>> {
-    let mut nonce = [0; 12];
-    SystemRandom::new()
-        .fill(&mut nonce)
-        .map_err(|_| credential_unavailable())?;
-    let mut bytes = token.as_bytes().to_vec();
-    let associated = format!("{source_id}\n{api_root}");
-    key()?
-        .seal_in_place_append_tag(
-            aead::Nonce::assume_unique_for_key(nonce),
-            aead::Aad::from(associated.as_bytes()),
-            &mut bytes,
-        )
-        .map_err(|_| credential_unavailable())?;
-    Ok([nonce.to_vec(), bytes].concat())
+    crate::credential_cipher::seal(
+        "MODEL_CATALOG_ENCRYPTION_KEY",
+        format!("{source_id}\n{api_root}").as_bytes(),
+        token.as_bytes(),
+    )
+    .ok_or_else(credential_unavailable)
 }
 
 pub(crate) async fn credential(
@@ -241,22 +218,14 @@ pub(crate) async fn credential(
     open(source_id, &api_root, bytes).map(Some)
 }
 
-fn open(source_id: &str, api_root: &str, mut bytes: Vec<u8>) -> AppResult<String> {
-    if bytes.len() < 28 {
-        return Err(credential_unavailable());
-    }
-    let nonce: [u8; 12] = bytes[..12]
-        .try_into()
-        .map_err(|_| credential_unavailable())?;
-    let associated = format!("{source_id}\n{api_root}");
-    let clear = key()?
-        .open_in_place(
-            aead::Nonce::assume_unique_for_key(nonce),
-            aead::Aad::from(associated.as_bytes()),
-            &mut bytes[12..],
-        )
-        .map_err(|_| credential_unavailable())?;
-    String::from_utf8(clear.to_vec()).map_err(|_| credential_unavailable())
+fn open(source_id: &str, api_root: &str, bytes: Vec<u8>) -> AppResult<String> {
+    crate::credential_cipher::open(
+        "MODEL_CATALOG_ENCRYPTION_KEY",
+        format!("{source_id}\n{api_root}").as_bytes(),
+        bytes,
+    )
+    .and_then(|bytes| String::from_utf8(bytes).ok())
+    .ok_or_else(credential_unavailable)
 }
 
 pub(crate) fn admitted_credential(
@@ -460,4 +429,54 @@ pub(super) fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .routes(routes!(create_model_catalog))
         .routes(routes!(update_model_catalog, delete_model_catalog))
+}
+
+#[cfg(test)]
+mod cipher_tests {
+    use super::*;
+
+    #[test]
+    #[ignore = "synthetic MODEL_CATALOG_ENCRYPTION_KEY"]
+    fn credential_cipher_preserves_the_existing_envelope_and_aad() {
+        use ring::aead;
+        let source = "organization-source";
+        let api_root = "https://provider.invalid/v1";
+        let token = "synthetic-provider-key";
+        let bytes = STANDARD
+            .decode(std::env::var("MODEL_CATALOG_ENCRYPTION_KEY").unwrap())
+            .unwrap();
+        let key =
+            aead::LessSafeKey::new(aead::UnboundKey::new(&aead::AES_256_GCM, &bytes).unwrap());
+        let aad = format!("{source}\n{api_root}");
+        let mut previous = token.as_bytes().to_vec();
+        let nonce = [7; 12];
+        key.seal_in_place_append_tag(
+            aead::Nonce::assume_unique_for_key(nonce),
+            aead::Aad::from(aad.as_bytes()),
+            &mut previous,
+        )
+        .unwrap();
+        assert_eq!(
+            open(source, api_root, [nonce.to_vec(), previous].concat()).unwrap(),
+            token
+        );
+        let mut current = seal(source, api_root, token).unwrap();
+        let nonce: [u8; 12] = current[..12].try_into().unwrap();
+        let clear = key
+            .open_in_place(
+                aead::Nonce::assume_unique_for_key(nonce),
+                aead::Aad::from(aad.as_bytes()),
+                &mut current[12..],
+            )
+            .unwrap();
+        assert_eq!(clear, token.as_bytes());
+        assert!(
+            open(
+                "other-source",
+                api_root,
+                seal(source, api_root, token).unwrap()
+            )
+            .is_err()
+        );
+    }
 }

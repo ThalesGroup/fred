@@ -1913,15 +1913,82 @@ No connection credential or document grant is exported.
 Bounds: 64 configured connections; 16 inventory pages, 256 tools and 1 MiB of
 serialized inventory; discovery negotiation 15 s, listing 20 s, close 3 s;
 runtime initialization 5 s, listing 20 s and individual calls 30 s. The Rust SDK
-also bounds transport responses. There is no periodic health probe, personal OAuth flow,
-per-tool business permission or per-organization technical identity in this lot.
+also bounds transport responses. There is no periodic health probe or
+per-tool business permission. Optional personal OAuth is described below.
 Activation affects new admissions; an admitted turn keeps its context, but an
 external server outage or credential revocation can still interrupt a call.
 
+
+### Personal OAuth for external MCP connections
+
+OAuth is optional. Internal Knowledge Flow MCP and existing bearer/API-key
+connections require no OAuth key, client registration or personal connection.
+Control Plane owns OAuth grants, callbacks and refreshes; Agent Pods receive only
+the access token for the selected connection through their existing delegation.
+
+For external OAuth, set `platform.mcp_oauth.public_base_url` to the absolute public
+Control Plane API base on an authorized frontend origin. Register the exact redirect
+URI `<public_base_url>/mcp-oauth/callback`. Provide `MCP_OAUTH_ENCRYPTION_KEY` only to
+Control Plane replicas: a base64-encoded random 32-byte AES-GCM key, through the
+existing deployment Secret/`extraEnvVars`. Keep callback query strings out of ingress
+access logs. Application errors and traces contain neither OAuth bodies nor tokens.
+
+Configure the connection in the existing MCP administration page with its exact
+resource URL, pinned issuer, client ID, scopes and `authorization_code` (PKCE S256)
+or `id_jag` flow. A confidential client uses a deployment-owned
+`platform.mcp_oauth.clients` entry with `space_id`, `credential_binding`, `resource`,
+`issuer`, `client_id` and `secret_env`; all four identity/destination fields must
+match the connection. The UI can select this reference, never an environment name
+or a secret. Issuer metadata may advertise HTTPS token/JWKS endpoints on other
+origins (including Google's separate endpoints); HTTP is limited to loopback tests.
+
+ID-JAG additionally requires `platform.mcp_oauth.workforce` with the Fred workforce
+`issuer`, a separately registered confidential `client_id` and `secret_env`.
+Both issuers must support ID-JAG; provider consent and access policies still apply.
+The browser reuses its workforce SSO session. Control Plane verifies signature,
+issuer, audience, authorized party, nonce and Fred's canonical person mapping for
+that client. Workforce sessions are shared only within one organization and person;
+resource access tokens remain distinct. Disconnecting one resource keeps other
+connected resources available.
+
+A person with the existing organization Owner MCP-management permission connects
+their own account before **Test**, reviews
+its inventory and publishes the maximum authorized tools. This step does not
+require an agent selection. In chat, each person connects their own account and
+receives the intersection of that publication with their external tools. An altered
+tool contract or missing grant makes that connection unavailable; other tools remain
+usable. There is no shared service-account fallback. Completion refreshes the UI
+without polling.
+
+Changing a destination or authentication configuration deletes its grants and
+pending callbacks transactionally. A label, publication or activation change does
+not require reconnection. Grants have no arbitrary retention TTL: disconnect,
+configuration invalidation and permanent connection/organization deletion remove
+them. `purge_subject` provides transactional subject cleanup for an account-erasure
+owner; Fred currently has no general account-erasure journey, and deleting the
+`user_identity` cache is not account erasure. Expired callbacks are cleaned in bounded
+batches by lifecycle maintenance and when starting a connection.
+
+All replicas must use the same key. Key rotation invalidates existing ciphertext:
+roll out the replacement to every Control Plane replica before reconnecting users;
+users restart pending browser flows. No automatic re-encryption is performed.
+The private admitted grant reference identifies a person/connection/configuration
+generation; it is not a new bearer or a cryptographic proof of tool selection.
+Trusted Agent Pods enforce their immutable admission, destination and local stop
+checks. Control Plane checks the delegated subject and current grant identity,
+without recalculating admitted business permissions. Disconnect/provider revocation
+can make credentials unavailable independently of role changes; already cached
+access tokens live only within the turn transport and their expiry.
+
+Local acceptance uses disposable PostgreSQL and loopback OAuth/MCP fixtures. No
+external provider deployment or reception is claimed or scheduled. The current demo
+uses only internal Knowledge Flow MCP endpoints.
+
+
 ### Targeted checks to run separately
 
-These commands have **not** been run for this change. The integration target
-creates a disposable PostgreSQL container; do not point it at a development DB.
+The integration target creates a disposable PostgreSQL container; do not point
+it at a development DB.
 From the repository root:
 
 ```bash
@@ -1933,8 +2000,7 @@ make -C apps/control-plane test-integration CARGO_TEST_OPTS=managed_mcp
 ```
 
 Frontend commands require the repository's Node version. Run the repository's
-usual lint/type checks yourself after these behavioral tests; they were not run
-as part of implementation. Existing native-capability integration tests were
+usual lint/type checks after these behavioral tests. Existing native-capability integration tests were
 adapted to the renamed SQL tables and remain relevant for regression testing.
 
 ### Manual reception: two pods and a team restriction
@@ -2029,7 +2095,7 @@ templates retain their usual capability selection rules.
 
 No organization connection, technical activation, availability probe or published
 inventory is needed. The MCP administration API accepts only external authentication
-modes (`none`, `bearer`, `api_key`); the `mcp_external_authentication` constraint
+modes (`none`, `bearer`, `api_key`, `oauth`); the `mcp_external_authentication` constraint
 enforces that boundary. It grants no permissions.
 
 When Tabular is selected, Control Plane emits an internal MCP binding containing
