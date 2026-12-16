@@ -1198,6 +1198,14 @@ async fn process_assistant_conversations_edit_their_draft() {
     let content = &read.1["result"]["structuredContent"];
     assert_eq!(content["revision"], 1, "{read:?}");
     assert_eq!(content["scope"], "team");
+    // People's numbers, with the path an edit names each element by.
+    let first = &content["outline"][0];
+    assert_eq!(
+        (&first["kind"], &first["number"]),
+        (&json!("phase"), &json!("1"))
+    );
+    let path = first["path"].as_str().unwrap();
+    assert!(path.starts_with("phases.") && !path.contains('['), "{path}");
     assert!(
         content["format_reference"]
             .as_str()
@@ -1221,6 +1229,10 @@ async fn process_assistant_conversations_edit_their_draft() {
     assert_eq!(edited.0, 200, "{edited:?}");
     assert_eq!(
         edited.1["result"]["structuredContent"]["revision"], 2,
+        "{edited:?}"
+    );
+    assert_eq!(
+        edited.1["result"]["structuredContent"]["outline"][0]["number"], "1",
         "{edited:?}"
     );
     let stale = tool(

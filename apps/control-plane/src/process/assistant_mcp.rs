@@ -97,6 +97,9 @@ struct ListedDocument {
 struct ProcessRead {
     scope: ProcessScope,
     revision: i32,
+    /// Every phase, activity and checkpoint with the number people see, its name
+    /// and the path an edit names it by.
+    outline: Vec<bp::OutlineEntry>,
     yaml: String,
     valid: bool,
     diagnostics: Vec<ProcessDiagnostic>,
@@ -113,8 +116,19 @@ struct ProcessEdited {
     valid: bool,
     /// Every remaining error and warning, with its path and the closest valid values.
     diagnostics: Vec<ProcessDiagnostic>,
-    /// What the edit changed; the conversation shows it to the person.
+    /// What the edit changed, and the references it fixed; the conversation shows
+    /// the changes to the person.
     changes: bp::DraftChanges,
+    /// The outline after the edit: numbers follow the new order.
+    outline: Vec<bp::OutlineEntry>,
+}
+
+fn outline(report: &bp::ProcessReport) -> Vec<bp::OutlineEntry> {
+    report
+        .definition
+        .as_ref()
+        .map(bp::outline)
+        .unwrap_or_default()
 }
 
 /// The draft a conversation edits, with its space.
@@ -285,6 +299,7 @@ impl Server {
                         ProcessScope::Project
                     },
                     revision,
+                    outline: outline(&report),
                     valid: report.is_valid(),
                     diagnostics: report.diagnostics,
                     yaml,
@@ -342,6 +357,7 @@ impl Server {
                 linked.tx.commit().await?;
                 json(ProcessEdited {
                     revision: draft_revision,
+                    outline: outline(&outcome.report),
                     valid: outcome.report.is_valid(),
                     diagnostics: outcome.report.diagnostics,
                     changes: outcome.changes,
@@ -366,11 +382,11 @@ impl ServerHandler for Server {
             tools: vec![
                 tool::<ReadProcess>(
                     "read_process",
-                    "Read the process draft this conversation edits: its YAML text and revision, its errors and warnings, the agents its activities can name, the project's documents, and the format reference with the edit operations.",
+                    "Read the process draft this conversation edits: its outline (every phase and activity with the number people see, such as phase 3 or activity 3.1, every checkpoint, each with its name and the key path to edit it by), its YAML text and revision, its errors and warnings, the agents its activities can name, the project's documents, and the format reference with the edit operations.",
                 )?,
                 tool::<EditProcess>(
                     "edit_process",
-                    "Save a change to the draft at base_revision: targeted operations (set, add, remove, move) on key paths, or a whole text on an empty draft. Refused only when the text cannot be read, a path names nothing or a key is unknown (with the closest valid names). Otherwise saved, returning every remaining error and warning.",
+                    "Save a change to the draft at base_revision: targeted operations (set, add, remove, move) on key paths, or a whole text on an empty draft. Refused only when the text cannot be read, a path names nothing or a key is unknown (with the closest valid names). Otherwise saved, returning every remaining error and warning, the changes with the references a removal or a move fixed, and the new outline.",
                 )?,
             ],
             ..Default::default()

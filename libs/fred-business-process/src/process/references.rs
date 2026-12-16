@@ -143,12 +143,12 @@ pub(super) fn after_move(
         .chain(new.checkpoints().iter().map(|c| c.key.as_str()))
         .filter(|other| *other != key && level_of(&new, other) == Some(to))
         .collect();
-    let path = match (new.item(key), new.checkpoint(key)) {
-        (Some(item), _) => item.path(),
-        (None, Some(checkpoint)) => checkpoint.path.clone(),
+    // A checkpoint's `needs` is required: emptied, it stays and its diagnostic says so.
+    let (path, required) = match (new.item(key), new.checkpoint(key)) {
+        (Some(item), _) => (item.path(), false),
+        (None, Some(checkpoint)) => (checkpoint.path.clone(), true),
         (None, None) => return Ok(()),
     };
-    let required = new.checkpoint(key).is_some();
     let dropped = rewrite(
         doc,
         &format!("{path}.needs"),
@@ -161,11 +161,7 @@ pub(super) fn after_move(
             kind: "reference_removed",
             field: "needs",
             holder: Some(key.to_owned()),
-            reference: old
-                .item(&need)
-                .map(|item| item.work.name.clone())
-                .or_else(|| old.checkpoint(&need).map(|c| c.name.clone()))
-                .unwrap_or(need),
+            reference: gone_element(&old, &need).map_or(need, |element| element.name),
             now: Vec::new(),
         });
     }
