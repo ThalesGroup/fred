@@ -266,6 +266,7 @@ let sessionData:
 let sessionQueryUnresolved = false;
 const refetchSessionMock = vi.fn();
 const createForkMock = vi.fn();
+let forkMutationLoading = false;
 // True only for the regression test below modeling RTK Query's data/
 // currentData divergence during a session switch (`data` reuses the last
 // resolved result across an arg change; `currentData` doesn't). Every other
@@ -330,7 +331,7 @@ vi.mock("../../../../slices/controlPlane/controlPlaneApiEnhancements", () => ({
     },
     { isLoading: false },
   ],
-  useCreateSessionForkMutation: () => [createForkMock, { isLoading: false }],
+  useCreateSessionForkMutation: () => [createForkMock, { isLoading: forkMutationLoading }],
   useCreateSessionMutation: () => [
     (args: unknown) => {
       registerSessionCalls.push(args);
@@ -721,6 +722,72 @@ describe("useManagedChat — session write reliability", () => {
     expect(showErrorMock).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ["navigate", "resolve"],
+    ["navigate", "reject"],
+    ["new", "resolve"],
+    ["new", "reject"],
+  ])("releases an abandoned fork for %s while its late outcome is %s", async (departure, outcome) => {
+    prepareFork();
+    const abandoned = deferred<{ session_id: string }>();
+    createForkMock.mockImplementationOnce(() => mockMutationResult(abandoned.promise));
+    let abandonedAttempt: Promise<void>;
+    act(() => {
+      abandonedAttempt = latest.forkConversation("latest");
+    });
+    forkMutationLoading = true;
+    rerender();
+    expect(latest.forkBusy).toBe(true);
+    if (departure === "navigate") bindSession("session-2");
+    else act(() => latest.startNewConversation());
+    // RTK is still loading the old request; neither the destination's UI nor
+    // its hook guards should inherit that visit's local lock.
+    expect(latest.forkBusy).toBe(false);
+    chatSseChatControls = [{ widget: "attach_files" }];
+    act(() => latest.setInput("destination message"));
+    await act(async () => {
+      await latest.handleSend();
+    });
+    expect(sendMock).toHaveBeenCalledOnce();
+    const destination = latest.sessionId;
+    expect(destination).not.toBe("session-1");
+    await act(async () => {
+      await latest.handleAddAttachments([new File(["x"], "destination.txt")], "picker");
+    });
+    expect(chatAttachmentsValue.addFiles).toHaveBeenCalledWith(expect.any(Array), "picker", destination);
+    chatSseMessages = [{ ...forkReply("destination-reply"), session_id: destination! }];
+    rerender();
+    const current = deferred<{ session_id: string }>();
+    createForkMock.mockImplementationOnce(() => mockMutationResult(current.promise));
+    let currentAttempt: Promise<void>;
+    act(() => {
+      currentAttempt = latest.forkConversation("destination-reply");
+    });
+    rerender();
+    expect(createForkMock).toHaveBeenCalledTimes(2);
+    expect(latest.forkBusy).toBe(true);
+    await act(async () => {
+      if (outcome === "resolve") abandoned.resolve({ session_id: "abandoned-copy" });
+      else abandoned.reject({ status: "FETCH_ERROR" });
+      await abandonedAttempt!;
+    });
+    rerender();
+    expect(latest.sessionId).toBe(destination);
+    expect(showErrorMock).not.toHaveBeenCalled();
+    expect(latest.forkBusy).toBe(true);
+    await act(async () => {
+      await latest.forkConversation("destination-reply");
+    });
+    expect(createForkMock).toHaveBeenCalledTimes(2);
+    forkMutationLoading = false;
+    await act(async () => {
+      current.resolve({ session_id: "current-copy" });
+      await currentAttempt!;
+    });
+    expect(latest.sessionId).toBe("current-copy");
+    expect(latest.forkBusy).toBe(false);
+  });
+
   it("revokes queued and in-flight forks on unmount", async () => {
     prepareFork();
     chatSseWaitResponse = true;
@@ -800,6 +867,7 @@ describe("useManagedChat — session write reliability", () => {
     sessionActor = "alice-session";
     chatScope = { teamId: "team-1", agentInstanceId: "agent-1", spaceId: "space-1" };
     createForkMock.mockReset();
+    forkMutationLoading = false;
     abortTurn("session-1");
     historyToLoad = undefined;
     useRealSessionHistory = false;

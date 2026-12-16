@@ -340,6 +340,7 @@ export function useManagedChat({ teamId, agentInstanceId, spaceId = "" }: UseMan
   const [registerSession] = useCreateSessionMutation();
   const [createFork, { isLoading: forkBusy }] = useCreateSessionForkMutation();
   const forkRequestRef = useRef<{
+    visit: object;
     source: string;
     exchange: string;
     target: string;
@@ -349,7 +350,10 @@ export function useManagedChat({ teamId, agentInstanceId, spaceId = "" }: UseMan
   const cancelFork = useCallback(() => {
     forkIntentRef.current = null;
     setForkIntent(null);
-    if (forkRequestRef.current) forkRequestRef.current.cancelled = true;
+    if (forkRequestRef.current) {
+      forkRequestRef.current.cancelled = true;
+      forkRequestRef.current.busy = false;
+    }
   }, []);
   useEffect(() => cancelFork, [visit, cancelFork]);
   const forkConversation = useCallback(
@@ -381,7 +385,7 @@ export function useManagedChat({ teamId, agentInstanceId, spaceId = "" }: UseMan
         : previous?.source === source && previous.exchange === exchange
           ? previous.target
           : uuidv4();
-      const request = { source, exchange, target, busy: true, cancelled: false };
+      const request = { visit, source, exchange, target, busy: true, cancelled: false };
       forkRequestRef.current = request;
       let confirmed = false;
       try {
@@ -1760,7 +1764,9 @@ export function useManagedChat({ teamId, agentInstanceId, spaceId = "" }: UseMan
     isReadOnly,
     executionDisabled: executionDisabled || restoringFork,
     fork,
-    forkBusy: forkBusy || forkIntent === visit,
+    forkBusy:
+      (forkBusy && forkRequestRef.current?.visit === visit && !forkRequestRef.current.cancelled) ||
+      forkIntent === visit,
     forkQueued: forkIntent === visit,
     requestFork,
     canFork: !availabilityDisabled && sameSession,
