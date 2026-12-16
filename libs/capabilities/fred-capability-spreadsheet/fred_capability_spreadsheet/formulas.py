@@ -926,10 +926,11 @@ class SheetLayout:
     columns: int
     data_rows: int
     has_totals: bool
+    has_header: bool = True
 
     @property
     def last_data_row(self) -> int:
-        return self.data_rows + 1
+        return self.data_rows + int(self.has_header)
 
     @property
     def totals_row(self) -> int | None:
@@ -941,7 +942,9 @@ class SheetLayout:
 
     def describe(self) -> str:
         rows = (
-            f"data rows 2 to {self.last_data_row}" if self.data_rows else "no data rows"
+            f"data rows {1 + int(self.has_header)} to {self.last_data_row}"
+            if self.data_rows
+            else "no data rows"
         )
         if self.totals_row:
             rows += f", totals row {self.totals_row}"

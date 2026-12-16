@@ -374,6 +374,12 @@
       }
     },
     "spreadsheet": {
+      "showRows_other": "Afficher {{count}} lignes de plus",
+      "showRows_one": "Afficher {{count}} ligne de plus",
+      "fittingSheet": "Ajustement des colonnes et des lignes...",
+      "fitSheet": "Ajuster toute la feuille à son contenu. Double-cliquez ou appuyez sur Entrée.",
+      "resizeRow": "Redimensionner la ligne {{row}}. Faites glisser le bord ou utilisez les flèches haut et bas. Maintenez Maj avec une flèche pour passer au séparateur voisin. Double-cliquez ou appuyez sur Entrée pour ajuster au contenu.",
+      "resizeColumn": "Redimensionner la colonne {{column}}. Faites glisser le bord ou utilisez les flèches gauche et droite. Maintenez Maj avec une flèche pour passer au séparateur voisin. Double-cliquez ou appuyez sur Entrée pour ajuster au contenu.",
       "name": "Générer un fichier Excel",
       "description": "Capacité de créer un classeur Excel téléchargeable, avec des colonnes typées et des totaux.",
       "panel": {

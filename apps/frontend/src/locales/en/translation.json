@@ -374,6 +374,12 @@
       }
     },
     "spreadsheet": {
+      "showRows_other": "Show {{count}} more rows",
+      "showRows_one": "Show {{count}} more row",
+      "fittingSheet": "Fitting columns and rows...",
+      "fitSheet": "Fit the sheet to its content. Double-click or press Enter.",
+      "resizeRow": "Resize row {{row}}. Drag or use the up and down arrows. Hold Shift with an arrow to move to the next handle. Double-click or press Enter to fit the content.",
+      "resizeColumn": "Resize column {{column}}. Drag or use the left and right arrows. Hold Shift with an arrow to move to the next handle. Double-click or press Enter to fit the content.",
       "name": "Generate an Excel file",
       "description": "Ability to create a downloadable Excel workbook with typed columns and totals.",
       "panel": {

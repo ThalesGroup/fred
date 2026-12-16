@@ -38,6 +38,12 @@ from fred_capability_spreadsheet.formulas import (
     map_refs,
     parse,
 )
+from fred_capability_spreadsheet.layout import (
+    MAX_COLUMNS,
+    MAX_ROWS,
+    SpreadsheetInputError,
+    address,
+)
 
 Spec = dict[str, Any]
 
@@ -104,6 +110,13 @@ def normalize_spec(spec: Spec) -> Spec:
     out.pop("changes", None)
     for sheet in out.get("sheets", []):
         columns = sheet.get("columns", [])
+        layout = sheet.get("layout")
+        if isinstance(layout, dict):
+            sheet["layout"] = {key: value for key, value in layout.items() if value}
+        if layout is None or (columns and not sheet.get("layout")):
+            sheet.pop("layout", None)
+        if not columns:
+            continue
         holes = [bool(c.get("formula")) for c in columns]
         for column in columns:
             if column.pop("type_inferred", False):
@@ -138,6 +151,7 @@ class _Sheet:
     # a dict header -> value for rows added by this call)
     rows: list[tuple[int | None, list[Any]]]
     has_totals: bool
+    layout: Spec | None = None
     removed_rows: set[int] = field(default_factory=set)
     moved_rows: dict[int, str] = field(default_factory=dict)
     edits: dict[int, dict[int, Any]] = field(default_factory=dict)
@@ -223,6 +237,8 @@ def apply_changes(
 def _label(sheet: _Sheet, row: int) -> str:
     """Base row number with its first non-formula value, e.g. `row 3 (Voyages)`."""
 
+    if not sheet.base_columns:
+        return f"row {row + 1}"
     values = sheet.rows[row][1]
     for index, column in enumerate(sheet.base_columns):
         value = values[index] if index < len(values) else None
@@ -295,6 +311,7 @@ def _load(spec: Spec) -> _Sheet:
         base_columns=[dict(c) for c in columns],
         rows=[(i, list(row)) for i, row in enumerate(spec.get("rows", []))],
         has_totals=any(c.get("total") for c in columns) and bool(spec.get("rows")),
+        layout=spec.get("layout"),
     )
 
 
@@ -417,9 +434,21 @@ def _resolve(
     if op == "add_sheet":
         spec = change.get("sheet")
         if not isinstance(spec, dict):
-            spec = {k: change[k] for k in ("name", "columns", "rows") if k in change}
-        if not spec.get("name") or not spec.get("columns"):
-            raise ChangeError("give the new sheet as `sheet`: {name, columns, rows}")
+            spec = {
+                k: change[k]
+                for k in ("name", "columns", "rows", "layout")
+                if k in change
+            }
+        rows = spec.get("rows")
+        if not spec.get("name") or not (
+            spec.get("columns")
+            or isinstance(spec.get("layout"), dict)
+            or (isinstance(rows, list) and any(rows))
+        ):
+            raise ChangeError(
+                "give the new sheet as `sheet` with name and rows. "
+                "Add columns for a typed table or layout for formatting."
+            )
         name = str(spec["name"])
         if name.strip().casefold() in by_name:
             raise ChangeError(f"sheet '{name}' already exists; choose another name")
@@ -449,6 +478,21 @@ def _resolve(
         renames[key] = name.strip()
         touched[key] = "renamed"
         return
+    if sheet.layout is not None:
+        if not sheet.base_columns and op == "edit_cell":
+            _edit_grid_cell(sheet, change)
+            return
+        if not sheet.base_columns or op in {
+            "add_column",
+            "remove_column",
+            "add_rows",
+            "remove_rows",
+            "move_rows",
+        }:
+            raise ChangeError(
+                f"sheet '{sheet.name}' uses a cell layout. For structural edits, "
+                "send the whole workbook in sheets with updated layout coordinates."
+            )
     if op == "add_column":
         column = change.get("column")
         if not isinstance(column, dict) or not column.get("header"):
@@ -586,6 +630,11 @@ def _resolve(
     target = by_name.get(target_name.strip().casefold())
     if target is sheet:
         raise ChangeError("`to_sheet` is the sheet the rows are already on")
+    if target is not None and target.layout is not None:
+        raise ChangeError(
+            f"sheet '{target.name}' uses a cell layout. Move the rows by sending "
+            "the whole workbook in sheets with updated layout coordinates."
+        )
     if target is None:
         target = created.get(target_name.strip().casefold())
         if target is None:
@@ -625,6 +674,20 @@ def _resolve(
             ]
             values = [values[i] for i in order]
         target.incoming.append((cast(str, sheet.base_name), values))
+
+
+def _edit_grid_cell(sheet: _Sheet, change: Spec) -> None:
+    try:
+        row, column = address(str(change.get("cell", "")))
+    except SpreadsheetInputError as exc:
+        raise ChangeError(str(exc)) from None
+    if row >= MAX_ROWS or column >= MAX_COLUMNS:
+        raise ChangeError(
+            f"cell is outside the limits of {MAX_ROWS} rows and {MAX_COLUMNS} columns"
+        )
+    if "value" not in change:
+        raise ChangeError("give the new value (null to empty the cell)")
+    sheet.edits.setdefault(row, {})[column] = change["value"]
 
 
 # --- building the result -----------------------------------------------------------
@@ -669,9 +732,11 @@ def _build(
     for sheet in sheets:
         if sheet.base_name in removed_sheets:
             continue
-        built[cast(str, sheet.base_name)], layouts[cast(str, sheet.base_name)] = (
-            _rebuild(sheet, errors)
-        )
+        name = cast(str, sheet.base_name)
+        if sheet.base_columns:
+            built[name], layouts[name] = _rebuild(sheet, errors)
+        else:
+            built[name] = _rebuild_grid(sheet, name)
     origins = {target.name: _origin(sheets, target) for target in created.values()}
     for target in created.values():
         built[f"new:{target.name}"] = _Built(
@@ -834,12 +899,33 @@ def _rebuild(sheet: _Sheet, errors: _Errors) -> tuple[_Built, _Layout]:
         moved_to={k + 2: v for k, v in sheet.moved_rows.items()},
     )
     built = _Built(
-        spec={"name": sheet.name, "columns": columns, "rows": rows},
+        spec={
+            "name": sheet.name,
+            "columns": columns,
+            "rows": rows,
+            **({"layout": sheet.layout} if sheet.layout is not None else {}),
+        },
         base_rows=base_rows,
         fresh_cells=fresh_cells,
         fresh_columns=fresh_columns,
     )
     return built, layout
+
+
+def _rebuild_grid(sheet: _Sheet, name: str) -> _Built:
+    rows = [list(values) for _, values in sheet.rows]
+    for r, edits in sorted(sheet.edits.items()):
+        rows.extend([] for _ in range(r + 1 - len(rows)))
+        row = rows[r]
+        row.extend([None] * (max(edits) + 1 - len(row)))
+        for c, value in edits.items():
+            row[c] = value
+    return _Built(
+        spec={"name": sheet.name, "columns": [], "rows": rows, "layout": sheet.layout},
+        base_rows=dict.fromkeys(range(len(sheet.rows)), name),
+        fresh_cells={(r, c) for r, row in sheet.edits.items() for c in row},
+        fresh_columns=set(),
+    )
 
 
 # --- formulas follow the changes -----------------------------------------------------
@@ -874,24 +960,21 @@ def _adjust_formulas(
             if sheet in removed_sheets:
                 raise _Broken(f"it reads sheet '{sheet}', which these changes remove")
             qualified = None if ref.sheet is None else final_names.get(sheet, sheet)
-            layout = layouts.get(sheet)
-            if layout is None:
-                return replace(ref, sheet=qualified)
+            source = layouts.get(here)
             if (
                 template
-                and (
-                    sheet != here or (ref.sheet is not None and layouts[here].moved_to)
-                )
+                and source is not None
+                and (sheet != here or (ref.sheet is not None and source.moved_to))
                 and not (ref.abs_r1 and ref.abs_r2)
                 and (
-                    layouts[here].moved_to
+                    source.moved_to
                     or any(
                         old != new and new is not None
-                        for old, new in layouts[here].rows.items()
+                        for old, new in source.rows.items()
                     )
                     or any(
                         ref.r1 <= row <= ref.r2 + fill_rows.get(here, 0)
-                        for row in changed_rows[sheet]
+                        for row in changed_rows.get(sheet, ())
                     )
                 )
             ):
@@ -899,6 +982,9 @@ def _adjust_formulas(
                     f"its relative reference to sheet '{sheet}' cannot follow "
                     "these row changes in a filled-down column"
                 )
+            layout = layouts.get(sheet)
+            if layout is None:
+                return replace(ref, sheet=qualified)
             c1, c2 = _map_columns(layout, ref)
             r1, r2 = ref.r1, ref.r2
             if ref.is_range and not (
@@ -947,7 +1033,7 @@ def _adjust_formulas(
                     continue
                 where = (
                     f"the formula in sheet '{spec['name']}', cell "
-                    f"{column_letters(c + 1)}{r + 2}"
+                    f"{column_letters(c + 1)}{r + 1 + bool(spec['columns'])}"
                 )
                 moved = origin != here
                 row[c] = {
@@ -1070,6 +1156,9 @@ def describe(sheets: list[tuple[str, list[str], int, bool]]) -> str:
 
     parts = []
     for name, headers, data_rows, has_totals in sheets:
+        if not headers:
+            parts.append(f"'{name}' free-form grid; rows 1-{data_rows}")
+            continue
         rows = f"data rows 2-{data_rows + 1}" if data_rows else "no data rows"
         if has_totals and data_rows:
             rows += f", totals row {data_rows + 2}"
