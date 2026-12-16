@@ -24,6 +24,8 @@ import IconButton from "@shared/atoms/IconButton/IconButton";
 import StatusBadge, { type StatusBadgeTone } from "@shared/atoms/StatusBadge/StatusBadge";
 import { Dialog } from "@shared/molecules/Dialog/Dialog";
 import { lastInputWasKeyboard } from "@shared/utils/useFocusHandoff";
+import { useMediaQuery } from "@rework/core/hooks/useMediaQuery";
+import { usePaneResize } from "@rework/core/hooks/usePaneResize";
 import ServiceNotice from "@shared/molecules/ServiceNotice/ServiceNotice";
 import { CheckpointDetail, CheckpointDiamond, checkpointState } from "./CheckpointDetail";
 import { ProcessAgentCard, ProcessGuidance, ProcessItem, ProcessItemGroup } from "./ProcessItem";
@@ -93,6 +95,8 @@ export interface ProjectProcessViewProps {
 }
 
 const END = PROCESS_END;
+/** Below this width the panel stands under the graph, full width, without a handle. */
+const NARROW = "(max-width: 1100px)";
 /** The address's query parameter naming the item open in the panel. */
 const ITEM_PARAM = "item";
 /** The air kept between a selected card and the edges of the visible graph, in pixels. */
@@ -177,6 +181,18 @@ export function ProjectProcessView({
   const stage = useRef<HTMLDivElement | null>(null);
   const strip = useRef<HTMLElement | null>(null);
   const panel = useRef<HTMLElement | null>(null);
+  // Its body scrolled under its header, which then shows a divider.
+  const [bodyScrolled, setBodyScrolled] = useState(false);
+  // Over the graph, the panel's left edge resizes it; the graph keeps room for it.
+  const narrow = useMediaQuery(NARROW);
+  const resize = usePaneResize({
+    storageKey: "process-detail:width",
+    initialWidth: 400,
+    minWidth: 320,
+    maxWidth: 720,
+    maxViewportFraction: 0.6,
+    paneRef: panel,
+  });
   // Whether the focus is in the panel: a panel removed with it leaves the focus on nothing.
   const panelFocused = useRef(false);
   // Arriving without an item, or with one the process no longer has (an applied change
@@ -282,7 +298,6 @@ export function ProjectProcessView({
     if (onDone) onAction(action, onDone);
     else onAction(action);
   };
-  const workName = (key: string) => itemOf.get(key)?.work.name ?? key;
   const checkpointName = (key: string) => allCheckpoints.find((checkpoint) => checkpoint.key === key)?.name ?? key;
   // The checkpoints not decided Go that keep a phase or an activity locked, with all
   // the work below it; none for workable work.
@@ -391,25 +406,24 @@ export function ProjectProcessView({
     );
   };
 
-  // A phase's or an activity's wiki page: open it, or create it for a writer.
+  // A phase's or an activity's wiki page, beside the close button: open it, or create
+  // it for a writer.
   const renderWikiAction = (work: ProcessWork) => {
     const wikiPage = workView(work.key).wiki_page_id;
-    if (wikiPage && onOpenWikiPage)
-      return (
-        <button type="button" className={styles.textAction} onClick={() => onOpenWikiPage(wikiPage)}>
-          {t("rework.processes.project.wikiPage")}
-        </button>
-      );
-    if (wikiPage || !onCreateActivityPage || readOnly) return null;
+    const open = wikiPage && onOpenWikiPage;
+    if (!open && (wikiPage || !onCreateActivityPage || readOnly)) return null;
+    const label = t(open ? "rework.processes.project.wikiPage" : "rework.processes.project.createWikiPage");
     return (
-      <button
-        type="button"
-        className={styles.textAction}
-        disabled={busy}
-        onClick={() => onCreateActivityPage(work.key)}
-      >
-        {t("rework.processes.project.createWikiPage")}
-      </button>
+      <IconButton
+        variant="icon"
+        size="medium"
+        color="on-surface-retreat"
+        icon={{ category: "outlined", type: open ? "article" : "add" }}
+        title={label}
+        aria-label={label}
+        disabled={!open && busy}
+        onClick={() => (open ? onOpenWikiPage(wikiPage) : onCreateActivityPage?.(work.key))}
+      />
     );
   };
 
@@ -435,7 +449,21 @@ export function ProjectProcessView({
               const documentId = input.document_id ?? null;
               const linkable = kind !== "document";
               return (
-                <ProcessItem key={input.reference} icon="description" name={name} pending={!input.available}>
+                <ProcessItem
+                  key={input.reference}
+                  icon="description"
+                  name={name}
+                  pending={!input.available}
+                  // A deliverable input shares its producer's link; a `document:` input is fixed.
+                  action={
+                    linkable && canWork
+                      ? documentId
+                        ? onUnlinkDeliverable && linkButton(true, () => onUnlinkDeliverable(key))
+                        : onLinkDeliverable &&
+                          linkButton(false, () => onLinkDeliverable(key, kind === "expected" ? work.key : undefined))
+                      : undefined
+                  }
+                >
                   {!documentId && <span className={styles.meta}>{t("rework.processes.project.inputMissing")}</span>}
                   {documentId && !input.available && (
                     <span className={styles.meta}>{t("rework.processes.project.inputPending")}</span>
@@ -452,17 +480,6 @@ export function ProjectProcessView({
                       {t("rework.processes.project.openDocument")}
                     </button>
                   )}
-                  {/* A deliverable input shares its producer's link; a `document:` input is fixed. */}
-                  {linkable &&
-                    documentId &&
-                    onUnlinkDeliverable &&
-                    canWork &&
-                    linkButton(true, () => onUnlinkDeliverable(key))}
-                  {linkable &&
-                    !documentId &&
-                    onLinkDeliverable &&
-                    canWork &&
-                    linkButton(false, () => onLinkDeliverable(key, kind === "expected" ? work.key : undefined))}
                 </ProcessItem>
               );
             })}
@@ -491,20 +508,19 @@ export function ProjectProcessView({
                     name={deliverable.name}
                     secondary={deliverable.description}
                     pending={!linked}
+                    action={
+                      canWork
+                        ? linked
+                          ? onUnlinkDeliverable && linkButton(true, () => onUnlinkDeliverable(deliverable.key))
+                          : onLinkDeliverable && linkButton(false, () => onLinkDeliverable(deliverable.key))
+                        : undefined
+                    }
                   >
                     {linked && (
                       <span className={styles.meta}>
                         {t("rework.processes.project.linked", { name: link.document_name ?? "" })}
                       </span>
                     )}
-                    {linked &&
-                      onUnlinkDeliverable &&
-                      canWork &&
-                      linkButton(true, () => onUnlinkDeliverable(deliverable.key))}
-                    {!linked &&
-                      onLinkDeliverable &&
-                      canWork &&
-                      linkButton(false, () => onLinkDeliverable(deliverable.key))}
                   </ProcessItem>
                 );
               })}
@@ -590,7 +606,8 @@ export function ProjectProcessView({
     />
   );
 
-  // A phase or an activity: its head, then, without activities, the card of its own work.
+  // A phase or an activity: its head, then, without activities, its own work, straight
+  // in the panel that is already about it.
   // A phase or an activity holding activities shows its progress: the graph shows them.
   const renderWorkDetail = (work: ProcessWork, number: string, isPhase: boolean) => {
     const view = workView(work.key);
@@ -610,68 +627,66 @@ export function ProjectProcessView({
             {number}
           </span>
           <div className={styles.detailTitle}>
-            <span className={styles.kicker}>
-              {t(isPhase ? "rework.processes.editor.phase" : "rework.processes.editor.activityNumber", { number })}
-              {"required" in work && !work.required && ` · ${t("rework.processes.editor.optional")}`}
-            </span>
+            {/* The kicker and the status share a line: the title stands alone. */}
             <span className={styles.phaseTitleLine}>
-              <h2 ref={detailTitle} tabIndex={-1} className={styles.phaseName}>
-                {work.name}
-              </h2>
+              {/* A phase is named by its kind alone: its number is on its badge. */}
+              <span className={styles.kicker}>
+                {isPhase
+                  ? t("rework.processes.editor.phaseKind")
+                  : t("rework.processes.editor.activityNumber", { number })}
+                {"required" in work && !work.required && ` · ${t("rework.processes.editor.optional")}`}
+              </span>
               <StatusBadge
                 label={t(`rework.processes.${isPhase ? "phaseStatus" : "activityStatus"}.${view.status}`)}
                 tone={WORK_TONES[view.status]}
               />
             </span>
+            <h2 ref={detailTitle} tabIndex={-1} className={styles.phaseName}>
+              {work.name}
+            </h2>
           </div>
-          {closeButton}
-        </div>
-        {work.description && <span className={styles.description}>{work.description}</span>}
-        {!leaf && (
-          <span className={styles.meta}>
-            {t("rework.processes.project.progress", { done: view.done, total: view.total })}
+          <span className={styles.detailActions}>
+            {renderWikiAction(work)}
+            {closeButton}
           </span>
-        )}
-        {renderWorkMeta(work, lockedBy(work.key))}
-        {/* A checkpoint still to decide after this work waits for its deciders. */}
-        {unassignedDeciders(
-          allCheckpoints.filter(
-            (checkpoint) => checkpoint.needs.includes(work.key) && !state.checkpoints[checkpoint.key]?.record,
-          ),
-        )}
-        {renderWikiAction(work)}
-        {/* Its own guidance only: the phase's is on the phase. Agents, who cannot
-            navigate, read the whole chain. */}
-        <ProcessGuidance text={work.guidance} />
-        {leaf && (
-          <section
-            className={styles.workCard}
-            aria-label={t(isPhase ? "rework.processes.project.phaseWork" : "rework.processes.project.activityWork")}
-          >
-            <span className={styles.kicker}>
-              {t(isPhase ? "rework.processes.project.phaseWork" : "rework.processes.project.activityWork")}
+        </div>
+        <div className={styles.panelBody}>
+          {work.description && <span className={styles.description}>{work.description}</span>}
+          {!leaf && (
+            <span className={styles.meta}>
+              {t("rework.processes.project.progress", { done: view.done, total: view.total })}
             </span>
-            {sparse && (
-              <>
-                <span className={styles.description}>
-                  {t(isPhase ? "rework.processes.project.sparsePhase" : "rework.processes.project.sparseActivity")}
-                </span>
-                {onAdjust && !readOnly && (
-                  <Button
-                    size="small"
-                    color="primary"
-                    variant="text"
-                    icon={{ category: "outlined", type: "edit" }}
-                    onClick={onAdjust}
-                  >
-                    {t("rework.processes.project.adjust")}
-                  </Button>
-                )}
-              </>
-            )}
-            {renderLeafBody(work)}
-          </section>
-        )}
+          )}
+          {renderWorkMeta(work, lockedBy(work.key))}
+          {/* A checkpoint still to decide after this work waits for its deciders. */}
+          {unassignedDeciders(
+            allCheckpoints.filter(
+              (checkpoint) => checkpoint.needs.includes(work.key) && !state.checkpoints[checkpoint.key]?.record,
+            ),
+          )}
+          {/* Its own guidance only: the phase's is on the phase. Agents, who cannot
+            navigate, read the whole chain. */}
+          <ProcessGuidance text={work.guidance} />
+          {leaf && sparse && (
+            <>
+              <span className={styles.description}>
+                {t(isPhase ? "rework.processes.project.sparsePhase" : "rework.processes.project.sparseActivity")}
+              </span>
+              {onAdjust && !readOnly && (
+                <Button
+                  size="small"
+                  color="primary"
+                  variant="text"
+                  icon={{ category: "outlined", type: "edit" }}
+                  onClick={onAdjust}
+                >
+                  {t("rework.processes.project.adjust")}
+                </Button>
+              )}
+            </>
+          )}
+          {leaf && renderLeafBody(work)}
+        </div>
       </>
     );
   };
@@ -687,7 +702,6 @@ export function ProjectProcessView({
           // Between activities, it waits while the work holding it is locked.
           locked={selectedCheckpointHolder && renderLockNotice(lockedBy(selectedCheckpointHolder.key))}
           state={state}
-          workName={workName}
           roleName={(key) => roleName(key) ?? key}
           deliverableName={(key) => deliverables.get(key)?.name ?? key}
           holders={holders}
@@ -697,6 +711,7 @@ export function ProjectProcessView({
             state.checkpoints[selectedCheckpoint.key]?.record ? undefined : unassignedDeciders([selectedCheckpoint])
           }
           headAction={closeButton}
+          bodyClassName={styles.panelBody}
           readOnly={readOnly}
           busy={busy}
           titleRef={detailTitle}
@@ -724,7 +739,7 @@ export function ProjectProcessView({
           </div>
           {closeButton}
         </div>
-        <div className={styles.workCard}>
+        <div className={styles.panelBody}>
           <ProcessItemGroup label={t("rework.processes.project.finalDeliverables")}>
             {finals.map((key) => {
               const link = state.deliverables[key];
@@ -858,14 +873,14 @@ export function ProjectProcessView({
 
       {/* The graph fills the page; the panel stands over its right side, or under it on a
           narrow screen. */}
-      <div
-        ref={stage}
-        className={styles.stage}
-        tabIndex={-1}
-        data-panel-open={!!selected || undefined}
-        onKeyDown={closeOnEscape}
-      >
-        <section ref={strip} className={styles.strip} aria-label={t("rework.processes.project.phases")}>
+      <div ref={stage} className={styles.stage} tabIndex={-1} onKeyDown={closeOnEscape}>
+        <section
+          ref={strip}
+          className={styles.strip}
+          aria-label={t("rework.processes.project.phases")}
+          // With the panel open, the graph can scroll its last cards out from under it.
+          style={selected && !narrow ? { paddingRight: `calc(${resize.width}px + var(--spacing-xl))` } : undefined}
+        >
           <ProcessFlow
             columns={[
               ...columns.map((column) =>
@@ -897,10 +912,31 @@ export function ProjectProcessView({
             ]}
           />
         </section>
+        {selected && !narrow && (
+          <div
+            className={styles.resizeHandle}
+            role="separator"
+            tabIndex={0}
+            aria-orientation="vertical"
+            aria-label={t("rework.processes.project.resizeDetail")}
+            aria-valuenow={resize.width}
+            aria-valuemin={resize.min}
+            aria-valuemax={resize.max}
+            data-dragging={resize.dragging || undefined}
+            style={{ right: resize.width }}
+            {...resize.handleProps}
+          />
+        )}
         {selected && (
           <section
             ref={panel}
             className={styles.panel}
+            style={narrow ? undefined : { width: resize.width }}
+            data-scrolled={bodyScrolled || undefined}
+            // Scroll events do not bubble: the body's is caught on its way down.
+            onScrollCapture={(event) =>
+              setBodyScrolled(event.target !== event.currentTarget && (event.target as HTMLElement).scrollTop > 0)
+            }
             aria-label={panelLabel}
             onFocus={() => (panelFocused.current = true)}
             onBlur={() => (panelFocused.current = false)}

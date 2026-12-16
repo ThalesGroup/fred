@@ -42,7 +42,7 @@
   align-items: flex-start;
   gap: var(--spacing-m);
   border-radius: var(--radius-l);
-  background-color: var(--surface-container);
+  background-color: var(--surface-container-low);
   padding: var(--spacing-m);
 }
 
@@ -161,12 +161,6 @@
 
 .strip > * {
   margin: auto;
-}
-
-/* With the panel open, the graph can scroll its last cards out from under it: as much
-   room as the panel's width and its inset. 480px: keep in step with .panel's width. */
-.stage[data-panel-open] > .strip {
-  padding-right: calc(480px + var(--spacing-xl));
 }
 
 .strip:hover,
@@ -371,8 +365,8 @@
   white-space: nowrap;
 }
 
-/* The selected item's work, over the graph's right side; it scrolls on its own.
-   480px: keep in step with the strip's room for the panel (.stage[data-panel-open]). */
+/* The selected item's work, over the graph's right side: its header stays, its body
+   scrolls. Its width, and the graph's room for it, come from its resize handle. */
 .panel {
   display: flex;
   position: absolute;
@@ -380,15 +374,36 @@
   right: 0;
   bottom: 0;
   flex-direction: column;
-  gap: var(--spacing-m);
   box-sizing: border-box;
   box-shadow: var(--shadow-m);
   border: 1px solid var(--outline-muted);
   border-radius: var(--radius-l);
   background-color: var(--surface-container);
-  padding: var(--spacing-m);
-  width: min(480px, 100%);
+  padding-top: var(--spacing-m);
+  max-width: 100%;
+  overflow: hidden;
+}
+
+/* The scroll area owns the bottom padding. */
+.panelBody {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  gap: var(--spacing-s);
+  /* Its own inline padding keeps focus rings inside what it clips. */
+  padding: var(--spacing-s) var(--spacing-m) var(--spacing-m);
+  min-height: 0;
   overflow-y: auto;
+}
+
+/* The header, its body scrolled under it, gets a divider. */
+.panel > :first-child {
+  border-bottom: 1px solid transparent;
+  padding: 0 var(--spacing-m) var(--spacing-s);
+}
+
+.panel[data-scrolled] > :first-child {
+  border-bottom-color: var(--outline-variant);
 }
 
 /* A narrow screen keeps the graph short and puts the panel under it, its first card in
@@ -406,23 +421,81 @@
     max-height: 55vh;
   }
 
-  .stage[data-panel-open] > .strip {
-    padding-right: var(--spacing-xl);
-  }
-
   .panel {
     position: static;
     box-shadow: none;
-    width: auto;
+    overflow: visible;
+  }
+
+  .panelBody {
     overflow-y: visible;
   }
 }
 
-/* The item's header, numbered like the editor's phases, the close button at the end. */
+/* On the panel's left edge, as the process assistant's handle: shown on hover, focus
+   and drag. */
+.resizeHandle {
+  display: flex;
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  justify-content: center;
+  align-items: center;
+  transform: translateX(50%);
+  z-index: 1;
+  cursor: col-resize;
+  width: var(--spacing-s);
+  touch-action: none;
+}
+
+.resizeHandle::before {
+  transition:
+    opacity 0.15s,
+    background-color 0.15s,
+    height 0.15s;
+  border-radius: var(--radius-s);
+  background: var(--outline-variant);
+  width: 4px;
+  height: 40px;
+  content: "";
+}
+
+.resizeHandle:hover::before,
+.resizeHandle:focus-visible::before,
+.resizeHandle[data-dragging]::before {
+  background: var(--primary);
+  height: 56px;
+}
+
+.resizeHandle:focus-visible {
+  outline: none;
+}
+
+/* Touch has no hover: the bar stays, or nothing would say the panel resizes. */
+@media (hover: hover) {
+  .resizeHandle:not([data-dragging], :hover, :focus-visible)::before {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .resizeHandle::before {
+    transition: none;
+  }
+}
+
+/* The item's header, numbered like the editor's phases, its wiki page and the close
+   button at the end. */
 .detailHead {
   display: flex;
   align-items: flex-start;
-  gap: var(--spacing-m);
+  gap: var(--spacing-s);
+}
+
+.detailActions {
+  display: flex;
+  flex: none;
+  align-items: center;
 }
 
 .phaseNumber {
@@ -444,17 +517,17 @@
   display: flex;
   flex: 1 1 0;
   flex-direction: column;
-  gap: var(--spacing-2xs);
+  gap: var(--spacing-3xs);
   min-width: 0;
 }
 
 .phaseName {
   margin: 0;
   color: var(--on-surface);
-  font: var(--font-title-large);
+  font: var(--font-title-medium);
 }
 
-/* The item's title, then its status. */
+/* The item's kicker, then its status. */
 .phaseTitleLine {
   display: flex;
   flex-wrap: wrap;
@@ -469,22 +542,10 @@
   border-radius: var(--radius-xs);
 }
 
-/* The work of a phase or an activity without activities, or the end's deliverables. */
-.workCard {
-  display: flex;
-  flex-direction: column;
-  gap: var(--spacing-s);
-  border: 1px solid var(--outline-muted);
-  border-radius: var(--radius-l);
-  background-color: var(--surface-container-high);
-  padding: var(--spacing-m);
-  min-width: 0;
-}
-
 .resources {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-  gap: var(--spacing-s) var(--spacing-m);
+  gap: var(--spacing-s);
 }
 
 .textAction {

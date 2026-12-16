@@ -8593,6 +8593,7 @@
         "unordered": "Within a phase, activities follow one another left to right; stacked ones run in parallel.",
         "parallel": "In parallel",
         "phase": "Phase {{number}}",
+        "phaseKind": "Phase",
         "activity": "Activity",
         "optional": "Optional",
         "noNeeds": "No phase before",
@@ -8758,9 +8759,8 @@
         "owner": "Owner: {{role}}",
         "contributors": "Contributors: {{roles}}",
         "after": "After {{numbers}}",
-        "activityWork": "Activity work",
-        "phaseWork": "Phase work",
         "closeDetail": "Close the detail",
+        "resizeDetail": "Resize the detail",
         "noProcess": "This project does not follow a process yet.",
         "sparsePhase": "The process does not describe this phase yet: no description, agent or expected deliverable. It is run and finished like the others.",
         "sparseActivity": "The process does not describe this activity yet: no description, agent or expected deliverable. It is run and finished like the others."

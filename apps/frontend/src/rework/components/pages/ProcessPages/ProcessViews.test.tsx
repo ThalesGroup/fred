@@ -117,7 +117,8 @@ it("opens on the activity in progress, its work in the panel, Skip then Finish, 
   expect(container.querySelector('button[aria-label^="rework.processes.project.end ·"]')).not.toBeNull();
   // Each checkpoint diamond carries its name under it.
   expect(text).toContain("Revue de l'offre");
-  const card = panel.querySelector('section[aria-label="rework.processes.project.activityWork"]')!;
+  // The work sits straight in the panel, which is about it.
+  const card = panel;
   // A button's text starts with its icon's name.
   const buttons = [...card.querySelectorAll<HTMLButtonElement>("button")]
     .map((button) => (button.textContent ?? "").replace(/^.*?(?=rework\.processes\.actions\.)/, ""))
@@ -150,14 +151,16 @@ it("offers only Reopen once an activity is done, and no action row to a reader",
     );
   render(false);
   const panel = () => container.querySelector('section[aria-label="Établir le BPU"]')!;
-  const card = () => panel()!.querySelector('section[aria-label="rework.processes.project.activityWork"]')!;
+  const actions = () =>
+    [...panel().querySelectorAll("button")].filter((button) =>
+      button.textContent?.includes("rework.processes.actions."),
+    );
   expect(panel()!.textContent).toContain("rework.processes.activityStatus.done");
-  const labels = [...card().querySelectorAll("button")].map((button) => button.textContent);
-  expect(labels).toEqual(["rework.processes.actions.reopen_activity"]);
-  act(() => card().querySelector("button")?.click());
+  expect(actions().map((button) => button.textContent)).toEqual(["rework.processes.actions.reopen_activity"]);
+  act(() => actions()[0].click());
   expect(onAction).toHaveBeenCalledWith({ action: "reopen_activity", target: "bpu" });
   render(true);
-  expect(card().querySelectorAll("button")).toHaveLength(0);
+  expect(actions()).toHaveLength(0);
 });
 
 it("locks a phase until its checkpoint's Go, and says a No-Go stopped the process", () => {
@@ -419,14 +422,20 @@ it("opens the wiki pages of a phase and an activity, and creates a missing activ
     ),
   );
   const byText = (label: string) =>
-    [...container.querySelectorAll<HTMLButtonElement>("button")].filter((button) => button.textContent === label);
-  // The phase has its page, in its panel under its title.
+    [...container.querySelectorAll<HTMLButtonElement>("button")].filter(
+      (button) => button.getAttribute("aria-label") === label,
+    );
+  // The phase has its page, an icon button in its panel's header beside its title.
   expect(byText("rework.processes.project.wikiPage")).toHaveLength(1);
-  expect(byText("rework.processes.project.wikiPage")[0].parentElement?.querySelector("h2")?.textContent).toBe(
+  expect(byText("rework.processes.project.wikiPage")[0].closest("section")?.querySelector("h2")?.textContent).toBe(
     "Mémoire technique",
   );
   // The checkpoint after the phase is reached from the band, not from the phase's detail.
   const phaseDetail = container.querySelector<HTMLElement>('section[aria-label="Mémoire technique"]')!;
+  // Its eyebrow names the kind alone, its status on the same line.
+  expect(phaseDetail.querySelector("h2")?.previousElementSibling?.textContent).toMatch(
+    /^rework\.processes\.editor\.phaseKindrework\.processes\.phaseStatus\./,
+  );
   expect(
     [...phaseDetail.querySelectorAll("button")].some((button) => button.textContent?.includes("Revue de l'offre")),
   ).toBe(false);
@@ -478,7 +487,7 @@ it("hides the wiki page creation from a reader", () => {
       ),
     ),
   );
-  expect(container.textContent).not.toContain("rework.processes.project.createWikiPage");
+  expect(container.querySelector('button[aria-label="rework.processes.project.createWikiPage"]')).toBeNull();
 });
 
 it("edits a checkpoint as its own item: its deciders, its removal and a new one", () => {
@@ -1020,7 +1029,7 @@ it("tells that the process does not describe a phase yet, and offers to adjust i
       ),
     );
   render(false);
-  const work = () => panel()!.querySelector('section[aria-label="rework.processes.project.phaseWork"]')!;
+  const work = () => panel()!;
   expect(work().textContent).toContain("rework.processes.project.sparsePhase");
   const adjust = [...work().querySelectorAll("button")].find((button) =>
     button.textContent?.endsWith("rework.processes.project.adjust"),
@@ -1186,7 +1195,11 @@ it("draws checkpoints between activities as diamonds that open their decision", 
   act(() => qa.click());
   expect(qa.getAttribute("aria-pressed")).toBe("true");
   const detail = container.querySelector<HTMLElement>('section[aria-label="QA"]')!;
-  expect(detail.textContent).toContain("rework.processes.checkpoint.after:Offre technique");
+  // Its eyebrow names the kind only, its status on the same line.
+  expect(detail.textContent).not.toContain("rework.processes.checkpoint.after");
+  expect(detail.querySelector("h2")?.previousElementSibling?.textContent).toBe(
+    "rework.processes.checkpoint.titlerework.processes.checkpoint.state.upcoming",
+  );
   // No path: the graph shows where it stands.
   expect(detail.querySelector("nav")).toBeNull();
   // Decided by its key, whatever its level.
@@ -1320,4 +1333,95 @@ it("shows an agent awaiting its Engagement review as to validate, with a way to 
   );
   expect(container.textContent).toContain("rework.processes.agent.missing");
   expect(container.querySelector("button")).toBeNull();
+});
+
+it("resizes the panel from its handle's keyboard, within its bounds, the graph keeping room for it", () => {
+  localStorage.removeItem("process-detail:width");
+  const wide = vi.spyOn(window, "matchMedia").mockImplementation(
+    (query: string) =>
+      ({
+        matches: false,
+        media: query,
+        addEventListener: () => undefined,
+        removeEventListener: () => undefined,
+      }) as unknown as MediaQueryList,
+  );
+  try {
+    act(() =>
+      root.render(
+        inRouter(
+          <ProjectProcessView
+            definition={definition}
+            state={DEMO_VIEW_STATE}
+            agents={DEMO_AGENTS}
+            roleAssignments={{}}
+            onAction={vi.fn()}
+          />,
+        ),
+      ),
+    );
+    const handle = () => container.querySelector<HTMLElement>('[role="separator"]')!;
+    const graph = container.querySelector<HTMLElement>('section[aria-label="rework.processes.project.phases"]')!;
+    const max = Math.min(720, Math.floor(window.innerWidth * 0.6));
+    expect(handle().getAttribute("aria-orientation")).toBe("vertical");
+    expect(handle().getAttribute("aria-label")).toBe("rework.processes.project.resizeDetail");
+    expect(handle().getAttribute("aria-valuenow")).toBe("400");
+    expect(handle().getAttribute("aria-valuemin")).toBe("320");
+    expect(handle().getAttribute("aria-valuemax")).toBe(String(max));
+    expect(panel()!.style.width).toBe("400px");
+    expect(graph.style.paddingRight).toContain("400px");
+    const press = (key: string) =>
+      act(() => {
+        handle().dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
+      });
+    // The panel stands on the right: the left arrow widens it.
+    press("ArrowLeft");
+    expect(handle().getAttribute("aria-valuenow")).toBe("416");
+    expect(panel()!.style.width).toBe("416px");
+    expect(graph.style.paddingRight).toContain("416px");
+    press("ArrowRight");
+    press("ArrowRight");
+    expect(handle().getAttribute("aria-valuenow")).toBe("384");
+    press("End");
+    expect(handle().getAttribute("aria-valuenow")).toBe(String(max));
+    press("Home");
+    expect(handle().getAttribute("aria-valuenow")).toBe("320");
+    press("ArrowRight");
+    expect(handle().getAttribute("aria-valuenow")).toBe("320");
+  } finally {
+    wide.mockRestore();
+    localStorage.removeItem("process-detail:width");
+  }
+});
+
+it("has no resize handle when the panel stands under the graph", () => {
+  const narrow = vi.spyOn(window, "matchMedia").mockImplementation(
+    (query: string) =>
+      ({
+        matches: true,
+        media: query,
+        addEventListener: () => undefined,
+        removeEventListener: () => undefined,
+      }) as unknown as MediaQueryList,
+  );
+  try {
+    act(() =>
+      root.render(
+        inRouter(
+          <ProjectProcessView
+            definition={definition}
+            state={DEMO_VIEW_STATE}
+            agents={DEMO_AGENTS}
+            roleAssignments={{}}
+            onAction={vi.fn()}
+          />,
+        ),
+      ),
+    );
+    expect(panel()).not.toBeNull();
+    expect(container.querySelector('[role="separator"]')).toBeNull();
+    expect(panel()!.style.width).toBe("");
+  } finally {
+    narrow.mockRestore();
+  }
 });

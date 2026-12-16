@@ -19,8 +19,8 @@ import styles from "./ProcessItem.module.css";
 
 /**
  * A condensed outline card for an agent or a deliverable: name, an optional
- * chip, one grey line, and an optional "Retirer" button. Dashed while a
- * deliverable still waits for its document.
+ * chip, one grey line, and an optional "Retirer" button or action at the end of
+ * the name's row. Dashed while a deliverable still waits for its document.
  */
 export function ProcessItem({
   icon,
@@ -29,6 +29,7 @@ export function ProcessItem({
   secondary,
   children,
   pending = false,
+  action,
   onRemove,
   removeLabel,
 }: {
@@ -39,6 +40,8 @@ export function ProcessItem({
   /** Extra lines or text actions under the grey line. */
   children?: ReactNode;
   pending?: boolean;
+  /** A button at the end of the card's first row, such as linking its document. */
+  action?: ReactNode;
   onRemove?: () => void;
   removeLabel?: string;
 }) {
@@ -55,6 +58,7 @@ export function ProcessItem({
         {secondary && <span className={styles.secondary}>{secondary}</span>}
         {children}
       </span>
+      {action && <span className={styles.action}>{action}</span>}
       {onRemove && (
         <IconButton
           variant="icon"
@@ -116,9 +120,8 @@ export function ProcessAgentChip({ agent, context }: { agent: ResolvedProcessAge
 }
 
 /**
- * An activity's agent, laid out like the Agents page card without its
- * description and info icon: icon, name and role on top, origin chip and the Chat
- * button below. Without onChat the button shows disabled; a missing agent or
+ * An activity's agent on one compact row: icon, name and role (only when it says
+ * more than the name), origin chip and the Chat button. Without onChat the button shows disabled; a missing agent or
  * one still to create has no button. An agent awaiting its Engagement review
  * offers its page instead, through onOpen.
  */
@@ -146,7 +149,7 @@ export function ProcessAgentCard({
         </span>
         <span className={styles.agentIdentity}>
           <span className={styles.agentName}>{agent.display_name}</span>
-          {agent.role && <span className={styles.agentRole}>{agent.role}</span>}
+          {agent.role && agent.role !== agent.display_name && <span className={styles.agentRole}>{agent.role}</span>}
         </span>
       </span>
       <span className={styles.agentActions}>

@@ -8593,6 +8593,7 @@
         "unordered": "Dans une phase, les activités se suivent de gauche à droite ; celles empilées se mènent en parallèle.",
         "parallel": "En parallèle",
         "phase": "Phase {{number}}",
+        "phaseKind": "Phase",
         "activity": "Activité",
         "optional": "Facultative",
         "noNeeds": "Sans phase avant",
@@ -8758,9 +8759,8 @@
         "owner": "Porteur : {{role}}",
         "contributors": "Contributeurs : {{roles}}",
         "after": "Après {{numbers}}",
-        "activityWork": "Travail de l'activité",
-        "phaseWork": "Travail de la phase",
         "closeDetail": "Fermer le détail",
+        "resizeDetail": "Redimensionner le détail",
         "noProcess": "Ce projet ne suit pas encore de processus.",
         "sparsePhase": "Le processus ne décrit pas encore cette phase : ni description, ni agent, ni livrable attendu. Elle se mène et se termine comme les autres.",
         "sparseActivity": "Le processus ne décrit pas encore cette activité : ni description, ni agent, ni livrable attendu. Elle se mène et se termine comme les autres."

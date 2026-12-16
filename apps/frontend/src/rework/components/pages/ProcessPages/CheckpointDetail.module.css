@@ -82,7 +82,7 @@
 .name {
   margin: 0;
   color: var(--on-surface);
-  font: var(--font-title-large);
+  font: var(--font-title-medium);
 }
 
 .name:focus-visible {

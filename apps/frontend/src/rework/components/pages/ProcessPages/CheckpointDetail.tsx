@@ -64,8 +64,6 @@ const today = () => {
 export interface CheckpointDetailProps {
   checkpoint: ProcessCheckpoint;
   state: ProcessViewState;
-  /** The name of a phase or an activity it decides on. */
-  workName: (key: string) => string;
   roleName: (key: string) => string;
   deliverableName: (key: string) => string;
   holders: (roleKey: string) => string[];
@@ -78,6 +76,8 @@ export interface CheckpointDetailProps {
   locked?: ReactNode;
   /** At the end of the header's line, such as the button closing the panel holding it. */
   headAction?: ReactNode;
+  /** The class of what follows the header, such as a panel's scrolling body. */
+  bodyClassName?: string;
   readOnly: boolean;
   busy: boolean;
   /** The title, focused when the detail opens from the keyboard. */
@@ -94,7 +94,6 @@ export interface CheckpointDetailProps {
 export function CheckpointDetail({
   checkpoint,
   state,
-  workName,
   roleName,
   deliverableName,
   holders,
@@ -103,6 +102,7 @@ export function CheckpointDetail({
   notices,
   locked,
   headAction,
+  bodyClassName,
   readOnly,
   busy,
   titleRef,
@@ -226,204 +226,202 @@ export function CheckpointDetail({
           <CheckpointDiamond state={current} />
         </span>
         <div className={styles.title}>
-          <span className={styles.kicker}>
-            {t("rework.processes.checkpoint.title")} ·{" "}
-            {t("rework.processes.checkpoint.after", {
-              phases: checkpoint.needs.map(workName).join(` ${t("rework.processes.and")} `),
-            })}
-          </span>
+          {/* The kicker and the status share a line: the title stands alone. */}
           <span className={styles.titleLine}>
-            <h2 ref={titleRef} tabIndex={-1} className={styles.name}>
-              {checkpoint.name}
-            </h2>
+            <span className={styles.kicker}>{t("rework.processes.checkpoint.title")}</span>
             <StatusBadge label={t(`rework.processes.checkpoint.state.${current}`)} tone={CHECKPOINT_TONES[current]} />
           </span>
+          <h2 ref={titleRef} tabIndex={-1} className={styles.name}>
+            {checkpoint.name}
+          </h2>
           {checkpoint.description && <span className={styles.description}>{checkpoint.description}</span>}
           {notices}
         </div>
         {headAction}
       </div>
-      <ProcessGuidance text={checkpoint.guidance} />
+      <div className={bodyClassName}>
+        <ProcessGuidance text={checkpoint.guidance} />
 
-      <div className={styles.cards}>
-        <section className={styles.card} aria-label={t("rework.processes.checkpoint.what")}>
-          <span className={styles.line}>
-            <span className={styles.label}>{t("rework.processes.checkpoint.deciders")}</span>
-            <span className={styles.text}>{deciders}</span>
-          </span>
-          {checkpoint.by.some((role) => holders(role).length > 0) && (
-            <span className={styles.meta}>{named(checkpoint.by.flatMap(holders))}</span>
-          )}
-          {checkpoint.criteria.length > 0 && (
-            <div className={styles.group}>
-              <span className={styles.label}>{t("rework.processes.checkpoint.criteria")}</span>
-              <ul className={styles.criteria}>
-                {checkpoint.criteria.map((criterion) => (
-                  <li key={criterion} className={styles.text}>
-                    {criterion}
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
-          {(checkpoint.requires.length > 0 || checkpoint.deliverables.length > 0) && (
-            <div className={styles.resources}>
-              {checkpoint.requires.length > 0 && (
-                <ProcessItemGroup label={t("rework.processes.checkpoint.requires")}>
-                  {checkpoint.requires.map(requirement)}
-                </ProcessItemGroup>
-              )}
-              {checkpoint.deliverables.length > 0 && (
-                <ProcessItemGroup
-                  label={t("rework.processes.project.deliverables", { count: checkpoint.deliverables.length })}
-                >
-                  {checkpoint.deliverables.map(produced)}
-                </ProcessItemGroup>
-              )}
-            </div>
-          )}
-        </section>
+        <div className={styles.cards}>
+          <section className={styles.card} aria-label={t("rework.processes.checkpoint.what")}>
+            <span className={styles.line}>
+              <span className={styles.label}>{t("rework.processes.checkpoint.deciders")}</span>
+              <span className={styles.text}>{deciders}</span>
+            </span>
+            {checkpoint.by.some((role) => holders(role).length > 0) && (
+              <span className={styles.meta}>{named(checkpoint.by.flatMap(holders))}</span>
+            )}
+            {checkpoint.criteria.length > 0 && (
+              <div className={styles.group}>
+                <span className={styles.label}>{t("rework.processes.checkpoint.criteria")}</span>
+                <ul className={styles.criteria}>
+                  {checkpoint.criteria.map((criterion) => (
+                    <li key={criterion} className={styles.text}>
+                      {criterion}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            {(checkpoint.requires.length > 0 || checkpoint.deliverables.length > 0) && (
+              <div className={styles.resources}>
+                {checkpoint.requires.length > 0 && (
+                  <ProcessItemGroup label={t("rework.processes.checkpoint.requires")}>
+                    {checkpoint.requires.map(requirement)}
+                  </ProcessItemGroup>
+                )}
+                {checkpoint.deliverables.length > 0 && (
+                  <ProcessItemGroup
+                    label={t("rework.processes.project.deliverables", { count: checkpoint.deliverables.length })}
+                  >
+                    {checkpoint.deliverables.map(produced)}
+                  </ProcessItemGroup>
+                )}
+              </div>
+            )}
+          </section>
 
-        <section className={styles.card} aria-label={t("rework.processes.checkpoint.decision")}>
-          <span className={styles.cardTitle}>{t("rework.processes.checkpoint.decision")}</span>
-          {record && (
-            <>
-              <span className={styles.text}>
-                {t("rework.processes.checkpoint.recordedBy", {
-                  date: new Date(`${record.decided_on}T00:00:00`).toLocaleDateString(i18n?.language),
-                  name: personName(record.recorded_by),
-                })}
-              </span>
-              {record.conditions && (
-                <span className={styles.line}>
-                  <span className={styles.label}>{t("rework.processes.checkpoint.conditions")}</span>
-                  <span className={styles.text}>{record.conditions}</span>
+          <section className={styles.card} aria-label={t("rework.processes.checkpoint.decision")}>
+            <span className={styles.cardTitle}>{t("rework.processes.checkpoint.decision")}</span>
+            {record && (
+              <>
+                <span className={styles.text}>
+                  {t("rework.processes.checkpoint.recordedBy", {
+                    date: new Date(`${record.decided_on}T00:00:00`).toLocaleDateString(i18n?.language),
+                    name: personName(record.recorded_by),
+                  })}
                 </span>
-              )}
-              {record.comment && (
-                <span className={styles.line}>
-                  <span className={styles.label}>{t("rework.processes.project.comment")}</span>
-                  <span className={styles.text}>{record.comment}</span>
+                {record.conditions && (
+                  <span className={styles.line}>
+                    <span className={styles.label}>{t("rework.processes.checkpoint.conditions")}</span>
+                    <span className={styles.text}>{record.conditions}</span>
+                  </span>
+                )}
+                {record.comment && (
+                  <span className={styles.line}>
+                    <span className={styles.label}>{t("rework.processes.project.comment")}</span>
+                    <span className={styles.text}>{record.comment}</span>
+                  </span>
+                )}
+              </>
+            )}
+
+            {!record &&
+              !deciding &&
+              (locked ?? (
+                <span className={styles.text}>
+                  {whyNot("decide_go") ?? t("rework.processes.project.decidedBy", { role: deciders })}
                 </span>
-              )}
-            </>
-          )}
+              ))}
 
-          {!record &&
-            !deciding &&
-            (locked ?? (
-              <span className={styles.text}>
-                {whyNot("decide_go") ?? t("rework.processes.project.decidedBy", { role: deciders })}
-              </span>
-            ))}
-
-          {reopening && (
-            <>
-              <span className={styles.text}>{t("rework.processes.checkpoint.reopenHint")}</span>
-              <TextArea
-                ref={reasonField}
-                label={t("rework.processes.project.comment")}
-                value={comment}
-                rows={3}
-                required
-                onChange={(event) => setComment(event.target.value)}
-              />
-            </>
-          )}
-
-          {deciding && (
-            <>
-              <ButtonGroup
-                size="small"
-                color="primary"
-                variant="radio"
-                fullWidth
-                aria-label={t("rework.processes.checkpoint.outcome")}
-                selectedIndex={OUTCOMES.indexOf(outcome)}
-                onSelectedIndexChange={(index) => setOutcome(OUTCOMES[index])}
-                items={OUTCOMES.map((item) => ({
-                  label: t(`rework.processes.actions.${item}`),
-                  selectedColor: OUTCOME_COLORS[item],
-                }))}
-              />
-              {missing.length > 0 && (
-                <span className={styles.meta}>
-                  {t("rework.processes.checkpoint.missing", { names: missing.map(deliverableName).join(", ") })}
-                </span>
-              )}
-              {outcome === "decide_no_go" && (
-                <span className={styles.text}>{t("rework.processes.project.noGoConfirm")}</span>
-              )}
-              <TextInput
-                type="date"
-                size="small"
-                label={t("rework.processes.checkpoint.decidedOn")}
-                value={decidedOn}
-                max={today()}
-                required
-                onChange={(event) => setDecidedOn(event.target.value)}
-              />
-              {outcome === "decide_go_with_conditions" && (
+            {reopening && (
+              <>
+                <span className={styles.text}>{t("rework.processes.checkpoint.reopenHint")}</span>
                 <TextArea
-                  label={t("rework.processes.checkpoint.conditions")}
-                  value={conditions}
+                  ref={reasonField}
+                  label={t("rework.processes.project.comment")}
+                  value={comment}
                   rows={3}
                   required
-                  onChange={(event) => setConditions(event.target.value)}
+                  onChange={(event) => setComment(event.target.value)}
                 />
-              )}
-              <TextArea
-                label={t("rework.processes.project.comment")}
-                value={comment}
-                rows={3}
-                required={outcome === "decide_no_go"}
-                onChange={(event) => setComment(event.target.value)}
-              />
-            </>
-          )}
+              </>
+            )}
 
-          {(deciding || reopening || canReopen) && (
-            <div className={styles.foot}>
-              {reopening && (
-                <Button
+            {deciding && (
+              <>
+                <ButtonGroup
                   size="small"
                   color="primary"
-                  variant="text"
-                  onClick={() => {
-                    setReopening(false);
-                    setComment("");
-                  }}
-                >
-                  {t("common.cancel")}
-                </Button>
-              )}
-              {deciding || reopening ? (
-                <Button
+                  variant="radio"
+                  fullWidth
+                  aria-label={t("rework.processes.checkpoint.outcome")}
+                  selectedIndex={OUTCOMES.indexOf(outcome)}
+                  onSelectedIndexChange={(index) => setOutcome(OUTCOMES[index])}
+                  items={OUTCOMES.map((item) => ({
+                    label: t(`rework.processes.actions.${item}`),
+                    selectedColor: OUTCOME_COLORS[item],
+                  }))}
+                />
+                {missing.length > 0 && (
+                  <span className={styles.meta}>
+                    {t("rework.processes.checkpoint.missing", { names: missing.map(deliverableName).join(", ") })}
+                  </span>
+                )}
+                {outcome === "decide_no_go" && (
+                  <span className={styles.text}>{t("rework.processes.project.noGoConfirm")}</span>
+                )}
+                <TextInput
+                  type="date"
                   size="small"
-                  color="primary"
-                  variant="filled"
-                  disabled={busy || !!reason || !!missingText}
-                  disabledReason={reason ?? missingText}
-                  onClick={submit}
-                >
-                  {t(reopening ? "rework.processes.actions.reopen_checkpoint" : "rework.processes.checkpoint.record")}
-                </Button>
-              ) : (
-                <Button
-                  ref={reopenButton}
-                  size="small"
-                  color="primary"
-                  variant="outlined"
-                  disabled={busy || !!whyNot("reopen_checkpoint")}
-                  disabledReason={whyNot("reopen_checkpoint")}
-                  onClick={() => setReopening(true)}
-                >
-                  {t("rework.processes.actions.reopen_checkpoint")}
-                </Button>
-              )}
-            </div>
-          )}
-        </section>
+                  label={t("rework.processes.checkpoint.decidedOn")}
+                  value={decidedOn}
+                  max={today()}
+                  required
+                  onChange={(event) => setDecidedOn(event.target.value)}
+                />
+                {outcome === "decide_go_with_conditions" && (
+                  <TextArea
+                    label={t("rework.processes.checkpoint.conditions")}
+                    value={conditions}
+                    rows={3}
+                    required
+                    onChange={(event) => setConditions(event.target.value)}
+                  />
+                )}
+                <TextArea
+                  label={t("rework.processes.project.comment")}
+                  value={comment}
+                  rows={3}
+                  required={outcome === "decide_no_go"}
+                  onChange={(event) => setComment(event.target.value)}
+                />
+              </>
+            )}
+
+            {(deciding || reopening || canReopen) && (
+              <div className={styles.foot}>
+                {reopening && (
+                  <Button
+                    size="small"
+                    color="primary"
+                    variant="text"
+                    onClick={() => {
+                      setReopening(false);
+                      setComment("");
+                    }}
+                  >
+                    {t("common.cancel")}
+                  </Button>
+                )}
+                {deciding || reopening ? (
+                  <Button
+                    size="small"
+                    color="primary"
+                    variant="filled"
+                    disabled={busy || !!reason || !!missingText}
+                    disabledReason={reason ?? missingText}
+                    onClick={submit}
+                  >
+                    {t(reopening ? "rework.processes.actions.reopen_checkpoint" : "rework.processes.checkpoint.record")}
+                  </Button>
+                ) : (
+                  <Button
+                    ref={reopenButton}
+                    size="small"
+                    color="primary"
+                    variant="outlined"
+                    disabled={busy || !!whyNot("reopen_checkpoint")}
+                    disabledReason={whyNot("reopen_checkpoint")}
+                    onClick={() => setReopening(true)}
+                  >
+                    {t("rework.processes.actions.reopen_checkpoint")}
+                  </Button>
+                )}
+              </div>
+            )}
+          </section>
+        </div>
       </div>
     </>
   );
