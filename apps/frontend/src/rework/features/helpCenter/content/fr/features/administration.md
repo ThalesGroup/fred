@@ -191,9 +191,12 @@ moment du téléchargement. Les dates suivent le fuseau Europe/Paris.
 
 Chaque classeur contient un onglet de données avec les filtres Excel. Le premier liste
 une équipe collaborative par ligne, avec son nom en première colonne. Le
-second liste un assistant par ligne, avec son nom en première colonne.
-L'usage mensuel figure dans des colonnes comme `2026-10 tokens` et
-`2026-10 utilisateurs`. Les bornes exactes figurent dans l'onglet **À propos**
+second liste un assistant par ligne, avec son nom en première colonne. Ce
+classeur porte le nom au pluriel configuré sur la plateforme, en minuscules.
+Pour un nom incompatible avec le ZIP, le classeur s'appelle `agents.xlsx`.
+Les colonnes des deux inventaires ont des en-têtes en anglais. Chaque mois
+ajoute cinq colonnes d'usage, dont `2026-10 Tokens used` et
+`2026-10 Unique users`. Les bornes exactes figurent dans l'onglet **À propos**
 du classeur des assistants. Les noms et les e-mails des administrateurs
 proviennent de l'annuaire configuré et figurent dans des colonnes côte à côte.
 Une cellule d'usage vide signale une valeur absente des données enregistrées.

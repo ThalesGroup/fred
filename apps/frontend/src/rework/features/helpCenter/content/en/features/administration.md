@@ -174,8 +174,11 @@ zone.
 
 Each workbook contains one filterable data worksheet. The first lists one
 collaborative team per row, with the team name first. The second lists one
-assistant per row, with the assistant name first. Monthly usage appears in
-its own columns, such as `2026-10 tokens` and `2026-10 utilisateurs`. The
+assistant per row, with the assistant name first. Its filename uses the
+platform's configured plural name in lowercase, with `agents.xlsx` as the
+fallback for an incompatible filename. Monthly usage appears in
+five columns per month, such as `2026-10 Tokens used` and
+`2026-10 Unique users`. Both inventories use English column headers. The
 **About** worksheet in the assistant workbook records the exact dates.
 Administrator names and email addresses come from the configured directory and
 appear in adjacent columns. Blank usage cells mean there is no recorded value.

@@ -6944,6 +6944,8 @@ Analytics, with an inclusive end date or **Until now** for usage through the
 download time.
 **Download ZIP export** retrieves two workbooks, each with one filterable data
 worksheet. The first has a row per team with the team name first. The second has
-a row per agent with the agent name first and usage in columns by month.
+a row per agent with the agent name first and usage in columns by month. Its
+filename uses the configured plural agent label in lowercase. Both workbooks
+use English inventory headers.
 Administrator names and emails appear in adjacent columns in both workbooks.
 The agent workbook has an **About** worksheet with the generation details.

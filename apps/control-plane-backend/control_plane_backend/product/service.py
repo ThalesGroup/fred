@@ -620,13 +620,6 @@ async def _fetch_runtime_templates(
 async def _fetch_runtime_templates_uncached(
     base_url: str, include_non_public: bool = False
 ) -> list[_RuntimeTemplatePayload]:
-    payload = await _fetch_runtime_template_catalog(base_url, include_non_public)
-    return [_RuntimeTemplatePayload.model_validate(item) for item in payload]
-
-
-async def _fetch_runtime_template_catalog(
-    base_url: str, include_non_public: bool
-) -> list[dict]:
     url = f"{base_url.rstrip('/')}/agents/templates"
     params = {"include_non_public": "true"} if include_non_public else None
     try:
@@ -648,46 +641,7 @@ async def _fetch_runtime_template_catalog(
             http_status=503,
         ) from exc
     payload = response.json()
-    if not isinstance(payload, list):
-        raise EnrollmentError(
-            "The runtime returned an invalid template catalogue.", http_status=502
-        )
-    return payload
-
-
-async def runtime_template_titles_for_inventory(
-    catalog_sources: list[RuntimeCatalogSourceConfig],
-    runtime_ids: set[str],
-) -> dict[tuple[str, str], str]:
-    """Read inventory titles without validating unrelated template metadata."""
-    sources = [
-        source
-        for source in catalog_sources
-        if source.enabled and source.runtime_id in runtime_ids
-    ]
-    catalogs = await asyncio.gather(
-        *(
-            _fetch_runtime_template_catalog(source.base_url, include_non_public=True)
-            for source in sources
-        ),
-        return_exceptions=True,
-    )
-    result: dict[tuple[str, str], str] = {}
-    for source, catalog in zip(sources, catalogs, strict=True):
-        if isinstance(catalog, BaseException):
-            logger.warning(
-                "Runtime template inventory unavailable for runtime %s",
-                source.runtime_id,
-            )
-            continue
-        for template in catalog:
-            if not isinstance(template, dict):
-                continue
-            template_id = template.get("template_agent_id")
-            title = template.get("title")
-            if isinstance(template_id, str) and isinstance(title, str):
-                result[source.runtime_id, template_id] = title
-    return result
+    return [_RuntimeTemplatePayload.model_validate(item) for item in payload]
 
 
 async def _refresh_tuning_contract_from_runtime(

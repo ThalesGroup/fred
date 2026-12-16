@@ -11,11 +11,7 @@ import pytest
 from control_plane_backend.agent_instances.store import AgentInstanceRecord
 from control_plane_backend.app.dependencies import get_application_container
 from control_plane_backend.compliance import api
-from control_plane_backend.config.models import (
-    ManagedAgentTuning,
-    RuntimeCatalogSourceConfig,
-)
-from control_plane_backend.product import service as product_service
+from control_plane_backend.config.models import ManagedAgentTuning
 from control_plane_backend.users.schemas import UserSummary
 from fastapi import FastAPI, HTTPException
 from fred_core import (
@@ -82,7 +78,9 @@ def export_app(monkeypatch):
             "admin": UserSummary(
                 id="admin", first_name="Alice", email="alice@example.test"
             ),
-            "creator": UserSummary(id="creator", username="fred-creator"),
+            "creator": UserSummary(
+                id="creator", username="fred-creator", email="creator@example.test"
+            ),
             "last-editor": UserSummary(id="last-editor", first_name="Camille"),
         }
     )
@@ -148,13 +146,6 @@ def export_app(monkeypatch):
     )
     kpi_store = Mock(query=Mock(side_effect=kpi_rows))
     container = SimpleNamespace(
-        configuration=SimpleNamespace(
-            platform=SimpleNamespace(
-                runtime_catalog_sources=[
-                    RuntimeCatalogSourceConfig(runtime_id="pod", base_url="http://pod")
-                ]
-            )
-        ),
         get_rebac_engine=lambda: rebac,
         get_team_metadata_store=lambda: team_store,
         get_agent_instance_store=lambda: agents,
@@ -162,20 +153,6 @@ def export_app(monkeypatch):
     )
     monkeypatch.setattr(api, "build_user_service_dependencies", lambda _: None)
     monkeypatch.setattr(api, "get_users_by_ids", directory)
-    monkeypatch.setattr(
-        product_service,
-        "_fetch_runtime_template_catalog",
-        AsyncMock(
-            return_value=[
-                {
-                    "template_agent_id": "template",
-                    "title": "Sample template",
-                    "available_capabilities": [{"id": "partial-capability"}],
-                },
-                {"template_agent_id": "fixed", "title": "Fixed template"},
-            ]
-        ),
-    )
     app = FastAPI()
     app.include_router(api.router)
     app.dependency_overrides[get_application_container] = lambda: container
@@ -185,11 +162,14 @@ def export_app(monkeypatch):
     return app, rebac, team_store, agents, directory, kpi_store
 
 
-@pytest.mark.parametrize("uid", ["platform-admin", "compliance-officer"])
+@pytest.mark.parametrize(
+    ("uid", "lang"), [("platform-admin", "en"), ("compliance-officer", "fr")]
+)
 @pytest.mark.asyncio
 async def test_compliance_inventory_exports_only_admin_contacts_and_monthly_usage(
     export_app,
     uid: str,
+    lang: str,
 ) -> None:
     app, _, _, agents, directory, kpi_store = export_app
     app.dependency_overrides[get_current_user] = lambda: KeycloakUser(
@@ -199,7 +179,12 @@ async def test_compliance_inventory_exports_only_admin_contacts_and_monthly_usag
         transport=ASGITransport(app=app), base_url="http://test"
     ) as client:
         response = await client.get(
-            "/admin/compliance/export?lang=en&agents_nickname_singular=Lumi"
+            "/admin/compliance/export",
+            params={
+                "lang": lang,
+                "agents_nickname_singular": "Lumi",
+                "agents_nickname_plural": "Lumis",
+            },
         )
 
     assert response.status_code == 200
@@ -207,88 +192,80 @@ async def test_compliance_inventory_exports_only_admin_contacts_and_monthly_usag
     assert response.headers["content-type"] == "application/zip"
     agents.list_all.assert_awaited_once_with(team_ids=["north", "south"])
     directory.assert_awaited_once_with({"admin", "creator", "last-editor"}, None)
+    teams_filename = "teams.xlsx" if lang == "en" else "equipes.xlsx"
+    teams_sheet = "Teams" if lang == "en" else "Équipes"
+    inventory_sheet = "Inventory" if lang == "en" else "Inventaire"
+    about_sheet = "About" if lang == "en" else "À propos"
     with ZipFile(BytesIO(response.content)) as archive:
-        assert archive.namelist() == ["teams.xlsx", "agents.xlsx"]
-        teams_book = load_workbook(BytesIO(archive.read("teams.xlsx")))
-        agents_book = load_workbook(BytesIO(archive.read("agents.xlsx")))
-    assert teams_book.sheetnames == ["Teams"]
-    teams = teams_book["Teams"]
-    assert teams.auto_filter.ref == "A1:L3"
+        assert archive.namelist() == [teams_filename, "lumis.xlsx"]
+        teams_book = load_workbook(BytesIO(archive.read(teams_filename)))
+        agents_book = load_workbook(BytesIO(archive.read("lumis.xlsx")))
+    assert teams_book.sheetnames == [teams_sheet]
+    teams = teams_book[teams_sheet]
+    assert teams.auto_filter.ref == "A1:K3"
     assert teams.freeze_panes == "B2"
-    assert [row[0].value for row in teams] == ["equipe", "North", "South"]
+    assert [row[0].value for row in teams] == ["Team name", "North", "South"]
     headers, north, south = teams.values
     team_columns = tuple(str(header) for header in headers)
-    assert team_columns[:9] == (
-        "equipe",
-        "description",
-        "visibilite",
-        "mode_adhesion",
-        "admins",
-        "admins_mail",
-        "nb_lumis",
-        "creee_le",
-        "type_espace",
+    assert team_columns == (
+        "Team name",
+        "Team description",
+        "Team visibility",
+        "Team joining mode",
+        "Team administrator names",
+        "Team administrator email addresses",
+        "Number of agents",
+        "Team creation timestamp",
+        "Workspace type",
+        "Number of team members",
+        "Agent names",
     )
-    assert {
-        "equipe_id",
-        "admins_ids",
-        "lumis_ids",
-        "editeurs",
-        "analystes",
-        "membres",
-    }.isdisjoint(team_columns)
     team = dict(zip(team_columns, north, strict=True))
-    assert team["nb_lumis"] == 1 and team["nb_membres"] == 3
-    assert team["creee_le"] == "2026-01-01T00:00:00+00:00"
-    assert team["admins"] == "Alice"
-    assert team["admins_mail"] == "alice@example.test"
-    assert team["lumis"] == "=1+1" and teams["L2"].data_type == "s"
-    assert south[team_columns.index("admins")] is None
-    assert south[team_columns.index("lumis")] == "Météo France"
-    assert agents_book.sheetnames == ["Inventory", "About"]
-    inventory = agents_book["Inventory"]
+    assert team["Number of agents"] == 1 and team["Number of team members"] == 3
+    assert team["Team creation timestamp"] == "2026-01-01T00:00:00+00:00"
+    assert team["Team administrator names"] == "Alice"
+    assert team["Team administrator email addresses"] == "alice@example.test"
+    assert team["Agent names"] == "=1+1" and teams["K2"].data_type == "s"
+    assert south[team_columns.index("Team administrator names")] is None
+    assert south[team_columns.index("Agent names")] == "Météo France"
+    assert agents_book.sheetnames == [inventory_sheet, about_sheet]
+    inventory = agents_book[inventory_sheet]
     assert inventory.auto_filter.ref is not None
     assert inventory.freeze_panes == "B2"
     rows = list(inventory.values)
     columns = tuple(str(header) for header in rows[0])
     assert range_boundaries(inventory.auto_filter.ref) == (1, 1, len(columns), 3)
-    assert columns[:16] == (
-        "lumi",
-        "equipe",
-        "type_espace",
-        "description",
-        "etat",
-        "cree_par",
-        "cree_le",
-        "maj_par",
-        "maj_le",
-        "agent_actif",
-        "nb_membres",
-        "motif_suspension",
-        "nom_modele",
-        "cree_par_mail",
-        "team_admins",
-        "team_admins_mail",
+    assert columns[:14] == (
+        "Agent name",
+        "Owning team",
+        "Workspace type",
+        "Agent description",
+        "Agent status",
+        "Creator name",
+        "Agent creation timestamp",
+        "Last editor name",
+        "Last modification timestamp",
+        "Agent enabled",
+        "Number of team members",
+        "Creator email address",
+        "Team administrator names",
+        "Team administrator email addresses",
     )
-    assert all("attestation" not in col and "commission" not in col for col in columns)
-    assert {"capacites_attribuees", "outils_declares"}.isdisjoint(columns)
     active = dict(zip(columns, rows[1], strict=True))
     suspended = dict(zip(columns, rows[2], strict=True))
-    assert active["lumi"] == "=1+1" and inventory["A2"].data_type == "s"
-    assert active["etat"] == "actif" and active["agent_actif"] is True
-    assert suspended["etat"] == "suspendu"
-    assert suspended["motif_suspension"] == "Capability unavailable"
-    assert suspended["lumi"] == "Météo\nFrance"
-    assert suspended["agent_actif"] is False
-    assert active["nom_modele"] == "Sample template"
-    assert suspended["nom_modele"] == "Fixed template"
-    assert active["cree_par"] == "fred-creator"
-    assert active["maj_par"] == "Camille"
-    assert active["maj_le"] == "2026-01-03T10:00:00+00:00"
-    assert suspended["maj_par"] is None
+    assert active["Agent name"] == "=1+1" and inventory["A2"].data_type == "s"
+    assert active["Agent status"] == "actif" and active["Agent enabled"] is True
+    assert suspended["Agent status"] == "suspendu"
+    assert suspended["Agent name"] == "Météo\nFrance"
+    assert suspended["Agent enabled"] is False
+    assert active["Creator name"] == "fred-creator"
+    assert active["Creator email address"] == "creator@example.test"
+    assert active["Last editor name"] == "Camille"
+    assert active["Last modification timestamp"] == "2026-01-03T10:00:00+00:00"
+    assert suspended["Last editor name"] is None
     assert (
-        active["team_admins"] == "Alice"
-        and active["team_admins_mail"] == "alice@example.test"
+        active["Team administrator names"] == "Alice"
+        and active["Team administrator email addresses"] == "alice@example.test"
     )
     date_range = next(
         node for node in kpi_store.query.call_args.args[0].where.all if node.is_range
@@ -296,23 +273,52 @@ async def test_compliance_inventory_exports_only_admin_contacts_and_monthly_usag
     assert date_range.lt is not None and date_range.lt.day == 1
     assert date_range.gte is not None
     first_month = date_range.gte.strftime("%Y-%m")
-    assert columns[16:21] == tuple(
+    assert columns[14:19] == tuple(
         f"{first_month} {metric}"
         for metric in (
-            "conversations",
-            "tours",
-            "utilisateurs",
-            "tokens",
-            "minutes_calcul",
+            "Conversations",
+            "Conversation turns",
+            "Unique users",
+            "Tokens used",
+            "Compute time (minutes)",
         )
     )
-    assert len(columns) == 16 + 5 * 12
+    assert len(columns) == 14 + 5 * 12
     assert len(rows) == 3
-    assert rows[1][16:21] == (2, 3, 2, 12, 0.3)
-    assert rows[2][16:21] == (None, 1, 1, None, None)
-    assert all(value is None for value in rows[1][21:])
-    assert agents_book["About"]["A1"].value == "Generated at"
-    assert agents_book["About"]["B1"].value
+    assert rows[1][14:19] == (2, 3, 2, 12, 0.3)
+    assert rows[2][14:19] == (None, 1, 1, None, None)
+    assert all(value is None for value in rows[1][19:])
+    assert agents_book[about_sheet]["A1"].value == (
+        "Generated at" if lang == "en" else "Généré le"
+    )
+    assert agents_book[about_sheet]["B1"].value
+
+
+@pytest.mark.parametrize(
+    ("nickname", "filename"),
+    [
+        ("../Éclaireurs\\ IA", "éclaireurs ia.xlsx"),
+        ("Assistants\u00a0IA", "assistants\u00a0ia.xlsx"),
+        ("Equipe\u017f", "agents.xlsx"),
+        ("CON", "agents.xlsx"),
+    ],
+)
+@pytest.mark.asyncio
+async def test_compliance_zip_uses_a_safe_workbook_filename(
+    export_app, nickname: str, filename: str
+) -> None:
+    app, *_ = export_app
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        response = await client.get(
+            "/admin/compliance/export",
+            params={"agents_nickname_plural": nickname},
+        )
+
+    assert response.status_code == 200
+    with ZipFile(BytesIO(response.content)) as archive:
+        assert archive.namelist() == ["equipes.xlsx", filename]
 
 
 @pytest.mark.asyncio
@@ -357,18 +363,18 @@ async def test_compliance_keeps_admin_names_and_emails_paired_when_lists_wrap(
 
     assert response.status_code == 200
     with ZipFile(BytesIO(response.content)) as archive:
-        for filename, prefix in (("equipes.xlsx", ""), ("agents.xlsx", "team_")):
+        for filename in ("equipes.xlsx", "agents.xlsx"):
             sheet = load_workbook(BytesIO(archive.read(filename))).active
             assert sheet is not None
             headers, north, *_ = sheet.values
-            start = headers.index(f"{prefix}admins")
+            start = headers.index("Team administrator names")
             assert headers[start : start + 6] == (
-                f"{prefix}admins",
-                f"{prefix}admins_mail",
-                f"{prefix}admins (2)",
-                f"{prefix}admins_mail (2)",
-                f"{prefix}admins (3)",
-                f"{prefix}admins_mail (3)",
+                "Team administrator names",
+                "Team administrator email addresses",
+                "Team administrator names (2)",
+                "Team administrator email addresses (2)",
+                "Team administrator names (3)",
+                "Team administrator email addresses (3)",
             )
             assert north[start : start + 6] == (
                 "Alice\nBernard",
@@ -378,7 +384,7 @@ async def test_compliance_keeps_admin_names_and_emails_paired_when_lists_wrap(
                 long_name,
                 "madeleine@example.test",
             )
-            assert f"{prefix}admins (4)" not in headers
+            assert "Team administrator names (4)" not in headers
             assert sheet.cell(row=2, column=start + 5).alignment.wrap_text is True
             assert sheet.cell(row=2, column=start + 6).alignment.vertical == "top"
 
@@ -407,18 +413,20 @@ async def test_compliance_keeps_same_name_agents_and_omits_unresolved_account_id
         inventory = load_workbook(BytesIO(archive.read("agents.xlsx")))["Inventaire"]
     headers, north, _ = teams.values
     team = dict(zip(headers, north, strict=True))
-    assert team["admins"] == "Nom indisponible"
-    assert team["lumis"] == "Shared name\nShared name"
+    assert team["Team administrator names"] == "Nom indisponible"
+    assert team["Agent names"] == "Shared name\nShared name"
     assert inventory.auto_filter.ref is not None
     assert range_boundaries(inventory.auto_filter.ref)[3] == 3
     headers, first_row, second_row, *_ = inventory.values
     first = dict(zip(headers, first_row, strict=True))
     second = dict(zip(headers, second_row, strict=True))
-    assert first["lumi"] == second["lumi"] == "Shared name"
-    assert first["equipe"] == second["equipe"] == "North"
-    assert first["cree_par"] is None and second["cree_par"] is None
-    assert first["maj_par"] is None
-    turns = next(header for header in headers if str(header).endswith(" tours"))
+    assert first["Agent name"] == second["Agent name"] == "Shared name"
+    assert first["Owning team"] == second["Owning team"] == "North"
+    assert first["Creator name"] is None and second["Creator name"] is None
+    assert first["Last editor name"] is None
+    turns = next(
+        header for header in headers if str(header).endswith(" Conversation turns")
+    )
     assert (first[turns], second[turns]) == (3, 1)
 
 
@@ -442,16 +450,15 @@ async def test_team_workbook_preserves_long_agent_lists(export_app):
         workbook = load_workbook(BytesIO(archive.read("teams.xlsx")))
     headers, north, _ = workbook["Teams"].values
     fields = dict(zip(headers, north, strict=True))
-    assert "lumis (2)" in fields
+    assert "Agent names (2)" in fields
     assert [
         name
         for header, cell in fields.items()
         if isinstance(header, str)
-        and (header == "lumis" or header.startswith("lumis ("))
+        and (header == "Agent names" or header.startswith("Agent names ("))
         and isinstance(cell, str)
         for name in cell.splitlines()
     ] == [agent.display_name for agent in agents]
-    assert not any("lumis_ids" in str(header) for header in headers)
 
 
 @pytest.mark.parametrize("until", ["2025-03-30", "now"])
@@ -498,7 +505,9 @@ async def test_custom_compliance_period_clips_months_and_records_exact_bounds(
     assert notes["Début de l'usage (inclus)"] == period.gte.isoformat()
     assert notes["Fin de l'usage (exclue)"] == period.lt.isoformat()
     observed_months = {
-        str(header).split()[0] for header in rows[0] if str(header).endswith(" tokens")
+        str(header).split()[0]
+        for header in rows[0]
+        if str(header).endswith(" Tokens used")
     }
     assert observed_months == {
         first_day.strftime("%Y-%m"),

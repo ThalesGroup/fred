@@ -7,8 +7,10 @@ from collections import defaultdict
 from collections.abc import Iterable
 from datetime import datetime, timezone
 from io import BytesIO
+from pathlib import PureWindowsPath
 from textwrap import wrap
 from typing import NamedTuple
+from unicodedata import category
 from zipfile import ZipFile
 from zoneinfo import ZoneInfo
 
@@ -22,7 +24,6 @@ from openpyxl.utils import get_column_letter
 from openpyxl.worksheet._write_only import WriteOnlyWorksheet
 
 from control_plane_backend.agent_instances.store import AgentInstanceRecord
-from control_plane_backend.agent_instances.suspension import SuspensionReason
 from control_plane_backend.kpi.export_texts import AgentLabels, Lang
 from control_plane_backend.users.schemas import UserSummary
 
@@ -31,13 +32,16 @@ EXCEL_CELL_LENGTH = 32_767
 EXCEL_CELL_LINE_BREAKS = 253
 EXCEL_MAX_COLUMNS = 16_384
 MAX_CONTACT_LINES = 25
-CONTACT_COLUMN_LAYOUT = {"admins": (44, 32), "admins_mail": (56, 42)}
+CONTACT_COLUMN_LAYOUT = {
+    "Team administrator names": (44, 32),
+    "Team administrator email addresses": (56, 42),
+}
 MONTHLY_USAGE_COLUMNS = (
-    "conversations",
-    "tours",
-    "utilisateurs",
-    "tokens",
-    "minutes_calcul",
+    "Conversations",
+    "Conversation turns",
+    "Unique users",
+    "Tokens used",
+    "Compute time (minutes)",
 )
 type CellValue = str | int | float | None
 
@@ -57,6 +61,24 @@ class MonthlyUsage(NamedTuple):
 def _text(lang: Lang, english: str, french: str) -> str:
     """Select the language requested for the workbook."""
     return french if lang == "fr" else english
+
+
+def _agent_workbook_filename(plural: str, teams_filename: str) -> str:
+    stem = "".join(
+        char
+        for char in plural.strip().lower()
+        if char not in '<>:"/\\|?*' and category(char) not in {"Cc", "Cs"}
+    ).strip(" .")
+    # Leave room for the extension within a 255-byte filename.
+    stem = stem.encode("utf-8")[:250].decode("utf-8", errors="ignore").rstrip(" .")
+    filename = f"{stem}.xlsx"
+    if (
+        not stem
+        or filename.casefold() == teams_filename.casefold()
+        or PureWindowsPath(filename).is_reserved()
+    ):
+        return "agents.xlsx"
+    return filename
 
 
 def _text_cell(sheet: WriteOnlyWorksheet, value: str):
@@ -91,8 +113,7 @@ def _append_sheet(
 
     headings = []
     for index, value in enumerate(headers, 1):
-        contact_key = value.split(" ", 1)[0].removeprefix("team_")
-        layout = CONTACT_COLUMN_LAYOUT.get(contact_key)
+        layout = CONTACT_COLUMN_LAYOUT.get(value.partition(" (")[0])
         width = max(20, min(42, len(value) + 4))
         if layout is not None:
             width, line_limit = layout
@@ -218,7 +239,6 @@ def build_archive(
     agents: list[AgentInstanceRecord],
     memberships: dict[TeamId, tuple[set[str], int | None]],
     users: dict[str, UserSummary],
-    template_titles: dict[tuple[str, str], str],
     usage: dict[tuple[str, str], MonthlyUsage] | None,
     period: list[datetime],
     since: datetime,
@@ -280,8 +300,7 @@ def build_archive(
         team_id: tuple(_list_cells(parts, admin_columns))
         for team_id, parts in admins_by_team.items()
     }
-    unavailable = t("Label unavailable", "Libellé indisponible")
-    admin_headers = tuple(_list_headers(("admins", "admins_mail"), admin_columns))
+    admin_headers = tuple(_list_headers(tuple(CONTACT_COLUMN_LAYOUT), admin_columns))
 
     def team_rows() -> Iterable[tuple[CellValue, ...]]:
         for item in teams:
@@ -294,54 +313,34 @@ def build_archive(
                 len(agents_by_team[item.id]),
                 _stamp(item.created_at),
                 "equipe",
-                "inscrite",
                 memberships[item.id][1],
                 *_list_cells(agent_lists[item.id], agent_columns),
             )
 
     team_headers = (
-        "equipe",
-        "description",
-        "visibilite",
-        "mode_adhesion",
+        "Team name",
+        "Team description",
+        "Team visibility",
+        "Team joining mode",
         *admin_headers,
-        "nb_lumis",
-        "creee_le",
-        "type_espace",
-        "etat",
-        "nb_membres",
-        *_list_headers(("lumis",), agent_columns),
+        "Number of agents",
+        "Team creation timestamp",
+        "Workspace type",
+        "Number of team members",
+        *_list_headers(("Agent names",), agent_columns),
     )
 
     month_labels = [month.date().isoformat()[:7] for month in period]
     usage_rows = usage or {}
     missing_usage = MonthlyUsage()
-    suspension_names = {
-        SuspensionReason.CAPABILITY_UNAVAILABLE.value: t(
-            "Capability unavailable", "Capacité indisponible"
-        ),
-        SuspensionReason.CAPABILITY_ACCESS_REVOKED.value: t(
-            "Capability access revoked", "Accès à une capacité révoqué"
-        ),
-        SuspensionReason.CAPABILITY_CONFIG_INVALID.value: t(
-            "Invalid capability configuration", "Configuration de capacité invalide"
-        ),
-        SuspensionReason.CAPABILITY_PENDING.value: t(
-            "Capability preparation pending", "Préparation d'une capacité en cours"
-        ),
-    }
 
     def agent_rows() -> Iterable[tuple[CellValue, ...]]:
         for item in agents:
             creator = person(item.created_by) if item.created_by else None
             editor = person(item.updated_by) if item.updated_by else None
             status = "desactive"
-            suspension = None
             if item.is_suspended:
                 status = "suspendu"
-                suspension = suspension_names.get(
-                    item.suspension_reason or "", unavailable
-                )
             elif item.enabled:
                 status = "actif"
             yield (
@@ -356,8 +355,6 @@ def build_archive(
                 _stamp(item.updated_at),
                 item.enabled,
                 memberships[item.team_id][1],
-                suspension,
-                template_titles.get((item.source_runtime_id, item.source_agent_id)),
                 creator.email if creator else None,
                 *team_admin_contacts[item.team_id],
                 *(
@@ -370,21 +367,19 @@ def build_archive(
             )
 
     agent_headers = (
-        "lumi",
-        "equipe",
-        "type_espace",
-        "description",
-        "etat",
-        "cree_par",
-        "cree_le",
-        "maj_par",
-        "maj_le",
-        "agent_actif",
-        "nb_membres",
-        "motif_suspension",
-        "nom_modele",
-        "cree_par_mail",
-        *_list_headers(("team_admins", "team_admins_mail"), admin_columns),
+        "Agent name",
+        "Owning team",
+        "Workspace type",
+        "Agent description",
+        "Agent status",
+        "Creator name",
+        "Agent creation timestamp",
+        "Last editor name",
+        "Last modification timestamp",
+        "Agent enabled",
+        "Number of team members",
+        "Creator email address",
+        *admin_headers,
         *(
             f"{month} {column}"
             for month in month_labels
@@ -444,18 +439,19 @@ def build_archive(
             (
                 t("Usage metrics", "Mesures d'usage"),
                 t(
-                    "Usage comes from retained turn KPIs. A resumed exchange can contribute multiple turns. minutes_calcul sums their recorded durations in minutes.",
-                    "L'usage provient des KPI de tour conservés. Un échange repris peut compter plusieurs tours. minutes_calcul cumule la durée enregistrée de ces tours, en minutes.",
+                    "Usage comes from retained turn KPIs. A resumed exchange can contribute multiple turns. Compute time (minutes) sums their recorded durations in minutes.",
+                    "L'usage provient des KPI de tour conservés. Un échange repris peut compter plusieurs tours. Compute time (minutes) cumule la durée enregistrée de ces tours, en minutes.",
                 ),
             ),
         ),
     )
 
     output = BytesIO()
+    teams_filename = _text(lang, "teams.xlsx", "equipes.xlsx")
     with ZipFile(output, "w") as archive:
         for name, book in (
-            ("equipes.xlsx" if lang == "fr" else "teams.xlsx", teams_book),
-            ("agents.xlsx", agents_book),
+            (teams_filename, teams_book),
+            (_agent_workbook_filename(labels.plural, teams_filename), agents_book),
         ):
             with archive.open(name, "w", force_zip64=True) as entry:
                 book.save(entry)

@@ -5953,8 +5953,11 @@ OpenFGA grants that permission to `compliance_officer` and `platform_admin`.
 Platform administrators can grant and revoke the delegated role through the
 existing platform-role endpoints (see Section 43).
 
-The route returns a non-cacheable ZIP with two XLSX workbooks. The
-authenticated bootstrap projects `compliance_officer` in `platform_roles`
+The route returns a non-cacheable ZIP with two XLSX workbooks. The agent
+workbook takes its filename from `agents_nickname_plural` in lowercase.
+The default filename `agents.xlsx` is used when the label yields an unusable
+name or collides with the teams workbook. The authenticated bootstrap
+projects `compliance_officer` in `platform_roles`
 and reports `compliance_export_available` when ReBAC is enforced. The
 administration page uses both signals. A successful export
 emits `compliance.inventory.exported` with the actor and aggregate counts.
@@ -5965,16 +5968,16 @@ emits `compliance.inventory.exported` with the actor and aggregate counts.
   teams workbook contains one filterable row per team with the team name
   first, its administrators and agent inventory. Both workbooks place each
   administrator name column beside its email column. Agent creators and
-  editors use the same directory for `cree_par` and `maj_par`.
-- Agents use the registered managed instances. `agent_actif` reflects the
-  stored enablement flag. `etat` gives precedence to suspension. A deleted
-  instance leaves the inventory. The agent name comes first. The workbook
-  uses the template's display name and the `cree_le` and `maj_le` aliases.
-  Both workbooks omit internal inventory and account IDs.
+  editors use the same directory for `Creator name` and `Last editor name`.
+- Agents use the registered managed instances. `Agent enabled` reflects the
+  stored enablement flag. `Agent status` gives
+  precedence to suspension. A deleted instance leaves the inventory. The
+  agent name comes first and the workbook includes creation and modification
+  timestamps. Both workbooks omit internal inventory and account IDs.
 - Monthly usage uses `agent.turn_completed` in the active KPI store, grouped
   by managed instance ID. The agent workbook has one filterable row per
-  instance. Each month contributes usage columns, named with the month before
-  the measure, for example `2026-10 tokens`. Use `months` for
+  instance. Each month contributes five usage columns, named with the month
+  before the measure, for example `2026-10 Tokens used`. Use `months` for
   1 through 12 completed calendar months, or pass `since` and `until` together
   for a custom period. With no parameters the period has 12 completed months.
   Custom dates follow Europe/Paris and include both selected days. Use `until=now`
@@ -5983,10 +5986,10 @@ emits `compliance.inventory.exported` with the actor and aggregate counts.
   time, the exact inclusive start and exclusive end, and the source of the usage
   data. An export above 100,000 agent-month combinations or Excel's column limit
   returns 413.
-  `conversations` and `utilisateurs` count distinct observed session and
-  account IDs. `tours` counts recorded KPI events, including the segments
-  of a resumed exchange. `tokens` sums input and output tokens.
-  `minutes_calcul` sums the recorded duration of the KPI events, in minutes.
-  The SQL aliases are stable in both workbook languages. Missing coverage remains
+  `Conversations` and `Unique users` count distinct observed session and
+  account IDs. `Conversation turns` counts recorded KPI events, including the
+  segments of a resumed exchange. `Tokens used` sums input and output tokens.
+  `Compute time (minutes)` sums the recorded duration of the KPI events.
+  Both workbooks use English inventory headers. Missing coverage remains
   blank. OpenSearch estimates distinct counts and PostgreSQL counts known IDs
   exactly. KPI outages leave the inventory available and mark usage unavailable.

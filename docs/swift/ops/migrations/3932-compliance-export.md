@@ -24,7 +24,7 @@ control plane that reads the latest model, ensure the new model remains the
 latest throughout the rollout. Pin the new ID if older replicas can still
 publish models to the shared store. With `sync_schema_on_init: true`, each new
 control-plane replica publishes and selects its bundled model at startup.
-The export uses the existing runtime catalogues and KPI store.
+The export uses the existing KPI store.
 
 ## Upgrade
 
@@ -39,9 +39,11 @@ Grant `compliance_officer` to a test user. Confirm Administration opens
 Compliance, the ZIP contains two workbooks with one filterable data worksheet each,
 and other administrative pages remain restricted. Check that the team and
 agent names are in the first column and that each entity has one row. Download
-a custom period ending now and check the monthly columns and the cutoff in the
-agent workbook's **About** worksheet. Revoke the role and check the direct
-export returns 403.
+with a custom plural agent label and check that the corresponding workbook
+filename uses that label in lowercase. Download a custom period ending now
+and check the English inventory headers, the five usage columns per month,
+and the cutoff in the agent workbook's **About** worksheet. Revoke the role
+and check the direct export returns 403.
 
 ## Rollback
 
@@ -53,4 +55,4 @@ is involved.
 ## Limitations
 
 Monthly activity follows the configured KPI store and its retained coverage.
-The workbooks use directory names and the agent template title where available.
+The workbooks use names and email addresses from the selected directory.
