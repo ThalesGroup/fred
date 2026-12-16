@@ -402,3 +402,80 @@ fn a_phase_moved_into_another_becomes_an_activity_without_phase_order() {
         ]
     );
 }
+
+#[test]
+fn each_fixed_reference_says_itself_in_a_sentence() {
+    let (out, _) = edited(json!([{"op": "remove", "path": "phases.memo"}]));
+    let said: Vec<&str> = out
+        .changes
+        .references
+        .iter()
+        .map(|r| r.summary.as_str())
+        .collect();
+    assert_eq!(
+        said,
+        [
+            "checkpoint «Comité» no longer decides on «Mémoire».",
+            "activity 4.1 «Déposer» no longer works from «Mémoire technique».",
+            "«Mémoire technique» is no longer presented to checkpoint «Comité».",
+            "«Mémoire technique» is no longer a final deliverable of the process.",
+        ]
+    );
+    let (out, _) = edited(json!([{"op": "remove", "path": "phases.planning"}]));
+    assert_eq!(
+        out.changes.references[0].summary,
+        "phase 2 «Mémoire» now comes after «Go» instead of «Organisation»."
+    );
+}
+
+#[test]
+fn a_list_emptied_by_a_move_or_a_removal_disappears() {
+    let (out, def) = edited(json!([{
+        "op": "move", "path": "phases.pricing.activities.price", "to": "phases.memo.activities"
+    }]));
+    assert!(!out.yaml.contains("activities: []"), "{}", out.yaml);
+    assert!(def.phase("pricing").unwrap().is_leaf());
+    let (out, _) = edited(json!([
+        {"op": "remove", "path": "phases.memo.checkpoints.memo_review"}
+    ]));
+    assert!(!out.yaml.contains("checkpoints: []"), "{}", out.yaml);
+}
+
+#[test]
+fn a_checkpoint_nothing_comes_after_is_said_to_hold_nothing_back() {
+    // Added after a phase without the phases after it waiting for it.
+    let (out, _) = edited(json!([{"op": "add", "path": "checkpoints", "value": {
+        "key": "planning_go", "name": "Revue d'organisation", "needs": ["planning"]
+    }}]));
+    let warning = out
+        .report
+        .diagnostics
+        .iter()
+        .find(|d| d.rule == "checkpoint_locks_nothing")
+        .unwrap();
+    assert_eq!(warning.path, "checkpoints[2]");
+    assert!(
+        warning.message.contains("`memo`, `pricing`"),
+        "{}",
+        warning.message
+    );
+    // Once they need it, it holds them back.
+    let fixed = apply_operations(
+        &out.yaml,
+        ProcessScope::Team,
+        &serde_json::from_value::<Vec<ProcessOperation>>(json!([
+            {"op": "set", "path": "phases.memo.needs", "value": ["planning_go"]},
+            {"op": "set", "path": "phases.pricing.needs", "value": ["planning_go"]}
+        ]))
+        .unwrap(),
+    )
+    .unwrap();
+    assert!(fixed.report.is_valid(), "{:?}", fixed.report.diagnostics);
+    assert!(
+        fixed
+            .report
+            .diagnostics
+            .iter()
+            .all(|d| d.rule != "checkpoint_locks_nothing")
+    );
+}

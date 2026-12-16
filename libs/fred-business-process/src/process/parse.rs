@@ -1228,6 +1228,37 @@ impl Checker<'_> {
                 );
             }
         }
+        // A checkpoint holds back the work after it: work beside it that still comes
+        // after what it decides on directly, while nothing comes after it, goes on
+        // whatever the decision.
+        for checkpoint in tree.checkpoints() {
+            let beside: Vec<&Work> = match checkpoint.parent() {
+                None => def.phases.iter().map(|phase| &phase.work).collect(),
+                Some(parent) => parent.activities.iter().map(|a| &a.work).collect(),
+            };
+            if beside
+                .iter()
+                .any(|work| work.needs.contains(&checkpoint.key))
+            {
+                continue;
+            }
+            let bypassing: Vec<String> = beside
+                .iter()
+                .filter(|work| work.needs.iter().any(|n| checkpoint.needs.contains(n)))
+                .map(|work| format!("`{}`", work.key))
+                .collect();
+            if !bypassing.is_empty() {
+                self.warn(
+                    checkpoint.path.clone(),
+                    "checkpoint_locks_nothing",
+                    format!(
+                        "Nothing comes after checkpoint `{key}`, and {} still come after the work it decides on: its decision holds nothing back. If they wait for it, have them need `{key}` instead.",
+                        bypassing.join(", "),
+                        key = checkpoint.key,
+                    ),
+                );
+            }
+        }
         let mut optional_inputs = BTreeMap::new();
         for item in tree.leaves() {
             let at = item.path();

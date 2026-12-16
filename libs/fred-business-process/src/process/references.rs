@@ -33,6 +33,8 @@ pub struct ReferenceChange {
     /// For `needs_repointed`: what it comes after now, by name.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub now: Vec<String>,
+    /// The change in one sentence, to tell the person.
+    pub summary: String,
 }
 
 /// A fixed reference, its holder and new targets by key until the edit ends.
@@ -377,30 +379,59 @@ fn rewrite(
 /// The fixed references, by name and number in the edited draft.
 pub(super) fn describe(fixed: Vec<Fixed>, def: Option<&ProcessDefinition>) -> Vec<ReferenceChange> {
     let tree = def.map(ProcessDefinition::tree);
-    let name = |key: &str| -> (String, Option<String>) {
+    // Its name, its number, and how a sentence designates it.
+    let element = |key: &str| -> (String, Option<String>, String) {
         let found = tree
             .as_ref()
             .and_then(|tree| match (tree.item(key), tree.checkpoint(key)) {
-                (Some(item), _) => Some((item.work.name.clone(), Some(item.number()))),
-                (None, Some(checkpoint)) => Some((checkpoint.name.clone(), None)),
+                (Some(item), _) => {
+                    let kind = if item.is_phase() { "phase" } else { "activity" };
+                    let (name, number) = (item.work.name.clone(), item.number());
+                    let label = format!("{kind} {number} «{name}»");
+                    Some((name, Some(number), label))
+                }
+                (None, Some(checkpoint)) => {
+                    let label = format!("checkpoint «{}»", checkpoint.name);
+                    Some((checkpoint.name.clone(), None, label))
+                }
                 (None, None) => None,
             });
-        found.unwrap_or_else(|| (key.to_owned(), None))
+        found.unwrap_or_else(|| (key.to_owned(), None, format!("«{key}»")))
     };
     fixed
         .into_iter()
         .map(|fixed| {
-            let (holder, position) = match &fixed.holder {
-                Some(key) => name(key),
-                None => (def.map_or_else(String::new, |d| d.name.clone()), None),
+            let (holder, position, label) = match &fixed.holder {
+                Some(key) => element(key),
+                None => {
+                    let name = def.map_or_else(String::new, |d| d.name.clone());
+                    (name, None, "the process".into())
+                }
+            };
+            let now: Vec<String> = fixed.now.iter().map(|key| element(key).0).collect();
+            let reference = fixed.reference;
+            let summary = match (fixed.kind, fixed.field) {
+                ("needs_repointed", _) => format!(
+                    "{label} now comes after «{}» instead of «{reference}».",
+                    now.join("», «")
+                ),
+                (_, "needs") if label.starts_with("checkpoint") => {
+                    format!("{label} no longer decides on «{reference}».")
+                }
+                (_, "needs") => format!("{label} no longer comes after «{reference}»."),
+                (_, "inputs") => format!("{label} no longer works from «{reference}»."),
+                (_, "updates") => format!("{label} no longer revises «{reference}»."),
+                (_, "requires") => format!("«{reference}» is no longer presented to {label}."),
+                _ => format!("«{reference}» is no longer a final deliverable of the process."),
             };
             ReferenceChange {
                 kind: fixed.kind.into(),
                 field: fixed.field.into(),
                 holder,
                 position,
-                reference: fixed.reference,
-                now: fixed.now.iter().map(|key| name(key).0).collect(),
+                reference,
+                now,
+                summary,
             }
         })
         .collect()

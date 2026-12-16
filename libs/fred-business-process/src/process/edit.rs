@@ -367,6 +367,23 @@ fn edit_error(error: impl std::fmt::Display, path: &str) -> EditRefusal {
     refusal("invalid_operation", path, error.to_string())
 }
 
+/// Removes a list of activities, checkpoints or deliverables left empty: the work
+/// reads the same without it.
+fn drop_emptied(doc: &mut Document, list: &Path) -> Result<(), oneyaml::EditError> {
+    let structural = matches!(
+        list.segments().last(),
+        Some(PathSegment::Key(field)) if ["activities", "checkpoints", "deliverables"].contains(&field.as_str())
+    );
+    let empty = doc
+        .get_path(list)
+        .and_then(NodeRef::as_sequence)
+        .is_some_and(|seq| seq.is_empty());
+    if structural && empty {
+        drop(doc.remove_path(list)?);
+    }
+    Ok(())
+}
+
 fn apply_one(
     doc: &mut Document,
     operation: &ProcessOperation,
@@ -433,6 +450,9 @@ fn apply_one(
             let before = references::definition_of(doc);
             // The removed entry and its comments are dropped on purpose.
             drop(doc.remove_path(&target).map_err(|e| edit_error(e, path))?);
+            let mut list = target.clone();
+            list.pop();
+            drop_emptied(doc, &list).map_err(|e| edit_error(e, path))?;
             if let Some(before) = before {
                 references::after_removal(doc, &before, fixed).map_err(|e| edit_error(e, path))?;
             }
@@ -467,6 +487,9 @@ fn apply_one(
             // Item names stay valid after the removal; positions are read after it.
             let destination_text = destination.to_string();
             let removed = doc.remove_path(&source).map_err(|e| edit_error(e, path))?;
+            if from != destination {
+                drop_emptied(doc, &from).map_err(|e| edit_error(e, path))?;
+            }
             let index = list_index(doc, &destination, before.as_deref(), &destination_text)?;
             doc.get_path_mut(&destination)
                 .map_err(|e| edit_error(e, path))?
