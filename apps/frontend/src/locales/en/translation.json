@@ -8929,7 +8929,8 @@
         "none": "Nobody",
         "edit": "Edit roles",
         "close": "Close",
-        "showAll": "See roles",
+        "more_one": "+{{count}} role",
+        "more_other": "+{{count}} roles",
         "guidance": "Guidance for role {{role}}"
       },
       "assistant": {

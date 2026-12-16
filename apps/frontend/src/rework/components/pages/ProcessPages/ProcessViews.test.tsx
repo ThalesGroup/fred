@@ -396,7 +396,7 @@ it("is read-only without role editing and hides the launch of an agent without i
   expect(container.querySelector('button[aria-label^="rework.processes.roles.add"]')).toBeNull();
   // Every role fits on its line: a reader has nothing more to open.
   expect(buttonWithText("rework.processes.roles.edit")).toBeUndefined();
-  expect(buttonWithText("rework.processes.roles.showAll")).toBeUndefined();
+  expect(container.textContent).not.toContain("rework.processes.roles.more");
   act(() => container.querySelector<HTMLButtonElement>('button[aria-label^="2.1 Rédiger le mémoire, "]')!.click());
   const chats = [...container.querySelectorAll<HTMLButtonElement>("button")].filter((button) =>
     button.getAttribute("aria-label")?.startsWith("rework.agentCard.chat · "),
@@ -880,24 +880,23 @@ it("opens a role's guidance from a button beside its dropdown, and none for a ro
   expect(dialog.textContent).toContain("Owns the capture plan.");
 });
 
-it("keeps the roles on one line, hiding those that do not fit and offering them all", () => {
-  // The line is 100px wide; each role label 60px: only the first fits whole.
+it("keeps the roles on one line, counting those wrapped out of sight and offering them all", () => {
+  // The first role holds the line; every other one wraps below it, out of sight.
   const rect = vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
-    const box = (left: number, width: number) =>
-      ({
-        left,
-        right: left + width,
-        top: 0,
-        bottom: 0,
-        width,
-        height: 0,
-        x: left,
-        y: 0,
-        toJSON: () => ({}),
-      }) as DOMRect;
-    if (this.hasAttribute("data-roles-line") || this.getAttribute("role") === "group") return box(0, 100);
-    if (this.parentElement?.getAttribute("role") !== "group") return box(0, 0);
-    return box([...this.parentElement.children].indexOf(this) * 70, 60);
+    const index =
+      this.parentElement?.getAttribute("role") === "group" ? [...this.parentElement.children].indexOf(this) : 0;
+    const top = index > 0 ? 40 : 0;
+    return {
+      left: 0,
+      right: 60,
+      top,
+      bottom: top + 32,
+      width: 60,
+      height: 32,
+      x: 0,
+      y: top,
+      toJSON: () => ({}),
+    } as DOMRect;
   });
   try {
     act(() =>
@@ -918,10 +917,12 @@ it("keeps the roles on one line, hiding those that do not fit and offering them 
     expect(tags.length).toBeGreaterThan(1);
     expect(tags[0].getAttribute("aria-hidden")).not.toBe("true");
     expect(tags.slice(1).every((tag) => tag.getAttribute("aria-hidden") === "true")).toBe(true);
-    // A reader opens them all, read only.
-    // The list stops at the last role shown: the button follows it, with no gap.
-    expect(container.querySelector<HTMLElement>('[role="group"]')!.style.maxWidth).toBe("60px");
-    act(() => buttonWithText("rework.processes.roles.showAll")!.click());
+    // The way to all of them says how many are out of sight; a reader opens them read only.
+    const more = [...container.querySelectorAll<HTMLButtonElement>("button")].find((button) =>
+      button.textContent?.includes("rework.processes.roles.more"),
+    );
+    expect(more).toBeDefined();
+    act(() => more!.click());
     const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
     expect(dialog.textContent).toContain("rework.processes.roles.title");
   } finally {

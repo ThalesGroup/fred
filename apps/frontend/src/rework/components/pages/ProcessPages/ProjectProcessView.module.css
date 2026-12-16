@@ -89,8 +89,9 @@
   white-space: nowrap;
 }
 
-/* Roles as small labels on one line, never wrapping: the card keeps its height. Those
-   that do not fit whole are hidden, and the line ends on the way to all of them. */
+/* Roles as small labels on one line: the card keeps its height. The list wraps those
+   that do not fit whole onto lines cut out of sight, and the way to all of them follows
+   it, pushed to the end of the card when the roles fill it. */
 .rolesLine {
   display: flex;
   align-items: center;
@@ -102,8 +103,10 @@
 .roles {
   display: flex;
   flex: 0 1 auto;
-  gap: var(--spacing-m);
+  flex-wrap: wrap;
+  gap: 0 var(--spacing-m);
   min-width: 0;
+  height: calc(var(--font-label-small-line-height) + var(--font-label-medium-line-height));
   overflow: hidden;
 }
 

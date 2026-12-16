@@ -276,41 +276,25 @@ export function ProjectProcessView({
   const deciding = decidingRoles(definition);
   const editing = readOnly ? undefined : roleEditing;
   const [editingRoles, setEditingRoles] = useState(false);
-  // The roles stand on one line, so the card never grows: those that do not fit whole
-  // are hidden, and the line ends on the way to all of them, right after the last one
-  // shown. Hidden ones keep their place, so the measure never depends on what it hides.
-  const rolesLine = useRef<HTMLDivElement | null>(null);
+  // The roles stand on one line, so the card never grows: the line wraps those that do
+  // not fit whole out of sight, and only counts them here, for the way to all of them.
   const rolesRow = useRef<HTMLDivElement | null>(null);
-  const [rolesFit, setRolesFit] = useState<{ count: number; width?: number }>({ count: Number.POSITIVE_INFINITY });
-  const fittingRoles = rolesFit.count;
-  const rolesOverflow = fittingRoles < definition.roles.length;
+  const [hiddenRoles, setHiddenRoles] = useState(0);
   useLayoutEffect(() => {
-    const line = rolesLine.current;
     const row = rolesRow.current;
-    if (!line || !row) return;
-    const measure = () => {
-      // The room left by the button at the end of the line, when it shows.
-      const button = row.nextElementSibling;
-      const gap = parseFloat(getComputedStyle(line).columnGap) || 0;
-      const end = line.getBoundingClientRect().right - (button ? button.getBoundingClientRect().width + gap : 0);
+    if (!row) return;
+    const count = () => {
       const tags = [...row.children];
-      const over = tags.findIndex((tag) => tag.getBoundingClientRect().right > end + 0.5);
-      const next =
-        over < 0
-          ? { count: Number.POSITIVE_INFINITY }
-          : {
-              count: over,
-              width: over > 0 ? tags[over - 1].getBoundingClientRect().right - row.getBoundingClientRect().left : 0,
-            };
-      setRolesFit((current) => (current.count === next.count && current.width === next.width ? current : next));
+      const top = tags[0]?.getBoundingClientRect().top ?? 0;
+      setHiddenRoles(tags.filter((tag) => tag.getBoundingClientRect().top > top + 0.5).length);
     };
-    measure();
+    count();
     if (typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(measure);
-    observer.observe(line);
+    const observer = new ResizeObserver(count);
+    observer.observe(row);
+    for (const tag of row.children) observer.observe(tag);
     return () => observer.disconnect();
-    // Measured again once the button shows or goes, which changes the room.
-  }, [definition.roles, roleAssignments, rolesOverflow]);
+  }, [definition.roles, roleAssignments]);
   const holders = (key: string) => roleAssignments[key] ?? [];
   // A decision waits while its role has no member: it says so, with a way to assign.
   const unassigned = (key: string | null | undefined) =>
@@ -800,11 +784,10 @@ export function ProjectProcessView({
               />
             </span>
             {definition.roles.length > 0 && (
-              <div ref={rolesLine} className={styles.rolesLine} data-roles-line>
+              <div className={styles.rolesLine}>
                 <div
                   ref={rolesRow}
                   className={styles.roles}
-                  style={rolesFit.width === undefined ? undefined : { maxWidth: rolesFit.width }}
                   role="group"
                   aria-label={t("rework.processes.roles.title")}
                 >
@@ -815,20 +798,33 @@ export function ProjectProcessView({
                       decides={deciding.has(role.key)}
                       ids={holders(role.key)}
                       personName={personName}
-                      hidden={index >= fittingRoles}
+                      hidden={index >= definition.roles.length - hiddenRoles}
                     />
                   ))}
                 </div>
-                {(editing || rolesOverflow) && (
-                  <IconButton
-                    variant="icon"
-                    size="medium"
+                {hiddenRoles > 0 ? (
+                  <Button
+                    size="small"
                     color="primary"
+                    variant="text"
                     className={styles.rolesMore}
                     icon={{ category: "outlined", type: "group" }}
-                    title={t(editing ? "rework.processes.roles.edit" : "rework.processes.roles.showAll")}
                     onClick={() => setEditingRoles(true)}
-                  />
+                  >
+                    {t("rework.processes.roles.more", { count: hiddenRoles })}
+                  </Button>
+                ) : (
+                  editing && (
+                    <IconButton
+                      variant="icon"
+                      size="medium"
+                      color="primary"
+                      className={styles.rolesMore}
+                      icon={{ category: "outlined", type: "group" }}
+                      title={t("rework.processes.roles.edit")}
+                      onClick={() => setEditingRoles(true)}
+                    />
+                  )
                 )}
               </div>
             )}
