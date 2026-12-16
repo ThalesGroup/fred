@@ -3219,7 +3219,7 @@ it.each(["10", "-10"])("offers numeric prompt %s only through the slash menu", a
 });
 
 describe("standalone conversation actions", () => {
-  it.each(["new", "clear"])("dispatches /%s without waiting on catalogs or sending a turn", (action) => {
+  it.each(["new", "clear", "fork"])("dispatches /%s without waiting on catalogs or sending a turn", (action) => {
     commandsFetching = true;
     act(() => root.render(<Host actionsEnabled />));
     act(() => setHostInput(`  /${action}  `));
@@ -3230,7 +3230,7 @@ describe("standalone conversation actions", () => {
     expect(fetchPrompt).not.toHaveBeenCalled();
   });
 
-  it.each(["$new", "$clear", "/new please", "please /clear", "/fork"])(
+  it.each(["$new", "$clear", "$fork", "/new please", "please /clear", "/fork please", "please /fork"])(
     "keeps %s out of conversation actions",
     (draft) => {
       act(() => root.render(<Host actionsEnabled />));
@@ -3249,7 +3249,7 @@ describe("standalone conversation actions", () => {
       renders[renders.length - 1].trigger.onQueryChange("", { start: draft.length - 1, end: draft.length });
     });
     const actions = renders[renders.length - 1].menu?.entries.filter((entry) => entry.kind === "action") ?? [];
-    expect(actions.map((entry) => entry.command)).toEqual(draft === "/" ? ["new", "clear"] : []);
+    expect(actions.map((entry) => entry.command)).toEqual(draft === "/" ? ["new", "clear", "fork"] : []);
     if (draft === "/") {
       const entries = renders[renders.length - 1].menu!.entries;
       act(() => renders[renders.length - 1].menu!.onActivate(entries.findIndex((entry) => entry.command === "clear")));
@@ -3258,10 +3258,10 @@ describe("standalone conversation actions", () => {
     }
   });
 
-  it("resolves a dollar homonym as a prompt", async () => {
-    listResult = { data: [promptSummaryFixture({ prompt_id: "p-summary", logical_name: "clear" })] };
+  it.each(["clear", "fork"])("resolves dollar homonym %s as a prompt", async (command) => {
+    listResult = { data: [promptSummaryFixture({ prompt_id: "p-summary", logical_name: command })] };
     act(() => root.render(<Host actionsEnabled />));
-    act(() => setHostInput("$clear"));
+    act(() => setHostInput(`$${command}`));
     await act(async () => renders[renders.length - 1].submit());
     expect(onChatAction).not.toHaveBeenCalled();
     expect(onRunCommand).toHaveBeenCalledOnce();
@@ -3294,11 +3294,11 @@ it.each(["ctrlKey", "altKey", "metaKey", "shiftKey", "isComposing"])("does not r
   expect(onSend).not.toHaveBeenCalled();
 });
 
-it("keeps a dollar skill homonym invocable", () => {
-  skillCatalog = { supported: true, skills: [{ name: "clear", description: "Clear skill" }] };
+it.each(["clear", "fork"])("keeps dollar skill homonym %s invocable", (command) => {
+  skillCatalog = { supported: true, skills: [{ name: command, description: "Homonym skill" }] };
   act(() => root.render(<Host actionsEnabled skillsEnabled />));
-  act(() => setHostInput("$clear "));
+  act(() => setHostInput(`$${command} `));
   act(() => renders[renders.length - 1].submit());
   expect(onChatAction).not.toHaveBeenCalled();
-  expect(onRunSkill).toHaveBeenCalledWith(expect.objectContaining({ text: "$clear " }));
+  expect(onRunSkill).toHaveBeenCalledWith(expect.objectContaining({ text: `$${command} ` }));
 });

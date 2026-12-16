@@ -820,12 +820,16 @@ function ManagedChatContent({
     hitlHoldsComposer(chat.pendingHitl, chat.sessionId) ||
     (chat.sessionId !== null && chat.resumingAgentQuestionSessionId === chat.sessionId);
   const composerControlsDisabled =
+    chat.forkQueued ||
+    chat.forkBusy ||
     chat.executionDisabled ||
     chat.waitResponse ||
     chat.isLoadingHistory ||
     (chat.sessionId !== null && chat.isHydratingAttachments) ||
     awaitingHumanAnswer;
   const composerInputDisabled =
+    chat.forkQueued ||
+    chat.forkBusy ||
     chat.executionDisabled ||
     chat.isLoadingHistory ||
     (chat.sessionId !== null && chat.isHydratingAttachments) ||
@@ -846,7 +850,12 @@ function ManagedChatContent({
   const commands = useComposerCommands({
     enabled: !chat.executionDisabled,
     onChatAction: (action) => {
-      if (composerSendDisabled || tourBlocksSend || chat.waitResponse) return;
+      if (composerSendDisabled || tourBlocksSend) return;
+      if (action === "fork") {
+        chat.requestFork();
+        return;
+      }
+      if (chat.waitResponse) return;
       if (action === "new" || !chat.sessionId) chat.startNewConversation();
       else
         deleteConversation(
@@ -980,6 +989,7 @@ function ManagedChatContent({
     chat.modelPreparationPending;
   const composer = (
     <>
+      {chat.forkQueued && <ServiceNotice color="info" title={t("chatbot.fork.queued")} />}
       {chat.modelPreparationError && !chat.executionDisabled && (
         <div className={styles.modelPreparationNotice}>
           <ServiceNotice
@@ -997,7 +1007,9 @@ function ManagedChatContent({
         onSend={() => {
           if (!tourBlocksSend) commands.submit();
         }}
-        onInterrupt={chat.waitResponse && !chat.waitingForContentExplanation ? chat.handleAbort : undefined}
+        onInterrupt={
+          chat.forkQueued || (chat.waitResponse && !chat.waitingForContentExplanation) ? chat.handleAbort : undefined
+        }
         placeholder={
           chat.isReadOnly
             ? t("chatbot.readOnlyComposerPlaceholder")

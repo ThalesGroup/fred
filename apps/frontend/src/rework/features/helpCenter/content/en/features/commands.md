@@ -19,12 +19,13 @@ framed search.
 
 When the input contains only a slash command, the **Commands** group offers:
 
+- `/fork`: branch from the latest reply. During a response, wait for that turn and earlier queued messages, including any question requiring your answer. Stop or leaving the conversation cancels the request. If the latest reply cannot be branched, an error is shown; an older reply is never selected automatically.
 - `/new`: start a fresh conversation with the same agent. The previous conversation stays in history.
 - `/clear`: after confirmation, delete the current conversation and start a fresh one with the same agent. Deletion follows the existing retention and consent policy; it does not promise immediate physical erasure.
 
 Selecting an action with Enter, Tab or a click runs it directly. You can also send
 its exact name alone. Added text or an inline command does not run an action.
-`$new` and `$clear` remain prompt or skill names. Use `$` to invoke a prompt or
+`$new`, `$clear` and `$fork` remain prompt or skill names. Use `$` to invoke a prompt or
 skill with one of these names on its own. Cancelling deletion keeps the conversation;
 if deletion fails, an error is shown and the conversation stays open.
 

@@ -1040,6 +1040,8 @@
   },
   "chatbot": {
     "fork": {
+      "queued": "Branching will start after the current turn and earlier queued messages finish. Stop cancels this request.",
+      "latestUnavailable": "The latest reply is unavailable for branching. No branch was created.",
       "conversation": "Branched conversation",
       "action": "Branch from this reply",
       "pending": "Preparing conversation…",
@@ -1082,6 +1084,7 @@
     },
     "commandMenu": {
       "actions": {
+        "fork": "Branch from the latest reply",
         "new": "Start a new conversation with this agent",
         "clear": "Delete this conversation and start a new one"
       },

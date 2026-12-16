@@ -19,12 +19,13 @@ résumé, une recherche cadrée.
 
 Lorsque le champ contient seulement une commande slash, le groupe **Commandes** propose :
 
+- `/fork` : bifurquer depuis la dernière réponse. Pendant une réponse, attendre ce tour et les messages déjà en attente, y compris les questions auxquelles vous devez répondre. Arrêter ou quitter la conversation annule la demande. Si la dernière réponse ne permet pas de bifurquer, une erreur s'affiche ; aucune réponse plus ancienne n'est sélectionnée automatiquement.
 - `/new` : démarrer une conversation vierge avec le même agent. La précédente reste dans l'historique.
 - `/clear` : après confirmation, supprimer la conversation courante et en démarrer une nouvelle avec le même agent. La suppression suit la politique existante de conservation et de consentement ; elle ne garantit pas un effacement physique immédiat.
 
 Sélectionner une action avec Entrée, Tab ou un clic l'exécute directement. Vous pouvez
 aussi envoyer son nom exact seul. Du texte ajouté ou une commande au milieu d'un
-message ne déclenche pas d'action. `$new` et `$clear` restent des noms de prompts
+message ne déclenche pas d'action. `$new`, `$clear` et `$fork` restent des noms de prompts
 ou de compétences. Utilisez `$` pour invoquer seul un prompt ou une compétence
 portant l'un de ces noms. Annuler la suppression conserve la conversation ;
 si elle échoue, une erreur s'affiche et la conversation reste ouverte.
