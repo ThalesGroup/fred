@@ -147,14 +147,14 @@ export function ProcessAgentCard({ agent, onChat }: { agent: ResolvedProcessAgen
 }
 
 /**
- * The guidance of a process, group, phase, activity or checkpoint: the full know-how
- * in Markdown, closed until asked for so cards stay short. Nothing without guidance.
+ * The guidance of a process, phase, activity or checkpoint: the full know-how in
+ * Markdown, closed until asked for so cards stay short. Nothing without guidance.
  */
-export function ProcessGuidance({ text, title }: { text?: string | null; title?: string }) {
+export function ProcessGuidance({ text }: { text?: string | null }) {
   const { t } = useTranslation();
   if (!text?.trim()) return null;
   return (
-    <ExpandableInfoContainer color="neutral" icon="notes" title={title ?? t("rework.processes.project.guidance")}>
+    <ExpandableInfoContainer color="neutral" icon="notes" title={t("rework.processes.project.guidance")}>
       <MarkdownRenderer text={text} compact linksInNewTab externalImagesAsLinks />
     </ExpandableInfoContainer>
   );

@@ -225,17 +225,13 @@ export const DEMO_VIEW_STATE: ProcessViewState = {
   },
 };
 
-// A group framing two phases and the checkpoint between them, numbered 2, 2.1 and 2.2;
-// a phase with activities in sequence, and one holding activities of its own.
-export const GROUPED_EXAMPLE_YAML = `schema: 2
-key: grouped
-name: Grouped
+// A phase with activities in sequence, one holding activities of its own, and phases
+// without activities between checkpoints.
+export const ACTIVITY_CARDS_EXAMPLE_YAML = `schema: 2
+key: activity_cards
+name: Activity cards
 roles:
   - { key: lead, name: Lead }
-groups:
-  - key: prepare
-    name: Prepare bid
-    guidance: One team, one baseline.
 phases:
   - key: qualify
     name: Qualify
@@ -245,7 +241,6 @@ phases:
       - { key: brief, name: Brief }
   - key: baseline
     name: Baseline
-    group: prepare
     needs: [go]
     activities:
       - key: solution
@@ -255,7 +250,6 @@ phases:
           - { key: costing, name: Costing, needs: [architecture], guidance: Price from the baseline. }
   - key: define
     name: Define
-    group: prepare
     needs: [bko]
     deliverables: [{ key: offer, name: Offer }]
   - key: submit

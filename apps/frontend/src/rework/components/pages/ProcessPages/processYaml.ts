@@ -98,18 +98,6 @@ export interface ProcessActivity extends ProcessWork {
 
 export interface ProcessPhase extends ProcessWork {
   optional: boolean;
-  /** The key of the group it belongs to. */
-  group?: string;
-}
-
-/** A named frame around phases that follow one another: it numbers them (group 3,
- *  phases 3.1 and 3.2) and guides them; it orders nothing, `needs` alone does. */
-export interface ProcessGroup {
-  key: string;
-  name: string;
-  description?: string;
-  /** Markdown: what applies to all its phases. */
-  guidance?: string;
 }
 
 export interface ProcessCompletion {
@@ -127,7 +115,6 @@ export interface ProcessDefinition {
   roles: ProcessRole[];
   expected: ProcessExpectedDocument[];
   agents: ProcessAgentSpec[];
-  groups: ProcessGroup[];
   phases: ProcessPhase[];
   checkpoints: ProcessCheckpoint[];
   completion?: ProcessCompletion;
@@ -195,7 +182,7 @@ function toActivity(value: unknown): ProcessActivity {
 
 function toPhase(value: unknown): ProcessPhase {
   const { key, name, item } = named(value);
-  return { ...toWork(item, key, name), optional: item.optional === true, group: asText(item.group) };
+  return { ...toWork(item, key, name), optional: item.optional === true };
 }
 
 function toCheckpoint(value: unknown): ProcessCheckpoint {
@@ -261,15 +248,6 @@ export function parseProcessYaml(text: string): ProcessParseResult {
           knowledge: asText(agent.item.knowledge),
         };
       }),
-      groups: asList(data.groups).map((entry) => {
-        const group = named(entry);
-        return {
-          key: group.key,
-          name: group.name,
-          description: asText(group.item.description),
-          guidance: asText(group.item.guidance),
-        };
-      }),
       phases: asList(data.phases).map(toPhase),
       checkpoints: asList(data.checkpoints).map(toCheckpoint),
       completion: completion && {
@@ -280,88 +258,10 @@ export function parseProcessYaml(text: string): ProcessParseResult {
   };
 }
 
-/** A group where the process places it: its number, its phases in process order, and
- *  the checkpoints standing inside its frame (after one of its phases and before another). */
-export interface ProcessGroupItem {
-  group: ProcessGroup;
-  number: string;
-  phases: ProcessPhase[];
-  checkpoints: ProcessCheckpoint[];
-}
-
-/** A step of the flow: a phase, a checkpoint between phases, or a group framing its
- *  phases and the checkpoints between them, laid out in columns of their own. */
+/** A step of the flow: a phase, or a checkpoint between phases. */
 export type ProcessStep =
   | { kind: "phase"; key: string; phase: ProcessPhase }
-  | { kind: "checkpoint"; key: string; checkpoint: ProcessCheckpoint }
-  | { kind: "group"; key: string; group: ProcessGroupItem; columns: ProcessStep[][] };
-
-/** What each phase and checkpoint comes after through `needs`, directly or not. */
-function upstreamOf(definition: ProcessDefinition): Map<string, Set<string>> {
-  const needs = new Map<string, string[]>([
-    ...definition.phases.map((phase) => [phase.key, phase.needs] as const),
-    ...definition.checkpoints.map((checkpoint) => [checkpoint.key, checkpoint.needs] as const),
-  ]);
-  const upstream = new Map<string, Set<string>>();
-  for (const key of needs.keys()) {
-    const found = new Set<string>();
-    const frontier = [key];
-    while (frontier.length > 0) {
-      for (const need of needs.get(frontier.pop()!) ?? []) {
-        if (!found.has(need)) {
-          found.add(need);
-          frontier.push(need);
-        }
-      }
-    }
-    found.delete(key);
-    upstream.set(key, found);
-  }
-  return upstream;
-}
-
-/**
- * Phase numbers and the groups that hold phases, numbered as the server numbers them:
- * in YAML order, a phase or a group takes the next top-level number, a group where its
- * first phase stands, and its phases the level below. A checkpoint after one of its
- * phases and before another stands inside it.
- */
-function numbering(definition: ProcessDefinition) {
-  const groups: ProcessGroupItem[] = [];
-  const phaseNumber = new Map<string, string>();
-  let top = 0;
-  for (const phase of definition.phases) {
-    const group = definition.groups.find((item) => item.key === phase.group);
-    if (!group) {
-      top += 1;
-      phaseNumber.set(phase.key, `${top}`);
-      continue;
-    }
-    let item = groups.find((entry) => entry.group.key === group.key);
-    if (!item) {
-      top += 1;
-      item = { group, number: `${top}`, phases: [], checkpoints: [] };
-      groups.push(item);
-    }
-    item.phases.push(phase);
-    phaseNumber.set(phase.key, `${item.number}.${item.phases.length}`);
-  }
-  const upstream = upstreamOf(definition);
-  for (const item of groups) {
-    const members = new Set(item.phases.map((phase) => phase.key));
-    item.checkpoints = definition.checkpoints.filter(
-      (checkpoint) =>
-        [...(upstream.get(checkpoint.key) ?? [])].some((key) => members.has(key)) &&
-        [...members].some((member) => upstream.get(member)?.has(checkpoint.key)),
-    );
-  }
-  return { groups, phaseNumber };
-}
-
-/** The groups that hold phases, with their numbers and the checkpoints they frame. */
-export function groupItems(definition: ProcessDefinition): ProcessGroupItem[] {
-  return numbering(definition).groups;
-}
+  | { kind: "checkpoint"; key: string; checkpoint: ProcessCheckpoint };
 
 /**
  * Items in layers: each one layer after the furthest item it needs among them. Unknown
@@ -392,71 +292,25 @@ export function layered<T extends { key: string }>(items: T[], needsOf: (item: T
 /**
  * Phases and checkpoints grouped in columns, left to right: a step sits one column
  * after the furthest step it needs, so a checkpoint stands where its phases converge
- * and steps of one column run in parallel. A group is one step of the flow, placed
- * after what its phases and checkpoints need outside it, holding their own columns.
- * Unknown needs and cycles are ignored here (the server reports them).
+ * and steps of one column run in parallel. Unknown needs and cycles are ignored here
+ * (the server reports them).
  */
 export function flowColumns(definition: ProcessDefinition): ProcessStep[][] {
-  const groups = groupItems(definition);
-  // The step each phase or checkpoint is drawn in: its group's, or its own.
-  const unitOf = new Map<string, string>();
-  for (const item of groups) {
-    for (const member of [...item.phases, ...item.checkpoints]) unitOf.set(member.key, item.group.key);
-  }
-  const own = (key: string) => unitOf.get(key) ?? key;
-  const needsOfStep = (step: ProcessStep): string[] =>
-    step.kind === "phase"
-      ? step.phase.needs
-      : step.kind === "checkpoint"
-        ? step.checkpoint.needs
-        : [...step.group.phases, ...step.group.checkpoints].flatMap((member) => member.needs);
-  const plain = (key: string): ProcessStep | undefined => {
-    const phase = definition.phases.find((item) => item.key === key);
-    if (phase) return { kind: "phase", key, phase };
-    const checkpoint = definition.checkpoints.find((item) => item.key === key);
-    return checkpoint && { kind: "checkpoint", key, checkpoint };
-  };
-  const steps: ProcessStep[] = [];
-  const placed = new Set<string>();
-  for (const key of [...definition.phases, ...definition.checkpoints].map((item) => item.key)) {
-    const unit = own(key);
-    if (placed.has(unit)) continue;
-    placed.add(unit);
-    const group = groups.find((item) => item.group.key === unit);
-    if (!group) {
-      const step = plain(key);
-      if (step) steps.push(step);
-      continue;
-    }
-    const members = [...group.phases, ...group.checkpoints].map((member) => plain(member.key)!);
-    const inside = new Set(members.map((member) => member.key));
-    steps.push({
-      kind: "group",
-      key: unit,
-      group,
-      columns: layered(members, (step) => needsOfStep(step).filter((need) => inside.has(need))),
-    });
-  }
-  return layered(steps, (step) => [
-    ...new Set(
-      needsOfStep(step)
-        .map(own)
-        .filter((need) => need !== step.key),
-    ),
-  ]);
+  const steps: ProcessStep[] = [
+    ...definition.phases.map((phase) => ({ kind: "phase" as const, key: phase.key, phase })),
+    ...definition.checkpoints.map((checkpoint) => ({ kind: "checkpoint" as const, key: checkpoint.key, checkpoint })),
+  ];
+  return layered(steps, (step) => (step.kind === "phase" ? step.phase.needs : step.checkpoint.needs));
 }
 
 /** A phase or an activity in its place in the process. */
 export interface ProcessWorkItem {
   work: ProcessWork;
-  /** `1`, `1.2`, `1.2.1` in YAML order; in group 3, `3.1` and `3.1.2`. A project stays
-   *  on its process version, so the numbers hold for its whole life; people and agents
-   *  use them to point at work. */
+  /** `1`, `1.2`, `1.2.1`, in YAML order. A project stays on its process version, so
+   *  the numbers hold for its whole life; people and agents use them to point at work. */
   number: string;
   /** The phase it belongs to (itself for a phase). */
   phase: ProcessPhase;
-  /** The group of its phase, if any. */
-  group?: ProcessGroupItem;
   /** Its parents, the phase first; empty for a phase. */
   ancestors: ProcessWork[];
   /** An optional activity, or one under an optional activity. */
@@ -465,27 +319,22 @@ export interface ProcessWorkItem {
 
 export const isLeaf = (work: ProcessWork) => work.activities.length === 0;
 
-/** Every phase and activity, depth first in process order, numbered as the server does. */
+/** Every phase and activity, depth first in process order. */
 export function workItems(definition: ProcessDefinition): ProcessWorkItem[] {
   const items: ProcessWorkItem[] = [];
-  const { groups, phaseNumber } = numbering(definition);
   const visit = (
     work: ProcessWork,
     number: string,
     phase: ProcessPhase,
-    group: ProcessGroupItem | undefined,
     ancestors: ProcessWork[],
     required: boolean,
   ) => {
-    items.push({ work, number, phase, group, ancestors, required });
+    items.push({ work, number, phase, ancestors, required });
     work.activities.forEach((activity, index) =>
-      visit(activity, `${number}.${index + 1}`, phase, group, [...ancestors, work], required && activity.required),
+      visit(activity, `${number}.${index + 1}`, phase, [...ancestors, work], required && activity.required),
     );
   };
-  for (const phase of definition.phases) {
-    const group = groups.find((item) => item.group.key === phase.group);
-    visit(phase, phaseNumber.get(phase.key)!, phase, group, [], true);
-  }
+  definition.phases.forEach((phase, index) => visit(phase, `${index + 1}`, phase, [], true));
   return items;
 }
 

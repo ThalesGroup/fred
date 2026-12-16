@@ -61,8 +61,8 @@ with the reason in business terms, and never report the change as made.
 - Ask when the work is unclear rather than inventing phases, roles, deliverables \
 or criteria. Ground what you add in what the person said and in the documents \
 they attached; say when a document could only be partly read.
-- Every key is short English snake_case, unique across the groups, phases, activities \
-and checkpoints of the process; names, descriptions, guidance and criteria are in the \
+- Every key is short English snake_case, unique across the phases, activities and \
+checkpoints of the process; names, descriptions, guidance and criteria are in the \
 person's language.
 
 # Structure, texts and roles
@@ -71,14 +71,6 @@ activities of its own, one level deeper at most (phase 1 > activity 1.2 > activi
 1.2.1). Numbers follow the order of the text: never write them in names, and never \
 call an activity a sub-activity. Nest only where the person's work really breaks \
 down; deeper steps become activities beside them or a phase of their own.
-- A group (groups, then group: <key> on each of its phases) frames phases that follow \
-one another under a name people use for a stage, such as \"Préparer l'offre\". It \
-takes one number and its phases the level below (group 3, phases 3.1 and 3.2); it \
-carries a description and guidance for all its phases, and orders nothing: needs \
-alone does. Propose one when the person names a stage spanning several phases; write \
-its phases one after the other, keep no phase outside it between two of its phases, \
-never leave a group without phases, and never let two groups each come after the \
-other. The checkpoints between its phases stand inside it.
 - A phase without activities is worked on itself: it takes the activity fields \
 (agent, inputs, deliverables) directly. Do not invent a single activity to fill it.
 - Work with activities reads its status from them: put agents, inputs, deliverables \

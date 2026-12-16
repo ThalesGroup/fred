@@ -67,31 +67,6 @@
   flex: 1 1 320px;
 }
 
-/* A group frames its phases and the checkpoints between them; it holds no work. */
-.group {
-  display: flex;
-  flex-direction: column;
-  gap: var(--spacing-s);
-  border: 1px solid var(--outline-variant);
-  border-radius: var(--radius-l);
-  padding: var(--spacing-s);
-  min-width: 0;
-}
-
-.groupHead {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--spacing-2xs) var(--spacing-s);
-}
-
-.groupBody {
-  display: flex;
-  flex-direction: column;
-  gap: var(--spacing-s);
-  min-width: 0;
-}
-
 .phase {
   border: 1px solid var(--outline-muted);
   border-radius: var(--radius-l);
@@ -115,11 +90,9 @@
   flex: none;
   justify-content: center;
   align-items: center;
-  box-sizing: border-box;
   border-radius: var(--radius-full);
   background-color: var(--primary);
-  padding-inline: var(--spacing-2xs);
-  min-width: var(--spacing-xl);
+  width: var(--spacing-xl);
   height: var(--spacing-xl);
   color: var(--on-primary);
   font: var(--font-label-large-emphasized);

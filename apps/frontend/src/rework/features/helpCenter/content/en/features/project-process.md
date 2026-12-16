@@ -30,9 +30,7 @@ assigned. Roles can be changed later with **Edit roles**; a role with
 **Guidance** shows it under its member choice, folded.
 
 Associating also creates a folder per phase and per activity in the project's
-documents, arranged and numbered like the process. A group of phases has no
-folder and no page: its phases stay at the first level, numbered within the
-group (3.1 Prepare the baseline). Each piece of work without
+documents, arranged and numbered like the process. Each piece of work without
 activities, activity or phase, has an **Inputs** and a **Deliverables**
 folder. A Wiki page is created per phase. When a decision point has deliverables of its own,
 such as minutes, they go in a folder named after it, under **Decisions**.
@@ -52,18 +50,17 @@ by the team does not change it.
 
 The process guides the work and shows where it stands. Only one thing holds
 it back: a decision point not yet decided Go locks the phases after it (see
-below). The **Process** tab of the Overview shows the phases in order, those of
-a group in a frame named after it. Each phase lists its activities as small
+below). The **Process** tab of the Overview shows the phases in order. Each phase lists its activities as small
 cards: number, name and a status icon; those that follow one another stand one
 below the other, those run in parallel side by side, and an activity that
 holds others shows them in its card. Hovering a small card shows the full
 name. Click a phase or a small card: its detail shows under the phases, with
-its path on top: the group, as a label, then the phase and the activities above
-it, each opening with a click. An activity's detail shows its own guidance; the
-phase's and the group's are on their own detail.
+its path on top: the phase and the activities above it, each opening with a
+click. An activity's detail shows its own guidance; the phase's is on its own
+detail.
 There, activities are preceded by their number (1.2, 1.2.1). An activity that
 holds others shows their cards inside its own; its state comes from them and
-it has no button. A group's guidance shows with each of its phases. A phase without activities shows its own work
+it has no button. A phase without activities shows its own work
 directly, as an activity does. When the process names them, a card also shows
 the **owner** and **contributors**, and "After 1.1" for an activity that
 follows another: a suggested order, never a lock. The folded **Guidance**

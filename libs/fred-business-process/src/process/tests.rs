@@ -1384,6 +1384,16 @@ fn a_pasted_older_process_says_what_changed() {
             "completion: { by: lead }\ncheckpoints:\n",
             "no longer waits for a final validation",
         ),
+        (
+            "phases:\n",
+            "groups:\n  - { key: stage, name: Stage }\nphases:\n",
+            "A process has no groups",
+        ),
+        (
+            "    name: Two\n",
+            "    name: Two\n    group: stage\n",
+            "A phase belongs to no group",
+        ),
     ] {
         let report = parse_process(&SMALL.replace(from, to), ProcessScope::Team);
         let unknown = find(&report, "unknown_key");

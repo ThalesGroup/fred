@@ -60,14 +60,6 @@ L'éditeur montre le même processus de deux façons, à choisir en haut :
   C'est un ordre conseillé, jamais un verrou.
 - Une phase sans activités se travaille comme une activité : elle porte
   elle-même ses agents conseillés et ses livrables.
-- Un **groupe** rassemble des phases qui se suivent, par exemple
-  « Préparer l'offre » : il prend un numéro et ses phases le niveau en
-  dessous (3.1, 3.2, puis 3.2.1 pour une activité). Il n'ordonne rien, ce sont
-  les liens entre phases qui le font, et il peut avoir ses propres consignes.
-  La vue l'entoure d'un cadre, avec les points de décision placés entre ses
-  phases. Ses phases doivent se suivre : aucune phase hors du groupe ne peut
-  s'intercaler entre deux d'entre elles, et un groupe sans phase est une
-  erreur.
 - Une phase ou une activité peut nommer un **porteur** et des
   **contributeurs**, parmi les rôles du processus ; ils s'affichent sur sa
   carte.

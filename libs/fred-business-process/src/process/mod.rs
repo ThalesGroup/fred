@@ -29,8 +29,6 @@ pub use upgrade::{
 #[cfg(test)]
 mod edit_tests;
 #[cfg(test)]
-mod group_tests;
-#[cfg(test)]
 mod nested_tests;
 #[cfg(test)]
 mod scale_tests;

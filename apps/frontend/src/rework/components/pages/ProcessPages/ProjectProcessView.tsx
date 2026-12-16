@@ -3,7 +3,7 @@
 
 // The project's process (F2): a band of phase cards, left to right with
 // parallel phases stacked, checkpoint diamonds standing where the phases they
-// decide on converge, groups framing their phases, ending on a "Fin" card. A phase
+// decide on converge, ending on a "Fin" card. A phase
 // card shows its activities as small cards, each selecting its activity. Under the
 // band, the selected phase's or activity's detail with its path: its activities' cards
 // (a parent activity holds its own), or, without activities, its own work; else the
@@ -508,45 +508,18 @@ export function ProjectProcessView({
   // A step in its column. Steps stacked in parallel each get their own link to the
   // column's edges, where a bar joins them: their links converge on the next step and
   // fan out from the previous one.
-  function renderStep(step: ProcessStep, column: ProcessStep[]) {
+  const renderStep = (step: ProcessStep, column: ProcessStep[]) => {
     const stub = column.length > 1 && (
       <span className={`${styles.connector} ${styles.connectorShort} ${styles.fill}`} aria-hidden="true" />
     );
     return (
       <span key={step.key} className={`${styles.slot} ${column.length > 1 ? styles.parallel : ""}`}>
         {stub}
-        {step.kind === "group"
-          ? renderGroupFrame(step)
-          : step.kind === "phase"
-            ? renderPhaseCard(step.phase)
-            : renderCheckpointNode(step.checkpoint)}
+        {step.kind === "phase" ? renderPhaseCard(step.phase) : renderCheckpointNode(step.checkpoint)}
         {stub}
       </span>
     );
-  }
-  // Columns left to right, joined by links.
-  const renderColumns = (stepColumns: ProcessStep[][]) =>
-    stepColumns.map((column, index) => (
-      <Fragment key={column[0].key}>
-        {index > 0 && connector(stepColumns[index - 1], column)}
-        <div className={styles.column}>{column.map((step) => renderStep(step, column))}</div>
-      </Fragment>
-    ));
-  // A group: a frame with its number and name around its phases and the checkpoints
-  // between them, laid out as the band is. It selects nothing: it holds no work.
-  function renderGroupFrame(step: Extract<ProcessStep, { kind: "group" }>) {
-    const { group, number: groupNumber } = step.group;
-    const label = t("rework.processes.project.group", { number: groupNumber, name: group.name });
-    return (
-      <div className={styles.groupFrame} role="group" aria-label={label}>
-        <span className={styles.groupHead}>
-          <span className={styles.kicker}>{t("rework.processes.editor.group", { number: groupNumber })}</span>
-          <span className={styles.groupName}>{group.name}</span>
-        </span>
-        <div className={styles.groupStrip}>{renderColumns(step.columns)}</div>
-      </div>
-    );
-  }
+  };
   // The links on either side of a column of diamonds are short.
   const diamonds = (column?: ProcessStep[]) => !!column?.length && column.every((step) => step.kind === "checkpoint");
   const connector = (before?: ProcessStep[], after?: ProcessStep[]) => (
@@ -673,7 +646,12 @@ export function ProjectProcessView({
           <span className={styles.meta}>{t("rework.processes.project.phasesHint")}</span>
         </span>
         <div ref={strip} className={styles.strip}>
-          {renderColumns(columns)}
+          {columns.map((column, index) => (
+            <Fragment key={column[0].key}>
+              {index > 0 && connector(columns[index - 1], column)}
+              <div className={styles.column}>{column.map((step) => renderStep(step, column))}</div>
+            </Fragment>
+          ))}
           {connector(columns[columns.length - 1])}
           <div className={styles.column}>
             {/* The end is a milestone, not a phase: a circle whose colour carries the
@@ -693,15 +671,12 @@ export function ProjectProcessView({
 
       {selectedWork ? (
         <section className={styles.detail} aria-label={selectedWork.work.name}>
-          {/* Where it stands: its group, a label, then its phase and the activities
-              above it, each opening its own detail. */}
+          {/* Where it stands: its phase and the activities above it, each opening its
+              own detail. */}
           <Breadcrumb
             compact
             label={t("rework.processes.project.path")}
             segments={[
-              ...(selectedWork.group
-                ? [{ label: `${selectedWork.group.number} ${selectedWork.group.group.name}` }]
-                : []),
               ...selectedWork.ancestors.map((ancestor) => ({
                 label: `${number(ancestor.key)} ${ancestor.name}`,
                 onClick: () => openFromPath(ancestor.key),
@@ -745,15 +720,8 @@ export function ProjectProcessView({
                 )}
             </div>
           </div>
-          {/* A phase also reads its group's guidance. */}
-          {selectedIsPhase && selectedWork.group && (
-            <ProcessGuidance
-              text={selectedWork.group.group.guidance}
-              title={t("rework.processes.project.groupGuidance", { name: selectedWork.group.group.name })}
-            />
-          )}
-          {/* An activity shows its own guidance only: the path leads to its phase's
-              and group's. Agents, who cannot navigate, read the whole chain. */}
+          {/* An activity shows its own guidance only: the path leads to its phase's.
+              Agents, who cannot navigate, read the whole chain. */}
           <ProcessGuidance text={selectedWork.work.guidance} />
           {isLeaf(selectedWork.work) ? (
             // Work without activities is worked on here.

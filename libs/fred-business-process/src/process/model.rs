@@ -22,11 +22,6 @@ pub struct ProcessDefinition {
     /// Agents specified by the process, created in a project when it is applied.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub agents: Vec<AgentSpec>,
-    /// Named frames around phases that follow one another, such as "Prepare the bid":
-    /// a group numbers its phases (3.1, 3.2) and carries guidance for them; it orders
-    /// nothing, `needs` alone does.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub groups: Vec<PhaseGroup>,
     pub phases: Vec<Phase>,
     /// Decision points between phases, the only decisions the process records.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -43,22 +38,6 @@ pub struct ProcessRole {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
     /// What the role does and answers for, in Markdown: see `Work::guidance`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub guidance: Option<String>,
-}
-
-/// A named frame around phases. A phase joins it with `group`; the checkpoints between
-/// two of its phases stand inside its frame. It takes one top-level number, its phases
-/// the next level (group 3, phases 3.1 and 3.2, their activities 3.1.1).
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
-#[serde(deny_unknown_fields)]
-pub struct PhaseGroup {
-    /// Unique across the process, like a phase's: anyone designates it by its key.
-    pub key: String,
-    pub name: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub description: Option<String>,
-    /// What applies to every phase of the group, in Markdown: see `Work::guidance`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub guidance: Option<String>,
 }
@@ -164,9 +143,6 @@ pub struct Phase {
     pub work: Work,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub optional: bool,
-    /// The key of the group it belongs to, if any.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub group: Option<String>,
 }
 
 /// A phase is a work with its place in the flow: its work fields read through it.
@@ -247,10 +223,6 @@ impl<'a> Producer<'a> {
 pub struct WorkItem<'a> {
     /// Positions from 0 in YAML order: the phase's, then each activity's below it.
     pub position: Vec<usize>,
-    /// Its number's parts, from 1: a group's number first when its phase has one.
-    pub numbering: Vec<usize>,
-    /// The group of its phase, if any.
-    pub group: Option<&'a PhaseGroup>,
     /// The phase it belongs to: itself for a phase.
     pub phase: &'a Phase,
     pub work: &'a Work,
@@ -262,17 +234,13 @@ pub struct WorkItem<'a> {
 
 impl<'a> WorkItem<'a> {
     /// `1` for a phase, `1.2` for its second activity, `1.2.1` for the first below
-    /// that one; in group 3, `3.1` for its first phase and `3.1.2` below: what people
-    /// and agents designate it by.
+    /// that one: what people and agents designate it by.
     pub fn number(&self) -> String {
-        dotted(&self.numbering)
-    }
-
-    /// The number of the work `depth` levels below its phase on its way: 0 is its
-    /// phase, its own depth is itself.
-    pub fn number_at(&self, depth: usize) -> String {
-        let phase_parts = self.numbering.len() - (self.position.len() - 1);
-        dotted(&self.numbering[..phase_parts + depth])
+        self.position
+            .iter()
+            .map(|p| (p + 1).to_string())
+            .collect::<Vec<_>>()
+            .join(".")
     }
 
     /// Its YAML path, as diagnostics write it: `phases[0].activities[1]`.
@@ -294,16 +262,20 @@ impl<'a> WorkItem<'a> {
         let Some(parent) = self.parent() else {
             return Vec::new();
         };
-        let prefix = &self.numbering[..self.numbering.len() - 1];
+        let prefix = &self.position[..self.position.len() - 1];
         parent
             .activities
             .iter()
             .enumerate()
             .filter(|(_, sibling)| self.work.needs.contains(&sibling.key))
             .map(|(index, sibling)| {
-                let mut number = prefix.to_vec();
-                number.push(index + 1);
-                (dotted(&number), &sibling.work)
+                let number = prefix
+                    .iter()
+                    .chain([&index])
+                    .map(|p| (p + 1).to_string())
+                    .collect::<Vec<_>>()
+                    .join(".");
+                (number, &sibling.work)
             })
             .collect()
     }
@@ -312,15 +284,6 @@ impl<'a> WorkItem<'a> {
     pub fn parent(&self) -> Option<&'a Work> {
         self.ancestors.last().copied()
     }
-}
-
-/// `3.1.2` from its parts.
-fn dotted(parts: &[usize]) -> String {
-    parts
-        .iter()
-        .map(ToString::to_string)
-        .collect::<Vec<_>>()
-        .join(".")
 }
 
 /// `by: role` or `by: [role, other]`, as `agent:` accepts one reference or a list.
@@ -458,22 +421,6 @@ impl ProcessDefinition {
     }
 }
 
-/// A group where the process places it: its number, its phases in YAML order, and the
-/// checkpoints standing inside its frame (after one of its phases and before another).
-#[derive(Clone, Debug)]
-pub struct GroupItem<'a> {
-    pub group: &'a PhaseGroup,
-    pub number: usize,
-    pub phases: Vec<&'a Phase>,
-    pub checkpoints: Vec<&'a Checkpoint>,
-}
-
-impl GroupItem<'_> {
-    pub fn number(&self) -> String {
-        self.number.to_string()
-    }
-}
-
 /// A process's work laid out once (see [`ProcessDefinition::tree`]): every phase and
 /// activity depth first in YAML order, indexed by key, the producers of deliverables
 /// indexed by deliverable and by the phase or checkpoint they belong to, and the phases
@@ -481,8 +428,6 @@ impl GroupItem<'_> {
 pub struct WorkTree<'a> {
     def: &'a ProcessDefinition,
     items: Vec<WorkItem<'a>>,
-    /// The groups holding at least one phase, in number order.
-    groups: Vec<GroupItem<'a>>,
     by_key: HashMap<&'a str, usize>,
     /// The leaves in process order, then the checkpoints.
     producers: Vec<Producer<'a>>,
@@ -504,14 +449,10 @@ impl<'a> WorkTree<'a> {
             for (index, activity) in activities.iter().enumerate() {
                 let mut position = parent.position.clone();
                 position.push(index);
-                let mut numbering = parent.numbering.clone();
-                numbering.push(index + 1);
                 let mut ancestors = parent.ancestors.clone();
                 ancestors.push(parent.work);
                 let item = WorkItem {
                     position,
-                    numbering,
-                    group: parent.group,
                     phase,
                     work: &activity.work,
                     ancestors,
@@ -521,43 +462,10 @@ impl<'a> WorkTree<'a> {
                 below(out, phase, &item, &activity.activities);
             }
         }
-        // Top-level numbers in YAML order: a group takes the next one where its first
-        // phase stands, its phases the level below.
-        let mut groups: Vec<GroupItem<'a>> = Vec::new();
-        let mut top = 0;
         let mut items = Vec::new();
         for (index, phase) in def.phases.iter().enumerate() {
-            let group = phase
-                .group
-                .as_deref()
-                .and_then(|key| def.groups.iter().find(|g| g.key == key));
-            let numbering = match group {
-                None => {
-                    top += 1;
-                    vec![top]
-                }
-                Some(group) => {
-                    let slot = match groups.iter().position(|g| g.group.key == group.key) {
-                        Some(slot) => slot,
-                        None => {
-                            top += 1;
-                            groups.push(GroupItem {
-                                group,
-                                number: top,
-                                phases: Vec::new(),
-                                checkpoints: Vec::new(),
-                            });
-                            groups.len() - 1
-                        }
-                    };
-                    groups[slot].phases.push(phase);
-                    vec![groups[slot].number, groups[slot].phases.len()]
-                }
-            };
             let item = WorkItem {
                 position: vec![index],
-                numbering,
-                group,
                 phase,
                 work: &phase.work,
                 ancestors: Vec::new(),
@@ -597,7 +505,7 @@ impl<'a> WorkTree<'a> {
                     .map(|c| (c.key.as_str(), c.needs.as_slice())),
             )
             .collect();
-        let upstream: HashMap<&str, BTreeSet<&str>> = needs
+        let upstream = needs
             .keys()
             .map(|&step| {
                 let mut found = BTreeSet::new();
@@ -613,30 +521,9 @@ impl<'a> WorkTree<'a> {
                 (step, found)
             })
             .collect();
-        // A checkpoint between two phases of a group, after one and before another,
-        // stands inside its frame.
-        for group in &mut groups {
-            let members: BTreeSet<&str> = group.phases.iter().map(|p| p.key.as_str()).collect();
-            group.checkpoints = def
-                .checkpoints
-                .iter()
-                .filter(|checkpoint| {
-                    let after_one = upstream
-                        .get(checkpoint.key.as_str())
-                        .is_some_and(|up: &BTreeSet<&str>| up.iter().any(|k| members.contains(k)));
-                    let before_one = members.iter().any(|member| {
-                        upstream
-                            .get(member)
-                            .is_some_and(|up| up.contains(checkpoint.key.as_str()))
-                    });
-                    after_one && before_one
-                })
-                .collect();
-        }
         Self {
             def,
             items,
-            groups,
             by_key,
             producers,
             by_deliverable,
@@ -660,16 +547,6 @@ impl<'a> WorkTree<'a> {
     /// finish, skip or reopen, and the only one that produces deliverables.
     pub fn leaves(&self) -> impl Iterator<Item = &WorkItem<'a>> {
         self.items.iter().filter(|item| item.work.is_leaf())
-    }
-
-    /// The groups that hold phases, in number order.
-    pub fn groups(&self) -> &[GroupItem<'a>] {
-        &self.groups
-    }
-
-    /// A group holding phases, by key.
-    pub fn group(&self, key: &str) -> Option<&GroupItem<'a>> {
-        self.groups.iter().find(|g| g.group.key == key)
     }
 
     /// A phase or an activity at any depth, by key.

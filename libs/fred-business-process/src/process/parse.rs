@@ -248,7 +248,7 @@ fn unplaced(message: &str) -> &str {
 
 /// Keys of earlier versions of the format, said plainly: a text pasted from an older
 /// process names them. Stored processes were upgraded when the format changed.
-const RETIRED: [(&str, &str); 3] = [
+const RETIRED: [(&str, &str); 5] = [
     (
         "unknown field `review_by`",
         "Activities no longer have a reviewer: remove `review_by`. Every member who can write finishes an activity; a decision between phases is a checkpoint.",
@@ -260,6 +260,14 @@ const RETIRED: [(&str, &str); 3] = [
     (
         "unknown field `context`",
         "`context` is now `guidance`: rename the key. Guidance holds the full know-how in Markdown, up to 20000 characters; `description` stays the short text of the card.",
+    ),
+    (
+        "unknown field `groups`",
+        "A process has no groups: remove `groups`. A stage that gathers several steps is a phase whose activities are those steps.",
+    ),
+    (
+        "unknown field `group`",
+        "A phase belongs to no group: remove `group`. To gather steps under one stage, make them activities of one phase.",
     ),
 ];
 
@@ -513,168 +521,7 @@ impl Checker<'_> {
         self.check_references(&tree);
         self.check_cycles(&tree);
         self.check_flow(&tree);
-        self.check_groups(&tree);
         self.check_warnings(&tree);
-    }
-
-    /// A group frames phases that follow one another in the flow: every phase it holds
-    /// exists, it holds at least one, and no phase outside it stands between two of its
-    /// phases through `needs`, so its frame can be drawn around them with the
-    /// checkpoints between them. Its phases written together keep the numbers in order.
-    fn check_groups(&mut self, tree: &WorkTree<'_>) {
-        let def = tree.definition();
-        for (g, group) in def.groups.iter().enumerate() {
-            let Some(laid) = tree.group(&group.key) else {
-                self.error(
-                    format!("groups[{g}]"),
-                    "empty_group",
-                    format!(
-                        "Group `{}` holds no phase: give phases `group: {}`, or remove it.",
-                        group.key, group.key
-                    ),
-                );
-                continue;
-            };
-            let members: BTreeSet<&str> = laid.phases.iter().map(|p| p.key.as_str()).collect();
-            for (p, phase) in def.phases.iter().enumerate() {
-                let upstream = tree.upstream(&phase.key);
-                // A phase in a needs cycle comes before and after its own neighbours:
-                // the cycle is the error, already said.
-                if members.contains(phase.key.as_str()) || reaches_itself(def, &phase.key) {
-                    continue;
-                }
-                let Some(before) = members.iter().find(|m| upstream.contains(**m)) else {
-                    continue;
-                };
-                let after = members
-                    .iter()
-                    .find(|m| *m != before && tree.upstream(m).contains(phase.key.as_str()));
-                if let Some(after) = after {
-                    self.error(
-                        format!("phases[{p}]"),
-                        "group_not_contiguous",
-                        format!(
-                            "Phase `{}` comes after `{before}` and before `{after}`, both in group `{}`: put it in the group too, or take one of them out, so the group's phases follow one another.",
-                            phase.key, group.key
-                        ),
-                    );
-                }
-            }
-            // Written apart, the numbers would jump (3.1, 4, 3.2).
-            let positions: Vec<usize> = def
-                .phases
-                .iter()
-                .enumerate()
-                .filter(|(_, phase)| members.contains(phase.key.as_str()))
-                .map(|(index, _)| index)
-                .collect();
-            if let (Some(first), Some(last)) = (positions.first(), positions.last())
-                && last - first + 1 != positions.len()
-            {
-                let apart = (*first..=*last).find(|index| !positions.contains(index));
-                if let Some(apart) = apart {
-                    self.warn(
-                        format!("phases[{apart}]"),
-                        "group_phases_apart",
-                        format!(
-                            "Phase `{}` is written between phases of group `{}`: write the group's phases one after the other so their numbers follow.",
-                            def.phases[apart].key, group.key
-                        ),
-                    );
-                }
-            }
-        }
-        self.check_group_order(tree);
-        // A checkpoint stands in one frame at most.
-        for (c, checkpoint) in def.checkpoints.iter().enumerate() {
-            let framing: Vec<&str> = tree
-                .groups()
-                .iter()
-                .filter(|g| g.checkpoints.iter().any(|k| k.key == checkpoint.key))
-                .map(|g| g.group.key.as_str())
-                .collect();
-            if framing.len() > 1 {
-                self.error(
-                    format!("checkpoints[{c}]"),
-                    "group_not_contiguous",
-                    format!(
-                        "Checkpoint `{}` stands between phases of groups `{}`: a checkpoint belongs to one group's run of phases at most.",
-                        checkpoint.key,
-                        framing.join("` and `")
-                    ),
-                );
-            }
-        }
-    }
-
-    /// Groups follow one another as blocks: one comes after another when one of its
-    /// phases or framed checkpoints has a phase or checkpoint of the other upstream. Two
-    /// groups each after the other cannot both be drawn as one block, whatever the order.
-    fn check_group_order(&mut self, tree: &WorkTree<'_>) {
-        let def = tree.definition();
-        let units: Vec<BTreeSet<&str>> = tree
-            .groups()
-            .iter()
-            .map(|g| {
-                g.phases
-                    .iter()
-                    .map(|p| p.key.as_str())
-                    .chain(g.checkpoints.iter().map(|c| c.key.as_str()))
-                    .collect()
-            })
-            .collect();
-        // A needs cycle already says the flow has no order.
-        if units.iter().flatten().any(|u| reaches_itself(def, u)) {
-            return;
-        }
-        let after = |g: usize, h: usize| {
-            units[g]
-                .iter()
-                .any(|u| tree.upstream(u).iter().any(|up| units[h].contains(up)))
-        };
-        let count = units.len();
-        for g in 0..count {
-            // The groups `g` comes after, directly or not, with the path back to it.
-            let mut came_from: Vec<Option<usize>> = vec![None; count];
-            let mut frontier = vec![g];
-            let mut back = None;
-            while let Some(current) = frontier.pop() {
-                for h in (0..count).filter(|&h| h != current && after(current, h)) {
-                    if h == g {
-                        back = Some(current);
-                        break;
-                    }
-                    if came_from[h].is_none() {
-                        came_from[h] = Some(current);
-                        frontier.push(h);
-                    }
-                }
-                if back.is_some() {
-                    break;
-                }
-            }
-            let Some(mut current) = back else { continue };
-            let mut others = vec![];
-            while current != g {
-                others.push(format!("`{}`", tree.groups()[current].group.key));
-                current = came_from[current].unwrap_or(g);
-            }
-            others.reverse();
-            let key = &tree.groups()[g].group.key;
-            let index = def
-                .groups
-                .iter()
-                .position(|group| &group.key == key)
-                .unwrap_or(g);
-            self.error(
-                format!("groups[{index}]"),
-                "group_order_cycle",
-                format!(
-                    "Group `{key}` comes both before and after group {}: their phases cross through needs. A group is drawn as one block: change the needs, or regroup the phases.",
-                    others.join(", ")
-                ),
-            );
-        }
     }
 
     fn check_texts(&mut self, tree: &WorkTree<'_>) {
@@ -737,14 +584,6 @@ impl Checker<'_> {
             for (s, skill) in agent.skills.iter().enumerate() {
                 self.text(format!("agents[{i}].skills[{s}]"), skill, None);
             }
-        }
-        for (g, group) in def.groups.iter().enumerate() {
-            self.name(format!("groups[{g}].name"), &group.name);
-            self.description(
-                format!("groups[{g}].description"),
-                group.description.as_deref(),
-            );
-            self.guidance(format!("groups[{g}].guidance"), group.guidance.as_deref());
         }
         for item in tree.work() {
             self.check_work(item);
@@ -855,20 +694,13 @@ impl Checker<'_> {
                 .enumerate()
                 .map(|(i, r)| (format!("agents[{i}].key"), r.key.as_str())),
         );
-        // Groups, phases, checkpoints and activities at any depth share one namespace:
-        // `needs` cites phases and checkpoints, and anyone designates an element by its
-        // key.
+        // Phases, checkpoints and activities at any depth share one namespace: `needs`
+        // cites phases and checkpoints, and anyone designates an element by its key.
         let work = tree.work();
         self.keys(
-            "group, phase, checkpoint or activity",
-            def.groups
-                .iter()
-                .enumerate()
-                .map(|(i, g)| (format!("groups[{i}].key"), g.key.as_str()))
-                .chain(
-                    work.iter()
-                        .map(|item| (format!("{}.key", item.path()), item.work.key.as_str())),
-                )
+            "phase, checkpoint or activity",
+            work.iter()
+                .map(|item| (format!("{}.key", item.path()), item.work.key.as_str()))
                 .chain(
                     def.checkpoints
                         .iter()
@@ -922,18 +754,7 @@ impl Checker<'_> {
                 this.unknown(path, "role", key, roles.iter().copied());
             }
         };
-        let groups: Vec<&str> = def.groups.iter().map(|g| g.key.as_str()).collect();
         for (p, phase) in def.phases.iter().enumerate() {
-            if let Some(group) = &phase.group
-                && !groups.contains(&group.as_str())
-            {
-                self.unknown(
-                    format!("phases[{p}].group"),
-                    "group",
-                    group,
-                    groups.iter().copied(),
-                );
-            }
             for (n, need) in phase.needs.iter().enumerate() {
                 if !steps.contains(&need.as_str()) {
                     self.unknown(

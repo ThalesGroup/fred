@@ -4,7 +4,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { ProcessView } from "../../../../slices/controlPlane/controlPlaneOpenApi";
 import { deliverableFolderId, diffProcesses, toAgentDirectory, toApplyPlan, toViewState } from "./processApi";
-import { GROUPED_EXAMPLE_YAML, SPEC_EXAMPLE_YAML } from "./process.testUtils";
+import { SPEC_EXAMPLE_YAML } from "./process.testUtils";
 import { parseProcessYaml } from "./processYaml";
 import { DraftAutosave } from "./useDraftAutosave";
 
@@ -19,18 +19,6 @@ it("lists what a new version changes, and nothing for a first version", () => {
   expect(kinds).toContain("phase_removed");
   expect(kinds).toContain("activity_removed");
   expect(kinds).toContain("activity_renamed");
-});
-
-it("names a group's own changes, and a phase that changes group as a phase moved", () => {
-  const before = parseProcessYaml(GROUPED_EXAMPLE_YAML).definition!;
-  const next = structuredClone(before);
-  next.groups[0].name = "Prepare the bid";
-  next.phases[2].group = undefined;
-  next.groups.push({ key: "later", name: "Later" });
-  const changes = diffProcesses(before, next);
-  expect(changes).toContainEqual({ kind: "group_changed", target: "Prepare the bid" });
-  expect(changes).toContainEqual({ kind: "group_added", target: "Later" });
-  expect(changes).toContainEqual({ kind: "phase_moved", target: "Define" });
 });
 
 it("names a changed role, and a phase that becomes an activity as a phase moved", () => {

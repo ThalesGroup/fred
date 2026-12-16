@@ -103,9 +103,9 @@ struct ProposeDeliverableLink {
 #[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 struct ReadProcessElement {
-    /// A group, phase, activity or checkpoint key, a group, phase or activity number
-    /// such as "3" or "2.1", or a role key. Write `role:<key>` for a role whose key a
-    /// group, phase, activity or checkpoint also uses. A key is read before a number.
+    /// A phase, activity or checkpoint key, a phase or activity number such as "2.1", or
+    /// a role key. Write `role:<key>` for a role whose key a phase, activity or
+    /// checkpoint also uses.
     #[schema(max_length = 128)]
     key: String,
 }
@@ -172,9 +172,6 @@ struct WorkState {
     /// For an activity: whether its parent owes it.
     #[serde(skip_serializing_if = "Option::is_none")]
     required: Option<bool>,
-    /// For a phase in a group: the group's key.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    group: Option<String>,
     /// For a phase: the phases or checkpoints it comes after.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     needs: Vec<String>,
@@ -284,9 +281,6 @@ struct ProcessStateOut {
     can_write: bool,
     /// Phase or activity number -> key, in process order.
     numbers: BTreeMap<String, String>,
-    /// Named frames around phases that follow one another, numbered among the phases.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    groups: Vec<GroupState>,
     roles: Vec<RoleState>,
     phases: Vec<WorkState>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -297,55 +291,20 @@ struct ProcessStateOut {
     conversation_files: Vec<crate::documents::mcp::ConversationFile>,
 }
 
-/// A group of phases: it takes one number, its phases the level below (group 3,
-/// phases 3.1 and 3.2). It orders nothing: `needs` does.
-#[derive(Serialize)]
-struct GroupState {
-    number: String,
-    key: String,
-    name: String,
-    /// The numbers of its phases.
-    phases: Vec<String>,
-    /// The checkpoints standing between its phases.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    checkpoints: Vec<String>,
-}
-
-#[derive(Serialize)]
-struct GroupElement {
-    number: String,
-    key: String,
-    name: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    description: Option<String>,
-    /// What applies to all its phases, in Markdown.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    guidance: Option<String>,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    within: Vec<Within>,
-    /// Its phases, with their status.
-    phases: Vec<WorkRef>,
-    /// The checkpoints standing between its phases.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    checkpoints: Vec<String>,
-}
-
 /// One element of the process in full, with what an agent needs to work on it.
 #[derive(Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 enum Element {
-    Group(GroupElement),
     Phase(WorkElement),
     Activity(WorkElement),
     Checkpoint(CheckpointElement),
     Role(RoleElement),
 }
 
-/// Guidance of what holds an element: the process, its group, its phase, the
-/// activities above it.
+/// Guidance of what holds an element: the process, its phase, the activities above it.
 #[derive(Serialize)]
 struct Within {
-    /// process, group, phase or activity.
+    /// process, phase or activity.
     level: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
     number: Option<String>,
@@ -818,7 +777,6 @@ impl Reading {
                     .find(|a| a.key == item.work.key)
                     .map(|a| a.required)
             }),
-            group: phase.and_then(|p| p.group.clone()),
             needs: phase.map(|p| p.needs.clone()).unwrap_or_default(),
             locked_by: phase
                 .and_then(|p| self.view.phases.iter().find(|v| v.key == p.key))
@@ -910,63 +868,20 @@ impl Reading {
             .collect()
     }
 
-    /// A group's guidance, as what holds its phases.
-    fn group_guidance(&self, tree: &bp::WorkTree<'_>, key: &str) -> Option<Within> {
-        let laid = tree.group(key)?;
-        laid.group.guidance.as_ref().map(|guidance| Within {
-            level: "group",
-            number: Some(laid.number()),
-            name: name(&laid.group.name),
-            guidance: guidance.clone(),
-        })
-    }
-
-    fn group_state(&self, tree: &bp::WorkTree<'_>, laid: &bp::GroupItem<'_>) -> GroupState {
-        GroupState {
-            number: laid.number(),
-            key: laid.group.key.clone(),
-            name: name(&laid.group.name),
-            phases: laid
-                .phases
-                .iter()
-                .filter_map(|phase| tree.item(&phase.key))
-                .map(bp::WorkItem::number)
-                .collect(),
-            checkpoints: laid.checkpoints.iter().map(|c| c.key.clone()).collect(),
-        }
-    }
-
-    fn group_element(&self, tree: &bp::WorkTree<'_>, laid: &bp::GroupItem<'_>) -> Element {
-        Element::Group(GroupElement {
-            number: laid.number(),
-            key: laid.group.key.clone(),
-            name: name(&laid.group.name),
-            description: laid.group.description.clone(),
-            guidance: laid.group.guidance.clone(),
-            within: self.process_guidance(),
-            phases: laid
-                .phases
-                .iter()
-                .filter_map(|phase| tree.item(&phase.key))
-                .map(|item| self.work_ref(item.number(), item.work))
-                .collect(),
-            checkpoints: laid.checkpoints.iter().map(|c| c.key.clone()).collect(),
-        })
-    }
-
     fn work_element(&self, tree: &bp::WorkTree<'_>, item: &bp::WorkItem<'_>) -> Element {
         let def = self.def();
         let mut within = self.process_guidance();
-        within.extend(
-            item.group
-                .and_then(|group| self.group_guidance(tree, &group.key)),
-        );
-        // Each work above it, its phase first, numbered by the prefix of its number.
+        // Each work above it, its phase first, numbered by the prefix of its position.
         for (depth, ancestor) in item.ancestors.iter().enumerate() {
             if let Some(guidance) = &ancestor.guidance {
+                let number = item.position[..=depth]
+                    .iter()
+                    .map(|p| (p + 1).to_string())
+                    .collect::<Vec<_>>()
+                    .join(".");
                 within.push(Within {
                     level: if depth == 0 { "phase" } else { "activity" },
-                    number: Some(item.number_at(depth)),
+                    number: Some(number),
                     name: name(&ancestor.name),
                     guidance: guidance.clone(),
                 });
@@ -1048,11 +963,6 @@ async fn read_state(state: &AppState, bound: &Conversation) -> AppResult<Process
             .iter()
             .map(|item| (item.number(), item.work.key.clone()))
             .collect(),
-        groups: tree
-            .groups()
-            .iter()
-            .map(|laid| reading.group_state(&tree, laid))
-            .collect(),
         roles: def
             .roles
             .iter()
@@ -1092,8 +1002,7 @@ async fn read_state(state: &AppState, bound: &Conversation) -> AppResult<Process
     })
 }
 
-/// One group, phase, activity, checkpoint or role in full; refused with what can be
-/// read.
+/// One phase, activity, checkpoint or role in full; refused with what can be read.
 async fn read_element(
     state: &AppState,
     bound: &Conversation,
@@ -1109,40 +1018,20 @@ async fn read_element(
             .map(|role| reading.role_element(&tree, role))
             .ok_or_else(|| unknown_element(&tree, role));
     }
-    // Keys first, then numbers: a group number never hides a phase keyed with digits.
-    if let Some(item) = tree.item(wanted) {
-        return Ok(reading.work_element(&tree, item));
-    }
     if let Some(checkpoint) = def.checkpoint(wanted) {
-        // A checkpoint between phases of a group stands in it.
-        let mut within = reading.process_guidance();
-        within.extend(
-            tree.groups()
-                .iter()
-                .find(|g| g.checkpoints.iter().any(|c| c.key == checkpoint.key))
-                .and_then(|g| reading.group_guidance(&tree, &g.group.key)),
-        );
         let element = CheckpointElement {
             state: reading.checkpoint_state(checkpoint),
             guidance: checkpoint.guidance.clone(),
-            within,
+            within: reading.process_guidance(),
             deciders: reading.roles(&checkpoint.by),
         };
         return Ok(Element::Checkpoint(element));
     }
-    if let Some(laid) = tree.group(wanted) {
-        return Ok(reading.group_element(&tree, laid));
+    if let Ok(item) = find_work(&tree, wanted) {
+        return Ok(reading.work_element(&tree, &item));
     }
-    if let Some(role) = def.role(wanted) {
-        return Ok(reading.role_element(&tree, role));
-    }
-    if let Some(laid) = tree.groups().iter().find(|g| g.number() == wanted) {
-        return Ok(reading.group_element(&tree, laid));
-    }
-    tree.work()
-        .iter()
-        .find(|item| item.number() == wanted)
-        .map(|item| reading.work_element(&tree, item))
+    def.role(wanted)
+        .map(|role| reading.role_element(&tree, role))
         .ok_or_else(|| unknown_element(&tree, wanted))
 }
 
@@ -1156,18 +1045,8 @@ fn unknown_element(tree: &bp::WorkTree<'_>, wanted: &str) -> AppError {
         .collect();
     let checkpoints: Vec<&str> = def.checkpoints.iter().map(|c| c.key.as_str()).collect();
     let roles: Vec<&str> = def.roles.iter().map(|r| r.key.as_str()).collect();
-    let groups: Vec<String> = tree
-        .groups()
-        .iter()
-        .map(|g| format!("{} {}", g.number(), g.group.key))
-        .collect();
-    let groups = if groups.is_empty() {
-        String::new()
-    } else {
-        format!(" Groups: {}.", groups.join(", "))
-    };
     AppError::Unprocessable(format!(
-        "No element `{}` in this process.{groups} Phases and activities: {}. Checkpoints: {}. Roles: {}.",
+        "No element `{}` in this process. Phases and activities: {}. Checkpoints: {}. Roles: {}.",
         truncate(wanted, 64),
         work.join(", "),
         checkpoints.join(", "),
@@ -1400,11 +1279,11 @@ impl ServerHandler for Server {
             tools: vec![
                 tool::<ReadProcessState>(
                     "read_process_state",
-                    "Read the business process of this conversation's project, in short: phases and their activities, nested up to two levels, with their numbers (activity 1.2 is the second activity of phase 1, activity 1.2.1 the first below it) and statuses; the groups framing phases that follow one another (group 3 holds phases 3.1 and 3.2, its activities are 3.1.1...); for an activity, the activities beside it it is meant to come after (after, an order to follow, never a lock); the phases locked with all their activities by a checkpoint not decided Go yet (locked_by); the checkpoints between phases (their committee's roles, criteria, presented deliverables still missing, own deliverables such as minutes with their folder, and recorded decision); roles that decide and those the person you act for holds; what that person can do now on each phase or activity without activities and each checkpoint (your_actions); expected deliverables with their linked document or none; for each phase or activity without activities, its inputs (the documents it works from: the ones the process declares, available or not, else every document produced upstream; each with the project document to read by its id), deliverables and deliverables folder; and the files of this conversation. Holds no guidance: read an element with read_process_element for its know-how. Designate phases and activities by number.",
+                    "Read the business process of this conversation's project, in short: phases and their activities, nested up to two levels, with their numbers (activity 1.2 is the second activity of phase 1, activity 1.2.1 the first below it) and statuses; for an activity, the activities beside it it is meant to come after (after, an order to follow, never a lock); the phases locked with all their activities by a checkpoint not decided Go yet (locked_by); the checkpoints between phases (their committee's roles, criteria, presented deliverables still missing, own deliverables such as minutes with their folder, and recorded decision); roles that decide and those the person you act for holds; what that person can do now on each phase or activity without activities and each checkpoint (your_actions); expected deliverables with their linked document or none; for each phase or activity without activities, its inputs (the documents it works from: the ones the process declares, available or not, else every document produced upstream; each with the project document to read by its id), deliverables and deliverables folder; and the files of this conversation. Holds no guidance: read an element with read_process_element for its know-how. Designate phases and activities by number.",
                 )?,
                 tool::<ReadProcessElement>(
                     "read_process_element",
-                    "Read one element of the process in full: a group, a phase or an activity (by number or key), a checkpoint or a role (by key). Returns its description and guidance (the know-how: expectations, pitfalls, quality criteria, who does what), the guidance of the process and of the group, phase and activities that hold it, the description and guidance of its owner, contributor or deciding roles, and its number, status, inputs, deliverables, folder and activities. Call it before working on an activity, and whenever the person mentions a phase, activity, checkpoint or role of the process.",
+                    "Read one element of the process in full: a phase or an activity (by number or key), a checkpoint or a role (by key). Returns its description and guidance (the know-how: expectations, pitfalls, quality criteria, who does what), the guidance of the process and of the phase and activities that hold it, the description and guidance of its owner, contributor or deciding roles, and its number, status, inputs, deliverables, folder and activities. Call it before working on an activity, and whenever the person mentions a phase, activity, checkpoint or role of the process.",
                 )?,
                 agent_actions::proposing(tool::<ProposeDeliverableLink>(
                     "propose_deliverable_link",

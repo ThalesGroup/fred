@@ -15,8 +15,7 @@ pub struct DraftChange {
     /// `process_written`, `label_changed`, `process_changed`, `role_added`,
     /// `role_removed`, `role_changed`, `agent_specified`, `agent_removed`,
     /// `agent_spec_changed`, `phase_added`, `phase_removed`, `phase_renamed`,
-    /// `phase_moved` (it becomes an activity, or changes group), `phase_changed`,
-    /// `group_added`, `group_removed`, `group_changed`, `activity_added`,
+    /// `phase_moved` (it becomes an activity), `phase_changed`, `activity_added`,
     /// `activity_removed`, `activity_renamed`, `activity_moved` (another parent, or it
     /// becomes a phase),
     /// `activity_changed`, `checkpoint_added`, `checkpoint_removed`,
@@ -99,18 +98,6 @@ fn compare(all: &mut Vec<DraftChange>, before: &ProcessDefinition, after: &Proce
     for agent in &before.agents {
         if keyed(&after.agents, |a| &a.key, &agent.key).is_none() {
             push(all, "agent_removed", &agent.name, None);
-        }
-    }
-    for group in &after.groups {
-        match keyed(&before.groups, |g| &g.key, &group.key) {
-            None => push(all, "group_added", &group.name, None),
-            Some((_, old)) if old != group => push(all, "group_changed", &group.name, None),
-            _ => {}
-        }
-    }
-    for group in &before.groups {
-        if keyed(&after.groups, |g| &g.key, &group.key).is_none() {
-            push(all, "group_removed", &group.name, None);
         }
     }
     for checkpoint in &after.checkpoints {
