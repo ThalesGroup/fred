@@ -512,19 +512,27 @@ it("edits a checkpoint as its own item: its deciders, its removal and a new one"
       ?.click(),
   );
   expect(onEdit).toHaveBeenCalledWith({ kind: "remove_checkpoint", checkpointKey: "go_no_go" });
-  // No decision follows "Relecture et dépôt": one can be added after it, and only there.
-  expect(
-    [...container.querySelectorAll("button")].filter((button) =>
-      button.textContent?.endsWith("rework.processes.editor.addCheckpoint"),
-    ),
-  ).toHaveLength(1);
-  const add = [...container.querySelectorAll("button")].find((button) =>
+  // No decision follows "Relecture et dépôt" nor either decision, which work follows:
+  // one can be added after each of them, and only there.
+  const adds = [...container.querySelectorAll<HTMLButtonElement>("button")].filter((button) =>
     button.textContent?.endsWith("rework.processes.editor.addCheckpoint"),
   );
-  act(() => add?.click());
+  expect(adds.map((button) => button.getAttribute("aria-label"))).toEqual([
+    "rework.processes.editor.addCheckpointAfter:Go / No-Go",
+    "rework.processes.editor.addCheckpointAfter:Revue de l'offre",
+    "rework.processes.editor.addCheckpointAfter:Relecture et dépôt",
+  ]);
+  act(() => adds[2].click());
   expect(onEdit).toHaveBeenCalledWith({
     kind: "add_checkpoint",
     after: "depot",
+    name: "rework.processes.editor.checkpointDefaultName",
+  });
+  // After a decision, the new one comes after it: decisions in a row.
+  act(() => adds[0].click());
+  expect(onEdit).toHaveBeenCalledWith({
+    kind: "add_checkpoint",
+    after: "go_no_go",
     name: "rework.processes.editor.checkpointDefaultName",
   });
 });
@@ -1265,7 +1273,7 @@ it("locks an activity behind a checkpoint between activities, with its lock on i
 it("tells why a checkpoint between activities waits while the work holding it is locked", () => {
   const state: ProcessViewState = {
     ...BID_STATE,
-    checkpoints: { ...BID_STATE.checkpoints, qa: { status: "pending", actions: [], missing: [] } },
+    checkpoints: { ...BID_STATE.checkpoints, qa: { status: "pending", actions: [], missing: [], locked_by: ["bko"] } },
     work: { ...BID_STATE.work, write_offer: { ...BID_STATE.work.write_offer, locked_by: ["bko"] } },
   };
   act(() =>

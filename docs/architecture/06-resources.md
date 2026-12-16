@@ -162,15 +162,17 @@ draft is saved but cannot be published or applied.
   unique per project, so a retried request returns the current state.
 
 A checkpoint is a named decision point between phases, a top-level entry next
-to the phases sharing their key namespace: the phases it waits for (`needs`,
-required, phases only: two decisions in a row are one decision), its decider
+to the phases sharing their key namespace: what it waits for (`needs`,
+required: phases or checkpoints beside it, so decisions can follow one
+another), its decider
 roles (`by`, one or a list; none means any writer), criteria, required
 deliverables (`requires`, produced by required activities or earlier checkpoints
 upstream, or expected documents) and its own `deliverables`, such as its
 minutes. Phases may list checkpoints in their `needs`; parallel phases converge
 on one checkpoint that needs them all. Validation refuses cycles, unknown keys
 and requirements nothing upstream produces. A checkpoint can be decided at any
-time: its `requires` are shown to the committee with those not linked yet, never
+time once the checkpoints it comes after are decided Go or Go with conditions:
+its `requires` are shown to the committee with those not linked yet, never
 in its way. Until a checkpoint is decided Go or Go with conditions, every phase
 downstream of it through `needs` is locked with all its work at any depth: the
 domain refuses finishing, skipping, starting, reopening its leaves and linking their deliverables

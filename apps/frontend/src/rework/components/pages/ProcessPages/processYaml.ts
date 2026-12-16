@@ -570,15 +570,20 @@ function repoint(document: Document, works: YAMLMap[], from: string, to: string[
 }
 
 /**
- * Adds a checkpoint right after a phase, or after an activity among its siblings: it
- * needs that work, and the work beside it that needed it needs the checkpoint
- * instead. Its key is made from the work's, unique.
+ * Adds a checkpoint right after a phase, an activity or a checkpoint, at its level: it
+ * needs that element, and the work beside it that needed it needs the checkpoint
+ * instead; after a checkpoint, so do the checkpoints that came after it. Its key is
+ * made from the element's, unique.
  */
 export function addCheckpoint(text: string, after: string, name: string): string {
   const checkpointName = name.trim();
   return edit(text, (document) => {
-    const place = checkpointHolders(document).find(({ works }) => works.some((map) => keyOf(map) === after));
+    const place = checkpointHolders(document).find(({ holder, works }) =>
+      [...works, ...mapsOf(holder.get("checkpoints"))].some((map) => keyOf(map) === after),
+    );
     if (!checkpointName || !place) return false;
+    const besides = mapsOf(place.holder.get("checkpoints"));
+    const afterCheckpoint = besides.some((map) => keyOf(map) === after);
     // Keys are unique across phases, activities and checkpoints.
     const taken = new Set(
       producers(document)
@@ -587,7 +592,7 @@ export function addCheckpoint(text: string, after: string, name: string): string
     );
     let key = `${after}_review`;
     for (let n = 2; taken.has(key); n += 1) key = `${after}_review_${n}`;
-    repoint(document, place.works, after, [key]);
+    repoint(document, afterCheckpoint ? [...place.works, ...besides] : place.works, after, [key]);
     const entry = document.createNode({ key, name: checkpointName, needs: [after] }, { flow: true });
     const list = place.holder.get("checkpoints", true);
     if (isSeq(list)) list.items.push(entry);
@@ -599,8 +604,8 @@ export function addCheckpoint(text: string, after: string, name: string): string
   });
 }
 
-/** Removes a checkpoint, at any level: the work that needed it needs what it needed
- *  again, and nothing refers to its deliverables any more. */
+/** Removes a checkpoint, at any level: the work and the checkpoints beside it that
+ *  needed it need what it needed again, and nothing refers to its deliverables any more. */
 export function removeCheckpoint(text: string, checkpointKey: string): string {
   return edit(text, (document) => {
     const place = checkpointHolders(document).find(({ holder }) => findByKey(holder.get("checkpoints"), checkpointKey));
@@ -611,8 +616,8 @@ export function removeCheckpoint(text: string, checkpointKey: string): string {
     const owned = mapsOf(checkpoint.get("deliverables"))
       .map(keyOf)
       .filter((key) => key !== undefined);
-    repoint(document, place.works, checkpointKey, needs);
     list.items = list.items.filter((item) => item !== checkpoint);
+    repoint(document, [...place.works, ...mapsOf(list)], checkpointKey, needs);
     if (list.items.length === 0) place.holder.delete("checkpoints");
     for (const key of owned) pruneDeliverable(document, key);
     return true;

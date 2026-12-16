@@ -154,7 +154,9 @@ détail s'ouvre dans le panneau :
   conditions sont alors obligatoires) ou **No-Go** (un commentaire est alors
   obligatoire), indique la date et peut ajouter un commentaire.
 
-Le comité décide quand il se réunit, à tout moment. Tant qu'un point de
+Le comité décide quand il se réunit, à tout moment ; un point de décision qui
+en suit un autre se décide une fois celui-ci décidé Go ou Go sous conditions.
+Tant qu'un point de
 décision n'est pas décidé **Go** ou **Go sous conditions**, les phases qui le
 suivent sont **verrouillées** : grisées, avec toutes leurs activités, elles
 affichent un cadenas à la place de leur état, et son info-bulle nomme la décision attendue, que

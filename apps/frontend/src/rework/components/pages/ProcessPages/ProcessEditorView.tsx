@@ -179,7 +179,11 @@ export function ProcessEditorView({ definition, agents, readOnly = false, onEdit
           column.map((step) => {
             const item = step.kind === "activity" ? itemOf.get(step.key) : undefined;
             return step.kind === "checkpoint"
-              ? { key: step.key, node: renderCheckpoint(step.checkpoint), checkpoint: true }
+              ? {
+                  key: step.key,
+                  node: renderCheckpoint(step.checkpoint, work.activities, work.checkpoints),
+                  checkpoint: true,
+                }
               : { key: step.key, node: item ? renderActivity(item) : null };
           }),
         )}
@@ -187,9 +191,9 @@ export function ProcessEditorView({ definition, agents, readOnly = false, onEdit
     </div>
   );
 
-  // After a phase, or an activity, that no checkpoint beside it decides on: a way to
-  // put one right after it.
-  const renderAddCheckpoint = (work: ProcessWork, besides: ProcessCheckpoint[]) =>
+  // After a phase, an activity or a checkpoint that no checkpoint beside it comes
+  // after: a way to put one right after it.
+  const renderAddCheckpoint = (work: { key: string; name: string }, besides: ProcessCheckpoint[]) =>
     readOnly || besides.some((checkpoint) => checkpoint.needs.includes(work.key)) ? null : (
       <div className={styles.checkpoint}>
         <span className={styles.checkpointHint}>{t("rework.processes.editor.noCheckpoint", { name: work.name })}</span>
@@ -212,9 +216,10 @@ export function ProcessEditorView({ definition, agents, readOnly = false, onEdit
       </div>
     );
 
-  // A checkpoint, between phases or between activities: what it decides on, its
-  // deciders, criteria, the documents presented to it and those it produces.
-  const renderCheckpoint = (checkpoint: ProcessCheckpoint) => {
+  // A checkpoint, between phases or between activities: what it comes after, its
+  // deciders, criteria, the documents presented to it and those it produces; beside
+  // the work and checkpoints of its level, another checkpoint can follow it.
+  const renderCheckpoint = (checkpoint: ProcessCheckpoint, works: ProcessWork[], besides: ProcessCheckpoint[]) => {
     const free = roles.filter((role) => !checkpoint.by.includes(role.value));
     const setBy = (roleKeys: string[]) =>
       onEdit({ kind: "set_checkpoint_by", checkpointKey: checkpoint.key, roleKeys });
@@ -316,6 +321,8 @@ export function ProcessEditorView({ definition, agents, readOnly = false, onEdit
             </ProcessItemGroup>
           )}
         </div>
+        {/* Only where work beside it comes after it: a checkpoint then stands between. */}
+        {works.some((work) => work.needs.includes(checkpoint.key)) && renderAddCheckpoint(checkpoint, besides)}
       </section>
     );
   };
@@ -351,7 +358,9 @@ export function ProcessEditorView({ definition, agents, readOnly = false, onEdit
     </section>
   );
   const renderStep = (step: ProcessStep) =>
-    step.kind === "phase" ? renderPhase(step.phase) : renderCheckpoint(step.checkpoint);
+    step.kind === "phase"
+      ? renderPhase(step.phase)
+      : renderCheckpoint(step.checkpoint, definition.phases, definition.checkpoints);
 
   return (
     <div className={styles.view}>

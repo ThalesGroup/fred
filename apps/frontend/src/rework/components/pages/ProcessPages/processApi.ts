@@ -126,6 +126,7 @@ export function toViewState(
           actions: only(CHECKPOINT_ACTIONS, checkpoint.actions),
           denied: onlyDenied(CHECKPOINT_ACTIONS, checkpoint.denied),
           missing: checkpoint.missing ?? [],
+          locked_by: checkpoint.locked_by ?? [],
           record: checkpoint.record ?? null,
         },
       ]),

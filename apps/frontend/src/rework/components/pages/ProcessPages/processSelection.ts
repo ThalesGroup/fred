@@ -39,7 +39,10 @@ export function initialSelection(definition: ProcessDefinition, state: ProcessVi
   const items = graphOrder(definition);
   const checkpoint = (key: string) => state.checkpoints[key];
   const work = (key: string) => state.work[key];
-  const complete = (key: string) => ["done", "skipped"].includes(work(key)?.status ?? "todo");
+  // What a decision waits for is behind it: work done or skipped, a decision Go.
+  const complete = (key: string) =>
+    ["done", "skipped"].includes(work(key)?.status ?? "todo") ||
+    ["go", "go_with_conditions"].includes(checkpoint(key)?.status ?? "pending");
   const leaves = items.flatMap((item) => (item.kind === "work" && isLeaf(item.work) ? [item.work.key] : []));
 
   if (state.status === "no_go") {

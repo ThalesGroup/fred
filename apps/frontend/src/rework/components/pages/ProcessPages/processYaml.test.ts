@@ -427,3 +427,37 @@ describe("edit helpers", () => {
     expect(setCheckpointBy(broken, "a", ["x"])).toBe(broken);
   });
 });
+
+describe("checkpoints in a row", () => {
+  const text = `schema: 2
+key: t
+name: T
+phases:
+  - {key: capture, name: Capture}
+  - {key: bid, name: Bid, needs: [gate]}
+checkpoints:
+  - {key: review, name: Capture review, needs: [capture]}
+  - {key: gate, name: Gate 0, needs: [review]}
+`;
+
+  it("draws a checkpoint after the checkpoint it needs", () => {
+    expect(flowColumns(definitionOf(text)).map((column) => column.map((step) => step.key))).toEqual([
+      ["capture"],
+      ["review"],
+      ["gate"],
+      ["bid"],
+    ]);
+  });
+
+  it("adds a checkpoint after a checkpoint, before what came after it", () => {
+    const added = definitionOf(addCheckpoint(text, "review", "Legal"));
+    const needs = Object.fromEntries(added.checkpoints.map((checkpoint) => [checkpoint.key, checkpoint.needs]));
+    expect(needs).toEqual({ review: ["capture"], gate: ["review_review"], review_review: ["review"] });
+  });
+
+  it("removes a checkpoint: the checkpoint after it needs what it needed", () => {
+    const removed = definitionOf(removeCheckpoint(text, "review"));
+    expect(removed.checkpoints).toEqual([expect.objectContaining({ key: "gate", needs: ["capture"] })]);
+    expect(removed.phases[1].needs).toEqual(["gate"]);
+  });
+});

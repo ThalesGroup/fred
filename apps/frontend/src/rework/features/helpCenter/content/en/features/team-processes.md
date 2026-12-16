@@ -45,8 +45,9 @@ The editor shows the same process in two ways, chosen at the top:
   the **decision points**. Inside a phase, or an activity that holds others,
   the activities follow one another left to right as on the project, with
   their own decision points between them. You can edit it directly: **Add a
-  decision point** after a phase, or after an activity another activity beside
-  it waits for, then pick its deciders; the work that waited for it then waits
+  decision point** after a phase, after an activity another activity beside
+  it waits for, or after a decision point the work waits for, so that two
+  decisions follow one another, then pick its deciders; the work that waited for it then waits
   for the decision point, and waits for the phase or activity again if the
   decision point is removed; its name, criteria, inputs and
   deliverables of its own, such as minutes, are written in the YAML or with

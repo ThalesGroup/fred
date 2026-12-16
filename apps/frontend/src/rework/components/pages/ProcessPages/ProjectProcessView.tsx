@@ -578,12 +578,9 @@ export function ProjectProcessView({
     );
   };
 
-  // The selected phase or activity, else the selected checkpoint with the work holding it.
+  // The selected phase or activity, else the selected checkpoint.
   const selectedWork = selected ? itemOf.get(selected) : undefined;
-  const selectedCheckpointItem = placedCheckpoints.find((item) => item.checkpoint.key === selected);
-  const selectedCheckpoint = selectedCheckpointItem?.checkpoint;
-  // The phase or activity holding it, for a checkpoint between activities.
-  const selectedCheckpointHolder = selectedCheckpointItem?.path[selectedCheckpointItem.path.length - 1];
+  const selectedCheckpoint = placedCheckpoints.find((item) => item.checkpoint.key === selected)?.checkpoint;
   const finals = definition.completion?.deliverables.length
     ? definition.completion.deliverables
     : [...deliverables.keys()];
@@ -686,8 +683,8 @@ export function ProjectProcessView({
           // A new decision or a reopening starts the form afresh.
           key={`${selectedCheckpoint.key}:${state.checkpoints[selectedCheckpoint.key]?.status ?? "upcoming"}`}
           checkpoint={selectedCheckpoint}
-          // Between activities, it waits while the work holding it is locked.
-          locked={selectedCheckpointHolder && renderLockNotice(lockedBy(selectedCheckpointHolder.key))}
+          // It waits for the decisions it comes after, and while the work holding it is locked.
+          locked={renderLockNotice(state.checkpoints[selectedCheckpoint.key]?.locked_by ?? [])}
           state={state}
           roleName={(key) => roleName(key) ?? key}
           deliverableName={(key) => deliverables.get(key)?.name ?? key}

@@ -52,6 +52,7 @@ it("maps the server view: actions, locks, missing deliverables and inputs", () =
         key: "c1",
         status: "go_with_conditions",
         missing: ["d"],
+        locked_by: [],
         record: {
           recorded_by: "u1",
           decided_on: "2026-12-14",

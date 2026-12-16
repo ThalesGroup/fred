@@ -8818,6 +8818,9 @@ export type CheckpointView = {
   actions: ActionKind[];
   denied: DeniedAction[];
   key: string;
+  /** Checkpoints not decided Go that hold its decision, in process order: those
+    locking the work holding it, and those it comes after through `needs`. */
+  locked_by: string[];
   /** Its `requires` not linked yet, except those of a skipped leaf: shown to the
     committee, never in its way. */
   missing: string[];

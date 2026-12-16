@@ -54,3 +54,29 @@ it("opens on the decision that stopped the process", () => {
   };
   expect(initialSelection(definition, state)).toBe("go_no_go");
 });
+
+it("opens on a decision only once the decisions it comes after are Go", () => {
+  const chained = parseProcessYaml(`schema: 2
+key: t
+name: T
+phases:
+  - {key: capture, name: Capture}
+  - {key: bid, name: Bid, needs: [gate]}
+checkpoints:
+  - {key: review, name: Capture review, needs: [capture]}
+  - {key: gate, name: Gate 0, needs: [review]}
+`).definition!;
+  const work = { status: "done" as const, after: [], locked_by: [], done: 0, total: 0, actions: [], inputs: [] };
+  const state = (review: "pending" | "go"): ProcessViewState => ({
+    status: "running",
+    current_phase: null,
+    work: { capture: work, bid: { ...work, status: "todo", locked_by: ["gate"] } },
+    checkpoints: {
+      review: { status: review, actions: [], missing: [], record: review === "go" ? ({} as never) : null },
+      gate: { status: "pending", actions: [], missing: [] },
+    },
+    deliverables: {},
+  });
+  expect(initialSelection(chained, state("pending"))).toBe("review");
+  expect(initialSelection(chained, state("go"))).toBe("gate");
+});

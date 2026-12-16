@@ -121,6 +121,9 @@ export interface ProcessViewState {
       denied?: ProcessDeniedAction<ProcessCheckpointAction>[];
       /** Required deliverables not linked yet: shown to the committee, never in its way. */
       missing: string[];
+      /** Checkpoints not decided Go its decision waits for: those it comes after, and
+       *  those locking the work holding it. */
+      locked_by?: string[];
       /** The recorded decision, while it stands. */
       record?: CheckpointRecord | null;
     }

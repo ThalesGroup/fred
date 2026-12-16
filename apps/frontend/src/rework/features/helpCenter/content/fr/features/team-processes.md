@@ -47,8 +47,10 @@ L'éditeur montre le même processus de deux façons, à choisir en haut :
   **points de décision**. Dans une phase, ou une activité qui en regroupe
   d'autres, les activités se suivent de gauche à droite comme sur le projet,
   avec leurs propres points de décision entre elles. Elle se modifie
-  directement : **Ajouter un point de décision** après une phase, ou après une
-  activité qu'une autre activité à côté attend, puis choisissez ses décideurs ;
+  directement : **Ajouter un point de décision** après une phase, après une
+  activité qu'une autre activité à côté attend, ou après un point de décision
+  que le travail attend, pour que deux décisions se suivent, puis choisissez
+  ses décideurs ;
   le travail qui l'attendait attend alors le point de décision, et attend de
   nouveau la phase ou l'activité si on retire le point de décision ; le nom, les
   critères, les entrants et ses propres livrables, comme un compte rendu,
