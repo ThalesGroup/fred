@@ -67,6 +67,7 @@ class DocumentExtractCapability(
     per instance via `require_confirmation`."""
 
     manifest = CapabilityManifest(
+        supports_default_activation=True,
         id="document_extract",
         # Pre-GA: version stays 0.1.0 while the platform has not shipped.
         version="0.1.4",

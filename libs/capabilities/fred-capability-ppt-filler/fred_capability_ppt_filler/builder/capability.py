@@ -639,6 +639,7 @@ class PptBuilderCapability(
     """Generate a presentation from a chat plan (see the module docstring)."""
 
     manifest = CapabilityManifest(
+        supports_default_activation=True,
         id=PPT_BUILDER_CAPABILITY_ID,
         version="0.1.3",
         name="capability.ppt_builder.name",

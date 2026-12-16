@@ -53,7 +53,7 @@ from fred_sdk.contracts.capability.mcp import McpCapability, register_mcp_capabi
 from fred_sdk.contracts.models import MCPServerConfiguration
 from fred_sdk.contracts.ui_part_union import BASE_UI_PARTS, rebuild_ui_part_union
 from fred_sdk.support.builtins import list_builtin_tool_specs
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 from .errors import (
     CapabilityRegistrationError,
@@ -129,6 +129,24 @@ class CapabilityRegistry:
             raise CapabilityRegistrationError(
                 "managed-mcp: is reserved for admitted Control Plane offers"
             )
+        if instance.manifest.supports_default_activation:
+            if isinstance(instance, McpCapability) or instance.manifest.kind != "tool":
+                raise CapabilityRegistrationError(
+                    f"Capability '{cap_id}': default activation is for native tools only."
+                )
+            if any(field.required for field in instance.manifest.config_fields) or any(
+                slot.min_count for slot in instance.manifest.assets
+            ):
+                raise CapabilityRegistrationError(
+                    f"Capability '{cap_id}' requires configuration or assets for default activation."
+                )
+            try:
+                instance.ConfigModel.model_validate({})
+                instance.StoredConfigModel.model_validate({})
+            except ValidationError as exc:
+                raise CapabilityRegistrationError(
+                    f"Capability '{cap_id}' must accept empty agent and stored config for default activation."
+                ) from exc
         existing = self._capabilities.get(cap_id)
         if existing is not None:
             raise DuplicateCapabilityIdError(

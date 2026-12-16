@@ -624,6 +624,7 @@ class SpreadsheetCapability(AgentCapability[EmptyModel, EmptyModel, EmptyModel])
     """Create downloadable Excel workbooks with a read-only preview pane."""
 
     manifest = CapabilityManifest(
+        supports_default_activation=True,
         id=SPREADSHEET_CAPABILITY_ID,
         version="0.1.1",
         name="capability.spreadsheet.name",

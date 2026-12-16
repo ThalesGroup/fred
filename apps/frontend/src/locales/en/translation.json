@@ -3324,6 +3324,11 @@
         "platformSettings": "Organization settings",
         "platformDrawer": {
           "title": "{{name}}: organization settings"
+        },
+        "autoAdd": {
+          "label": "Required for agents",
+          "hint": "Automatically include this tool on compatible, authorized agents. Authors can configure it but cannot remove it.",
+          "updated": "Required tools updated."
         }
       },
       "platformModelBindings": {
@@ -5638,7 +5643,8 @@
             "memory": {
               "description": "Lets the agent keep your choices and preferences from one conversation to the next, for the whole space."
             }
-          }
+          },
+          "required": "Required by the organization"
         },
         "createdBy": "Created by {{user}}",
         "updatedBy": "Updated by {{user}}",

@@ -200,7 +200,11 @@ function SpaceAgents({ space, parents }: { space: MySpace; parents: MySpace[] })
       const wordConfig = payload.capabilityConfigValues.word_template;
       const wordFiles = payload.capabilityAssetFiles.word_template?.word_template_library;
       let word_template;
-      if (payload.selectedCapabilityIds.includes("word_template") && wordConfig?.template_library !== undefined) {
+      if (
+        (payload.selectedCapabilityIds.includes("word_template") ||
+          template?.required_capability_ids.includes("word_template")) &&
+        wordConfig?.template_library !== undefined
+      ) {
         if (!runtimeId || (editing && !wordSnapshot.current)) throw new Error("Saved Word library is unavailable");
         word_template = await stageWordLibrary({
           spaceId,

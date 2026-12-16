@@ -1315,6 +1315,7 @@ class TeamWikiCapability(AgentCapability[TeamWikiConfig, TeamWikiConfig, EmptyMo
     `RuntimeServices.team_wiki` (see the module docstring for the doctrine)."""
 
     manifest = CapabilityManifest(
+        supports_default_activation=True,
         id="team_wiki",
         version="0.1.0",
         name="capability.team_wiki.name",

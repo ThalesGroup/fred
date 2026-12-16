@@ -720,7 +720,7 @@ const injectedRtkApi = api.injectEndpoints({
       query: (queryArg) => ({
         url: `/control-plane/v1/organizations/${queryArg.organizationId}/capabilities/${queryArg.sourceId}/${queryArg.capabilityId}/default-on`,
         method: "PUT",
-        body: queryArg.setDefaultOnRequest,
+        body: queryArg.setCapabilityPolicyRequest,
       }),
     }),
     organizationCapabilityRevokeImpact: build.query<
@@ -2904,7 +2904,7 @@ export type SetOrganizationCapabilityDefaultApiArg = {
   organizationId: string;
   sourceId: string;
   capabilityId: string;
-  setDefaultOnRequest: SetDefaultOnRequest;
+  setCapabilityPolicyRequest: SetCapabilityPolicyRequest;
 };
 export type OrganizationCapabilityRevokeImpactApiResponse =
   /** status 200 Instances usable now that disabling this offer would stop */ AffectedAgentInstance[];
@@ -5715,6 +5715,7 @@ export type PodCapabilityDescriptor = {
   public_version?: string | null;
   runtime_id?: string | null;
   source_id?: string | null;
+  supports_default_activation?: boolean;
   team_settings_fields?: CapabilityFieldDescription[];
   version: string;
 };
@@ -5733,6 +5734,7 @@ export type CapabilityInventoryOffer = {
   advertised: boolean;
   /** Immutable application key from the registry; absent for other origins. */
   application_logical_name?: string | null;
+  auto_add: boolean;
   capability_id: string;
   /** Enabled for every space of this organization. */
   default_on: boolean;
@@ -5763,6 +5765,11 @@ export type CapabilityInventory = {
   source_id: string;
   /** Links from the last successful snapshot, all scoped to this runtime. */
   template_capabilities: PodTemplateCapability[];
+};
+export type SetCapabilityPolicyRequest = {
+  /** Omitted preserves the decision; revocation resets it to false. */
+  auto_add?: boolean | null;
+  default_on: boolean;
 };
 export type TraceContentAccess = "masked" | "shared" | "local";
 export type TraceAvailability = "metadata_only" | "captured" | "partial" | "history_only";
@@ -7390,6 +7397,8 @@ export type AgentTemplateSummary = {
   /** Current pod input limit, absent when not advertised. */
   max_chat_input_chars?: number | null;
   public_version?: string | null;
+  /** Organization-required native tools for this template in the current space. */
+  required_capability_ids: string[];
   source_agent_id: string;
   source_runtime_id: string;
   status: AgentTemplateStatus;

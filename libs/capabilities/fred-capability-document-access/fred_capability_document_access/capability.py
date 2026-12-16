@@ -431,6 +431,7 @@ class DocumentAccessCapability(
     """
 
     manifest = CapabilityManifest(
+        supports_default_activation=True,
         id="document_access",
         # Bump on every config-surface change: the version keys the stored-slice
         # schema_version and the control-plane chat-controls cache.

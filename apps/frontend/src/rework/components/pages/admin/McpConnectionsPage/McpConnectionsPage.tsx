@@ -273,7 +273,7 @@ function Connections({ spaceId }: { spaceId: string }) {
       organizationId: spaceId,
       sourceId: source.source_id,
       capabilityId: row.capability_id,
-      setDefaultOnRequest: { default_on },
+      setCapabilityPolicyRequest: { default_on },
     }).unwrap();
   };
   const activate = (row: McpConnectionView, enabled: boolean) =>

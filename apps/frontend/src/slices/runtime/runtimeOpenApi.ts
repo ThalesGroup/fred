@@ -807,6 +807,7 @@ export type CapabilityCatalogEntry = {
   route_base_url?: string | null;
   runtime_id?: string | null;
   source_id?: string | null;
+  supports_default_activation?: boolean;
   team_scope?: TeamScopePolicy;
   team_settings_fields?: FieldSpec[];
   version: string;

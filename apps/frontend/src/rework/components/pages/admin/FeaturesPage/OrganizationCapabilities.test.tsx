@@ -82,6 +82,7 @@ const offer = (capability_id: string, advertised = true): CapabilityInventoryOff
   version: "1",
   advertised,
   default_on: false,
+  auto_add: false,
   unusable_instances: [],
   descriptor: {
     kind: "tool",

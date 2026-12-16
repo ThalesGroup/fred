@@ -39,6 +39,19 @@ Requires Python 3.12.
 
 ---
 
+## Capability default activation
+
+A native capability may declare `supports_default_activation=True` when empty
+agent and stored configuration are usable without uploads, save-time enrichment
+or preparation. The registry rejects required fields, required assets and models
+that do not accept `{}`. Optional configuration remains editable. The owner must
+also guarantee that default execution needs no preparation; for example, the
+PowerPoint builder uses its bundled template until an uploaded template is selected.
+A capability needing the optional web research service declares
+`default_activation_services=("web_research",)`; the pod advertises aptitude only
+when that service is configured. This flag grants no permission: Control Plane
+owns authorization and selection. MCP capabilities cannot opt in.
+
 ## Agent types
 
 ### Native local chat tools

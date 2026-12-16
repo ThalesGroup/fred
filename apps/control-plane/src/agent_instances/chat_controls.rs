@@ -246,6 +246,7 @@ mod tests {
                 .map(|id| BTreeMap::from([("id".into(), json!(id))]))
                 .to_vec(),
             supports_capabilities: true,
+            required_capability_ids: Vec::new(),
             supports_managed_mcp: false,
             supports_hitl: false,
             supports_conversation_fork: false,

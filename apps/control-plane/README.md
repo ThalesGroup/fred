@@ -188,6 +188,25 @@ if any source fails, without printing a partial catalog. It does not start the A
 connect to SQL, persist definitions or enroll instances. `serve` does not
 poll runtimes. This command does not enroll or execute agents.
 
+### Required native capabilities (reception pending)
+
+An organization Owner can set `auto_add` through the existing capability
+`default-on` mutation. The flag belongs to `organization_capability`: revocation
+removes it, and reauthorization starts with automatic activation off. Only native
+offers whose owner advertises `supports_default_activation` are eligible. Managed
+MCP remains manually selected; fixed templates retain their included capabilities.
+
+`selected_capability_ids` records manual choices. Control Plane adds compatible,
+authorized required capabilities for the current execution space, including its
+local restrictions. This effective selection drives preparation and admission;
+existing agents observe policy changes on their next turn, without stored-selection
+rewrites. An admitted turn retains its snapshot. The editor keeps required tools
+active while allowing their settings and assets to be edited. Marketplace exports
+only manual selections and applies the destination's policy on installation.
+New template-to-tool compatibility takes effect after the existing capability
+inventory refresh; fresh pod discovery can narrow compatibility immediately.
+Local contract and browser-fixture checks do not establish deployed UI acceptance.
+
 ## Space skills
 
 The `skill` table stores each package in its owning space. The shared
@@ -1654,10 +1673,10 @@ imports are independent; names never identify publications and installation neve
 replaces a homonym.
 
 Agent selection edits retain inactive envelopes in `capability_config`; selecting a
-capability again validates its saved values with the pod. Only selected capabilities
-contribute to readiness, admitted runtime configuration and export, including their
-configuration files. Retained
-settings and originals still belong to the agent and follow its deletion lifecycle.
+capability again validates its saved values with the pod. Execution uses the
+[effective selection](#required-native-capabilities-reception-pending), while
+exports include only manually selected capabilities and their configuration files.
+Retained settings and originals still belong to the agent and follow its deletion lifecycle.
 
 Agent exports use the pod's template-field and capability owners. Each capability's
 `validate_export` checks the stored configuration before scope-private settings are

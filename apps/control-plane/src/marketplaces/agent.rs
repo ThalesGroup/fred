@@ -56,6 +56,7 @@ struct CapabilityExport {
 
 pub(super) struct AgentInstall {
     pub instance: NewAgentInstance,
+    pub template: agents::AgentTemplateSummary,
     pub powerpoint: Option<FileChange>,
     pub word_template: Option<powerpoint::word::LibraryChange>,
 }
@@ -783,7 +784,7 @@ pub(super) async fn prepare_install(
         recommended_model: package.recommended_model.clone(),
         model_options: Some(package.model_options.clone()),
     };
-    let mut instance =
+    let (mut instance, template) =
         agent_instances::prepare_create(s, user, space.id, authorization, &mut body).await?;
     let actual = tuning::saved_selection(&instance.tuning)?;
     if actual.iter().collect::<std::collections::BTreeSet<_>>() != selected.iter().collect() {
@@ -794,6 +795,7 @@ pub(super) async fn prepare_install(
     instance.agent_instance_id = draft;
     Ok(AgentInstall {
         instance,
+        template,
         powerpoint: body.powerpoint,
         word_template: body.word_template,
     })

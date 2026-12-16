@@ -378,6 +378,7 @@ class WritableDocumentCapability(AgentCapability[EmptyModel, EmptyModel, EmptyMo
     """
 
     manifest = CapabilityManifest(
+        supports_default_activation=True,
         id=WRITABLE_DOCUMENT_CAPABILITY_ID,
         version="0.1.4",
         name="capability.writable_document.name",

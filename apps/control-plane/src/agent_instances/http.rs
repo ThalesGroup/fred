@@ -257,7 +257,7 @@ async fn create_agent_instance(
     headers: HeaderMap,
     ApiJson(mut body): ApiJson<CreateAgentInstanceRequest>,
 ) -> AppResult<(StatusCode, Json<ManagedAgentInstanceSummary>)> {
-    let instance = prepare_create(
+    let (instance, template) = prepare_create(
         &s,
         &user,
         space_id,
@@ -272,6 +272,7 @@ async fn create_agent_instance(
         &user,
         &space,
         &instance,
+        &template,
         body.powerpoint.as_ref(),
         body.word_template.as_ref(),
     )
@@ -280,6 +281,14 @@ async fn create_agent_instance(
         &mut *tx,
         crate::mcp_connections::SOURCE_ID,
         space.organization,
+    )
+    .await?;
+    let mut record = record;
+    super::refresh_readiness(
+        &mut tx,
+        &space,
+        std::slice::from_mut(&mut record),
+        Some(&template),
     )
     .await?;
     let mut summary = record_to_summary(record, &managed_offers)?;
@@ -325,7 +334,11 @@ async fn list_agent_instances(
     ApiPath(space_id): ApiPath<Uuid>,
     ApiQuery(query): ApiQuery<AgentQuery>,
 ) -> AppResult<Json<AgentInstancePage>> {
-    let space = authorization::authorize(&s.pool, &user.uid, space_id, Permission::Read).await?;
+    let mut tx = s.pool.begin().await?;
+    sqlx::query("set transaction isolation level repeatable read, read only")
+        .execute(&mut *tx)
+        .await?;
+    let space = authorization::authorize(&mut *tx, &user.uid, space_id, Permission::Read).await?;
     require_instance_space(space.kind)?;
     if query
         .after
@@ -334,15 +347,16 @@ async fn list_agent_instances(
     {
         return Err(AppError::BadRequest("invalid agent catalog cursor".into()));
     }
-    let mut records = super::list_by_space(&s.pool, &space, query.after.as_deref()).await?;
+    let mut records = super::list_by_space(&mut *tx, &space, query.after.as_deref()).await?;
     let next_cursor = if records.len() > PAGE_SIZE {
         records.truncate(PAGE_SIZE);
         records.last().map(|record| record.logical_name.clone())
     } else {
         None
     };
+    super::refresh_readiness(&mut tx, &space, &mut records, None).await?;
     let managed_offers = agents::catalog::capabilities(
-        &s.pool,
+        &mut *tx,
         crate::mcp_connections::SOURCE_ID,
         space.organization,
     )
@@ -351,6 +365,7 @@ async fn list_agent_instances(
         .into_iter()
         .map(|record| record_to_summary(record, &managed_offers))
         .collect::<AppResult<Vec<_>>>()?;
+    tx.commit().await?;
     resolve_authors(&s, &mut items).await;
     Ok(Json(AgentInstancePage { items, next_cursor }))
 }
@@ -380,17 +395,22 @@ async fn list_inherited_agent_instances(
     AdmittedUser(user): AdmittedUser,
     ApiPath(space_id): ApiPath<Uuid>,
 ) -> AppResult<Json<InheritedAgentInstances>> {
-    let space = authorization::authorize(&s.pool, &user.uid, space_id, Permission::Read).await?;
+    let mut tx = s.pool.begin().await?;
+    sqlx::query("set transaction isolation level repeatable read, read only")
+        .execute(&mut *tx)
+        .await?;
+    let space = authorization::authorize(&mut *tx, &user.uid, space_id, Permission::Read).await?;
     require_instance_space(space.kind)?;
     // Path is ancestors then self; only ancestors the person can read cascade down.
     let ancestors = &space.path[..space.path.len().saturating_sub(1)];
-    let readable = authorization::readable_path(&s.pool, &user.uid, ancestors, None).await?;
+    let readable = authorization::readable_path(&mut *tx, &user.uid, ancestors, None).await?;
     if readable.is_empty() {
         return Ok(Json(InheritedAgentInstances { items: Vec::new() }));
     }
-    let records = super::list_inherited(&s.pool, &readable, space.organization).await?;
+    let mut records = super::list_inherited(&mut *tx, &readable, space.organization).await?;
+    super::refresh_readiness(&mut tx, &space, &mut records, None).await?;
     let managed_offers = agents::catalog::capabilities(
-        &s.pool,
+        &mut *tx,
         crate::mcp_connections::SOURCE_ID,
         space.organization,
     )
@@ -399,6 +419,7 @@ async fn list_inherited_agent_instances(
         .into_iter()
         .map(|record| record_to_summary(record, &managed_offers))
         .collect::<AppResult<Vec<_>>>()?;
+    tx.commit().await?;
     resolve_authors(&s, &mut items).await;
     Ok(Json(InheritedAgentInstances { items }))
 }
@@ -423,21 +444,28 @@ async fn get_agent_instance(
     AdmittedUser(user): AdmittedUser,
     ApiPath((space_id, agent_instance_id)): ApiPath<(Uuid, Uuid)>,
 ) -> AppResult<Json<ManagedAgentInstanceSummary>> {
-    let space = authorization::authorize(&s.pool, &user.uid, space_id, Permission::Read).await?;
+    let mut tx = s.pool.begin().await?;
+    sqlx::query("set transaction isolation level repeatable read, read only")
+        .execute(&mut *tx)
+        .await?;
+    let space = authorization::authorize(&mut *tx, &user.uid, space_id, Permission::Read).await?;
     require_instance_space(space.kind)?;
-    let record = super::get_for_space(&s.pool, space_id, agent_instance_id)
+    let record = super::get_for_space(&mut *tx, space_id, agent_instance_id)
         .await?
         .ok_or(AppError::NotFound)?;
-    if !authorization::can_use_agent(&s.pool, record.template_id, &space).await? {
+    if !authorization::can_use_agent(&mut *tx, record.template_id, &space).await? {
         return Err(AppError::NotFound);
     }
     let managed_offers = agents::catalog::capabilities(
-        &s.pool,
+        &mut *tx,
         crate::mcp_connections::SOURCE_ID,
         space.organization,
     )
     .await?;
+    let mut record = record;
+    super::refresh_readiness(&mut tx, &space, std::slice::from_mut(&mut record), None).await?;
     let mut summary = record_to_summary(record, &managed_offers)?;
+    tx.commit().await?;
     resolve_authors(&s, std::slice::from_mut(&mut summary)).await;
     Ok(Json(summary))
 }
@@ -480,7 +508,7 @@ async fn update_agent_instance(
     let changes_capabilities =
         body.capability_ids.is_some() || body.capability_config_values.is_some();
     // Discovery and pod validation run before the lock, without retaining a SQL connection.
-    let template = if body.tuning_field_values.is_some() || changes_capabilities {
+    let mut template = if body.tuning_field_values.is_some() || changes_capabilities {
         match agents::editable_template(
             &s.pool,
             &s.agent_catalog,
@@ -500,6 +528,11 @@ async fn update_agent_instance(
     } else {
         None
     };
+    if let Some(template) = &mut template {
+        agents::enablement::Policy::load_for_space(&s.pool, &space)
+            .await?
+            .apply_required(&space, template);
+    }
     let capabilities = match (&template, changes_capabilities) {
         (Some(template), true) => Some(
             tuning::validate_capability_update(
@@ -597,9 +630,19 @@ async fn update_agent_instance(
         sqlx::query("update agent_instance set configuration_revision=configuration_revision+1 where agent_instance_id=$1")
             .bind(agent_instance_id).execute(&mut *tx).await?;
     }
-    let record = super::update(&mut *tx, &current, &user.uid)
+    let mut record = super::update(&mut *tx, &current, &user.uid)
         .await
         .map_err(instance_write_error)?;
+    let mut policy = agents::enablement::Policy::load_for_space(&mut *tx, &space).await?;
+    if let Some(template) = &template {
+        policy.observe_template(template);
+    }
+    record.tuning.0["selected_capability_ids"] = serde_json::json!(policy.effective_selection(
+        &space,
+        &record.source_runtime_id,
+        &record.source_agent_id,
+        &tuning::saved_selection(&record.tuning.0)?
+    ));
     crate::documents::powerpoint::acceptance::saved_agent(
         &mut tx,
         &user,
@@ -627,6 +670,14 @@ async fn update_agent_instance(
         &mut *tx,
         crate::mcp_connections::SOURCE_ID,
         space.organization,
+    )
+    .await?;
+    let mut record = record;
+    super::refresh_readiness(
+        &mut tx,
+        &space,
+        std::slice::from_mut(&mut record),
+        template.as_ref(),
     )
     .await?;
     let mut summary = record_to_summary(record, &managed_offers)?;

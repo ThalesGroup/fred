@@ -44,7 +44,7 @@ export default function OrganizationKnowledgeBases({ organizationId }: { organiz
         organizationId,
         sourceId: offer.source_id,
         capabilityId: offer.capability_id,
-        setDefaultOnRequest: { default_on: !offer.default_on },
+        setCapabilityPolicyRequest: { default_on: !offer.default_on },
       }).unwrap();
     } catch (error) {
       showError({

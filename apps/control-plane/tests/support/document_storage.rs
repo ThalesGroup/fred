@@ -127,6 +127,7 @@ struct Documents {
 }
 struct PreparationPod {
     base: String,
+    default_activation: Arc<std::sync::atomic::AtomicBool>,
     task: tokio::task::JoinHandle<()>,
 }
 impl Drop for PreparationPod {
@@ -152,11 +153,13 @@ impl PreparationPod {
                 }
             }),
         );
-        let app=app.route("/agents/templates",axum::routing::get(|| async {axum::Json(json!([{
+        let default_activation = Arc::new(std::sync::atomic::AtomicBool::new(true));
+        let aptitude = default_activation.clone();
+        let app=app.route("/agents/templates",axum::routing::get(move || {let aptitude=aptitude.clone(); async move {axum::Json(json!([{
             "template_agent_id":"assistant","title":"Assistant","description":"Test","kind":"react","supports_capabilities":true,
-            "default_capability_ids":["ppt_builder"],"available_capabilities":[{"id":"ppt_builder","kind":"tool","config_fields":[]}],
+            "default_capability_ids":["ppt_builder"],"available_capabilities":[{"id":"ppt_builder","kind":"tool","version":"1","supports_default_activation":aptitude.load(std::sync::atomic::Ordering::SeqCst),"config_fields":[]}],
             "default_tuning":{"role":"Assistant","description":"Test","usage_statement":"Test","tags":[],"values":{},"fields":[]}
-        }]))}));
+        }]))}}));
         let app=app.route("/agents/templates/assistant/export-tuning",axum::routing::post(|| async {axum::Json(json!({"values":{}}))}))
             .route("/agents/capabilities/ppt_builder/export-config",axum::routing::post(|axum::Json(body):axum::Json<Value>| async move {
                 if let Some(detail) = body["config"]["config"]["export_refusal"].as_str() {
@@ -175,7 +178,11 @@ impl PreparationPod {
         let task = tokio::spawn(async move {
             axum::serve(listener, app).await.unwrap();
         });
-        Self { base, task }
+        Self {
+            base,
+            task,
+            default_activation,
+        }
     }
 }
 impl Documents {
@@ -3421,4 +3428,288 @@ async fn folder_recreation_keeps_new_original_when_old_document_and_folder_are_p
     assert!(d.bucket.store.get(&new_key).await.is_ok());
     assert!(db::document(&d.e.pool, new_doc).await.is_ok());
     assert!(db::folder(&d.e.pool, d.folder.id).await.is_ok());
+}
+
+#[tokio::test]
+#[ignore = "needs disposable PostgreSQL and SeaweedFS"]
+async fn required_tools_keep_custom_powerpoint_preparation_out_of_manual_selection() {
+    let d = Documents::start(100_000).await;
+    let agent = d.ppt_agent().await;
+    let space = d.folder.space_id;
+    let org = control_plane::spaces::load(&d.e.pool, space)
+        .await
+        .unwrap()
+        .organization;
+    let agent_path = format!("/spaces/{space}/agent-instances/{agent}");
+    let file_path = format!("/spaces/{space}/powerpoint-template?agent_instance_id={agent}");
+    let policy_path = format!("/organizations/{org}/capabilities/fixture/ppt_builder/default-on");
+    crate::grant(&d.e, org, Role::Owner, "org-owner").await;
+    assert_eq!(
+        d.json("writer", "PATCH", &agent_path, json!({"capability_ids":[]}))
+            .await
+            .0,
+        200
+    );
+    sqlx::query("update capability_offer set descriptor=$1 where source_id='fixture' and capability_id='ppt_builder'")
+        .bind(json!({"supports_default_activation":true})).execute(&d.e.pool).await.unwrap();
+    sqlx::query("insert into runtime_template_capability(runtime_id,source_agent_id,capability_id,default_selected) values('fixture','assistant','ppt_builder',true)")
+        .execute(&d.e.pool).await.unwrap();
+    assert_eq!(
+        d.json(
+            "org-owner",
+            "PUT",
+            &policy_path,
+            json!({"default_on":true,"auto_add":true})
+        )
+        .await
+        .0,
+        204
+    );
+    // The existing upload/acceptance owner receives the effective selection.
+    let (status, file) = d
+        .stage_ppt(
+            "writer",
+            &file_path,
+            b"required custom template",
+            Uuid::new_v4(),
+        )
+        .await;
+    assert_eq!(status, 200, "{file:?}");
+    let saved = d
+        .save_ppt(agent, file["id"].as_str().unwrap().parse().unwrap(), None)
+        .await;
+    assert_eq!(saved.0, 200, "{saved:?}");
+    assert_eq!(saved.1["selected_capability_ids"], json!([]));
+    assert_eq!(saved.1["preparation_state"], "pending");
+    let prep = d.preparation(&file).await;
+    crate::grant(&d.e, space, Role::Member, "org-owner").await;
+    let home = d
+        .json(
+            "org-owner",
+            "GET",
+            &format!("/spaces/{org}/home-candidates"),
+            json!({}),
+        )
+        .await;
+    assert_eq!(home.0, 200, "{home:?}");
+    assert_eq!(home.1["items"], json!([]));
+    let project = control_plane::spaces::create_space(
+        &d.e.pool,
+        "owner",
+        control_plane::domain::SpaceKind::Project,
+        space,
+        "Restricted project".into(),
+        "writer",
+    )
+    .await
+    .unwrap();
+    control_plane::spaces::grant(
+        &d.e.pool,
+        &d.e.subjects(),
+        "writer",
+        project.id,
+        Role::Member,
+        "reader",
+    )
+    .await
+    .unwrap();
+    sqlx::query("insert into space_capability_policy(space_id,source_id,revision,restricted,updated_by) values($1,'fixture',1,true,'writer')").bind(project.id).execute(&d.e.pool).await.unwrap();
+    let inherited = d
+        .json(
+            "reader",
+            "GET",
+            &format!("/spaces/{}/agent-instances/{agent}/runtime", project.id),
+            json!({}),
+        )
+        .await;
+    assert_eq!(inherited.0, 200, "{inherited:?}");
+    assert_eq!(
+        inherited.1["agent"]["configuration"]["selected_capability_ids"],
+        json!([])
+    );
+    let listing = d
+        .json(
+            "reader",
+            "GET",
+            &format!("/spaces/{}/agent-instances/inherited", project.id),
+            json!({}),
+        )
+        .await;
+    assert_eq!(listing.0, 200, "{listing:?}");
+    assert_eq!(listing.1["items"][0]["preparation_state"], "ready");
+    for (method, path) in [
+        ("GET", agent_path.clone()),
+        ("GET", format!("/spaces/{space}/agent-instances")),
+    ] {
+        let response = d.json("reader", method, &path, json!({})).await;
+        assert_eq!(response.0, 200, "{response:?}");
+        let value = if path == agent_path {
+            &response.1
+        } else {
+            &response.1["items"][0]
+        };
+        assert_eq!(value["preparation_state"], "pending");
+    }
+    for (method, path) in [
+        ("GET", format!("{agent_path}/runtime")),
+        ("POST", format!("{agent_path}/prepare-execution")),
+    ] {
+        let response = d.json("reader", method, &path, json!({})).await;
+        assert_eq!(response.0, 409, "{response:?}");
+        assert_eq!(response.1["code"], "agent_capability_pending");
+    }
+    let profiles = d
+        .json(
+            "reader",
+            "POST",
+            &format!("/spaces/{space}/agent-instances/profiles"),
+            json!({"agent_instance_ids":[agent]}),
+        )
+        .await;
+    assert_eq!(profiles.0, 200, "{profiles:?}");
+    assert_eq!(profiles.1, json!([]));
+    assert_eq!(
+        d.confirm_ppt(prep, Some("Custom template failure")).await.0,
+        204
+    );
+    let failed = d.json("reader", "GET", &agent_path, json!({})).await;
+    assert_eq!(failed.1["preparation_state"], "failed");
+    assert_eq!(failed.1["preparation_error"], "Custom template failure");
+    // Fresh owner aptitude also governs save-time retries and creation with files.
+    d._pod
+        .default_activation
+        .store(false, std::sync::atomic::Ordering::SeqCst);
+    let edited = d
+        .json("writer", "PATCH", &agent_path, json!({"capability_ids":[]}))
+        .await;
+    assert_eq!(edited.0, 200, "{edited:?}");
+    assert_eq!(edited.1["preparation_state"], "ready");
+    assert_eq!(d.preparation(&file).await, prep);
+    let state: String = sqlx::query_scalar("select state from capability_preparation where id=$1")
+        .bind(prep)
+        .fetch_one(&d.e.pool)
+        .await
+        .unwrap();
+    assert_eq!(state, "failed");
+    let draft = Uuid::new_v4();
+    let template = control_plane::agents::template_id(org, "fixture", "assistant");
+    let (status,staged) = d.stage_ppt("writer",&format!("/spaces/{space}/powerpoint-template?agent_instance_id={draft}&template_id={template}"),b"new required agent",Uuid::new_v4()).await;
+    assert_eq!(status, 200, "{staged:?}");
+    let creation = json!({"template_id":template,"display_name":"New required tool","usage_statement":"Test","capability_ids":[],"powerpoint":{"file_id":staged["id"]}});
+    let refused = d
+        .json(
+            "writer",
+            "POST",
+            &format!("/spaces/{space}/agent-instances"),
+            creation.clone(),
+        )
+        .await;
+    assert_eq!(refused.0, 422, "{refused:?}");
+    d._pod
+        .default_activation
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+    let created = d
+        .json(
+            "writer",
+            "POST",
+            &format!("/spaces/{space}/agent-instances"),
+            creation,
+        )
+        .await;
+    assert_eq!(created.0, 201, "{created:?}");
+    assert_eq!(created.1["selected_capability_ids"], json!([]));
+    assert_eq!(created.1["preparation_state"], "pending");
+    // Removing only the policy activation restores readiness, retaining the file/result.
+    assert_eq!(
+        d.json(
+            "org-owner",
+            "PUT",
+            &policy_path,
+            json!({"default_on":true,"auto_add":false})
+        )
+        .await
+        .0,
+        204
+    );
+    let dormant = d.json("reader", "GET", &agent_path, json!({})).await;
+    assert_eq!(dormant.1["preparation_state"], "ready");
+    assert_eq!(dormant.1["capability_config"], saved.1["capability_config"]);
+    assert_eq!(d.preparation(&file).await, prep);
+    let stored: String = sqlx::query_scalar("select state from capability_preparation where id=$1")
+        .bind(prep)
+        .fetch_one(&d.e.pool)
+        .await
+        .unwrap();
+    assert_eq!(stored, "failed");
+    let manual: Value = sqlx::query_scalar(
+        "select tuning->'selected_capability_ids' from agent_instance where agent_instance_id=$1",
+    )
+    .bind(agent)
+    .fetch_one(&d.e.pool)
+    .await
+    .unwrap();
+    assert_eq!(manual, json!([]));
+    // Existing agents with no saved envelope still receive the common prepared template.
+    let fresh = d.ppt_agent().await;
+    sqlx::query("update agent_instance set tuning=tuning || '{\"selected_capability_ids\":[],\"capability_config\":{}}'::jsonb where agent_instance_id=$1")
+        .bind(fresh).execute(&d.e.pool).await.unwrap();
+    let common_path = format!("/spaces/{org}/powerpoint-template?runtime_id=fixture");
+    let (status, common) = d
+        .stage_ppt(
+            "org-owner",
+            &common_path,
+            b"common template",
+            Uuid::new_v4(),
+        )
+        .await;
+    assert_eq!(status, 200, "{common:?}");
+    let common_prep = d.preparation(&common).await;
+    assert_eq!(d.confirm_ppt(common_prep, None).await.0, 204);
+    assert_eq!(
+        d.json(
+            "org-owner",
+            "PUT",
+            &format!("/spaces/{org}/powerpoint-template/settings?runtime_id=fixture"),
+            json!({"expected_file_id":common["id"],"config":{}})
+        )
+        .await
+        .0,
+        204
+    );
+    assert_eq!(
+        d.json(
+            "org-owner",
+            "PUT",
+            &policy_path,
+            json!({"default_on":true,"auto_add":true})
+        )
+        .await
+        .0,
+        204
+    );
+    let projected = d
+        .json(
+            "reader",
+            "GET",
+            &format!("/spaces/{space}/agent-instances/{fresh}/runtime"),
+            json!({}),
+        )
+        .await;
+    assert_eq!(projected.0, 200, "{projected:?}");
+    let envelope = &projected.1["agent"]["configuration"]["capability_config"]["ppt_builder"];
+    assert_eq!(envelope["schema_version"], "1");
+    assert!(envelope["config"]["analysis_id"].is_string());
+    assert!(envelope["config"]["template_sha256"].is_string());
+    assert_eq!(
+        envelope["config"]["common_template_config"],
+        json!({"use_vision":false})
+    );
+    let persisted: Value = sqlx::query_scalar(
+        "select tuning->'capability_config' from agent_instance where agent_instance_id=$1",
+    )
+    .bind(fresh)
+    .fetch_one(&d.e.pool)
+    .await
+    .unwrap();
+    assert_eq!(persisted, json!({}));
 }

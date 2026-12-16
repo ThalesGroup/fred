@@ -91,7 +91,8 @@ async fn transcribe_agent_audio(
         .await?;
     let space = authorization::authorize(&mut *tx, &user.uid, space_id, Permission::Read).await?;
     super::require_instance_space(space.kind)?;
-    let (_, instance) = super::usable_instance(&mut tx, &user.uid, &space, instance_id).await?;
+    let (_, mut instance) = super::usable_instance(&mut tx, &user.uid, &space, instance_id).await?;
+    super::refresh_readiness(&mut tx, &space, std::slice::from_mut(&mut instance), None).await?;
     super::require_executable(&state, &space, &instance)?;
     let choices = models::resolve_for_space(&mut tx, &space, &instance.tuning.0).await?;
     let selection = models::decide_transcription(&choices).ok_or_else(|| {

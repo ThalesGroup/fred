@@ -72,6 +72,7 @@ function baseProps(): Omit<
         category: "general",
         capabilities: [],
         default_capability_ids: [],
+        required_capability_ids: [],
         default_tuning_fields: [],
         supports_hitl: false,
         supports_conversation_fork: false,
@@ -124,11 +125,12 @@ function baseProps(): Omit<
 const bindingKey = "chat_options.libraries_binding";
 const foldersKey = "chat_options.bound_library_ids";
 
-it("edits and reopens the same tabular folder restriction in Simple and Advanced", () => {
+it.each([false, true])("edits and reopens tabular restrictions in both views (required: %s)", (required) => {
   const container = document.createElement("div");
   let root = createRoot(container);
   let config: Record<string, unknown> = {};
   const props = baseProps();
+  props.templates[0].required_capability_ids = required ? [CAP_TABULAR] : [];
   const render = () =>
     root.render(
       <MemoryRouter>

@@ -26,6 +26,7 @@ import type { StagedAssetFile } from "../../../../../features/capabilities/types
 
 type CapabilityCardProps = {
   name: string;
+  required?: boolean;
   description?: string;
   /** Shown right after the name, e.g. a Beta badge. */
   badge?: ReactNode;
@@ -48,6 +49,7 @@ type CapabilityCardProps = {
  */
 export function CapabilityCard({
   name,
+  required,
   description,
   checked,
   disabled,
@@ -63,6 +65,9 @@ export function CapabilityCard({
       <span className={styles.nameRow}>
         <span className={`${styles.name} ${active ? styles.nameActive : ""}`}>{name}</span>
         {badge}
+        {required && !included && (
+          <StatusBadge label={t("rework.teams.formAgent.capabilities.required")} tone="neutral" />
+        )}
       </span>
       {description && <span className={styles.description}>{description}</span>}
     </div>
@@ -72,7 +77,14 @@ export function CapabilityCard({
       {included ? (
         <div className={`${styles.header} ${styles.headerStatic}`}>
           {meta}
-          <StatusBadge label={t("rework.teams.formAgent.capabilities.builtIn.badge")} tone="neutral" />
+          <StatusBadge
+            label={t(
+              required
+                ? "rework.teams.formAgent.capabilities.required"
+                : "rework.teams.formAgent.capabilities.builtIn.badge",
+            )}
+            tone="neutral"
+          />
         </div>
       ) : (
         /* The whole header is the click target, padding included — <label>

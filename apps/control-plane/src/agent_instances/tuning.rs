@@ -292,7 +292,15 @@ async fn select_capabilities(
     if let Some(id) = selected.iter().find(|id| !usable.contains(*id)) {
         return Err(enablement::not_enabled(id));
     }
-    let envelopes = futures::future::try_join_all(selected.iter().map(|id| {
+    let mut effective = selected.to_vec();
+    effective.extend(
+        template
+            .required_capability_ids
+            .iter()
+            .filter(|id| !selected.contains(id))
+            .cloned(),
+    );
+    let envelopes = futures::future::try_join_all(effective.iter().map(|id| {
         let config = config_for(id);
         validate_capability_config(
             platform,
@@ -310,11 +318,11 @@ async fn select_capabilities(
         .and_then(Value::as_object)
         .cloned()
         .unwrap_or_default();
-    config.extend(selected.iter().cloned().zip(envelopes));
+    config.extend(effective.into_iter().zip(envelopes));
     Ok((selected.to_vec(), config))
 }
 
-/// The effective selection: enrollment always stores it, so absence is corrupt data.
+/// The manual selection: enrollment always stores it, so absence is corrupt data.
 pub(crate) fn saved_selection(tuning: &Value) -> AppResult<Vec<String>> {
     Ok(Vec::<String>::deserialize(
         tuning
@@ -710,6 +718,7 @@ mod tests {
             max_chat_input_chars: None,
             available_capabilities: vec![],
             supports_capabilities: true,
+            required_capability_ids: Vec::new(),
             supports_managed_mcp: false,
             supports_hitl: false,
             supports_conversation_fork: false,

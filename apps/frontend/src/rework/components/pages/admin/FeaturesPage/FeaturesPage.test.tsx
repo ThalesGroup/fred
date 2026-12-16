@@ -36,6 +36,9 @@ const h = vi.hoisted(() => ({
   // the rendered markup never contains the hint text — the key request is the
   // only observable signal that the hint was wired up.
   tKeys: [] as string[],
+  writes: vi.fn(),
+  defaultOn: true,
+  autoAdd: false,
 }));
 const translate = vi.hoisted(
   () => (key: string, opts?: { defaultValue?: string; count?: number; content?: string }) => {
@@ -59,7 +62,10 @@ vi.mock("react-i18next", () => ({
 vi.mock("../../../../../slices/controlPlane/controlPlaneApiEnhancements", () => ({
   useOrganizationAgentsQuery: () => ({ currentData: undefined, isLoading: false, isError: false }),
   useSetOrganizationAgentDefaultMutation: () => [() => ({ unwrap: async () => ({}) }), { isLoading: false }],
-  useSetOrganizationCapabilityDefaultMutation: () => [vi.fn(), { isLoading: false }],
+  useSetOrganizationCapabilityDefaultMutation: () => [
+    (args: unknown) => ({ unwrap: async () => h.writes(args) }),
+    { isLoading: false },
+  ],
   useOrganizationCapabilitiesQuery: () => ({ data: undefined }),
   useLazyOrganizationCapabilityRevokeImpactQuery: () => [vi.fn(), { data: undefined, isFetching: false }],
 }));
@@ -87,7 +93,9 @@ vi.mock("./OrganizationCapabilities", () => ({
     <>
       <p>organization-offers</p>
       {capabilityColumns
-        .filter((c) => c.label === "rework.admin.capabilities.col.settings")
+        .filter((c) =>
+          ["rework.admin.capabilities.col.settings", "rework.admin.capabilities.autoAdd.label"].includes(c.label),
+        )
         .map((c) => (
           <section key={c.label}>
             {c.label}
@@ -99,8 +107,10 @@ vi.mock("./OrganizationCapabilities", () => ({
                   origin: "pod",
                   runtime_id: "pod-b",
                   advertised: true,
+                  default_on: h.defaultOn,
+                  auto_add: h.autoAdd,
                   route_base_url: "/pod-b/ppt_builder",
-                  descriptor: { name: id },
+                  descriptor: { name: id, supports_default_activation: id === "ppt_builder" },
                 } as import("../../../../../slices/controlPlane/controlPlaneOpenApi").CapabilityInventoryOffer)}
               </div>
             ))}
@@ -199,4 +209,38 @@ it("places MCP beside models and passes the selected organization space", () => 
   expect(container.querySelector("[data-mcp-space]")?.getAttribute("data-mcp-space")).toBe("org-a");
   act(() => root.render(<FeaturesPage organizationId="org-b" />));
   expect(container.querySelector("[data-mcp-space]")?.getAttribute("data-mcp-space")).toBe("org-b");
+});
+
+it("requires only eligible authorized native offers through the existing policy mutation", async () => {
+  h.defaultOn = true;
+  h.autoAdd = false;
+  h.writes.mockClear();
+  act(() => root.render(<FeaturesPage organizationId="org-a" />));
+  act(() =>
+    [...container.querySelectorAll("button")]
+      .find((button) => button.textContent?.includes("kindFilter.tool"))!
+      .click(),
+  );
+  const toggle = () => container.querySelector<HTMLInputElement>('[data-offer="ppt_builder"] input')!;
+  expect(toggle().disabled).toBe(false);
+  expect(container.querySelector<HTMLInputElement>('[data-offer="ppt_filler"] input')!.disabled).toBe(true);
+  await act(async () => toggle().click());
+  expect(h.writes).toHaveBeenLastCalledWith({
+    organizationId: "org-a",
+    sourceId: "pod-b",
+    capabilityId: "ppt_builder",
+    setCapabilityPolicyRequest: { default_on: true, auto_add: true },
+  });
+  h.autoAdd = true;
+  act(() => root.render(<FeaturesPage organizationId="org-a" />));
+  await act(async () => toggle().click());
+  expect(h.writes).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      setCapabilityPolicyRequest: { default_on: true, auto_add: false },
+    }),
+  );
+  h.defaultOn = false;
+  h.autoAdd = false;
+  act(() => root.render(<FeaturesPage organizationId="org-a" />));
+  expect(toggle().disabled).toBe(true);
 });

@@ -37,6 +37,7 @@ interface SimpleCapabilitiesViewProps {
   includedCapabilities?: readonly CapabilityCatalogEntry[];
   /** Config UI shown inside one included capability's card. */
   renderIncludedOptions?: (capability: CapabilityCatalogEntry) => ReactNode;
+  requiredIds?: ReadonlySet<string>;
   selection: CapabilitySelectionState;
   disabled: boolean;
   onSelectionChange: (next: CapabilitySelectionState) => void;
@@ -60,6 +61,7 @@ export function SimpleCapabilitiesView({
   supportsCapabilities,
   includedCapabilities = [],
   managedCapabilities = [],
+  requiredIds = new Set(),
   renderIncludedOptions,
   selection,
   disabled,
@@ -68,6 +70,10 @@ export function SimpleCapabilitiesView({
 }: SimpleCapabilitiesViewProps) {
   const { t } = useTranslation();
   const activeIds = new Set(selection.selectedCapabilityIds);
+  const selectableIds = new Set([...availableIds].filter((id) => !requiredIds.has(id)));
+  const included = supportsCapabilities
+    ? includedCapabilities.filter((capability) => requiredIds.has(capability.id))
+    : includedCapabilities;
   const sections = TOOL_PACK_SECTIONS;
   const documentPacks = sections.flatMap((section) => section.packs).filter((pack) => pack.documentSource);
 
@@ -79,7 +85,7 @@ export function SimpleCapabilitiesView({
         // and drop a section left with none rather than print a bare heading.
         // An agent still carrying a withdrawn capability is not left
         // unexplained: the form's suspension banner names it.
-        const visiblePacks = section.packs.filter((pack) => isPackSelectable(pack, availableIds));
+        const visiblePacks = section.packs.filter((pack) => isPackSelectable(pack, selectableIds));
         if (visiblePacks.length === 0) return null;
 
         return (
@@ -90,12 +96,12 @@ export function SimpleCapabilitiesView({
                 <ToolPackCard
                   key={pack.id}
                   pack={pack}
-                  checked={derivePackChecked(pack, selection, availableIds)}
+                  checked={derivePackChecked(pack, selection, selectableIds)}
                   disabled={disabled}
                   availableIds={availableIds}
                   activeIds={activeIds}
                   onToggle={(nextOn) =>
-                    onSelectionChange(applyPackToggle(pack, nextOn, selection, availableIds, documentPacks))
+                    onSelectionChange(applyPackToggle(pack, nextOn, selection, selectableIds, documentPacks))
                   }
                   options={renderPackOptions?.(pack)}
                 />
@@ -128,33 +134,39 @@ export function SimpleCapabilitiesView({
           </ul>
         </section>
       )}
-      {!supportsCapabilities &&
-        (includedCapabilities.length > 0 ? (
-          <section className={styles.section}>
-            <h3 className={styles.sectionHeader}>{t("rework.teams.formAgent.capabilities.builtIn.section")}</h3>
-            <ul className={styles.packList}>
-              {includedCapabilities.map((capability) => (
-                <CapabilityCard
-                  key={capability.id}
-                  name={
-                    capability.id.startsWith("managed-mcp:")
-                      ? capability.name
-                      : t(capability.name, { defaultValue: capability.name })
-                  }
-                  description={
-                    capability.id.startsWith("managed-mcp:")
-                      ? capability.description
-                      : t(capability.description, { defaultValue: capability.description })
-                  }
-                  included
-                  subForm={renderIncludedOptions?.(capability)}
-                />
-              ))}
-            </ul>
-          </section>
-        ) : (
-          <p className={styles.emptyState}>{t("rework.teams.formAgent.capabilities.builtIn.none")}</p>
-        ))}
+      {included.length > 0 ? (
+        <section className={styles.section}>
+          <h3 className={styles.sectionHeader}>
+            {t(
+              supportsCapabilities
+                ? "rework.teams.formAgent.capabilities.required"
+                : "rework.teams.formAgent.capabilities.builtIn.section",
+            )}
+          </h3>
+          <ul className={styles.packList}>
+            {included.map((capability) => (
+              <CapabilityCard
+                key={capability.id}
+                name={
+                  capability.id.startsWith("managed-mcp:")
+                    ? capability.name
+                    : t(capability.name, { defaultValue: capability.name })
+                }
+                description={
+                  capability.id.startsWith("managed-mcp:")
+                    ? capability.description
+                    : t(capability.description, { defaultValue: capability.description })
+                }
+                included
+                required={supportsCapabilities}
+                subForm={renderIncludedOptions?.(capability)}
+              />
+            ))}
+          </ul>
+        </section>
+      ) : !supportsCapabilities ? (
+        <p className={styles.emptyState}>{t("rework.teams.formAgent.capabilities.builtIn.none")}</p>
+      ) : null}
     </div>
   );
 }

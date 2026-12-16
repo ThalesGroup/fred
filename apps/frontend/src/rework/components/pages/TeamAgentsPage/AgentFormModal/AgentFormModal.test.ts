@@ -79,6 +79,23 @@ describe("Weaver form fidelity", () => {
       }),
     ).toEqual(["unconnected"]);
   });
+  it("submits required tool settings and files without turning the tool into a manual selection", () => {
+    const file = new File(["template"], "template.pptx");
+    const payload = buildAgentFormSubmitPayload(
+      {
+        ...form(),
+        selectedCapabilityIds: [],
+        capabilityConfigValues: { ppt_builder: { notes: true } },
+        capabilityAssetFiles: { ppt_builder: { template: file }, dormant: { template: file } },
+      },
+      { ...TEMPLATE, required_capability_ids: ["ppt_builder"] },
+    );
+    expect(payload.capabilityAssetFiles).toEqual({ ppt_builder: { template: file } });
+    expect(createAgentRequest(payload)).toMatchObject({
+      capability_ids: [],
+      capability_config_values: { ppt_builder: { notes: true } },
+    });
+  });
   it("retains selection and configuration even if the catalog no longer advertises them", () => {
     const payload = buildAgentFormSubmitPayload(
       { ...form(), selectedCapabilityIds: ["unknown"], capabilityConfigValues: { unknown: { retained: true } } },

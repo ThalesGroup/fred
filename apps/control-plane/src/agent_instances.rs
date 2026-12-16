@@ -68,7 +68,7 @@ pub struct CreateAgentInstanceRequest {
     pub tuning_field_values: Option<BTreeMap<String, TuningValue>>,
     /// Omitted/null inherits template defaults; [] selects no optional capabilities.
     pub capability_ids: Option<Vec<String>>,
-    /// Values for unselected capabilities are ignored.
+    /// Values for capabilities neither manually selected nor required are ignored.
     pub capability_config_values: Option<BTreeMap<String, BTreeMap<String, Value>>>,
     pub recommended_model: Option<ModelOfferKey>,
     /// Omitted/null means no invocation overrides; only the three typed fields are accepted.
@@ -112,7 +112,7 @@ pub(crate) async fn prepare_create(
     space_id: Uuid,
     authorization_header: Option<&axum::http::HeaderValue>,
     body: &mut CreateAgentInstanceRequest,
-) -> AppResult<NewAgentInstance> {
+) -> AppResult<(NewAgentInstance, agents::AgentTemplateSummary)> {
     let space = authorization::authorize(&s.pool, &user.uid, space_id, Permission::Write).await?;
     require_instance_space(space.kind)?;
     if !authorization::can_use_agent(&s.pool, body.template_id, &space).await? {
@@ -120,13 +120,16 @@ pub(crate) async fn prepare_create(
     }
     tuning::validate_request(body)?;
     // Discovery and pod validation never retain a SQL connection or transaction.
-    let (template, default_tuning) = agents::enrollable_template(
+    let (mut template, default_tuning) = agents::enrollable_template(
         &s.pool,
         &s.agent_catalog,
         space.organization,
         body.template_id,
     )
     .await?;
+    agents::enablement::Policy::load_for_space(&s.pool, &space)
+        .await?
+        .apply_required(&space, &mut template);
     let usable = usable_capability_ids(&s.pool, &space, &template.source_runtime_id).await?;
     let tuning = tuning::enroll(
         &s.agent_catalog,
@@ -175,19 +178,22 @@ pub(crate) async fn prepare_create(
         }
         draft_id = draft_id.or(word_draft);
     }
-    Ok(NewAgentInstance {
-        agent_instance_id: draft_id.unwrap_or_else(Uuid::new_v4),
-        space_id,
-        template_id: template.template_id,
-        source_runtime_id: template.source_runtime_id,
-        source_agent_id: template.source_agent_id,
-        logical_name: body.logical_name.clone(),
-        display_name: body.display_name.clone(),
-        description: body.description.clone(),
-        enabled: true,
-        created_by: user.uid.clone(),
-        tuning,
-    })
+    Ok((
+        NewAgentInstance {
+            agent_instance_id: draft_id.unwrap_or_else(Uuid::new_v4),
+            space_id,
+            template_id: template.template_id,
+            source_runtime_id: template.source_runtime_id.clone(),
+            source_agent_id: template.source_agent_id.clone(),
+            logical_name: body.logical_name.clone(),
+            display_name: body.display_name.clone(),
+            description: body.description.clone(),
+            enabled: true,
+            created_by: user.uid.clone(),
+            tuning,
+        },
+        template,
+    ))
 }
 
 /// Ordinary creation and catalogue installation commit through the same validators.
@@ -196,6 +202,7 @@ pub(crate) async fn save_created(
     user: &crate::auth::CurrentUser,
     space: &crate::domain::Space,
     instance: &NewAgentInstance,
+    template: &agents::AgentTemplateSummary,
     powerpoint: Option<&crate::capability_preparation::FileChange>,
     word_template: Option<&crate::documents::powerpoint::word::LibraryChange>,
 ) -> AppResult<AgentInstance> {
@@ -212,9 +219,17 @@ pub(crate) async fn save_created(
     }
     models::validate_write(tx, space, &instance.tuning, true).await?;
 
-    let record = create(&mut **tx, instance)
+    let mut record = create(&mut **tx, instance)
         .await
         .map_err(instance_write_error)?;
+    let mut policy = agents::enablement::Policy::load_for_space(&mut **tx, space).await?;
+    policy.observe_template(template);
+    record.tuning.0["selected_capability_ids"] = serde_json::json!(policy.effective_selection(
+        space,
+        &record.source_runtime_id,
+        &record.source_agent_id,
+        &tuning::saved_selection(&record.tuning.0)?
+    ));
     crate::documents::powerpoint::acceptance::saved_agent(
         &mut *tx, user, &record, powerpoint, false,
     )
@@ -563,4 +578,30 @@ pub async fn delete<'e>(
 fn supports_skills(template: &agents::AgentTemplateSummary) -> bool {
     !crate::embedded_agent::serves(&template.source_runtime_id, &template.source_agent_id)
         && matches!(template.category.as_str(), "react" | "deep")
+}
+
+/// Refresh only the execution-facing state, preserving manual settings and packages.
+pub(crate) async fn refresh_readiness(
+    conn: &mut sqlx::PgConnection,
+    space: &Space,
+    records: &mut [AgentInstance],
+    template: Option<&agents::AgentTemplateSummary>,
+) -> AppResult<()> {
+    let mut policy = agents::enablement::Policy::load_for_space(&mut *conn, space).await?;
+    if let Some(template) = template {
+        policy.observe_template(template);
+    }
+    let ids = records
+        .iter()
+        .map(|record| record.agent_instance_id)
+        .collect::<Vec<_>>();
+    let mut readiness =
+        crate::capability_preparation::effective_readiness(conn, &policy, Some(space), &ids)
+            .await?;
+    for record in records {
+        (record.preparation_state, record.preparation_error) = readiness
+            .remove(&record.agent_instance_id)
+            .unwrap_or_else(|| ("ready".into(), None));
+    }
+    Ok(())
 }

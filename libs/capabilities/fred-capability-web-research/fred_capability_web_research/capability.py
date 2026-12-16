@@ -84,6 +84,8 @@ def _port(port: WebResearchPort | None) -> WebResearchPort:
 
 class WebResearchCapability(AgentCapability[EmptyModel, EmptyModel, EmptyModel]):
     manifest = CapabilityManifest(
+        supports_default_activation=True,
+        default_activation_services=("web_research",),
         id="web_research",
         version="0.1.1",
         name="capability.web_research.name",
