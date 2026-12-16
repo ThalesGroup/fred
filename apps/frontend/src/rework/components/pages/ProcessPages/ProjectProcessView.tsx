@@ -435,14 +435,8 @@ export function ProjectProcessView({
   // decisions it opens after while locked. Nothing shows when there is none.
   const renderWorkMeta = (work: ProcessWork, locks: string[]) => {
     const view = workView(work.key);
-    const people = [
-      work.owner && t("rework.processes.project.owner", { role: roleName(work.owner) }),
-      work.contributors.length > 0 &&
-        t("rework.processes.project.contributors", { roles: work.contributors.map(roleName).join(", ") }),
-    ].filter(Boolean);
     return (
       <>
-        {people.length > 0 && <span className={styles.meta}>{people.join(" · ")}</span>}
         {view.after.length > 0 && (
           <span className={styles.meta}>{t("rework.processes.project.after", { numbers: view.after.join(", ") })}</span>
         )}

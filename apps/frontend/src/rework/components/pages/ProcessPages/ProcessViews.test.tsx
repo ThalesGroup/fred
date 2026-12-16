@@ -824,12 +824,12 @@ it("opens a parent activity on its progress and who carries it, and its leaves o
     ),
   );
   const card = (label: string) => container.querySelector<HTMLButtonElement>(`button[aria-label^="${label}, "]`)!;
-  // The parent shows its progress and who carries it; its activities stay in the graph,
-  // and its status comes from them, so no button.
+  // The parent shows its progress, never who carries it (the roles are on the process
+  // card); its activities stay in the graph, and its status comes from them, so no button.
   expect(panel()!.getAttribute("aria-label")).toBe("Know the customer");
   expect(panel()!.textContent).toContain("rework.processes.project.progress:1|2");
-  expect(panel()!.textContent).toContain("rework.processes.project.owner:Sales");
-  expect(panel()!.textContent).toContain("rework.processes.project.contributors:Capture lead");
+  expect(panel()!.textContent).not.toContain("rework.processes.project.owner");
+  expect(panel()!.textContent).not.toContain("rework.processes.project.contributors");
   expect(panel()!.textContent).not.toContain("Map the people");
   expect(panel()!.textContent).not.toContain("rework.processes.actions");
   // An activity that follows another says so, by number; one that does not says nothing.

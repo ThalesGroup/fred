@@ -89,8 +89,7 @@ that holds others shows its progress; its activities are chosen in the graph.
 Its state comes from them and it has no button. When the process does not
 describe a phase or an activity without activities yet (no description, agent
 or expected deliverable), the panel says so; it
-is run and finished like the others. When the process names them, the detail
-also shows the **owner** and **contributors**, and "After
+is run and finished like the others. The detail also shows "After
 1.1" for an activity that follows another: a suggested order, never a lock.
 The folded **Guidance** opens with a click. For each activity without
 activities:

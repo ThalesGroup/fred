@@ -97,8 +97,7 @@ avancement ; ses activités se choisissent dans le graphe. Son état vient
 d'elles et elle n'a pas de bouton. Quand le processus ne décrit pas encore une
 phase ou une activité sans activités (ni description, ni agent, ni livrable
 attendu), le panneau le dit ; elle se mène et se termine comme les
-autres. Le détail indique aussi, quand le processus les nomme, le
-**porteur** et les **contributeurs**, et « Après 1.1 » pour une activité qui
+autres. Le détail indique aussi « Après 1.1 » pour une activité qui
 en suit une autre : un ordre conseillé, jamais un verrou. Les **Consignes**,
 repliées, s'ouvrent d'un clic. Pour chaque activité sans activités :
 
