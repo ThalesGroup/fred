@@ -911,14 +911,16 @@ export function ProjectProcessView({
           ref={stage}
           className={styles.stage}
           tabIndex={-1}
-          style={beside ? { marginRight: `calc(-${resize.width}px - var(--spacing-m))` } : undefined}
+          style={beside ? { marginRight: `calc(-${resize.width}px - 2 * var(--spacing-m))` } : undefined}
         >
           <section
             ref={strip}
             className={styles.strip}
             aria-label={t("rework.processes.project.phases")}
             style={
-              beside ? { paddingRight: `calc(${resize.width}px + var(--spacing-m) + var(--spacing-xl))` } : undefined
+              beside
+                ? { paddingRight: `calc(${resize.width}px + 2 * var(--spacing-m) + var(--spacing-xl))` }
+                : undefined
             }
           >
             <ProcessFlow

@@ -17,14 +17,14 @@
 }
 
 /* The card has no bottom padding here: the scroller carries it, so the last block never
- * touches the edge. It spills into the card's right inset so the scrollbar sits there. */
+ * touches the edge. It spills into the card's side insets, holding them as its own
+ * padding: the scrollbar sits at the edge, and a block can run out to it (the graph). */
 .readingScroll {
   display: flex;
   flex: 1;
   flex-direction: column;
-  margin-right: calc(-1 * var(--spacing-m));
-  padding-right: var(--spacing-m);
-  padding-bottom: var(--spacing-m);
+  margin: 0 calc(-1 * var(--spacing-m));
+  padding: 0 var(--spacing-m) var(--spacing-m);
   min-height: 0;
   overflow-x: hidden;
   overflow-y: auto;

@@ -187,12 +187,13 @@
 }
 
 /* The graph, scrolling the selected card into sight. */
-/* Right under what sits above it, without the column's gap: scrolled, the graph
-   runs up to the card's edge. The strip's own padding keeps the room at rest. */
+/* Right under what sits above it, without the column's gap, and out to the page's
+   left, right and bottom edges, over the page's own insets: scrolled, the graph runs
+   up to every edge. The strip's own padding keeps the room at rest. */
 .stage {
   position: relative;
   flex: 1 0 320px;
-  margin-top: calc(-1 * var(--spacing-m));
+  margin: calc(-1 * var(--spacing-m));
   min-width: 0;
 }
 
@@ -473,6 +474,11 @@
   .main,
   .stage {
     flex: none;
+  }
+
+  /* The panel follows the graph: the graph stops above it. */
+  .view:has(.side) .stage {
+    margin-bottom: 0;
   }
 
   .strip {
