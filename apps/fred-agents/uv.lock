@@ -884,7 +884,7 @@ dev = [
 
 [[package]]
 name = "fred-capability-document-access"
-version = "4.5.6"
+version = "4.5.7"
 source = { editable = "../../libs/capabilities/fred-capability-document-access" }
 dependencies = [
     { name = "fred-core" },
@@ -925,7 +925,7 @@ dev = [
 
 [[package]]
 name = "fred-capability-documents"
-version = "4.5.6"
+version = "4.5.7"
 source = { editable = "../../libs/capabilities/fred-capability-documents" }
 dependencies = [
     { name = "fred-core" },
@@ -966,7 +966,7 @@ dev = [
 
 [[package]]
 name = "fred-capability-html-artifact"
-version = "4.5.3"
+version = "4.5.4"
 source = { editable = "../../libs/capabilities/fred-capability-html-artifact" }
 dependencies = [
     { name = "fred-core" },
@@ -1022,7 +1022,7 @@ provides-extras = ["dev"]
 
 [[package]]
 name = "fred-capability-platform-ops"
-version = "4.5.1"
+version = "4.5.2"
 source = { editable = "../../libs/capabilities/fred-capability-platform-ops" }
 dependencies = [
     { name = "fred-core" },
@@ -1065,7 +1065,7 @@ dev = [
 
 [[package]]
 name = "fred-capability-ppt-filler"
-version = "4.5.8"
+version = "4.5.9"
 source = { editable = "../../libs/capabilities/fred-capability-ppt-filler" }
 dependencies = [
     { name = "fastapi" },
@@ -1121,7 +1121,7 @@ dev = [
 
 [[package]]
 name = "fred-capability-spreadsheet"
-version = "4.5.4"
+version = "4.5.5"
 source = { editable = "../../libs/capabilities/fred-capability-spreadsheet" }
 dependencies = [
     { name = "fred-core" },
@@ -1169,7 +1169,7 @@ dev = [
 
 [[package]]
 name = "fred-capability-team-wiki"
-version = "4.5.2"
+version = "4.5.3"
 source = { editable = "../../libs/capabilities/fred-capability-team-wiki" }
 dependencies = [
     { name = "fred-core" },
@@ -1244,7 +1244,7 @@ provides-extras = ["dev"]
 
 [[package]]
 name = "fred-capability-web-research"
-version = "4.5.2"
+version = "4.5.3"
 source = { editable = "../../libs/capabilities/fred-capability-web-research" }
 dependencies = [
     { name = "fastapi" },
@@ -1323,7 +1323,7 @@ dev = [
 
 [[package]]
 name = "fred-capability-writable-document"
-version = "4.5.6"
+version = "4.5.7"
 source = { editable = "../../libs/capabilities/fred-capability-writable-document" }
 dependencies = [
     { name = "fastapi" },
@@ -1372,7 +1372,7 @@ dev = [
 
 [[package]]
 name = "fred-core"
-version = "4.6.13"
+version = "4.6.14"
 source = { editable = "../../libs/fred-core" }
 dependencies = [
     { name = "aiohttp" },
@@ -1478,7 +1478,7 @@ dev = [
 
 [[package]]
 name = "fred-pod"
-version = "4.5.4"
+version = "4.5.5"
 source = { editable = "../../libs/fred-pod" }
 dependencies = [
     { name = "httpx" },
@@ -1518,10 +1518,11 @@ dev = [
 
 [[package]]
 name = "fred-runtime"
-version = "4.6.13"
+version = "4.6.14"
 source = { editable = "../../libs/fred-runtime" }
 dependencies = [
     { name = "alembic" },
+    { name = "cryptography" },
     { name = "deepagents" },
     { name = "fastmcp" },
     { name = "fred-core" },
@@ -1533,6 +1534,7 @@ dependencies = [
     { name = "langfuse" },
     { name = "langgraph" },
     { name = "mcp" },
+    { name = "pyjwt" },
     { name = "python-multipart" },
     { name = "pyyaml" },
     { name = "requests" },
@@ -1552,6 +1554,7 @@ requires-dist = [
     { name = "alembic", specifier = ">=1.18.4" },
     { name = "bandit", marker = "extra == 'dev'", specifier = ">=1.8.6" },
     { name = "basedpyright", marker = "extra == 'dev'", specifier = "==1.31.0" },
+    { name = "cryptography", specifier = ">=43" },
     { name = "deepagents", specifier = ">=0.7.19" },
     { name = "detect-secrets", marker = "extra == 'dev'", specifier = ">=1.5.0" },
     { name = "fastapi", marker = "extra == 'app'", specifier = ">=0.139.0" },
@@ -1568,6 +1571,7 @@ requires-dist = [
     { name = "langfuse", specifier = ">=3.0.0" },
     { name = "langgraph", specifier = ">=1.2.12" },
     { name = "mcp", specifier = ">=2.3.0,<3" },
+    { name = "pyjwt", specifier = ">=2.10" },
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=8.4.2" },
     { name = "pytest-asyncio", marker = "extra == 'dev'", specifier = ">=1.2.0" },
     { name = "pytest-cov", marker = "extra == 'dev'", specifier = ">=6.2.1" },
@@ -1597,7 +1601,7 @@ dev = [
 
 [[package]]
 name = "fred-sdk"
-version = "4.6.13"
+version = "4.6.14"
 source = { editable = "../../libs/fred-sdk" }
 dependencies = [
     { name = "fred-pod" },

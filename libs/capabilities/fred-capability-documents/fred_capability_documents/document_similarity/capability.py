@@ -93,7 +93,7 @@ class DocumentSimilarityCapability(
         id="document_similarity",
         supports_default_activation=True,
         # Pre-GA: version stays 0.1.0 while the platform has not shipped.
-        version="0.1.3",
+        version="0.1.4",
         name="capability.document_similarity.name",
         description="capability.document_similarity.description",
         icon="sync_alt",

@@ -64,6 +64,16 @@ team's [resources](/help/en/features/resources).
 Attaching a file assumes the agent has the **Attachments** pack; without it the
 paperclip does not appear.
 
+## Connecting an external tool
+
+When an external tool needs your authorization, use the puzzle icon next to
+the input field to open **External tool connections**. Select the sign-in icon
+beside the server and authorize the connection in the separate window. The tool
+then becomes available in the conversation. Use the sign-out icon to disconnect
+the external account.
+
+Servers listed under **Enterprise SSO** share one sign-in session.
+
 ## Choosing the answer sources
 
 **Documents only** asks the agent to answer from documents, without filling gaps
@@ -112,6 +122,12 @@ back as its `/command` line.
 Some agents produce a file — a written document, a deck, a web page. It appears
 in the conversation, where you download it. A document written during a
 conversation comes as Word or Markdown.
+
+When a generated file opens in the right-hand panel, select **Expand panel**
+(the four-corner icon next to the close button) to fill the conversation area.
+The left sidebar stays visible if it was open. Select **Restore split view**
+to return to the panel's previous width. In narrow windows the panel already
+fills the screen.
 
 If something goes wrong, see
 [Common problems](/help/en/troubleshooting/common-problems).

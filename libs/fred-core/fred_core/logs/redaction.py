@@ -14,6 +14,7 @@ _SENSITIVE_QUERY_PARAM_RE = re.compile(
 
 
 def sanitize_sensitive_query_params(value: str) -> str:
+    value = re.sub(r"(/agents/mcp-oauth/callback\?)[^\s\"]+", r"\1<redacted>", value)
     value = re.sub(
         r"((?:/platform-access/free/|/join/))[^/?\s\"]+", r"\1<redacted>", value
     )

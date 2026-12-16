@@ -14,6 +14,7 @@
 
 from __future__ import annotations
 
+import fcntl
 import itertools
 import json
 import os
@@ -29,19 +30,22 @@ import textwrap
 import threading
 import time
 import tty
+from contextlib import contextmanager
+from dataclasses import dataclass
 from pathlib import Path
 
 import click
 from click.shell_completion import CompletionItem
 
+from .task_runner import read_task_document, read_tasks, run_tasks
+
 # ── Configuration ────────────────────────────────────────────────────────────
 
-FRED_ROOT = Path(__file__).resolve().parent.parent.parent.parent.parent
-WORKTREE_BASE = FRED_ROOT.parent
+INSTALL_CHECKOUT = Path(__file__).resolve().parents[4]
 PORT_RANGE = (9300, 9999)
 
 PYTHON_SERVICES = ["fred-agents", "knowledge-flow-backend", "control-plane-backend"]
-ALL_SERVICES = [*PYTHON_SERVICES, "frontend"]
+ALL_SERVICES = [*PYTHON_SERVICES, "frontend", "knowledge-flow-worker"]
 SERVICE_DIRS = {
     "fred-agents": Path("apps/fred-agents"),
     "knowledge-flow-backend": Path("apps/knowledge-flow-backend"),
@@ -54,6 +58,7 @@ DEFAULT_PORTS = {
     "knowledge-flow-backend": 8111,
     "control-plane-backend": 8222,
     "frontend": 5173,
+    "knowledge-flow-worker": 9112,
 }
 
 # Distinct titlebar colors for worktree identification
@@ -211,35 +216,101 @@ def service_dir(service: str) -> Path:
     return SERVICE_DIRS.get(service, Path(service))
 
 
-def worktree_dir(branch: str) -> Path:
-    return WORKTREE_BASE / f"fred-wt-{branch}"
+@dataclass(frozen=True)
+class Worktree:
+    path: Path
+    branch: str | None
+    locked: bool
+
+    @property
+    def label(self) -> str:
+        return self.branch or f"{self.path} (detached HEAD)"
 
 
-def current_worktree() -> tuple[Path, str]:
-    """Return (worktree_root, branch) for the worktree containing cwd, or raise."""
+def git_worktrees(cwd: Path) -> list[Worktree]:
+    listing = run_quiet(["git", "worktree", "list", "--porcelain", "-z"], cwd=cwd).stdout
+    worktrees = []
+    for record in listing.split("\0\0"):
+        fields = dict(field.partition(" ")[::2] for field in record.split("\0") if field)
+        if "worktree" in fields and "prunable" not in fields and "bare" not in fields:
+            worktrees.append(
+                Worktree(
+                    Path(fields["worktree"]).resolve(),
+                    fields.get("branch", "").removeprefix("refs/heads/") or None,
+                    "locked" in fields,
+                )
+            )
+    return worktrees
+
+
+def repository_worktrees() -> list[Worktree]:
+    for location in (Path.cwd(), INSTALL_CHECKOUT):
+        try:
+            worktrees = git_worktrees(location)
+        except (OSError, subprocess.CalledProcessError):
+            continue
+        if worktrees and (worktrees[0].path / "apps/fred-agents").is_dir():
+            return worktrees
+    raise click.ClickException("Run wtf from a Fred checkout, or install it in editable mode.")
+
+
+def main_checkout() -> Path:
+    return repository_worktrees()[0].path
+
+
+def current_worktree(*, linked_only: bool = True) -> Worktree:
     cwd = Path.cwd().resolve()
-    for wt in existing_worktree_dirs():
-        if cwd == wt or cwd.is_relative_to(wt):
-            branch = wt.name.removeprefix("fred-wt-")
-            return wt, branch
-    raise click.ClickException(
-        f"{cwd} is not inside a Fred worktree — run this command from within a worktree directory"
-    )
+    worktrees = repository_worktrees()
+    candidates = worktrees[1:] if linked_only else worktrees
+    for worktree in sorted(candidates, key=lambda checkout: len(checkout.path.parts), reverse=True):
+        if cwd.is_relative_to(worktree.path):
+            return worktree
+    raise click.ClickException("Run this command inside a linked Fred worktree.")
+
+
+def resolve_worktree(target: str) -> Worktree:
+    path = Path(target).expanduser().resolve()
+    for worktree in repository_worktrees()[1:]:
+        if target == worktree.branch or path == worktree.path:
+            return worktree
+    raise click.ClickException(f"No linked Fred worktree matches {target!r}. Use wtf list.")
 
 
 def existing_worktree_dirs() -> list[Path]:
-    return sorted(p for p in WORKTREE_BASE.iterdir() if p.is_dir() and p.name.startswith("fred-wt-"))
+    return [worktree.path for worktree in repository_worktrees()[1:]]
+
+
+def worktree_metadata_path(wt: Path, name: str) -> Path:
+    """Resolve a file in this checkout's Git metadata."""
+    location = run_quiet(
+        ["git", "rev-parse", "--path-format=absolute", "--git-path", name], cwd=wt
+    ).stdout.strip()
+    return Path(location)
+
+
+@contextmanager
+def worktree_lock(wt: Path, name: str, *, wait: bool = True):
+    """Serialize wtf operations that update or use local service configuration."""
+    with worktree_metadata_path(wt, name).open("a") as lock:
+        try:
+            flags = fcntl.LOCK_EX if wait else fcntl.LOCK_EX | fcntl.LOCK_NB
+            fcntl.flock(lock, flags)
+        except BlockingIOError as error:
+            raise click.ClickException(f"A service setup or run is already active for {wt}.") from error
+        yield
+
+
+def reserved_ports(wt: Path) -> set[int]:
+    used = set()
+    for checkout in existing_worktree_dirs():
+        ports_file = checkout / "PORTS.md"
+        if checkout != wt and ports_file.is_file():
+            used.update(int(port) for port in re.findall(r"localhost:(\d+)", ports_file.read_text()))
+    return used
 
 
 def find_free_port(used: set[int]) -> int:
-    """Find a port that is both unused by the OS and not claimed by other worktrees."""
-    # Collect ports already claimed in other worktrees' PORTS.md
-    for wt in existing_worktree_dirs():
-        ports_file = wt / "PORTS.md"
-        if ports_file.exists():
-            for match in re.findall(r"localhost:(\d+)", ports_file.read_text()):
-                used.add(int(match))
-
+    """Reserve a port available on this host and in the Fred worktree registry."""
     start, end = PORT_RANGE
     candidates = list(range(start, end + 1))
     random.shuffle(candidates)
@@ -283,18 +354,19 @@ def pick_color() -> str:
 
 def complete_worktree_branch(ctx, param, incomplete: str) -> list[CompletionItem]:
     """Autocomplete existing worktree branch names."""
-    return [
-        CompletionItem(d.name.removeprefix("fred-wt-"))
-        for d in existing_worktree_dirs()
-        if d.name.removeprefix("fred-wt-").startswith(incomplete)
-    ]
+    try:
+        worktrees = repository_worktrees()[1:]
+    except click.ClickException:
+        return []
+    choices = (worktree.branch or str(worktree.path) for worktree in worktrees)
+    return [CompletionItem(choice) for choice in choices if choice.startswith(incomplete)]
 
 
 def complete_git_branch(_ctx, _param, incomplete: str) -> list[CompletionItem]:
     """Autocomplete git branch names (local + remote) from the repo."""
     result = subprocess.run(
         ["git", "branch", "--all", "--format=%(refname:short)"],
-        cwd=FRED_ROOT,
+        cwd=main_checkout(),
         capture_output=True,
         text=True,
     )
@@ -313,32 +385,19 @@ def complete_git_branch(_ctx, _param, incomplete: str) -> list[CompletionItem]:
 
 def complete_provider(_ctx, _param, incomplete: str) -> list[CompletionItem]:
     """Autocomplete provider names from use-<provider> targets in the root Makefile."""
-    makefile = FRED_ROOT / "Makefile"
+    makefile = main_checkout() / "Makefile"
     if not makefile.exists():
         return []
     providers = re.findall(r"^use-([a-z0-9_-]+):", makefile.read_text(), re.MULTILINE)
     return [CompletionItem(p) for p in providers if p.startswith(incomplete)]
 
 
-def read_worktree_vscode_tasks(wt: Path) -> dict:
-    # Task commands depend on scripts and Make targets from the same revision.
-    return json.loads(run_quiet(["git", "show", "HEAD:.vscode/tasks.json"], cwd=wt).stdout)
-
-
 def complete_vscode_task(ctx, _param, incomplete: str) -> list[CompletionItem]:
-    """Autocomplete VSCode task labels from .vscode/tasks.json."""
+    """Autocomplete task labels from this checkout's tasks.json."""
     try:
-        tasks = (
-            read_worktree_vscode_tasks(Path.cwd())
-            if ctx.info_name == "patch-wt"
-            else json.loads((FRED_ROOT / ".vscode" / "tasks.json").read_text())
-        )
-        return [
-            CompletionItem(t["label"])
-            for t in tasks.get("tasks", [])
-            if "label" in t and t["label"].startswith(incomplete)
-        ]
-    except (OSError, subprocess.CalledProcessError, json.JSONDecodeError, KeyError):
+        root = main_checkout() if ctx.info_name == "create" else current_worktree(linked_only=False).path
+        return [CompletionItem(label) for label in read_tasks(root) if label.startswith(incomplete)]
+    except click.ClickException:
         return []
 
 
@@ -404,61 +463,58 @@ def patch_launch_json(wt: Path, ports: dict[str, int]) -> None:
     launch_file.write_text(json.dumps(launch, indent=2) + "\n")
 
 
-def patch_vscode_tasks(wt: Path, ports: dict[str, int], autorun_task: str | None = None) -> None:
-    """Use the worktree's committed VS Code tasks: replace default ports with worktree ports,
-    inject VITE_PORT for the frontend task, and optionally mark a task to run on folder open."""
-    tasks_file = wt / ".vscode" / "tasks.json"
-    try:
-        tasks = read_worktree_vscode_tasks(wt)
-    except (subprocess.CalledProcessError, json.JSONDecodeError) as error:
-        raise click.ClickException(f"Cannot read the committed .vscode/tasks.json in {wt}") from error
+def task_with_ports(task: dict, ports: dict[str, int]) -> dict:
+    """Apply the worktree ports to a task without changing its command structure."""
+    options = task.get("options", {})
+    args = task.get("args", [])
+    command = task.get("command")
+    if not isinstance(options, dict) or not isinstance(options.get("env", {}), dict):
+        return task
+    if not isinstance(args, list) or not all(isinstance(arg, str) for arg in args):
+        return task
 
-    # Port replacement map: default port -> worktree port
-    port_map = {str(DEFAULT_PORTS[svc]): str(ports[svc]) for svc in ALL_SERVICES}
+    for service, default in DEFAULT_PORTS.items():
+        port = ports[service]
+        pattern = rf"(?<=:){default}(?![0-9])|(?<=PORT=){default}(?![0-9])"
+        args = [re.sub(pattern, str(port), arg) for arg in args]
+        if isinstance(command, str):
+            command = re.sub(pattern, str(port), command)
 
-    def replace_ports(s: str) -> str:
-        for old, new in port_map.items():
-            s = s.replace(f":{old}", f":{new}")
-            s = s.replace(f"PORT={old}", f"PORT={new}")
-        return s
+    env = dict(options.get("env", {}))
+    cwd = str(options.get("cwd", "")).rstrip("/")
+    if cwd.endswith("/apps/frontend"):
+        env.update(
+            VITE_PORT=str(ports["frontend"]),
+            FRED_LOCAL_VITE_HOST="127.0.0.1",
+            VITE_BACKEND_URL=f"http://127.0.0.1:{ports['fred-agents']}",
+            VITE_BACKEND_URL_FRED_AGENTS=f"http://127.0.0.1:{ports['fred-agents']}",
+            VITE_BACKEND_URL_KNOWLEDGE=f"http://127.0.0.1:{ports['knowledge-flow-backend']}",
+            VITE_BACKEND_URL_CONTROL_PLANE=f"http://127.0.0.1:{ports['control-plane-backend']}",
+        )
+    if any(arg.startswith("PORT=") for arg in args):
+        env.setdefault("HOST", "127.0.0.1")
+    if any(arg == "run-worker" for arg in args) and cwd.endswith("/apps/knowledge-flow-backend"):
+        env["KF_WORKER_METRICS_PORT"] = str(ports["knowledge-flow-worker"])
 
-    matched_autorun = False
-    for task in tasks.get("tasks", []):
-        # Replace ports in args
-        if "args" in task:
-            task["args"] = [replace_ports(a) for a in task["args"]]
-            # Inject env vars for frontend tasks: VITE_PORT + backend URLs for the Vite proxy
-            for i, arg in enumerate(task["args"]):
-                if "make run" in arg and "frontend" in task.get("label", "").lower():
-                    if "VITE_PORT" not in arg:
-                        frontend_env = (
-                            f"VITE_PORT={ports['frontend']} "
-                            f"VITE_BACKEND_URL=http://localhost:{ports['fred-agents']} "
-                            f"VITE_BACKEND_URL_KNOWLEDGE=http://localhost:{ports['knowledge-flow-backend']} "
-                            f"VITE_BACKEND_URL_CONTROL_PLANE=http://localhost:{ports['control-plane-backend']}"
-                        )
-                        task["args"][i] = arg.replace("make run", f"{frontend_env} make run")
-
-        # Replace ports in command string
-        if "command" in task and isinstance(task["command"], str):
-            task["command"] = replace_ports(task["command"])
-
-        # Mark task to run automatically on folder open
-        if autorun_task and task.get("label") == autorun_task:
-            task["runOptions"] = {"runOn": "folderOpen"}
-            matched_autorun = True
-
-    if autorun_task and not matched_autorun:
-        raise click.ClickException(f"Task '{autorun_task}' not found in tasks.json")
-
-    tasks_file.write_text(json.dumps(tasks, indent=2) + "\n")
+    result = dict(task)
+    if command is not None:
+        result.update(command=command, args=args, options={**options, "env": env})
+    return result
 
 
-# Config files that hold cross-service `localhost:<port>` URLs and therefore need
-# their ports rewritten to the worktree's allocation. Both the dev (`configuration.yaml`,
-# loaded by `make run`) and prod (`configuration_prod.yaml`, loaded by `make run-prod`)
-# variants are listed — patching only the prod one leaves the default dev task pointing
-# at the main checkout's ports.
+def patch_vscode_tasks(wt: Path, ports: dict[str, int], autorun_task: str | None) -> None:
+    """Save worktree-specific task options for the optional VS Code workspace setup."""
+    document = read_task_document(wt)
+    tasks = [task_with_ports(task, ports) for task in document["tasks"]]
+    if autorun_task:
+        selected = next((task for task in tasks if task["label"] == autorun_task), None)
+        if selected is None:
+            raise click.ClickException(f"Task {autorun_task!r} is missing from .vscode/tasks.json.")
+        selected["runOptions"] = {**selected.get("runOptions", {}), "runOn": "folderOpen"}
+    (wt / ".vscode/tasks.json").write_text(json.dumps({**document, "tasks": tasks}, indent=2) + "\n")
+
+
+# Include both API profiles and standalone worker configs so cross-service URLs use the worktree ports.
 INTER_SERVICE_CONFIGS = [
     *[f"{service_dir(svc)}/config/configuration.yaml" for svc in PYTHON_SERVICES],
     *[f"{service_dir(svc)}/config/configuration_prod.yaml" for svc in PYTHON_SERVICES],
@@ -492,7 +548,7 @@ def hide_config_files(wt: Path) -> None:
         run_quiet(["git", "update-index", "--skip-worktree", *existing], cwd=wt)
 
 
-def read_ports_md(wt: Path) -> dict[str, int]:
+def read_ports_md(wt: Path, *, allow_legacy: bool = False) -> dict[str, int]:
     """Parse PORTS.md and return a {service: port} dict."""
     ports_file = wt / "PORTS.md"
     if not ports_file.exists():
@@ -503,13 +559,18 @@ def read_ports_md(wt: Path) -> dict[str, int]:
         "knowledge-flow-backend": r"Knowledge Flow Backend\s*\|\s*(\d+)",
         "control-plane-backend": r"Control Plane Backend\s*\|\s*(\d+)",
         "frontend": r"Frontend\s*\|\s*(\d+)",
+        "knowledge-flow-worker": r"Knowledge Flow Worker\s*\|\s*(\d+)",
     }
     ports: dict[str, int] = {}
     for svc, pattern in service_patterns.items():
         m = re.search(pattern, content)
         if not m:
-            raise click.ClickException(f"Could not find port for '{svc}' in PORTS.md")
+            if allow_legacy and svc == "knowledge-flow-worker":
+                continue
+            raise click.ClickException(f"Missing {svc} port in {ports_file}. Run wtf setup.")
         ports[svc] = int(m.group(1))
+    if len(set(ports.values())) != len(ports) or any(not 1 <= port <= 65535 for port in ports.values()):
+        raise click.ClickException(f"Invalid or duplicate ports in {ports_file}.")
     return ports
 
 
@@ -527,15 +588,14 @@ def warn_unpatched_default_ports(wt: Path, ports: dict[str, int]) -> None:
         return
 
     findings: list[str] = []
-    configs = set((wt / "apps").glob("*/config/*.yaml")) | set(inter_service_config_paths(wt))
-    for cfg in sorted(configs):
+    for cfg in inter_service_config_paths(wt):
         try:
             content = cfg.read_text()
         except OSError:
             continue
         for port, svc in stale.items():
-            if f"localhost:{port}" in content:
-                findings.append(f"{cfg.relative_to(wt)} → localhost:{port} ({svc})")
+            if re.search(rf"(?:localhost|127\.0\.0\.1):{port}(?![0-9])", content):
+                findings.append(f"{cfg.relative_to(wt)} still references port {port} ({svc})")
 
     if findings:
         click.echo(
@@ -547,66 +607,114 @@ def warn_unpatched_default_ports(wt: Path, ports: dict[str, int]) -> None:
 
 
 def disable_prometheus_exporter(content: str) -> str:
-    """Force `observability.kpi.prometheus.enabled: false` in a service config.
-
-    Every backend (and Temporal worker) binds a hardcoded Prometheus scrape port
-    (`observability.kpi.prometheus.port`) that is identical across worktrees, and
-    the sink model defaults to enabled — so the second worktree to start a service
-    dies with "Address already in use" on the metrics port, not the service port.
-    Handles both config shapes: an explicit `enabled: true` right under the
-    `prometheus:` key, and a block that only sets `port:` (relying on the
-    enabled-by-default model).
-    """
-    patched = re.sub(
-        r"^(\s*)prometheus:\n(\s+)enabled: true\b",
-        r"\1prometheus:\n\2enabled: false",
-        content,
-        flags=re.MULTILINE,
-    )
-    return re.sub(
-        r"^(\s*)prometheus:\n(\s+)port:",
-        r"\1prometheus:\n\2enabled: false\n\2port:",
-        patched,
-        flags=re.MULTILINE,
+    """Disable the local exporter even if comments or an address precede its port."""
+    pattern = re.compile(
+        r"(?P<header>^observability:[^\n]*\n(?:^ +[^\n]*\n|^\n)*?"
+        r"^  kpi:[^\n]*\n(?:^ {3,}[^\n]*\n|^\n)*?"
+        r"^    prometheus:[^\n]*\n)"
+        r"(?P<body>(?:^ {5,}[^\n]*(?:\n|$)|^\n)*)",
+        re.MULTILINE,
     )
 
+    def disable(match: re.Match[str]) -> str:
+        body = match["body"]
+        setting = re.compile(r"^(      enabled:[ \t]*)[^#\s]+", re.MULTILINE)
+        if setting.search(body):
+            return match["header"] + setting.sub(r"\1false", body)
+        return f"{match['header']}      enabled: false\n{body}"
 
-def apply_patch_pipeline(wt: Path, branch: str, ports: dict[str, int], autorun_task: str | None = None) -> None:
-    """Apply the full worktree patch pipeline: prod configs, .vscode, and skip-worktree hiding."""
-    # Patch inter-service URLs that reference another service by its default port.
-    # Every service in DEFAULT_PORTS is rewritten (not just knowledge-flow): fred-agents
-    # also dials control-plane via platform.control_plane_url, and leaving that at the
-    # default port makes managed agent-instance execution fail with a connection error.
-    # The same pass disables the Prometheus KPI exporter, whose scrape port cannot be
-    # shared between worktrees.
+    return pattern.sub(disable, content)
+
+
+def patch_backend_configs(wt: Path, ports: dict[str, int]) -> None:
+    """Route backend calls to sibling services in this worktree."""
+    dirty: set[str] = set()
+    for flag in ([], ["--cached"]):
+        diff = run_quiet(["git", "diff", "--name-only", "-z", *flag, "--", *INTER_SERVICE_CONFIGS], cwd=wt)
+        dirty.update(diff.stdout.split("\0"))
+
+    tracked = run_quiet(["git", "ls-files", "-z", "--", *INTER_SERVICE_CONFIGS], cwd=wt).stdout.split("\0")
+    changed = []
     for cfg_path in inter_service_config_paths(wt):
         content = cfg_path.read_text()
         patched = content
-        for svc, default_port in DEFAULT_PORTS.items():
-            patched = patched.replace(f"localhost:{default_port}", f"localhost:{ports[svc]}")
-            if cfg_path.name == "configuration.yaml":
-                patched = patched.replace(f"127.0.0.1:{default_port}", f"127.0.0.1:{ports[svc]}")
+        for service, default in DEFAULT_PORTS.items():
+            patched = re.sub(
+                rf"((?:localhost|127\.0\.0\.1):){default}(?![0-9])",
+                rf"\g<1>{ports[service]}",
+                patched,
+            )
         patched = disable_prometheus_exporter(patched)
         if patched != content:
             cfg_path.write_text(patched)
-            info(f"Patched {cfg_path.relative_to(wt)}")
-
-    vscode_dir = wt / ".vscode"
-    vscode_dir.mkdir(exist_ok=True)
-    patch_vscode_tasks(wt, ports, autorun_task)
-    for f in (FRED_ROOT / ".vscode").iterdir():
-        if f.is_file() and f.name != "tasks.json":
-            shutil.copy2(f, vscode_dir / f.name)
-
-    color = pick_color()
-    patch_workspace_file(wt, color, branch)
-    patch_launch_json(wt, ports)
-    ok("VSCode config patched")
-
-    hide_config_files(wt)
-    ok("Patched files hidden from git status (skip-worktree)")
-
+            relative = str(cfg_path.relative_to(wt))
+            if relative in tracked and relative not in dirty:
+                changed.append(relative)
+    if changed:
+        run_quiet(["git", "update-index", "--skip-worktree", "--", *changed], cwd=wt)
     warn_unpatched_default_ports(wt, ports)
+
+
+def copy_env_files(wt: Path, source: Path) -> None:
+    """Copy missing env files without replacing worktree-specific credentials."""
+    env_paths = [
+        Path(".env"),
+        Path("apps/frontend/.env.local"),
+        *(service_dir(service) / "config/.env" for service in PYTHON_SERVICES),
+    ]
+    for relative in env_paths:
+        src, dst = source / relative, wt / relative
+        if not src.is_file() or dst.exists() or not dst.parent.is_dir():
+            continue
+        ignored = subprocess.run(
+            ["git", "check-ignore", "--quiet", "--", str(relative)], cwd=wt, check=False
+        )
+        if ignored.returncode != 0:
+            continue
+        with src.open("rb") as source_file:
+            try:
+                fd = os.open(dst, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            except FileExistsError:
+                continue
+            try:
+                with os.fdopen(fd, "wb") as target:
+                    shutil.copyfileobj(source_file, target)
+            except OSError:
+                dst.unlink()
+                raise
+        info(f"Copied {relative}")
+
+
+def prepare_worktree(
+    wt: Path, label: str, *, vscode: bool = False, autorun_task: str | None = None
+) -> dict[str, int]:
+    """Reuse the worktree allocation and serialize new port reservations across checkouts."""
+    source = main_checkout()
+    with worktree_lock(wt, "fred-wtf-services", wait=False), worktree_lock(source, "fred-wtf-setup"):
+        pending = worktree_metadata_path(wt, "fred-wtf-setup-pending")
+        pending.touch()
+        copy_env_files(wt, source)
+        ports_file = wt / "PORTS.md"
+        ports = read_ports_md(wt, allow_legacy=True) if ports_file.is_file() else {}
+        used = reserved_ports(wt) | set(ports.values())
+        for service in ALL_SERVICES:
+            if service not in ports:
+                ports[service] = find_free_port(used)
+        # Keep the allocation across retries if a subsequent patch fails.
+        output = generate_ports_md(label, ports)
+        if not ports_file.is_file() or ports_file.read_text() != output:
+            temporary = ports_file.with_suffix(".md.tmp")
+            temporary.write_text(output)
+            temporary.replace(ports_file)
+
+        patch_backend_configs(wt, ports)
+        if vscode or autorun_task:
+            patch_vscode_tasks(wt, ports, autorun_task)
+            patch_workspace_file(wt, pick_color(), label)
+            patch_launch_json(wt, ports)
+            hide_config_files(wt)
+        pending.unlink()
+    return ports
 
 
 def open_vscode(wt: Path) -> None:
@@ -680,12 +788,13 @@ def generate_ports_md(branch: str, ports: dict[str, int]) -> str:
         | Knowledge Flow Backend  | {ports["knowledge-flow-backend"]} | http://localhost:{ports["knowledge-flow-backend"]}/knowledge-flow/v1/docs       |
         | Control Plane Backend   | {ports["control-plane-backend"]} | http://localhost:{ports["control-plane-backend"]}/control-plane/v1/docs         |
         | Frontend                | {ports["frontend"]} | http://localhost:{ports["frontend"]}                                     |
+        | Knowledge Flow Worker   | {ports["knowledge-flow-worker"]} | http://localhost:{ports["knowledge-flow-worker"]}/metrics                              |
     """)
 
 
 # ── Commands ─────────────────────────────────────────────────────────────────
 
-_WORKTREE_COMMANDS = {"show-hidden-files", "hide-config-files", "patch-wt"}
+_WORKTREE_COMMANDS = {"show-hidden-files", "hide-config-files", "setup", "run"}
 
 
 class _GroupedGroup(click.Group):
@@ -772,13 +881,14 @@ def create(
     if not branch:
         raise click.UsageError("Provide a branch name or --from-issue <num>")
 
-    wt = worktree_dir(branch)
+    root = main_checkout()
+    wt = root.parent / f"fred-wt-{branch.replace('/', '-')}"
     if wt.exists():
         raise click.ClickException(f"Worktree already exists: {wt}")
 
     # Create worktree
     step(f"Creating worktree at {click.style(str(wt), fg='yellow')}...")
-    os.chdir(FRED_ROOT)
+    os.chdir(root)
 
     branch_exists_local = subprocess.run(
         ["git", "show-ref", "--verify", f"refs/heads/{branch}"], capture_output=True
@@ -817,41 +927,20 @@ def create(
     except subprocess.CalledProcessError:
         raise click.ClickException(f"git failed to create worktree for branch '{branch}' — see error above")
 
-    # Copy .env files
-    step("Copying .env files...")
-    for svc in PYTHON_SERVICES:
-        relative_dir = service_dir(svc)
-        src = FRED_ROOT / relative_dir / "config" / ".env"
-        dst = wt / relative_dir / "config" / ".env"
-        if src.exists():
-            dst.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(src, dst)
-            info(f"{relative_dir}/config/.env")
-
-    # Configure LLM provider
+    # Configure the provider after copying the worktree env files.
     if provider:
+        copy_env_files(wt, root)
         make_target = f"use-{provider}"
         step(f"Configuring provider {click.style(provider, fg='magenta')} (make {make_target})...")
-        # Check if the target exists in the worktree Makefile; if not, use the one from FRED_ROOT
-        # so the target runs in the worktree directory (editing worktree files, not FRED_ROOT files)
+        # Check if the target exists in the worktree Makefile; if not, use the one from the main checkout
+        # so the target runs in the worktree directory (editing worktree files, not the main checkout)
         target_in_wt = subprocess.run(
             ["make", "--dry-run", make_target], cwd=wt, capture_output=True
         ).returncode == 0
-        make_cmd = ["make", make_target] if target_in_wt else ["make", "-f", str(FRED_ROOT / "Makefile"), make_target]
+        make_cmd = ["make", make_target] if target_in_wt else ["make", "-f", str(root / "Makefile"), make_target]
         run(make_cmd, cwd=wt)
 
-    # Allocate ports
-    step("Allocating ports...")
-    used_ports: set[int] = set()
-    ports = {}
-    for svc in ALL_SERVICES:
-        ports[svc] = find_free_port(used_ports)
-        info(f"{svc}: {click.style(str(ports[svc]), fg='cyan')}")
-
-    # Write PORTS.md
-    (wt / "PORTS.md").write_text(generate_ports_md(branch, ports))
-
-    apply_patch_pipeline(wt, branch, ports, autorun_task)
+    ports = prepare_worktree(wt, branch, vscode=True, autorun_task=autorun_task)
 
     # Open editor / claude terminal
     if code:
@@ -876,114 +965,70 @@ def create(
     click.echo(bar)
 
 
-def remove_worktree_and_branch(branch: str, prune: bool) -> None:
-    """Remove one worktree; offer to delete its branch if fully merged."""
-    wt = worktree_dir(branch)
-    os.chdir(FRED_ROOT)
-    with Spinner(f"Removing worktree {click.style(branch, fg='yellow')}..."):
-        try:
-            run(["git", "worktree", "remove", "--force", str(wt)])
-        except subprocess.CalledProcessError:
-            # git worktree remove fails when directory has untracked files;
-            # fall back to manual removal + prune
-            shutil.rmtree(wt)
-            run(["git", "worktree", "prune"])
-    ok(f"Worktree removed: {wt}")
-
-    # Delete the branch if fully merged
+def remove_worktree_and_branch(worktree: Worktree, prune: bool) -> None:
+    """Remove a linked Git worktree and offer to delete its merged branch."""
+    root = main_checkout()
     try:
-        result = run_quiet(["git", "branch", "--merged"])
-    except subprocess.CalledProcessError:
-        raise click.ClickException("git failed to list merged branches — see error above")
-    merged_branches = {
-        line.strip().removeprefix("* ").strip()
-        for line in result.stdout.splitlines()
-        if line.strip()
-    }
-    if branch in merged_branches:
-        if prune or click.confirm(f"Branch '{branch}' is fully merged. Delete it?", default=False):
-            run(["git", "branch", "-d", branch])
-            ok(f"Branch deleted: {click.style(branch, fg='yellow')}")
+        run(["git", "worktree", "remove", str(worktree.path)], cwd=root)
+    except subprocess.CalledProcessError as error:
+        raise click.ClickException(f"Git could not remove {worktree.path}.") from error
+    ok(f"Worktree removed: {worktree.path}")
+
+    branch = worktree.branch
+    if branch:
+        merged = run_quiet(["git", "branch", "--merged", "--format=%(refname:short)"], cwd=root)
+        if branch in merged.stdout.splitlines() and (
+            prune or click.confirm(f"Branch {branch!r} is fully merged. Delete it?", default=False)
+        ):
+            run(["git", "branch", "-d", branch], cwd=root)
+            ok(f"Branch deleted: {branch}")
 
 
 @cli.command()
-@click.argument("branch", shell_complete=complete_worktree_branch)
+@click.argument("branch_or_path", shell_complete=complete_worktree_branch)
 @click.option("-p", "--prune", is_flag=True, help="Delete the branch without confirmation if fully merged")
-def remove(branch: str, prune: bool):
-    """Remove a worktree and optionally its branch."""
-    wt = worktree_dir(branch)
-    if not wt.exists():
-        raise click.ClickException(f"Worktree not found: {wt}")
-
-    remove_worktree_and_branch(branch, prune)
+def remove(branch_or_path: str, prune: bool):
+    """Remove a linked worktree by branch or path."""
+    worktree = resolve_worktree(branch_or_path)
+    if Path.cwd().resolve().is_relative_to(worktree.path):
+        raise click.ClickException("Leave the worktree before removing it.")
+    remove_worktree_and_branch(worktree, prune)
 
 
 @cli.command()
 @click.option("-p", "--prune", is_flag=True, help="Delete fully merged branches without confirmation")
 def clean(prune: bool):
-    """Interactively pick worktrees to remove (↑/↓ move, space toggles, enter confirms)."""
-    dirs = existing_worktree_dirs()
-
-    # Never offer the worktree we are currently inside — removing it would delete cwd
+    """Interactively remove linked worktrees and optionally prune merged branches."""
     cwd = Path.cwd().resolve()
-    current = next((wt for wt in dirs if cwd == wt or cwd.is_relative_to(wt)), None)
-    candidates = [wt for wt in dirs if wt != current]
-
-    if not candidates:
-        click.echo(click.style("No removable worktrees found.", fg="bright_black"))
+    worktrees = [wt for wt in repository_worktrees()[1:] if not (wt.locked or cwd.is_relative_to(wt.path))]
+    if not worktrees:
+        info("No removable worktrees found.")
         return
 
-    click.echo(click.style("Select worktrees to remove:", bold=True))
-    if current is not None:
-        info(f"{current.name.removeprefix('fred-wt-')} is the current worktree — not listed")
-
-    branches = [wt.name.removeprefix("fred-wt-") for wt in candidates]
-    picked = multi_select(branches)
-    if picked is None:
-        click.echo(click.style("Aborted.", fg="bright_black"))
+    picked = multi_select([worktree.label for worktree in worktrees])
+    if not picked or not click.confirm(f"Remove {len(picked)} selected worktree(s)?", default=False):
         return
-    if not picked:
-        click.echo(click.style("Nothing selected.", fg="bright_black"))
-        return
-
-    names = [branches[i] for i in picked]
-    if not click.confirm(f"Remove {len(names)} worktree(s): {', '.join(names)}?", default=True):
-        click.echo(click.style("Aborted.", fg="bright_black"))
-        return
-
-    for name in names:
-        remove_worktree_and_branch(name, prune)
+    for index in picked:
+        remove_worktree_and_branch(worktrees[index], prune)
 
 
 @cli.command(name="list")
 def list_worktrees():
-    """List all Fred worktrees."""
-    dirs = existing_worktree_dirs()
-    if not dirs:
-        click.echo(click.style("No Fred worktrees found.", fg="bright_black"))
-        return
-
-    click.echo(click.style(f"  {len(dirs)} worktree(s)\n", fg="bright_black"))
-    for wt in dirs:
-        name = wt.name.removeprefix("fred-wt-")
-        try:
-            branch = run_quiet(["git", "branch", "--show-current"], cwd=wt).stdout.strip()
-        except subprocess.CalledProcessError:
-            branch = "???"
-
-        click.echo(click.style("  🌿 ", fg="green") + click.style(name, bold=True, fg="green"))
-        click.echo(f"    {click.style('Dir:', bold=True)}    {wt}")
-        click.echo(f"    {click.style('Branch:', bold=True)} {click.style(branch, fg='yellow')}")
-
-        ports_file = wt / "PORTS.md"
-        if ports_file.exists():
-            for match in re.findall(r"(http://localhost:\d+\S*)", ports_file.read_text()):
-                click.echo("    " + click.style(match, fg="cyan"))
-        click.echo()
+    """List linked Fred worktrees, including detached checkouts."""
+    worktrees = repository_worktrees()[1:]
+    if not worktrees:
+        info("No linked Fred worktrees found.")
+    for worktree in worktrees:
+        click.echo(worktree.label)
+        info(str(worktree.path))
+        ports_file = worktree.path / "PORTS.md"
+        if ports_file.is_file():
+            for url in re.findall(r"http://localhost:\d+\S*", ports_file.read_text()):
+                info(url)
 
 
 @cli.command(name="open")
-@click.argument("branch", shell_complete=complete_worktree_branch)
+@click.argument("branch_or_path", shell_complete=complete_worktree_branch)
 @click.option(
     "--claude/--no-claude",
     default=True,
@@ -994,22 +1039,20 @@ def list_worktrees():
     default=False,
     help="Open the VSCode workspace (default: off)",
 )
-def open_worktree(branch: str, claude: bool, code: bool):
-    """Open an existing worktree (claude terminal by default, VSCode with --code)."""
-    wt = worktree_dir(branch)
-    if not wt.exists():
-        raise click.ClickException(f"Worktree not found: {wt}")
-
+def open_worktree(branch_or_path: str, claude: bool, code: bool):
+    """Open a linked worktree by branch or path."""
+    path = resolve_worktree(branch_or_path).path
     if code:
-        open_vscode(wt)
+        open_vscode(path)
     if claude:
-        open_claude_terminal(wt)
+        open_claude_terminal(path)
 
 
 @cli.command(name="show-hidden-files")
 def show_hidden_files():
     """Remove skip-worktree so patched config files appear in git status."""
-    wt, branch = current_worktree()
+    worktree = current_worktree()
+    wt, branch = worktree.path, worktree.label
 
     existing = worktree_skip_paths(wt)
     if not existing:
@@ -1025,7 +1068,8 @@ def show_hidden_files():
 @cli.command(name="hide-config-files")
 def hide_config_files_cmd():
     """Re-apply skip-worktree on patched config files so they are hidden from git status."""
-    wt, branch = current_worktree()
+    worktree = current_worktree()
+    wt, branch = worktree.path, worktree.label
 
     existing = worktree_skip_paths(wt)
     if not existing:
@@ -1038,17 +1082,44 @@ def hide_config_files_cmd():
         info(p)
 
 
-@cli.command(name="patch-wt")
-@click.option("-t", "--autorun-task", type=str, default=None, shell_complete=complete_vscode_task,
-              help="VSCode task to mark as run-on-folder-open")
-def patch_wt(autorun_task: str | None):
-    """Re-apply the full patch pipeline (ports, workspace, tasks, launch) for the current worktree.
+@cli.command()
+@click.option("--vscode", is_flag=True, help="Also configure the VS Code workspace and debugger.")
+@click.option(
+    "-t", "--autorun-task", shell_complete=complete_vscode_task,
+    help="Configure VS Code to run this task when the folder opens.",
+)
+def setup(vscode: bool, autorun_task: str | None):
+    """Copy local env files and configure the ports of the current linked worktree."""
+    worktree = current_worktree()
+    prepare_worktree(worktree.path, worktree.label, vscode=vscode, autorun_task=autorun_task)
+    ok(f"Worktree ready. Service ports are in {worktree.path / 'PORTS.md'}.")
 
-    Useful after a stash pop or manual reset of config files.
-    """
-    wt, branch = current_worktree()
 
-    step(f"Re-patching worktree {click.style(branch, fg='yellow')}...")
-    ports = read_ports_md(wt)
-    apply_patch_pipeline(wt, branch, ports, autorun_task)
-    ok("Done")
+@cli.command(name="run")
+@click.argument("task", required=False, shell_complete=complete_vscode_task)
+@click.option("--grafana", is_flag=True, help="Stream output and status to local Grafana.")
+@click.option(
+    "--alloy-port", type=click.IntRange(1, 65535), default=12346,
+    envvar="FRED_WORKTREE_LOG_PORT", show_default=True, help="Local Alloy push port.",
+)
+@click.option(
+    "--grafana-port", type=click.IntRange(1, 65535), default=3002,
+    envvar="GRAFANA_PORT", show_default=True, help="Local Grafana web port.",
+)
+def run_worktree(task: str | None, grafana: bool, alloy_port: int, grafana_port: int):
+    """Run the default VS Code task, or a task selected by label. Ctrl+C stops it."""
+    worktree = current_worktree(linked_only=False)
+    with worktree_lock(worktree.path, "fred-wtf-services", wait=False):
+        tasks = read_tasks(worktree.path)
+        if worktree.path != main_checkout():
+            pending = worktree_metadata_path(worktree.path, "fred-wtf-setup-pending")
+            if pending.exists() or not (worktree.path / "PORTS.md").is_file():
+                raise click.ClickException("Run wtf setup before starting services in this worktree.")
+            ports = read_ports_md(worktree.path)
+            tasks = {label: task_with_ports(spec, ports) for label, spec in tasks.items()}
+        run_tasks(
+            worktree.path,
+            tasks,
+            task,
+            grafana_ports=(alloy_port, grafana_port) if grafana else None,
+        )

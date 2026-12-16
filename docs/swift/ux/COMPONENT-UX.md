@@ -85,7 +85,14 @@ and tells the user where to go. The dimmed page ignores clicks. Progress is
 Popover descriptions preserve paragraph breaks from translated text, including
 the numbered comparison in the document tour.
 The advanced chat tour highlights the conversation title and ends when the
-inline field opens with focus.
+inline field opens with focus. The external MCP connection step is included
+when the agent in the current chat shows at least one OAuth connection action.
+The puzzle icon in the composer opens external tool connections. The sign-in
+icon beside a server opens authorization in a separate browser window. After
+successful authorization, the window closes and the chat refreshes the
+connection status. The sign-out icon disconnects the external account.
+The menu shows each connection's status and lists servers that share an
+enterprise SSO session under one connection action.
 
 Adding a tour: (1) a `TourDefinition` in `tours.ts` listed in `NEW_DISCOVER_TOURS`,
 kebab-case id; (2) `data-tour` anchors from `TOUR_ANCHORS` on the page;
@@ -3969,7 +3976,15 @@ grip on the left edge, bounds 320–900px capped at 45vw, width persisted per
 `persistKey` — the legacy chat's `ResizablePaneShell` UX ported to the rework.
 `CapabilitySidePanelHost` enables it with one shared key, so the
 writable-document editor and the PPT preview panels share a persisted width.
-Hidden below the 720px breakpoint (push drawers go fixed full-width there).
+Hidden below the 768px breakpoint (push drawers go fixed full-width there).
+
+Generated file panels share an expand and restore action beside their close
+button. The expanded drawer takes the full conversation area, including the
+space used by the launcher rail, while the left sidebar retains its state.
+The previous split width and the open file are preserved on restore. In
+narrow windows the drawer already fills the viewport. Word and PowerPoint
+scale their PDF canvas resolution down on very wide displays to cap memory
+use while the displayed page follows the panel width.
 
 Opt-in **floating-card** variant (`floating` prop, push layout, 2026-08-06): the panel detaches
 into a card inset from every edge — single `outline-muted` 1px border, `--radius-m` (16px)
@@ -4485,6 +4500,27 @@ state in a new revision of the same tab. Earlier reply cards still open the
 revisions they delivered. The read-only preview can be panned and exports the
 displayed revision as PNG or native `.drawio`. Its renderer and supported
 shapes are served locally.
+
+### Spreadsheet preview
+
+The spreadsheet card opens a read-only workbook beside the chat. The grid
+uses the workbook's static styles and merged ranges. Its column widths and row
+heights follow the workbook dimensions, with browser text and wrapping metrics.
+Drag the right edge of a column heading or the bottom edge of a row heading to
+resize it. A divider follows the pointer, and the new size applies on release.
+A focused handle responds to the arrow keys on its axis. Hold Shift
+with an arrow to reach an adjacent handle. Double-click or press Enter to fit
+the text of the cells in that column or row. Use the same gesture or key on
+the top-left corner to fit all displayed rows and columns on the current sheet,
+with row heights measured after adjusting column widths. An individual fit uses
+cells contained within that column or row. The entire-sheet fit shares any extra
+space needed for merged cells across the affected columns or rows. A merged
+cell shows its top-left address in the formula bar, and arrow keys move past
+the merged range. The preview includes up to 2,000 rows per sheet and any
+computed totals row. It opens with the first 500 rows and lets users reveal the
+next 500 at a time. Each sheet retains its dimensions and displayed row count
+while switching tabs. Users download the Excel file to work with its native
+cells.
 
 ### `WritableDocumentPane` (writable_document capability)
 

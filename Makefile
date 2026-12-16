@@ -126,6 +126,11 @@ setup-env: ## Create each backend's .env from its .env.template (idempotent), fi
 	fi
 	@echo "✓ setup-env done. Review apps/*/config/.env yourself for anything beyond local docker-compose defaults (Azure, proxy, Prometheus, ...)."
 
+.PHONY: setup-mcp-oauth-key
+# Serialize writes to .env when both setup targets are requested in parallel.
+setup-mcp-oauth-key: $(filter setup-env,$(MAKECMDGOALS)) ## Initialize the MCP OAuth Fernet key in Fred Agents' local .env
+	@uv run scripts/setup_mcp_oauth_key.py
+
 ##@ Run
 
 .PHONY: run-frontend
@@ -148,6 +153,10 @@ run-control-plane: ## Run control-plane backend API only
 # SQLite writer and Knowledge Flow checks Control Plane tables at startup.
 .PHONY: db-upgrade
 db-upgrade: ## Upgrade the three services and installed capability schemas in order
+	@python3 scripts/with-dev-migration-lock.py "$(MAKE)" _db-upgrade
+
+.PHONY: _db-upgrade
+_db-upgrade:
 	@set -e; for dir in $(ENV_APPS); do $(MAKE) -C $$dir db-upgrade; done
 
 .PHONY: run

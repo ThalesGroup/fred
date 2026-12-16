@@ -48,7 +48,7 @@ import { measureArtifactWidth } from "./htmlArtifactExport";
 import HtmlArtifactDownloadButton from "./HtmlArtifactDownloadButton";
 import styles from "./HtmlArtifactPane.module.css";
 
-export function HtmlArtifactPane({ onClose }: CapabilitySidePanelProps) {
+export function HtmlArtifactPane({ onClose, headerActions }: CapabilitySidePanelProps) {
   const { t } = useTranslation();
   const dispatch = useDispatch();
   const { showSuccess, showError } = useToast();
@@ -184,6 +184,7 @@ export function HtmlArtifactPane({ onClose }: CapabilitySidePanelProps) {
           </Tooltip>
         )}
         {selected && <HtmlArtifactDownloadButton html={selected.html} css={selected.css} title={selected.title} />}
+        {headerActions}
         <IconButton
           variant="icon"
           size="small"

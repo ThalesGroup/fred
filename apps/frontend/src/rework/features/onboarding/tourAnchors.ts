@@ -25,6 +25,7 @@ export const TOUR_ANCHORS = {
   chatActions: "chat-actions",
   chatPanels: "chat-panels",
   chatNewConversation: "chat-new-conversation",
+  chatMcpOAuth: "chat-mcp-oauth",
   chatTools: "chat-tools",
   chatReasoning: "chat-reasoning",
   chatTrace: "chat-trace",

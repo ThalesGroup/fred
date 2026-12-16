@@ -14,6 +14,7 @@
 
 import logging
 import pathlib
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import Dict, List
 
@@ -30,6 +31,28 @@ from knowledge_flow_backend.core.processors.output.base_library_output_processor
 from knowledge_flow_backend.core.processors.output.base_output_processor import BaseOutputProcessor
 
 logger = logging.getLogger(__name__)
+
+PREVIEW_FILENAMES = ("output.md", "table.csv", "output.txt")
+_INDEXABLE_SUFFIXES = {".md", ".csv", ".duckdb"}
+
+
+def select_extracted_index_file(output_files: Iterable[pathlib.Path]) -> pathlib.Path | None:
+    """Choose the first supported extracted file from disk or stored paths."""
+    return min((path for path in output_files if path.suffix.lower() in _INDEXABLE_SUFFIXES), default=None)
+
+
+def select_tabular_index_file(input_file_name: str, input_dir: pathlib.Path, input_files: Iterable[pathlib.Path]) -> pathlib.Path:
+    """Resolve the original by name or by its extension after a metadata rename."""
+    input_file = pathlib.Path(input_file_name)
+    candidates: list[pathlib.Path] = []
+    for path in input_files:
+        if path.name == input_file.name:
+            return path
+        if path.suffix.lower() == input_file.suffix.lower():
+            candidates.append(path)
+    if len(candidates) == 1:
+        return candidates[0]
+    raise FileNotFoundError(f"Tabular output requires the original source file for '{input_file_name}' in '{input_dir}'. Found candidates: {sorted(path.name for path in candidates)}")
 
 
 @dataclass
@@ -143,8 +166,7 @@ class ProcessingPipeline:
         """
         Ensure the input stage produced a non-empty preview file.
         """
-        preview_candidates = ("output.md", "table.csv", "output.txt")
-        for candidate_name in preview_candidates:
+        for candidate_name in PREVIEW_FILENAMES:
             candidate = output_dir / candidate_name
             if candidate.exists() and candidate.is_file() and candidate.stat().st_size > 0:
                 return
@@ -155,7 +177,7 @@ class ProcessingPipeline:
             details.append(f"generated_files={generated_files}")
 
         details_suffix = f" ({'; '.join(details)})" if details else ""
-        raise ValueError(f"Input processor '{processor_name}' failed to generate a non-empty preview for '{input_path.name}' in '{output_dir}'. Expected one of {preview_candidates}.{details_suffix}")
+        raise ValueError(f"Input processor '{processor_name}' failed to generate a non-empty preview for '{input_path.name}' in '{output_dir}'. Expected one of {PREVIEW_FILENAMES}.{details_suffix}")
 
     def _get_input_processor(self, suffix: str) -> BaseInputProcessor:
         suffix = suffix.lower()
@@ -171,41 +193,6 @@ class ProcessingPipeline:
         if suffix in self.output_processors:
             return self.output_processors[suffix]
         return []
-
-    @staticmethod
-    def _resolve_tabular_source_file(*, input_file_name: str, output_dir: pathlib.Path) -> pathlib.Path:
-        """
-        Return the original tabular source file restored next to `output_dir`.
-
-        Why this exists:
-        - The tabular runtime no longer persists `output/table.csv` as an
-          input-stage artifact.
-        - Output processors must therefore read the sibling `input/<file>`
-          source restored by the worker instead of depending on an output file.
-
-        How to use:
-        - Pass the original input file name and the restored `output_dir`.
-        - The helper prefers an exact file-name match and falls back to the
-          only tabular file with the same suffix under `input/`.
-
-        Example:
-        - `ProcessingPipeline._resolve_tabular_source_file(input_file_name="sales.csv", output_dir=Path("/tmp/doc/output"))`
-        """
-        input_dir = output_dir.parent / "input"
-        if not input_dir.exists() or not input_dir.is_dir():
-            raise FileNotFoundError(f"Tabular output requires a sibling input directory next to '{output_dir}'.")
-
-        input_file = pathlib.Path(input_file_name)
-        exact_candidate = input_dir / input_file.name
-        if exact_candidate.exists() and exact_candidate.is_file():
-            return exact_candidate
-
-        suffix = input_file.suffix.lower()
-        tabular_candidates = sorted(candidate for candidate in input_dir.iterdir() if candidate.is_file() and candidate.suffix.lower() == suffix)
-        if len(tabular_candidates) == 1:
-            return tabular_candidates[0]
-
-        raise FileNotFoundError(f"Tabular output requires the original source file for '{input_file_name}' in '{input_dir}'. Found candidates: {[candidate.name for candidate in tabular_candidates]}")
 
     # ------------------------------------------------------------------
     # Public API used by IngestionService
@@ -261,16 +248,15 @@ class ProcessingPipeline:
             raise ValueError(f"Output directory {output_dir} does not contain output files")
 
         if is_tabular_output:
-            file_to_process = self._resolve_tabular_source_file(
-                input_file_name=input_file_name,
-                output_dir=output_dir,
-            )
+            input_dir = output_dir.parent / "input"
+            if not input_dir.is_dir():
+                raise FileNotFoundError(f"Tabular output requires a sibling input directory next to '{output_dir}'.")
+            file_to_process = select_tabular_index_file(input_file_name, input_dir, (path for path in input_dir.iterdir() if path.is_file()))
         else:
-            supported_outputs = sorted(path for path in output_dir.glob("*.*") if path.suffix.lower() in {".md", ".csv", ".duckdb"})
-            if not supported_outputs:
+            file_to_process = select_extracted_index_file(output_dir.glob("*.*"))
+            if file_to_process is None:
                 raise ValueError(f"Output directory {output_dir} does not contain a markdown, csv or duckdb file")
-            file_to_process = supported_outputs[0]
-        if file_to_process.suffix.lower() not in [".md", ".csv", ".duckdb"]:
+        if file_to_process.suffix.lower() not in _INDEXABLE_SUFFIXES:
             raise ValueError(f"Output file {file_to_process} is not a markdown, csv or duckdb file")
         if file_to_process.stat().st_size == 0:
             raise ValueError(f"Output file {file_to_process} is empty")

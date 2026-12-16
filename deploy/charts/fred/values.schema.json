@@ -1131,7 +1131,7 @@
               "additionalProperties": false
             },
             "configuration": {
-              "description": "Complete structured configuration for a Fred agent pod.\n\nMirrors agentic-backend's `Configuration` model, scoped to what an agent\npod actually needs. All field types are reused from fred-core and fred-sdk\n\u2014 no new types invented here.\n\nHow to use it:\n- write a `config/configuration.yaml` alongside `config/models_catalog.yaml`\n  and, optionally, `config/mcp_catalog_external.yaml`\n- call `load_agent_pod_config()` at startup\n- pass the result to `create_agent_app(config=...)`\n\nThe `security` field is a `SecurityConfiguration` from fred-core, the same\ntype used in agentic-backend. When `security.user.enabled` is True,\n`create_agent_app` enforces Keycloak JWT validation on every endpoint.",
+              "description": "Complete structured configuration for a Fred agent pod.\n\nMirrors agentic-backend's `Configuration` model, scoped to what an agent\npod actually needs. All field types are reused from fred-core and fred-sdk\n\u2014 no new types invented here.\n\nHow to use it:\n- write a `config/configuration.yaml` alongside `config/models_catalog.yaml`.\n  The external MCP catalog can be inline or in `config/mcp_catalog_external.yaml`.\n- call `load_agent_pod_config()` at startup\n- pass the result to `create_agent_app(config=...)`\n\nThe `security` field is a `SecurityConfiguration` from fred-core, the same\ntype used in agentic-backend. When `security.user.enabled` is True,\n`create_agent_app` enforces Keycloak JWT validation on every endpoint.",
               "properties": {
                 "app": {
                   "description": "Identity and HTTP server settings for an agent pod.\n\nWhy this exists:\n- every pod needs the same identity and HTTP binding knobs, in the same\n  place, whoever built it\n- keeping these fields in `app` preserves the familiar startup contract for\n  local benches and scrape-based debugging\n\nHow to use it:\n- declare `runtime_id`; every other field defaults sanely for local work\n- the metrics exporter is configured under `observability.kpi.prometheus`,\n  not here\n\nExample:\n- `PodAppConfig(runtime_id=\"my-agents\", base_url=\"/pod/v1\", port=8000)`",
@@ -2830,6 +2830,711 @@
                       "type": "null"
                     }
                   ]
+                },
+                "mcp_catalog_external": {
+                  "anyOf": [
+                    {
+                      "additionalProperties": false,
+                      "description": "Deployment MCP catalog before resolving service and prompt references.",
+                      "properties": {
+                        "version": {
+                          "const": "v1",
+                          "default": "v1",
+                          "title": "Version",
+                          "type": "string"
+                        },
+                        "servers": {
+                          "items": {
+                            "description": "Resolve deployment references before exposing server metadata.",
+                            "properties": {
+                              "id": {
+                                "title": "Id",
+                                "type": "string"
+                              },
+                              "name": {
+                                "description": "react-i18next key for the name of the MCP server.",
+                                "title": "Name",
+                                "type": "string"
+                              },
+                              "description": {
+                                "anyOf": [
+                                  {
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ],
+                                "default": null,
+                                "description": "react-i18next key for the description of the MCP server.",
+                                "title": "Description"
+                              },
+                              "transport": {
+                                "anyOf": [
+                                  {
+                                    "enum": [
+                                      "sse",
+                                      "stdio",
+                                      "websocket",
+                                      "streamable_http"
+                                    ],
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ],
+                                "default": "sse",
+                                "description": "MCP server transport: sse, stdio, websocket or streamable_http.",
+                                "title": "Transport"
+                              },
+                              "url": {
+                                "anyOf": [
+                                  {
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ],
+                                "default": null,
+                                "description": "URL and endpoint of the MCP server",
+                                "title": "Url"
+                              },
+                              "sse_read_timeout": {
+                                "anyOf": [
+                                  {
+                                    "type": "integer"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ],
+                                "default": 300,
+                                "description": "How long (in seconds) the client will wait for a new event before disconnecting",
+                                "title": "Sse Read Timeout"
+                              },
+                              "command": {
+                                "anyOf": [
+                                  {
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ],
+                                "default": null,
+                                "description": "Command to run for stdio transport.",
+                                "title": "Command"
+                              },
+                              "args": {
+                                "anyOf": [
+                                  {
+                                    "items": {
+                                      "type": "string"
+                                    },
+                                    "type": "array"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ],
+                                "default": null,
+                                "description": "Args to give the command as a list.",
+                                "title": "Args"
+                              },
+                              "env": {
+                                "anyOf": [
+                                  {
+                                    "additionalProperties": {
+                                      "type": "string"
+                                    },
+                                    "type": "object"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ],
+                                "default": null,
+                                "description": "Environment variables to give the MCP server",
+                                "title": "Env"
+                              },
+                              "enabled": {
+                                "default": true,
+                                "description": "If false, this MCP server is ignored.",
+                                "title": "Enabled",
+                                "type": "boolean"
+                              },
+                              "auth_mode": {
+                                "enum": [
+                                  "user_token",
+                                  "no_token",
+                                  "delegated",
+                                  "oauth"
+                                ],
+                                "title": "ClientAuthMode",
+                                "type": "string"
+                              },
+                              "settings": {
+                                "additionalProperties": false,
+                                "description": "Transport and authentication settings for a catalog entry.",
+                                "properties": {
+                                  "oauth": {
+                                    "anyOf": [
+                                      {
+                                        "additionalProperties": false,
+                                        "description": "The grant policy and pre-registered client for one MCP resource.",
+                                        "properties": {
+                                          "flow": {
+                                            "default": "authorization_code",
+                                            "enum": [
+                                              "authorization_code",
+                                              "id_jag"
+                                            ],
+                                            "title": "Flow",
+                                            "type": "string"
+                                          },
+                                          "issuer": {
+                                            "title": "Issuer",
+                                            "type": "string"
+                                          },
+                                          "client_id": {
+                                            "maxLength": 1024,
+                                            "minLength": 1,
+                                            "pattern": "\\S",
+                                            "title": "Client Id",
+                                            "type": "string"
+                                          },
+                                          "client_secret_env": {
+                                            "anyOf": [
+                                              {
+                                                "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+                                                "type": "string"
+                                              },
+                                              {
+                                                "type": "null"
+                                              }
+                                            ],
+                                            "default": null,
+                                            "title": "Client Secret Env"
+                                          },
+                                          "scopes": {
+                                            "items": {
+                                              "type": "string"
+                                            },
+                                            "title": "Scopes",
+                                            "type": "array"
+                                          }
+                                        },
+                                        "required": [
+                                          "issuer",
+                                          "client_id"
+                                        ],
+                                        "title": "MCPOAuthConfiguration",
+                                        "type": "object"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ],
+                                    "default": null
+                                  }
+                                },
+                                "title": "MCPServerSettings",
+                                "type": "object"
+                              },
+                              "agent_instructions": {
+                                "anyOf": [
+                                  {
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ],
+                                "default": null,
+                                "description": "Non-negotiable behavioral instructions enforced whenever this server is active. The runtime appends them to the effective system prompt after any operator override.",
+                                "title": "Agent Instructions"
+                              },
+                              "prompt_group_title": {
+                                "anyOf": [
+                                  {
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ],
+                                "default": null,
+                                "description": "Short, plain-English phrase completing 'Tools for {title}:' in the ReAct system prompt's grouped tool list (e.g. 'tabular action', 'document search'). Unlike `name`/`description`, this is NOT an i18n key \u2014 it is rendered directly into the model-facing system prompt, never through the frontend. Falls back to the raw catalog `id` when unset.",
+                                "title": "Prompt Group Title"
+                              },
+                              "config_fields": {
+                                "description": "User-facing configuration options declared by this server. Rendered in the agent form beneath the server's activation checkbox. Values flow into RuntimeContext as tuning field values at execution time.",
+                                "items": {
+                                  "description": "Specification for a tunable field in an agent.",
+                                  "properties": {
+                                    "key": {
+                                      "title": "Key",
+                                      "type": "string"
+                                    },
+                                    "type": {
+                                      "enum": [
+                                        "string",
+                                        "text",
+                                        "text-multiline",
+                                        "number",
+                                        "integer",
+                                        "boolean",
+                                        "select",
+                                        "array",
+                                        "object",
+                                        "prompt",
+                                        "secret",
+                                        "url"
+                                      ],
+                                      "title": "Type",
+                                      "type": "string"
+                                    },
+                                    "title": {
+                                      "title": "Title",
+                                      "type": "string"
+                                    },
+                                    "description": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ],
+                                      "default": null,
+                                      "title": "Description"
+                                    },
+                                    "description_by_lang": {
+                                      "anyOf": [
+                                        {
+                                          "additionalProperties": {
+                                            "type": "string"
+                                          },
+                                          "type": "object"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ],
+                                      "default": null,
+                                      "title": "Description By Lang"
+                                    },
+                                    "required": {
+                                      "default": false,
+                                      "title": "Required",
+                                      "type": "boolean"
+                                    },
+                                    "default": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string"
+                                        },
+                                        {
+                                          "type": "integer"
+                                        },
+                                        {
+                                          "type": "number"
+                                        },
+                                        {
+                                          "type": "boolean"
+                                        },
+                                        {
+                                          "items": {
+                                            "anyOf": [
+                                              {
+                                                "type": "string"
+                                              },
+                                              {
+                                                "type": "integer"
+                                              },
+                                              {
+                                                "type": "number"
+                                              },
+                                              {
+                                                "type": "boolean"
+                                              }
+                                            ]
+                                          },
+                                          "type": "array"
+                                        },
+                                        {
+                                          "additionalProperties": {
+                                            "anyOf": [
+                                              {
+                                                "type": "string"
+                                              },
+                                              {
+                                                "type": "integer"
+                                              },
+                                              {
+                                                "type": "number"
+                                              },
+                                              {
+                                                "type": "boolean"
+                                              }
+                                            ]
+                                          },
+                                          "type": "object"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ],
+                                      "default": null,
+                                      "title": "Default"
+                                    },
+                                    "default_by_lang": {
+                                      "anyOf": [
+                                        {
+                                          "additionalProperties": {
+                                            "type": "string"
+                                          },
+                                          "type": "object"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ],
+                                      "default": null,
+                                      "title": "Default By Lang"
+                                    },
+                                    "enum": {
+                                      "anyOf": [
+                                        {
+                                          "items": {
+                                            "type": "string"
+                                          },
+                                          "type": "array"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ],
+                                      "default": null,
+                                      "title": "Enum"
+                                    },
+                                    "min": {
+                                      "anyOf": [
+                                        {
+                                          "type": "number"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ],
+                                      "default": null,
+                                      "title": "Min"
+                                    },
+                                    "max": {
+                                      "anyOf": [
+                                        {
+                                          "type": "number"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ],
+                                      "default": null,
+                                      "title": "Max"
+                                    },
+                                    "pattern": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ],
+                                      "default": null,
+                                      "title": "Pattern"
+                                    },
+                                    "item_type": {
+                                      "anyOf": [
+                                        {
+                                          "enum": [
+                                            "string",
+                                            "text",
+                                            "text-multiline",
+                                            "number",
+                                            "integer",
+                                            "boolean",
+                                            "select",
+                                            "array",
+                                            "object",
+                                            "prompt",
+                                            "secret",
+                                            "url"
+                                          ],
+                                          "type": "string"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ],
+                                      "default": null,
+                                      "title": "Item Type"
+                                    },
+                                    "ui": {
+                                      "description": "UI hints for rendering the field in a user interface.",
+                                      "properties": {
+                                        "multiline": {
+                                          "default": false,
+                                          "title": "Multiline",
+                                          "type": "boolean"
+                                        },
+                                        "max_lines": {
+                                          "default": 6,
+                                          "title": "Max Lines",
+                                          "type": "integer"
+                                        },
+                                        "placeholder": {
+                                          "anyOf": [
+                                            {
+                                              "type": "string"
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ],
+                                          "default": null,
+                                          "title": "Placeholder"
+                                        },
+                                        "markdown": {
+                                          "default": false,
+                                          "title": "Markdown",
+                                          "type": "boolean"
+                                        },
+                                        "textarea": {
+                                          "default": false,
+                                          "title": "Textarea",
+                                          "type": "boolean"
+                                        },
+                                        "group": {
+                                          "anyOf": [
+                                            {
+                                              "type": "string"
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ],
+                                          "default": null,
+                                          "title": "Group"
+                                        },
+                                        "hide": {
+                                          "default": false,
+                                          "title": "Hide",
+                                          "type": "boolean"
+                                        },
+                                        "widget": {
+                                          "anyOf": [
+                                            {
+                                              "type": "string"
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ],
+                                          "default": null,
+                                          "description": "Names a frontend form widget to render this field instead of the type-derived default input. Resolved first against the owning capability plugin's `configWidgets` (custom widgets, AGENT-CAPABILITY-RFC \u00a79 item 4, #1903), then against stock widgets \u2014 known stock ids: 'document_libraries' (library/document tree picker for an array of library tag ids). Unknown ids fall back to the default input, so older frontends degrade gracefully.",
+                                          "title": "Widget"
+                                        },
+                                        "visible_when": {
+                                          "anyOf": [
+                                            {
+                                              "type": "string"
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ],
+                                          "default": null,
+                                          "description": "Key of a sibling field in the same form: this field is only shown while that sibling's effective value (current input or its declared default) is truthy. Display-only \u2014 the value is kept, and backends must not rely on the field being hidden.",
+                                          "title": "Visible When"
+                                        },
+                                        "advanced": {
+                                          "default": false,
+                                          "description": "Renders the field inside the form's collapsed 'Advanced settings' disclosure instead of the main section. Display-only.",
+                                          "title": "Advanced",
+                                          "type": "boolean"
+                                        }
+                                      },
+                                      "title": "UIHints",
+                                      "type": "object",
+                                      "additionalProperties": false
+                                    },
+                                    "scope_private": {
+                                      "anyOf": [
+                                        {
+                                          "type": "boolean"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ],
+                                      "default": null,
+                                      "title": "Scope Private"
+                                    }
+                                  },
+                                  "required": [
+                                    "key",
+                                    "type",
+                                    "title"
+                                  ],
+                                  "title": "FieldSpec",
+                                  "type": "object",
+                                  "additionalProperties": false
+                                },
+                                "title": "Config Fields",
+                                "type": "array"
+                              },
+                              "team_scope": {
+                                "description": "How a capability becomes usable by a team (RFC \u00a77, \u00a78.3).\n\nLives here (not in `capability.manifest`) so `MCPServerConfiguration` can\ndeclare a per-server `team_scope` without an import cycle; re-exported from\n`capability.manifest` for its original import path.",
+                                "enum": [
+                                  "default_on",
+                                  "admin_gated"
+                                ],
+                                "title": "TeamScopePolicy",
+                                "type": "string"
+                              },
+                              "prompt_file": {
+                                "anyOf": [
+                                  {
+                                    "minLength": 1,
+                                    "pattern": "\\S",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ],
+                                "default": null,
+                                "title": "Prompt File"
+                              },
+                              "service": {
+                                "anyOf": [
+                                  {
+                                    "description": "Fred backends with an outbound address in pod configuration.",
+                                    "enum": [
+                                      "knowledge_flow",
+                                      "control_plane"
+                                    ],
+                                    "title": "FredService",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ],
+                                "default": null
+                              },
+                              "path": {
+                                "anyOf": [
+                                  {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ],
+                                "default": null,
+                                "title": "Path"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "name"
+                            ],
+                            "title": "_McpCatalogServer",
+                            "type": "object",
+                            "additionalProperties": false
+                          },
+                          "title": "Servers",
+                          "type": "array"
+                        }
+                      },
+                      "title": "McpCatalogConfig",
+                      "type": "object"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null
+                },
+                "mcp_oauth": {
+                  "anyOf": [
+                    {
+                      "additionalProperties": false,
+                      "description": "Deployment settings shared across a runtime's MCP catalog entries.",
+                      "properties": {
+                        "public_runtime_url": {
+                          "title": "Public Runtime Url",
+                          "type": "string"
+                        },
+                        "encryption_key_env": {
+                          "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+                          "title": "Encryption Key Env",
+                          "type": "string"
+                        },
+                        "enterprise": {
+                          "anyOf": [
+                            {
+                              "additionalProperties": false,
+                              "description": "Confidential OIDC client that owns the workforce assertion.",
+                              "properties": {
+                                "issuer": {
+                                  "title": "Issuer",
+                                  "type": "string"
+                                },
+                                "client_id": {
+                                  "minLength": 1,
+                                  "title": "Client Id",
+                                  "type": "string"
+                                },
+                                "client_secret_env": {
+                                  "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+                                  "title": "Client Secret Env",
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "issuer",
+                                "client_id",
+                                "client_secret_env"
+                              ],
+                              "title": "MCPOAuthEnterpriseClient",
+                              "type": "object"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "default": null
+                        }
+                      },
+                      "required": [
+                        "public_runtime_url",
+                        "encryption_key_env"
+                      ],
+                      "title": "MCPOAuthSettings",
+                      "type": "object"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null
                 }
               },
               "required": [
@@ -2903,8 +3608,46 @@
                         "enum": [
                           "user_token",
                           "no_token",
-                          "delegated"
+                          "delegated",
+                          "oauth"
                         ]
+                      },
+                      "settings": {
+                        "type": "object",
+                        "properties": {
+                          "oauth": {
+                            "type": "object",
+                            "properties": {
+                              "flow": {
+                                "enum": [
+                                  "authorization_code",
+                                  "id_jag"
+                                ]
+                              },
+                              "issuer": {
+                                "type": "string"
+                              },
+                              "client_id": {
+                                "type": "string"
+                              },
+                              "client_secret_env": {
+                                "type": "string"
+                              },
+                              "scopes": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              }
+                            },
+                            "additionalProperties": false,
+                            "required": [
+                              "issuer",
+                              "client_id"
+                            ]
+                          }
+                        },
+                        "additionalProperties": false
                       },
                       "sse_read_timeout": {
                         "anyOf": [
@@ -3985,7 +4728,7 @@
               "additionalProperties": false
             },
             "configuration": {
-              "description": "Complete structured configuration for a Fred agent pod.\n\nMirrors agentic-backend's `Configuration` model, scoped to what an agent\npod actually needs. All field types are reused from fred-core and fred-sdk\n\u2014 no new types invented here.\n\nHow to use it:\n- write a `config/configuration.yaml` alongside `config/models_catalog.yaml`\n  and, optionally, `config/mcp_catalog_external.yaml`\n- call `load_agent_pod_config()` at startup\n- pass the result to `create_agent_app(config=...)`\n\nThe `security` field is a `SecurityConfiguration` from fred-core, the same\ntype used in agentic-backend. When `security.user.enabled` is True,\n`create_agent_app` enforces Keycloak JWT validation on every endpoint.",
+              "description": "Complete structured configuration for a Fred agent pod.\n\nMirrors agentic-backend's `Configuration` model, scoped to what an agent\npod actually needs. All field types are reused from fred-core and fred-sdk\n\u2014 no new types invented here.\n\nHow to use it:\n- write a `config/configuration.yaml` alongside `config/models_catalog.yaml`.\n  The external MCP catalog can be inline or in `config/mcp_catalog_external.yaml`.\n- call `load_agent_pod_config()` at startup\n- pass the result to `create_agent_app(config=...)`\n\nThe `security` field is a `SecurityConfiguration` from fred-core, the same\ntype used in agentic-backend. When `security.user.enabled` is True,\n`create_agent_app` enforces Keycloak JWT validation on every endpoint.",
               "properties": {
                 "app": {
                   "description": "Identity and HTTP server settings for an agent pod.\n\nWhy this exists:\n- every pod needs the same identity and HTTP binding knobs, in the same\n  place, whoever built it\n- keeping these fields in `app` preserves the familiar startup contract for\n  local benches and scrape-based debugging\n\nHow to use it:\n- declare `runtime_id`; every other field defaults sanely for local work\n- the metrics exporter is configured under `observability.kpi.prometheus`,\n  not here\n\nExample:\n- `PodAppConfig(runtime_id=\"my-agents\", base_url=\"/pod/v1\", port=8000)`",
@@ -5684,6 +6427,711 @@
                       "type": "null"
                     }
                   ]
+                },
+                "mcp_catalog_external": {
+                  "anyOf": [
+                    {
+                      "additionalProperties": false,
+                      "description": "Deployment MCP catalog before resolving service and prompt references.",
+                      "properties": {
+                        "version": {
+                          "const": "v1",
+                          "default": "v1",
+                          "title": "Version",
+                          "type": "string"
+                        },
+                        "servers": {
+                          "items": {
+                            "description": "Resolve deployment references before exposing server metadata.",
+                            "properties": {
+                              "id": {
+                                "title": "Id",
+                                "type": "string"
+                              },
+                              "name": {
+                                "description": "react-i18next key for the name of the MCP server.",
+                                "title": "Name",
+                                "type": "string"
+                              },
+                              "description": {
+                                "anyOf": [
+                                  {
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ],
+                                "default": null,
+                                "description": "react-i18next key for the description of the MCP server.",
+                                "title": "Description"
+                              },
+                              "transport": {
+                                "anyOf": [
+                                  {
+                                    "enum": [
+                                      "sse",
+                                      "stdio",
+                                      "websocket",
+                                      "streamable_http"
+                                    ],
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ],
+                                "default": "sse",
+                                "description": "MCP server transport: sse, stdio, websocket or streamable_http.",
+                                "title": "Transport"
+                              },
+                              "url": {
+                                "anyOf": [
+                                  {
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ],
+                                "default": null,
+                                "description": "URL and endpoint of the MCP server",
+                                "title": "Url"
+                              },
+                              "sse_read_timeout": {
+                                "anyOf": [
+                                  {
+                                    "type": "integer"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ],
+                                "default": 300,
+                                "description": "How long (in seconds) the client will wait for a new event before disconnecting",
+                                "title": "Sse Read Timeout"
+                              },
+                              "command": {
+                                "anyOf": [
+                                  {
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ],
+                                "default": null,
+                                "description": "Command to run for stdio transport.",
+                                "title": "Command"
+                              },
+                              "args": {
+                                "anyOf": [
+                                  {
+                                    "items": {
+                                      "type": "string"
+                                    },
+                                    "type": "array"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ],
+                                "default": null,
+                                "description": "Args to give the command as a list.",
+                                "title": "Args"
+                              },
+                              "env": {
+                                "anyOf": [
+                                  {
+                                    "additionalProperties": {
+                                      "type": "string"
+                                    },
+                                    "type": "object"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ],
+                                "default": null,
+                                "description": "Environment variables to give the MCP server",
+                                "title": "Env"
+                              },
+                              "enabled": {
+                                "default": true,
+                                "description": "If false, this MCP server is ignored.",
+                                "title": "Enabled",
+                                "type": "boolean"
+                              },
+                              "auth_mode": {
+                                "enum": [
+                                  "user_token",
+                                  "no_token",
+                                  "delegated",
+                                  "oauth"
+                                ],
+                                "title": "ClientAuthMode",
+                                "type": "string"
+                              },
+                              "settings": {
+                                "additionalProperties": false,
+                                "description": "Transport and authentication settings for a catalog entry.",
+                                "properties": {
+                                  "oauth": {
+                                    "anyOf": [
+                                      {
+                                        "additionalProperties": false,
+                                        "description": "The grant policy and pre-registered client for one MCP resource.",
+                                        "properties": {
+                                          "flow": {
+                                            "default": "authorization_code",
+                                            "enum": [
+                                              "authorization_code",
+                                              "id_jag"
+                                            ],
+                                            "title": "Flow",
+                                            "type": "string"
+                                          },
+                                          "issuer": {
+                                            "title": "Issuer",
+                                            "type": "string"
+                                          },
+                                          "client_id": {
+                                            "maxLength": 1024,
+                                            "minLength": 1,
+                                            "pattern": "\\S",
+                                            "title": "Client Id",
+                                            "type": "string"
+                                          },
+                                          "client_secret_env": {
+                                            "anyOf": [
+                                              {
+                                                "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+                                                "type": "string"
+                                              },
+                                              {
+                                                "type": "null"
+                                              }
+                                            ],
+                                            "default": null,
+                                            "title": "Client Secret Env"
+                                          },
+                                          "scopes": {
+                                            "items": {
+                                              "type": "string"
+                                            },
+                                            "title": "Scopes",
+                                            "type": "array"
+                                          }
+                                        },
+                                        "required": [
+                                          "issuer",
+                                          "client_id"
+                                        ],
+                                        "title": "MCPOAuthConfiguration",
+                                        "type": "object"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ],
+                                    "default": null
+                                  }
+                                },
+                                "title": "MCPServerSettings",
+                                "type": "object"
+                              },
+                              "agent_instructions": {
+                                "anyOf": [
+                                  {
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ],
+                                "default": null,
+                                "description": "Non-negotiable behavioral instructions enforced whenever this server is active. The runtime appends them to the effective system prompt after any operator override.",
+                                "title": "Agent Instructions"
+                              },
+                              "prompt_group_title": {
+                                "anyOf": [
+                                  {
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ],
+                                "default": null,
+                                "description": "Short, plain-English phrase completing 'Tools for {title}:' in the ReAct system prompt's grouped tool list (e.g. 'tabular action', 'document search'). Unlike `name`/`description`, this is NOT an i18n key \u2014 it is rendered directly into the model-facing system prompt, never through the frontend. Falls back to the raw catalog `id` when unset.",
+                                "title": "Prompt Group Title"
+                              },
+                              "config_fields": {
+                                "description": "User-facing configuration options declared by this server. Rendered in the agent form beneath the server's activation checkbox. Values flow into RuntimeContext as tuning field values at execution time.",
+                                "items": {
+                                  "description": "Specification for a tunable field in an agent.",
+                                  "properties": {
+                                    "key": {
+                                      "title": "Key",
+                                      "type": "string"
+                                    },
+                                    "type": {
+                                      "enum": [
+                                        "string",
+                                        "text",
+                                        "text-multiline",
+                                        "number",
+                                        "integer",
+                                        "boolean",
+                                        "select",
+                                        "array",
+                                        "object",
+                                        "prompt",
+                                        "secret",
+                                        "url"
+                                      ],
+                                      "title": "Type",
+                                      "type": "string"
+                                    },
+                                    "title": {
+                                      "title": "Title",
+                                      "type": "string"
+                                    },
+                                    "description": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ],
+                                      "default": null,
+                                      "title": "Description"
+                                    },
+                                    "description_by_lang": {
+                                      "anyOf": [
+                                        {
+                                          "additionalProperties": {
+                                            "type": "string"
+                                          },
+                                          "type": "object"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ],
+                                      "default": null,
+                                      "title": "Description By Lang"
+                                    },
+                                    "required": {
+                                      "default": false,
+                                      "title": "Required",
+                                      "type": "boolean"
+                                    },
+                                    "default": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string"
+                                        },
+                                        {
+                                          "type": "integer"
+                                        },
+                                        {
+                                          "type": "number"
+                                        },
+                                        {
+                                          "type": "boolean"
+                                        },
+                                        {
+                                          "items": {
+                                            "anyOf": [
+                                              {
+                                                "type": "string"
+                                              },
+                                              {
+                                                "type": "integer"
+                                              },
+                                              {
+                                                "type": "number"
+                                              },
+                                              {
+                                                "type": "boolean"
+                                              }
+                                            ]
+                                          },
+                                          "type": "array"
+                                        },
+                                        {
+                                          "additionalProperties": {
+                                            "anyOf": [
+                                              {
+                                                "type": "string"
+                                              },
+                                              {
+                                                "type": "integer"
+                                              },
+                                              {
+                                                "type": "number"
+                                              },
+                                              {
+                                                "type": "boolean"
+                                              }
+                                            ]
+                                          },
+                                          "type": "object"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ],
+                                      "default": null,
+                                      "title": "Default"
+                                    },
+                                    "default_by_lang": {
+                                      "anyOf": [
+                                        {
+                                          "additionalProperties": {
+                                            "type": "string"
+                                          },
+                                          "type": "object"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ],
+                                      "default": null,
+                                      "title": "Default By Lang"
+                                    },
+                                    "enum": {
+                                      "anyOf": [
+                                        {
+                                          "items": {
+                                            "type": "string"
+                                          },
+                                          "type": "array"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ],
+                                      "default": null,
+                                      "title": "Enum"
+                                    },
+                                    "min": {
+                                      "anyOf": [
+                                        {
+                                          "type": "number"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ],
+                                      "default": null,
+                                      "title": "Min"
+                                    },
+                                    "max": {
+                                      "anyOf": [
+                                        {
+                                          "type": "number"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ],
+                                      "default": null,
+                                      "title": "Max"
+                                    },
+                                    "pattern": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ],
+                                      "default": null,
+                                      "title": "Pattern"
+                                    },
+                                    "item_type": {
+                                      "anyOf": [
+                                        {
+                                          "enum": [
+                                            "string",
+                                            "text",
+                                            "text-multiline",
+                                            "number",
+                                            "integer",
+                                            "boolean",
+                                            "select",
+                                            "array",
+                                            "object",
+                                            "prompt",
+                                            "secret",
+                                            "url"
+                                          ],
+                                          "type": "string"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ],
+                                      "default": null,
+                                      "title": "Item Type"
+                                    },
+                                    "ui": {
+                                      "description": "UI hints for rendering the field in a user interface.",
+                                      "properties": {
+                                        "multiline": {
+                                          "default": false,
+                                          "title": "Multiline",
+                                          "type": "boolean"
+                                        },
+                                        "max_lines": {
+                                          "default": 6,
+                                          "title": "Max Lines",
+                                          "type": "integer"
+                                        },
+                                        "placeholder": {
+                                          "anyOf": [
+                                            {
+                                              "type": "string"
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ],
+                                          "default": null,
+                                          "title": "Placeholder"
+                                        },
+                                        "markdown": {
+                                          "default": false,
+                                          "title": "Markdown",
+                                          "type": "boolean"
+                                        },
+                                        "textarea": {
+                                          "default": false,
+                                          "title": "Textarea",
+                                          "type": "boolean"
+                                        },
+                                        "group": {
+                                          "anyOf": [
+                                            {
+                                              "type": "string"
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ],
+                                          "default": null,
+                                          "title": "Group"
+                                        },
+                                        "hide": {
+                                          "default": false,
+                                          "title": "Hide",
+                                          "type": "boolean"
+                                        },
+                                        "widget": {
+                                          "anyOf": [
+                                            {
+                                              "type": "string"
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ],
+                                          "default": null,
+                                          "description": "Names a frontend form widget to render this field instead of the type-derived default input. Resolved first against the owning capability plugin's `configWidgets` (custom widgets, AGENT-CAPABILITY-RFC \u00a79 item 4, #1903), then against stock widgets \u2014 known stock ids: 'document_libraries' (library/document tree picker for an array of library tag ids). Unknown ids fall back to the default input, so older frontends degrade gracefully.",
+                                          "title": "Widget"
+                                        },
+                                        "visible_when": {
+                                          "anyOf": [
+                                            {
+                                              "type": "string"
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ],
+                                          "default": null,
+                                          "description": "Key of a sibling field in the same form: this field is only shown while that sibling's effective value (current input or its declared default) is truthy. Display-only \u2014 the value is kept, and backends must not rely on the field being hidden.",
+                                          "title": "Visible When"
+                                        },
+                                        "advanced": {
+                                          "default": false,
+                                          "description": "Renders the field inside the form's collapsed 'Advanced settings' disclosure instead of the main section. Display-only.",
+                                          "title": "Advanced",
+                                          "type": "boolean"
+                                        }
+                                      },
+                                      "title": "UIHints",
+                                      "type": "object",
+                                      "additionalProperties": false
+                                    },
+                                    "scope_private": {
+                                      "anyOf": [
+                                        {
+                                          "type": "boolean"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ],
+                                      "default": null,
+                                      "title": "Scope Private"
+                                    }
+                                  },
+                                  "required": [
+                                    "key",
+                                    "type",
+                                    "title"
+                                  ],
+                                  "title": "FieldSpec",
+                                  "type": "object",
+                                  "additionalProperties": false
+                                },
+                                "title": "Config Fields",
+                                "type": "array"
+                              },
+                              "team_scope": {
+                                "description": "How a capability becomes usable by a team (RFC \u00a77, \u00a78.3).\n\nLives here (not in `capability.manifest`) so `MCPServerConfiguration` can\ndeclare a per-server `team_scope` without an import cycle; re-exported from\n`capability.manifest` for its original import path.",
+                                "enum": [
+                                  "default_on",
+                                  "admin_gated"
+                                ],
+                                "title": "TeamScopePolicy",
+                                "type": "string"
+                              },
+                              "prompt_file": {
+                                "anyOf": [
+                                  {
+                                    "minLength": 1,
+                                    "pattern": "\\S",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ],
+                                "default": null,
+                                "title": "Prompt File"
+                              },
+                              "service": {
+                                "anyOf": [
+                                  {
+                                    "description": "Fred backends with an outbound address in pod configuration.",
+                                    "enum": [
+                                      "knowledge_flow",
+                                      "control_plane"
+                                    ],
+                                    "title": "FredService",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ],
+                                "default": null
+                              },
+                              "path": {
+                                "anyOf": [
+                                  {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ],
+                                "default": null,
+                                "title": "Path"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "name"
+                            ],
+                            "title": "_McpCatalogServer",
+                            "type": "object",
+                            "additionalProperties": false
+                          },
+                          "title": "Servers",
+                          "type": "array"
+                        }
+                      },
+                      "title": "McpCatalogConfig",
+                      "type": "object"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null
+                },
+                "mcp_oauth": {
+                  "anyOf": [
+                    {
+                      "additionalProperties": false,
+                      "description": "Deployment settings shared across a runtime's MCP catalog entries.",
+                      "properties": {
+                        "public_runtime_url": {
+                          "title": "Public Runtime Url",
+                          "type": "string"
+                        },
+                        "encryption_key_env": {
+                          "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+                          "title": "Encryption Key Env",
+                          "type": "string"
+                        },
+                        "enterprise": {
+                          "anyOf": [
+                            {
+                              "additionalProperties": false,
+                              "description": "Confidential OIDC client that owns the workforce assertion.",
+                              "properties": {
+                                "issuer": {
+                                  "title": "Issuer",
+                                  "type": "string"
+                                },
+                                "client_id": {
+                                  "minLength": 1,
+                                  "title": "Client Id",
+                                  "type": "string"
+                                },
+                                "client_secret_env": {
+                                  "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+                                  "title": "Client Secret Env",
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "issuer",
+                                "client_id",
+                                "client_secret_env"
+                              ],
+                              "title": "MCPOAuthEnterpriseClient",
+                              "type": "object"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "default": null
+                        }
+                      },
+                      "required": [
+                        "public_runtime_url",
+                        "encryption_key_env"
+                      ],
+                      "title": "MCPOAuthSettings",
+                      "type": "object"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null
                 }
               },
               "required": [
@@ -5757,8 +7205,46 @@
                         "enum": [
                           "user_token",
                           "no_token",
-                          "delegated"
+                          "delegated",
+                          "oauth"
                         ]
+                      },
+                      "settings": {
+                        "type": "object",
+                        "properties": {
+                          "oauth": {
+                            "type": "object",
+                            "properties": {
+                              "flow": {
+                                "enum": [
+                                  "authorization_code",
+                                  "id_jag"
+                                ]
+                              },
+                              "issuer": {
+                                "type": "string"
+                              },
+                              "client_id": {
+                                "type": "string"
+                              },
+                              "client_secret_env": {
+                                "type": "string"
+                              },
+                              "scopes": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              }
+                            },
+                            "additionalProperties": false,
+                            "required": [
+                              "issuer",
+                              "client_id"
+                            ]
+                          }
+                        },
+                        "additionalProperties": false
                       },
                       "sse_read_timeout": {
                         "anyOf": [

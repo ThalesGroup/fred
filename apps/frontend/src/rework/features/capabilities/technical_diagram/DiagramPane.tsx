@@ -44,7 +44,7 @@ const { useGetTechnicalDiagramRevisionQuery, useListTechnicalDiagramsQuery } =
 const VIEW_ACTIONS = [
   ["zoomOut", "zoom_out"],
   ["zoomIn", "zoom_in"],
-  ["fit", "fullscreen"],
+  ["fit", "fit_screen"],
 ] as const;
 
 async function requestPng(frame: Window): Promise<Blob> {

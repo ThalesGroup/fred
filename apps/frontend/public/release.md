@@ -1,3 +1,35 @@
+**v3.22.0** - 2026-12-16
+
+- **Summary**
+
+  Find past answers by searching the conversations in your current space. Create and revise draw.io diagrams and formatted Excel workbooks directly in chat.
+
+- **Features**
+
+  - Search messages and replies in your current space and jump to a matching passage (#3880)
+  - Create, edit and undo changes to draw.io diagrams in chat, and download any delivered version where the tool is available (#3867)
+  - Generate Excel workbooks with merged titles, colors and borders, and preview up to 2,000 rows per sheet (#3926)
+  - Use `/new`, `/fork` and `/clear` in managed chat to start fresh, branch from the latest reply or delete the current conversation (#3899)
+  - Use `/` or `$` to insert prompts and skills in the same message (#3897)
+  - Keep platform-required tools active on eligible agents while customizing their settings and files (#3877, #3893)
+
+- **Improvements**
+
+  - Find agents, prompts and, where enabled, usage trends and activity in the redesigned advanced Home layout (#3842)
+  - Expand a generated-file preview across the conversation and restore the split view when done (#3934)
+  - Read clearer tool details in conversation traces, including document names and progress through long reads (#3885, #3917, #3924)
+
+- **Bug Fixes**
+
+  - Erase generated Office files and previews with deleted managed conversations according to the space's retention policy (#3899)
+  - Keep attachment previews available after upload without an extra truncation alert (#3921)
+  - See thinking again in managed chat with compatible models that stream reasoning (#3919)
+  - Keep the agent heading centered on the classic Home layout (#3882)
+
+- **Deployment note**
+
+  Verify the Control Plane service credentials, upgrade Knowledge Flow first, and run the Control Plane and Runtime migrations before rolling out the remaining services. Follow the operator guide before granting Technical diagrams or enabling automatic tool activation.
+
 **v3.21.0** - 2026-12-10
 
 - **Summary**

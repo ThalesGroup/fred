@@ -9,7 +9,7 @@ app:
   host: "0.0.0.0"
   port: 8000
   log_level: "info"
-  log_format: text
+  log_format: json
   # Optional hard ceiling on concurrent HTTP/WebSocket connections accepted by
   # Uvicorn. Set to null to disable the limit.
   limit_concurrency: null
@@ -22,6 +22,11 @@ app:
 # Set skills: null to disable the platform skill catalog and tools.
 skills:
   directory: package
+
+# Local Vite callback for the optional external OAuth mock catalog.
+mcp_oauth:
+  public_runtime_url: http://localhost:5173/fred/agents/v2
+  encryption_key_env: FRED_MCP_OAUTH_ENCRYPTION_KEY
 
 security:
   profile: c3

@@ -69,7 +69,7 @@ class WebResearchCapability(AgentCapability[EmptyModel, EmptyModel, EmptyModel])
         id="web_research",
         supports_default_activation=True,
         default_activation_services=("web_research",),
-        version="0.1.1",
+        version="0.1.2",
         name="capability.web_research.name",
         description="capability.web_research.description",
         icon="travel_explore",

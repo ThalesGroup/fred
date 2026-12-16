@@ -69,6 +69,16 @@ partager un document avec l'équipe, utilisez ses
 Joindre un fichier suppose que l'agent dispose du pack **Pièces jointes** ;
 sinon le trombone n'apparaît pas.
 
+## Connecter un outil externe
+
+Quand un outil externe demande votre autorisation, utilisez l'icône de puzzle
+près du champ de saisie pour ouvrir **Connexions aux outils externes**. Cliquez
+sur l'icône de connexion à droite du serveur et terminez l'autorisation dans la
+fenêtre qui s'ouvre. L'outil devient alors disponible dans la conversation.
+Utilisez l'icône de déconnexion pour retirer le compte externe.
+
+Les serveurs regroupés sous **SSO d'entreprise** partagent la même session.
+
 ## Choisir les sources de la réponse
 
 **Documents uniquement** demande à l'agent de répondre à partir des documents,
@@ -120,6 +130,13 @@ sous sa forme `/commande`.
 Certains agents produisent un fichier — un document rédigé, une présentation,
 une page web. Il apparaît dans la conversation, d'où vous le téléchargez. Un
 document rédigé en conversation s'obtient au format Word ou Markdown.
+
+Quand un fichier généré s'ouvre dans le panneau de droite, cliquez sur
+**Agrandir le panneau** (l'icône à quatre coins près de la croix) pour occuper
+toute la largeur de la conversation. La barre latérale gauche reste visible
+si elle était ouverte. Cliquez sur **Rétablir la vue côte à côte** pour
+retrouver la largeur précédente. Dans une fenêtre étroite, le panneau occupe
+déjà tout l'écran.
 
 En cas de difficulté, voir
 [Problèmes courants](/help/fr/troubleshooting/common-problems).

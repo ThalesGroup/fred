@@ -34,6 +34,14 @@ const lookup = (bundle: unknown, path: string): unknown =>
   path.split(".").reduce<unknown>((node, part) => (node as Record<string, unknown> | undefined)?.[part], bundle);
 
 describe("tutorial tours", () => {
+  it("only offers the OAuth step when the chat shows its connection control", () => {
+    const tour = LISTED_TOURS.find(({ id }) => id === "advanced-chat");
+    const step = tour?.steps.find(({ key }) => key === "mcpOAuth");
+
+    expect(step?.when?.(() => false)).toBe(false);
+    expect(step?.when?.((anchor) => anchor === TOUR_ANCHORS.chatMcpOAuth)).toBe(true);
+  });
+
   it("use unique ids the preference API accepts", () => {
     const ids = ALL_TOURS.map((tour) => tour.id);
     expect(new Set(ids).size).toBe(ids.length);
