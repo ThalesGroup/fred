@@ -878,6 +878,13 @@ async fn agent_actions_survive_expiry_rights_and_interruptions() {
         (status, closed["code"].as_str()),
         (409, Some("agent_action_closed"))
     );
+    // Closing the card refuses nothing: the final failure stays, with why it failed.
+    let (status, kept) = a.card(&writer, &id, Some("refusal")).await;
+    assert_eq!(
+        (status, &kept["status"], &kept["failure"]["code"]),
+        (200, &json!("failed"), &json!("forbidden")),
+        "{kept}"
+    );
     let outcome = a.answered(&call, &id, "save_to_folder", save.clone()).await;
     assert_eq!(outcome["status"], "failed", "{outcome}");
     assert!(

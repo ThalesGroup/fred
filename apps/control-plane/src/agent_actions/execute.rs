@@ -680,7 +680,8 @@ async fn transfer(
     Ok(())
 }
 
-/// The person refuses: nothing is written. Refusing a closed proposal changes nothing.
+/// The person refuses: nothing is written. Refusing a closed proposal, a final failure
+/// included, changes nothing: the agent still reads why it failed.
 pub(crate) async fn refuse(
     state: &AppState,
     person: &HumanActor,
@@ -690,6 +691,7 @@ pub(crate) async fn refuse(
     let mut tx = state.pool.begin().await?;
     let row = load(&mut *tx, person.uid(), id, true).await?;
     match row.status {
+        Status::Failed if !row.retryable() => {}
         Status::Proposed | Status::Failed => {
             let refused = sqlx::query_as::<_, Row>(
                 "update agent_action set status = 'refused', decided_at = clock_timestamp(),
