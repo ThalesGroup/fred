@@ -85,7 +85,10 @@ export function blockedTemplate(status?: PreparationStatus | null) {
   const asset = status.assets?.find((item) => item.asset_id === block.asset_id);
   if (!asset) return undefined;
   const message = block.reason === "thales_data_protection" ? "dataProtection" : block.notice.kind;
-  return { asset, message };
+  const occurrence =
+    status.assets?.filter((item) => item.sha256 === asset.sha256 && item.filename === asset.filename).indexOf(asset) ??
+    0;
+  return { asset, message, occurrence };
 }
 
 export function platformTemplateLabels(

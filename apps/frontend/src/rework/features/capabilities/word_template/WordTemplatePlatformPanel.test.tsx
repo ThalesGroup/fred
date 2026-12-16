@@ -304,6 +304,8 @@ describe("WordTemplatePlatformPanel", () => {
         blocked_asset: { asset_id: "b", notice: { kind: "output_filtered" } },
       },
     };
+    render(false);
+    expect(container.textContent).not.toContain("B.docx");
     render();
     expect(h.translate).toHaveBeenCalledWith("capability.word_template.preparation.blocked.output_filtered", {
       filename: "B.docx",

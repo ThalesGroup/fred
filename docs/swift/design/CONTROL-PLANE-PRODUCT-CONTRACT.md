@@ -5422,12 +5422,16 @@ optional `expected_active_preparation_id` form value fences stale edits (empty
 string means no active preparation); a mismatch returns 409. Count and byte
 limits apply to the combined library. The `DELETE` selection route accepts the
 same optional fence as a query parameter. Only assets of the current active
-preparation may be retained; the candidate reuses their immutable originals.
+preparation may be retained. Only platform capability managers can read a
+policy-blocked candidate. A replacement must exclude its blocked original.
 
 The following internal routes require a verified workload whose client ID is
 configured as `preparation_client_id` for the preparation's runtime source.
-Wrong-runtime callers receive 404. Temporal history carries only the
-preparation ID, never asset bytes or configuration:
+Wrong-runtime callers receive 404. Temporal history records coordination
+identifiers and references. For policy failures it also records the blocked
+asset ID and normalized decision. Document bytes, model input and raw
+provider responses stay out of the failure payload.
+
 
 | Route | Response or effect |
 | --- | --- |

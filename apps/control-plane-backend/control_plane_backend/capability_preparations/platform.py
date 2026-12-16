@@ -158,6 +158,9 @@ async def start_platform_candidate(
             with_for_update=True,
         )
         if previous is not None:
+            blocked = previous.blocked_asset
+            if blocked and str(blocked.asset_id) in retained_asset_ids:
+                raise ValueError("Remove the blocked file before preparing again")
             previous.is_current = False
             previous.superseded_at = utcnow()
             if previous.state in ("pending", "running"):

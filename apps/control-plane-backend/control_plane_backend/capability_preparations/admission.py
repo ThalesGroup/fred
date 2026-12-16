@@ -207,6 +207,7 @@ async def persist_agent_preparations(
             assets = [(asset.id, asset.slot_key, asset.sha256) for _, asset in linked]
             previous_sizes = {asset.id: asset.size for _, asset in linked}
         previous_assets = list(assets)
+        blocked = previous.blocked_asset if previous else None
         if new_assets and spec.asset_sha256_field is None:
             replaced_slots = {asset.slot_key for asset in new_assets}
             assets = [asset for asset in assets if asset[1] not in replaced_slots]
@@ -247,6 +248,15 @@ async def persist_agent_preparations(
             ]
             for asset in candidates_all:
                 pool.setdefault(asset[2], []).append(asset)
+            # Equal hashes can represent several named originals. When one is
+            # removed, retain the unblocked originals in their existing order.
+            if blocked:
+                counts = Counter(hashes)
+                for sha, originals in pool.items():
+                    if len(originals) > counts[sha]:
+                        originals.sort(
+                            key=lambda item: item[0] == str(blocked.asset_id)
+                        )
             selected: list[tuple[str, str, str]] = []
             for sha in hashes:
                 candidates = pool.get(sha)
@@ -281,7 +291,6 @@ async def persist_agent_preparations(
         ):
             continue
         if previous is not None:
-            blocked = previous.blocked_asset
             if blocked and any(
                 asset_id == str(blocked.asset_id) for asset_id, _, _ in assets
             ):

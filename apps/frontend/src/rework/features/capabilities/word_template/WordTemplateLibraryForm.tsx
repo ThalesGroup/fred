@@ -14,7 +14,7 @@
 
 // Agent template names travel as config; new files use the matching asset slot.
 
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useFrontendProperties } from "../../../../hooks/useFrontendProperties";
 import {
@@ -73,10 +73,14 @@ export function WordTemplateLibraryForm({
   );
   const status = query.currentData?.items.find((item) => item.capability_id === "word_template");
   const blocked = blockedTemplate(status);
-  // Saved entries use a content hash, while the worker reports an immutable asset ID.
-  const blockedIndex = blocked
-    ? entries.findIndex((entry) => entry.template_key && entry.sha256 === blocked.asset.sha256)
-    : -1;
+  // Anchor the worker's ordered originals to the saved keys before the user edits the list.
+  const [savedEntries] = useState(entries);
+  const blockedKey =
+    blocked &&
+    savedEntries.filter((entry) => entry.sha256 === blocked.asset.sha256 && entry.filename === blocked.asset.filename)[
+      blocked.occurrence
+    ]?.template_key;
+  const blockedIndex = blockedKey ? entries.findIndex((entry) => entry.template_key === blockedKey) : -1;
   const policyError =
     blocked && blockedIndex >= 0
       ? t("capability.word_template.preparation.removeBlocked", {

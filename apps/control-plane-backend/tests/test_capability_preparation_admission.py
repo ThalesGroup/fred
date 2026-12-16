@@ -7,7 +7,7 @@ from __future__ import annotations
 import asyncio
 import io
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from types import SimpleNamespace
 from typing import Any, Callable
 from unittest.mock import AsyncMock
@@ -231,8 +231,10 @@ def _word_upload(sha: str) -> StagedAsset:
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("duplicate", [False, True])
 async def test_blocked_library_requires_removal_across_sessions(
     control_plane_sql_engine,
+    duplicate,
 ):
     sessions = async_sessionmaker(control_plane_sql_engine, expire_on_commit=False)
     entry = _word_entry()
@@ -257,7 +259,11 @@ async def test_blocked_library_requires_removal_across_sessions(
 
     a, b, c = "a" * 64, "b" * 64, "c" * 64
     allowed, denied = _word_upload(a), _word_upload(b)
-    await save("agent", [a, b], [allowed, denied])
+    if duplicate:
+        b = a
+        denied = replace(denied, sha256=b)
+    uploads = [denied, allowed] if duplicate else [allowed, denied]
+    await save("agent", [a, b], uploads)
     async with sessions() as session, session.begin():
         row = await session.scalar(select(CapabilityPreparationRow))
         row.state = "running"
@@ -301,7 +307,7 @@ async def test_blocked_library_requires_removal_across_sessions(
         status = page.items[0]
         assert status.blocked_asset == blocked
         assert status.error_detail is None
-        assert status.assets[1].filename == "b.docx"
+        assert status.assets[0 if duplicate else 1].filename == "b.docx"
         verdict = (
             await agent_preparation_readiness(
                 session, team_id="t", agent_instance_ids=["agent"]
@@ -316,7 +322,7 @@ async def test_blocked_library_requires_removal_across_sessions(
                 capability_id="word_template",
             )
     with pytest.raises(ValueError, match="Remove"):
-        await save("agent", [b, a], [])
+        await save("agent", [b, a, c], [_word_upload(c)])
     await save("agent", [a], [])
     async with sessions() as session, session.begin():
         page = await list_agent_preparations(

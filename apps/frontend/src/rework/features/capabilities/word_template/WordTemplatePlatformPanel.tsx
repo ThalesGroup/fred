@@ -99,7 +99,7 @@ export function WordTemplatePlatformPanel({ capability, canManage }: CapabilityP
   const [retry, retryState] = useRetry();
   const [reset, resetState] = useReset();
   const active = selection.data?.active;
-  const candidate = selection.data?.candidate;
+  const candidate = !canManage && selection.data?.candidate?.blocked_asset ? undefined : selection.data?.candidate;
   const blocked = blockedTemplate(candidate);
   const candidateLabels = platformTemplateLabels(candidate?.assets ?? [], candidate?.public_config);
   const busy = uploading || retryState.isLoading || resetState.isLoading;
@@ -112,6 +112,7 @@ export function WordTemplatePlatformPanel({ capability, canManage }: CapabilityP
   const current = draft ?? original;
   const { retained, added } = current;
   const names = [...retained.map((asset) => asset.filename), ...added.map((file) => file.name)];
+  const retainsBlockedFile = retained.some((asset) => asset.asset_id === blocked?.asset.asset_id);
   const invalidType = names.some((name) => !/\.docx$/i.test(name));
   const missingName = current.labels.some((name) => !name.trim());
   const duplicateName = new Set(current.labels.map(normalizedLabel)).size !== current.labels.length;
@@ -128,7 +129,7 @@ export function WordTemplatePlatformPanel({ capability, canManage }: CapabilityP
       setConfirmReset(true);
       return;
     }
-    if (invalidType || missingName || duplicateName || overLimit || unchanged) return;
+    if (retainsBlockedFile || invalidType || missingName || duplicateName || overLimit || unchanged) return;
     setUploading(true);
     try {
       await uploadTemplates(capability.runtime_id, current.activeId, retained, added, current.labels);
@@ -192,6 +193,10 @@ export function WordTemplatePlatformPanel({ capability, canManage }: CapabilityP
             key: asset.asset_id,
             name: current.labels[index],
             detail: asset.filename,
+            error:
+              asset.asset_id === blocked?.asset.asset_id
+                ? t("capability.word_template.preparation.blockedFile")
+                : undefined,
           })),
           ...added.map((file, index) => ({
             key: stagedTemplateFileKey(file),
@@ -215,7 +220,7 @@ export function WordTemplatePlatformPanel({ capability, canManage }: CapabilityP
         canEdit={canManage}
         disabled={busy}
         dirty={draft !== null}
-        saveDisabled={unchanged || invalidType || missingName || duplicateName || overLimit}
+        saveDisabled={retainsBlockedFile || unchanged || invalidType || missingName || duplicateName || overLimit}
         onSave={() => void save()}
         onCancel={() => {
           setDraft(null);
