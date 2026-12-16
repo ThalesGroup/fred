@@ -14,6 +14,7 @@
 // limitations under the License.
 
 import { SkillBadge } from "@shared/molecules/SkillBadge/SkillBadge";
+import type { InlinePromptTarget } from "@shared/molecules/RichInputField/InlineSkillInput";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -124,7 +125,7 @@ vi.mock("@shared/molecules/RichInputField/RichInputField", async (importOriginal
         to: number;
         teamName?: string;
       }[];
-      onOpenPrompt?: (target: { promptId: string; promptTeamId: string; name: string; command: string }) => void;
+      onOpenPrompt?: (target: InlinePromptTarget) => void;
     };
     value?: string;
     onSend?: () => void;
