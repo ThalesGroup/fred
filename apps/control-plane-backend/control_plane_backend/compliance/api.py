@@ -45,13 +45,7 @@ from control_plane_backend.kpi.export_texts import AgentLabels
 from control_plane_backend.kpi.presets.analytics_agents import AGENT_TURNS, BY_AGENT_ID
 from control_plane_backend.kpi.presets.common import TOKEN_SUMS
 from control_plane_backend.kpi.utils import bucket_starts
-from control_plane_backend.product.dependencies import (
-    build_product_service_dependencies,
-)
-from control_plane_backend.product.service import (
-    assigned_capabilities_for_inventory,
-    runtime_templates_for_inventory,
-)
+from control_plane_backend.product.service import runtime_template_titles_for_inventory
 from control_plane_backend.teams.service import team_admins_and_member_counts
 from control_plane_backend.users.dependencies import build_user_service_dependencies
 from control_plane_backend.users.service import get_users_by_ids
@@ -267,27 +261,25 @@ async def export_compliance_inventory(
             for uid in (agent.created_by, agent.updated_by)
             if uid
         )
-        deps = build_product_service_dependencies(container)
-        users_result, templates_result, usage_result = await asyncio.gather(
+        users_result, titles_result, usage_result = await asyncio.gather(
             get_users_by_ids(directory_ids, build_user_service_dependencies(container)),
-            runtime_templates_for_inventory(
-                deps, {agent.source_runtime_id for agent in agents}
+            runtime_template_titles_for_inventory(
+                container.configuration.platform.runtime_catalog_sources,
+                {agent.source_runtime_id for agent in agents},
             ),
             _monthly_usage(container.get_kpi_store(), team_ids, start, end),
             return_exceptions=True,
         )
         users = _read_result(users_result)
-        templates = _read_result(templates_result)
+        template_titles = _read_result(titles_result)
         usage = _read_result(usage_result)
-        assigned = await assigned_capabilities_for_inventory(deps, agents, templates)
         archive = await anyio.to_thread.run_sync(
             build_archive,
             teams,
             agents,
             memberships,
             users,
-            templates,
-            assigned,
+            template_titles,
             usage,
             period,
             start,

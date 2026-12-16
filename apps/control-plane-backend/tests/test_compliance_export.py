@@ -11,9 +11,11 @@ import pytest
 from control_plane_backend.agent_instances.store import AgentInstanceRecord
 from control_plane_backend.app.dependencies import get_application_container
 from control_plane_backend.compliance import api
-from control_plane_backend.config.models import ManagedAgentTuning
+from control_plane_backend.config.models import (
+    ManagedAgentTuning,
+    RuntimeCatalogSourceConfig,
+)
 from control_plane_backend.product import service as product_service
-from control_plane_backend.product.service import _RuntimeTemplatePayload
 from control_plane_backend.users.schemas import UserSummary
 from fastapi import FastAPI, HTTPException
 from fred_core import (
@@ -51,15 +53,7 @@ def _agent(team_id: TeamId, agent_id: str) -> AgentInstanceRecord:
         created_at=datetime(2026, 1, 1, 9),
         updated_by="last-editor" if agent_id == "a" else None,
         updated_at=datetime(2026, 1, 3, 10) if agent_id == "a" else None,
-        tuning=ManagedAgentTuning(
-            role="assistant",
-            description="assistant",
-            selected_capability_ids=[
-                "document_access",
-                "spreadsheet",
-                "opaque-capability-id",
-            ],
-        ),
+        tuning=ManagedAgentTuning(role="assistant", description="assistant"),
     )
 
 
@@ -154,68 +148,32 @@ def export_app(monkeypatch):
     )
     kpi_store = Mock(query=Mock(side_effect=kpi_rows))
     container = SimpleNamespace(
+        configuration=SimpleNamespace(
+            platform=SimpleNamespace(
+                runtime_catalog_sources=[
+                    RuntimeCatalogSourceConfig(runtime_id="pod", base_url="http://pod")
+                ]
+            )
+        ),
         get_rebac_engine=lambda: rebac,
         get_team_metadata_store=lambda: team_store,
         get_agent_instance_store=lambda: agents,
         get_kpi_store=lambda: kpi_store,
     )
     monkeypatch.setattr(api, "build_user_service_dependencies", lambda _: None)
-    monkeypatch.setattr(api, "build_product_service_dependencies", lambda _: None)
     monkeypatch.setattr(api, "get_users_by_ids", directory)
     monkeypatch.setattr(
         product_service,
-        "list_agent_defaults",
-        AsyncMock(return_value={"web_research"}),
-    )
-    monkeypatch.setattr(
-        product_service,
-        "allowed_capability_candidates_by_team",
-        AsyncMock(return_value={north: {"web_research"}, south: {"team_wiki"}}),
-    )
-    monkeypatch.setattr(
-        api,
-        "runtime_templates_for_inventory",
+        "_fetch_runtime_template_catalog",
         AsyncMock(
-            return_value={
-                ("pod", "template"): _RuntimeTemplatePayload.model_validate(
-                    {
-                        "template_agent_id": "template",
-                        "title": "Sample template",
-                        "description": "Sample",
-                        "kind": "react",
-                        "declared_tool_refs": ["knowledge.search", "opaque-tool-id"],
-                        "available_capabilities": [
-                            {
-                                "id": "web_research",
-                                "version": "1",
-                                "name": "capability.web_research.name",
-                                "description": "default",
-                                "icon": "build",
-                                "supports_default_activation": True,
-                            }
-                        ],
-                    }
-                ),
-                ("pod", "fixed"): _RuntimeTemplatePayload.model_validate(
-                    {
-                        "template_agent_id": "fixed",
-                        "title": "Fixed template",
-                        "description": "Sample",
-                        "kind": "react",
-                        "supports_capabilities": False,
-                        "default_capability_ids": ["team_wiki"],
-                        "available_capabilities": [
-                            {
-                                "id": "team_wiki",
-                                "version": "1",
-                                "name": "capability.team_wiki.name",
-                                "description": "included",
-                                "icon": "build",
-                            }
-                        ],
-                    }
-                ),
-            }
+            return_value=[
+                {
+                    "template_agent_id": "template",
+                    "title": "Sample template",
+                    "available_capabilities": [{"id": "partial-capability"}],
+                },
+                {"template_agent_id": "fixed", "title": "Fixed template"},
+            ]
         ),
     )
     app = FastAPI()
@@ -260,12 +218,13 @@ async def test_compliance_inventory_exports_only_admin_contacts_and_monthly_usag
     assert [row[0].value for row in teams] == ["equipe", "North", "South"]
     headers, north, south = teams.values
     team_columns = tuple(str(header) for header in headers)
-    assert team_columns[:8] == (
+    assert team_columns[:9] == (
         "equipe",
         "description",
         "visibilite",
         "mode_adhesion",
         "admins",
+        "admins_mail",
         "nb_lumis",
         "creee_le",
         "type_espace",
@@ -286,14 +245,14 @@ async def test_compliance_inventory_exports_only_admin_contacts_and_monthly_usag
     assert team["lumis"] == "=1+1" and teams["L2"].data_type == "s"
     assert south[team_columns.index("admins")] is None
     assert south[team_columns.index("lumis")] == "Météo France"
-    assert agents_book.sheetnames == ["Inventory"]
+    assert agents_book.sheetnames == ["Inventory", "About"]
     inventory = agents_book["Inventory"]
     assert inventory.auto_filter.ref is not None
     assert inventory.freeze_panes == "B2"
     rows = list(inventory.values)
     columns = tuple(str(header) for header in rows[0])
     assert range_boundaries(inventory.auto_filter.ref) == (1, 1, len(columns), 3)
-    assert columns[:18] == (
+    assert columns[:16] == (
         "lumi",
         "equipe",
         "type_espace",
@@ -307,13 +266,12 @@ async def test_compliance_inventory_exports_only_admin_contacts_and_monthly_usag
         "nb_membres",
         "motif_suspension",
         "nom_modele",
-        "capacites_attribuees",
-        "outils_declares",
         "cree_par_mail",
         "team_admins",
         "team_admins_mail",
     )
     assert all("attestation" not in col and "commission" not in col for col in columns)
+    assert {"capacites_attribuees", "outils_declares"}.isdisjoint(columns)
     active = dict(zip(columns, rows[1], strict=True))
     suspended = dict(zip(columns, rows[2], strict=True))
     assert active["lumi"] == "=1+1" and inventory["A2"].data_type == "s"
@@ -323,15 +281,7 @@ async def test_compliance_inventory_exports_only_admin_contacts_and_monthly_usag
     assert suspended["lumi"] == "Météo\nFrance"
     assert suspended["agent_actif"] is False
     assert active["nom_modele"] == "Sample template"
-    assert (
-        active["capacites_attribuees"]
-        == "Documents, Generate an Excel file, Label unavailable, Search the web"
-    )
-    assert suspended["capacites_attribuees"] == "Team wiki"
-    assert (
-        active["outils_declares"]
-        == "Label unavailable, Searching the document collection"
-    )
+    assert suspended["nom_modele"] == "Fixed template"
     assert active["cree_par"] == "fred-creator"
     assert active["maj_par"] == "Camille"
     assert active["maj_le"] == "2026-01-03T10:00:00+00:00"
@@ -346,7 +296,7 @@ async def test_compliance_inventory_exports_only_admin_contacts_and_monthly_usag
     assert date_range.lt is not None and date_range.lt.day == 1
     assert date_range.gte is not None
     first_month = date_range.gte.strftime("%Y-%m")
-    assert columns[18:23] == tuple(
+    assert columns[16:21] == tuple(
         f"{first_month} {metric}"
         for metric in (
             "conversations",
@@ -356,10 +306,81 @@ async def test_compliance_inventory_exports_only_admin_contacts_and_monthly_usag
             "minutes_calcul",
         )
     )
-    assert len(columns) == 18 + 5 * 12
-    assert rows[1][18:23] == (2, 3, 2, 12, 0.3)
-    assert rows[2][18:23] == (None, 1, 1, None, None)
-    assert all(value is None for value in rows[1][23:])
+    assert len(columns) == 16 + 5 * 12
+    assert len(rows) == 3
+    assert rows[1][16:21] == (2, 3, 2, 12, 0.3)
+    assert rows[2][16:21] == (None, 1, 1, None, None)
+    assert all(value is None for value in rows[1][21:])
+    assert agents_book["About"]["A1"].value == "Generated at"
+    assert agents_book["About"]["B1"].value
+
+
+@pytest.mark.asyncio
+async def test_compliance_keeps_admin_names_and_emails_paired_when_lists_wrap(
+    export_app, monkeypatch
+):
+    app, rebac, _, _, directory, _ = export_app
+    original_relations = rebac.list_direct_relations.side_effect
+
+    long_name = "Madeleine Anne-Marie de Hauteclocque-Desmarais"
+
+    async def relations(team, **kwargs):
+        existing = await original_relations(team, **kwargs)
+        if team.id == "north":
+            existing.extend(
+                Relation(
+                    RebacReference(Resource.USER, uid), RelationType.TEAM_ADMIN, team
+                )
+                for uid in ("admin-long", "admin-b", "admin-c")
+            )
+        return existing
+
+    rebac.list_direct_relations.side_effect = relations
+    directory.return_value.update(
+        {
+            "admin-long": UserSummary(
+                id="admin-long", first_name=long_name, email="madeleine@example.test"
+            ),
+            "admin-b": UserSummary(id="admin-b", first_name="Bernard"),
+            "admin-c": UserSummary(
+                id="admin-c", first_name="Céline", email="celine@example.test"
+            ),
+        }
+    )
+    monkeypatch.setattr(
+        "control_plane_backend.compliance.workbook.EXCEL_CELL_LINE_BREAKS", 1
+    )
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        response = await client.get("/admin/compliance/export", params={"months": 1})
+
+    assert response.status_code == 200
+    with ZipFile(BytesIO(response.content)) as archive:
+        for filename, prefix in (("equipes.xlsx", ""), ("agents.xlsx", "team_")):
+            sheet = load_workbook(BytesIO(archive.read(filename))).active
+            assert sheet is not None
+            headers, north, *_ = sheet.values
+            start = headers.index(f"{prefix}admins")
+            assert headers[start : start + 6] == (
+                f"{prefix}admins",
+                f"{prefix}admins_mail",
+                f"{prefix}admins (2)",
+                f"{prefix}admins_mail (2)",
+                f"{prefix}admins (3)",
+                f"{prefix}admins_mail (3)",
+            )
+            assert north[start : start + 6] == (
+                "Alice\nBernard",
+                "alice@example.test\n",
+                "Céline",
+                "celine@example.test",
+                long_name,
+                "madeleine@example.test",
+            )
+            assert f"{prefix}admins (4)" not in headers
+            assert sheet.cell(row=2, column=start + 5).alignment.wrap_text is True
+            assert sheet.cell(row=2, column=start + 6).alignment.vertical == "top"
 
 
 @pytest.mark.asyncio
@@ -469,10 +490,13 @@ async def test_custom_compliance_period_clips_months_and_records_exact_bounds(
     assert worksheet.auto_filter.ref is not None
     last_data_row = range_boundaries(worksheet.auto_filter.ref)[3]
     rows = list(worksheet.values)
-    notes = {row[0]: row[1] for row in rows[last_data_row:] if isinstance(row[0], str)}
+    assert workbook.sheetnames == ["Inventaire", "À propos"]
+    assert len(rows) == last_data_row == 3
+    notes = {
+        row[0]: row[1] for row in workbook["À propos"].values if isinstance(row[0], str)
+    }
     assert notes["Début de l'usage (inclus)"] == period.gte.isoformat()
     assert notes["Fin de l'usage (exclue)"] == period.lt.isoformat()
-    assert last_data_row == 3
     observed_months = {
         str(header).split()[0] for header in rows[0] if str(header).endswith(" tokens")
     }

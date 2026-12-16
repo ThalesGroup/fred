@@ -94,7 +94,6 @@ from control_plane_backend.agent_instances.suspension import (
 from control_plane_backend.capabilities.agent_defaults import (
     advertised_agent_defaults,
     allowed_agent_defaults,
-    allowed_capability_candidates_by_team,
     list_agent_defaults,
 )
 from control_plane_backend.capabilities.authz import (
@@ -266,7 +265,6 @@ class _RuntimeTemplatePayload:
         description_by_lang: dict[str, str] | None = None,
         kind: str,
         default_tuning: ManagedAgentTuning | None = None,
-        declared_tool_refs: list[str] | None = None,
         available_capabilities: list[CapabilityCatalogEntry] | None = None,
         supports_capabilities: bool = True,
         default_capability_ids: list[str] | None = None,
@@ -281,7 +279,6 @@ class _RuntimeTemplatePayload:
             role=title,
             description=description,
         )
-        self.declared_tool_refs = declared_tool_refs
         self.available_capabilities = available_capabilities or []
         self.supports_capabilities = supports_capabilities
         # The capability ids activated when an instance's `selected_capability_ids`
@@ -356,11 +353,6 @@ class _RuntimeTemplatePayload:
             description_by_lang=data.get("description_by_lang") or None,
             kind=data["kind"],
             default_tuning=tuning,
-            declared_tool_refs=(
-                [ref for ref in tool_refs if isinstance(ref, str) and ref]
-                if isinstance(tool_refs := data.get("declared_tool_refs"), list)
-                else None
-            ),
             # Pod-installed capabilities (#1974) — the same SDK wire model the
             # pod serializes, never a hand-declared parallel copy.
             available_capabilities=available_capabilities,
@@ -628,6 +620,13 @@ async def _fetch_runtime_templates(
 async def _fetch_runtime_templates_uncached(
     base_url: str, include_non_public: bool = False
 ) -> list[_RuntimeTemplatePayload]:
+    payload = await _fetch_runtime_template_catalog(base_url, include_non_public)
+    return [_RuntimeTemplatePayload.model_validate(item) for item in payload]
+
+
+async def _fetch_runtime_template_catalog(
+    base_url: str, include_non_public: bool
+) -> list[dict]:
     url = f"{base_url.rstrip('/')}/agents/templates"
     params = {"include_non_public": "true"} if include_non_public else None
     try:
@@ -649,27 +648,31 @@ async def _fetch_runtime_templates_uncached(
             http_status=503,
         ) from exc
     payload = response.json()
-    return [_RuntimeTemplatePayload.model_validate(item) for item in payload]
+    if not isinstance(payload, list):
+        raise EnrollmentError(
+            "The runtime returned an invalid template catalogue.", http_status=502
+        )
+    return payload
 
 
-async def runtime_templates_for_inventory(
-    deps: ProductServiceDependencies,
+async def runtime_template_titles_for_inventory(
+    catalog_sources: list[RuntimeCatalogSourceConfig],
     runtime_ids: set[str],
-) -> dict[tuple[str, str], _RuntimeTemplatePayload]:
-    """Fetch each used runtime once for an inventory that includes internal templates."""
+) -> dict[tuple[str, str], str]:
+    """Read inventory titles without validating unrelated template metadata."""
     sources = [
         source
-        for source in deps.configuration.platform.runtime_catalog_sources
+        for source in catalog_sources
         if source.enabled and source.runtime_id in runtime_ids
     ]
     catalogs = await asyncio.gather(
         *(
-            _fetch_runtime_templates(source.base_url, include_non_public=True)
+            _fetch_runtime_template_catalog(source.base_url, include_non_public=True)
             for source in sources
         ),
         return_exceptions=True,
     )
-    result: dict[tuple[str, str], _RuntimeTemplatePayload] = {}
+    result: dict[tuple[str, str], str] = {}
     for source, catalog in zip(sources, catalogs, strict=True):
         if isinstance(catalog, BaseException):
             logger.warning(
@@ -677,56 +680,13 @@ async def runtime_templates_for_inventory(
                 source.runtime_id,
             )
             continue
-        result.update(
-            ((source.runtime_id, template.template_agent_id), template)
-            for template in catalog
-        )
-    return result
-
-
-async def assigned_capabilities_for_inventory(
-    deps: ProductServiceDependencies,
-    agents: list[AgentInstanceRecord],
-    templates: dict[tuple[str, str], _RuntimeTemplatePayload],
-) -> dict[str, list[str] | None]:
-    """Report selections and granted defaults without guessing missing template metadata."""
-    defaults = await list_agent_defaults(deps)
-    candidates = {agent.team_id: set(defaults) for agent in agents}
-    for agent in agents:
-        template = templates.get((agent.source_runtime_id, agent.source_agent_id))
-        if template and (
-            agent.tuning.selected_capability_ids is None
-            or not template.supports_capabilities
-        ):
-            candidates[agent.team_id].update(template.default_capability_ids)
-    allowed_by_team = await allowed_capability_candidates_by_team(deps, candidates)
-
-    result: dict[str, list[str] | None] = {}
-    for agent in agents:
-        selected = agent.tuning.selected_capability_ids
-        template = templates.get((agent.source_runtime_id, agent.source_agent_id))
-        allowed = allowed_by_team.get(agent.team_id, set())
-        if template is None:
-            result[agent.agent_instance_id] = None if allowed & defaults else selected
-            continue
-        if selected is None or not template.supports_capabilities:
-            selected = [
-                cap_id
-                for cap_id in _advertised_defaults(
-                    template.available_capabilities, template.default_capability_ids
-                )
-                if cap_id in allowed
-            ]
-        inherited = (
-            advertised_agent_defaults(
-                template.available_capabilities,
-                allowed & defaults,
-                execution_model=template.kind,
-            )
-            if template.supports_capabilities
-            else []
-        )
-        result[agent.agent_instance_id] = [*selected, *inherited]
+        for template in catalog:
+            if not isinstance(template, dict):
+                continue
+            template_id = template.get("template_agent_id")
+            title = template.get("title")
+            if isinstance(template_id, str) and isinstance(title, str):
+                result[source.runtime_id, template_id] = title
     return result
 
 

@@ -6942,6 +6942,8 @@ The usage-period selector offers the last completed calendar month, the last
 12 and a custom period. A custom period uses the date fields shared with
 Analytics, with an inclusive end date or **Until now** for usage through the
 download time.
-**Download ZIP export** retrieves two workbooks, each with a single filterable
-worksheet. The first has a row per team with the team name first. The second
-has a row per agent with the agent name first and usage in columns by month.
+**Download ZIP export** retrieves two workbooks, each with one filterable data
+worksheet. The first has a row per team with the team name first. The second has
+a row per agent with the agent name first and usage in columns by month.
+Administrator names and emails appear in adjacent columns in both workbooks.
+The agent workbook has an **About** worksheet with the generation details.

@@ -7,37 +7,31 @@ from collections import defaultdict
 from collections.abc import Iterable
 from datetime import datetime, timezone
 from io import BytesIO
+from textwrap import wrap
 from typing import NamedTuple
 from zipfile import ZipFile
 from zoneinfo import ZoneInfo
 
 from fred_core.common import TeamId
 from fred_core.teams.metadata_store import TeamMetadata
-from fred_sdk.contracts.builtin_tool_refs import (
-    TOOL_REF_CHART_RENDER,
-    TOOL_REF_GEO_RENDER_POINTS,
-    TOOL_REF_KNOWLEDGE_SEARCH,
-    TOOL_REF_READ_IMAGE,
-    TOOL_REF_SIMILARITY_SEARCH,
-    TOOL_REF_TRACES_SUMMARIZE_CONVERSATION,
-    canonical_builtin_tool_ref,
-)
 from openpyxl import Workbook
 from openpyxl.cell import WriteOnlyCell
 from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
 from openpyxl.styles import Alignment, Font
 from openpyxl.utils import get_column_letter
+from openpyxl.worksheet._write_only import WriteOnlyWorksheet
 
 from control_plane_backend.agent_instances.store import AgentInstanceRecord
 from control_plane_backend.agent_instances.suspension import SuspensionReason
-from control_plane_backend.kpi.export_texts import SHARED, AgentLabels, Lang
-from control_plane_backend.product.service import _RuntimeTemplatePayload
+from control_plane_backend.kpi.export_texts import AgentLabels, Lang
 from control_plane_backend.users.schemas import UserSummary
 
 REPORT_ZONE = ZoneInfo("Europe/Paris")
 EXCEL_CELL_LENGTH = 32_767
 EXCEL_CELL_LINE_BREAKS = 253
 EXCEL_MAX_COLUMNS = 16_384
+MAX_CONTACT_LINES = 25
+CONTACT_COLUMN_LAYOUT = {"admins": (44, 32), "admins_mail": (56, 42)}
 MONTHLY_USAGE_COLUMNS = (
     "conversations",
     "tours",
@@ -45,14 +39,6 @@ MONTHLY_USAGE_COLUMNS = (
     "tokens",
     "minutes_calcul",
 )
-TOOL_LABEL_KEYS = {
-    TOOL_REF_KNOWLEDGE_SEARCH: "mcp.text.knowledge_search",
-    TOOL_REF_SIMILARITY_SEARCH: "mcp.text.knowledge_similarity_search",
-    TOOL_REF_TRACES_SUMMARIZE_CONVERSATION: "capabilities.documents.traces_summarize_conversation",
-    TOOL_REF_READ_IMAGE: "capabilities.documents.read_image",
-    TOOL_REF_GEO_RENDER_POINTS: "capabilities.geo.geo_render_points",
-    TOOL_REF_CHART_RENDER: "capabilities.chart.chart_render",
-}
 type CellValue = str | int | float | None
 
 
@@ -73,31 +59,46 @@ def _text(lang: Lang, english: str, french: str) -> str:
     return french if lang == "fr" else english
 
 
+def _text_cell(sheet: WriteOnlyWorksheet, value: str):
+    cell = WriteOnlyCell(sheet, value=ILLEGAL_CHARACTERS_RE.sub("", value))
+    cell.data_type = "s"
+    return cell
+
+
 def _append_sheet(
     workbook: Workbook,
     name: str,
     headers: tuple[str, ...],
     rows: Iterable[tuple[CellValue, ...]],
-    notes: tuple[tuple[str, str | None], ...] = (),
 ) -> None:
     """Write a filterable sheet and preserve user-supplied strings as text."""
     sheet = workbook.create_sheet(name)
     sheet.freeze_panes = "B2"
     wrapped = Alignment(wrap_text=True, vertical="top")
+    top_aligned = Alignment(vertical="top")
+    contact_line_limits: dict[int, int] = {}
 
-    def text_cell(value: str):
-        cell = WriteOnlyCell(sheet, value=ILLEGAL_CHARACTERS_RE.sub("", value))
-        cell.data_type = "s"
-        if "\n" in value:
+    def data_cell(index: int, value: CellValue):
+        if not isinstance(value, str):
+            return value
+        cell = _text_cell(sheet, value)
+        limit = contact_line_limits.get(index)
+        if "\n" in value or (limit is not None and len(value) > limit):
             cell.alignment = wrapped
+        elif limit is not None:
+            cell.alignment = top_aligned
         return cell
 
     headings = []
     for index, value in enumerate(headers, 1):
-        sheet.column_dimensions[get_column_letter(index)].width = max(
-            20, min(42, len(value) + 4)
-        )
-        cell = text_cell(value)
+        contact_key = value.split(" ", 1)[0].removeprefix("team_")
+        layout = CONTACT_COLUMN_LAYOUT.get(contact_key)
+        width = max(20, min(42, len(value) + 4))
+        if layout is not None:
+            width, line_limit = layout
+            contact_line_limits[index - 1] = line_limit
+        sheet.column_dimensions[get_column_letter(index)].width = width
+        cell = _text_cell(sheet, value)
         cell.font = Font(bold=True)
         headings.append(cell)
     sheet.append(headings)
@@ -106,22 +107,36 @@ def _append_sheet(
         lines = max(
             (value.count("\n") for value in row if isinstance(value, str)), default=0
         )
+        for index, limit in contact_line_limits.items():
+            value = row[index]
+            if isinstance(value, str) and len(value) > limit and "\n" not in value:
+                lines = max(lines, len(wrap(value, limit)) - 1)
         if lines:
             sheet.row_dimensions[last_row].height = min(409, 15 * (lines + 1))
-        sheet.append(
-            text_cell(value) if isinstance(value, str) else value for value in row
-        )
+        sheet.append(data_cell(index, value) for index, value in enumerate(row))
         if lines:
             del sheet.row_dimensions[
                 last_row
             ]  # The XML row already carries its height.
     sheet.auto_filter.ref = f"A1:{get_column_letter(len(headers))}{last_row}"
-    if notes:
-        sheet.append(())
-        for note in notes:
-            sheet.append(
-                text_cell(value) if isinstance(value, str) else value for value in note
-            )
+
+
+def _append_about(
+    workbook: Workbook, name: str, notes: Iterable[tuple[str, str | None]]
+) -> None:
+    sheet = workbook.create_sheet(name)
+    sheet.column_dimensions["A"].width = 38
+    sheet.column_dimensions["B"].width = 92
+    bold = Font(bold=True)
+    wrapped = Alignment(wrap_text=True, vertical="top")
+    for row, (label, value) in enumerate(notes, 1):
+        heading = _text_cell(sheet, label)
+        heading.font = bold
+        heading.alignment = wrapped
+        description = _text_cell(sheet, value or "")
+        description.alignment = wrapped
+        sheet.row_dimensions[row].height = 15 * max(1, len(wrap(value or "", 85)))
+        sheet.append((heading, description))
 
 
 def _stamp(value: datetime | None) -> str | None:
@@ -141,26 +156,31 @@ def _person_name(person: UserSummary) -> str | None:
     return None
 
 
-def _listed(
-    values: list[str] | None, names: dict[str, str], empty: str, unavailable: str
-) -> str | None:
-    """Keep unknown labels distinct from an explicitly empty list."""
-    if values is None:
-        return None
-    return (
-        ", ".join(sorted({names.get(value, unavailable) for value in values})) or empty
-    )
-
-
 def _split_list(
-    entries: Iterable[tuple[str, ...]], empty: tuple[str, ...]
+    entries: Iterable[tuple[str, ...]],
+    empty: tuple[str, ...],
+    *,
+    contact_limits: tuple[int, ...] | None = None,
 ) -> list[tuple[str, ...]]:
     """Keep related fields aligned when a list spans multiple Excel cells."""
     parts = []
     current: tuple[str, ...] | None = None
+    line_break_limit = EXCEL_CELL_LINE_BREAKS
+    if contact_limits is not None:
+        line_break_limit = min(line_break_limit, MAX_CONTACT_LINES - 1)
     for entry in entries:
         # A newline in a label must not look like a second list entry.
         entry = tuple(" ".join(value.splitlines()) for value in entry)
+        # A long contact can wrap without shifting the next person's address.
+        if contact_limits is not None and any(
+            len(value) > limit
+            for value, limit in zip(entry, contact_limits, strict=True)
+        ):
+            if current is not None:
+                parts.append(current)
+            parts.append(entry)
+            current = None
+            continue
         if current is None:
             current = entry
             continue
@@ -169,14 +189,16 @@ def _split_list(
             for previous, value in zip(current, entry, strict=True)
         )
         if any(
-            len(value) > EXCEL_CELL_LENGTH or value.count("\n") > EXCEL_CELL_LINE_BREAKS
+            len(value) > EXCEL_CELL_LENGTH or value.count("\n") > line_break_limit
             for value in combined
         ):
             parts.append(current)
             current = entry
         else:
             current = combined
-    return [*parts, empty if current is None else current]
+    if current is None:
+        return parts or [empty]
+    return [*parts, current]
 
 
 def _list_headers(labels: tuple[str, ...], count: int) -> Iterable[str]:
@@ -196,8 +218,7 @@ def build_archive(
     agents: list[AgentInstanceRecord],
     memberships: dict[TeamId, tuple[set[str], int | None]],
     users: dict[str, UserSummary],
-    templates: dict[tuple[str, str], _RuntimeTemplatePayload],
-    assigned: dict[str, list[str] | None],
+    template_titles: dict[tuple[str, str], str],
     usage: dict[tuple[str, str], MonthlyUsage] | None,
     period: list[datetime],
     since: datetime,
@@ -227,6 +248,7 @@ def build_archive(
     for item in agents:
         agents_by_team[item.team_id].append(item)
     unknown_name = t("Name unavailable", "Nom indisponible")
+    contact_limits = tuple(limit for _, limit in CONTACT_COLUMN_LAYOUT.values())
     admins_by_team = {
         team.id: _split_list(
             sorted(
@@ -241,6 +263,7 @@ def build_archive(
                 ),
             ),
             ("", ""),
+            contact_limits=contact_limits,
         )
         for team in teams
     }
@@ -257,27 +280,23 @@ def build_archive(
         team_id: tuple(_list_cells(parts, admin_columns))
         for team_id, parts in admins_by_team.items()
     }
-    none = t("None", "Aucun")
     unavailable = t("Label unavailable", "Libellé indisponible")
     admin_headers = tuple(_list_headers(("admins", "admins_mail"), admin_columns))
 
     def team_rows() -> Iterable[tuple[CellValue, ...]]:
         for item in teams:
-            names, emails, *continuation = team_admin_contacts[item.id]
             yield (
                 item.name,
                 item.description,
                 item.visibility.value,
                 item.joining_mode.value,
-                names,
+                *team_admin_contacts[item.id],
                 len(agents_by_team[item.id]),
                 _stamp(item.created_at),
                 "equipe",
                 "inscrite",
                 memberships[item.id][1],
-                emails,
                 *_list_cells(agent_lists[item.id], agent_columns),
-                *continuation,
             )
 
     team_headers = (
@@ -285,35 +304,18 @@ def build_archive(
         "description",
         "visibilite",
         "mode_adhesion",
-        "admins",
+        *admin_headers,
         "nb_lumis",
         "creee_le",
         "type_espace",
         "etat",
         "nb_membres",
-        "admins_mail",
         *_list_headers(("lumis",), agent_columns),
-        *admin_headers[2:],
     )
 
     month_labels = [month.date().isoformat()[:7] for month in period]
     usage_rows = usage or {}
     missing_usage = MonthlyUsage()
-    translations = SHARED[lang]
-    capability_names = {
-        key.removeprefix("capability.").removesuffix(".name"): label
-        for key, label in translations.items()
-        if key.startswith("capability.") and key.endswith(".name")
-    }
-    for template in templates.values():
-        for capability in template.available_capabilities:
-            label = capability.model_display_name or translations.get(capability.name)
-            if label and label != capability.id:
-                capability_names[capability.id] = label
-    tool_names = {
-        ref: translations[f"rework.chatTrace.toolLabels.{key}"]
-        for ref, key in TOOL_LABEL_KEYS.items()
-    }
     suspension_names = {
         SuspensionReason.CAPABILITY_UNAVAILABLE.value: t(
             "Capability unavailable", "Capacité indisponible"
@@ -331,7 +333,6 @@ def build_archive(
 
     def agent_rows() -> Iterable[tuple[CellValue, ...]]:
         for item in agents:
-            template = templates.get((item.source_runtime_id, item.source_agent_id))
             creator = person(item.created_by) if item.created_by else None
             editor = person(item.updated_by) if item.updated_by else None
             status = "desactive"
@@ -343,7 +344,6 @@ def build_archive(
                 )
             elif item.enabled:
                 status = "actif"
-            declared_tools = template.declared_tool_refs if template else None
             yield (
                 item.display_name,
                 team_by_id[item.team_id].name,
@@ -357,21 +357,7 @@ def build_archive(
                 item.enabled,
                 memberships[item.team_id][1],
                 suspension,
-                template.title if template else None,
-                _listed(
-                    assigned[item.agent_instance_id],
-                    capability_names,
-                    none,
-                    unavailable,
-                ),
-                _listed(
-                    [canonical_builtin_tool_ref(ref) for ref in declared_tools]
-                    if declared_tools is not None
-                    else None,
-                    tool_names,
-                    none,
-                    unavailable,
-                ),
+                template_titles.get((item.source_runtime_id, item.source_agent_id)),
                 creator.email if creator else None,
                 *team_admin_contacts[item.team_id],
                 *(
@@ -397,8 +383,6 @@ def build_archive(
         "nb_membres",
         "motif_suspension",
         "nom_modele",
-        "capacites_attribuees",
-        "outils_declares",
         "cree_par_mail",
         *_list_headers(("team_admins", "team_admins_mail"), admin_columns),
         *(
@@ -414,11 +398,12 @@ def build_archive(
     _append_sheet(teams_book, t("Teams", "Équipes"), team_headers, team_rows())
     agents_book = Workbook(write_only=True)
     _append_sheet(
+        agents_book, t("Inventory", "Inventaire"), agent_headers, agent_rows()
+    )
+    _append_about(
         agents_book,
-        t("Inventory", "Inventaire"),
-        agent_headers,
-        agent_rows(),
-        notes=(
+        t("About", "À propos"),
+        (
             (t("Generated at", "Généré le"), _stamp(generated_at)),
             (
                 t("Reporting months", "Mois couverts par la demande"),

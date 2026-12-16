@@ -36,11 +36,12 @@ Existing platform administrators already inherit the permission.
 ## Validation
 
 Grant `compliance_officer` to a test user. Confirm Administration opens
-Compliance, the ZIP contains two workbooks with one filterable worksheet each,
+Compliance, the ZIP contains two workbooks with one filterable data worksheet each,
 and other administrative pages remain restricted. Check that the team and
 agent names are in the first column and that each entity has one row. Download
-a custom period ending now and check the monthly columns and recorded cutoff
-in the agent workbook. Revoke the role and check the direct export returns 403.
+a custom period ending now and check the monthly columns and the cutoff in the
+agent workbook's **About** worksheet. Revoke the role and check the direct
+export returns 403.
 
 ## Rollback
 
@@ -52,5 +53,4 @@ is involved.
 ## Limitations
 
 Monthly activity follows the configured KPI store and its retained coverage.
-Tool declarations appear once each runtime advertises them. The workbooks use
-directory names and catalogue labels where available.
+The workbooks use directory names and the agent template title where available.

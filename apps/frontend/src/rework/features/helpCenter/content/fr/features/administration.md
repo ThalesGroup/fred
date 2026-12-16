@@ -189,13 +189,14 @@ mensuel. Avec **Période personnalisée**, indiquez une date de début et une
 date de fin incluse. Cochez **Jusqu'à maintenant** pour arrêter l'usage au
 moment du téléchargement. Les dates suivent le fuseau Europe/Paris.
 
-Chaque classeur contient un onglet avec les filtres Excel. Le premier liste
+Chaque classeur contient un onglet de données avec les filtres Excel. Le premier liste
 une équipe collaborative par ligne, avec son nom en première colonne. Le
 second liste un assistant par ligne, avec son nom en première colonne.
 L'usage mensuel figure dans des colonnes comme `2026-10 tokens` et
-`2026-10 utilisateurs`. Les bornes exactes figurent sous le tableau. Les noms
-et e-mails proviennent de l'annuaire configuré. Une cellule d'usage vide
-signale une valeur absente des données enregistrées.
+`2026-10 utilisateurs`. Les bornes exactes figurent dans l'onglet **À propos**
+du classeur des assistants. Les noms et les e-mails des administrateurs
+proviennent de l'annuaire configuré et figurent dans des colonnes côte à côte.
+Une cellule d'usage vide signale une valeur absente des données enregistrées.
 Les administrateurs de la plateforme et les titulaires du rôle
 **Responsable conformité** peuvent télécharger l'export.
 

@@ -172,12 +172,13 @@ period**, enter a start date and an inclusive end date. Select **Until now**
 to include usage through the download time. Dates use the Europe/Paris time
 zone.
 
-Each workbook contains one filterable worksheet. The first lists one
+Each workbook contains one filterable data worksheet. The first lists one
 collaborative team per row, with the team name first. The second lists one
 assistant per row, with the assistant name first. Monthly usage appears in
 its own columns, such as `2026-10 tokens` and `2026-10 utilisateurs`. The
-exact dates appear below the table. Names and email addresses come from the
-configured directory. Blank usage cells mean there is no recorded value.
+**About** worksheet in the assistant workbook records the exact dates.
+Administrator names and email addresses come from the configured directory and
+appear in adjacent columns. Blank usage cells mean there is no recorded value.
 Platform administrators and holders of the **Compliance officer** role
 can download the export.
 
