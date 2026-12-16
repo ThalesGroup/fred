@@ -6,11 +6,13 @@
 // member is allowed; a checkpoint it decides waits, so the checkpoint says so and offers
 // the same add menu.
 
+import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import Icon from "@shared/atoms/Icon/Icon";
+import IconButton from "@shared/atoms/IconButton/IconButton";
+import { MarkdownRenderer } from "@shared/molecules/MarkdownRenderer/MarkdownRenderer";
 import IconButtonMenu from "@shared/molecules/IconButtonMenu/IconButtonMenu";
 import Select, { type SelectOption } from "@shared/molecules/Select/Select";
-import { ProcessGuidance } from "./ProcessItem";
 import type { ProcessMember } from "./processTypes";
 import styles from "./ProjectProcessView.module.css";
 
@@ -54,7 +56,7 @@ export function RoleAddMenu({ role, ids, editing }: RoleAddMenuProps) {
 }
 
 interface ProcessRoleLineProps {
-  /** Its guidance, when it has some, shows folded under the dropdown. */
+  /** Its guidance, when it has some, opens under the dropdown from a button beside it. */
   role: { key: string; name: string; guidance?: string | null };
   /** The role decides at a checkpoint: without a member, its decisions wait. */
   decides: boolean;
@@ -65,10 +67,13 @@ interface ProcessRoleLineProps {
 
 /** One role as a dropdown: the role is the label, its holder the value.
  *  Picking a person replaces the holder; "Personne" leaves the role empty. Its
- *  guidance, folded, follows. */
+ *  guidance opens under it from a small button at the end of the line. */
 export function ProcessRoleLine({ role, decides, ids, personName, editing }: ProcessRoleLineProps) {
   const { t } = useTranslation();
   const holder = ids[0] ?? "";
+  const guidance = role.guidance?.trim();
+  const [guidanceOpen, setGuidanceOpen] = useState(false);
+  const guidanceId = useId();
   const people = editing?.members ?? ids.map((id) => ({ id, name: personName(id) }));
   const options: SelectOption<string>[] = [
     { value: "", key: "none", label: t("rework.processes.roles.none") },
@@ -80,17 +85,37 @@ export function ProcessRoleLine({ role, decides, ids, personName, editing }: Pro
   }
   return (
     <div className={styles.roleLine}>
-      <Select<string>
-        size="small"
-        compact
-        label={role.name}
-        options={options}
-        value={holder}
-        disabled={!editing || editing.busy}
-        error={!holder && decides ? t("rework.processes.associate.noMemberDeciding") : undefined}
-        onChange={(id) => editing?.onAssign(role.key, id ? [id] : [])}
-      />
-      <ProcessGuidance text={role.guidance} />
+      <div className={styles.roleRow}>
+        <div className={styles.roleSelect}>
+          <Select<string>
+            size="small"
+            compact
+            label={role.name}
+            options={options}
+            value={holder}
+            disabled={!editing || editing.busy}
+            error={!holder && decides ? t("rework.processes.associate.noMemberDeciding") : undefined}
+            onChange={(id) => editing?.onAssign(role.key, id ? [id] : [])}
+          />
+        </div>
+        {guidance && (
+          <IconButton
+            variant="icon"
+            size="small"
+            color="on-surface-retreat"
+            icon={{ category: "outlined", type: "notes" }}
+            title={t("rework.processes.roles.guidance", { role: role.name })}
+            aria-expanded={guidanceOpen}
+            aria-controls={guidanceId}
+            onClick={() => setGuidanceOpen((open) => !open)}
+          />
+        )}
+      </div>
+      {guidance && guidanceOpen && (
+        <div id={guidanceId} className={styles.roleGuidance}>
+          <MarkdownRenderer text={guidance} compact linksInNewTab externalImagesAsLinks />
+        </div>
+      )}
     </div>
   );
 }
@@ -100,14 +125,16 @@ interface ProcessRoleTagProps {
   decides: boolean;
   ids: string[];
   personName: (id: string) => string;
+  /** Past the end of its line: kept in place, out of sight and of assistive tech. */
+  hidden?: boolean;
 }
 
 /** A role over its holders, as one small label; a warning when a deciding role has none. */
-export function ProcessRoleTag({ role, decides, ids, personName }: ProcessRoleTagProps) {
+export function ProcessRoleTag({ role, decides, ids, personName, hidden }: ProcessRoleTagProps) {
   const { t } = useTranslation();
   const warn = ids.length === 0 && decides;
   return (
-    <span className={styles.roleTag} data-unassigned={warn}>
+    <span className={styles.roleTag} data-unassigned={warn} data-hidden={hidden || undefined} aria-hidden={hidden}>
       <span className={styles.roleTagName}>
         {warn && <Icon category="outlined" type="warning" />}
         {role.name}

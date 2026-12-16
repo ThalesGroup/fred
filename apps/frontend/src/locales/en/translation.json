@@ -8928,7 +8928,9 @@
         "add": "Add a member to role {{role}}",
         "none": "Nobody",
         "edit": "Edit roles",
-        "close": "Close"
+        "close": "Close",
+        "showAll": "See roles",
+        "guidance": "Guidance for role {{role}}"
       },
       "assistant": {
         "title": "Process assistant",

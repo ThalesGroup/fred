@@ -46,7 +46,6 @@
 
 .summary {
   display: flex;
-  flex-wrap: wrap;
   align-items: flex-start;
   gap: var(--spacing-m);
   border-radius: var(--radius-l);
@@ -64,31 +63,50 @@
 
 .summaryTitle {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   gap: var(--spacing-xs);
+  min-width: 0;
 }
 
 .processName {
+  overflow: hidden;
   color: var(--on-surface);
   font: var(--font-title-large);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-/* Roles as small labels on one line, wrapping only when the row is full. */
+/* Roles as small labels on one line, never wrapping: the card keeps its height. Those
+   that do not fit whole are hidden, and the line ends on the way to all of them. */
+.rolesLine {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-s);
+  margin-top: var(--spacing-xs);
+  min-width: 0;
+}
+
 .roles {
   display: flex;
-  flex-wrap: wrap;
-  gap: var(--spacing-2xs) var(--spacing-m);
-  margin-top: var(--spacing-xs);
+  flex: 1 1 auto;
+  gap: var(--spacing-m);
+  min-width: 0;
+  overflow: hidden;
+}
+
+.rolesMore {
+  flex: none;
 }
 
 /* Role on top, holder below, on the card's own surface: narrow enough for every
  * role to fit on one line. */
 .roleTag {
   display: inline-flex;
+  flex: none;
   flex-direction: column;
   color: var(--on-surface);
   font: var(--font-label-medium);
+  white-space: nowrap;
 }
 
 .roleTagName {
@@ -97,6 +115,10 @@
   gap: var(--spacing-3xs);
   color: var(--on-surface-retreat);
   font: var(--font-label-small);
+}
+
+.roleTag[data-hidden] {
+  visibility: hidden;
 }
 
 .roleTag[data-unassigned="true"] {
@@ -109,6 +131,7 @@
 
 .summaryActions {
   display: flex;
+  flex: none;
   align-items: center;
   gap: var(--spacing-xs);
 }
@@ -127,6 +150,24 @@
   gap: var(--spacing-xs);
   width: 100%;
   min-width: 0;
+}
+
+/* The dropdown, and its guidance button at the end of the line, level with the field. */
+.roleRow {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--spacing-xs);
+  min-width: 0;
+}
+
+.roleSelect {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.roleGuidance {
+  color: var(--on-surface-retreat);
+  font: var(--font-body-small);
 }
 
 /* A deciding role without a member: its decisions wait, so it stands out. */

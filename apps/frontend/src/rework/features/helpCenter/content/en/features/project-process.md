@@ -30,8 +30,10 @@ Overview; a project's process cannot be removed or replaced. Otherwise,
 
 Before confirming, give the **process roles** to project members. A role may
 stay without a member: the decisions it owns wait until someone is
-assigned. Roles can be changed later with **Edit roles**; a role with
-**Guidance** shows it under its member choice, folded.
+assigned. Roles and their members show on one line at the top of the Overview;
+when they do not all fit, **See roles** at the end of the line shows them all.
+They can be changed later with **Edit roles**, in the same place. A role with
+guidance opens it with the small icon to the right of its member choice.
 
 Associating also creates a folder per phase and per activity in the project's
 documents, arranged and numbered like the process. Each piece of work without

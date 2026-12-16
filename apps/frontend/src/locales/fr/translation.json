@@ -8928,7 +8928,9 @@
         "add": "Ajouter un membre au rôle {{role}}",
         "none": "Personne",
         "edit": "Éditer les rôles",
-        "close": "Fermer"
+        "close": "Fermer",
+        "showAll": "Voir les rôles",
+        "guidance": "Consignes du rôle {{role}}"
       },
       "assistant": {
         "title": "Assistant processus",

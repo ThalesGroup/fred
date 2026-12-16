@@ -31,6 +31,8 @@ import type { ProcessViewState } from "./processTypes";
 import { parseProcessYaml } from "./processYaml";
 
 let container: HTMLDivElement;
+const buttonWithText = (text: string) =>
+  [...container.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent === text);
 let root: Root;
 beforeEach(() => {
   container = document.createElement("div");
@@ -349,7 +351,7 @@ it("assigns roles in place and flags a decision whose role has no member", () =>
   expect(container.querySelector('[data-unassigned="true"]')?.textContent).toContain("Direction commerciale");
   // Roles show as labels; the dialog offers one dropdown per role, "Personne" empties it.
   expect(text).toContain("Camille L.");
-  act(() => container.querySelector<HTMLButtonElement>('button[aria-label="rework.processes.roles.edit"]')?.click());
+  act(() => buttonWithText("rework.processes.roles.edit")?.click());
   const roleSelect = [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find((button) =>
     button.textContent?.includes("Camille L."),
   );
@@ -390,7 +392,9 @@ it("is read-only without role editing and hides the launch of an agent without i
   );
   expect(container.textContent).toContain("rework.processes.roles.noMemberFor:Chef d'offre");
   expect(container.querySelector('button[aria-label^="rework.processes.roles.add"]')).toBeNull();
-  expect(container.querySelector('button[aria-label="rework.processes.roles.edit"]')).toBeNull();
+  // Every role fits on its line: a reader has nothing more to open.
+  expect(buttonWithText("rework.processes.roles.edit")).toBeUndefined();
+  expect(buttonWithText("rework.processes.roles.showAll")).toBeUndefined();
   act(() => container.querySelector<HTMLButtonElement>('button[aria-label^="2.1 Rédiger le mémoire, "]')!.click());
   const chats = [...container.querySelectorAll<HTMLButtonElement>("button")].filter((button) =>
     button.getAttribute("aria-label")?.startsWith("rework.agentCard.chat · "),
@@ -847,7 +851,7 @@ it("opens a parent activity on its progress and who carries it, and its leaves o
   expect(toggle.textContent).toContain("rework.processes.project.guidance");
 });
 
-it("shows a role's guidance folded in the roles dialog, and nothing for a role without", () => {
+it("opens a role's guidance from a button beside its dropdown, and none for a role without", () => {
   act(() =>
     root.render(
       inRouter(
@@ -862,16 +866,65 @@ it("shows a role's guidance folded in the roles dialog, and nothing for a role w
       ),
     ),
   );
-  act(() => container.querySelector<HTMLButtonElement>('button[aria-label="rework.processes.roles.edit"]')?.click());
+  act(() => buttonWithText("rework.processes.roles.edit")?.click());
   const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
-  // Only `capture_lead` has guidance: one folded block, none for `sales`.
+  // Only `capture_lead` has guidance: one button, none for `sales`.
   const toggles = [...dialog.querySelectorAll<HTMLButtonElement>("button[aria-expanded]")].filter((button) =>
-    button.textContent?.includes("rework.processes.project.guidance"),
+    button.getAttribute("aria-label")?.startsWith("rework.processes.roles.guidance:"),
   );
   expect(toggles).toHaveLength(1);
   expect(toggles[0].getAttribute("aria-expanded")).toBe("false");
+  expect(dialog.textContent).not.toContain("Owns the capture plan.");
   act(() => toggles[0].click());
+  expect(toggles[0].getAttribute("aria-expanded")).toBe("true");
   expect(dialog.textContent).toContain("Owns the capture plan.");
+});
+
+it("keeps the roles on one line, hiding those that do not fit and offering them all", () => {
+  // The line is 100px wide; each role label 60px: only the first fits whole.
+  const rect = vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+    const box = (left: number, width: number) =>
+      ({
+        left,
+        right: left + width,
+        top: 0,
+        bottom: 0,
+        width,
+        height: 0,
+        x: left,
+        y: 0,
+        toJSON: () => ({}),
+      }) as DOMRect;
+    if (this.getAttribute("role") === "group") return box(0, 100);
+    const index = this.parentElement ? [...this.parentElement.children].indexOf(this) : 0;
+    return box(index * 70, 60);
+  });
+  try {
+    act(() =>
+      root.render(
+        inRouter(
+          <ProjectProcessView
+            definition={nested}
+            state={NESTED_STATE}
+            agents={{}}
+            roleAssignments={{}}
+            readOnly
+            onAction={vi.fn()}
+          />,
+        ),
+      ),
+    );
+    const tags = [...container.querySelectorAll('[role="group"] > span')];
+    expect(tags.length).toBeGreaterThan(1);
+    expect(tags[0].getAttribute("aria-hidden")).not.toBe("true");
+    expect(tags.slice(1).every((tag) => tag.getAttribute("aria-hidden") === "true")).toBe(true);
+    // A reader opens them all, read only.
+    act(() => buttonWithText("rework.processes.roles.showAll")!.click());
+    const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
+    expect(dialog.textContent).toContain("rework.processes.roles.title");
+  } finally {
+    rect.mockRestore();
+  }
 });
 
 it("works on a phase without activities as on an activity", () => {

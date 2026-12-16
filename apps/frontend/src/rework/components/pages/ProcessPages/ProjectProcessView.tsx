@@ -276,6 +276,25 @@ export function ProjectProcessView({
   const deciding = decidingRoles(definition);
   const editing = readOnly ? undefined : roleEditing;
   const [editingRoles, setEditingRoles] = useState(false);
+  // The roles stand on one line, so the card never grows: those that do not fit whole
+  // are hidden, and the line ends on the way to all of them.
+  const rolesRow = useRef<HTMLDivElement | null>(null);
+  const [fittingRoles, setFittingRoles] = useState(Number.POSITIVE_INFINITY);
+  useLayoutEffect(() => {
+    const row = rolesRow.current;
+    if (!row) return;
+    const measure = () => {
+      const end = row.getBoundingClientRect().right;
+      const tags = [...row.children];
+      const overflowing = tags.findIndex((tag) => tag.getBoundingClientRect().right > end + 0.5);
+      setFittingRoles(overflowing < 0 ? Number.POSITIVE_INFINITY : overflowing);
+    };
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(row);
+    return () => observer.disconnect();
+  }, [definition.roles, roleAssignments]);
   const holders = (key: string) => roleAssignments[key] ?? [];
   // A decision waits while its role has no member: it says so, with a way to assign.
   const unassigned = (key: string | null | undefined) =>
@@ -771,31 +790,39 @@ export function ProjectProcessView({
               />
             </span>
             {definition.roles.length > 0 && (
-              <div className={styles.roles} role="group" aria-label={t("rework.processes.roles.title")}>
-                {definition.roles.map((role) => (
-                  <ProcessRoleTag
-                    key={role.key}
-                    role={role}
-                    decides={deciding.has(role.key)}
-                    ids={holders(role.key)}
-                    personName={personName}
-                  />
-                ))}
+              <div className={styles.rolesLine}>
+                <div
+                  ref={rolesRow}
+                  className={styles.roles}
+                  role="group"
+                  aria-label={t("rework.processes.roles.title")}
+                >
+                  {definition.roles.map((role, index) => (
+                    <ProcessRoleTag
+                      key={role.key}
+                      role={role}
+                      decides={deciding.has(role.key)}
+                      ids={holders(role.key)}
+                      personName={personName}
+                      hidden={index >= fittingRoles}
+                    />
+                  ))}
+                </div>
+                {(editing || fittingRoles < definition.roles.length) && (
+                  <Button
+                    size="small"
+                    color="primary"
+                    variant="text"
+                    className={styles.rolesMore}
+                    onClick={() => setEditingRoles(true)}
+                  >
+                    {t(editing ? "rework.processes.roles.edit" : "rework.processes.roles.showAll")}
+                  </Button>
+                )}
               </div>
             )}
           </div>
           <span className={styles.summaryActions}>
-            {editing && definition.roles.length > 0 && (
-              <IconButton
-                variant="icon"
-                size="medium"
-                color="on-surface-retreat"
-                icon={{ category: "outlined", type: "group" }}
-                title={t("rework.processes.roles.edit")}
-                aria-label={t("rework.processes.roles.edit")}
-                onClick={() => setEditingRoles(true)}
-              />
-            )}
             {onShowHistory && (
               <Button
                 size="small"
@@ -835,10 +862,10 @@ export function ProjectProcessView({
           />
         )}
 
-        {editing && (
+        {definition.roles.length > 0 && (
           <Dialog
             open={editingRoles}
-            title={t("rework.processes.roles.edit")}
+            title={t(editing ? "rework.processes.roles.edit" : "rework.processes.roles.title")}
             confirmLabel={t("rework.processes.roles.close")}
             hideConfirm
             cancelLabel={t("rework.processes.roles.close")}
