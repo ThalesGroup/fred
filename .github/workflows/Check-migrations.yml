@@ -38,6 +38,9 @@ concurrency:
 permissions:
   contents: read
 
+env:
+  UV: uv
+
 jobs:
   check-migrations-heads:
     runs-on: ubuntu-latest

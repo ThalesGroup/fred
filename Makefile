@@ -358,11 +358,11 @@ WD_DIR               := libs/capabilities/fred-capability-writable-document
 WT_DIR               := libs/capabilities/fred-capability-word-template
 PB_DIR               := libs/capabilities/fred-capability-ppt-filler
 TD_DIR               := libs/capabilities/fred-capability-technical-diagram
-RT_UV                := $(RT_DIR)/.venv/bin/uv
-WD_UV                := $(WD_DIR)/.venv/bin/uv
-WT_UV                := $(WT_DIR)/.venv/bin/uv
-PB_UV                := $(PB_DIR)/.venv/bin/uv
-TD_UV                := $(TD_DIR)/.venv/bin/uv
+RT_UV                := $(or $(UV),$(RT_DIR)/.venv/bin/uv)
+WD_UV                := $(or $(UV),$(WD_DIR)/.venv/bin/uv)
+WT_UV                := $(or $(UV),$(WT_DIR)/.venv/bin/uv)
+PB_UV                := $(or $(UV),$(PB_DIR)/.venv/bin/uv)
+TD_UV                := $(or $(UV),$(TD_DIR)/.venv/bin/uv)
 
 .PHONY: db-check-combined-heads
 db-check-combined-heads: ## assert each Alembic tree has exactly one head (no branch conflicts)
