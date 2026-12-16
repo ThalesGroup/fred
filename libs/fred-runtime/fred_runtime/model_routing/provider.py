@@ -92,7 +92,11 @@ class RoutedChatModelFactory(ChatModelFactoryPort):
         *,
         credentials: tuple[InferenceCredentialBinding, ...] = (),
         normalize_streamed_tool_call_ids: bool = True,
+        wait_for_model_capacity: bool = False,
     ) -> None:
+        self._resume_at: dict[tuple[str, str], float] | None = (
+            {} if wait_for_model_capacity else None
+        )
         self._normalize_streamed_tool_call_ids = normalize_streamed_tool_call_ids
         self._credentials = {item.credential_binding: item for item in credentials}
         if len(self._credentials) != len(credentials):
@@ -223,7 +227,9 @@ class RoutedChatModelFactory(ChatModelFactoryPort):
             built = get_model(
                 config,
                 inference_api_key=api_key,
-                wrap_clients=checked_clients(authority, admission, bearers, gateway),
+                wrap_clients=checked_clients(
+                    authority, admission, bearers, gateway, self._resume_at
+                ),
             )
             if type(built) is not FredChatOpenAI:
                 raise TypeError("Expected the connected OpenAI-compatible client")

@@ -190,6 +190,16 @@ class PodAIConfig(BaseModel):
     """
 
     knowledge_flow_url: str = "http://localhost:8111/knowledge-flow/v2"
+    wait_for_model_capacity: bool = Field(
+        default=False,
+        strict=True,
+        description=(
+            "Wait through transient HTTP 429 rejections for all admitted async model "
+            "calls on this pod, including Deep compaction. Dedicated evaluation pods "
+            "only: no attempt or overall time limit; cancellation and local run stops "
+            "still apply. Normal SDK retries remain unchanged when disabled."
+        ),
+    )
     normalize_streamed_tool_call_ids: bool = Field(
         default=True,
         strict=True,

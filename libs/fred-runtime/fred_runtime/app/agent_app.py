@@ -621,6 +621,7 @@ def _build_chat_model_factory(config: AgentPodConfig) -> ChatModelFactoryPort:
     return RoutedChatModelFactory(
         credentials=config.inference_credentials,
         normalize_streamed_tool_call_ids=config.ai.normalize_streamed_tool_call_ids,
+        wait_for_model_capacity=config.ai.wait_for_model_capacity,
     )
 
 

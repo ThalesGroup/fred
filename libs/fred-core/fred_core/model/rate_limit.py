@@ -46,16 +46,21 @@ def is_rate_limit(exc: BaseException) -> tuple[bool, float | None]:
     raw = (
         (headers.get("Retry-After") or headers.get("retry-after")) if headers else None
     )
+    return True, retry_after_seconds(raw)
+
+
+def retry_after_seconds(raw: str | None) -> float | None:
+    """Parse a provider Retry-After value, without imposing a retry policy."""
     if raw is None:
-        return True, None
+        return None
     try:
         delay = float(raw)
     except (TypeError, ValueError):
         try:
             date = parsedate_to_datetime(raw)
             if date.tzinfo is None:
-                return True, None
+                return None
             delay = max(0.0, (date - datetime.now(timezone.utc)).total_seconds())
         except (TypeError, ValueError, OverflowError):
-            return True, None
-    return True, delay if math.isfinite(delay) and delay >= 0 else None
+            return None
+    return delay if math.isfinite(delay) and delay >= 0 else None

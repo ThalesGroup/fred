@@ -530,6 +530,12 @@
           "title": "Knowledge Flow Url",
           "type": "string"
         },
+        "wait_for_model_capacity": {
+          "default": false,
+          "description": "Wait through transient HTTP 429 rejections for all admitted async model calls on this pod, including Deep compaction. Dedicated evaluation pods only: no attempt or overall time limit; cancellation and local run stops still apply. Normal SDK retries remain unchanged when disabled.",
+          "title": "Wait For Model Capacity",
+          "type": "boolean"
+        },
         "normalize_streamed_tool_call_ids": {
           "default": true,
           "description": "Repair malformed continuation tool-call IDs in admitted Chat Completions streams for this pod. Disable only for provider compatibility diagnosis; this does not change model permissions or affect Responses API.",
