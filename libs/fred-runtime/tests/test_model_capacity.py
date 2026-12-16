@@ -4,6 +4,7 @@
 
 import asyncio
 import json
+import threading
 from datetime import datetime, timedelta, timezone
 from email.utils import format_datetime
 from types import SimpleNamespace
@@ -24,6 +25,7 @@ from fred_runtime.app import conversation_trace_artifacts as traces
 from fred_runtime.app.agent_app import _build_chat_model_factory
 from fred_runtime.app.config import AgentPodConfig, PodAIConfig
 from fred_runtime.model_routing import guard
+from fred_runtime.model_routing import provider as routed_provider
 from fred_runtime.model_routing.provider import RoutedChatModelFactory
 from fred_runtime.runtime_support.authority import AuthorityLostError
 from fred_runtime.runtime_support.run_scope import RunScope
@@ -35,11 +37,16 @@ from test_inference_admission import build
 from test_inference_connection import (
     API_KEY,
     API_KEY_ENV,
+    APIM_CHAT,
+    APIM_RESPONSES,
+    CLIENT_SECRET,
+    CLIENT_SECRET_ENV,
     COMPATIBLE,
     GATEWAY,
     GATEWAY_KEY,
     GATEWAY_KEY_ENV,
     OLLAMA,
+    Credential,
     _reply,
     admission_of,
     local_binding,
@@ -88,7 +95,9 @@ def clock(monkeypatch):
         await asyncio.sleep(0)
 
     monkeypatch.setattr(guard, "time", SimpleNamespace(monotonic=lambda: state.now))
-    monkeypatch.setattr(guard, "asyncio", SimpleNamespace(sleep=sleep))
+    monkeypatch.setattr(
+        guard, "asyncio", SimpleNamespace(sleep=sleep, to_thread=asyncio.to_thread)
+    )
     return state
 
 
@@ -475,3 +484,108 @@ async def test_cancelled_source_cooldown_expires_on_another_sources_request(
         assert (await invoke("b", other_source)).content == "simulated answer"
         assert shared._resume_at == {}
         assert len(provider.calls) == 3
+
+
+@pytest.fixture
+def entra(monkeypatch):
+    monkeypatch.setattr(Credential, "created", [])
+    monkeypatch.setattr(Credential, "tokens", ["expired-token", "fresh-token"])
+    monkeypatch.setattr(Credential, "error", None)
+    monkeypatch.setattr(Credential, "constructor_error", None)
+    monkeypatch.setattr(routed_provider, "ClientSecretCredential", Credential)
+    monkeypatch.setenv(CLIENT_SECRET_ENV, CLIENT_SECRET)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("name", [APIM_CHAT, APIM_RESPONSES])
+@pytest.mark.parametrize("initial_cooldown", [False, True])
+async def test_entra_renews_after_capacity_wait(
+    provider, clock, entra, name, initial_cooldown
+):
+    def reply(request):
+        if not initial_cooldown and len(provider.calls) == 1:
+            return throttle({"retry-after": "3601"})
+        if request.headers["authorization"] != "Bearer fresh-token":
+            return httpx.Response(401, json={"error": {"message": "Token expired"}})
+        return _reply(request)
+
+    provider.reply = reply
+    binding = admission_of(name)
+    shared = factory(name)
+    if initial_cooldown:
+        url = httpx.URL(binding.inference.connection.api_root)
+        assert shared._resume_at is not None
+        shared._resume_at[
+            (
+                binding.inference.selection.key.source_id,
+                f"{url.scheme}://{url.netloc.decode()}",
+            )
+        ] = 3601
+    with turn(binding):
+        model = build(shared, binding)
+        cast(ChatOpenAI, model).root_async_client.max_retries = 0
+        assert (await model.ainvoke("question")).text == "simulated answer"
+    assert clock.now == 3601
+    assert len(provider.calls) == (1 if initial_cooldown else 2)
+    assert provider.calls[-1][1]["authorization"] == "Bearer fresh-token"
+    assert all(GATEWAY_KEY in headers.values() for _, headers in provider.calls)
+    (credential,) = Credential.created
+    assert credential.position == 2
+    assert all(thread != threading.get_ident() for thread in credential.threads)
+    assert credential.kwargs["connection_timeout"] == 5
+    assert credential.kwargs["read_timeout"] == 15
+    assert credential.kwargs["retry_total"] == 0
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("outcome", ["cancel", "stop", "extend"])
+async def test_entra_renewal_observes_cancellation_stop_and_extended_cooldown(
+    provider, clock, entra, monkeypatch, outcome
+):
+    entered, finished = asyncio.Event(), asyncio.Event()
+    release = threading.Event()
+    loop = asyncio.get_running_loop()
+    original = Credential.get_token
+
+    def get_token(credential, scope):
+        if credential.position == 1:
+            loop.call_soon_threadsafe(entered.set)
+            try:
+                assert release.wait(2), "Test must release the credential provider"
+            finally:
+                loop.call_soon_threadsafe(finished.set)
+        return original(credential, scope)
+
+    monkeypatch.setattr(Credential, "get_token", get_token)
+    provider.reply = lambda request: (
+        throttle() if len(provider.calls) == 1 else _reply(request)
+    )
+    binding = admission_of(APIM_CHAT)
+    shared = factory(APIM_CHAT)
+    try:
+        with turn(binding):
+            task = asyncio.create_task(build(shared, binding).ainvoke("question"))
+            await asyncio.wait_for(entered.wait(), 2)
+            if outcome == "cancel":
+                task.cancel()
+                with pytest.raises(asyncio.CancelledError):
+                    await task
+            elif outcome == "stop":
+                scope = RunScope.current()
+                assert scope is not None
+                scope.record_stop(AuthorityLostError())
+                release.set()
+                with pytest.raises(AuthorityLostError):
+                    await asyncio.wait_for(task, 2)
+            else:
+                assert shared._resume_at is not None
+                (key,) = shared._resume_at
+                shared._resume_at[key] = 10
+                release.set()
+                assert (await asyncio.wait_for(task, 2)).content == "simulated answer"
+                assert clock.now == 10
+                assert Credential.created[0].position == 3
+    finally:
+        release.set()
+        await asyncio.wait_for(finished.wait(), 2)
+    assert len(provider.calls) == (2 if outcome == "extend" else 1)

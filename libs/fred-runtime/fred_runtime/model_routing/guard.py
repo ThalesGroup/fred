@@ -132,6 +132,7 @@ class _CheckedAsyncClient(httpx.AsyncClient):
         turn_check: Callable[[], None],
         resume_at: dict[tuple[str, str], float] | None,
         capacity_key: tuple[str, str],
+        refresh_bearer: Callable[[], str] | None,
     ):
         super().__init__(transport=_NoPoolTransport())
         self._shared = shared
@@ -139,6 +140,7 @@ class _CheckedAsyncClient(httpx.AsyncClient):
         self._turn_check = turn_check
         self._resume_at = resume_at
         self._capacity_key = capacity_key
+        self._refresh_bearer = refresh_bearer
 
     async def send(self, request: httpx.Request, **kwargs: Any) -> httpx.Response:
         self._check(request)
@@ -159,12 +161,22 @@ class _CheckedAsyncClient(httpx.AsyncClient):
             # Admission is fixed. Only local lifetime/stop checks repeat: the guard
             # above has already validated and transformed the outgoing headers.
             self._turn_check()
+            waited = False
             while (
                 remaining := self._resume_at.get(self._capacity_key, 0)
                 - time.monotonic()
             ) > 0:
+                waited = True
                 await asyncio.sleep(min(remaining, 0.25))
                 self._turn_check()
+            if self._refresh_bearer is not None and (waited or retries):
+                # The SDK obtained its token before send; a capacity wait may
+                # outlive it. Reuse the same bounded credential provider.
+                bearer = await asyncio.to_thread(self._refresh_bearer)
+                self._turn_check()
+                request.headers["authorization"] = f"Bearer {bearer}"
+                if self._resume_at.get(self._capacity_key, 0) > time.monotonic():
+                    continue  # A sibling extended the cooldown during renewal.
             self._resume_at.pop(self._capacity_key, None)
             response = await self._shared.send(request, **kwargs)
             if response.status_code != 429:
@@ -216,6 +228,7 @@ def checked_clients(
     bearers: Collection[str],
     gateway: tuple[str, str] | None,
     resume_at: dict[tuple[str, str], float] | None = None,
+    refresh_bearer: Callable[[], str] | None = None,
 ):
     """`bearers` may grow with the model's own Entra tokens; `gateway` is (header, key)."""
     authority.check_admission(admission)
@@ -292,7 +305,12 @@ def checked_clients(
             f"{parsed.scheme}://{parsed.netloc.decode()}",
         )
         return _CheckedClient(sync, check), _CheckedAsyncClient(
-            asynchronous, check, authority.check, resume_at, capacity_key
+            asynchronous,
+            check,
+            authority.check,
+            resume_at,
+            capacity_key,
+            refresh_bearer,
         )
 
     return wrap

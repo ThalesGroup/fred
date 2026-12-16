@@ -228,7 +228,12 @@ class RoutedChatModelFactory(ChatModelFactoryPort):
                 config,
                 inference_api_key=api_key,
                 wrap_clients=checked_clients(
-                    authority, admission, bearers, gateway, self._resume_at
+                    authority,
+                    admission,
+                    bearers,
+                    gateway,
+                    self._resume_at,
+                    refresh_bearer=api_key if callable(api_key) else None,
                 ),
             )
             if type(built) is not FredChatOpenAI:
