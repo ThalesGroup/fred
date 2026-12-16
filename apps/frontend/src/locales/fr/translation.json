@@ -9039,8 +9039,7 @@
         "expired": "Cette demande a expiré : rien n'a changé.",
         "refused": "Refusé : rien n'a changé.",
         "abandoned": "Aucune réponse n'a été donnée : rien n'a changé.",
-        "conversationDeleted": "Cette conversation a été supprimée : rien n'a changé.",
-        "tooManyAttempts": "Cette demande a été tentée trop de fois : rien n'a changé."
+        "conversationDeleted": "Cette conversation a été supprimée : rien n'a changé."
       },
       "proposedBy": "Proposé par {{agent}}"
     },

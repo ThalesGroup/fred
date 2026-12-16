@@ -30,14 +30,14 @@ async fn agent_action(
 
 /// Carries out the proposal with the caller's current rights. A refusal of the
 /// operation itself (rights lost, quota, a name...) is the answered `failed` status with
-/// its `failure`, which accepting again retries until the proposal expires. Accepting a
-/// done proposal answers it again.
+/// its `failure`; accepting again retries only a transient one (`can_retry`), within the
+/// attempt cap and before the proposal expires. Accepting a done proposal answers it again.
 #[utoipa::path(post, path = "/agent-actions/{id}/acceptance", params(("id" = Uuid, Path)),
     responses((status = 200, body = AgentActionView),
         (status = 401, body = crate::error::ErrorBody),
         (status = 403, description = "A workload token: only the person decides", body = crate::error::ErrorBody),
         (status = 404, description = "Unknown, or another person's", body = crate::error::ErrorBody),
-        (status = 409, description = "`agent_action_expired`, `agent_action_closed` (refused or abandoned), `agent_action_in_progress`, `agent_action_attempts` (tried too many times), or `conversation_deleted`", body = crate::error::ErrorBody),
+        (status = 409, description = "`agent_action_expired`, `agent_action_closed` (refused, abandoned, or failed for good), `agent_action_in_progress`, or `conversation_deleted`", body = crate::error::ErrorBody),
         (status = 429, description = "`transfer_capacity`: retry later", body = crate::error::ErrorBody),
         (status = 503, body = crate::error::ErrorBody)))]
 async fn accept_agent_action(

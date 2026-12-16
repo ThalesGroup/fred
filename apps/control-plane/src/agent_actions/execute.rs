@@ -110,23 +110,17 @@ impl Failure {
     }
 }
 
-/// Starts a new attempt of an undecided or failed proposal, locked by `tx`.
+/// Starts a new attempt of an acceptable proposal, locked by `tx`: below its attempt
+/// cap, since a failed one at the cap is no longer retryable.
 async fn start(tx: &mut PgConnection, row: &Row) -> AppResult<Row> {
-    sqlx::query_as::<_, Row>(
+    Ok(sqlx::query_as::<_, Row>(
         "update agent_action set status = 'executing', attempt = attempt + 1,
             decided_at = clock_timestamp(), error_code = null, error_message = null
-         where id = $1 and attempt < $2 returning *, false as expired",
+         where id = $1 returning *, false as expired",
     )
     .bind(row.id)
-    .bind(ATTEMPTS)
-    .fetch_optional(&mut *tx)
-    .await?
-    .ok_or_else(|| {
-        conflict(
-            "agent_action_attempts",
-            "This request was tried too many times: nothing more can be done with it",
-        )
-    })
+    .fetch_one(&mut *tx)
+    .await?)
 }
 
 /// Ends an attempt with what it wrote or why it failed, and returns it; an attempt

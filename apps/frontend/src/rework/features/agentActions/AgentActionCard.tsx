@@ -53,7 +53,6 @@ const failureOptions = (kind: AgentActionKind) => ({ folder: AGENT_ACTION_KINDS[
 function refusalNotice(error: unknown, kind: AgentActionKind | undefined, t: TFunction): string | null {
   const { code } = normalizeApiError(error);
   if (code && ["agent_action_expired", "agent_action_closed", "agent_action_in_progress"].includes(code)) return null;
-  if (code === "agent_action_attempts") return t("rework.agentActions.status.tooManyAttempts");
   if (code === "conversation_deleted") return t("rework.agentActions.status.conversationDeleted");
   return writeRefusal(error, t, kind && failureOptions(kind));
 }

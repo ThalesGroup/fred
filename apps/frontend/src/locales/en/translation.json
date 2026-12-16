@@ -9039,8 +9039,7 @@
         "expired": "This request has expired: nothing changed.",
         "refused": "Refused: nothing changed.",
         "abandoned": "No answer was given: nothing changed.",
-        "conversationDeleted": "This conversation was deleted: nothing changed.",
-        "tooManyAttempts": "This request was tried too many times: nothing changed."
+        "conversationDeleted": "This conversation was deleted: nothing changed."
       },
       "proposedBy": "Proposed by {{agent}}"
     },
