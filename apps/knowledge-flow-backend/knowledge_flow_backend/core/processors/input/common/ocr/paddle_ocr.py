@@ -14,8 +14,6 @@
 
 from pathlib import Path
 
-from paddleocr import PaddleOCR
-
 from knowledge_flow_backend.application_context import get_configuration
 
 
@@ -41,6 +39,9 @@ class PaddleOCRmodel:
         path_model_rec = base_models_dir / "latin_PP-OCRv5_mobile_rec_onnx"
         if not path_model_rec.exists():
             path_model_rec = None
+
+        # Deferred: importing paddleocr costs ~9 s, paid only when OCR actually runs.
+        from paddleocr import PaddleOCR
 
         self.ocr_model = PaddleOCR(
             use_doc_orientation_classify=False,

@@ -73,7 +73,6 @@ from knowledge_flow_backend.core.processors.input.common.base_input_processor im
 from knowledge_flow_backend.core.processors.input.fast_text_processor.base_fast_text_processor import BaseFastTextProcessor
 from knowledge_flow_backend.core.processors.output.base_library_output_processor import LibraryOutputProcessor
 from knowledge_flow_backend.core.processors.output.base_output_processor import BaseOutputProcessor
-from knowledge_flow_backend.core.processors.output.vectorization_processor.semantic_splitter import SemanticSplitter
 from knowledge_flow_backend.core.stores.content.base_content_loader import BaseContentLoader
 from knowledge_flow_backend.core.stores.content.base_content_store import BaseContentStore
 from knowledge_flow_backend.core.stores.content.filesystem_content_loader import FileSystemContentLoader
@@ -973,6 +972,10 @@ class ApplicationContext:
         Currently returns RecursiveSplitter.
         """
         from knowledge_flow_backend.common.processing_profile_context import get_current_processing_profile
+
+        # Deferred: langchain_text_splitters pulls torch/transformers (~7 s), which
+        # the extraction subprocess never needs.
+        from knowledge_flow_backend.core.processors.output.vectorization_processor.semantic_splitter import SemanticSplitter
 
         profile = get_current_processing_profile()
         profile_cfg = self.configuration.processing.get_profile_config(profile)
