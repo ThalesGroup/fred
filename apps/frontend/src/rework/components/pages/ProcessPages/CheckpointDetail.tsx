@@ -17,7 +17,7 @@ import Icon from "@shared/atoms/Icon/Icon";
 import StatusBadge, { type StatusBadgeTone } from "@shared/atoms/StatusBadge/StatusBadge";
 import TextArea from "@shared/atoms/TextArea/TextArea";
 import TextInput from "@shared/atoms/TextInput/TextInput";
-import { ProcessGuidance, ProcessItem, ProcessItemGroup } from "./ProcessItem";
+import { ProcessDescription, ProcessGuidance, ProcessItem, ProcessItemGroup } from "./ProcessItem";
 import type { ProcessCheckpoint, ProcessDeliverable } from "./processYaml";
 import type { ProcessActionInput, ProcessCheckpointAction, ProcessViewState } from "./processTypes";
 import styles from "./CheckpointDetail.module.css";
@@ -234,7 +234,7 @@ export function CheckpointDetail({
           <h2 ref={titleRef} tabIndex={-1} className={styles.name}>
             {checkpoint.name}
           </h2>
-          {checkpoint.description && <span className={styles.description}>{checkpoint.description}</span>}
+          {checkpoint.description && <ProcessDescription text={checkpoint.description} />}
           {notices}
         </div>
         {headAction}

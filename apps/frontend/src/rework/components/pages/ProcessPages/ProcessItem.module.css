@@ -137,3 +137,17 @@
   align-items: center;
   gap: var(--spacing-xs);
 }
+
+/* A phase's, an activity's or a checkpoint's description: three lines at most, so
+   the work below stays in sight. Never shrunk by a scrolling parent: clipped, it
+   would shrink to nothing. */
+.description {
+  display: -webkit-box;
+  flex: none;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  overflow: hidden;
+  color: var(--on-surface-retreat);
+  font: var(--font-body-medium);
+}

@@ -1,7 +1,7 @@
 // Copyright Thales 2026
 // SPDX-License-Identifier: Apache-2.0
 
-import type { ReactNode } from "react";
+import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import Chip, { type ChipProps } from "@shared/atoms/Chip/Chip";
 import Icon from "@shared/atoms/Icon/Icon";
@@ -9,6 +9,7 @@ import IconButton from "@shared/atoms/IconButton/IconButton";
 import { ExpandableInfoContainer } from "@shared/molecules/ExpandableInfoContainer/ExpandableInfoContainer";
 import { MarkdownRenderer } from "@shared/molecules/MarkdownRenderer/MarkdownRenderer";
 import Button from "@shared/atoms/Button/Button";
+import { Tooltip } from "@shared/atoms/Tooltip/Tooltip";
 import AgentChatButton from "@shared/organisms/AgentCard/AgentChatButton";
 import { resolveAgentIcon } from "@shared/utils/agentIcon";
 import type { IconType } from "@shared/utils/Type";
@@ -205,5 +206,34 @@ export function ProcessGuidance({ text }: { text?: string | null }) {
     <ExpandableInfoContainer color="neutral" icon="notes" title={t("rework.processes.project.guidance")}>
       <MarkdownRenderer text={text} compact linksInNewTab externalImagesAsLinks />
     </ExpandableInfoContainer>
+  );
+}
+
+// Long enough that reading the text never pops it up, short enough to feel asked for.
+const DESCRIPTION_TOOLTIP_DELAY_MS = 600;
+
+/**
+ * A description on three lines at most, then an ellipsis. Cut, it shows whole in a
+ * tooltip once the pointer rests on it.
+ */
+export function ProcessDescription({ text }: { text: string }) {
+  const ref = useRef<HTMLSpanElement | null>(null);
+  const [cut, setCut] = useState(false);
+  useLayoutEffect(() => {
+    const element = ref.current;
+    if (!element) return;
+    const measure = () => setCut(element.scrollHeight > element.clientHeight + 1);
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [text]);
+  return (
+    <Tooltip content={cut ? text : undefined} openDelayMs={DESCRIPTION_TOOLTIP_DELAY_MS} asChild>
+      <span ref={ref} className={styles.description}>
+        {text}
+      </span>
+    </Tooltip>
   );
 }

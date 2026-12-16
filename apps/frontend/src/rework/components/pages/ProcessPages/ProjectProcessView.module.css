@@ -44,19 +44,6 @@
   font: var(--font-body-medium);
 }
 
-/* The panel's description: three lines at most, so the work below stays in sight.
-   Never shrunk by the scrolling body: clipped, it would shrink to nothing. */
-.detailDescription {
-  display: -webkit-box;
-  flex: none;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
-  line-clamp: 3;
-  overflow: hidden;
-  color: var(--on-surface-retreat);
-  font: var(--font-body-medium);
-}
-
 /* Kicker and name on the left, the actions at the top right beside them, and the
    roles below on a line of their own across the whole card. */
 .summary {
@@ -476,8 +463,9 @@
   flex: 1 1 0;
   flex-direction: column;
   gap: var(--spacing-s);
-  /* Its own inline padding keeps focus rings inside what it clips. */
-  padding: var(--spacing-s) var(--spacing-m) var(--spacing-m);
+  /* Its own padding keeps focus rings inside what it clips; the header's own bottom
+     padding already parts the two. */
+  padding: var(--spacing-2xs) var(--spacing-m) var(--spacing-m);
   min-height: 0;
   overflow-y: auto;
 }
@@ -601,10 +589,10 @@
   border-radius: var(--radius-full);
   background-color: var(--primary);
   padding-inline: var(--spacing-2xs);
-  min-width: var(--spacing-xl);
-  height: var(--spacing-xl);
+  min-width: var(--spacing-l);
+  height: var(--spacing-l);
   color: var(--on-primary);
-  font: var(--font-label-large-emphasized);
+  font: var(--font-label-medium-emphasized);
 }
 
 .detailTitle {

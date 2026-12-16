@@ -28,7 +28,7 @@ import { useMediaQuery } from "@rework/core/hooks/useMediaQuery";
 import { usePaneResize } from "@rework/core/hooks/usePaneResize";
 import ServiceNotice from "@shared/molecules/ServiceNotice/ServiceNotice";
 import { CheckpointDetail, CheckpointDiamond, checkpointState } from "./CheckpointDetail";
-import { ProcessAgentCard, ProcessGuidance, ProcessItem, ProcessItemGroup } from "./ProcessItem";
+import { ProcessAgentCard, ProcessDescription, ProcessGuidance, ProcessItem, ProcessItemGroup } from "./ProcessItem";
 import { ProcessFlow } from "./ProcessFlow";
 import { ProcessMiniCards, ProcessWorkBadge } from "./ProcessMiniCards";
 import { ProcessRoleLine, ProcessRoleTag, UnassignedRoleNotice, type ProcessRoleEditing } from "./ProcessRoleAssign";
@@ -693,7 +693,7 @@ export function ProjectProcessView({
           </span>
         </div>
         <div className={styles.panelBody}>
-          {work.description && <span className={styles.detailDescription}>{work.description}</span>}
+          {work.description && <ProcessDescription text={work.description} />}
           {!leaf && (
             <span className={styles.meta}>
               {t("rework.processes.project.progress", { done: view.done, total: view.total })}

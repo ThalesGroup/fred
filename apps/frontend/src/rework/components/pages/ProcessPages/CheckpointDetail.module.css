@@ -44,7 +44,7 @@
 .head {
   display: flex;
   align-items: flex-start;
-  gap: var(--spacing-m);
+  gap: var(--spacing-s);
 }
 
 .mark {
@@ -52,16 +52,16 @@
   flex: none;
   justify-content: center;
   align-items: center;
-  width: var(--spacing-xl);
-  height: var(--spacing-xl);
+  width: var(--spacing-l);
+  height: var(--spacing-l);
 }
 
 /* In the header, the diamond spans the mark as a phase's number spans its badge:
    turned, a side of the badge's size over the square root of two reaches its edges. */
 .mark > .diamond {
-  width: calc(var(--spacing-xl) * 0.7071);
-  height: calc(var(--spacing-xl) * 0.7071);
-  font-size: 1.125rem;
+  width: calc(var(--spacing-l) * 0.7071);
+  height: calc(var(--spacing-l) * 0.7071);
+  font-size: 0.875rem;
 }
 
 .title {
@@ -94,11 +94,6 @@
   color: var(--on-surface-retreat);
   font: var(--font-label-small-emphasized);
   text-transform: uppercase;
-}
-
-.description {
-  color: var(--on-surface-retreat);
-  font: var(--font-body-medium);
 }
 
 /* What it decides on, then the decision, one under the other in the panel. */
