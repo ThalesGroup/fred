@@ -1319,8 +1319,6 @@ async def test_runtime_tool_guarantees_match(
 
     store, kpi = _install_recording_kpi_writer()
     engine = _FakeRebacEngine()
-    if outcome == "denied":
-        tool_authority.close()
     executions = 0
 
     async def execute() -> ToolInvocationResult:
@@ -1405,6 +1403,9 @@ async def test_runtime_tool_guarantees_match(
                 lambda req: probe.ainvoke({**req.tool_call, "type": "tool_call"}),
             )
 
+    # Build under live authority, then verify the tool boundary rejects its loss.
+    if outcome == "denied":
+        tool_authority.close()
     expected_exception = {
         "denied": AuthorityLostError,
         "raised": ValueError,

@@ -201,14 +201,14 @@ class _Connection:
     """An ASGI shim between the transport and the app, standing for the server.
 
     It delivers `http.disconnect` on `receive` once `drop()` is called, can hold
-    the client on its first frame until `release()` so the next one waits in
+    the client on a selected frame until `release()` so the next one waits in
     `send`, and records what `on_end` observes the moment the app returns,
     before anything else runs.
     """
 
-    def __init__(self, app: FastAPI, *, hold_first_frame: bool = False) -> None:
+    def __init__(self, app: FastAPI, *, hold_frame: int | None = None) -> None:
         self.app = app
-        self.hold_first_frame = hold_first_frame
+        self.hold_frame = hold_frame
         self.dropped = asyncio.Event()
         self.released = asyncio.Event()
         self.frames: list[bytes] = []
@@ -239,7 +239,7 @@ class _Connection:
         async def _send(message: Message) -> None:
             if message["type"] == "http.response.body" and message.get("body"):
                 self.frames.append(message["body"])
-                if self.hold_first_frame:
+                if self.hold_frame == len(self.frames):
                     await self.released.wait()
             await send(message)
 
@@ -448,8 +448,9 @@ async def test_a_cancelled_request_ends_the_run_and_its_children(
 async def test_a_stream_dropped_after_its_first_frame_ends_with_the_response(
     monkeypatch, tmp_path
 ) -> None:
-    """B: the client reads one frame and leaves while the next waits in `send`,
-    so the disconnect never reaches the stream; the response's end does."""
+    """B: after the attachment preamble, the client reads one executor frame and
+    leaves while the next waits in `send`, so the disconnect never reaches the
+    stream; the response's end does."""
     second_frame = asyncio.Event()
     children: list[asyncio.Task[Any]] = []
     stream_tasks: list[asyncio.Task[Any]] = []
@@ -477,7 +478,7 @@ async def test_a_stream_dropped_after_its_first_frame_ends_with_the_response(
     run_ids = _admitted_run_ids(monkeypatch)
     _executor_runtime(monkeypatch, stream, on_dispose=cleanup)
     streams = _keep_streams(monkeypatch)
-    connection = _Connection(app, hold_first_frame=True)
+    connection = _Connection(app, hold_frame=2)
     async with _serving(connection) as client:
         runtime = _install_delegation()
         connection.on_end = lambda: {
@@ -486,10 +487,14 @@ async def test_a_stream_dropped_after_its_first_frame_ends_with_the_response(
         }
         request = asyncio.ensure_future(_post(client, _MANAGED_TURN))
         await asyncio.wait_for(second_frame.wait(), TIMEOUT)
-        assert len(connection.frames) == 1
+        assert [
+            payload["status"]
+            for frame in connection.frames
+            for payload in _payloads(frame)
+        ] == ["attachments_bound", "working"]
 
-        # The client stays busy on the first frame until the disconnect has
-        # cancelled the response task where it waits, in `send`.
+        # The client stays busy on the executor's first frame until the
+        # disconnect cancels the response task where it waits, in `send`.
         connection.drop()
         await asyncio.wait_for(asyncio.wait(stream_tasks), TIMEOUT)
         assert stream_tasks[0].cancelled()
@@ -501,7 +506,10 @@ async def test_a_stream_dropped_after_its_first_frame_ends_with_the_response(
         assert at_cleanup == {"terminal": True, "child_stopped": True}
         assert children[0].done()
         assert children[0].cancelled()
-        assert [p["kind"] for p in _payloads(response.content)] == ["status"]
+        assert [p["status"] for p in _payloads(response.content)] == [
+            "attachments_bound",
+            "working",
+        ]
         assert len(streams) == 1
 
 
@@ -576,7 +584,7 @@ async def test_a_request_cancelled_while_a_frame_waits_in_send_ends_the_run(
     app = _person_pod(monkeypatch, tmp_path)
     _executor_runtime(monkeypatch, stream)
     streams = _keep_streams(monkeypatch)
-    connection = _Connection(app, hold_first_frame=True)
+    connection = _Connection(app, hold_frame=2)
     async with _serving(connection) as client:
         runtime = _install_delegation()
         request = asyncio.ensure_future(_post(client, _MANAGED_TURN))
@@ -651,7 +659,10 @@ async def test_a_human_pause_ends_the_stream(monkeypatch, tmp_path) -> None:
         response = await asyncio.wait_for(_post(client, _MANAGED_TURN), TIMEOUT)
 
         assert response.status_code == 200
-        assert [p["kind"] for p in _payloads(response.content)] == ["awaiting_human"]
+        payloads = _payloads(response.content)
+        assert [p["kind"] for p in payloads] == ["status", "awaiting_human"]
+        assert payloads[0]["status"] == "attachments_bound"
+        assert payloads[0]["attachment_refs"] == []
         assert len(runtime.records) == 0
 
 
