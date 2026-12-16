@@ -1,3 +1,11 @@
+{{- $configuration := deepCopy .Values.configuration }}
+{{- range $exporter := list "kpi" "temporal" }}
+  {{- $prometheus := dig "observability" $exporter "prometheus" dict $configuration }}
+  {{- if $prometheus.enabled }}
+    {{- $path := printf "observability.%s.prometheus" $exporter }}
+    {{- $_ := set $prometheus "address" (include "knowledge-base.metricsAddress" (dict "path" $path "address" $prometheus.address)) }}
+  {{- end }}
+{{- end }}
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -6,4 +14,4 @@ metadata:
     {{- include "knowledge-base.labels" . | nindent 4 }}
 data:
   configuration.yaml: |
-    {{- toYaml .Values.configuration | nindent 4 }}
+    {{- toYaml $configuration | nindent 4 }}
