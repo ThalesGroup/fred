@@ -10,6 +10,7 @@ from uuid import uuid4
 
 import requests
 from fred_knowledge.artifacts.reader import ArtifactReader, safe_path
+from minio.commonconfig import CopySource
 
 from knowledge_flow_worker.features.manager_processing.client import ManagerClient, ManagerError
 from knowledge_flow_worker.features.manager_processing.contracts import Artifact, Descriptor, Manifest, WriteReceipt
@@ -81,20 +82,40 @@ class Artifacts(ArtifactReader):
             with destination.open("xb") as output:
                 self.read_verified(prefix, artifact, output)
 
-    def publish(self, descriptor: Descriptor, directory: Path, *, chunks: int = 0, vectors: int = 0, rows: int | None = None) -> Manifest:
+    def publish(self, descriptor: Descriptor, directory: Path, *, retained: set[str] | frozenset[str] = frozenset(), chunks: int = 0, vectors: int = 0, rows: int | None = None) -> Manifest:
         files = sorted(path for path in directory.rglob("*") if path.is_file() or path.is_symlink())
-        if len(files) > descriptor.max_artifacts:
+        predecessor = descriptor.predecessor
+        inherited = [a for a in predecessor.manifest.artifacts if a.path in retained] if predecessor else []
+        local_paths = {path.relative_to(directory).as_posix() for path in files}
+        if retained != {a.path for a in inherited} or retained & local_paths or any(not safe_path(a.path) for a in inherited):
+            raise ManagerError("integrity_failure", permanent=True)
+        if len(files) + len(inherited) > descriptor.max_artifacts:
             raise ManagerError("capacity_exceeded", permanent=True)
         artifacts = [describe(path, path.relative_to(directory).as_posix()) for path in files]
-        if sum(a.size for a in artifacts) > descriptor.max_output_bytes:
+        if sum(a.size for a in artifacts + inherited) > descriptor.max_output_bytes:
             raise ManagerError("capacity_exceeded", permanent=True)
         for artifact in artifacts:
             self.put(descriptor, directory / artifact.path, artifact)
-        return Manifest(generation=descriptor.generation, artifacts=artifacts, chunks=chunks, vectors=vectors, rows=rows)
+        for artifact in inherited:
+            if predecessor is None:
+                raise ManagerError("integrity_failure", permanent=True)
+            # Every attempt copies the same immutable source to this path. Local
+            # output collisions are rejected before writes; rewritten paths must
+            # never be retained. Minio handles multipart copies above 5 GiB.
+            with self.writing(descriptor):
+                result = self.client.copy_object(self.bucket, descriptor.output_prefix + artifact.path, CopySource(self.bucket, predecessor.prefix + artifact.path))
+                # Minio may parse an HTTP 200 multipart error without raising.
+                if not result.etag:
+                    raise ManagerError("write_outcome_unknown")
+        # Control Plane verifies all destination bytes before SQL publication.
+        return Manifest(generation=descriptor.generation, artifacts=sorted(artifacts + inherited, key=lambda a: a.path), chunks=chunks, vectors=vectors, rows=rows)
 
-    def restore(self, descriptor: Descriptor, directory: Path):
+    def restore(self, descriptor: Descriptor, directory: Path, *, selected: set[str] | None = None):
         predecessor = descriptor.predecessor
         if predecessor is None:
             raise ManagerError("integrity_failure", permanent=True)
+        if selected is not None and not selected <= {a.path for a in predecessor.manifest.artifacts}:
+            raise ManagerError("integrity_failure", permanent=True)
         for artifact in predecessor.manifest.artifacts:
-            self.read(predecessor.prefix, artifact, directory / artifact.path)
+            if selected is None or artifact.path in selected:
+                self.read(predecessor.prefix, artifact, directory / artifact.path)

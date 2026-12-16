@@ -14,6 +14,7 @@
 
 import logging
 import pathlib
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import Dict, List
 
@@ -24,6 +25,13 @@ from knowledge_flow_worker.core.processors.input.common.base_input_processor imp
 from knowledge_flow_worker.core.processors.output.base_output_processor import BaseOutputProcessor
 
 logger = logging.getLogger(__name__)
+
+PREVIEW_FILENAMES = ("output.md", "table.csv", "output.txt")
+
+
+def select_extracted_index_file(paths: Iterable[pathlib.Path]) -> pathlib.Path | None:
+    """Use the same lexicographic input choice for stored paths and local files."""
+    return min((path for path in paths if path.suffix.lower() in {".md", ".csv", ".duckdb"}), default=None)
 
 
 @dataclass
@@ -112,7 +120,7 @@ class ProcessingPipeline:
         """
         Ensure the input stage produced a non-empty preview file.
         """
-        preview_candidates = ("output.md", "table.csv", "output.txt")
+        preview_candidates = PREVIEW_FILENAMES
         for candidate_name in preview_candidates:
             candidate = output_dir / candidate_name
             if candidate.exists() and candidate.is_file() and candidate.stat().st_size > 0:
@@ -233,10 +241,9 @@ class ProcessingPipeline:
                 output_dir=output_dir,
             )
         else:
-            supported_outputs = sorted(path for path in output_dir.glob("*.*") if path.suffix.lower() in {".md", ".csv", ".duckdb"})
-            if not supported_outputs:
+            file_to_process = select_extracted_index_file(output_dir.glob("*.*"))
+            if file_to_process is None:
                 raise ValueError(f"Output directory {output_dir} does not contain a markdown, csv or duckdb file")
-            file_to_process = supported_outputs[0]
         if file_to_process.suffix.lower() not in [".md", ".csv", ".duckdb"]:
             raise ValueError(f"Output file {file_to_process} is not a markdown, csv or duckdb file")
         if file_to_process.stat().st_size == 0:

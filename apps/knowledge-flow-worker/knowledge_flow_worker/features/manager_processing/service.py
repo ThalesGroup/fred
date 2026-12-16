@@ -18,6 +18,7 @@ from temporalio import activity, exceptions
 
 from knowledge_flow_worker.application_context import EXTENSION_CATEGORY, ApplicationContext
 from knowledge_flow_worker.common.processing_profile_context import processing_profile_scope
+from knowledge_flow_worker.core.processing_pipeline import PREVIEW_FILENAMES, select_extracted_index_file
 from knowledge_flow_worker.features.manager_processing.artifacts import Artifacts
 from knowledge_flow_worker.features.manager_processing.client import ManagerClient, ManagerError, raise_permanent_failure
 from knowledge_flow_worker.features.manager_processing.contracts import Claim, Commit, Descriptor, Failure, FailureCode, Stage, Work, WriteReceipt
@@ -120,7 +121,19 @@ class ManagedIngestionService:
                     raise ManagerError("indexing_failed")
                 metadata.source.retrievable = count > 0 or tabular
             (output / "metadata.json").write_text(metadata.model_dump_json())
-        manifest = self.artifacts.publish(d, output, chunks=count, vectors=count, rows=rows)
+        retained = set()
+        if d.stage == "indexing" and metadata is not None:
+            # This partition depends only on the immutable descriptor, never on
+            # which files happen to exist after a partial or concurrent attempt.
+            selected = self._indexing_inputs()
+            rewritten = {"metadata.json", "chunks.jsonl"}
+            if EXTENSION_CATEGORY.get(Path(d.name).suffix.lower()) == "tabular":
+                rewritten.add("output.md")
+            predecessor = d.predecessor
+            if predecessor is None:
+                raise ManagerError("integrity_failure", permanent=True)
+            retained = {a.path for a in predecessor.manifest.artifacts} - selected - rewritten
+        manifest = self.artifacts.publish(d, output, retained=retained, chunks=count, vectors=count, rows=rows)
         manifest.vector_ordinals = self.vectors.ordinals if self.vectors else []
         with ManagerClient(self.settings) as client:
             client.post(f"/document-processing/{d.work.processing_id}/commit", Commit(work=d.work, stage=d.stage, manifest=manifest))
@@ -129,15 +142,43 @@ class ManagedIngestionService:
         d = self.descriptor
         if metadata.document_uid != str(d.work.document_id) or user.uid != d.actor:
             raise ManagerError("access_changed", permanent=True)
-        if d.size + d.max_output_bytes > self.settings.temporary_bytes:
+        selected = self._indexing_inputs() if d.stage == "indexing" else None
+        needs_original = selected is None or EXTENSION_CATEGORY.get(Path(d.name).suffix.lower()) == "tabular"
+        if (d.size if needs_original else 0) + d.max_output_bytes > self.settings.temporary_bytes:
             raise ManagerError("capacity_exceeded", permanent=True)
-        source = target_dir / "input" / d.name
-        with ManagerClient(self.settings) as client:
-            client.original(d, source)
-        self.artifacts.restore(d, target_dir / "output")
+        if needs_original:
+            with ManagerClient(self.settings) as client:
+                client.original(d, target_dir / "input" / d.name)
+        self.artifacts.restore(d, target_dir / "output", selected=selected)
         if d.stage == "indexing":
             self._read_email_facts(metadata, target_dir / "output")
         return target_dir
+
+    def _indexing_inputs(self) -> set[str]:
+        d = self.descriptor
+        if d.predecessor is None:
+            raise ManagerError("integrity_failure", permanent=True)
+        paths = {Path(a.path) for a in d.predecessor.manifest.artifacts}
+        roots = {path for path in paths if path.parent == Path(".")}
+        selected = {"policy.json"}
+        suffix = Path(d.name).suffix.lower()
+        category = EXTENSION_CATEGORY.get(suffix)
+        if category != "tabular":
+            source = select_extracted_index_file(roots)
+            if source is None:
+                raise ManagerError("integrity_failure", permanent=True)
+            selected.add(source.as_posix())
+            if category != "spreadsheet":
+                preview = next((name for name in PREVIEW_FILENAMES if Path(name) in roots), None)
+                if preview is None:
+                    raise ManagerError("integrity_failure", permanent=True)
+                selected.add(preview)
+            sidecar = "tables.json" if category == "spreadsheet" else "pptx_slide_assets.json"
+            if Path(sidecar) in roots:
+                selected.add(sidecar)
+        if suffix in {".eml", ".msg"} and Path("metadata.json") in roots:
+            selected.add("metadata.json")
+        return selected
 
     def _read_email_facts(self, metadata: DocumentMetadata, output_dir: Path):
         if Path(self.descriptor.name).suffix.lower() not in {".eml", ".msg"}:
@@ -187,7 +228,7 @@ class ManagedIngestionService:
             client.post(f"/document-processing/{d.work.processing_id}/abandon", Failure(work=d.work, stage=d.stage, generation=d.generation, code=code))
 
     def get_preview_file(self, user, metadata, output_dir):
-        for name in ("output.md", "table.csv", "output.txt"):
+        for name in PREVIEW_FILENAMES:
             candidate = output_dir / name
             if candidate.is_file():
                 return candidate
