@@ -106,6 +106,10 @@ export function WordTemplatePlatformPanel({ capability, canManage }: CapabilityP
     blocked.map(({ asset, message }) => [asset.asset_id, t("capability.word_template.preparation.blocked." + message)]),
   );
   const candidateLabels = platformTemplateLabels(candidate?.assets ?? [], candidate?.public_config);
+  const candidateName = (asset: PreparationAsset, index: number) =>
+    candidateLabels[index] === labelOf(asset.filename)
+      ? asset.filename
+      : `${candidateLabels[index]} (${asset.filename})`;
   const busy = uploading || retryState.isLoading || resetState.isLoading;
   const original: LibraryDraft = {
     retained: active?.assets ?? [],
@@ -263,11 +267,7 @@ export function WordTemplatePlatformPanel({ capability, canManage }: CapabilityP
                 {candidate.assets?.map((asset, index) => (
                   <Chip
                     key={`${asset.filename}-${index}`}
-                    label={
-                      candidateLabels[index] === labelOf(asset.filename)
-                        ? asset.filename
-                        : `${candidateLabels[index]} (${asset.filename})`
-                    }
+                    label={candidateName(asset, index)}
                     leading={<Icon category="outlined" type="description" />}
                   />
                 ))}
@@ -279,11 +279,14 @@ export function WordTemplatePlatformPanel({ capability, canManage }: CapabilityP
                 {candidate.state === "pending" || candidate.state === "running" ? <Spinner size={16} /> : null}
                 {blocked.length ? (
                   <>
-                    {blocked.map(({ asset }) => (
-                      <span className={styles.blockedReason} key={asset.asset_id}>
-                        <strong>{asset.filename}</strong> - {reasons.get(asset.asset_id)}
-                      </span>
-                    ))}
+                    {candidate.assets?.map(
+                      (asset, index) =>
+                        reasons.has(asset.asset_id) && (
+                          <span className={styles.blockedReason} key={asset.asset_id}>
+                            <strong>{candidateName(asset, index)}</strong> - {reasons.get(asset.asset_id)}
+                          </span>
+                        ),
+                    )}
                     {t(K + ".candidate.blocked")}
                   </>
                 ) : (

@@ -345,6 +345,7 @@ export function AgentFormBody({
         runtimeId={selectedTemplate?.source_runtime_id}
         configFields={capability.config_fields ?? []}
         configValues={capabilityConfigValues[capability.id] ?? {}}
+        savedConfigValues={editInstance?.capability_config?.[capability.id]?.config}
         disabled={isSubmitting}
         lockedFieldKey={capability.id === CAP_DOCUMENT_ACCESS ? lockedDocumentSource : undefined}
         teamId={teamId}

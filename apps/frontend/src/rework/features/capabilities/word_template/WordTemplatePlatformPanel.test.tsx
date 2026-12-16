@@ -302,8 +302,9 @@ describe("WordTemplatePlatformPanel", () => {
         state: "failed",
         assets: [
           { asset_id: "b", filename: "B.docx" },
-          { asset_id: "c", filename: "C.docx" },
+          { asset_id: "c", filename: "B.docx" },
         ],
+        public_config: { template_labels: ["First", "Second"] },
         blocked_assets: [
           { asset_id: "b", notice: { kind: "output_filtered" } },
           { asset_id: "c", notice: { kind: "prompt_blocked" } },
@@ -313,8 +314,12 @@ describe("WordTemplatePlatformPanel", () => {
     render(false);
     expect(container.textContent).not.toContain("B.docx");
     render();
-    expect(container.textContent).toContain("B.docx - capability.word_template.preparation.blocked.output_filtered");
-    expect(container.textContent).toContain("C.docx - capability.word_template.preparation.blocked.prompt_blocked");
+    expect(container.textContent).toContain(
+      "First (B.docx) - capability.word_template.preparation.blocked.output_filtered",
+    );
+    expect(container.textContent).toContain(
+      "Second (B.docx) - capability.word_template.preparation.blocked.prompt_blocked",
+    );
     expect(container.textContent).not.toContain("capability.word_template.platform.retry");
   });
 

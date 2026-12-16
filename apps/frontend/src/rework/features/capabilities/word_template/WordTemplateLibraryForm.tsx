@@ -43,6 +43,7 @@ import { WordTemplatePreparationStatus } from "./WordTemplatePreparationStatus";
 export function WordTemplateLibraryForm({
   disabled,
   configValues,
+  savedConfigValues,
   onConfigChange,
   assetFiles,
   onAssetFileChange,
@@ -73,8 +74,10 @@ export function WordTemplateLibraryForm({
   );
   const status = query.currentData?.items.find((item) => item.capability_id === "word_template");
   const blocked = blockedTemplates(status);
-  // Match saved originals once by identity, even after a sibling is removed or renamed.
-  const [savedEntries] = useState(entries);
+  // Simple/advanced switches remount this widget after pending removals.
+  const [savedEntries] = useState(() =>
+    savedConfigValues ? readTemplateLibrary(savedConfigValues.template_library) : entries,
+  );
   const reasons = new Map<string, string>();
   for (const { asset, message, occurrence } of blocked) {
     const matches = savedEntries.filter((entry) => entry.sha256 === asset.sha256);

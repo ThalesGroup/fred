@@ -55,7 +55,7 @@ const existing = {
   filename: "Original_template.docx",
   parts_summary: { kept: true },
 };
-function render(library: unknown[] = [existing], assetFiles: Record<string, File[]> = {}) {
+function render(library: unknown[] = [existing], assetFiles: Record<string, File[]> = {}, savedLibrary?: unknown[]) {
   act(() =>
     root.render(
       <WordTemplateLibraryForm
@@ -63,6 +63,7 @@ function render(library: unknown[] = [existing], assetFiles: Record<string, File
         runtimeId="runtime"
         disabled={false}
         configValues={{ template_library: library }}
+        savedConfigValues={savedLibrary ? { template_library: savedLibrary } : undefined}
         assetFiles={assetFiles}
         onConfigChange={h.configChange}
         onAssetFileChange={h.assetChange}
@@ -121,6 +122,27 @@ describe("WordTemplateLibraryForm", () => {
     render([good]);
     expect(h.blockingChange).toHaveBeenLastCalledWith(null);
     expect(container.textContent).not.toContain("dataProtection");
+  });
+
+  it("does not move the rejected file's reason to an identical sibling after a view switch", () => {
+    const good = { ...existing, sha256: "a" };
+    const bad = { ...good, template_key: "key-b", label: "Other" };
+    h.preparations.mockReturnValue({
+      currentData: {
+        items: [
+          {
+            capability_id: "word_template",
+            state: "failed",
+            assets: ["a", "b"].map((asset_id) => ({ asset_id, filename: good.filename, sha256: "a" })),
+            blocked_assets: [{ asset_id: "a", notice: { kind: "prompt_blocked" } }],
+          },
+        ],
+      },
+    });
+    // The rejected first row was removed before this widget mounted.
+    render([bad], {}, [good, bad]);
+    expect(container.textContent).not.toContain("blocked.prompt_blocked");
+    expect(h.blockingChange).toHaveBeenLastCalledWith(null);
   });
 
   it("keeps the right reason on each blocked row until every rejected original is removed", () => {
