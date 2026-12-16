@@ -318,3 +318,52 @@ async def test_child_artifact_collection_handles_bounded_fanout() -> None:
     finals = [event for event in result if isinstance(event, FinalRuntimeEvent)]
     assert len(finals) == 1
     assert len(finals[0].sources) == 64
+
+
+@pytest.mark.asyncio
+async def test_child_wiki_page_source_survives_subgraph_merge() -> None:
+    wiki_hit = VectorSearchHit(
+        type="wiki_page",
+        uid="ops-runbook",
+        title="Ops Runbook",
+        content="Restart the service with...",
+        score=1.0,
+        preview_url="/team/team-alpha/wiki/ops-runbook",
+    )
+    agent = _ScriptedAgent(
+        [
+            (
+                ("task:wiki",),
+                "updates",
+                {
+                    "tools": {
+                        "messages": [
+                            _tool_result("child-wiki-1", sources=(wiki_hit,)),
+                            _tool_result("child-wiki-2", sources=(wiki_hit,)),
+                        ]
+                    }
+                },
+            ),
+            ("updates", {"model": {"messages": [AIMessage(content="Done")]}}),
+        ]
+    )
+    executor = _TransportBackedReActExecutor(
+        compiled_agent=cast(Any, agent),
+        binding=binding(),
+        services=RuntimeServices(),
+        runtime_class_name="DeepAgentRuntime",
+        collect_subgraph_artifacts=True,
+    )
+    events = [
+        event
+        async for event in executor.stream(
+            ReActInput(
+                messages=(ReActMessage(role=ReActMessageRole.USER, content="runbook"),)
+            ),
+            ExecutionConfig(session_id="wiki-child"),
+        )
+    ]
+
+    finals = [event for event in events if isinstance(event, FinalRuntimeEvent)]
+    assert len(finals) == 1
+    assert finals[0].sources == (wiki_hit,)

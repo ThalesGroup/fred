@@ -23,7 +23,8 @@ import fr from "src/locales/fr/translation.json";
 import type { VectorSearchHit } from "src/slices/runtime/runtimeOpenApi";
 import { SourceDetailModal } from "./SourceDetailModal";
 
-vi.mock("src/common/config", () => ({ getConfig: () => ({ frontend_basename: "" }) }));
+const configState = { frontend_basename: "" };
+vi.mock("src/common/config", () => ({ getConfig: () => configState }));
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -31,6 +32,7 @@ let container: HTMLDivElement;
 let root: Root;
 
 afterEach(() => {
+  configState.frontend_basename = "";
   act(() => root.unmount());
   container.remove();
 });
@@ -130,4 +132,40 @@ it.each([
   expect(details).toContain("Repository");
   expect(details).toContain(source.repository);
   expect(details).not.toContain("Pièce jointe");
+});
+
+it("links wiki_page sources to their team wiki route with basename", async () => {
+  configState.frontend_basename = "/fred/";
+  await renderSource(
+    {
+      type: "wiki_page",
+      uid: "architecture-overview",
+      title: "Architecture Overview",
+      content: "Service layout",
+      preview_url: "/team/team-1/wiki/architecture-overview",
+    },
+    "en",
+  );
+  const link = document.querySelector('[role="dialog"] a');
+  expect(link?.getAttribute("href")).toBe("/fred/team/team-1/wiki/architecture-overview");
+});
+
+it("omits the link for wiki_page sources without a preview_url", async () => {
+  await renderSource(
+    {
+      type: "wiki_page",
+      uid: "architecture-overview",
+      title: "Architecture Overview",
+      preview_url: null,
+    },
+    "en",
+  );
+  expect(document.querySelector('[role="dialog"] a')).toBeNull();
+});
+
+it("keeps linking non-wiki sources to the document viewer", async () => {
+  configState.frontend_basename = "/fred";
+  await renderSource({ uid: "doc-1", title: "Discovery log" }, "en");
+  const link = document.querySelector('[role="dialog"] a');
+  expect(link?.getAttribute("href")).toBe("/fred/documents/doc-1?title=Discovery+log");
 });
