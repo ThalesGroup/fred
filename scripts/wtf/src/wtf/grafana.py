@@ -176,6 +176,7 @@ class Grafana:
             try:
                 self.terminal.put_nowait(chunk)
             except Full:
+                # Drop the terminal copy if its reader stalls. Keep collecting logs below.
                 pass
             pending.extend(chunk)
             while pending:
@@ -288,4 +289,5 @@ class Grafana:
             try:
                 await asyncio.wait_for(self.closing.wait(), timeout=0.25)
             except TimeoutError:
+                # Recheck heartbeats and retry deadlines even when the stream is idle.
                 pass

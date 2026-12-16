@@ -46,10 +46,14 @@ class TaskRunnerTest(unittest.TestCase):
                 "command": sys.executable,
                 "args": [
                     "-c",
-                    "import pathlib,subprocess,sys,time\n"
-                    "while not pathlib.Path('worker.pid').is_file(): time.sleep(0.01)\n"
-                    "subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])\n"
-                    "raise SystemExit(17)",
+                    "\n".join(
+                        (
+                            "import pathlib,subprocess,sys,time",
+                            "while not pathlib.Path('worker.pid').is_file(): time.sleep(0.01)",
+                            "subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])",
+                            "raise SystemExit(17)",
+                        )
+                    ),
                 ],
             },
         ]
@@ -58,15 +62,19 @@ class TaskRunnerTest(unittest.TestCase):
             [
                 sys.executable,
                 "-c",
-                "import click\n"
-                "from pathlib import Path\n"
-                "from wtf.task_runner import read_tasks, run_tasks\n"
-                "root = Path.cwd()\n"
-                "try:\n"
-                f"    run_tasks(root, read_tasks(root), 'all', grafana_ports={(1, 3002) if grafana else None!r})\n"
-                "except click.ClickException as error:\n"
-                "    error.show()\n"
-                "    raise SystemExit(error.exit_code)\n",
+                "\n".join(
+                    (
+                        "import click",
+                        "from pathlib import Path",
+                        "from wtf.task_runner import read_tasks, run_tasks",
+                        "root = Path.cwd()",
+                        "try:",
+                        f"    run_tasks(root, read_tasks(root), 'all', grafana_ports={(1, 3002) if grafana else None!r})",
+                        "except click.ClickException as error:",
+                        "    error.show()",
+                        "    raise SystemExit(error.exit_code)",
+                    )
+                ),
             ],
             cwd=root,
             stdout=subprocess.PIPE,
