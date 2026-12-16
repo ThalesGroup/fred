@@ -187,9 +187,12 @@
 }
 
 /* The graph, scrolling the selected card into sight. */
+/* Right under what sits above it, without the column's gap: scrolled, the graph
+   runs up to the card's edge. The strip's own padding keeps the room at rest. */
 .stage {
   position: relative;
   flex: 1 0 320px;
+  margin-top: calc(-1 * var(--spacing-m));
   min-width: 0;
 }
 
