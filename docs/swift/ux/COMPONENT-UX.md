@@ -1589,7 +1589,8 @@ settings".
   reason.
 - **Image library card** (`PptBuilderPlatformImages`). Capability managers see
   the active ZIP and its catalogue. A separate replacement card shows the
-  candidate's state and ignored-file report. Discarding the replacement keeps
+  candidate's state and ignored-file report; a whole-library failure shows its
+  translated `error_code`, the English detail as a tooltip. Discarding the replacement keeps
   the active library; removing the active library asks first
   (`ConfirmationDialog`, critical). The cards use `GET/PUT/DELETE
   /platform/images` and require shared preparation.

@@ -944,6 +944,10 @@
         "staged": "{{name}} sera préparé à l'enregistrement.",
         "preparing": "Préparation des images en cours…",
         "failed": "La préparation des images a échoué.",
+        "errors": {
+          "unreadable_zip": "Le fichier n'est pas une archive ZIP lisible.",
+          "no_usable_image": "Le ZIP ne contient aucune image JPEG, PNG, SVG, WebP ou GIF utilisable."
+        },
         "count_one": "{{count}} image disponible",
         "count_other": "{{count}} images disponibles",
         "rejected_one": "{{count}} fichier ignoré",

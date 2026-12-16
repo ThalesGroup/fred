@@ -1497,7 +1497,7 @@ def build_search_images_tool(library: ImageLibrary) -> BaseTool:
         found = search_library(images, query)
         if not found:
             return (
-                f"No image matches '{query}'. Try other words, in French or English, or "
+                f"No image matches '{query}'. Try other English words, or "
                 "build without this image; never make up an image id. In your final "
                 f"answer, tell the user the image library has no image of '{query}'."
             )
@@ -1531,8 +1531,8 @@ def build_search_images_tool(library: ImageLibrary) -> BaseTool:
         description=(
             "Search the image library of the presentation (pictograms, logos, pictures). "
             "Before building, call it whenever a slide would be clearer with a picture, "
-            "describing what you need in a few words (e.g. 'belgian flag', 'cadenas "
-            "sécurité'). Returns the best matches as a JSON list of {id, name, "
+            "describing what you need in a few English words, whatever the language of "
+            "the conversation (e.g. 'belgian flag', 'security padlock'). Returns the best matches as a JSON list of {id, name, "
             "description}; pass an id as an image value in build_presentation. Use only "
             "ids it returned: when none fits, build without that image or ask the user."
         ),

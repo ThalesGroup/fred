@@ -55,7 +55,9 @@ and are ignored by the previous version.
 ## Limitations
 
 Without a vision model, images are searched by their file name only, like the
-images still undescribed when the 15-minute budget runs out. SVG sources are
+images still undescribed when the 15-minute budget runs out. The agent
+searches with English words; a picture matches on whole words (or their
+plural) and must score at least half of the best match. SVG sources are
 sanitised (no script, embedded or external image) and rasterised to fit within
 1,024 pixels. The ZIP can be up to 64 MiB. An agent's PPTX and ZIP share the
 existing 64 MiB total preparation limit.

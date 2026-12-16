@@ -133,8 +133,8 @@ function ImageLibrary({
           <Spinner size={16} /> {t(`${K}.preparing`)}
         </p>
       ) : library?.state === "failed" ? (
-        <p className={styles.error} role="alert">
-          {t(`${K}.failed`)} {library.error}
+        <p className={styles.error} role="alert" title={library.error ?? undefined}>
+          {t(`${K}.failed`)} {library.error_code ? t(`${K}.errors.${library.error_code}`) : library.error}
         </p>
       ) : null}
       {images.length > 0 && (

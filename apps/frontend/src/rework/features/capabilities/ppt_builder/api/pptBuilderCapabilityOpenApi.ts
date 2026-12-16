@@ -220,7 +220,10 @@ export type ImageLibraryResponse = {
   images?: LibraryImage[];
   rejected?: RejectedImage[];
   rejected_count?: number;
+  /** The detail, in English. */
   error?: string | null;
+  /** Why the whole library failed, for the UI to translate. */
+  error_code?: ("unreadable_zip" | "no_usable_image") | null;
   preparation_id?: string | null;
   state?: string | null;
   filename?: string | null;
@@ -229,7 +232,10 @@ export type ImageLibraryResponseRead = {
   images?: LibraryImageRead[];
   rejected?: RejectedImage[];
   rejected_count?: number;
+  /** The detail, in English. */
   error?: string | null;
+  /** Why the whole library failed, for the UI to translate. */
+  error_code?: ("unreadable_zip" | "no_usable_image") | null;
   preparation_id?: string | null;
   state?: string | null;
   filename?: string | null;

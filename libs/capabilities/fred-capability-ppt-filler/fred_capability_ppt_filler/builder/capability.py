@@ -1580,11 +1580,13 @@ class PptBuilderCapability(
         try:
             catalog, packs = await asyncio.to_thread(prepare_image_library, content)
         except UnreadableImageLibraryError as exc:
-            catalog, packs = ImageCatalog(error=str(exc)), {}
+            catalog = ImageCatalog(error=str(exc), error_code="unreadable_zip")
+            packs = {}
         if not catalog.images and catalog.error is None:
             catalog.error = (
                 "The image library holds no usable JPEG, PNG, SVG, WebP or GIF image"
             )
+            catalog.error_code = "no_usable_image"
         described = 0
         vision = ctx.vision
         if (

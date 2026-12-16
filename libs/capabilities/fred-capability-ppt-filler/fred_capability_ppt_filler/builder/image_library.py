@@ -101,6 +101,9 @@ DESCRIBE_BUDGET_SECONDS = 900.0
 _DESCRIBE_SIDE = 512
 # Libraries hold colour variants of one pictogram: room for several pictograms.
 MAX_SEARCH_RESULTS = 10
+# A result must score at least this share of the best one: a picture matching
+# only a side word ("home" for "home office") is left out.
+MIN_SCORE_RATIO = 0.5
 _DESCRIBE_PROMPT = (
     "Describe this picture so it can be found by a slide-deck image search. Its file "
     "name is '{path}'. Answer with JSON only: {{\"description\": one short English "
@@ -166,11 +169,18 @@ class UnreadableImageLibraryError(ValueError):
     """The ZIP could not be opened."""
 
 
+LibraryErrorCode = Literal["unreadable_zip", "no_usable_image"]
+
+
 class ImageCatalog(BaseModel):
     images: List[LibraryImage] = Field(default_factory=list)
     rejected: List[RejectedImage] = Field(default_factory=list)
     rejected_count: int = 0
-    error: Optional[str] = None
+    error: Optional[str] = Field(default=None, description="The detail, in English.")
+    error_code: Optional[LibraryErrorCode] = Field(
+        default=None,
+        description="Why the whole library failed, for the UI to translate.",
+    )
 
 
 def _readable(name: str) -> Optional[Tuple[str, str]]:
@@ -531,7 +541,7 @@ async def describe_images(
     return sum(results)
 
 
-# Short words that match too much as substrings ("de" in "drapeau").
+# Words that would match almost every picture.
 _STOPWORDS = frozenset(
     "a an and de des du en et for la le les of on the to un une with pour avec sur".split()
 )
@@ -548,41 +558,52 @@ def _words(query: str) -> List[str]:
     return [w for w in _folded(query).split() if w not in _STOPWORDS]
 
 
-def _text(image: LibraryImage) -> str:
-    return " ".join(
-        (
-            _folded(image.path),
-            _folded(" ".join(image.keywords)),
-            _folded(image.description or ""),
-        )
+def _tokens(text: str) -> frozenset[str]:
+    return frozenset(_folded(text).split())
+
+
+def _hit(word: str, tokens: frozenset[str]) -> bool:
+    """A whole word, singular or plural: 'car' matches 'cars', never 'carte'."""
+    return (
+        word in tokens
+        or word + "s" in tokens
+        or (len(word) > 3 and word.endswith("s") and word[:-1] in tokens)
     )
 
 
 def unmatched_words(image: LibraryImage, query: str) -> List[str]:
     """The query's words this image does not match."""
-    text = _text(image)
-    return [w for w in _words(query) if w not in text]
+    tokens = _tokens(
+        f"{image.path} {' '.join(image.keywords)} {image.description or ''}"
+    )
+    return [w for w in _words(query) if not _hit(w, tokens)]
 
 
 def search(
     images: List[LibraryImage], query: str, limit: int = MAX_SEARCH_RESULTS
 ) -> List[LibraryImage]:
-    """The best matches of the query's words: the name and the keywords weigh
-    more than the description; no match at all gives an empty list."""
+    """The best matches of the query's whole words: the name and the keywords
+    weigh more than the description, and a result scores at least
+    MIN_SCORE_RATIO of the best one; no match at all gives an empty list."""
     words = _words(query)
     if not words:
         return []
     scored: List[Tuple[int, int, LibraryImage]] = []
     for index, image in enumerate(images):
-        name = _folded(image.path)
-        keywords = _folded(" ".join(image.keywords))
-        description = _folded(image.description or "")
+        name = _tokens(image.path)
+        keywords = _tokens(" ".join(image.keywords))
+        description = _tokens(image.description or "")
         score = sum(
-            3 * (w in name) + 2 * (w in keywords) + (w in description) for w in words
+            3 * _hit(w, name) + 2 * _hit(w, keywords) + _hit(w, description)
+            for w in words
         )
         if score:
             scored.append((-score, index, image))
-    return [image for _, _, image in sorted(scored)[:limit]]
+    if not scored:
+        return []
+    scored.sort()
+    floor = -scored[0][0] * MIN_SCORE_RATIO
+    return [image for score, _, image in scored[:limit] if -score >= floor]
 
 
 class ImageLibrary:

@@ -193,7 +193,20 @@ async def test_platform_rejection_keeps_the_ignored_file_report():
     )
     catalog = ImageCatalog.model_validate_json(artifacts.data[result.reference])
     assert [entry.name for entry in catalog.rejected] == ["notes.txt"]
+    assert catalog.error_code == "no_usable_image"
     assert list(artifacts.data) == [result.reference]
+
+
+@pytest.mark.asyncio
+async def test_an_unreadable_platform_zip_reports_a_translatable_code():
+    work, assets = _work(b"not a zip")
+    artifacts = _Artifacts()
+    result = await PptBuilderCapability().prepare(
+        PreparationContext(work=work, assets=assets, artifacts=artifacts)
+    )
+    assert result.failure_detail
+    catalog = ImageCatalog.model_validate_json(artifacts.data[result.reference])
+    assert catalog.error_code == "unreadable_zip"
 
 
 @pytest.mark.asyncio
@@ -336,12 +349,30 @@ def test_search_ranks_the_name_first_and_ignores_short_words():
             path="x", member="3", width=1, height=1, keywords=["drapeau", "belge"]
         ),
     ]
-    assert [i.path for i in search(images, "flag of belgium")] == [
-        "flags/belgium",
-        "other",
-    ]
+    assert [i.path for i in search(images, "flag of belgium")] == ["flags/belgium"]
+    assert [i.path for i in search(images[:1], "flag")] == ["other"]
     assert [i.path for i in search(images, "le drapeau belge")] == ["x"]
     assert search(images, "de la") == []
+
+
+def test_search_matches_whole_words_and_plurals_only():
+    images = [
+        LibraryImage(path="maps/carte", member="1", width=1, height=1),
+        LibraryImage(path="icons/cars", member="2", width=1, height=1),
+    ]
+    assert [i.path for i in search(images, "car")] == ["icons/cars"]
+
+
+def test_search_drops_results_far_below_the_best_match():
+    images = [
+        LibraryImage(path="home office", member="1", width=1, height=1),
+        LibraryImage(path="office chair", member="2", width=1, height=1),
+        LibraryImage(path="x", member="3", width=1, height=1, description="home"),
+    ]
+    assert [i.path for i in search(images, "home office")] == [
+        "home office",
+        "office chair",
+    ]
 
 
 @pytest.mark.asyncio

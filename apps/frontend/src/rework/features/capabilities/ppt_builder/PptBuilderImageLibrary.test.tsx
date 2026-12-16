@@ -90,6 +90,8 @@ it("discards the failed replacement while presenting the active library separate
       preparation_id: "candidate",
       filename: "replacement.zip",
       state: "failed",
+      error: "The image library holds no usable image",
+      error_code: "no_usable_image",
       rejected: [{ name: "broken.png", code: "not_an_image", reason: "unreadable" }],
     },
   };
@@ -97,6 +99,8 @@ it("discards the failed replacement while presenting the active library separate
   expect(host.textContent).toContain("active.zip");
   expect(host.textContent).toContain("replacement.zip");
   expect(host.textContent).toContain(`${K}.reasons.not_an_image`);
+  expect(host.textContent).toContain(`${K}.errors.no_usable_image`);
+  expect(host.textContent).not.toContain("holds no usable image");
   const discard = host.querySelector<HTMLButtonElement>(`[aria-label="${K}.discardReplacement"]`);
   expect(discard).not.toBeNull();
   await act(() => discard?.click());

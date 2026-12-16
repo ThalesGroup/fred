@@ -944,6 +944,10 @@
         "staged": "{{name}} will be prepared when you save.",
         "preparing": "Preparing the images…",
         "failed": "Preparing the images failed.",
+        "errors": {
+          "unreadable_zip": "The file is not a readable ZIP archive.",
+          "no_usable_image": "The ZIP holds no usable JPEG, PNG, SVG, WebP or GIF image."
+        },
         "count_one": "{{count}} image available",
         "count_other": "{{count}} images available",
         "rejected_one": "{{count}} file ignored",
