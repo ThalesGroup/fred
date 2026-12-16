@@ -5062,7 +5062,8 @@ export type AgentActionStatus = "proposed" | "executing" | "done" | "failed" | "
 export type AgentActionView = {
   /** The agent that proposed it, named as it was then. */
   agent_name: string;
-  /** Whether accepting again retries a failed execution. */
+  /** Whether accepting again retries a failed execution: only after a transient failure
+    (work under way, a transfer cut short); any other failure is final. */
   can_retry: boolean;
   /** After it, an undecided proposal is expired and a failed one cannot be retried. */
   expires_at: string;

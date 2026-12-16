@@ -210,10 +210,13 @@ le nom avant d'accepter. Un
 document supprimé disparaît de l'espace et de la recherche, comme si vous
 l'aviez supprimé vous-même.
 
-Si l'action échoue, par exemple parce que l'espace est plein, la carte dit
-pourquoi et reste ouverte : **Réessayer** relance la même action. Si le
-document ou le dossier a changé depuis la proposition de l'agent, rien n'est
-fait : redemandez à l'agent. Une carte sans réponse expire au bout de sept
+Si l'action échoue pour un moment, par exemple parce que le document est en
+cours d'analyse, la carte dit pourquoi et reste ouverte : **Réessayer** relance
+la même action. Si elle ne peut pas aboutir, par exemple parce que le dossier
+n'existe plus, que vous ne pouvez plus modifier l'espace ou que l'agent n'a
+jamais rédigé le document, la carte dit pourquoi et se ferme : l'agent en est
+informé et poursuit. Si le document ou le dossier a changé depuis la
+proposition de l'agent, rien n'est fait : redemandez à l'agent. Une carte sans réponse expire au bout de sept
 jours, sans rien changer. Une carte qui ne peut plus agir, parce qu'elle est
 faite, refusée, expirée ou en échec définitif, propose seulement **Fermer**.
 

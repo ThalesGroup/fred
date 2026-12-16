@@ -30,7 +30,7 @@ use crate::{
 };
 
 /// At most this many executions of one proposal; the schema holds the same bound.
-const ATTEMPTS: i16 = 20;
+pub(super) const ATTEMPTS: i16 = 20;
 
 fn conflict(code: &'static str, detail: &'static str) -> AppError {
     AppError::problem(StatusCode::CONFLICT, code, detail)
@@ -269,12 +269,14 @@ pub(super) async fn reconcile(state: &AppState, row: Row) -> AppResult<Row> {
 fn acceptable(row: &Row) -> AppResult<bool> {
     match row.status {
         Status::Done => Ok(false),
-        Status::Proposed | Status::Failed if !row.expired => Ok(true),
-        Status::Proposed | Status::Failed => Err(conflict(
+        Status::Proposed | Status::Failed if row.expired => Err(conflict(
             "agent_action_expired",
             "This request has expired: nothing changed",
         )),
-        Status::Refused | Status::Abandoned => Err(conflict(
+        Status::Proposed => Ok(true),
+        // A final failure would fail the same way: it closes the proposal.
+        Status::Failed if row.retryable() => Ok(true),
+        Status::Failed | Status::Refused | Status::Abandoned => Err(conflict(
             "agent_action_closed",
             "This request was closed without being carried out",
         )),

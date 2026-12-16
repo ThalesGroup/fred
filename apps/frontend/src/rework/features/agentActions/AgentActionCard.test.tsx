@@ -170,21 +170,34 @@ it("says which process deliverables a deletion leaves with no linked document", 
   }
 });
 
-it("accepts through Control Plane, and keeps the card open with the reason when it fails", async () => {
+it("accepts through Control Plane, and keeps the card open with the reason when it fails for now", async () => {
   await render(copy);
   expect(await decide!("proceed", true)).toBe(true);
   state.accept.mockReturnValueOnce(resolved({ ...copy, status: "done" }));
   expect(await decide!("proceed")).toBe(true);
   expect(state.accept).toHaveBeenCalledWith({ id: "action-1" });
   state.accept.mockReturnValueOnce(
-    resolved({ ...copy, status: "failed", can_retry: true, failure: { code: "forbidden", message: "" } }),
+    resolved({ ...copy, status: "failed", can_retry: true, failure: { code: "processing_active", message: "" } }),
   );
   let accepted = true;
   await act(async () => {
     accepted = await decide!("proceed");
   });
   expect(accepted).toBe(false);
-  expect(container.querySelector('[role="alert"]')?.textContent).toBe("rework.writeFailure.forbidden(agent)");
+  expect(container.querySelector('[role="alert"]')?.textContent).toBe("rework.writeFailure.processing_active(agent)");
+});
+
+it("answers the card when an acceptance fails for good, so the agent reads the failure", async () => {
+  await render(copy);
+  state.accept.mockReturnValueOnce(
+    resolved({ ...copy, status: "failed", can_retry: false, failure: { code: "not_found", message: "" } }),
+  );
+  let accepted = false;
+  await act(async () => {
+    accepted = await decide!("proceed");
+  });
+  expect(accepted).toBe(true);
+  expect(container.querySelector('[role="alert"]')).toBeNull();
 });
 
 it("refuses, and treats an action already done or gone as nothing left to refuse", async () => {

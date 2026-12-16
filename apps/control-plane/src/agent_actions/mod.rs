@@ -371,7 +371,8 @@ pub struct AgentActionView {
     pub preview: AgentActionPreview,
     pub result: Option<AgentActionResult>,
     pub failure: Option<AgentActionFailure>,
-    /// Whether accepting again retries a failed execution.
+    /// Whether accepting again retries a failed execution: only after a transient failure
+    /// (work under way, a transfer cut short); any other failure is final.
     pub can_retry: bool,
 }
 
@@ -416,12 +417,35 @@ impl Row {
                 code: code.clone(),
                 message: self.error_message.clone().unwrap_or_default(),
             }),
-            // A version proposed on content replaced since fails the same way every time.
-            can_retry: status == AgentActionStatus::Failed
-                && !self.expired
-                && self.error_code.as_deref() != Some("content_changed"),
+            can_retry: self.retryable(),
         }
     }
+
+    /// Whether accepting again may carry out a failed execution: only after a transient
+    /// failure, before its expiry and within its attempts. Any other failure is final: it
+    /// would fail the same way, so the run resumes and the agent reads it.
+    fn retryable(&self) -> bool {
+        self.status == Status::Failed
+            && !self.expired
+            && self.attempt < execute::ATTEMPTS
+            && self.error_code.as_deref().is_some_and(transient)
+    }
+}
+
+/// Failures of work under way, or of a transfer cut short, that a later attempt may
+/// overcome.
+fn transient(code: &str) -> bool {
+    busy(code).is_some()
+        || matches!(
+            code,
+            "conflict"
+                | "corpus_reindex_running"
+                | "interrupted"
+                | "upload_in_progress"
+                | "upload_interrupted"
+                | "upload_pending"
+                | "upload_timeout"
+        )
 }
 
 /// A call of a proposing tool: its conversation, its invocation and its raw input.

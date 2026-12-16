@@ -191,10 +191,12 @@ On a deletion card, the **Delete** button is red: check the name before you
 accept. A deleted document disappears from the space and from search, as if you
 had deleted it yourself.
 
-If the action fails, for example because the space is full, the card says why
-and stays open: **Try again** runs the same action again. If the document or
-folder changed since the agent proposed it, nothing is done: ask the agent
-again. A card left unanswered expires after seven days, without changing
+If the action fails for a moment, for example because the document is being
+analysed, the card says why and stays open: **Try again** runs the same action
+again. If it cannot succeed, for example because the folder is gone, you can no
+longer edit the space, or the agent never wrote the document, the card says why
+and closes: the agent is told and carries on. If the document or folder changed
+since the agent proposed it, nothing is done: ask the agent again. A card left unanswered expires after seven days, without changing
 anything. A card that can no longer act, because it is done, refused, expired or
 failed for good, only offers **Close**.
 

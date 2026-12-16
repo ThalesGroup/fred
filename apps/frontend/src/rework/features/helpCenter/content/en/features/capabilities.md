@@ -218,7 +218,8 @@ folder.
 move or deletion, a card shows you the action, the name of the document or folder,
 the folder it is in and the space. **Save**, **Create**, **Add version**,
 **Rename**, **Move** or **Delete** does it with your rights; **Refuse** changes nothing. One card covers
-one action; if it fails, **Try again** runs it again.
+one action; if it fails for a moment, **Try again** runs it again, otherwise it
+closes and the agent is told why.
 
 **Where drafts live** — a document the agent is writing stays in the
 conversation, visible in the **Files** panel, until someone saves it. You can

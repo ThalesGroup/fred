@@ -240,8 +240,8 @@ nom du document ou du dossier, le dossier où il se trouve et l'espace.
 **Enregistrer**, **Créer**, **Ajouter la version**, **Renommer**, **Déplacer** ou
 **Supprimer**
 le fait avec vos droits ; **Refuser** ne change
-rien. Une carte correspond à une seule action ; si elle échoue, **Réessayer**
-la relance.
+rien. Une carte correspond à une seule action ; si elle échoue pour un moment,
+**Réessayer** la relance, sinon elle se ferme et l'agent apprend pourquoi.
 
 **Où sont les brouillons** — un document que l'agent rédige reste dans la
 conversation, visible dans le panneau **Fichiers**, tant que personne ne

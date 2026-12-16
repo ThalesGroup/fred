@@ -5,8 +5,9 @@
 // conversation, read from Control Plane, which resolved its space, folder and
 // source when it was proposed. Accepting asks Control Plane to carry out the
 // stored request with the person's own rights; refusing changes nothing. A
-// failure keeps the card open, and accepting again retries it. A card that can
-// only be closed keeps its outcome.
+// transient failure keeps the card open, and accepting again retries it; any
+// other failure is final and answers the card, so the agent reads it. A card that
+// can only be closed keeps its outcome.
 
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -84,7 +85,8 @@ export function AgentActionCard({ actionId, summaryId, onDecide }: AgentActionCa
       try {
         if (choiceId === "proceed") {
           const decided = await accept({ id: actionId }).unwrap();
-          if (decided.status === "done") return true;
+          // Done, or failed for good: the run resumes and the agent reads the outcome.
+          if (closable(decided)) return true;
           setNotice(statusNotice(decided, t));
           return false;
         }

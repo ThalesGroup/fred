@@ -846,11 +846,10 @@ async fn agent_actions_survive_expiry_rights_and_interruptions() {
         (409, Some("agent_action_closed"))
     );
 
-    // Write lost: the execution fails and can be retried once rights return.
-    let id = awaiting(
-        &a.tool(&a.call("x3", "c1"), "save_to_folder", save.clone())
-            .await,
-    );
+    // Write lost: the execution fails for good, the card closes on it, and the resumed
+    // call reads why.
+    let call = a.call("x3", "c1");
+    let id = awaiting(&a.tool(&call, "save_to_folder", save.clone()).await);
     sqlx::query(
         "delete from space_role_grant where space_id = $1 and subject = 'writer' and role = 'editor'",
     )
@@ -866,10 +865,39 @@ async fn agent_actions_survive_expiry_rights_and_interruptions() {
             &failed["failure"]["code"],
             &failed["can_retry"]
         ),
-        (&json!("failed"), &json!("forbidden"), &json!(true)),
+        (&json!("failed"), &json!("forbidden"), &json!(false)),
         "{failed}"
     );
     crate::grant(&a.d.e, a.team, Role::Editor, "writer").await;
+    let (status, closed) = a.card(&writer, &id, Some("acceptance")).await;
+    assert_eq!(
+        (status, closed["code"].as_str()),
+        (409, Some("agent_action_closed"))
+    );
+    let outcome = a.answered(&call, &id, "save_to_folder", save.clone()).await;
+    assert_eq!(outcome["status"], "failed", "{outcome}");
+    assert!(
+        outcome["note"].as_str().unwrap().contains("forbidden"),
+        "{outcome}"
+    );
+
+    // A transient failure keeps the card open: accepting again carries it out.
+    let id = awaiting(
+        &a.tool(&a.call("x7", "c1"), "save_to_folder", save.clone())
+            .await,
+    );
+    for update in [
+        "update agent_action set status = 'executing', attempt = 1, decided_at = clock_timestamp() where id = $1",
+        "update agent_action set status = 'failed', error_code = 'processing_active', error_message = 'busy' where id = $1",
+    ] {
+        sqlx::query(update)
+            .bind(Uuid::parse_str(id.as_str().unwrap()).unwrap())
+            .execute(&a.d.e.pool)
+            .await
+            .unwrap();
+    }
+    let (_, busy) = a.card(&writer, &id, None).await;
+    assert_eq!(busy["can_retry"], true, "{busy}");
     let (_, done) = a.card(&writer, &id, Some("acceptance")).await;
     assert_eq!(done["status"], "done", "{done}");
     let attempts: i16 = sqlx::query_scalar("select attempt from agent_action where id = $1")
@@ -1225,6 +1253,7 @@ async fn agent_actions_link_deliverables_as_the_persons_decision() {
         "{gone}"
     );
     assert_eq!(a.count(actions).await, before);
+
 }
 
 // The resumed call reads its proposal by id, whatever ids the resumed run gives it; an
@@ -1300,7 +1329,7 @@ async fn agent_actions_are_read_by_id_and_executed_once() {
         1
     );
 
-    // A proposal tried too many times answers a clean conflict.
+    // A proposal tried too many times is closed, even after a transient failure.
     let id = awaiting(
         &a.tool(&a.call("t3", "c1"), "create_folder", json!({"name": "Bis"}))
             .await,
@@ -1310,17 +1339,19 @@ async fn agent_actions_are_read_by_id_and_executed_once() {
         .execute(&mut *tx)
         .await
         .unwrap();
-    sqlx::query("update agent_action set status = 'failed', attempt = 20, decided_at = clock_timestamp(), error_code = 'invalid' where id = $1")
+    sqlx::query("update agent_action set status = 'failed', attempt = 20, decided_at = clock_timestamp(), error_code = 'interrupted' where id = $1")
         .bind(Uuid::parse_str(id.as_str().unwrap()).unwrap()).execute(&mut *tx).await.unwrap();
     sqlx::query("alter table agent_action enable trigger agent_action_lifecycle")
         .execute(&mut *tx)
         .await
         .unwrap();
     tx.commit().await.unwrap();
+    let (_, view) = a.card(&writer, &id, None).await;
+    assert_eq!(view["can_retry"], false, "{view}");
     let (status, tried) = a.card(&writer, &id, Some("acceptance")).await;
     assert_eq!(
         (status, tried["code"].as_str()),
-        (409, Some("agent_action_attempts")),
+        (409, Some("agent_action_closed")),
         "{tried}"
     );
 
@@ -1895,7 +1926,11 @@ async fn agent_actions_delete_only_what_the_person_accepts() {
     assert_eq!(view["status"], "refused");
     assert_eq!(a.count(deletions).await, 0);
 
-    // Write lost: nothing is deleted, and the person can retry once it is back.
+    // Write lost: nothing is deleted, and that proposal fails for good.
+    let lost = awaiting(
+        &a.tool(&a.call("d9", "c1"), "delete_document", delete.clone())
+            .await,
+    );
     sqlx::query(
         "delete from space_role_grant where space_id = $1 and subject = 'writer' and role = 'editor'",
     )
@@ -1903,8 +1938,12 @@ async fn agent_actions_delete_only_what_the_person_accepts() {
     .execute(&a.d.e.pool)
     .await
     .unwrap();
-    let (_, failed) = a.card(&writer, &id, Some("acceptance")).await;
-    assert_eq!(failed["failure"]["code"], "forbidden", "{failed}");
+    let (_, failed) = a.card(&writer, &lost, Some("acceptance")).await;
+    assert_eq!(
+        (&failed["failure"]["code"], &failed["can_retry"]),
+        (&json!("forbidden"), &json!(false)),
+        "{failed}"
+    );
     assert_eq!(a.count(deletions).await, 0);
     crate::grant(&a.d.e, a.team, Role::Editor, "writer").await;
     let (_, done, audits) = audited(
