@@ -81,7 +81,7 @@
 .rolesLine {
   display: flex;
   align-items: center;
-  gap: var(--spacing-3xs);
+  gap: var(--spacing-s);
   margin-top: var(--spacing-xs);
   min-width: 0;
 }

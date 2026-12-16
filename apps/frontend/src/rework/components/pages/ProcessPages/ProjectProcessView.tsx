@@ -829,7 +829,7 @@ export function ProjectProcessView({
                   <IconButton
                     variant="icon"
                     size="medium"
-                    color="on-surface-retreat"
+                    color="primary"
                     className={styles.rolesMore}
                     icon={{ category: "outlined", type: "group" }}
                     title={t(editing ? "rework.processes.roles.edit" : "rework.processes.roles.showAll")}
