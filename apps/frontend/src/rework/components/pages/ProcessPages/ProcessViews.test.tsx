@@ -895,9 +895,9 @@ it("keeps the roles on one line, hiding those that do not fit and offering them 
         y: 0,
         toJSON: () => ({}),
       }) as DOMRect;
-    if (this.getAttribute("role") === "group") return box(0, 100);
-    const index = this.parentElement ? [...this.parentElement.children].indexOf(this) : 0;
-    return box(index * 70, 60);
+    if (this.hasAttribute("data-roles-line") || this.getAttribute("role") === "group") return box(0, 100);
+    if (this.parentElement?.getAttribute("role") !== "group") return box(0, 0);
+    return box([...this.parentElement.children].indexOf(this) * 70, 60);
   });
   try {
     act(() =>
@@ -919,6 +919,8 @@ it("keeps the roles on one line, hiding those that do not fit and offering them 
     expect(tags[0].getAttribute("aria-hidden")).not.toBe("true");
     expect(tags.slice(1).every((tag) => tag.getAttribute("aria-hidden") === "true")).toBe(true);
     // A reader opens them all, read only.
+    // The list stops at the last role shown: the button follows it, with no gap.
+    expect(container.querySelector<HTMLElement>('[role="group"]')!.style.maxWidth).toBe("60px");
     act(() => buttonWithText("rework.processes.roles.showAll")!.click());
     const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
     expect(dialog.textContent).toContain("rework.processes.roles.title");

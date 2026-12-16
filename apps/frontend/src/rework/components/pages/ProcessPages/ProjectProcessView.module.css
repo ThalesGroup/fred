@@ -88,7 +88,7 @@
 
 .roles {
   display: flex;
-  flex: 1 1 auto;
+  flex: 0 1 auto;
   gap: var(--spacing-m);
   min-width: 0;
   overflow: hidden;

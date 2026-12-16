@@ -277,24 +277,40 @@ export function ProjectProcessView({
   const editing = readOnly ? undefined : roleEditing;
   const [editingRoles, setEditingRoles] = useState(false);
   // The roles stand on one line, so the card never grows: those that do not fit whole
-  // are hidden, and the line ends on the way to all of them.
+  // are hidden, and the line ends on the way to all of them, right after the last one
+  // shown. Hidden ones keep their place, so the measure never depends on what it hides.
+  const rolesLine = useRef<HTMLDivElement | null>(null);
   const rolesRow = useRef<HTMLDivElement | null>(null);
-  const [fittingRoles, setFittingRoles] = useState(Number.POSITIVE_INFINITY);
+  const [rolesFit, setRolesFit] = useState<{ count: number; width?: number }>({ count: Number.POSITIVE_INFINITY });
+  const fittingRoles = rolesFit.count;
+  const rolesOverflow = fittingRoles < definition.roles.length;
   useLayoutEffect(() => {
+    const line = rolesLine.current;
     const row = rolesRow.current;
-    if (!row) return;
+    if (!line || !row) return;
     const measure = () => {
-      const end = row.getBoundingClientRect().right;
+      // The room left by the button at the end of the line, when it shows.
+      const button = row.nextElementSibling;
+      const gap = parseFloat(getComputedStyle(line).columnGap) || 0;
+      const end = line.getBoundingClientRect().right - (button ? button.getBoundingClientRect().width + gap : 0);
       const tags = [...row.children];
-      const overflowing = tags.findIndex((tag) => tag.getBoundingClientRect().right > end + 0.5);
-      setFittingRoles(overflowing < 0 ? Number.POSITIVE_INFINITY : overflowing);
+      const over = tags.findIndex((tag) => tag.getBoundingClientRect().right > end + 0.5);
+      const next =
+        over < 0
+          ? { count: Number.POSITIVE_INFINITY }
+          : {
+              count: over,
+              width: over > 0 ? tags[over - 1].getBoundingClientRect().right - row.getBoundingClientRect().left : 0,
+            };
+      setRolesFit((current) => (current.count === next.count && current.width === next.width ? current : next));
     };
     measure();
     if (typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver(measure);
-    observer.observe(row);
+    observer.observe(line);
     return () => observer.disconnect();
-  }, [definition.roles, roleAssignments]);
+    // Measured again once the button shows or goes, which changes the room.
+  }, [definition.roles, roleAssignments, rolesOverflow]);
   const holders = (key: string) => roleAssignments[key] ?? [];
   // A decision waits while its role has no member: it says so, with a way to assign.
   const unassigned = (key: string | null | undefined) =>
@@ -790,10 +806,11 @@ export function ProjectProcessView({
               />
             </span>
             {definition.roles.length > 0 && (
-              <div className={styles.rolesLine}>
+              <div ref={rolesLine} className={styles.rolesLine} data-roles-line>
                 <div
                   ref={rolesRow}
                   className={styles.roles}
+                  style={rolesFit.width === undefined ? undefined : { maxWidth: rolesFit.width }}
                   role="group"
                   aria-label={t("rework.processes.roles.title")}
                 >
@@ -808,7 +825,7 @@ export function ProjectProcessView({
                     />
                   ))}
                 </div>
-                {(editing || fittingRoles < definition.roles.length) && (
+                {(editing || rolesOverflow) && (
                   <IconButton
                     variant="icon"
                     size="medium"
