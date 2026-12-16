@@ -43,10 +43,24 @@ def _cmd_migrate(_args: argparse.Namespace) -> int:
 
 
 def _cmd_preparation_worker(_args: argparse.Namespace) -> int:
+    """Run the worker with the agent pod's configured console log format."""
+    from fred_core import log_setup
+    from fred_core.logs.null_log_store import NullLogStore
+
     from .app import load_agent_pod_config
     from .capabilities.preparation_worker import run_preparation_worker
 
-    asyncio.run(run_preparation_worker(load_agent_pod_config()))
+    config = load_agent_pod_config()
+    log_setup(
+        service_name=config.app.runtime_id,
+        service_role="worker",
+        log_level=config.app.log_level,
+        log_format=config.app.log_format,
+        store=NullLogStore(),
+        include_uvicorn=False,
+        use_rich=False,
+    )
+    asyncio.run(run_preparation_worker(config))
     return 0
 
 

@@ -236,11 +236,11 @@ create-test-user: dev ## Create a user in control-plane without manual bearer to
 
 .PHONY: run-worker
 run-worker: dev ## run the Temporal control-plane worker
-	ENV_FILE=$(ROOT_DIR)/config/.env $(if $(WORKER_CONFIG_FILE),CONFIG_FILE=$(WORKER_CONFIG_FILE)) $(UV) run python -m control_plane_backend.main_worker
+	ENV_FILE=$(ENV_FILE) $(if $(WORKER_CONFIG_FILE),CONFIG_FILE=$(WORKER_CONFIG_FILE)) $(UV) run python -m control_plane_backend.main_worker
 
 .PHONY: run-worker-prod
 run-worker-prod: dev ## run the Temporal control-plane worker with production config
-	ENV_FILE=$(ROOT_DIR)/config/.env CONFIG_FILE=./config/configuration_prod.yaml $(UV) run python -m control_plane_backend.main_worker
+	ENV_FILE=$(ENV_FILE) CONFIG_FILE=./config/configuration_prod.yaml $(UV) run python -m control_plane_backend.main_worker
 
 .PHONY: run-worker-docker
 run-worker-docker: ## Run the worker in Docker

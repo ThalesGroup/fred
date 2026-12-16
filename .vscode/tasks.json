@@ -3,6 +3,29 @@
   "tasks": [
     {
       "label": "All Services [env local]",
+      "detail": "Upgrade the database using the backend .env profiles, then start the APIs, workers and frontend.",
+      "dependsOn": ["Database migrations [env local]", "Start local services"],
+      "dependsOrder": "sequence",
+      "group": { "kind": "build", "isDefault": true },
+      "problemMatcher": [],
+      "icon": {
+        "id": "rocket",
+        "color": "terminal.ansiRed"
+      }
+    },
+    {
+      "label": "Database migrations [env local]",
+      "hide": true,
+      "type": "process",
+      "command": "env",
+      "args": ["-u", "CONFIG_FILE", "-u", "DATABASE_URL", "-u", "ALEMBIC_CONFIG_FILE", "make", "db-upgrade"],
+      "options": { "cwd": "${workspaceFolder}" },
+      "group": "build",
+      "problemMatcher": []
+    },
+    {
+      "label": "Start local services",
+      "hide": true,
       "dependsOn": [
         "Local Control Plane",
         "Local fred-agents",
@@ -13,13 +36,7 @@
         "Local Knowledge Flow worker"
       ],
       "dependsOrder": "parallel",
-      "detail": "Start the APIs, workers and frontend with the local .env profiles and skip database migrations.",
-      "group": { "kind": "build", "isDefault": true },
-      "problemMatcher": [],
-      "icon": {
-        "id": "rocket",
-        "color": "terminal.ansiRed"
-      }
+      "problemMatcher": []
     },
     {
       "label": "Local Control Plane",
@@ -94,7 +111,10 @@
       "hide": true,
       "type": "process",
       "command": "/bin/bash",
-      "args": ["-c", "unset CONFIG_FILE DATABASE_URL ALEMBIC_CONFIG_FILE; exec make run-worker"],
+      "args": [
+        "-c",
+        "unset CONFIG_FILE DATABASE_URL ALEMBIC_CONFIG_FILE; exec make run-worker 'WORKER_ENV_FILE=$(ENV_FILE)'"
+      ],
       "options": { "cwd": "${workspaceFolder}/apps/fred-agents" },
       "problemMatcher": [],
       "presentation": { "panel": "dedicated" }
@@ -110,23 +130,43 @@
       "presentation": { "panel": "dedicated" }
     },
     {
-      "label": "All Services [env server]",
-      "detail": "Start the APIs, workers and frontend with the backend .env profiles and skip database migrations.",
-      "dependsOn": [
-        "Server Control Plane",
-        "Server fred-agents",
-        "Server Knowledge Flow",
-        "Server frontend",
-        "Server Control Plane worker",
-        "Server fred-agents worker",
-        "Server Knowledge Flow worker"
-      ],
-      "dependsOrder": "parallel",
+      "label": "All Services [env prod]",
+      "detail": "Upgrade the database and start the APIs and workers with configuration_prod.yaml, plus the frontend.",
+      "dependsOn": ["Database migrations [env prod]", "Start prod services"],
+      "dependsOrder": "sequence",
       "problemMatcher": [],
       "icon": {
         "id": "flame",
         "color": "terminal.ansiRed"
       }
+    },
+    {
+      "label": "Database migrations [env prod]",
+      "hide": true,
+      "type": "process",
+      "command": "env",
+      "args": [
+        "-u", "CONFIG_FILE", "-u", "DATABASE_URL", "-u", "ALEMBIC_CONFIG_FILE",
+        "make", "db-upgrade", "ALEMBIC_CONFIG_FILE=./config/configuration_prod.yaml"
+      ],
+      "options": { "cwd": "${workspaceFolder}" },
+      "group": "build",
+      "problemMatcher": []
+    },
+    {
+      "label": "Start prod services",
+      "hide": true,
+      "dependsOn": [
+        "Prod Control Plane",
+        "Prod fred-agents",
+        "Prod Knowledge Flow",
+        "Prod frontend",
+        "Prod Control Plane worker",
+        "Prod fred-agents worker",
+        "Prod Knowledge Flow worker"
+      ],
+      "dependsOrder": "parallel",
+      "problemMatcher": []
     },
     {
       "label": "fred-agents",
@@ -150,12 +190,12 @@
       }
     },
     {
-      "label": "Server fred-agents",
+      "label": "Prod fred-agents",
       "hide": true,
       "type": "process",
       "command": "/bin/bash",
       "args": [
-        "${workspaceFolder}/scripts/vscode-run-service.sh", ":8000", "make", "-o", "db-upgrade", "rrun",
+        "${workspaceFolder}/scripts/vscode-run-service.sh", ":8000", "make", "-o", "db-upgrade", "rrun-prod",
         "PORT=8000"
       ],
       "options": {
@@ -193,12 +233,12 @@
       }
     },
     {
-      "label": "Server Knowledge Flow",
+      "label": "Prod Knowledge Flow",
       "hide": true,
       "type": "process",
       "command": "/bin/bash",
       "args": [
-        "${workspaceFolder}/scripts/vscode-run-service.sh", ":8111", "make", "-o", "db-upgrade", "rrun",
+        "${workspaceFolder}/scripts/vscode-run-service.sh", ":8111", "make", "-o", "db-upgrade", "rrun-prod",
         "PORT=8111"
       ],
       "options": {
@@ -236,12 +276,12 @@
       }
     },
     {
-      "label": "Server Control Plane",
+      "label": "Prod Control Plane",
       "hide": true,
       "type": "process",
       "command": "/bin/bash",
       "args": [
-        "${workspaceFolder}/scripts/vscode-run-service.sh", ":8222", "make", "-o", "db-upgrade", "rrun",
+        "${workspaceFolder}/scripts/vscode-run-service.sh", ":8222", "make", "-o", "db-upgrade", "rrun-prod",
         "PORT=8222"
       ],
       "options": {
@@ -258,13 +298,13 @@
       }
     },
     {
-      "label": "Server Control Plane worker",
+      "label": "Prod Control Plane worker",
       "hide": true,
       "type": "process",
       "command": "/bin/bash",
       "args": [
         "-c",
-        "unset CONFIG_FILE DATABASE_URL ALEMBIC_CONFIG_FILE; exec make run-worker WORKER_CONFIG_FILE="
+        "unset CONFIG_FILE DATABASE_URL ALEMBIC_CONFIG_FILE; exec make run-worker-prod"
       ],
       "options": {
         "cwd": "${workspaceFolder}/apps/control-plane-backend"
@@ -280,12 +320,13 @@
       }
     },
     {
-      "label": "Server Knowledge Flow worker",
+      "label": "Prod Knowledge Flow worker",
       "hide": true,
       "type": "process",
       "command": "/bin/bash",
       "args": [
-        "${workspaceFolder}/scripts/vscode-run-service.sh", ":9112", "make", "run-worker"
+        "${workspaceFolder}/scripts/vscode-run-service.sh", ":9112", "make", "run-worker",
+        "CONFIG_FILE=./config/configuration_prod.yaml"
       ],
       "options": {
         "cwd": "${workspaceFolder}/apps/knowledge-flow-backend"
@@ -301,13 +342,13 @@
       }
     },
     {
-      "label": "Server fred-agents worker",
+      "label": "Prod fred-agents worker",
       "hide": true,
       "type": "process",
       "command": "/bin/bash",
       "args": [
         "-c",
-        "unset CONFIG_FILE DATABASE_URL ALEMBIC_CONFIG_FILE; exec make run-worker"
+        "unset CONFIG_FILE DATABASE_URL ALEMBIC_CONFIG_FILE; exec make run-worker-prod 'WORKER_ENV_FILE=$(ENV_FILE)'"
       ],
       "options": {
         "cwd": "${workspaceFolder}/apps/fred-agents"
@@ -323,7 +364,7 @@
       }
     },
     {
-      "label": "Server frontend",
+      "label": "Prod frontend",
       "hide": true,
       "type": "process",
       "command": "/bin/bash",
