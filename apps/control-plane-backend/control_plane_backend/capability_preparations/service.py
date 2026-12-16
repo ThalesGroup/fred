@@ -9,6 +9,7 @@ from datetime import timedelta
 from typing import Literal, cast
 from uuid import UUID, uuid4
 
+from fred_core.model.policy_decision import BlockedAsset
 from fred_core.store.base_content_store import ContentStore
 from fred_sdk.contracts.capability.preparation import PreparationAsset, PreparationWork
 from pydantic import JsonValue
@@ -33,6 +34,7 @@ from control_plane_backend.models.capability_preparation_models import (
 def _status(
     row: CapabilityPreparationRow, assets: list[PreparationAsset] | None = None
 ) -> PreparationStatus:
+    blocked = row.blocked_asset
     return PreparationStatus(
         capability_id=row.capability_id,
         preparation_id=row.id,
@@ -45,7 +47,8 @@ def _status(
         completed_at=row.completed_at,
         summary=row.result_summary,
         error_code=row.error_code,
-        error_detail=row.error_detail,
+        error_detail=None if blocked else row.error_detail,
+        blocked_asset=blocked,
         result_reference=row.result_reference,
         assets=assets or [],
         public_config=row.public_config_json,
@@ -143,6 +146,8 @@ async def retry_agent_preparation(
         return None
     if previous.state != "failed":
         raise ValueError("Only a failed preparation can be retried")
+    if previous.blocked_asset:
+        raise ValueError("Remove the blocked file before preparing again")
     linked = (
         (
             await session.execute(
@@ -408,6 +413,18 @@ async def publish_worker_result(
             raise ValueError("Result reference is outside the preparation attempt")
         row.result_reference = completion.result.reference
         row.result_summary = completion.result.summary
+    elif completion.error_code == "content_policy_blocked":
+        blocked = BlockedAsset.model_validate_json(completion.error_detail or "")
+        linked = await session.scalar(
+            select(CapabilityPreparationAssetRow.asset_id).where(
+                CapabilityPreparationAssetRow.preparation_id == row.id,
+                CapabilityPreparationAssetRow.asset_id == str(blocked.asset_id),
+            )
+        )
+        if linked is None:
+            raise ValueError("Blocked asset is outside the preparation")
+        row.error_code = blocked.notice.code
+        row.error_detail = blocked.model_dump_json()
     else:
         row.error_code = completion.error_code
         row.error_detail = completion.error_detail

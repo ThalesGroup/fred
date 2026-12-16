@@ -51,6 +51,8 @@ from control_plane_backend.product import api as product_api
 from fastapi import HTTPException
 from fred_core import TeamPermission
 from fred_core.common import TeamId
+from fred_core.history.history_schema import ContentNotice
+from fred_core.model.policy_decision import BlockedAsset
 from fred_sdk.contracts.capability import CapabilityCatalogEntry
 from fred_sdk.contracts.capability.manifest import AssetSlot
 from fred_sdk.contracts.capability.preparation import PreparationResult, PreparationSpec
@@ -190,6 +192,170 @@ async def test_dormant_capability_keeps_its_prepared_asset(control_plane_sql_eng
         assert link == upload.id
 
 
+def _word_entry() -> CapabilityCatalogEntry:
+    return CapabilityCatalogEntry(
+        id="word_template",
+        version="1",
+        name="Word",
+        description="Word",
+        icon="star",
+        assets=[
+            AssetSlot(
+                key="word_template_library", accepted_types=[".docx"], max_count=8
+            )
+        ],
+        preparation=PreparationSpec(
+            asset_slots=("word_template_library",),
+            min_assets=1,
+            rules_version="1",
+            activation_field="preparation_hashes",
+            config_fields=("preparation_hashes",),
+            asset_sha256_field="preparation_hashes",
+            parallel_assets=True,
+        ),
+    )
+
+
+def _word_upload(sha: str) -> StagedAsset:
+    asset_id = str(uuid4())
+    return StagedAsset(
+        id=asset_id,
+        capability_id="word_template",
+        slot_key="word_template_library",
+        filename=f"{sha[0]}.docx",
+        content_type="application/octet-stream",
+        sha256=sha,
+        size=1,
+        object_key=f"capability-assets/{asset_id}",
+    )
+
+
+@pytest.mark.asyncio
+async def test_blocked_library_requires_removal_across_sessions(
+    control_plane_sql_engine,
+):
+    sessions = async_sessionmaker(control_plane_sql_engine, expire_on_commit=False)
+    entry = _word_entry()
+
+    async def save(
+        owner: str, hashes: list[str] | None, uploads: list[StagedAsset]
+    ) -> None:
+        async with sessions() as session:
+            async with session.begin():
+                await persist_agent_preparations(
+                    session,
+                    owner_id=owner,
+                    team_id="t",
+                    runtime_id="r",
+                    available=[entry],
+                    selected_ids=["word_template"],
+                    capability_config={
+                        "word_template": {"config": {"preparation_hashes": hashes}}
+                    },
+                    staged=uploads,
+                )
+
+    a, b, c = "a" * 64, "b" * 64, "c" * 64
+    allowed, denied = _word_upload(a), _word_upload(b)
+    await save("agent", [a, b], [allowed, denied])
+    async with sessions() as session, session.begin():
+        row = await session.scalar(select(CapabilityPreparationRow))
+        row.state = "running"
+        row.attempts = 1
+        await session.flush()
+        blocked = BlockedAsset(
+            asset_id=UUID(denied.id),
+            notice=ContentNotice(kind="content_blocked"),
+            reason="thales_data_protection",
+        )
+        result = WorkerPreparationResult(
+            input_revision=row.input_revision,
+            attempt=1,
+            state="failed",
+            error_code=blocked.notice.code,
+            error_detail=blocked.model_dump_json(),
+        )
+        with pytest.raises(ValueError, match="outside"):
+            await publish_worker_result(
+                session,
+                preparation_id=row.id,
+                completion=result.model_copy(
+                    update={
+                        "error_detail": blocked.model_copy(
+                            update={"asset_id": uuid4()}
+                        ).model_dump_json()
+                    }
+                ),
+            )
+        assert await publish_worker_result(
+            session, preparation_id=row.id, completion=result
+        )
+        assert not await publish_worker_result(
+            session, preparation_id=row.id, completion=result
+        )
+    await save("agent", [a, b], [])
+    async with sessions() as session, session.begin():
+        page = await list_agent_preparations(
+            session, agent_instance_id="agent", team_id="t", limit=32, offset=0
+        )
+        status = page.items[0]
+        assert status.blocked_asset == blocked
+        assert status.error_detail is None
+        assert status.assets[1].filename == "b.docx"
+        verdict = (
+            await agent_preparation_readiness(
+                session, team_id="t", agent_instance_ids=["agent"]
+            )
+        )["agent"]
+        assert not verdict.ready and verdict.detail == "word_template_policy_blocked"
+        with pytest.raises(ValueError, match="Remove"):
+            await retry_agent_preparation(
+                session,
+                agent_instance_id="agent",
+                team_id="t",
+                capability_id="word_template",
+            )
+    with pytest.raises(ValueError, match="Remove"):
+        await save("agent", [b, a], [])
+    await save("agent", [a], [])
+    async with sessions() as session, session.begin():
+        page = await list_agent_preparations(
+            session, agent_instance_id="agent", team_id="t", limit=32, offset=0
+        )
+        current = page.items[0]
+        assert current.state == "pending" and [
+            asset.filename for asset in current.assets
+        ] == ["a.docx"]
+        row = await session.get(CapabilityPreparationRow, current.preparation_id)
+        row.state = "running"
+        row.attempts = 1
+        await session.flush()
+        assert await publish_worker_result(
+            session,
+            preparation_id=row.id,
+            completion=WorkerPreparationResult(
+                input_revision=row.input_revision,
+                attempt=1,
+                state="succeeded",
+                result=PreparationResult(
+                    reference=f"capability-results/{row.id}/1/library"
+                ),
+            ),
+        )
+        await session.flush()
+        assert (
+            await agent_preparation_readiness(
+                session, team_id="t", agent_instance_ids=["agent"]
+            )
+        )["agent"].ready
+    await save("agent", [a, c], [_word_upload(c)])
+    async with sessions() as session:
+        page = await list_agent_preparations(
+            session, agent_instance_id="agent", team_id="t", limit=32, offset=0
+        )
+        assert page.items[0].state == "pending" and page.items[0].blocked_asset is None
+
+
 @pytest.mark.asyncio
 @pytest.mark.integration
 @pytest.mark.integration_postgres
@@ -213,40 +379,8 @@ async def test_hashed_library_preserves_selected_originals_on_replacement() -> N
             ):
                 await connection.run_sync(lambda sync, table=table: table.create(sync))
         sessions = async_sessionmaker(engine, expire_on_commit=False)
-        entry = CapabilityCatalogEntry(
-            id="word_template",
-            version="1",
-            name="Word",
-            description="Word",
-            icon="star",
-            assets=[
-                AssetSlot(
-                    key="word_template_library", accepted_types=[".docx"], max_count=8
-                )
-            ],
-            preparation=PreparationSpec(
-                asset_slots=("word_template_library",),
-                min_assets=1,
-                rules_version="1",
-                activation_field="preparation_hashes",
-                config_fields=("preparation_hashes",),
-                asset_sha256_field="preparation_hashes",
-                parallel_assets=True,
-            ),
-        )
-
-        def staged(sha: str) -> StagedAsset:
-            asset_id = str(uuid4())
-            return StagedAsset(
-                id=asset_id,
-                capability_id="word_template",
-                slot_key="word_template_library",
-                filename=f"{sha[0]}.docx",
-                content_type="application/octet-stream",
-                sha256=sha,
-                size=1,
-                object_key=f"capability-assets/{asset_id}",
-            )
+        entry = _word_entry()
+        staged = _word_upload
 
         async def save(
             owner: str, hashes: list[str] | None, uploads: list[StagedAsset]

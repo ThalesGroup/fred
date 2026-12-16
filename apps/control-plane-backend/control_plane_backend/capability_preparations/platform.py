@@ -314,6 +314,8 @@ async def retry_platform_candidate(
         return None
     if previous.state != "failed":
         raise ValueError("Only a failed candidate can be retried")
+    if previous.blocked_asset:
+        raise ValueError("Remove the blocked file before preparing again")
     linked = (
         (
             await session.execute(
@@ -386,6 +388,8 @@ async def refresh_platform_candidate(
     )
     if source is None:
         return None
+    if source.blocked_asset:
+        raise ValueError("Remove the blocked file before preparing again")
     if source_id == selection.candidate_preparation_id and source.state in (
         "pending",
         "running",

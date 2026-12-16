@@ -281,6 +281,11 @@ async def persist_agent_preparations(
         ):
             continue
         if previous is not None:
+            blocked = previous.blocked_asset
+            if blocked and any(
+                asset_id == str(blocked.asset_id) for asset_id, _, _ in assets
+            ):
+                raise ValueError("Remove the blocked file before preparing again")
             previous.is_current = False
             previous.superseded_at = utcnow()
             if previous.state in ("pending", "running"):

@@ -6,6 +6,7 @@ from datetime import datetime
 from typing import Any, Literal
 from uuid import UUID
 
+from fred_core.model.policy_decision import BlockedAsset
 from fred_sdk.contracts.capability.preparation import (
     PreparationAsset,
     PreparationResult,
@@ -29,6 +30,7 @@ class PreparationStatus(BaseModel):
     summary: str | None = None
     error_code: str | None = None
     error_detail: str | None = None
+    blocked_asset: BlockedAsset | None = None
     result_reference: str | None = None
     assets: list[PreparationAsset] = Field(default_factory=list, max_length=32)
     public_config: dict[str, Any] = Field(default_factory=dict)
