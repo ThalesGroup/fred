@@ -161,7 +161,15 @@ fn all_registered_routes_have_a_unique_operation_and_auth_contract() {
                     assert_eq!(param["required"], true);
                 }
             }
-            if path.ends_with("/healthz") || path.ends_with("/frontend/config") {
+            if matches!(
+                (method.as_str(), path.as_str()),
+                (
+                    "get",
+                    "/control-plane/v1/healthz"
+                        | "/control-plane/v1/frontend/config"
+                        | "/control-plane/v1/mcp-oauth/callback"
+                )
+            ) {
                 assert_eq!(operation["security"], json!([{}]));
             } else {
                 assert!(operation.get("security").is_none());
@@ -288,6 +296,11 @@ fn all_registered_routes_have_a_unique_operation_and_auth_contract() {
         "post /authorize/platform",
         "post /authorize/space",
         "post /import-export/import",
+        "get /mcp-oauth/callback",
+        "post /mcp-oauth/credentials/{connection_id}",
+        "get /spaces/{space_id}/mcp-oauth/connections",
+        "post /spaces/{space_id}/mcp-oauth/connections/{connection_id}",
+        "delete /spaces/{space_id}/mcp-oauth/connections/{connection_id}",
         "get /spaces/{space_id}/mcp-connections",
         "post /spaces/{space_id}/mcp-connections",
         "put /spaces/{space_id}/mcp-connections/{id}",
@@ -558,6 +571,77 @@ fn all_registered_routes_have_a_unique_operation_and_auth_contract() {
     assert_eq!(
         api["components"]["securitySchemes"]["bearer"],
         json!({"type":"http","scheme":"bearer"})
+    );
+}
+
+#[test]
+fn mcp_oauth_contract_keeps_browser_and_private_payloads_distinct() {
+    let api = schema();
+    let models = &api["components"]["schemas"];
+    let oauth = models["McpAuthentication"]["oneOf"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|v| v["properties"]["kind"]["enum"] == json!(["oauth"]))
+        .unwrap();
+    assert_eq!(oauth["properties"]["scopes"]["type"], "array");
+    assert_eq!(oauth["properties"]["scopes"]["items"]["type"], "string");
+    assert!(
+        !oauth["required"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("scopes"))
+    );
+    assert_eq!(
+        oauth["properties"]["credential_binding"]["type"],
+        json!(["string", "null"])
+    );
+    let auth = json!({"kind":"oauth","flow":"authorization_code","issuer":"https://issuer.example","client_id":"public"});
+    let parsed: control_plane::mcp_connections::McpAuthentication =
+        serde_json::from_value(auth.clone()).unwrap();
+    assert_eq!(serde_json::to_value(parsed).unwrap()["scopes"], json!([]));
+    let mut invalid = auth;
+    invalid["scopes"] = Value::Null;
+    assert!(
+        serde_json::from_value::<control_plane::mcp_connections::McpAuthentication>(invalid)
+            .is_err()
+    );
+    assert_eq!(models["McpOAuthStart"]["required"], json!(["return_path"]));
+    assert_eq!(models["McpOAuthStart"]["additionalProperties"], false);
+    assert_eq!(
+        models["CredentialRequest"]["required"],
+        json!(["grant_id", "configuration_id"])
+    );
+    assert_eq!(
+        models["CredentialRequest"]["properties"]["rejected_access_token"]["type"],
+        json!(["string", "null"])
+    );
+    for name in ["McpOAuthConnection", "McpOAuthRedirect"] {
+        let properties = models[name]["properties"].as_object().unwrap();
+        for private in [
+            "access_token",
+            "refresh_token",
+            "id_token",
+            "grant_id",
+            "configuration_id",
+        ] {
+            assert!(
+                !properties.contains_key(private),
+                "{name} exposes {private}"
+            );
+        }
+    }
+    let callback = &api["paths"]["/control-plane/v1/mcp-oauth/callback"]["get"];
+    let params = callback["parameters"].as_array().unwrap();
+    assert_eq!(params.len(), 6);
+    for param in params {
+        assert_eq!(param["in"], "query");
+        assert_eq!(param["required"], param["name"] == "state");
+    }
+    assert!(callback["responses"].get("401").is_none());
+    assert_eq!(
+        callback["responses"]["400"]["content"]["application/json"]["schema"]["$ref"],
+        "#/components/schemas/ErrorBody"
     );
 }
 

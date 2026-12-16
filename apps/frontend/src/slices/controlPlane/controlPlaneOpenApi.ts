@@ -640,7 +640,17 @@ const injectedRtkApi = api.injectEndpoints({
       }),
     }),
     mcpOauthCallback: build.query<McpOauthCallbackApiResponse, McpOauthCallbackApiArg>({
-      query: () => ({ url: `/control-plane/v1/mcp-oauth/callback` }),
+      query: (queryArg) => ({
+        url: `/control-plane/v1/mcp-oauth/callback`,
+        params: {
+          state: queryArg.state,
+          code: queryArg.code,
+          iss: queryArg.iss,
+          error: queryArg.error,
+          error_description: queryArg.errorDescription,
+          error_uri: queryArg.errorUri,
+        },
+      }),
     }),
     mcpOauthCredential: build.mutation<McpOauthCredentialApiResponse, McpOauthCredentialApiArg>({
       query: (queryArg) => ({
@@ -2926,7 +2936,18 @@ export type StartKnowledgeBaseRunApiArg = {
   startRun: StartRun;
 };
 export type McpOauthCallbackApiResponse = unknown;
-export type McpOauthCallbackApiArg = void;
+export type McpOauthCallbackApiArg = {
+  /** One-use browser-bound callback state */
+  state: string;
+  code?: string;
+  iss?: string;
+  /** Provider error code; ignored and never reflected */
+  error?: string;
+  /** Ignored; never reflected */
+  errorDescription?: string;
+  /** Ignored; never followed or reflected */
+  errorUri?: string;
+};
 export type McpOauthCredentialApiResponse = /** status 200 undefined */ CredentialReply;
 export type McpOauthCredentialApiArg = {
   connectionId: string;

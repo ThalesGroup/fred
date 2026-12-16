@@ -6,7 +6,7 @@ use crate::{
     api::AppState,
     authorization::{self, Delegation, RuntimeCaller},
     domain::Permission,
-    error::AppResult,
+    error::{AppError, AppResult},
     extract::{ApiJson, ApiPath, ApiQuery},
     mcp_connections::{Connection, McpAuthentication},
     onboarding::AdmittedUser,
@@ -182,7 +182,14 @@ struct CallbackQuery {
     code: Option<String>,
     iss: Option<String>,
 }
-#[utoipa::path(get,path="/mcp-oauth/callback",security(()),responses((status=303),(status=400)))]
+#[utoipa::path(get, path="/mcp-oauth/callback", security(()), params(
+    ("state"=String, Query, description="One-use browser-bound callback state"),
+    ("code"=Option<String>, Query),
+    ("iss"=Option<String>, Query),
+    ("error"=Option<String>, Query, description="Provider error code; ignored and never reflected"),
+    ("error_description"=Option<String>, Query, description="Ignored; never reflected"),
+    ("error_uri"=Option<String>, Query, description="Ignored; never followed or reflected")
+), responses((status=303),(status=400,body=crate::error::ErrorBody)))]
 async fn mcp_oauth_callback(
     State(s): State<AppState>,
     ApiQuery(query): ApiQuery<CallbackQuery>,
@@ -194,13 +201,16 @@ async fn mcp_oauth_callback(
             .bytes()
             .all(|c| c.is_ascii_alphanumeric() || c == b'_' || c == b'-')
     {
-        return (StatusCode::BAD_REQUEST, NO_STORE, "MCP connection expired.").into_response();
+        return (
+            NO_STORE,
+            AppError::BadRequest("MCP connection expired.".into()),
+        )
+            .into_response();
     }
     let Ok(clear) = cookie(&s, &query.state, "", true) else {
         return (
-            StatusCode::BAD_REQUEST,
             NO_STORE,
-            "MCP connection unavailable.",
+            AppError::BadRequest("MCP connection unavailable.".into()),
         )
             .into_response();
     };
@@ -235,10 +245,9 @@ async fn mcp_oauth_callback(
     match outcome {
         Some(url) => (NO_STORE, [(header::SET_COOKIE, clear)], Redirect::to(&url)).into_response(),
         None => (
-            StatusCode::BAD_REQUEST,
             NO_STORE,
             [(header::SET_COOKIE, clear)],
-            "MCP connection failed. Close this window and reconnect.",
+            AppError::BadRequest("MCP connection failed. Close this window and reconnect.".into()),
         )
             .into_response(),
     }

@@ -679,6 +679,25 @@ async fn administrator_connects_before_publication_and_private_credentials_never
         .unwrap();
     let callback = reqwest::Url::parse(provider.headers()["location"].to_str().unwrap()).unwrap();
     let callback = format!("/mcp-oauth/callback?{}", callback.query().unwrap());
+    // The public callback still requires its browser-bound secret, and never
+    // reflects the provider's error description or authorization code.
+    let (status, headers, body) = call(&f, None, "GET", &callback, Value::Null, None).await;
+    assert_eq!(status, 400);
+    assert_eq!(headers["content-type"], "application/json");
+    assert_eq!(headers["cache-control"], "no-store");
+    assert_eq!(body["code"], "invalid_request");
+    assert_eq!(body.as_object().unwrap().len(), 2);
+    let (status, _, body) = call(
+        &f,
+        None,
+        "GET",
+        "/mcp-oauth/callback?state=bad&error=access_denied&error_description=provider-secret",
+        Value::Null,
+        None,
+    )
+    .await;
+    assert_eq!(status, 400);
+    assert!(!body.to_string().contains("provider-secret"));
     let (status, headers, body) = call(
         &f,
         None,
@@ -694,6 +713,18 @@ async fn administrator_connects_before_publication_and_private_credentials_never
         "http://localhost:9000/chat#mcp-oauth-complete"
     );
     assert_eq!(headers["cache-control"], "no-store");
+    let (status, headers, body) = call(
+        &f,
+        None,
+        "GET",
+        &callback,
+        Value::Null,
+        Some(cookie.split(';').next().unwrap()),
+    )
+    .await;
+    assert_eq!(status, 400, "callback replay must fail");
+    assert_eq!(headers["cache-control"], "no-store");
+    assert_eq!(body["code"], "invalid_request");
     let (status, _, view) = call(&f, Some(&token), "GET", &list, Value::Null, None).await;
     assert_eq!(status, 200);
     assert_eq!(view[0]["connected"], true);
