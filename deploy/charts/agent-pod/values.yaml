@@ -36,6 +36,7 @@ httpRoute:
 # app.base_url, security.m2m and security.user (README.md, "Configure").
 configuration:
   ai:
+    wait_for_model_capacity: false
     normalize_streamed_tool_call_ids: true
   storage:
     postgres:

@@ -4,11 +4,17 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
+import logging
+import math
+import random
+import time
 from collections.abc import AsyncIterator, Callable, Collection, Iterator
 from typing import Any
 
 import httpx
+from fred_core.model.rate_limit import retry_after_seconds
 from fred_sdk.contracts.weaver import InferenceAdmission
 from langchain_core.callbacks import (
     AsyncCallbackManagerForLLMRun,
@@ -27,6 +33,7 @@ from .turn import InferenceAuthority
 
 # Not a secret. The client requires a key; the guard removes this one before sending.
 NO_AUTH_BEARER = "fred-no-inference-auth"
+logger = logging.getLogger(__name__)
 
 
 class GuardedChatOpenAI(ChatOpenAI):
@@ -119,16 +126,100 @@ class _CheckedClient(httpx.Client):
 
 class _CheckedAsyncClient(httpx.AsyncClient):
     def __init__(
-        self, shared: httpx.AsyncClient, check: Callable[[httpx.Request], None]
+        self,
+        shared: httpx.AsyncClient,
+        check: Callable[[httpx.Request], None],
+        turn_check: Callable[[], None],
+        resume_at: dict[tuple[str, str], float] | None,
+        capacity_key: tuple[str, str],
+        refresh_bearer: Callable[[], str] | None,
     ):
         super().__init__(transport=_NoPoolTransport())
         self._shared = shared
         self._check = check
+        self._turn_check = turn_check
+        self._resume_at = resume_at
+        self._capacity_key = capacity_key
+        self._refresh_bearer = refresh_bearer
 
     async def send(self, request: httpx.Request, **kwargs: Any) -> httpx.Response:
         self._check(request)
         kwargs["follow_redirects"] = False
-        return await self._shared.send(request, **kwargs)
+        if self._resume_at is None:
+            return await self._shared.send(request, **kwargs)
+        # A cancelled call may never reuse its source; expire those entries too.
+        now = time.monotonic()
+        for key, deadline in list(self._resume_at.items()):
+            if deadline <= now:
+                del self._resume_at[key]
+        # Mark fresh SDK attempts too: retries after a terminal quota rejection
+        # must not bypass the capacity-wait trace bound.
+        request.extensions["fred.eval_retry"] = True
+        backoff = 2.0
+        retries = 0
+        while True:
+            # Admission is fixed. Only local lifetime/stop checks repeat: the guard
+            # above has already validated and transformed the outgoing headers.
+            self._turn_check()
+            waited = False
+            while (
+                remaining := self._resume_at.get(self._capacity_key, 0)
+                - time.monotonic()
+            ) > 0:
+                waited = True
+                await asyncio.sleep(min(remaining, 0.25))
+                self._turn_check()
+            if self._refresh_bearer is not None and (waited or retries):
+                # The SDK obtained its token before send; a capacity wait may
+                # outlive it. Reuse the same bounded credential provider.
+                bearer = await asyncio.to_thread(self._refresh_bearer)
+                self._turn_check()
+                request.headers["authorization"] = f"Bearer {bearer}"
+                if self._resume_at.get(self._capacity_key, 0) > time.monotonic():
+                    continue  # A sibling extended the cooldown during renewal.
+            self._resume_at.pop(self._capacity_key, None)
+            response = await self._shared.send(request, **kwargs)
+            if response.status_code != 429:
+                return response
+            # Release the connection before waiting; cached bytes remain readable
+            # by the SDK when a rejection is permanent.
+            try:
+                await response.aread()
+            finally:
+                await response.aclose()
+            if response.headers.get("x-should-retry", "").lower() == "false":
+                return response
+            try:
+                body = response.json()
+            except ValueError:
+                body = None
+            error = body.get("error", body) if isinstance(body, dict) else None
+            if isinstance(error, dict) and any(
+                error.get(key) in ("insufficient_quota", "billing_hard_limit_reached")
+                for key in ("code", "type")
+            ):
+                return response
+            try:
+                milliseconds = float(response.headers.get("retry-after-ms", "0"))
+            except ValueError:
+                milliseconds = 0.0
+            delay = (
+                milliseconds / 1000
+                if math.isfinite(milliseconds) and milliseconds > 0
+                else retry_after_seconds(response.headers.get("retry-after"))
+            )
+            if delay is None or delay <= 0:
+                delay = random.uniform(backoff / 2, backoff)  # nosec B311
+            backoff = min(60.0, backoff * 2)
+            retries += 1
+            self._resume_at[self._capacity_key] = max(
+                self._resume_at.get(self._capacity_key, 0), time.monotonic() + delay
+            )
+            logger.warning(
+                "event=model_capacity_wait status=429 retry=%d delay_s=%.1f",
+                retries,
+                delay,
+            )
 
 
 def checked_clients(
@@ -136,6 +227,8 @@ def checked_clients(
     admission: InferenceAdmission,
     bearers: Collection[str],
     gateway: tuple[str, str] | None,
+    resume_at: dict[tuple[str, str], float] | None = None,
+    refresh_bearer: Callable[[], str] | None = None,
 ):
     """`bearers` may grow with the model's own Entra tokens; `gateway` is (header, key)."""
     authority.check_admission(admission)
@@ -206,6 +299,18 @@ def checked_clients(
     def wrap(
         sync: httpx.Client, asynchronous: httpx.AsyncClient
     ) -> tuple[httpx.Client, httpx.AsyncClient]:
-        return _CheckedClient(sync, check), _CheckedAsyncClient(asynchronous, check)
+        parsed = httpx.URL(url)
+        capacity_key = (
+            selection.key.source_id,
+            f"{parsed.scheme}://{parsed.netloc.decode()}",
+        )
+        return _CheckedClient(sync, check), _CheckedAsyncClient(
+            asynchronous,
+            check,
+            authority.check,
+            resume_at,
+            capacity_key,
+            refresh_bearer,
+        )
 
     return wrap

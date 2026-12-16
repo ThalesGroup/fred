@@ -370,6 +370,28 @@ ai:
 
 Full schema: `fred_runtime.app.config.AgentPodConfig`.
 
+On a **dedicated evaluation pod**, opt into `ai.wait_for_model_capacity: true`
+(default `false`). It applies to every admitted async model call on that pod,
+including `/evaluate`, evaluation clients using `/agents/execute/stream`, Deep
+compaction and title generation. Buffered POST requests rejected with HTTP 429
+wait until capacity returns or execution is cancelled/stopped; there is no attempt
+or overall waiting deadline. Each network request retains its existing timeouts.
+The wait honors `retry-after-ms` first, then `Retry-After` seconds or HTTP dates,
+otherwise exponential backoff with jitter capped at 60 seconds. Concurrent calls
+share cooldowns only for the same admitted source and provider origin within this
+pod process; separate pods do not coordinate.
+
+The original admission remains fixed. No browser option or remote authority
+refresh participates in retry. Permanent quota/billing errors and
+`x-should-retry: false` return to normal SDK handling. Accepted streams, partial
+output and tools are never replayed by this wait. Task cancellation propagates;
+local run stops interrupt a wait within 250 ms. A disconnected JSON `/evaluate`
+client does not itself cancel the server execution. Synchronous model calls and
+pods with the option disabled retain normal SDK behavior. Long waits retain at
+most 64 HTTP attempts per captured model call and mark the trace incomplete.
+Set the option only on a dedicated pod, then restart it; use the existing
+`event=model_capacity_wait` logs to observe throttling without request content.
+
 For experimental developer diagnostics, configure the existing selector in the
 pod's YAML (also supported by Control Plane):
 
