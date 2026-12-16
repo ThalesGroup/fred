@@ -225,17 +225,23 @@ from that state: drop the prematurely created table when it holds nothing
 worth keeping (or replay the migration's backfill by hand and stamp), then
 rerun the migration job.
 
-**Platform-access readers share the Control Plane database.** When user and
-M2M authentication and ReBAC are all enabled, knowledge-flow and every
-fred-runtime pod, including external agent pods built on the published
-packages, read the control-plane-owned admission tables (`platform_access_*`,
-`users`, `teammetadata`) through their own SQL connection (`storage.postgres`
-for a pod). That database must therefore be the shared Control Plane
-database. The runtime tables live there alongside it under their own
-`alembic_version_runtime` tree. A dedicated runtime-only database is
-supported only with platform access disabled. Otherwise startup fails with
-`[SCHEMA] platform-access`, even after `python -m fred_runtime migrate`
-succeeds.
+**Agent pods with their own database.** A fred-runtime pod reads
+control-plane-owned tables: `users` (terms, local directory) and, when user
+and M2M authentication and ReBAC are all enabled, the admission tables
+(`platform_access_*`, `users`, `teammetadata`). By default it reads them
+through `storage.postgres`, which must then be the Control Plane database. A
+pod that keeps its runtime data in its own database on the same PostgreSQL
+server, such as an application built on the published packages, sets
+`storage.control_plane_database` to the Control Plane database name. Host,
+port and credentials come from `storage.postgres`;
+`python -m fred_runtime migrate` still targets the pod's own database. The
+pod's role needs, in the Control Plane database: `SELECT` on those tables and
+`platform_access_settings`, `platform_access_removals`,
+`platform_access_links`, `platform_access_link_joiners` and
+`platform_access_pending_emails`; `INSERT, UPDATE` on `users`; `INSERT` on
+`platform_access_users`; `DELETE` on `platform_access_pending_emails`. These
+are the rights fred-agents already uses there. Each pod replica opens a
+second connection pool sized like `storage.postgres`.
 
 ### Recovering a database whose `session_history` was self-created
 

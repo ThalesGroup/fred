@@ -270,8 +270,9 @@ async def initialize_platform_access(
         ],
         component="platform-access",
         migrate_command=(
-            "make db-upgrade (apps/control-plane-backend) on the shared Control "
-            "Plane database, which every platform-access reader must use"
+            "make db-upgrade (apps/control-plane-backend) on the Control Plane "
+            "database; an agent pod with its own runtime database names it in "
+            "storage.control_plane_database"
         ),
         version_table="alembic_version_control_plane",
     )

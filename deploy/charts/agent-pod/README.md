@@ -68,7 +68,9 @@ What the Fred platform must provide; the addresses go in `configuration`.
 - **The Control Plane and Knowledge Flow** the pod calls (`platform.control_plane_url`,
   `ai.knowledge_flow_url`).
 - **PostgreSQL**, when `storage.postgres` is set: the LangGraph checkpointer, in Fred's
-  database. **OpenSearch**, when `storage.opensearch` is set. **OpenFGA**, when
+  database, or in the pod's own database on the same server with
+  `storage.control_plane_database` naming Fred's (grants: `docs/swift/ops/DATABASE_MIGRATIONS.md`,
+  "Agent pods with their own database"). **OpenSearch**, when `storage.opensearch` is set. **OpenFGA**, when
   `security.rebac` is enabled (required by `security.profile: c3`).
 - **A model provider** for the models the pod's catalog names.
 

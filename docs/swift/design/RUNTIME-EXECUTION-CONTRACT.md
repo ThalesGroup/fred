@@ -8023,3 +8023,16 @@ the Control Plane accepts the failure. A superseded or expired attempt cannot
 publish. Local retry creates a new preparation ID with the original inputs.
 The Temporal dispatcher and worker retain their existing delivery and retry
 policy. See the [local setup and recovery guide](../ops/migrations/local-template-preparation.md).
+
+### 8.129 Agent pods may keep their own runtime database (2026-12-16)
+
+`AgentPodConfig.storage.control_plane_database` names the Control Plane
+database on the `storage.postgres` server. When set, the pod lifespan builds a
+second engine, pings it at startup, and gives it to the user store (terms,
+local directory) and to `initialize_platform_access`. Runtime history,
+checkpoints and migrations stay on `storage.postgres`. When unset, both use the
+`storage.postgres` engine, as before. An application built on the published
+packages can therefore keep its runtime data in its own database while platform
+admission stays enforced. Grants and topology:
+[DATABASE_MIGRATIONS.md](../ops/DATABASE_MIGRATIONS.md), "Agent pods with their
+own database".

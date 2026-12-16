@@ -982,7 +982,7 @@ async def test_pg_startup_empty_authority_saved_policy_and_missing_schema(
     async with engine.begin() as connection:
         await connection.execute(sa.text("DROP TABLE platform_access_users"))
     with pytest.raises(
-        RuntimeError, match="platform_access_users.*shared Control Plane database"
+        RuntimeError, match="platform_access_users.*storage.control_plane_database"
     ):
         await access_control.initialize_platform_access(
             security, engine, rebac, authority=True
