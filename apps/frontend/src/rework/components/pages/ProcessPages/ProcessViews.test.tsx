@@ -175,9 +175,9 @@ it("locks a phase until its checkpoint's Go, and says a No-Go stopped the proces
   const depot = [...container.querySelectorAll<HTMLButtonElement>("button[aria-pressed]")].find((button) =>
     button.textContent?.includes("Relecture et dépôt"),
   )!;
-  // A Locked chip in place of the status, the card dimmed; its name says the decision
-  // it waits for.
-  expect(depot.textContent).toContain("rework.processes.project.lockedChip");
+  // A lock in place of the status, the card dimmed; its name says the decision it
+  // waits for.
+  expect(depot.querySelector('[role="img"]')).not.toBeNull();
   expect(depot.textContent).not.toContain("rework.processes.phaseStatus");
   expect(depot.getAttribute("aria-label")).toContain("rework.processes.project.locked:Revue de l'offre");
   expect(depot.parentElement!.hasAttribute("data-locked")).toBe(true);
@@ -1084,8 +1084,8 @@ it("locks an activity behind a checkpoint between activities, with its lock on i
     ),
   );
   const writing = container.querySelector<HTMLButtonElement>('button[aria-label^="1.2 Rédaction de l\'offre, "]')!;
-  expect(writing.textContent).toContain("rework.processes.project.lockedChip");
-  expect(writing.querySelector('[role="img"]')).toBeNull();
+  expect(writing.querySelector('[role="img"]')).not.toBeNull();
+  expect(writing.textContent).not.toContain("rework.processes.activityStatus");
   expect(container.querySelector('button[aria-label^="1.2.1 Offre technique, "] [role="img"]')).not.toBeNull();
   // The phase holding it is not locked: it keeps its status.
   const phase = [...container.querySelectorAll<HTMLButtonElement>("button[aria-pressed]")].find((button) =>

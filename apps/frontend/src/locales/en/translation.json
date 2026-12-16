@@ -8777,7 +8777,6 @@
         "deciderOnly": "Only the {{role}} role or the project Owner can do this",
         "noGoConfirm": "A No-Go stops the process: the work after it stays locked. The decision can be reopened.",
         "locked": "Locked until “{{names}}” ends in a Go",
-        "lockedChip": "Locked",
         "opensAfter": "Opens after the decision “{{names}}”",
         "openDocument": "Open the document",
         "inputMissing": "This document is not linked yet",

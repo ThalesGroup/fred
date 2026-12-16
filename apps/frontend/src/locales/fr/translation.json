@@ -8777,7 +8777,6 @@
         "deciderOnly": "Réservé au rôle {{role}} ou au Responsable du projet",
         "noGoConfirm": "Un No-Go arrête le processus : le travail qui suit reste verrouillé. La décision pourra être rouverte.",
         "locked": "Verrouillée tant que « {{names}} » n'a pas conclu à un Go",
-        "lockedChip": "Verrouillée",
         "opensAfter": "S'ouvre après la décision « {{names}} »",
         "openDocument": "Ouvrir le document",
         "inputMissing": "Ce document n'est pas encore associé",

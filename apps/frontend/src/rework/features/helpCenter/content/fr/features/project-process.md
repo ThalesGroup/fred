@@ -129,8 +129,7 @@ détail s'affiche sous les phases, à la place de celui d'une phase :
 Le comité décide quand il se réunit, à tout moment. Tant qu'un point de
 décision n'est pas décidé **Go** ou **Go sous conditions**, les phases qui le
 suivent sont **verrouillées** : grisées, avec toutes leurs activités, elles
-affichent **Verrouillée** à la place de leur état (un cadenas au bout du nom
-d'une activité sans activités), et son info-bulle nomme la décision attendue, que
+affichent un cadenas à la place de leur état, et son info-bulle nomme la décision attendue, que
 rappelle aussi son détail. Une phase verrouillée s'ouvre toujours
 pour lire ses activités, mais on ne peut, à aucun niveau, ni les terminer, ni les ignorer, ni
 lancer leur agent, ni relier leurs livrables. Un No-Go affiche un bandeau

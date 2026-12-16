@@ -44,19 +44,10 @@ function ProcessLock({ label }: { label: string }) {
   );
 }
 
-/** The status of a card holding work, on its head line; while locked, a Locked chip
- *  whose tooltip names the decision it waits for. */
+/** The status of a card holding work, on its head line; while locked, the lock its
+ *  activities show, naming the decision it waits for. */
 export function ProcessWorkBadge({ status, label, lock }: { status: ProcessWorkStatus; label: string; lock?: string }) {
-  const { t } = useTranslation();
-  return lock ? (
-    <Tooltip text={lock} asChild>
-      <span className={styles.lockChip}>
-        <StatusBadge label={t("rework.processes.project.lockedChip")} tone="neutral" />
-      </span>
-    </Tooltip>
-  ) : (
-    <StatusBadge label={label} tone={BAND_TONES[status]} />
-  );
+  return lock ? <ProcessLock label={lock} /> : <StatusBadge label={label} tone={BAND_TONES[status]} />;
 }
 
 export interface ProcessMiniCardsProps {

@@ -104,10 +104,6 @@
 }
 
 /* The Locked chip, with the tooltip naming the decision awaited. */
-.lockChip {
-  display: flex;
-}
-
 /* The status reads from the icon at the end, coloured as the status badges are. */
 .icon,
 .lock {

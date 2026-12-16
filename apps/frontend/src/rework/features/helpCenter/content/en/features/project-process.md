@@ -123,8 +123,8 @@ diamond: its detail shows under the phases, in place of a phase's:
 
 The committee decides when it meets, at any time. Until a decision point is
 decided **Go** or **Go with conditions**, the phases after it are **locked**:
-dimmed, with all their activities, they show **Locked** in place of their
-state (a padlock at the end of the name of an activity without activities of its own), and its tooltip names
+dimmed, with all their activities, they show a padlock in place of their
+state, and its tooltip names
 the decision awaited, as does their detail. A
 locked phase still opens to read its activities, but at no level can they be finished,
 skipped, have their agent launched or their deliverables linked. A No-Go shows
