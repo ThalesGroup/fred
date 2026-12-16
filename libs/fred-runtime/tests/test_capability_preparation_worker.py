@@ -10,9 +10,12 @@ from uuid import uuid4
 
 import httpx
 import pytest
+from fred_core.history.history_schema import ContentNotice
+from fred_core.model.policy_decision import BlockedAsset
 from fred_runtime.app.config import AgentPodConfig
 from fred_runtime.capabilities import preparation_worker
 from fred_runtime.capabilities.preparation_service import (
+    AssetPolicyBlocked,
     PreparationService,
     RetryablePreparationError,
     WorkerAssetReader,
@@ -30,6 +33,7 @@ from fred_sdk.contracts.capability.preparation import (
     PreparationWork,
 )
 from temporalio import workflow
+from temporalio.exceptions import ApplicationError
 from temporalio.workflow import _Definition
 
 
@@ -581,3 +585,53 @@ async def test_cleanup_deletes_only_the_leased_preparation_prefix() -> None:
         assert await worker.cleanup_once() == 1
     assert filesystem.objects == {"capability-results/other/1/result.bin": b"keep"}
     assert completed == [{"claim_id": str(claim_id)}]
+
+
+@pytest.mark.asyncio
+async def test_temporal_policy_failure_is_terminal_and_identifies_asset(monkeypatch):
+    blocked = BlockedAsset(
+        asset_id=uuid4(), notice=ContentNotice(kind="output_filtered")
+    )
+    calls = []
+    failures = []
+
+    async def prepare(job, attempt, index, token):
+        calls.append(index)
+        if index == 1:
+            raise AssetPolicyBlocked(blocked)
+        return "ok"
+
+    async def fail(job, attempt, token, detail):
+        failures.append(detail)
+
+    worker = CapabilityPreparationActivities(
+        cast(
+            PreparationService,
+            SimpleNamespace(
+                prepare_capability_asset=prepare, fail_parallel_preparation=fail
+            ),
+        )
+    )
+    monkeypatch.setattr(preparation_worker.activity, "heartbeat", lambda: None)
+
+    async def execute(name, *, args, **options):
+        if name == "plan_capability_preparation":
+            return True, 2, 3
+        if name == "begin_parallel_preparation":
+            return True
+        if name == "prepare_capability_asset":
+            for _ in range(options["retry_policy"].maximum_attempts):
+                try:
+                    return await worker.prepare_capability_asset(*args)
+                except ApplicationError as error:
+                    if error.non_retryable:
+                        raise RuntimeError("Activity failed") from error
+        elif name == "fail_parallel_preparation":
+            await worker.fail_parallel_preparation(*args)
+        else:
+            assert name == "cleanup_parallel_preparation"
+
+    monkeypatch.setattr(workflow, "execute_activity", execute)
+    await CapabilityPreparationWorkflow().run("prep", "token")
+    assert calls == [0, 1]
+    assert failures == [blocked]

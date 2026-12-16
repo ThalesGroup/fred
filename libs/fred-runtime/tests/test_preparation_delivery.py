@@ -21,6 +21,7 @@ from fred_runtime.capabilities.preparation_delivery import (
 )
 from fred_runtime.capabilities.preparation_service import PreparationService
 from fred_runtime.capabilities.registry import CapabilityRegistry
+from fred_runtime.capabilities.text_client import KnowledgeFlowTextClient
 from fred_sdk.contracts.capability.preparation import (
     PreparationAsset,
     PreparationResult,
@@ -30,7 +31,7 @@ from fred_sdk.contracts.capability.preparation import (
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("failure", [None, "asset", "combine", "ack"])
+@pytest.mark.parametrize("failure", [None, "asset", "combine", "ack", "policy"])
 async def test_memory_library_preserves_order_and_cleans_only_failed_attempts(
     tmp_path, failure
 ) -> None:
@@ -59,8 +60,24 @@ async def test_memory_library_preserves_order_and_cleans_only_failed_attempts(
     attempt = 0
     rejected_failure = False
 
+    model_calls = []
+
     def respond(request: httpx.Request) -> httpx.Response:
         nonlocal attempt, rejected_failure
+        if request.url.path.endswith("/internal/text/complete"):
+            model_calls.append(json.loads(request.content)["user"])
+            return httpx.Response(
+                422,
+                json={
+                    "detail": {
+                        "notice": {
+                            "kind": "content_blocked",
+                            "code": "content_policy_blocked",
+                        },
+                        "reason": "thales_data_protection",
+                    }
+                },
+            )
         if request.headers.get("X-Preparation-Token") != "secret":
             return httpx.Response(404)
         path = request.url.path
@@ -109,6 +126,8 @@ async def test_memory_library_preserves_order_and_cleans_only_failed_attempts(
             data = await context.assets.read(asset.asset_id)
             if data == b"first":
                 await asyncio.wait_for(second_ready.wait(), timeout=2)
+                if failure == "policy":
+                    await context.text.complete("role", data.decode())
                 if failure == "asset":
                     raise ValueError("unreadable")
             path = context.artifacts.prefix + asset.sha256
@@ -149,6 +168,7 @@ async def test_memory_library_preserves_order_and_cleans_only_failed_attempts(
             client,
             LocalFilesystem(root=str(tmp_path)),
             config,
+            text_client=KnowledgeFlowTextClient(client),
         )
         invalid_token = await run_in_process(service, job, "wrong", ("example",))
         assert not invalid_token
@@ -162,7 +182,13 @@ async def test_memory_library_preserves_order_and_cleans_only_failed_attempts(
     folder = tmp_path / "capability-results" / job / "1"
     assert len(published) == 1
     assert rejected_failure == (failure == "ack")
-    if failure in ("asset", "combine"):
+    if failure == "policy":
+        assert model_calls == ["first"]
+        assert published[0]["error_code"] == "content_policy_blocked"
+        detail = json.loads(published[0]["error_detail"])
+        assert detail["asset_id"] == str(work.assets[0].asset_id)
+        assert detail["reason"] == "thales_data_protection"
+    if failure in ("asset", "combine", "policy"):
         assert published[0]["state"] == "failed"
         assert not folder.exists()
     else:

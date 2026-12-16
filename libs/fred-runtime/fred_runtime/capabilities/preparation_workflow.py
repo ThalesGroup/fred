@@ -7,6 +7,7 @@ from datetime import timedelta
 
 from temporalio import workflow
 from temporalio.common import RetryPolicy
+from temporalio.exceptions import ApplicationError
 
 
 @workflow.defn(name="CapabilityPreparationWorkflow")
@@ -71,7 +72,15 @@ class CapabilityPreparationWorkflow:
                         task.cancel()
                     await asyncio.gather(*tasks, return_exceptions=True)
                     raise
-        except Exception:
+        except Exception as exc:
+            cause = exc.__cause__
+            failure_args = [preparation_id, attempt, worker_token]
+            if (
+                isinstance(cause, ApplicationError)
+                and cause.type == "content_policy_blocked"
+                and cause.details
+            ):
+                failure_args.append(cause.details[0])
             await workflow.execute_activity(
                 "cleanup_parallel_preparation",
                 args=[preparation_id, attempt],
@@ -79,7 +88,7 @@ class CapabilityPreparationWorkflow:
             )
             await workflow.execute_activity(
                 "fail_parallel_preparation",
-                args=[preparation_id, attempt, worker_token],
+                args=failure_args,
                 start_to_close_timeout=timedelta(seconds=30),
             )
         else:
