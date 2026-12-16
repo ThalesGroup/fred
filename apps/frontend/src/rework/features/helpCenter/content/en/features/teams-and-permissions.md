@@ -172,8 +172,8 @@ address the team's members:
 
 A hidden project cannot be joined freely, even when it is open.
 
-A project that follows a process opens on its **Overview**, which shows that
-process; a project without a process has no Overview and opens on its agents.
+A project that follows a process opens on its **Progress** page, which shows that
+process; a project without a process has no Progress page and opens on its agents.
 See [A project's process](/help/en/features/project-process).
 
 Until a project sets its own retention period, it follows its team's, then the

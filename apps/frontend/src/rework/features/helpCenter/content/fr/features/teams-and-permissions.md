@@ -187,8 +187,8 @@ projet, ces deux derniers réglages concernent les membres de l'équipe :
 
 Un projet caché ne peut pas être rejoint librement, même s'il est ouvert.
 
-Un projet qui suit un processus s'ouvre sur sa **Vue d'ensemble**, qui montre
-ce processus ; un projet sans processus n'a pas de Vue d'ensemble et s'ouvre
+Un projet qui suit un processus s'ouvre sur son **Avancement**, qui montre
+ce processus ; un projet sans processus n'a pas d'Avancement et s'ouvre
 sur ses agents. Voir [Le processus d'un projet](/help/fr/features/project-process).
 
 Tant qu'un projet n'a pas son propre délai de rétention, il suit celui de son

@@ -8528,7 +8528,7 @@
     "processes": {
       "nav": {
         "processes": "Processus",
-        "overview": "Vue d'ensemble"
+        "progress": "Avancement"
       },
       "and": "et",
       "backToEditor": "Revenir à l'éditeur",

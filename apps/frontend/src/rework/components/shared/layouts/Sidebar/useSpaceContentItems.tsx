@@ -76,7 +76,7 @@ export function useSpaceContentItems({
     if (space?.kind === "project" && space.has_process) {
       items.push({
         type: "link",
-        label: t("rework.processes.nav.overview"),
+        label: t("rework.processes.nav.progress"),
         icon: { category: "outlined", type: "dashboard_2", filled: true },
         linkProps: { to: `/team/${teamId}/overview` },
       });

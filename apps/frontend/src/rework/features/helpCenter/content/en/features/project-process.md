@@ -8,9 +8,9 @@ icon: dashboard_2
 # A project's process
 
 A project can follow a process: its phases, activities and expected
-deliverables then show in the project's **Overview**, and everyone sees where
-the work stands. A project that follows a process opens on its Overview. A
-project without a process has no Overview: it opens on its agents.
+deliverables then show in the project's **Progress** page, and everyone sees where
+the work stands. A project that follows a process opens on its Progress page. A
+project without a process has no Progress page: it opens on its agents.
 
 ## Associating a process
 
@@ -19,7 +19,7 @@ the **New project** window, or later in the project settings, **Process**
 section (you need to be an **Editor** of the project). If associating fails at
 creation, the project is still created and opens on that section. When the
 project already follows a process, the section names it and leads to its
-Overview; a project's process cannot be removed or replaced. Otherwise,
+Progress page; a project's process cannot be removed or replaced. Otherwise,
 **Associate a business process** opens a window that gives two choices:
 
 - **pick a process published** by one of your teams, in the version published
@@ -30,7 +30,7 @@ Overview; a project's process cannot be removed or replaced. Otherwise,
 
 Before confirming, give the **process roles** to project members. A role may
 stay without a member: the decisions it owns wait until someone is
-assigned. Roles and their members show on one line at the top of the Overview;
+assigned. Roles and their members show on one line at the top of the Progress page;
 when they do not all fit, the icon at the end of the line shows them all. They
 can be changed later from that same icon, **Edit roles**. A role with
 guidance opens it with the small icon to the right of its member choice.
@@ -57,7 +57,7 @@ by the team does not change it.
 
 The process guides the work and shows where it stands. Only one thing holds
 it back: a decision point not yet decided Go locks the work after it (see
-below). The Overview starts with the **Process** card: its name, its state,
+below). The Progress page starts with the **Process** card: its name, its state,
 its roles, **History** and **Adjust process**. The process graph fills the rest
 of the page and shows the phases in order. The inside of each phase reads like
 the process itself: work that follows goes from left to right, joined by lines,
@@ -73,7 +73,7 @@ stays in sight; clicking another card changes the detail without closing the
 panel. Drag its left edge to widen or narrow it (or, with that edge selected
 from the keyboard, the left and right arrows): its width is kept. On a small
 screen, the panel sits under the graph. Its header stays at the top while its
-content scrolls. The cross or the Escape key closes the panel. When you arrive on the Overview, the panel is
+content scrolls. The cross or the Escape key closes the panel. When you arrive on the Progress page, the panel is
 already open on what is in progress furthest upstream: an activity in
 progress, or a decision whose awaited work is finished. Otherwise it opens on
 the next work to do, or on the end of the process once everything is done.

@@ -8,9 +8,9 @@ icon: dashboard_2
 # Le processus d'un projet
 
 Un projet peut suivre un processus : les phases, les activités et les
-livrables attendus s'affichent alors dans sa **Vue d'ensemble**, et chacun voit
-où en est le travail. Un projet qui suit un processus s'ouvre sur sa Vue
-d'ensemble. Un projet sans processus n'a pas de Vue d'ensemble : il s'ouvre sur
+livrables attendus s'affichent alors dans son **Avancement**, et chacun voit
+où en est le travail. Un projet qui suit un processus s'ouvre sur son
+Avancement. Un projet sans processus n'a pas d'Avancement : il s'ouvre sur
 ses agents.
 
 ## Associer un processus
@@ -20,7 +20,7 @@ fenêtre **Nouveau projet**, ou plus tard dans les paramètres du projet,
 rubrique **Processus** (il faut être **Éditeur** du projet). Si l'association
 échoue à la création, le projet est tout de même créé et s'ouvre sur cette
 rubrique. Quand le projet suit déjà un processus, la rubrique le nomme et mène
-à sa Vue d'ensemble ; le processus d'un projet ne se retire pas et ne se
+à son Avancement ; le processus d'un projet ne se retire pas et ne se
 remplace pas. Sinon, **Associer un processus métier** ouvre une fenêtre qui
 offre deux possibilités :
 
@@ -33,7 +33,7 @@ offre deux possibilités :
 Avant de confirmer, attribuez les **rôles du processus** à des membres du
 projet. Un rôle peut rester sans membre : les décisions qui lui reviennent
 attendront qu'on l'attribue. Les rôles et leurs membres s'affichent sur une
-ligne, en haut de la Vue d'ensemble ; quand ils n'y tiennent pas tous, l'icône
+ligne, en haut de l'Avancement ; quand ils n'y tiennent pas tous, l'icône
 en bout de ligne les montre tous. Ils se modifient ensuite par cette même
 icône, **Éditer les rôles**. Un rôle qui a des consignes les ouvre
 avec la petite icône à droite de son choix de membre.
@@ -61,7 +61,7 @@ version publiée par l'équipe ne la change pas.
 
 Le processus guide le travail et montre où il en est. Une seule chose le
 retient : un point de décision pas encore décidé Go verrouille le travail qui
-le suit (voir plus bas). La Vue d'ensemble commence par la carte
+le suit (voir plus bas). L'Avancement commence par la carte
 **Processus** : son nom, son état, ses rôles, **Historique** et **Ajuster
 processus**. Le graphe du processus occupe le reste de la page et montre les
 phases dans l'ordre. L'intérieur de chaque phase se lit comme le processus
@@ -80,8 +80,8 @@ sans fermer le panneau. Faites glisser son bord gauche pour l'élargir ou le
 rétrécir (ou, une fois ce bord sélectionné au clavier, les flèches gauche et
 droite) : sa largeur est retenue. Sur un petit écran, le panneau se place sous
 le graphe. Son en-tête reste en haut quand son contenu défile. La croix ou la
-touche Échap ferme le panneau. En arrivant sur la Vue
-d'ensemble, le panneau est déjà ouvert sur ce qui est en cours le plus en
+touche Échap ferme le panneau. En arrivant sur
+l'Avancement, le panneau est déjà ouvert sur ce qui est en cours le plus en
 amont : une activité en cours, ou une décision dont le travail attendu est
 fini. Sinon, il s'ouvre sur le prochain travail à faire, ou sur la fin du
 processus quand tout est fait. Après un No-Go, il s'ouvre sur la décision qui a

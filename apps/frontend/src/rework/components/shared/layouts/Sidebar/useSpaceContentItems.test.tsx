@@ -70,9 +70,9 @@ it("does not extend the Wiki journey to organizations", () => {
 });
 
 it("offers a project's overview only when it follows a process", () => {
-  expect(renderToStaticMarkup(<Menu kind="project" />)).toContain("rework.processes.nav.overview");
+  expect(renderToStaticMarkup(<Menu kind="project" />)).toContain("rework.processes.nav.progress");
   expect(renderToStaticMarkup(<Menu kind="project" hasProcess={false} />)).not.toContain(
-    "rework.processes.nav.overview",
+    "rework.processes.nav.progress",
   );
-  expect(renderToStaticMarkup(<Menu kind="project" canRead={false} />)).not.toContain("rework.processes.nav.overview");
+  expect(renderToStaticMarkup(<Menu kind="project" canRead={false} />)).not.toContain("rework.processes.nav.progress");
 });

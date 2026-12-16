@@ -8528,7 +8528,7 @@
     "processes": {
       "nav": {
         "processes": "Processes",
-        "overview": "Overview"
+        "progress": "Progress"
       },
       "and": "and",
       "backToEditor": "Back to the editor",
