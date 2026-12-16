@@ -143,7 +143,7 @@ fn a_checkpoint_is_created_renamed_staffed_and_removed_by_path() {
             }],
         }
     );
-    // Removing it alone leaves the phase after it waiting for nothing known.
+    // Removed, the phase after it comes after what it decided on again.
     let removed = apply_operations(
         &edited.yaml,
         ProcessScope::Team,
@@ -151,12 +151,12 @@ fn a_checkpoint_is_created_renamed_staffed_and_removed_by_path() {
     )
     .unwrap();
     assert!(
-        removed
-            .report
-            .diagnostics
-            .iter()
-            .any(|d| d.rule == "unknown_reference" && d.path == "phases[1].needs[0]")
+        removed.report.is_valid(),
+        "{:?}",
+        removed.report.diagnostics
     );
+    let def = removed.report.definition.unwrap();
+    assert_eq!(def.phase("chiffrage").unwrap().needs, ["qualification"]);
     // A checkpoint is no field of a phase, whatever its former name.
     for field in ["gate", "checkpoint"] {
         let refused = apply(json!([

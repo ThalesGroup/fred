@@ -6,6 +6,7 @@ use serde::Serialize;
 use utoipa::ToSchema;
 
 use super::model::*;
+use super::references::ReferenceChange;
 
 /// At most this many changes are described; `more` counts the rest.
 const MAX_LISTED: usize = 20;
@@ -33,6 +34,9 @@ pub struct DraftChanges {
     pub changes: Vec<DraftChange>,
     /// Changes beyond the listed ones.
     pub more: usize,
+    /// References an edit fixed so that nothing points at what it removed or moved.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub references: Vec<ReferenceChange>,
 }
 
 /// The changes from `before` to `after`; no `before` is a draft written whole.
@@ -48,7 +52,11 @@ pub fn describe(
     }
     let more = all.len().saturating_sub(MAX_LISTED);
     all.truncate(MAX_LISTED);
-    DraftChanges { changes: all, more }
+    DraftChanges {
+        changes: all,
+        more,
+        references: Vec::new(),
+    }
 }
 
 fn push(all: &mut Vec<DraftChange>, kind: &str, target: &str, position: Option<String>) {

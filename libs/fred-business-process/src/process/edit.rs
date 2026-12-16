@@ -10,6 +10,7 @@ use utoipa::ToSchema;
 use super::parse::{
     MAX_TOTAL_CHARS, ProcessReport, ProcessScope, closest, parse_process, settings,
 };
+use super::references::{self, Fixed};
 use super::summary::{DraftChanges, describe};
 
 /// At most this many operations per call.
@@ -141,16 +142,25 @@ a committee inside a phase that decides whether the next activities go on is a \
 checkpoint between them. Text values hold no \
 template markers ({{, {%, ${).
 
+People designate a phase or an activity by the number they see (phase 3, activity \
+3.1, activity 3.1.2, from the order of the text) or by its name, and a checkpoint by \
+its name: find it in the `outline`, which gives each one's number, name and path.
+
 Operations (edit_process): a path is a key path from the root. List items are named \
 by their key (phases.qualification.activities.analyse_tender.name), by their text in a \
-list of references (phases.chiffrage.needs.qualification), or by position \
-(phases[0].activities[1], as diagnostics write it).
+list of references (phases.chiffrage.needs.qualification), or by position from 0 \
+(phases[0].activities[1]): write a position only as a diagnostic gives it.
 - {op: set, path, value}: sets a field, creating it when missing.
 - {op: add, path, value, before?}: adds an item to a list (created when missing), \
 before the item `before` names, or at the end.
-- {op: remove, path}: removes a field or a list item.
+- {op: remove, path}: removes a field or a list item. What came after a removed \
+phase, activity or checkpoint comes after what it came after, and references to its \
+deliverables are dropped.
 - {op: move, path, to?, before?}: moves a list item with its comments into the list \
-`to` (default: its own list), before the item `before` names, or at the end.
+`to` (default: its own list), before the item `before` names, or at the end. Moved \
+to another parent, what came after it there comes after what it came after, and it \
+keeps only the `needs` beside it.
+Both list the references they fixed in `changes.references`.
 ";
 
 /// One change to a process draft. A path is a key path from the root: list items
@@ -357,7 +367,11 @@ fn edit_error(error: impl std::fmt::Display, path: &str) -> EditRefusal {
     refusal("invalid_operation", path, error.to_string())
 }
 
-fn apply_one(doc: &mut Document, operation: &ProcessOperation) -> Result<(), EditRefusal> {
+fn apply_one(
+    doc: &mut Document,
+    operation: &ProcessOperation,
+    fixed: &mut Vec<Fixed>,
+) -> Result<(), EditRefusal> {
     match operation {
         ProcessOperation::Set { path, value } => {
             let target = resolve(doc, path)?;
@@ -416,12 +430,16 @@ fn apply_one(doc: &mut Document, operation: &ProcessOperation) -> Result<(), Edi
         ProcessOperation::Remove { path } => {
             let target = resolve(doc, path)?;
             existing(doc, &target, path)?;
+            let before = references::definition_of(doc);
             // The removed entry and its comments are dropped on purpose.
             drop(doc.remove_path(&target).map_err(|e| edit_error(e, path))?);
+            if let Some(before) = before {
+                references::after_removal(doc, &before, fixed).map_err(|e| edit_error(e, path))?;
+            }
         }
         ProcessOperation::Move { path, to, before } => {
             let source = resolve(doc, path)?;
-            existing(doc, &source, path)?;
+            let moved = item_name(existing(doc, &source, path)?);
             if !matches!(source.segments().last(), Some(PathSegment::Index(_))) {
                 return Err(refusal(
                     "invalid_operation",
@@ -441,6 +459,11 @@ fn apply_one(doc: &mut Document, operation: &ProcessOperation) -> Result<(), Edi
                     ));
                 }
             }
+            let mut from = source.clone();
+            from.pop();
+            let previous = (from != destination)
+                .then(|| references::definition_of(doc))
+                .flatten();
             // Item names stay valid after the removal; positions are read after it.
             let destination_text = destination.to_string();
             let removed = doc.remove_path(&source).map_err(|e| edit_error(e, path))?;
@@ -449,12 +472,21 @@ fn apply_one(doc: &mut Document, operation: &ProcessOperation) -> Result<(), Edi
                 .map_err(|e| edit_error(e, path))?
                 .insert_removed_at(index, removed)
                 .map_err(|e| edit_error(e.into_parts().0, path))?;
+            if let (Some(previous), Some(moved)) = (previous, moved) {
+                references::after_move(doc, &previous, &moved, fixed)
+                    .map_err(|e| edit_error(e, path))?;
+            }
         }
     }
     Ok(())
 }
 
-fn finish(before: &str, yaml: String, scope: ProcessScope) -> Result<EditOutcome, EditRefusal> {
+fn finish(
+    before: &str,
+    yaml: String,
+    scope: ProcessScope,
+    fixed: Vec<Fixed>,
+) -> Result<EditOutcome, EditRefusal> {
     if yaml.chars().count() > MAX_TOTAL_CHARS {
         return Err(refusal(
             "limit_total",
@@ -478,7 +510,7 @@ fn finish(before: &str, yaml: String, scope: ProcessScope) -> Result<EditOutcome
         return Err(error);
     }
     // An unreadable earlier draft has nothing to compare with: no change is listed.
-    let changes = if before.trim().is_empty() {
+    let mut changes = if before.trim().is_empty() {
         describe(None, report.definition.as_ref())
     } else {
         match parse_process(before, scope).definition {
@@ -486,6 +518,7 @@ fn finish(before: &str, yaml: String, scope: ProcessScope) -> Result<EditOutcome
             None => DraftChanges::default(),
         }
     };
+    changes.references = references::describe(fixed, report.definition.as_ref());
     Ok(EditOutcome {
         yaml,
         report,
@@ -520,13 +553,14 @@ pub fn apply_operations(
             format!("The current draft cannot be read ({error}); it must be corrected first."),
         )
     })?;
+    let mut fixed = Vec::new();
     for (index, operation) in operations.iter().enumerate() {
-        apply_one(&mut doc, operation).map_err(|mut error| {
+        apply_one(&mut doc, operation, &mut fixed).map_err(|mut error| {
             error.operation = Some(index);
             error
         })?;
     }
-    finish(yaml, doc.to_string(), scope)
+    finish(yaml, doc.to_string(), scope, fixed)
 }
 
 /// Writes a whole process, only over an empty draft (creation, conversion).
@@ -542,5 +576,5 @@ pub fn write_whole(
             "The draft is not empty: change it with targeted operations.".into(),
         ));
     }
-    finish(current, yaml.to_owned(), scope)
+    finish(current, yaml.to_owned(), scope, Vec::new())
 }

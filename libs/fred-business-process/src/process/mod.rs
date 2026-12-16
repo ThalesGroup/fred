@@ -8,7 +8,9 @@
 mod apply;
 mod edit;
 mod model;
+mod outline;
 mod parse;
+mod references;
 mod state;
 mod summary;
 mod upgrade;
@@ -19,7 +21,9 @@ pub use edit::{
     write_whole,
 };
 pub use model::*;
+pub use outline::{OutlineEntry, outline};
 pub use parse::*;
+pub use references::ReferenceChange;
 pub use state::*;
 pub use summary::{DraftChange, DraftChanges};
 pub use upgrade::{
@@ -33,6 +37,8 @@ mod checkpoint_tests;
 mod edit_tests;
 #[cfg(test)]
 mod nested_tests;
+#[cfg(test)]
+mod reference_tests;
 #[cfg(test)]
 mod scale_tests;
 #[cfg(test)]
