@@ -278,16 +278,13 @@ def _build_offline_agents_app(
     monkeypatch.setenv("FRED_MCP_CATALOG_FILE", str(offline_mcp_catalog))
 
     from fred_agents.main import create_app
-    from fred_runtime.app.config_loader import load_agent_pod_config
-    from fred_runtime.migrations import upgrade_sqlite_database
+    from fred_runtime.migrations import run_all_migrations
 
-    # The pod refuses to start against an unmigrated database (#2290) — stores no
-    # longer create their own tables. Apply the real Alembic tree to the shipped
-    # config's SQLite file, which is what the deploy migration job
-    # (`python -m fred_runtime migrate`) does.
-    sqlite_path = load_agent_pod_config().storage.postgres.sqlite_path
-    if sqlite_path:
-        upgrade_sqlite_database(sqlite_path)
+    # Initialize the runtime and installed capability trees like the deployment hook.
+    monkeypatch.setenv(
+        "DATABASE_URL", f"sqlite+aiosqlite:///{tmp_path / 'runtime.sqlite3'}"
+    )
+    run_all_migrations()
 
     app = create_app()
     monkeypatch.setenv("FRED_SMOKE_WORKLOAD_SECRET", "synthetic")
@@ -453,7 +450,7 @@ def test_fred_agents_pod_registers_and_streams_custom_assistant_offline(
     payloads = _parse_sse_payloads(stream_response.text)
     assert payloads
     assert not any("error" in payload for payload in payloads)
-    assert payloads[-1]["kind"] == "final"
+    assert payloads[-1]["kind"] == "final", payloads
     assert payloads[-1]["content"] == "Custom assistant is ready."
 
 
@@ -512,5 +509,5 @@ def test_fred_agents_pod_streams_deep_assistant_offline(monkeypatch, tmp_path) -
     payloads = _parse_sse_payloads(stream_response.text)
     assert payloads
     assert not any("error" in payload for payload in payloads)
-    assert payloads[-1]["kind"] == "final"
+    assert payloads[-1]["kind"] == "final", payloads
     assert payloads[-1]["content"] == "Deep assistant is ready."

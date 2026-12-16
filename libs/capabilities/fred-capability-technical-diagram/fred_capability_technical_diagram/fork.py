@@ -115,7 +115,13 @@ async def capture(
     objects: CapabilityObjects, session_id: str, exchange_id: str | None = None
 ) -> CapabilityForkState | None:
     async with store.sessions()() as sql, sql.begin():
-        await sql.execute(text("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ"))
+        await sql.execute(
+            text(
+                "SET TRANSACTION ISOLATION LEVEL REPEATABLE READ"
+                if sql.get_bind().dialect.name == "postgresql"
+                else "BEGIN"
+            )
+        )
         final, rows = await _rows(sql, session_id, exchange_id, include_payload=True)
         if not final or (
             exchange_id is not None and not any(not row.published for row in final)
