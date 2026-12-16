@@ -161,6 +161,9 @@ deliverables are dropped.
 to another parent, what came after it there comes after what it came after, and it \
 keeps only the `needs` beside it.
 Both list the references they fixed in `changes.references`.
+A checkpoint between two phases is added to the root `checkpoints`, needing the phase \
+before it, and the phase after it then needs the checkpoint instead; \
+`phases.<key>.checkpoints` only holds checkpoints between that phase's own activities.
 ";
 
 /// One change to a process draft. A path is a key path from the root: list items
