@@ -1,30 +1,16 @@
-// @vitest-environment happy-dom
+// @vitest-environment jsdom
 // Copyright Thales 2026
-//
-// Licensed under the Apache License, Version 2.0 (the "License");
-// you may not use this file except in compliance with the License.
-// You may obtain a copy of the License at
-//
-//     http://www.apache.org/licenses/LICENSE-2.0
-//
-// Unless required by applicable law or agreed to in writing, software
-// distributed under the License is distributed on an "AS IS" BASIS,
-// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-// See the License for the specific language governing permissions and
-// limitations under the License.
+// SPDX-License-Identifier: Apache-2.0
 
-// The platform image library card: the library in use and a newer upload are
-// shown apart, and removing the library in use asks first.
+import { act, type ReactNode } from "react";
+import { createRoot } from "react-dom/client";
+import { afterEach, expect, it, vi } from "vitest";
+import type { ImagesAvailability, PlatformImageLibrariesResponseRead } from "./api/pptBuilderCapabilityOpenApi";
 
-import { act } from "react";
-import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ImageLibraryResponseRead } from "./api/pptBuilderCapabilityOpenApi";
-
-const h = vi.hoisted(() => ({
-  data: undefined as ImageLibraryResponseRead | undefined,
+const state = vi.hoisted(() => ({
+  availability: { available: true, max_upload_bytes: 64 * 1024 * 1024 } as ImagesAvailability,
+  platform: undefined as PlatformImageLibrariesResponseRead | undefined,
   reset: vi.fn(),
-  refetch: vi.fn(),
   showError: vi.fn(),
 }));
 
@@ -33,21 +19,9 @@ vi.mock("react-i18next", () => ({
     t: (key: string, options?: Record<string, unknown>) => (options?.name ? `${key}(${options.name})` : key),
   }),
 }));
-vi.mock("react-redux", () => ({ useSelector: () => "/pod/capabilities/ppt_builder" }));
+vi.mock("react-redux", () => ({ useSelector: () => "/pod" }));
 vi.mock("../useCapabilityRouted", () => ({ useCapabilityRouted: () => true }));
-vi.mock("./api/pptBuilderCapabilityApi", () => ({ CAPABILITY_ID: "ppt_builder" }));
-vi.mock("./api/pptBuilderCapabilityOpenApi", () => ({
-  useGetPptBuilderPlatformImagesQuery: () => ({ data: h.data, isError: false, refetch: h.refetch }),
-  useGetPptBuilderAgentImagesQuery: () => ({ data: undefined, isError: false }),
-  useDeletePptBuilderPlatformImagesMutation: () => [
-    () => {
-      h.reset();
-      return Promise.resolve({});
-    },
-    { isLoading: false },
-  ],
-}));
-vi.mock("@shared/molecules/Toast/ToastProvider", () => ({ useToast: () => ({ showError: h.showError }) }));
+vi.mock("@shared/molecules/Toast/ToastProvider", () => ({ useToast: () => ({ showError: state.showError }) }));
 vi.mock("@shared/molecules/ConfirmationDialog/ConfirmationDialog", () => ({
   ConfirmationDialog: ({ open, onConfirm, message }: { open: boolean; onConfirm: () => void; message: string }) =>
     open ? (
@@ -57,92 +31,116 @@ vi.mock("@shared/molecules/ConfirmationDialog/ConfirmationDialog", () => ({
       </div>
     ) : null,
 }));
+vi.mock("./api/pptBuilderCapabilityApi", () => ({ CAPABILITY_ID: "ppt_builder" }));
+vi.mock("./api/pptBuilderCapabilityOpenApi", () => ({
+  useGetPptBuilderImagesAvailableQuery: () => ({ data: state.availability }),
+  useGetPptBuilderAgentImagesQuery: () => ({}),
+  useGetPptBuilderPlatformImagesQuery: () => ({
+    data: state.platform,
+    refetch: vi.fn().mockResolvedValue(undefined),
+  }),
+  useDeletePptBuilderPlatformImagesMutation: () => [
+    (args: unknown) => {
+      state.reset(args);
+      return { unwrap: () => Promise.resolve() };
+    },
+    {},
+  ],
+}));
 
 import { PptBuilderAgentImages, PptBuilderPlatformImages } from "./PptBuilderImageLibrary";
 
-declare global {
-  // eslint-disable-next-line no-var
-  var IS_REACT_ACT_ENVIRONMENT: boolean;
-}
-globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-
 const K = "capability.ppt_builder.images";
-let container: HTMLDivElement;
-let root: Root;
+globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+let host: HTMLDivElement;
+let root: ReturnType<typeof createRoot>;
 
-const render = () =>
-  act(() => {
-    root.render(<PptBuilderPlatformImages canManage />);
-  });
+async function render(element: ReactNode) {
+  host = document.createElement("div");
+  document.body.appendChild(host);
+  root = createRoot(host);
+  await act(() => root.render(element));
+}
 
-beforeEach(() => {
-  container = document.createElement("div");
-  document.body.appendChild(container);
-  root = createRoot(container);
-  h.reset.mockClear();
-  h.data = {
-    filename: "a.zip",
-    images: [{ id: "img_1", path: "logo", member: "0000.png", width: 1, height: 1 }],
-    rejected: [{ name: "notes.txt", code: "unsupported_format", reason: "unsupported format" }],
-    rejected_count: 1,
-    replacement: { filename: "b.zip", state: "failed", error: "boom" },
-    max_upload_bytes: 50 * 1024 * 1024,
-  };
-});
+const agentCard = (props: { configValues?: Record<string, unknown>; onConfigChange?: () => void } = {}) => (
+  <PptBuilderAgentImages
+    teamId="team"
+    agentInstanceId="agent"
+    ownTemplate
+    disabled={false}
+    configValues={props.configValues ?? {}}
+    assetFiles={{}}
+    onConfigChange={props.onConfigChange ?? vi.fn()}
+    onAssetFileChange={vi.fn()}
+  />
+);
 
 afterEach(() => {
   act(() => root.unmount());
-  container.remove();
+  host.remove();
+  vi.clearAllMocks();
+  state.availability = { available: true, max_upload_bytes: 64 * 1024 * 1024 };
+  state.platform = undefined;
 });
 
-describe("PptBuilderPlatformImages", () => {
-  it("shows the library in use apart from a failed replacement, with translated reasons", () => {
-    render();
-    const text = container.textContent ?? "";
-    expect(text).toContain("a.zip");
-    expect(text).toContain(`${K}.replacementFailed(b.zip) boom`);
-    expect(text).toContain(`notes.txt — ${K}.reasons.unsupported_format`);
-    expect(text).toContain(`${K}.limit`);
-  });
-
-  it("asks before removing the library in use", async () => {
-    render();
-    const remove = container.querySelector(`[aria-label="${K}.remove"]`) as HTMLButtonElement;
-    act(() => remove.click());
-    expect(h.reset).not.toHaveBeenCalled();
-    const dialog = container.querySelector('[role="dialog"]');
-    expect(dialog?.textContent).toContain(`${K}.removeConfirm.message(a.zip)`);
-    await act(async () => (dialog?.querySelector("button") as HTMLButtonElement).click());
-    expect(h.reset).toHaveBeenCalledOnce();
-  });
-
-  it("refuses a ZIP above the limit before uploading it", () => {
-    render();
-    const input = container.querySelector('input[type="file"]') as HTMLInputElement;
-    const big = new File(["x"], "big.zip");
-    Object.defineProperty(big, "size", { value: 51 * 1024 * 1024 });
-    Object.defineProperty(input, "files", { value: [big] });
-    act(() => input.dispatchEvent(new Event("change", { bubbles: true })));
-    expect(h.showError).toHaveBeenCalledWith({ summary: `${K}.tooLarge` });
-  });
+it("discards the failed replacement while presenting the active library separately", async () => {
+  state.platform = {
+    active: { preparation_id: "active", filename: "active.zip", state: "succeeded" },
+    candidate: {
+      preparation_id: "candidate",
+      filename: "replacement.zip",
+      state: "failed",
+      rejected: [{ name: "broken.png", code: "not_an_image", reason: "unreadable" }],
+    },
+  };
+  await render(<PptBuilderPlatformImages canManage />);
+  expect(host.textContent).toContain("active.zip");
+  expect(host.textContent).toContain("replacement.zip");
+  expect(host.textContent).toContain(`${K}.reasons.not_an_image`);
+  const discard = host.querySelector<HTMLButtonElement>(`[aria-label="${K}.discardReplacement"]`);
+  expect(discard).not.toBeNull();
+  await act(() => discard?.click());
+  expect(state.reset).toHaveBeenCalledWith({ preparationId: "candidate", candidate: true });
 });
 
-describe("PptBuilderAgentImages", () => {
-  it("shows the upload limit before the agent has its own ZIP", () => {
-    act(() => {
-      root.render(
-        <PptBuilderAgentImages
-          teamId="t"
-          agentInstanceId="a"
-          disabled={false}
-          configValues={{}}
-          onConfigChange={vi.fn()}
-          assetFiles={{}}
-          onAssetFileChange={vi.fn()}
-          ownTemplate
-        />,
-      );
-    });
-    expect(container.textContent).toContain(`${K}.limit`);
-  });
+it("asks before removing the library in use", async () => {
+  state.platform = { active: { preparation_id: "active", filename: "a.zip", state: "succeeded" } };
+  await render(<PptBuilderPlatformImages canManage />);
+  await act(() => host.querySelector<HTMLButtonElement>(`[aria-label="${K}.remove"]`)?.click());
+  expect(state.reset).not.toHaveBeenCalled();
+  const dialog = host.querySelector('[role="dialog"]');
+  expect(dialog?.textContent).toContain(`${K}.removeConfirm.message(a.zip)`);
+  await act(async () => dialog?.querySelector("button")?.click());
+  expect(state.reset).toHaveBeenCalledWith({ preparationId: "active", candidate: false });
+});
+
+it("refuses a ZIP above the limit before uploading it", async () => {
+  await render(<PptBuilderPlatformImages canManage />);
+  expect(host.textContent).toContain(`${K}.limit`);
+  const input = host.querySelector<HTMLInputElement>('input[type="file"]');
+  const big = new File(["x"], "big.zip");
+  Object.defineProperty(big, "size", { value: 65 * 1024 * 1024 });
+  Object.defineProperty(input, "files", { value: [big] });
+  await act(() => input?.dispatchEvent(new Event("change", { bubbles: true })));
+  expect(state.showError).toHaveBeenCalledWith({ summary: `${K}.tooLarge` });
+});
+
+it("shows the upload limit before the agent has its own ZIP", async () => {
+  await render(agentCard());
+  expect(host.textContent).toContain(`${K}.limit`);
+});
+
+it("hides the agent ZIP picker when shared preparation is disabled", async () => {
+  state.availability = { available: false };
+  await render(agentCard());
+  expect(host.querySelector('input[type="file"]')).toBeNull();
+});
+
+it("can remove a saved agent ZIP while the catalogue is unavailable", async () => {
+  const change = vi.fn();
+  await render(agentCard({ configValues: { images_sha256: "selected" }, onConfigChange: change }));
+  const remove = host.querySelector<HTMLButtonElement>(`[aria-label="${K}.remove"]`);
+  expect(remove).not.toBeNull();
+  await act(() => remove?.click());
+  expect(change).toHaveBeenCalledWith("images_sha256", null);
 });

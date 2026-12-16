@@ -4,7 +4,7 @@ title: "Add an image library to the presentation builder"
 impact: none
 configuration: none
 configuration_reason: "The library is uploaded from the UI and prepared by the existing capability preparation; no configuration key or default changes."
-no_action_reason: "Nothing changes until an administrator or an agent owner uploads a ZIP of images."
+no_action_reason: "Existing PowerPoint results stay current until the next validated agent save."
 ---
 ## Applicability
 
@@ -28,16 +28,24 @@ rate-limits it (it answered `503`).
 
 ## Upgrade
 
-Deploy Fred normally. The platform library is a new preparation slot
-(`ppt_builder` / `images`) next to the platform template; agents keep their
-current preparation until their next save.
+The platform library is a separate slot (`ppt_builder` / `images`) next to the
+template. The runtime declares a new preparation rules version. Update the
+Control Plane and finish rolling out the preparation workers before routing
+agent requests to the new runtime. The updated workers can finish work
+created under the previous numeric template rules version. If a preparation
+was rejected during a mixed rollout, retry after the workers are current.
+Existing successful preparations remain readable.
 
 ## Validation
 
 In Features > Generate a presentation > Platform settings, upload a ZIP of
 images: the card shows the image count once prepared. In a chat with an agent
 that has no template of its own, ask for a deck that needs one of those images,
-worded differently from its file name: the agent finds it with `search_presentation_images`.
+worded differently from its file name: the agent finds it with
+`search_presentation_images`. Then try a second ZIP with only an invalid entry.
+The replacement shows its ignored-file report. Discarding it keeps the original
+catalogue available to agents that inherit the platform library. In the agent
+form, save and remove a private ZIP, then verify the effective library in chat.
 
 ## Rollback
 
@@ -47,5 +55,7 @@ and are ignored by the previous version.
 ## Limitations
 
 Without a vision model, images are searched by their file name only, like the
-images still undescribed when the 15-minute budget runs out. SVG files
-lose embedded or external images and scripts when sanitised.
+images still undescribed when the 15-minute budget runs out. SVG sources are
+sanitised (no script, embedded or external image) and rasterised to fit within
+1,024 pixels. The ZIP can be up to 64 MiB. An agent's PPTX and ZIP share the
+existing 64 MiB total preparation limit.

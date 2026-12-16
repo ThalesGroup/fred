@@ -13,9 +13,9 @@
 # limitations under the License.
 
 """The image library of ``ppt_builder``: a ZIP of pictures prepared into a
-catalogue and one pack (two artifacts: the worker bounds its writes). Vision
-describes each picture at preparation, so a turn searches it by meaning with no
-model call, and places a picture by its stable id."""
+catalogue and bounded packs. Vision describes each picture at preparation, so a
+turn searches it by meaning with no model call, and places a picture by its
+stable id."""
 
 from __future__ import annotations
 
@@ -38,19 +38,21 @@ from lxml import etree  # pyright: ignore[reportAttributeAccessIssue]
 from PIL import Image
 from pydantic import BaseModel, Field, ValidationError, computed_field
 
+from fred_capability_ppt_filler.concurrency import HeavyJobSlot
 from fred_capability_ppt_filler.images import NotAnImageError, open_picture
 
 IMAGES_SLOT = "images"
 CATALOG_FILE = "catalog.json"
 PACK_FILE = "images.zip"
 
-# The pack is one artifact: the worker refuses a write above 64 MiB.
+# The total budget and 2 MiB target fit within the worker's artifact count limit.
 MAX_PACK_BYTES = 60 * 1024 * 1024
+_PACK_TARGET_BYTES = 2 * 1024 * 1024
+_PACK_READ_CONCURRENCY = 4
 MAX_IMAGE_BYTES = 20 * 1024 * 1024
 MAX_ENTRIES = 2000
 MAX_REJECTED_LISTED = 200
-# The preparation admits 50 MB of inputs (its spec's max_input_bytes).
-MAX_LIBRARY_UPLOAD_BYTES = 50 * 1024 * 1024
+MAX_LIBRARY_UPLOAD_BYTES = 64 * 1024 * 1024
 _FORMATS = {
     ".png": "PNG",
     ".jpg": "JPEG",
@@ -61,9 +63,17 @@ _FORMATS = {
 }
 # Not embeddable in a deck as such: stored as PNG (a GIF keeps its first frame).
 _CONVERTED = {"WEBP", "GIF"}
+_PNG_END = b"\x00\x00\x00\x00IEND\xaeB\x60\x82"
+_LIBRARY_TOO_LARGE: Tuple[RejectionCode, str] = (
+    "library_too_large",
+    "the library exceeds 60 MB of images",
+)
 SVG_RASTER_SIDE = 1024
 _SVG_DROPPED_TAGS = {"script", "foreignObject"}
-_EXTERNAL_URL = re.compile(r"url\(\s*['\"]?\s*(?!#)", re.IGNORECASE)
+_CSS_URL_START = re.compile(r"\burl\s*\(", re.IGNORECASE)
+_CSS_URL = re.compile(
+    r"""\burl\s*\(\s*(?:'([^']*)'|"([^"]*)"|([^)'"]*))\s*\)""", re.IGNORECASE
+)
 _IGNORED_PARTS = ("__MACOSX",)
 _SYSTEM_FILES = {"thumbs.db", "desktop.ini"}
 # One image in several formats: the vector source first, then the lossless one.
@@ -112,6 +122,8 @@ class LibraryImage(BaseModel):
         description="Readable path without extension, e.g. pictos/securite."
     )
     member: str = Field(description="Name of the image in the pack.")
+    pack: str = PACK_FILE
+    sha256: Optional[str] = None
     source: Optional[str] = Field(
         default=None, description="The sanitised SVG in the pack, when rasterised."
     )
@@ -150,10 +162,15 @@ class RejectedImage(BaseModel):
     reason: str = Field(description="The detail, in English.")
 
 
+class UnreadableImageLibraryError(ValueError):
+    """The ZIP could not be opened."""
+
+
 class ImageCatalog(BaseModel):
     images: List[LibraryImage] = Field(default_factory=list)
     rejected: List[RejectedImage] = Field(default_factory=list)
     rejected_count: int = 0
+    error: Optional[str] = None
 
 
 def _readable(name: str) -> Optional[Tuple[str, str]]:
@@ -205,6 +222,18 @@ def _inline_entities(content: bytes) -> bytes:
     return inlined
 
 
+def _external_css_reference(value: str) -> bool:
+    urls = list(_CSS_URL.finditer(value))
+    return (
+        "@import" in value.lower()
+        or len(urls) != len(_CSS_URL_START.findall(value))
+        or any(
+            not (url[1] or url[2] or url[3] or "").strip().startswith("#")
+            for url in urls
+        )
+    )
+
+
 def sanitize_svg(content: bytes) -> bytes:
     """The SVG without scripts, event handlers nor any external reference."""
     content = _inline_entities(content)
@@ -215,6 +244,9 @@ def sanitize_svg(content: bytes) -> bytes:
         root = etree.fromstring(content, parser)
     except etree.XMLSyntaxError as exc:
         raise NotAnImageError(f"invalid SVG: {exc}") from exc
+    dtd = root.getroottree().docinfo.internalDTD
+    if dtd is not None and dtd.entities():
+        raise NotAnImageError("entity declarations are not allowed")
     if etree.QName(root).localname != "svg":
         raise NotAnImageError("not an SVG document")
     for element in list(root.iter()):
@@ -222,7 +254,7 @@ def sanitize_svg(content: bytes) -> bytes:
             continue
         name = etree.QName(element).localname
         if name in _SVG_DROPPED_TAGS or (
-            name == "style" and _EXTERNAL_URL.search(element.text or "")
+            name == "style" and _external_css_reference(element.text or "")
         ):
             element.getparent().remove(element)
             continue
@@ -230,46 +262,30 @@ def sanitize_svg(content: bytes) -> bytes:
             local = etree.QName(attribute).localname.lower()
             if (
                 local.startswith("on")
-                or (local == "href" and not value.startswith("#"))
-                or _EXTERNAL_URL.search(value)
-                or "@import" in value
+                or local == "base"
+                or (local == "href" and not value.strip().startswith("#"))
+                or _external_css_reference(value)
             ):
                 del element.attrib[attribute]
     return etree.tostring(root)
 
 
-def _ratio(svg: bytes) -> float:
-    """Width over height from the viewBox, else the width and height attributes."""
-    root = etree.fromstring(
-        svg, etree.XMLParser(resolve_entities=False, no_network=True)
-    )
-    box = root.get("viewBox", "").replace(",", " ").split()
-    try:
-        if len(box) == 4:
-            return float(box[2]) / float(box[3])
-        size = (re.match(r"[\d.]+", root.get(key, "")) for key in ("width", "height"))
-        width, height = (float(m.group()) if m else 0.0 for m in size)
-        return width / height
-    except (ValueError, ZeroDivisionError):
-        return 1.0
-
-
 def rasterize_svg(svg: bytes) -> Tuple[bytes, int, int]:
     """PNG of the SVG at SVG_RASTER_SIDE on its largest side."""
-    ratio = _ratio(svg)
-    if not 1 / 20 <= ratio <= 20:
-        raise NotAnImageError("the SVG is too narrow or too wide to be a picture")
-    wide = ratio >= 1
     try:
         png = resvg_py.svg_to_bytes(
             svg_string=svg.decode("utf-8"),
-            width=SVG_RASTER_SIDE if wide else None,
-            height=None if wide else SVG_RASTER_SIDE,
+            width=SVG_RASTER_SIDE,
+            height=SVG_RASTER_SIDE,
         )
         with open_picture(png) as image:
             width, height = image.size
     except (ValueError, UnicodeDecodeError) as exc:
         raise NotAnImageError(f"the SVG cannot be drawn: {exc}") from exc
+    if max(width, height) > SVG_RASTER_SIDE or max(width, height) > 20 * min(
+        width, height
+    ):
+        raise NotAnImageError("the SVG is too narrow or too wide to be a picture")
     return bytes(png), width, height
 
 
@@ -286,17 +302,37 @@ def _decoded(raw: bytes, expected: str) -> Tuple[bytes, int, int, Optional[bytes
             buffer = io.BytesIO()
             image.convert("RGBA").save(buffer, format="PNG")
             return buffer.getvalue(), width, height, None
-        image.verify()
+        image.load()
+    if expected == "PNG":
+        with open_picture(raw) as image:
+            image.verify()
+        # Pillow's verify stops before checking the final IEND checksum.
+        if not raw.endswith(_PNG_END):
+            raise NotAnImageError("invalid PNG end chunk")
     return raw, width, height, None
 
 
-def prepare_image_library(content: bytes) -> Tuple[ImageCatalog, bytes]:
-    """The catalogue and the pack of one uploaded ZIP. An unusable file is listed
-    in ``rejected``, never fatal; an unreadable ZIP raises ``ValueError``."""
+def _pack_name(index: int) -> str:
+    return PACK_FILE if index == 0 else f"images-{index:03d}.zip"
+
+
+def _pack_entries(entries: list[tuple[str, bytes]]) -> bytes:
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_STORED) as pack:
+        for name, content in entries:
+            pack.writestr(name, content)
+    return buffer.getvalue()
+
+
+def prepare_image_library(content: bytes) -> Tuple[ImageCatalog, dict[str, bytes]]:
+    """The catalogue and the packs (by name) of one uploaded ZIP. An unusable file is listed
+    in ``rejected``, never fatal; an unreadable ZIP raises ``UnreadableImageLibraryError``."""
     try:
         archive = zipfile.ZipFile(io.BytesIO(content))
-    except zipfile.BadZipFile as exc:
-        raise ValueError("The image library is not a readable ZIP file") from exc
+    except (zipfile.BadZipFile, UnicodeError, NotImplementedError) as exc:
+        raise UnreadableImageLibraryError(
+            "The image library is not a readable ZIP file"
+        ) from exc
     catalog = ImageCatalog()
 
     def reject(name: str, code: RejectionCode, reason: str) -> None:
@@ -330,9 +366,11 @@ def prepare_image_library(content: bytes) -> Tuple[ImageCatalog, bytes]:
             continue
         groups.setdefault(key, []).append((info, path, extension))
 
-    pack_bytes = 0
-    buffer = io.BytesIO()
-    with archive, zipfile.ZipFile(buffer, "w", zipfile.ZIP_STORED) as pack:
+    total_bytes = 0
+    shard_bytes = 0
+    packs: dict[str, bytes] = {}
+    shard: list[tuple[str, bytes]] = []
+    with archive:
         for candidates in groups.values():
             candidates.sort(key=lambda candidate: _FORMAT_PREFERENCE[candidate[2]])
             failures: List[Tuple[str, RejectionCode, str]] = []
@@ -342,14 +380,8 @@ def prepare_image_library(content: bytes) -> Tuple[ImageCatalog, bytes]:
                         (info.filename, "file_too_large", "file larger than 20 MB")
                     )
                     continue
-                if pack_bytes + info.file_size > MAX_PACK_BYTES:
-                    failures.append(
-                        (
-                            info.filename,
-                            "library_too_large",
-                            "the library exceeds 60 MB of images",
-                        )
-                    )
+                if total_bytes + info.file_size > MAX_PACK_BYTES:
+                    failures.append((info.filename, *_LIBRARY_TOO_LARGE))
                     continue
                 try:
                     picture, width, height, source = _decoded(
@@ -361,18 +393,28 @@ def prepare_image_library(content: bytes) -> Tuple[ImageCatalog, bytes]:
                 except Exception as exc:  # noqa: BLE001 - one bad entry, not the library
                     failures.append((info.filename, "unreadable", type(exc).__name__))
                     continue
+                size = len(picture) + (len(source) if source is not None else 0)
+                if total_bytes + size > MAX_PACK_BYTES:
+                    failures.append((info.filename, *_LIBRARY_TOO_LARGE))
+                    continue
+                if shard and shard_bytes + size > _PACK_TARGET_BYTES:
+                    packs[_pack_name(len(packs))] = _pack_entries(shard)
+                    shard = []
+                    shard_bytes = 0
                 number = f"{len(catalog.images):04d}"
                 converted = source is not None or _FORMATS[extension] in _CONVERTED
                 member = number + (".png" if converted else extension)
-                pack.writestr(member, picture)
-                pack_bytes += len(picture)
+                shard.append((member, picture))
                 if source is not None:
-                    pack.writestr(number + ".svg", source)
-                    pack_bytes += len(source)
+                    shard.append((number + ".svg", source))
+                shard_bytes += size
+                total_bytes += size
                 catalog.images.append(
                     LibraryImage(
                         path=path,
                         member=member,
+                        pack=_pack_name(len(packs)),
+                        sha256=hashlib.sha256(picture).hexdigest(),
                         source=number + ".svg" if source is not None else None,
                         width=width,
                         height=height,
@@ -382,7 +424,9 @@ def prepare_image_library(content: bytes) -> Tuple[ImageCatalog, bytes]:
                 break
             for name, code, reason in failures:
                 reject(name, code, reason)
-    return catalog, buffer.getvalue()
+    if shard:
+        packs[_pack_name(len(packs))] = _pack_entries(shard)
+    return catalog, packs
 
 
 class _Described(BaseModel):
@@ -421,7 +465,7 @@ def _parse_described(answer: str) -> Optional[_Described]:
 
 async def describe_images(
     catalog: ImageCatalog,
-    pack: bytes,
+    packs: Mapping[str, bytes],
     vision: PreparationVisionPort,
     budget_seconds: float = DESCRIBE_BUDGET_SECONDS,
 ) -> int:
@@ -433,7 +477,7 @@ async def describe_images(
     out_of_time: List[str] = []
 
     async def ask(image: LibraryImage) -> Optional[str]:
-        picture = await asyncio.to_thread(_for_vision, pack, image.member)
+        picture = await asyncio.to_thread(_for_vision, packs[image.pack], image.member)
         prompt = _DESCRIBE_PROMPT.format(path=image.path)
         # The slot is held while waiting: a refusing quota slows every call down.
         for delay in (*DESCRIBE_RETRY_DELAYS, None):
@@ -542,7 +586,7 @@ def search(
 
 
 class ImageLibrary:
-    """One turn's view of a prepared library: the catalogue once, the pack only
+    """One turn's view of a prepared library: the catalogue once, a pack only
     when a deck places one of its images."""
 
     def __init__(self, artifacts: PreparationArtifactsPort, key: str) -> None:
@@ -570,23 +614,40 @@ class ImageLibrary:
         by_id = {image.id: image for image in (await self.catalog()).images}
         return {value: by_id[key] for key, value in wanted.items() if key in by_id}
 
-    async def read(self, wanted: Mapping[str, LibraryImage]) -> Dict[str, object]:
-        """Each value's bytes from the pack (one read), or the error that stopped it."""
-        if not wanted:
-            return {}
-        try:
-            pack = await self._artifacts.read_sibling(self._key, PACK_FILE)
-            if pack is None:
-                raise LookupError("the image library is unavailable")
-            return await asyncio.to_thread(_unpack, pack, wanted)
-        except Exception as exc:  # noqa: BLE001 - surfaced per image by the caller
-            return {value: exc for value in wanted}
+    async def read(
+        self, wanted: Mapping[str, LibraryImage], *, slot: HeavyJobSlot | None = None
+    ) -> Dict[str, object]:
+        """Read only the packs containing a requested image."""
+        grouped: dict[str, dict[str, LibraryImage]] = {}
+        for value, image in wanted.items():
+            grouped.setdefault(image.pack, {})[value] = image
+        limit = asyncio.Semaphore(_PACK_READ_CONCURRENCY)
+
+        async def read_pack(
+            name: str, images: Mapping[str, LibraryImage]
+        ) -> Dict[str, object]:
+            async with limit:
+                try:
+                    pack = await self._artifacts.read_sibling(self._key, name)
+                    if pack is None:
+                        raise LookupError("the image library is unavailable")
+                    run_in_thread = slot.run if slot is not None else asyncio.to_thread
+                    return await run_in_thread(_unpack, pack, images)
+                except Exception as exc:  # noqa: BLE001 - surfaced per image by the caller
+                    return {value: exc for value in images}
+
+        batches = await asyncio.gather(
+            *(read_pack(name, images) for name, images in grouped.items())
+        )
+        return {value: raw for batch in batches for value, raw in batch.items()}
 
 
 def _unpack(pack: bytes, wanted: Mapping[str, LibraryImage]) -> Dict[str, object]:
     """The CRC checks of tens of MB: off the event loop."""
     with zipfile.ZipFile(io.BytesIO(pack)) as archive:
-        return {value: archive.read(image.member) for value, image in wanted.items()}
+        members = {image.member for image in wanted.values()}
+        unpacked = {member: archive.read(member) for member in members}
+        return {value: unpacked[image.member] for value, image in wanted.items()}
 
 
 def image_library(

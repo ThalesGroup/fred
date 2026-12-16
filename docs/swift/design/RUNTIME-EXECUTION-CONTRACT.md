@@ -8023,3 +8023,21 @@ the Control Plane accepts the failure. A superseded or expired attempt cannot
 publish. Local retry creates a new preparation ID with the original inputs.
 The Temporal dispatcher and worker retain their existing delivery and retry
 policy. See the [local setup and recovery guide](../ops/migrations/local-template-preparation.md).
+
+### 8.129 PowerPoint image library preparation (2026-12-15)
+
+The PowerPoint builder uses the existing preparation service. The platform
+template and image library have separate active and candidate selections.
+An agent save declares both selected slots in one preparation. The worker
+writes an image catalogue and bounded packs. Unusable optional agent images
+produce a diagnostic catalogue while the template can still become ready.
+A failed platform candidate can publish its report without replacing the
+active library. A worker can accept the previous rules version when it still
+understands its inputs.
+
+The managed turn reads the effective catalogue and only the packs that hold
+the requested images. When a slide with only pictures and an optional title
+does not fit, the builder can continue it on up to six compatible slides in
+image order. The deck's stored plan records its published workspace
+path and the hashes of its library images. A targeted edit recovers those
+images from the published deck if the effective library has changed.

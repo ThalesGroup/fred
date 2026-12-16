@@ -17,7 +17,7 @@
 from __future__ import annotations
 
 import io
-from typing import Tuple
+from typing import Tuple, cast
 
 from PIL import Image, UnidentifiedImageError
 
@@ -81,11 +81,17 @@ def prepare_picture(image_bytes: bytes) -> Tuple[bytes, int, int]:
 
 
 def has_transparency(image_bytes: bytes) -> bool:
-    """Pictograms and logos carry an alpha channel, photos do not (header only)."""
+    """Whether at least one pixel is transparent."""
     try:
         with open_picture(image_bytes) as image:
-            return image.mode in ("RGBA", "LA", "PA") or "transparency" in image.info
-    except NotAnImageError:
+            if "A" in image.getbands():
+                alpha = image.getchannel("A")
+            elif "transparency" in image.info:
+                alpha = image.convert("RGBA").getchannel("A")
+            else:
+                return False
+            return cast(tuple[int, int], alpha.getextrema())[0] < 255
+    except (OSError, ValueError):
         return False
 
 

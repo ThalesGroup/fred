@@ -372,6 +372,35 @@ async def delete_platform_capability_preparation(
     return await _platform_view(deps, runtime_id, capability_id, slot_key)
 
 
+@router.delete(
+    "/platform/capability-preparations/{runtime_id}/{capability_id}/{slot_key}/revisions/{preparation_id}",
+    response_model=PlatformPreparationSelection,
+)
+async def delete_platform_capability_revision(
+    runtime_id: str,
+    capability_id: str,
+    slot_key: str,
+    preparation_id: str,
+    deps: Dependencies,
+    candidate: bool = Query(False),
+    user: KeycloakUser = Depends(require_own_credential),
+) -> PlatformPreparationSelection:
+    await require_manage_capabilities(deps.team_dependencies.rebac, user)
+    async with _sessions(deps)() as session, session.begin():
+        try:
+            await reset_platform_selection(
+                session,
+                runtime_id=runtime_id,
+                capability_id=capability_id,
+                slot_key=slot_key,
+                expected_active_preparation_id=None if candidate else preparation_id,
+                expected_candidate_preparation_id=preparation_id if candidate else "",
+            )
+        except StalePlatformSelectionError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return await _platform_view(deps, runtime_id, capability_id, slot_key)
+
+
 @router.put(
     "/platform/capability-preparations/{runtime_id}/{capability_id}/{slot_key}/settings",
     response_model=PlatformPreparationSelection,

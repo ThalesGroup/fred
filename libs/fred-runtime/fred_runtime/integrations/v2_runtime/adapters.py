@@ -2293,6 +2293,10 @@ class FredWorkspaceFs(WorkspaceFsPort):
             )
         return resolved
 
+    async def read(self, path: str) -> bytes:
+        resolved = self._resolve_owned(path)
+        return (await self._workspace_client.fs_download_blob(resolved)).bytes
+
     async def write(
         self,
         path: str,

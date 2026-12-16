@@ -75,8 +75,7 @@ class FakeAssets(AgentAssetPort):
 class FakeWorkspace(WorkspaceFsPort):
     """``WorkspaceFsPort`` whose ``write`` records bytes and mints a durable href.
 
-    ``write`` is functional (the tools' workspace needs); every other
-    abstract method raises so an accidental use is loud, not silent.
+    Outputs are readable by their workspace path.
     """
 
     def __init__(self) -> None:
@@ -84,6 +83,12 @@ class FakeWorkspace(WorkspaceFsPort):
 
     def bind(self, binding) -> None:  # pragma: no cover - not exercised
         raise NotImplementedError
+
+    async def read(self, path: str) -> bytes:
+        for item in reversed(self.writes):
+            if item["path"] == path:
+                return item["content"]
+        raise FileNotFoundError(path)
 
     async def read_bytes(self, path: str) -> bytes:  # pragma: no cover
         raise NotImplementedError

@@ -90,6 +90,11 @@
   gap: var(--spacing-s);
 }
 
+.imagePath {
+  font-family: var(--font-family-mono, monospace);
+  overflow-wrap: anywhere;
+}
+
 .switchRow {
   display: flex;
   justify-content: space-between;

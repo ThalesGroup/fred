@@ -433,7 +433,10 @@ def _collect_image_fetch_candidates(
 
 
 async def _prefetch_image_bytes(
-    document_uids: set[str], services: RuntimeServices
+    document_uids: set[str],
+    services: RuntimeServices,
+    *,
+    byte_budget: Optional[int] = None,
 ) -> Dict[str, object]:
     """Fetch every candidate document's raw bytes concurrently, bounded (#2183).
 
@@ -447,6 +450,7 @@ async def _prefetch_image_bytes(
         return {}
     port = services.document_content
     assert port is not None  # guarded by the caller (has_image_fields check)
+    budget = MAX_PREFETCHED_IMAGE_BYTES if byte_budget is None else byte_budget
     semaphore = asyncio.Semaphore(_IMAGE_PREFETCH_CONCURRENCY)
     ordered = sorted(document_uids)
     fetched_bytes = 0
@@ -454,14 +458,14 @@ async def _prefetch_image_bytes(
     async def _fetch_one(document_uid: str) -> Tuple[str, object]:
         nonlocal fetched_bytes
         async with semaphore:
-            if fetched_bytes > MAX_PREFETCHED_IMAGE_BYTES:
+            if fetched_bytes >= budget:
                 return document_uid, ImageBudgetError(_BYTES_OVER)
             try:
                 raw_blob = await port.fetch_raw(document_uid)
             except Exception as exc:  # noqa: BLE001 - surfaced per-key below
                 return document_uid, exc
             fetched_bytes += len(raw_blob.content)
-            if fetched_bytes > MAX_PREFETCHED_IMAGE_BYTES:
+            if fetched_bytes > budget:
                 return document_uid, ImageBudgetError(_BYTES_OVER)
             return document_uid, raw_blob.content
 

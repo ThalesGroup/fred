@@ -20,10 +20,12 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import io
 import json
 import logging
 import re
 import time
+import zipfile
 from collections import Counter
 from functools import lru_cache
 from typing import (
@@ -49,6 +51,7 @@ from fred_sdk.contracts.context import (
     ToolContentKind,
     ToolInvocationResult,
 )
+from fred_sdk.contracts.runtime import RuntimeServices
 from langchain_core.messages import AIMessage, BaseMessage, ToolMessage
 from langchain_core.tools import BaseTool, StructuredTool
 from pydantic import (
@@ -95,7 +98,9 @@ from fred_capability_ppt_filler.builder.checks import SlideReport
 from fred_capability_ppt_filler.builder.deck_plans import get_deck_plan_store
 from fred_capability_ppt_filler.builder.image_library import (
     IMAGES_SLOT,
+    MAX_IMAGE_BYTES,
     ImageLibrary,
+    LibraryImage,
     image_library,
     unmatched_words,
 )
@@ -104,6 +109,7 @@ from fred_capability_ppt_filler.builder.image_library import (
 )
 from fred_capability_ppt_filler.builder.models import (
     SLIDE_KINDS,
+    Pattern,
     SlideKind,
     TemplateInventory,
 )
@@ -126,10 +132,12 @@ from fred_capability_ppt_filler.builder.plan import (
 )
 from fred_capability_ppt_filler.builder.render import RenderError, render_deck
 from fred_capability_ppt_filler.concurrency import (
+    HeavyJobSlot,
     acquire_heavy_job_slot,
-    in_slot_thread,
 )
 from fred_capability_ppt_filler.fill import (
+    _BYTES_OVER,
+    MAX_PREFETCHED_IMAGE_BYTES,
     MAX_PREFETCHED_IMAGES,
     BuildNote,
     BuiltSlide,
@@ -1291,11 +1299,11 @@ def _evaluate(
 
 
 def _proposal(
-    plan: DeckPlan, assignment: Assignment, can_ask: bool = False
+    plan: DeckPlan, patterns: Sequence[Optional[Pattern]], can_ask: bool = False
 ) -> tuple[str, ToolInvocationResult]:
     """The bare outline for the user to validate: no notes, so the model has
     nothing to relay but the outline; the delivery tells what was adapted."""
-    kinds = [p.kind if p else None for p in assignment.patterns]
+    kinds = [p.kind if p else None for p in patterns]
     payload = {
         "status": "plan_proposed",
         "slides": len(plan.slides),
@@ -1361,10 +1369,10 @@ def _prepare_and_render(
     An unusable picture is left out (the renderer reports it), never fatal."""
     images = {}
     for document_id, raw in prefetched.items():
-        if isinstance(raw, Exception):
+        if not isinstance(raw, bytes):
             continue
         try:
-            images[document_id] = prepare_picture(raw)  # type: ignore[arg-type]
+            images[document_id] = prepare_picture(raw)
         except NotAnImageError:
             continue
     result = render_deck(
@@ -1583,25 +1591,112 @@ def build_image_tools(
     )
 
 
-async def _library_images(
-    library: Optional[ImageLibrary], image_ids: set[str]
-) -> Dict[str, object]:
-    """The bytes of the plan's images that name a library path, read from the pack."""
-    if library is None or not image_ids:
-        return {}
-    try:
-        found = await library.lookup(image_ids)
-    except Exception:  # noqa: BLE001 - its images are then reported as unusable
-        logger.warning("[PPTBUILD][TOOL] image library unreadable", exc_info=True)
-        return {}
-    ordered = sorted(found)
-    kept = {value: found[value] for value in ordered[:MAX_PREFETCHED_IMAGES]}
-    images = await library.read(kept)
+class _PreviousImagesUnavailable(ValueError):
+    """A targeted edit needs images from the existing deck."""
+
+
+def _published_images(pptx: bytes, digests: set[str]) -> dict[str, bytes]:
+    remaining = set(digests)
+    found: dict[str, bytes] = {}
+    with zipfile.ZipFile(io.BytesIO(pptx)) as archive:
+        for info in archive.infolist():
+            if not remaining:
+                break
+            if (
+                not info.filename.startswith("ppt/media/")
+                or info.file_size > MAX_IMAGE_BYTES
+            ):
+                continue
+            content = archive.read(info)
+            digest = hashlib.sha256(content).hexdigest()
+            if digest in remaining:
+                found[digest] = content
+                remaining.remove(digest)
+    if remaining:
+        raise _PreviousImagesUnavailable(
+            "The previous deck is missing a library picture"
+        )
+    return found
+
+
+async def _prefetch_deck_images(
+    services: RuntimeServices,
+    library: Optional[ImageLibrary],
+    image_ids: set[str],
+    base: Optional[DeckPlan],
+    session_id: Optional[str],
+    slot: HeavyJobSlot,
+) -> tuple[Dict[str, object], dict[str, str]]:
+    previous = base.library_image_hashes if base is not None and base.delivered else {}
+    retained = image_ids & previous.keys()
+    ordered = sorted(retained) + sorted(image_ids - retained)
+    allowed = set(ordered[:MAX_PREFETCHED_IMAGES])
+    found: dict[str, LibraryImage] = {}
+    if library is not None and allowed:
+        try:
+            found = await library.lookup(allowed)
+        except Exception:  # noqa: BLE001 - a previous deck can still supply its images
+            logger.warning("[PPTBUILD][TOOL] image library unreadable", exc_info=True)
+    wanted = {
+        value: image
+        for value, image in found.items()
+        if value not in retained or previous[value] == image.sha256
+    }
+    pictures = await library.read(wanted, slot=slot) if library is not None else {}
+    missing = {
+        value: previous[value]
+        for value in retained & allowed
+        if not isinstance(pictures.get(value), bytes)
+    }
+    if missing:
+        workspace = services.workspace_fs
+        if (
+            workspace is None
+            or session_id is None
+            or base is None
+            or base.office_version_path is None
+        ):
+            raise _PreviousImagesUnavailable("The previous deck is unavailable")
+        try:
+            pptx = await workspace.read(
+                f"outputs/{session_id}/{base.office_version_path}"
+            )
+            originals = await slot.run(_published_images, pptx, set(missing.values()))
+        except Exception as exc:
+            raise _PreviousImagesUnavailable(
+                "The previous deck images are unavailable"
+            ) from exc
+        pictures.update({value: originals[digest] for value, digest in missing.items()})
+
+    image_hashes = {}
+    remaining_bytes = MAX_PREFETCHED_IMAGE_BYTES
+    for value in ordered[:MAX_PREFETCHED_IMAGES]:
+        picture = pictures.get(value)
+        if isinstance(picture, bytes):
+            if len(picture) > remaining_bytes:
+                pictures[value] = ImageBudgetError(_BYTES_OVER)
+                continue
+            remaining_bytes -= len(picture)
+            digest = previous.get(value) or found[value].sha256
+            image_hashes[value] = digest or await slot.run(
+                lambda content: hashlib.sha256(content).hexdigest(), picture
+            )
+    document_ids = allowed - pictures.keys()
+    if document_ids:
+        if services.document_content is None:
+            raise RuntimeError(
+                "ppt_builder: RuntimeServices.document_content is not available on this execution path."
+            )
+        pictures.update(
+            await _prefetch_image_bytes(
+                document_ids, services, byte_budget=remaining_bytes
+            )
+        )
     for value in ordered[MAX_PREFETCHED_IMAGES:]:
-        images[value] = ImageBudgetError(
+        pictures[value] = ImageBudgetError(
             f"a deck holds at most {MAX_PREFETCHED_IMAGES} pictures"
         )
-    return images
+    return pictures, image_hashes
 
 
 def _guide(
@@ -1727,7 +1822,9 @@ def _description(
         + REPEAT_LAYOUT_HINT
         + rules
         + " A slide holds only the fields its kind lists below (no subtitle on a kind that lists "
-        "none, item numbers only where listed). Respect the limits below: a slide is not "
+        "none, item numbers only where listed). A variant marked `images×N` needs exactly N images. "
+        "Use `image` for a single picture and spread extra pictures across slides with matching "
+        "image zones. Respect the limits below: a slide is not "
         "a document. If a slide fits no slide of the template, nothing is built and the result lists, per "
         "slide, what to change: apply it with `changes`. The result is shown to the user automatically; "
         "never write a download link. Each call's deck replaces the previous one.\n"
@@ -1807,9 +1904,17 @@ def build_builder_tools(
 
     async def _build(**kwargs: object) -> tuple[str, ToolInvocationResult]:
         async with build_lock:
-            return await _build_plan(**kwargs)
+            if not acquire_heavy_job_slot():
+                return _error(_BUSY_MESSAGE)
+            slot = HeavyJobSlot()
+            try:
+                return await _build_plan(slot, **kwargs)
+            finally:
+                slot.close()
 
-    async def _build_plan(**kwargs: object) -> tuple[str, ToolInvocationResult]:
+    async def _build_plan(
+        slot: HeavyJobSlot, /, **kwargs: object
+    ) -> tuple[str, ToolInvocationResult]:
         nonlocal called
         try:
             validated: Any = args_schema(**kwargs)
@@ -1911,19 +2016,18 @@ def build_builder_tools(
                 "No deck was built: every slide of the plan is empty. Write each slide's "
                 "content (title, bullets, items…) and call build_presentation again."
             )
-        image_ids = _image_ids(plan)
-        from_library = await _library_images(library, image_ids)
-        document_ids = image_ids - from_library.keys()
-        if document_ids and services.document_content is None:
-            raise RuntimeError(
-                "ppt_builder: RuntimeServices.document_content is not available on this execution path."
+        try:
+            prefetched, library_hashes = await _prefetch_deck_images(
+                services, library, _image_ids(plan), base, identity.session_id, slot
             )
-        # Pictures before the assignment, the template only after it: a plan
-        # that needs revision costs no template fetch.
-        prefetched = (
-            await _prefetch_image_bytes(document_ids, services) if document_ids else {}
-        )
-        prefetched.update(from_library)
+        except _PreviousImagesUnavailable:
+            logger.warning(
+                "[PPTBUILD][TOOL] previous deck images unavailable", exc_info=True
+            )
+            return _error(
+                "The previous deck's pictures could not be read. The deck is unchanged. "
+                "Ask the user whether to try again or build a new deck with the current library."
+            )
         # The user validated the plan: its slides stay as they agreed.
         answered = validate_plan and plan_approved(history())
         proposing = (
@@ -1946,7 +2050,7 @@ def build_builder_tools(
         plan = renumber_parts(_shown_takeaways(plan))
         capped.update(over_cap(plan.slides))
         try:
-            assignment, plan, bad = await asyncio.to_thread(
+            assignment, plan, bad = await slot.run(
                 _evaluate,
                 inventory,
                 plan,
@@ -1991,13 +2095,15 @@ def build_builder_tools(
             refused(plan)
             return _variety_revision(repeats, assignment)
         if proposing:
-            proposed = plan.model_copy(update={"proposed": True, "delivered": False})
+            proposal, patterns, _ = assignment.deck(plan, for_proposal=True)
+            proposed = proposal.model_copy(
+                update={"proposed": True, "delivered": False}
+            )
             turn_base[:] = [proposed]
             await plans.write(proposed)
-            return _proposal(plan, assignment, can_ask())
+            return _proposal(proposed, patterns, can_ask())
 
-        # Stored as delivered: a split list's parts become slides of their own,
-        # so the file, the model and later `changes` share one numbering.
+        # A continuation is saved as a slide of its own, so `changes` use file numbering.
         deck, patterns, numbers = assignment.deck(plan)
         deck = deck.model_copy(
             update={
@@ -2037,10 +2143,8 @@ def build_builder_tools(
                 "Tell the user and suggest trying again in a moment."
             )
 
-        if not acquire_heavy_job_slot():
-            return _error(_BUSY_MESSAGE)
         try:
-            result = await in_slot_thread(
+            result = await slot.run(
                 _prepare_and_render,
                 template_bytes,
                 inventory,
@@ -2057,14 +2161,19 @@ def build_builder_tools(
             elapsed = time.monotonic() - started
             logger.exception("[PPTBUILD][TOOL] render FAILED after %.0fs", elapsed)
             return _error(_INTERNAL_ERROR)
+        finally:
+            slot.close()
 
         file_name = (
             _sanitize_output_file_name(plan.file_name)
             if plan.file_name
             else _DEFAULT_FILE_NAME
         )
+        version_path = (
+            f"office-versions/{hashlib.sha256(result.pptx).hexdigest()}/{file_name}"
+        )
         output_path = (
-            f"outputs/{session_id}/office-versions/{hashlib.sha256(result.pptx).hexdigest()}/{file_name}"
+            f"outputs/{session_id}/{version_path}"
             if session_id
             else f"outputs/{file_name}"
         )
@@ -2081,6 +2190,15 @@ def build_builder_tools(
                 "The deck was built but could not be saved to the conversation files, so the "
                 "user cannot get it. Tell the user and suggest trying again in a moment."
             )
+        deck = deck.model_copy(
+            update={
+                "office_version_path": version_path if session_id else None,
+                "library_image_hashes": {
+                    value: library_hashes[value]
+                    for value in _image_ids(deck) & library_hashes.keys()
+                },
+            }
+        )
         prints = result.fingerprints
         if len(prints) == len(deck.slides):
             deck = deck.model_copy(
