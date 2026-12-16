@@ -106,7 +106,6 @@
   flex-wrap: wrap;
   gap: 0 var(--spacing-m);
   min-width: 0;
-  height: calc(var(--font-label-small-line-height) + var(--font-label-medium-line-height));
   overflow: hidden;
 }
 

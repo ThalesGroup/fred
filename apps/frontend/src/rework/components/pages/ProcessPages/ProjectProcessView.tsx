@@ -285,8 +285,10 @@ export function ProjectProcessView({
     if (!row) return;
     const count = () => {
       const tags = [...row.children];
-      const top = tags[0]?.getBoundingClientRect().top ?? 0;
-      setHiddenRoles(tags.filter((tag) => tag.getBoundingClientRect().top > top + 0.5).length);
+      const first = tags[0]?.getBoundingClientRect();
+      // The line is as tall as one role, whatever the type scale: the rest wrap below it.
+      row.style.height = first ? `${first.height}px` : "";
+      setHiddenRoles(tags.filter((tag) => tag.getBoundingClientRect().top > (first?.top ?? 0) + 0.5).length);
     };
     count();
     if (typeof ResizeObserver === "undefined") return;
