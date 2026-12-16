@@ -44,9 +44,11 @@
   font: var(--font-body-medium);
 }
 
-/* The panel's description: three lines at most, so the work below stays in sight. */
+/* The panel's description: three lines at most, so the work below stays in sight.
+   Never shrunk by the scrolling body: clipped, it would shrink to nothing. */
 .detailDescription {
   display: -webkit-box;
+  flex: none;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 3;
   line-clamp: 3;
