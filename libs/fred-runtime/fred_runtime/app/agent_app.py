@@ -2031,13 +2031,24 @@ async def _resolve_agent_instance(
             )
         if request.resume_payload is not None:
             # Resume the opening selection, not files uploaded during the pause.
-            opening = next(
+            latest = next(
                 (
                     message
                     for message in reversed(previous)
                     if message.role == "user"
                     and message.channel == "final"
                     and not message.exchange_id.startswith("pending:")
+                ),
+                None,
+            )
+            opening = next(
+                (
+                    message
+                    for message in previous
+                    if latest is not None
+                    and message.exchange_id == latest.exchange_id
+                    and message.role == "user"
+                    and message.channel == "final"
                 ),
                 None,
             )

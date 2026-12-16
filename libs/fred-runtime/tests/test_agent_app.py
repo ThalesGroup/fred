@@ -7135,8 +7135,9 @@ def test_submitted_attachment_metadata_matches_live_and_reloaded_history(
         assert refused.status_code == 422
 
 
+@pytest.mark.parametrize("opening_kind", ["attached", "empty", "promoted"])
 def test_hitl_resume_retains_opening_attachment_selection_and_excludes_new_drafts(
-    monkeypatch, tmp_path
+    monkeypatch, tmp_path, opening_kind
 ):
     from uuid import UUID
 
@@ -7171,14 +7172,26 @@ def test_hitl_resume_retains_opening_attachment_selection_and_excludes_new_draft
     with TestClient(app) as client:
         runtime = get_runtime_context().config
         assert runtime.checkpointer is not None and runtime.history_store is not None
-        message = make_user_text(session, "initial", 0, "inspect")
-        message.metadata = message.metadata.model_copy(
+        previous = make_user_text(session, "older-exchange", 0, "older images")
+        previous.metadata = previous.metadata.model_copy(
             update={"extras": {"attachments": [files[0]]}}
+        )
+        selected = [files[0]] if opening_kind == "attached" else []
+        opening_extras: dict[str, Any] = {"attachments": selected}
+        if opening_kind == "promoted":
+            opening_extras["steered_message_id"] = "promoted-opening"
+        message = make_user_text(session, "initial", 1, "inspect")
+        message.metadata = message.metadata.model_copy(
+            update={"extras": opening_extras}
+        )
+        delivered = make_user_text(session, "initial", 2, "also explain the labels")
+        delivered.metadata = delivered.metadata.model_copy(
+            update={"extras": {"steered_message_id": "delivered-followup"}}
         )
         asyncio.run(
             runtime.history_store.save(
                 session,
-                [message],
+                [previous, message, delivered],
                 "alice",
                 space_id=SPACE_ID,
                 agent_instance_id=INSTANCE_ID,
@@ -7204,4 +7217,4 @@ def test_hitl_resume_retains_opening_attachment_selection_and_excludes_new_draft
             ),
         )
         assert response.status_code == 200, response.text
-    assert seen == [files[0]["document_id"]]
+    assert seen == [item["document_id"] for item in selected]
