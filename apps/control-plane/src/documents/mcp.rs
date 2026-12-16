@@ -573,7 +573,8 @@ fn draft_makers(draft: &Draft) -> &'static [&'static str] {
 }
 
 /// A draft only this agent's capabilities can make: one it cannot hold is refused before
-/// any card, so the person is never asked to accept a copy of nothing.
+/// any card. Whether the draft exists only its pod knows, for the person's own token: a
+/// missing one fails for good on acceptance (`draft_not_found`), and the agent reads why.
 async fn drafted_here(state: &AppState, bound: &Conversation, draft: &Draft) -> AppResult<()> {
     let makers = draft_makers(draft);
     if makers.is_empty() {

@@ -174,7 +174,7 @@ impl PreparationPod {
                 axum::Json(json!({"schema_version":"1","config":{"use_vision":false},"notices":[]}))
             }));
         // A written draft, exported only with the person's own bearer; `slow` outlasts
-        // the transfer deadline, `late` stays within it.
+        // the transfer deadline, `late` stays within it, `missing` was never written.
         let app = app.route(
             "/capabilities/writable_document/sessions/{session}/documents/{document}/export",
             axum::routing::get(
@@ -183,6 +183,7 @@ impl PreparationPod {
                     match document.as_str() {
                         "slow" => tokio::time::sleep(std::time::Duration::from_secs(4)).await,
                         "late" => tokio::time::sleep(std::time::Duration::from_millis(1500)).await,
+                        "missing" => return (axum::http::StatusCode::NOT_FOUND, ""),
                         _ => {}
                     }
                     if headers.contains_key("authorization") {

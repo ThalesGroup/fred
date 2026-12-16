@@ -4960,7 +4960,7 @@ export type SetPlatformUiSettingsRequest = {
 };
 export type AgentActionFailure = {
   /** `forbidden`, `not_found`, `invalid`, `quota_exceeded`, `name_conflict`, `conflict`,
-    `knowledge_base_managed`, `content_changed`, `extension_changed`,
+    `knowledge_base_managed`, `content_changed`, `draft_not_found`, `extension_changed`,
     `file_too_large`, `upload_timeout`, `interrupted`, `process_refused`,
     `processing_active`, `retrieval_pending`, `version_pending`, `folder_not_empty`,
     `upload_pending`, or

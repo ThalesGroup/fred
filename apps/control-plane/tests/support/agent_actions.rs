@@ -1404,6 +1404,28 @@ async fn agent_actions_are_read_by_id_and_executed_once() {
         );
     }
 
+    // A draft never written in the conversation: the acceptance fails for good, and the
+    // resumed call reads that it must be written first.
+    let missing = json!({"folder_id": a.d.folder.id, "writable_document_id": "missing"});
+    let call = a.call("t7", "c1");
+    let id = awaiting(&a.tool(&call, "save_to_folder", missing.clone()).await);
+    let (_, failed) = a.card(&writer, &id, Some("acceptance")).await;
+    assert_eq!(
+        (
+            &failed["status"],
+            &failed["failure"]["code"],
+            &failed["can_retry"]
+        ),
+        (&json!("failed"), &json!("draft_not_found"), &json!(false)),
+        "{failed}"
+    );
+    let outcome = a.answered(&call, &id, "save_to_folder", missing).await;
+    assert_eq!(outcome["status"], "failed", "{outcome}");
+    assert!(
+        outcome["note"].as_str().unwrap().contains("write it first"),
+        "{outcome}"
+    );
+
     // A draft whose export is slow: executing while it runs, never interrupted, and the
     // transfer deadline ends it as a failure the person can retry.
     let slow = json!({"folder_id": a.d.folder.id, "writable_document_id": "slow"});

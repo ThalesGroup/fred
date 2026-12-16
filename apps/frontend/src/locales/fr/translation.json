@@ -9049,6 +9049,7 @@
       "conflict": "Quelque chose a changé entre-temps : rien n'a changé. Réessayez.",
       "content_changed": "Le document a changé entre-temps. Rien n'a changé.",
       "content_changed_agent": "L'élément visé par cette demande a changé depuis la proposition de l'agent. Rien n'a changé ; redemandez à l'agent.",
+      "draft_not_found": "Ce document n'a pas été rédigé dans la conversation, ou n'y est plus. Rien n'a changé.",
       "corpus_reindex_running": "La recherche de l'organisation est en cours de reconstruction. Réessayez une fois terminé.",
       "dependency_unavailable": "Le service est momentanément indisponible. Réessayez dans un instant.",
       "extension_changed": "Le type du fichier changerait : rien n'a changé. Gardez le type de fichier du document.",

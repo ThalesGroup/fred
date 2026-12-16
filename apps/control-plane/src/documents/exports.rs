@@ -204,7 +204,7 @@ impl Draft {
         match response.status() {
             StatusCode::OK => {}
             StatusCode::FORBIDDEN => return Err(AppError::Forbidden),
-            StatusCode::NOT_FOUND => return Err(AppError::NotFound),
+            StatusCode::NOT_FOUND => return Err(self.not_found()),
             StatusCode::CONFLICT => return Err(content_changed()),
             _ => return Err(unavailable()),
         }
@@ -244,6 +244,30 @@ impl Draft {
             }
         }
         storage.spool_bytes(name, mime, &bytes).await
+    }
+}
+
+impl Draft {
+    /// The draft is not in its pod: never written in this conversation, or removed since.
+    fn not_found(&self) -> AppError {
+        AppError::problem(
+            StatusCode::NOT_FOUND,
+            "draft_not_found",
+            match self {
+                Self::WritableDocument { .. } => {
+                    "This conversation has no written document with this id: write it first, \
+                     then save it."
+                }
+                Self::WordTemplate {} => {
+                    "This conversation has no Word document made from a template yet: draft it \
+                     first, then save it."
+                }
+                Self::WorkspaceFile { .. } => {
+                    "This conversation's workspace has no file at this path: write it first, \
+                     or give the path of an existing file."
+                }
+            },
+        )
     }
 }
 

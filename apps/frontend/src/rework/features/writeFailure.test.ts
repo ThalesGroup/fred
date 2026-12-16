@@ -15,6 +15,7 @@ const CODES = [
   "knowledge_base_managed",
   "upload_timeout",
   "content_changed",
+  "draft_not_found",
   "transfer_capacity",
   "idempotency_conflict",
   "not_found",

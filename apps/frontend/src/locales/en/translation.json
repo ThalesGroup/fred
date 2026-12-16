@@ -9049,6 +9049,7 @@
       "conflict": "Something changed meanwhile: nothing changed. Try again.",
       "content_changed": "The document changed meanwhile. Nothing changed.",
       "content_changed_agent": "What this request is about changed since the agent proposed it. Nothing changed; ask the agent again.",
+      "draft_not_found": "This document was never written in the conversation, or is no longer there. Nothing changed.",
       "corpus_reindex_running": "Search is being rebuilt for the organization. Try again once it is done.",
       "dependency_unavailable": "The service is unavailable for now. Try again in a moment.",
       "extension_changed": "The file type would change: nothing changed. Keep the document's file type.",
