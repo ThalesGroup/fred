@@ -55,9 +55,9 @@ The process guides the work and shows where it stands. Only one thing holds
 it back: a decision point not yet decided Go locks the work after it (see
 below). The Overview starts with the **Process** card: its name, its state,
 its roles, **History** and **Adjust process**. The process graph fills the rest
-of the page and shows the phases in order. The inside of each phase reads like the process itself: work that follows goes
-from left to right, joined by lines, and work run in parallel stacks in a
-column. Each activity is a card, with "Activity 1.2" above its name and a
+of the page and shows the phases in order. The inside of each phase reads like
+the process itself: work that follows goes from left to right, joined by lines,
+and work run in parallel stacks in a column. Each activity is a card, with "Activity 1.2" above its name and a
 status icon. An activity that holds others shows its status on that line, and
 its activities below, drawn the same way. Cards take the size of their
 content; locked work is dimmed, its activities included. A phase still to do shows its status
@@ -172,7 +172,8 @@ after it receives them.
 The process is done once the phases it owes are done and every decision point
 is decided.
 
-**History**, on the Process card, lists every action, with its author, date and comment.
+**History**, on the Process card, lists every action, with its author, date
+and comment.
 
 ## Linking deliverables
 

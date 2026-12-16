@@ -67,9 +67,9 @@ export function useSpaceContentItems({
     },
   );
   const showWiki = !!space && !wikiUnavailable && canReadContent && wikiAvailability?.enabled === true;
-  // Porting entry only: it does not depend on the removed Swift catalog.
   // A project's overview is its process: no process, no overview.
   const { hasProcess } = useProjectHasProcess(canReadContent && space?.kind === "project" ? space.id : undefined);
+  // Porting entry only: it does not depend on the removed Swift catalog.
   const showKnowledgeBases = canReadContent && (!!space || capabilities.canUseTeamKnowledgeBases);
 
   // Order: (project with a process) overview, projects, agents, processes, documents, wiki, knowledge bases, prompts, skills.

@@ -82,7 +82,11 @@ export default function ProjectOverviewPage() {
   const { notifyApiError } = useApiErrorToast();
   const access = useSpaceAccess(spaceId, "write");
   const query = useProcessGetProjectQuery({ spaceId }, { skip: !spaceId, refetchOnMountOrArgChange: true });
-  const none = errorStatus(query.error) === 404;
+  // Moving to another project keeps the previous one's `data`: only an answer for this
+  // project counts, a process or a settled failure; anything else is still loading.
+  const failed = query.isError && !query.isFetching;
+  const answered = !!query.currentData || failed;
+  const none = failed && errorStatus(query.error) === 404;
   const projectName = useMySpacesQuery().currentData?.find((space) => space.id === spaceId)?.name;
   const process = none ? undefined : query.currentData;
   const [mode, setMode] = useState<Mode>("view");
@@ -435,7 +439,8 @@ export default function ProjectOverviewPage() {
   );
 
   const renderBody = () => {
-    if (query.isLoading) {
+    // The editor, once open, stays while its process reloads.
+    if (!answered && !editing) {
       return (
         <div className={styles.loading}>
           <Spinner />
@@ -468,7 +473,7 @@ export default function ProjectOverviewPage() {
         </div>
       );
     }
-    if (query.isError && !none) {
+    if (failed && !none) {
       return (
         <PageEmptyState
           icon="error"

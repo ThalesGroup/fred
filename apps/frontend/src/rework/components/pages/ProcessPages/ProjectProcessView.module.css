@@ -164,7 +164,7 @@
 }
 
 /* With the panel open, the graph can scroll its last cards out from under it: as much
-   room as the panel's width (.panel) and its inset. */
+   room as the panel's width and its inset. 480px: keep in step with .panel's width. */
 .stage[data-panel-open] > .strip {
   padding-right: calc(480px + var(--spacing-xl));
 }
@@ -371,7 +371,8 @@
   white-space: nowrap;
 }
 
-/* The selected item's work, over the graph's right side; it scrolls on its own. */
+/* The selected item's work, over the graph's right side; it scrolls on its own.
+   480px: keep in step with the strip's room for the panel (.stage[data-panel-open]). */
 .panel {
   display: flex;
   position: absolute;

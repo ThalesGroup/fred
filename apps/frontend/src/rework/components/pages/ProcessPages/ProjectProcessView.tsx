@@ -174,14 +174,26 @@ export function ProjectProcessView({
       // Selecting is not a navigation: Back leaves the page rather than stepping through cards.
       { replace: true },
     );
-  // Arriving without an item, the panel opens on where the work stands.
-  useEffect(() => {
-    if (!selected) setSelected(initialSelection(definition, state));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
+  const stage = useRef<HTMLDivElement | null>(null);
   const strip = useRef<HTMLElement | null>(null);
   const panel = useRef<HTMLElement | null>(null);
+  // Whether the focus is in the panel: a panel removed with it leaves the focus on nothing.
+  const panelFocused = useRef(false);
+  // Arriving without an item, or with one the process no longer has (an applied change
+  // removed it), the panel opens on where the work stands. The focus the panel held
+  // goes to the graph rather than being lost.
+  const arrived = useRef(false);
+  useEffect(() => {
+    const arriving = !arrived.current;
+    arrived.current = true;
+    if (selected || (!requested && !arriving)) return;
+    setSelected(initialSelection(definition, state));
+    if (panelFocused.current) {
+      panelFocused.current = false;
+      stage.current?.focus({ preventScroll: true, focusVisible: false } as FocusOptions);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [requested, selected]);
   // Opened by a person, the panel takes the focus on its title; the ring only follows the keyboard.
   const detailTitle = useRef<HTMLHeadingElement | null>(null);
   // The item whose title takes the focus once its panel shows, and how it was opened.
@@ -205,6 +217,11 @@ export function ProjectProcessView({
       preventScroll: focusDetail.by === "pointer",
       focusVisible: focusDetail.by === "keyboard",
     } as FocusOptions);
+    // Under the graph (a narrow screen), a click brings the panel into sight.
+    const shown = panel.current;
+    const graph = strip.current?.getBoundingClientRect();
+    if (focusDetail.by === "pointer" && shown && graph && shown.getBoundingClientRect().top >= graph.bottom)
+      shown.scrollIntoView({ block: "nearest" });
     setFocusDetail(null);
   }, [focusDetail, selected]);
   const inputFocus = () => (lastInputWasKeyboard() ? "keyboard" : "pointer");
@@ -841,7 +858,13 @@ export function ProjectProcessView({
 
       {/* The graph fills the page; the panel stands over its right side, or under it on a
           narrow screen. */}
-      <div className={styles.stage} data-panel-open={!!selected || undefined} onKeyDown={closeOnEscape}>
+      <div
+        ref={stage}
+        className={styles.stage}
+        tabIndex={-1}
+        data-panel-open={!!selected || undefined}
+        onKeyDown={closeOnEscape}
+      >
         <section ref={strip} className={styles.strip} aria-label={t("rework.processes.project.phases")}>
           <ProcessFlow
             columns={[
@@ -875,7 +898,13 @@ export function ProjectProcessView({
           />
         </section>
         {selected && (
-          <section ref={panel} className={styles.panel} aria-label={panelLabel}>
+          <section
+            ref={panel}
+            className={styles.panel}
+            aria-label={panelLabel}
+            onFocus={() => (panelFocused.current = true)}
+            onBlur={() => (panelFocused.current = false)}
+          >
             {renderDetail()}
           </section>
         )}

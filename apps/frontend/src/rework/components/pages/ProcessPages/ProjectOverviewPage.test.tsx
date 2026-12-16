@@ -23,6 +23,9 @@ const server = vi.hoisted(() => ({
   failReloads: 0,
   // The project has no process: the server answers 404.
   missing: false,
+  // The project shown, and whether the server has answered for it yet.
+  project: "project-1",
+  fetching: false,
 }));
 const access = vi.hoisted(() => ({ settled: true, offered: true, allowed: true }));
 const toast = vi.hoisted(() => ({ showWarn: vi.fn(), showSuccess: vi.fn(), notifyApiError: vi.fn() }));
@@ -62,7 +65,7 @@ const cached = vi.hoisted(() => ({ current: undefined as unknown }));
 
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 vi.mock("react-router-dom", () => ({
-  useParams: () => ({ teamId: "project-1" }),
+  useParams: () => ({ teamId: server.project }),
   useNavigate: () => navigate,
   Navigate: ({ to }: { to: string }) => <span>{`navigate:${to}`}</span>,
 }));
@@ -80,11 +83,14 @@ vi.mock("../../../../slices/controlPlane/controlPlaneApiEnhancements", () => {
   const listed = () => ({ currentData: { items: [] } });
   return {
     enhancedControlPlaneApi: { util: { upsertQueryData: vi.fn() } },
+    // While it fetches another project, RTK keeps the previous `data` but no `currentData`.
     useProcessGetProjectQuery: () => ({
-      currentData: server.missing ? undefined : cached.current,
+      currentData: server.fetching || server.missing ? undefined : cached.current,
+      data: cached.current,
       isLoading: false,
-      isError: server.missing,
-      error: server.missing ? { status: 404 } : undefined,
+      isFetching: server.fetching,
+      isError: !server.fetching && server.missing,
+      error: !server.fetching && server.missing ? { status: 404 } : undefined,
       refetch: () =>
         unwrapped(async () => {
           if (server.failReloads > 0) {
@@ -178,6 +184,8 @@ beforeEach(() => {
   server.saves = [];
   server.failReloads = 0;
   server.missing = false;
+  server.project = "project-1";
+  server.fetching = false;
   Object.assign(access, { settled: true, offered: true, allowed: true });
   acted.requests = [];
   navigate.mockClear();
@@ -304,4 +312,19 @@ it("sends a project without a process to its agents, unless the person can assoc
     item.textContent?.endsWith("rework.processes.associate.title"),
   );
   expect(associate?.disabled).toBe(false);
+});
+
+it("waits for the answer about another project before sending a reader to its agents", () => {
+  Object.assign(access, { offered: false, allowed: false });
+  act(() => root.render(<ProjectOverviewPage />));
+  // Another project on the same route: its answer has not come yet.
+  server.project = "project-2";
+  server.fetching = true;
+  server.missing = true;
+  act(() => root.render(<ProjectOverviewPage />));
+  expect(container.textContent).not.toContain("navigate:");
+  expect(container.textContent).not.toContain("rework.processes.project.noProcess");
+  server.fetching = false;
+  act(() => root.render(<ProjectOverviewPage />));
+  expect(container.textContent).toBe("navigate:/team/project-2/agents");
 });

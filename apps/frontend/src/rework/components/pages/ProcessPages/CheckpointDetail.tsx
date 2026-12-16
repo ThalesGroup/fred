@@ -4,8 +4,9 @@
 // A checkpoint, selected from its diamond on the band and shown in the side panel:
 // what it decides on (its phases or activities, deciders, criteria, the documents
 // presented to it), what it produces (its deliverables, such as its minutes), then
-// either the decision form or the recorded decision, which its deciders can reopen. One person records the committee's decision; there is no vote per member.
-// A checkpoint is decidable at any time: documents not linked yet are shown, never in
+// either the decision form or the recorded decision, which its deciders can reopen.
+// One person records the committee's decision; there is no vote per member. A
+// checkpoint is decidable at any time: documents not linked yet are shown, never in
 // the way. Until it is a Go, the work after it is locked.
 
 import { useEffect, useRef, useState, type ReactNode, type Ref } from "react";

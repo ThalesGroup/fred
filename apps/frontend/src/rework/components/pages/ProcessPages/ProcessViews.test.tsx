@@ -1046,6 +1046,79 @@ it("tells that the process does not describe a phase yet, and offers to adjust i
   expect(panel()!.textContent).not.toContain("rework.processes.project.adjust");
 });
 
+it("reopens on where the work stands when the item in the address is gone, focus kept in the page", () => {
+  const view = (definition: typeof withCards, item?: string) =>
+    act(() =>
+      root.render(
+        inRouter(
+          <ProjectProcessView
+            definition={definition}
+            state={CARDS_STATE}
+            agents={{}}
+            roleAssignments={{}}
+            onAction={vi.fn()}
+          />,
+          item,
+        ),
+      ),
+    );
+  // An unknown key opens the default item.
+  view(withCards, "ghost");
+  expect(panel()!.getAttribute("aria-label")).toBe("Go");
+  // The open item disappears while its panel holds the focus: the panel moves on, the
+  // focus goes to the graph's stage rather than to nothing.
+  act(() => container.querySelector<HTMLButtonElement>('button[aria-label^="2.1.2 Costing, "]')!.click());
+  expect(panel()!.contains(document.activeElement)).toBe(true);
+  view(nested);
+  expect(panel()).not.toBeNull();
+  expect(document.activeElement?.getAttribute("tabindex")).toBe("-1");
+  expect(document.activeElement?.tagName).toBe("DIV");
+});
+
+it("brings a panel opened by a click into sight when it stands under the graph", () => {
+  const scroll = vi.spyOn(HTMLElement.prototype, "scrollIntoView").mockImplementation(() => undefined);
+  let panelTop = 320;
+  const rect = (top: number, bottom: number) => ({ top, bottom, left: 0, right: 0, width: 0, height: 0 }) as DOMRect;
+  const box = vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+    if (this.getAttribute("aria-label") === "rework.processes.project.phases") return rect(0, 300);
+    if (this.querySelector?.('button[aria-label="rework.processes.project.closeDetail"]')) return rect(panelTop, 900);
+    return rect(0, 0);
+  });
+  try {
+    act(() =>
+      root.render(
+        inRouter(
+          <ProjectProcessView
+            definition={withCards}
+            state={CARDS_STATE}
+            agents={{}}
+            roleAssignments={{}}
+            onAction={vi.fn()}
+          />,
+        ),
+      ),
+    );
+    const costing = container.querySelector<HTMLButtonElement>('button[aria-label^="2.1.2 Costing, "]')!;
+    act(() => {
+      costing.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+      costing.click();
+    });
+    expect(scroll).toHaveBeenCalledWith({ block: "nearest" });
+    // Over the graph, the panel is already in sight.
+    scroll.mockClear();
+    panelTop = 0;
+    const solution = container.querySelector<HTMLButtonElement>('button[aria-label^="2.1 Solution, "]')!;
+    act(() => {
+      solution.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+      solution.click();
+    });
+    expect(scroll).not.toHaveBeenCalled();
+  } finally {
+    scroll.mockRestore();
+    box.mockRestore();
+  }
+});
+
 it("makes a phase still to do stand out on the band", () => {
   const state: ProcessViewState = {
     ...CARDS_STATE,
