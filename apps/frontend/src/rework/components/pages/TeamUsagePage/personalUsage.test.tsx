@@ -3,7 +3,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it, vi } from "vitest";
 import type { AnalyticsResponse } from "../../../../slices/controlPlane/controlPlaneOpenApi";
-import PersonalUsage from "./PersonalUsage";
+import PersonalUsage from "./PersonalUsage.tsx";
 import ConsumptionUsage from "./ConsumptionUsage";
 import { chartInteger, chartRows, consumptionQueries, personalQueries } from "./personalUsage";
 import TokenUsageImpact from "@shared/molecules/TokenUsageImpact/TokenUsageImpact";
