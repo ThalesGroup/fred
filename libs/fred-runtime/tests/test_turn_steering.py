@@ -168,9 +168,11 @@ def test_graph_fallback_acknowledges_at_terminal_boundary_once(terminal_kind):
             agent_instance_id="a", message="new turn", pending_message_id="m1"
         ),
     )
-    assert expander.expand({"kind": "tool_call", "call_id": "c1"}) == [
-        {"kind": "tool_call", "call_id": "c1"}
-    ]
+    opening = expander.expand({"kind": "tool_call", "call_id": "c1"})
+    assert [payload["kind"] for payload in opening] == ["status", "tool_call"]
+    assert opening[0]["status"] == "attachments_bound"
+    assert opening[0]["attachment_refs"] == []
+    assert opening[1] == {"kind": "tool_call", "call_id": "c1"}
     assert expander.expand({"kind": "tool_result", "call_id": "c1"}) == [
         {"kind": "tool_result", "call_id": "c1"}
     ]
