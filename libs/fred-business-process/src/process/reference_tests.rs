@@ -878,3 +878,25 @@ fn a_new_list_of_checkpoints_comes_right_after_the_work() {
             .contains("    guidance: Chiffrer vite.\n  - key: submission")
     );
 }
+
+#[test]
+fn before_names_work_by_key_or_by_path() {
+    let (out, def) = edited(json!([{
+        "op": "add_checkpoint", "after": "phases.planning", "before": ["phases.memo"],
+        "value": {"name": "Revue d'organisation"}
+    }]));
+    assert!(out.report.is_valid(), "{:?}", out.report.diagnostics);
+    assert_eq!(def.phase("memo").unwrap().needs, ["planning_review"]);
+    assert_eq!(def.phase("pricing").unwrap().needs, ["planning"]);
+    // A path to work elsewhere is refused with a value that would do.
+    let refused = apply(json!([{
+        "op": "add_checkpoint", "after": "phases.planning",
+        "before": ["phases.memo.activities.write"], "value": {"name": "X"}
+    }]))
+    .unwrap_err();
+    assert!(
+        refused.message.contains("e.g. `memo`"),
+        "{}",
+        refused.message
+    );
+}

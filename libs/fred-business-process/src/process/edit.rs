@@ -426,8 +426,8 @@ fn taken_keys(node: NodeRef<'_>, out: &mut std::collections::HashSet<String>) {
     }
 }
 
-/// The positions in `beside` of the work `named` for an added checkpoint's
-/// `before`: work beside the one at `after`, never work it comes after.
+/// The positions in `beside` of the work `named`, by key or by path, for an added
+/// checkpoint's `before`: work beside the one at `after`, never work it comes after.
 fn named_followers(
     doc: &Document,
     beside: &[String],
@@ -443,14 +443,29 @@ fn named_followers(
             .map(|k| (*k).to_owned())
             .collect::<std::collections::HashSet<_>>()
     });
+    // An entry is a key, or a path to the item like `after`.
+    let key_of = |entry: &String| {
+        resolve(doc, entry)
+            .ok()
+            .filter(|_| entry.contains(['.', '[']))
+            .and_then(|path| doc.get_path(&path))
+            .filter(|node| node.kind() == NodeKind::Mapping)
+            .and_then(item_name)
+            .unwrap_or_else(|| entry.clone())
+    };
+    let example = beside
+        .iter()
+        .find(|b| *b != work_key && !upstream.as_ref().is_some_and(|up| up.contains(*b)))
+        .map_or_else(String::new, |b| format!(", e.g. `{b}`"));
     named
         .iter()
-        .map(|key| {
+        .map(|entry| {
+            let key = &key_of(entry);
             let Some(index) = beside.iter().position(|b| b == key && b != work_key) else {
                 let mut error = refusal(
                     "invalid_operation",
                     after,
-                    format!("`{key}` is not beside `{work_key}`: `before` names the work at its level that comes after the checkpoint."),
+                    format!("`{entry}` is not beside `{work_key}`: `before` names, by key or by path, the work at its level that comes after the checkpoint{example}."),
                 );
                 error.suggestions =
                     closest(key, beside.iter().map(String::as_str).filter(|b| *b != work_key));
