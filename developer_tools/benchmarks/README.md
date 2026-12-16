@@ -29,7 +29,7 @@ or `report`; `./bench help run` and `./bench help report` show command usage.
 CLI prompts and diagnostics are in English. Help writes to stdout and exits 0
 without connecting or creating files; usage errors write to stderr and exit 2.
 
-Go 1.24 is required; the build respects `GOTOOLCHAIN`. Nothing is installed into
+Go 1.25 is required; the build respects `GOTOOLCHAIN`. Nothing is installed into
 `~/.local/bin`, and no shell configuration or `PATH` is changed.
 
 **Questions.** “General English” covers explanation, arithmetic, summarization,
@@ -187,15 +187,15 @@ remains available for older workflows:
 ```bash
 cd developer_tools/benchmarks
 make report DIR=/path/to/results
-# Equivalent; Go 1.24.0 must already be installed/cached for offline use:
-GOTOOLCHAIN=go1.24.0 GOPROXY=off go run . report -input /path/to/results
+# Equivalent; Go 1.25.0 must already be installed/cached for offline use:
+GOTOOLCHAIN=go1.25.0 GOPROXY=off go run . report -input /path/to/results
 # Keep an earlier report and choose another output:
 make report DIR=/path/to/results OUTPUT=/path/to/results/report-2.html
 ```
 
 Open `report.html` directly in a browser. No server, CDN, library, fetch or network
 resource is required; JavaScript must be enabled. `make report` defaults to the
-Go 1.24.0 toolchain while respecting an explicit `GOTOOLCHAIN` override. It does
+Go 1.25.0 toolchain while respecting an explicit `GOTOOLCHAIN` override. It does
 not change the existing build/run targets. The `report` subcommand dispatches
 before benchmark flags, credentials or runtime initialization, and never starts
 load or contacts Fred. Toolchain/dependencies must be installed beforehand;
@@ -245,7 +245,7 @@ These are **operator-run commands**, not a record of a Fred run. Use an already
 configured local Weaver installation, its existing credentials/space/instance,
 and the selected agent configuration. This recipe neither
 creates identities nor configures agents/models. Prerequisites: Docker on Linux,
-Go 1.24.0 and Go dependencies cached, and dependencies for the normal service
+Go 1.25.0 and Go dependencies cached, and dependencies for the normal service
 startup commands. No Langfuse installation is required.
 
 From the checkout, prepare a fresh private destination and start collection:
@@ -279,14 +279,14 @@ only continue with the campaign if it succeeded:
 
 ```bash
 : "${WEAVER_ORIGIN:?}" "${WEAVER_SPACE:?}" "${WEAVER_INSTANCE:?}" "${CREDENTIAL_FILE:?}"
-GOTOOLCHAIN=go1.24.0 make run ARGS="-scenario=conversation -target=weaver -protocol=sse \
+GOTOOLCHAIN=go1.25.0 make run ARGS="-scenario=conversation -target=weaver -protocol=sse \
   -fred-origin=$WEAVER_ORIGIN -space-id=$WEAVER_SPACE \
   -agent-instance-id=$WEAVER_INSTANCE -credential-file=$CREDENTIAL_FILE \
   -concurrency-steps=1 -requests-per-client=1 -trace-turns \
   -delete-session=false \
   -raw-report=$RESULTS/weaver-one-turn.jsonl"
 # Then a distinct ten-turn campaign, using the same trace destination:
-GOTOOLCHAIN=go1.24.0 make run ARGS="-scenario=conversation -target=weaver -protocol=sse \
+GOTOOLCHAIN=go1.25.0 make run ARGS="-scenario=conversation -target=weaver -protocol=sse \
   -fred-origin=$WEAVER_ORIGIN -space-id=$WEAVER_SPACE \
   -agent-instance-id=$WEAVER_INSTANCE -credential-file=$CREDENTIAL_FILE \
   -concurrency-steps=1 -requests-per-client=10 -trace-turns \
@@ -576,7 +576,7 @@ Control Plane origin even for Swift. No agent, session or load request is made:
 ```bash
 mkdir -p results
 # Set CREDS, TARGET and ORIGIN to the chosen local test installation first.
-GOTOOLCHAIN=go1.24.0 go run . \
+GOTOOLCHAIN=go1.25.0 go run . \
   -prepare-only -target="$TARGET" \
   -fred-origin="$ORIGIN" -control-plane-path=/control-plane/v1 \
   -credential-file="$CREDS" -accept-test-terms=current \
@@ -599,7 +599,7 @@ explicit concurrency steps on each independently running target:
 
 ```bash
 # Weaver; all quoted variables are operator-supplied, never written to reports.
-GOTOOLCHAIN=go1.24.0 go run . \
+GOTOOLCHAIN=go1.25.0 go run . \
   -scenario=conversation -target=weaver -protocol=sse \
   -credential-file="$CREDS" -fred-origin="$WEAVER_ORIGIN" \
   -space-id="$SPACE_ID" -agent-instance-id="$WEAVER_INSTANCE_ID" \
@@ -609,7 +609,7 @@ GOTOOLCHAIN=go1.24.0 go run . \
   -json-report=results/weaver-scenario-summary.json
 
 # Swift; SWIFT_STREAM_URL includes the actual public /agents/execute/stream path.
-GOTOOLCHAIN=go1.24.0 go run . \
+GOTOOLCHAIN=go1.25.0 go run . \
   -scenario=conversation -target=swift -protocol=sse \
   -credential-file="$CREDS" -url="$SWIFT_STREAM_URL" \
   -sse-team-id="$TEAM_ID" -agent-instance-id="$SWIFT_INSTANCE_ID" \
@@ -705,7 +705,7 @@ Usage example, **not an executed campaign** (replace the placeholders only for a
 separately authorized run):
 
 ```bash
-AGENTIC_TOKEN="$TOKEN" GOTOOLCHAIN=go1.24.0 make run ARGS='\
+AGENTIC_TOKEN="$TOKEN" GOTOOLCHAIN=go1.25.0 make run ARGS='\
   -target=weaver -protocol=sse \
   -fred-origin=https://fred.example.invalid \
   -control-plane-path=/control-plane/v1 \
@@ -774,7 +774,7 @@ Concurrent clients share the supplied JWT; they are not distinct users.
 From `developer_tools/benchmarks`, with an externally supplied user JWT:
 
 ```bash
-AGENTIC_TOKEN="$TOKEN" GOTOOLCHAIN=go1.24.0 make run ARGS='\
+AGENTIC_TOKEN="$TOKEN" GOTOOLCHAIN=go1.25.0 make run ARGS='\
   -target=swift -protocol=sse \
   -url=http://127.0.0.1:8000/fred/agents/v2/agents/execute/stream \
   -agent-instance-id=<AGENT_INSTANCE_UUID> \
@@ -818,7 +818,7 @@ error is retained if later reading also fails. Redirects are rejected.
 ## Preserved WebSocket usage
 
 ```bash
-AGENTIC_TOKEN="$TOKEN" GOTOOLCHAIN=go1.24.0 make run ARGS='\
+AGENTIC_TOKEN="$TOKEN" GOTOOLCHAIN=go1.25.0 make run ARGS='\
   -url=ws://localhost:8000/agentic/v1/chatbot/query/ws \
   -agent-uuid=<EXISTING_AGENT_UUID> \
   -clients=1 -requests-per-client=2 -ramp-duration=0s \
@@ -974,8 +974,8 @@ Checks (Go 1.22.2 is installed on the development machine; use the toolchain
 override without changing `go.mod`):
 
 ```bash
-GOTOOLCHAIN=go1.24.0 go test -race ./...
-GOTOOLCHAIN=go1.24.0 go vet ./...
+GOTOOLCHAIN=go1.25.0 go test -race ./...
+GOTOOLCHAIN=go1.25.0 go vet ./...
 git diff --check
 ```
 
