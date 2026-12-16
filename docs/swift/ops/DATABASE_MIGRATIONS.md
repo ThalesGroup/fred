@@ -235,13 +235,15 @@ server, such as an application built on the published packages, sets
 `storage.control_plane_database` to the Control Plane database name. Host,
 port and credentials come from `storage.postgres`;
 `python -m fred_runtime migrate` still targets the pod's own database. The
-pod's role needs, in the Control Plane database: `SELECT` on those tables and
-`platform_access_settings`, `platform_access_removals`,
+pod's role needs, in the Control Plane database: `CONNECT` and schema
+`USAGE`; `SELECT` on `alembic_version_control_plane`, `users`,
+`teammetadata`, `platform_access_settings`, `platform_access_users`,
 `platform_access_links`, `platform_access_link_joiners` and
 `platform_access_pending_emails`; `INSERT, UPDATE` on `users`; `INSERT` on
 `platform_access_users`; `DELETE` on `platform_access_pending_emails`. These
-are the rights fred-agents already uses there. Each pod replica opens a
-second connection pool sized like `storage.postgres`.
+are the rights the pod's code exercises there. Each pod replica opens a second
+connection pool sized like `storage.postgres`. The admin-ops
+`platform_postgres` capability still reads `storage.postgres`.
 
 ### Recovering a database whose `session_history` was self-created
 

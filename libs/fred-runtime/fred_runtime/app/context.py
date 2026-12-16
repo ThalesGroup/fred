@@ -331,11 +331,19 @@ class PodApplicationContext:
                 await asyncio.wait_for(
                     _ping(control_plane_engine), timeout=_SQL_BOOT_PING_TIMEOUT_S
                 )
-            except Exception:
+                await require_tables(
+                    control_plane_engine,
+                    ["users"],
+                    component="fred-runtime control plane",
+                    migrate_command="make db-upgrade (apps/control-plane-backend)",
+                    version_table="alembic_version_control_plane",
+                )
+            except Exception as exc:
                 logger.error(
-                    "[fred-runtime] Control Plane database unreachable at startup "
-                    "— database=%s",
+                    "[fred-runtime] Control Plane database unusable at startup "
+                    "— database=%s error_type=%s",
                     control_plane_database,
+                    type(exc).__name__,
                 )
                 if control_plane_engine is not engine:
                     await control_plane_engine.dispose()

@@ -8028,7 +8028,7 @@ policy. See the [local setup and recovery guide](../ops/migrations/local-templat
 
 `AgentPodConfig.storage.control_plane_database` names the Control Plane
 database on the `storage.postgres` server. When set, the pod lifespan builds a
-second engine, pings it at startup, and gives it to the user store (terms,
+second engine, pings it and checks its `users` table at startup, and gives it to the user store (terms,
 local directory) and to `initialize_platform_access`. Runtime history,
 checkpoints and migrations stay on `storage.postgres`. When unset, both use the
 `storage.postgres` engine, as before. An application built on the published
