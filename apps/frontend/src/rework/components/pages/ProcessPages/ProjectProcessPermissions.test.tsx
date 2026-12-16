@@ -57,6 +57,8 @@ const render = (state: ProcessViewState, onAction = vi.fn()) => {
           onLinkDeliverable={vi.fn()}
           onUnlinkDeliverable={vi.fn()}
         />,
+        // The panel opens on the work in progress, from the address.
+        "rediger",
       ),
     ),
   );

@@ -74,12 +74,12 @@ panel. Drag its left edge to widen or narrow it (or, with that edge selected
 from the keyboard, the left and right arrows): its width is kept. On a small
 screen, the panel sits under the graph. Its header stays at the top while its
 content scrolls. The cross or the Escape key closes the panel. When you arrive on the Progress page, the panel is
-already open on what is in progress furthest upstream: an activity in
-progress, or a decision whose awaited work is finished. Otherwise it opens on
-the next work to do, or on the end of the process once everything is done.
-After a No-Go, it opens on the decision that stopped the process. The page
-address keeps what is open: reloading it, or sending it to a colleague, opens
-the same detail again.
+closed and the graph is centred on what is in progress furthest upstream: an
+activity in progress, or a decision whose awaited work is finished. Otherwise
+it is centred on the next work to do, or on the end of the process once
+everything is done. After a No-Go, it is centred on the decision that stopped
+the process. The page address keeps what is open: reloading it, or sending it
+to a colleague, opens the same detail again.
 
 The panel shows only the work of what you chose, preceded by its number (1.2,
 1.2.1): its state, its description, its own guidance (the phase's is on the

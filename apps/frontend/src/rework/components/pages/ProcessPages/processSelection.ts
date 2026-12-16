@@ -1,8 +1,8 @@
 // Copyright Thales 2026
 // SPDX-License-Identifier: Apache-2.0
 
-// What the project's process view opens on: the item of the graph whose detail the
-// side panel shows when a person arrives without one in the address.
+// Where the work of a project's process stands: the item of the graph the view centres
+// when a person arrives.
 
 import { activityColumns, flowColumns, isLeaf, type ProcessDefinition, type ProcessWork } from "./processYaml";
 import type { ProcessViewState } from "./processTypes";
@@ -31,11 +31,11 @@ function graphOrder(definition: ProcessDefinition): GraphItem[] {
 }
 
 /**
- * The item the panel opens on: the process's stopping decision after a No-Go; else
+ * Where the work stands: the process's stopping decision after a No-Go; else
  * the most upstream item in progress, a piece of work being worked on or a decision
  * whose awaited work is complete; else the first unlocked work still to do; else the end.
  */
-export function initialSelection(definition: ProcessDefinition, state: ProcessViewState): string {
+export function currentItem(definition: ProcessDefinition, state: ProcessViewState): string {
   const items = graphOrder(definition);
   const checkpoint = (key: string) => state.checkpoints[key];
   const work = (key: string) => state.work[key];

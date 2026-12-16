@@ -40,7 +40,7 @@ import { ProcessFlow } from "./ProcessFlow";
 import { ProcessMiniCards, ProcessWorkBadge } from "./ProcessMiniCards";
 import { ProcessRoleLine, ProcessRoleTag, UnassignedRoleNotice, type ProcessRoleEditing } from "./ProcessRoleAssign";
 import { decidingRoles } from "./processApi";
-import { PROCESS_END, initialSelection } from "./processSelection";
+import { PROCESS_END, currentItem } from "./processSelection";
 import {
   checkpointItems,
   flowColumns,
@@ -202,15 +202,11 @@ export function ProjectProcessView({
   });
   // Whether the focus is in the panel: a panel removed with it leaves the focus on nothing.
   const panelFocused = useRef(false);
-  // Arriving without an item, or with one the process no longer has (an applied change
-  // removed it), the panel opens on where the work stands. The focus the panel held
-  // goes to the graph rather than being lost.
-  const arrived = useRef(false);
+  // An item the process no longer has (an applied change removed it) closes the panel.
+  // The focus the panel held goes to the graph rather than being lost.
   useEffect(() => {
-    const arriving = !arrived.current;
-    arrived.current = true;
-    if (selected || (!requested && !arriving)) return;
-    setSelected(initialSelection(definition, state));
+    if (!requested || selected) return;
+    setSelected(null);
     if (panelFocused.current) {
       panelFocused.current = false;
       stage.current?.focus({ preventScroll: true, focusVisible: false } as FocusOptions);
@@ -224,6 +220,13 @@ export function ProjectProcessView({
   const graphCard = (key: string) =>
     [...(strip.current?.querySelectorAll<HTMLElement>("[data-item]") ?? [])].find((node) => node.dataset.item === key);
 
+  // Arriving with the panel closed, the graph centres where the work stands.
+  useLayoutEffect(() => {
+    const container = strip.current;
+    const card = selected ? undefined : graphCard(currentItem(definition, state));
+    if (container && card) centreCard(container, card);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   // The selected card is never left behind the panel: the graph scrolls it into the part
   // the panel leaves visible, and the panel follows a change of the selection.
   useLayoutEffect(() => {
@@ -1010,6 +1013,14 @@ function scrollShift(start: number, end: number, min: number, max: number) {
   if (start < min) return start - min;
   if (end > max) return Math.min(end - max, start - min);
   return 0;
+}
+
+/** Scrolls the graph so a card stands at its centre, as far as the graph's edges allow. */
+function centreCard(container: HTMLElement, card: HTMLElement) {
+  const box = container.getBoundingClientRect();
+  const target = card.getBoundingClientRect();
+  container.scrollLeft += (target.left + target.right - box.left - box.right) / 2;
+  container.scrollTop += (target.top + target.bottom - box.top - box.bottom) / 2;
 }
 
 /** Scrolls the graph so a card stands whole in the part the panel leaves visible, or its

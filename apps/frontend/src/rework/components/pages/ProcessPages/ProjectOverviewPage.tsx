@@ -470,6 +470,8 @@ export default function ProjectOverviewPage() {
     return (
       <>
         <ProjectProcessView
+          // Each project is an arrival: its graph centres where its own work stands.
+          key={spaceId}
           definition={applied}
           state={toViewState(process.view, process.linked_documents, process.wiki_pages)}
           agents={toAgentDirectory(process.agents)}

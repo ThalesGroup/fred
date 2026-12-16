@@ -81,12 +81,12 @@ rétrécir (ou, une fois ce bord sélectionné au clavier, les flèches gauche e
 droite) : sa largeur est retenue. Sur un petit écran, le panneau se place sous
 le graphe. Son en-tête reste en haut quand son contenu défile. La croix ou la
 touche Échap ferme le panneau. En arrivant sur
-l'Avancement, le panneau est déjà ouvert sur ce qui est en cours le plus en
-amont : une activité en cours, ou une décision dont le travail attendu est
-fini. Sinon, il s'ouvre sur le prochain travail à faire, ou sur la fin du
-processus quand tout est fait. Après un No-Go, il s'ouvre sur la décision qui a
-arrêté le processus. L'adresse de la page retient ce qui est ouvert :
-la recharger, ou l'envoyer à un collègue, rouvre le même détail.
+l'Avancement, le panneau est fermé et le graphe se centre sur ce qui est en
+cours le plus en amont : une activité en cours, ou une décision dont le travail
+attendu est fini. Sinon, il se centre sur le prochain travail à faire, ou sur la
+fin du processus quand tout est fait. Après un No-Go, il se centre sur la
+décision qui a arrêté le processus. L'adresse de la page retient ce qui est
+ouvert : la recharger, ou l'envoyer à un collègue, rouvre le même détail.
 
 Le panneau ne montre que le travail de ce que vous avez choisi, précédé de son
 numéro (1.2, 1.2.1) : son état, sa description, ses propres consignes (celles

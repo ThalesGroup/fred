@@ -91,7 +91,7 @@ it("shows an agent's brief clamped and opens it whole in a dialog", () => {
   }
 });
 
-it("opens on the activity in progress, its work in the panel, Skip then Finish, and emits an action", () => {
+it("opens the activity in the address, its work in the panel, Skip then Finish, and emits an action", () => {
   const onAction = vi.fn();
   act(() =>
     root.render(
@@ -103,11 +103,12 @@ it("opens on the activity in progress, its work in the panel, Skip then Finish, 
           roleAssignments={{ chef_offre: ["u1"] }}
           onAction={onAction}
         />,
+        "rediger",
       ),
     ),
   );
   const text = container.textContent ?? "";
-  // Without an item in the address, the panel opens on the most upstream work in progress.
+  // The item in the address opens in the panel.
   const panel = container.querySelector<HTMLElement>('section[aria-label="Rédiger le mémoire"]')!;
   expect(panel.textContent).toContain("rework.processes.activityStatus.in_progress");
   // Other activities show only as small cards in the graph, never in the panel.
@@ -187,10 +188,11 @@ it("locks a phase until its checkpoint's Go, and says a No-Go stopped the proces
           onLinkDeliverable={onLinkDeliverable}
           onUnlinkDeliverable={vi.fn()}
         />,
+        "go_no_go",
       ),
     ),
   );
-  // A stopped process opens on the decision that stopped it.
+  // The decision that stopped the process opens from the address.
   expect(container.querySelector('section[aria-label="Go / No-Go"]')).not.toBeNull();
   const depot = [...container.querySelectorAll<HTMLButtonElement>("button[aria-pressed]")].find((button) =>
     button.textContent?.includes("Relecture et dépôt"),
@@ -254,6 +256,7 @@ it("links an input from its tile, in the activity's inputs folder for an expecte
           onLinkDeliverable={onLinkDeliverable}
           onUnlinkDeliverable={onUnlinkDeliverable}
         />,
+        "rediger",
       ),
     ),
   );
@@ -294,6 +297,7 @@ it("skips an activity without a dialog, never offers Start, and opens a linked i
           onAction={onAction}
           onOpenDocument={onOpenDocument}
         />,
+        "rediger",
       ),
     ),
   );
@@ -1104,7 +1108,7 @@ it("tells that the process does not describe a phase yet, without a way to adjus
   expect(work().textContent).not.toContain("rework.processes.project.sparsePhase");
 });
 
-it("reopens on where the work stands when the item in the address is gone, focus kept in the page", () => {
+it("closes the panel when the item in the address is gone, focus kept in the page", () => {
   const view = (definition: typeof withCards, item?: string) =>
     act(() =>
       root.render(
@@ -1120,17 +1124,48 @@ it("reopens on where the work stands when the item in the address is gone, focus
         ),
       ),
     );
-  // An unknown key opens the default item.
+  // An unknown key opens nothing.
   view(withCards, "ghost");
-  expect(panel()!.getAttribute("aria-label")).toBe("Go");
-  // The open item disappears while its panel holds the focus: the panel moves on, the
+  expect(panel()).toBeNull();
+  // The open item disappears while its panel holds the focus: the panel closes, the
   // focus goes to the graph's stage rather than to nothing.
   act(() => container.querySelector<HTMLButtonElement>('button[aria-label^="2.1.2 Costing, "]')!.click());
   expect(panel()!.contains(document.activeElement)).toBe(true);
   view(nested);
-  expect(panel()).not.toBeNull();
+  expect(panel()).toBeNull();
   expect(document.activeElement?.getAttribute("tabindex")).toBe("-1");
   expect(document.activeElement?.tagName).toBe("DIV");
+});
+
+it("arrives with the panel closed, the graph centred on the work in progress", () => {
+  const rect = (left: number, right: number) =>
+    ({ top: 0, bottom: 0, left, right, width: right - left, height: 0 }) as DOMRect;
+  const box = vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+    if (this.getAttribute("aria-label") === "rework.processes.project.phases") return rect(0, 400);
+    if ((this as HTMLElement).dataset?.item === "rediger") return rect(900, 1100);
+    return rect(0, 0);
+  });
+  try {
+    act(() =>
+      root.render(
+        inRouter(
+          <ProjectProcessView
+            definition={definition}
+            state={DEMO_VIEW_STATE}
+            agents={DEMO_AGENTS}
+            roleAssignments={{}}
+            onAction={vi.fn()}
+          />,
+        ),
+      ),
+    );
+    expect(panel()).toBeNull();
+    // The card of the work in progress, from 900 to 1100, stands at the strip's centre, 200.
+    const strip = container.querySelector<HTMLElement>('section[aria-label="rework.processes.project.phases"]')!;
+    expect(strip.scrollLeft).toBe(800);
+  } finally {
+    box.mockRestore();
+  }
 });
 
 it("brings a panel opened by a click into sight when it stands under the graph", () => {
@@ -1406,6 +1441,7 @@ it("resizes the panel from its handle's keyboard, within its bounds, over the gr
             roleAssignments={{}}
             onAction={vi.fn()}
           />,
+          "rediger",
         ),
       ),
     );
@@ -1469,6 +1505,7 @@ it("has no resize handle when the panel stands under the graph", () => {
             roleAssignments={{}}
             onAction={vi.fn()}
           />,
+          "rediger",
         ),
       ),
     );
