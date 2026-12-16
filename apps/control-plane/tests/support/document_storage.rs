@@ -235,8 +235,14 @@ impl Documents {
                     .unwrap()
                     .success()
             );
-            use std::os::unix::fs::MetadataExt;
-            assert_eq!(std::fs::metadata(spool.path()).unwrap().uid(), 0);
+            // Docker Desktop and rootless daemons map container root back to the
+            // runner, so only the world-writable mode is guaranteed on every host.
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(spool.path())
+                .unwrap()
+                .permissions()
+                .mode();
+            assert_eq!(mode & 0o777, 0o777);
         }
         let mut config = bucket.config.clone();
         config.limits = limits;
@@ -408,8 +414,10 @@ async fn json_response(response: Response<Body>) -> (u16, Value) {
 async fn document_contract_guards_and_shared_project_quota() {
     let d = Documents::start_spool(8, true).await;
     use std::os::unix::fs::{MetadataExt, PermissionsExt};
+    // The service owns its private spool, whoever owns the shared parent.
+    let runner = tempfile::tempfile().unwrap().metadata().unwrap().uid();
     let private = std::fs::metadata(d._spool.path().join("private")).unwrap();
-    assert_ne!(private.uid(), 0);
+    assert_eq!(private.uid(), runner);
     assert_eq!(private.permissions().mode() & 0o777, 0o700);
     let endpoint = format!("/folders/{}/documents", d.folder.id);
     for (body, content_type, expected) in [
@@ -694,7 +702,8 @@ async fn document_creation_reads_conflicts_receipts_and_safe_download() {
         to_bytes(content.into_body(), 1024 * 1024).await.unwrap(),
         bytes
     );
-    for user in ["owner", "stranger", "outsider"] {
+    // Owner implies membership (#3661): it reads originals but cannot upload them.
+    for (user, expected) in [("owner", 200), ("stranger", 403), ("outsider", 404)] {
         assert_eq!(
             d.json(
                 user,
@@ -704,7 +713,8 @@ async fn document_creation_reads_conflicts_receipts_and_safe_download() {
             )
             .await
             .0,
-            if user == "outsider" { 404 } else { 403 }
+            expected,
+            "{user}"
         );
     }
     assert_eq!(
@@ -3080,7 +3090,10 @@ async fn marketplace_agent_originals_are_copied_and_prepared_independently() {
     gate.release.notify_one();
     let (status, error) = interrupted.await;
     assert_eq!(status, 403, "{error}");
-    let reservation = Uuid::new_v5(&interrupted_key, b"marketplace:configuration");
+    let reservation = Uuid::new_v5(
+        &interrupted_key,
+        b"marketplace:configuration:ppt_builder:template.pptx",
+    );
     assert_eq!(
         sqlx::query_scalar::<_, String>("select status from document_upload where request_key=$1")
             .bind(reservation)
@@ -3115,36 +3128,37 @@ async fn marketplace_agent_originals_are_copied_and_prepared_independently() {
         200
     );
     // Publication admits catalogue participants without granting access to pending proposals.
-    let response = d
-        .request(
-            "reader",
-            "GET",
-            &content_path,
-            Body::empty(),
-            "application/json",
-            None,
-        )
-        .await;
-    assert_eq!(response.status(), 200);
-    assert_eq!(
-        to_bytes(response.into_body(), 1000).await.unwrap().as_ref(),
-        b"frozen configuration original"
-    );
-    for actor in ["technical", "outsider"] {
-        assert_eq!(
-            d.request(
+    // The organization admin is a member of its organization (#3661), hence a participant.
+    for actor in ["reader", "technical"] {
+        let response = d
+            .request(
                 actor,
                 "GET",
                 &content_path,
                 Body::empty(),
                 "application/json",
-                None
+                None,
             )
-            .await
-            .status(),
-            404
+            .await;
+        assert_eq!(response.status(), 200, "{actor}");
+        assert_eq!(
+            to_bytes(response.into_body(), 1000).await.unwrap().as_ref(),
+            b"frozen configuration original"
         );
     }
+    assert_eq!(
+        d.request(
+            "outsider",
+            "GET",
+            &content_path,
+            Body::empty(),
+            "application/json",
+            None
+        )
+        .await
+        .status(),
+        404
+    );
     assert_eq!(
         d.json(
             "writer",

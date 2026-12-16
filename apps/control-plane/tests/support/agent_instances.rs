@@ -2850,6 +2850,7 @@ async fn organization_home_recents_count_project_conversations_with_a_team_agent
 async fn organization_home_keeps_selection_and_viewer_permissions_separate() {
     let e = env().await;
     let (org, team) = org_and_team(&e).await;
+    grant(&e, team.id, Role::Editor, "alice").await;
     let identity = support::IdentityServer::start().await;
     let catalog = Catalog::start().await;
     let app = app(&e, &identity, &catalog).await;

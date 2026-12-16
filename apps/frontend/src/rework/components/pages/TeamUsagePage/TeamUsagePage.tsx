@@ -27,9 +27,9 @@ import Button from "@shared/atoms/Button/Button";
 import { teamAnalyticsWorkbook } from "./exportTeamAnalytics";
 import { downloadFile } from "../../../../utils/downloadUtils";
 import ButtonGroup from "@shared/atoms/ButtonGroup/ButtonGroup";
-import PersonalUsage from "./PersonalUsage";
+import PersonalUsage from "./PersonalUsage.tsx";
 import ConsumptionUsage from "./ConsumptionUsage";
-import TeamAnalytics from "./TeamAnalytics";
+import TeamAnalytics from "./TeamAnalytics.tsx";
 import { personalQueries } from "./personalUsage";
 import {
   analyticsErrorKey,

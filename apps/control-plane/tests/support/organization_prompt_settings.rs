@@ -29,7 +29,11 @@ async fn organization_prompt_settings_permissions_isolation_and_atomic_writes() 
     .await
     .unwrap();
     // Published catalogue fixture: no provider or discovery endpoint is contacted.
-    sqlx::query("with source as (insert into model_source(source_id,configuration) values('fixture','{\"source_id\":\"fixture\",\"revision\":1,\"enabled\":true}') returning source_id) insert into model_source_observation(source_id,state,snapshot_revision,snapshot_source_revision) select source_id,'ok',1,1 from source").execute(&pool).await.unwrap();
+    let source = json!({"source_id":"fixture","revision":1,"enabled":true,
+        "inventory":{"kind":"declared","models":[{"id":"chat"}]},
+        "inference":{"credential_binding":"fixture","api_root":"https://models.invalid/v1",
+            "wire":"openai_chat","route":"standard","dialect":"openai","auth":{"kind":"none"}}});
+    sqlx::query("with source as (insert into model_source(source_id,configuration) values('fixture',$1) returning source_id) insert into model_source_observation(source_id,state,snapshot_revision,snapshot_source_revision) select source_id,'ok',1,1 from source").bind(source).execute(&pool).await.unwrap();
     sqlx::query("insert into model_offer(source_id,upstream_model_id,metadata,first_seen_at,last_seen_at,advertised) values('fixture','chat','{\"chat\":true,\"reasoning\":true}',now(),now(),true)").execute(&pool).await.unwrap();
     sqlx::query(
         "insert into organization_model_source(organization_id,source_id) values($1,'fixture')",

@@ -130,7 +130,6 @@ async fn consumers_only_read_their_cp_read_contract_and_visibility_tracks_public
     for statement in [
         "update document set retrievable=false where id=$1",
         "update document set retrieval_id=id,retrieval_actor='alice',retrieval_target=true,retrieval_phase='ready',retrieval_confirmed=false where id=$1",
-        "update document set published_generation=null where id=$1",
     ] {
         let mut tx = e.pool.begin().await.unwrap();
         sqlx::query(AssertSqlSafe(statement))
@@ -148,6 +147,16 @@ async fn consumers_only_read_their_cp_read_contract_and_visibility_tracks_public
         assert!(!value);
         tx.rollback().await.unwrap();
     }
+    // Only a retirement withdraws a source publication.
+    let withdrawn = sqlx::query("update document set published_generation=null where id=$1")
+        .bind(doc)
+        .execute(&e.pool)
+        .await
+        .unwrap_err();
+    assert_eq!(
+        withdrawn.as_database_error().unwrap().constraint(),
+        Some("document_current_valid")
+    );
     assert!(visible(&e.pool, doc).await);
 }
 

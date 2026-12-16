@@ -10,7 +10,7 @@ import {
   collectiveHistoryQueries,
   previousPeriod,
 } from "./teamAnalytics";
-import TeamAnalytics from "./TeamAnalytics";
+import TeamAnalytics from "./TeamAnalytics.tsx";
 
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key, i18n: { language: "en" } }) }));
 vi.mock("@shared/molecules/TimeSeriesLineChart/TimeSeriesLineChart", () => ({

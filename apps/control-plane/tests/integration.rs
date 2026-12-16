@@ -1196,8 +1196,8 @@ async fn role_grants_release_sql_during_lookup_and_recheck_revocation() {
     use control_plane::{authorization, platform, roles::PlatformRole as P};
     for role in [None, Some(Role::OrganizationAdmin), Some(Role::Member)] {
         let e = env().await;
-        let (org, _) = org_and_team(&e).await;
         bootstrap::grant_root(&e.pool, "root").await.unwrap();
+        let (org, _) = org_and_team(&e).await;
         authorization::write_platform(
             &mut e.pool.acquire().await.unwrap(),
             "delegate",
@@ -1340,8 +1340,8 @@ async fn space_grants_recheck_parent_membership_and_retirement_after_lookup() {
     use control_plane::lifecycle::{Lifecycle, store::PENDING_DELETION};
     for retire in [false, true] {
         let e = env().await;
-        let (org, team) = org_and_team(&e).await;
         bootstrap::grant_root(&e.pool, "root").await.unwrap();
+        let (org, team) = org_and_team(&e).await;
         grant(&e, org.id, Role::Member, "target").await;
         let identity = support::IdentityServer::start().await;
         identity
@@ -4332,6 +4332,7 @@ async fn content_request(
 #[ignore = "needs Postgres: make test-integration"]
 async fn folder_and_space_deletion_reject_pending_upload_before_triggers() {
     let e = env().await;
+    bootstrap::grant_root(&e.pool, "root").await.unwrap();
     let (org, team) = org_and_team(&e).await;
     grant(&e, team.id, Role::Editor, "alice").await;
     let identity = support::IdentityServer::start().await;
@@ -4347,7 +4348,6 @@ async fn folder_and_space_deletion_reject_pending_upload_before_triggers() {
     let upload = Uuid::new_v4();
     sqlx::query("insert into document_upload(id,request_key,actor,organization_id,space_id,folder_id,quota_owner,name,mime,size,sha256,object_key,status,expires_at,reserved_bytes) values($1,$1,'alice',$2,$3,$4,$3,'Pending','text/plain',1,repeat('a',64),$1::text,'pending',now()+interval '1 hour',1)")
         .bind(upload).bind(org.id).bind(team.id).bind(child.id).execute(&e.pool).await.unwrap();
-    bootstrap::grant_root(&e.pool, "root").await.unwrap();
     let mut lifecycle = control_plane::lifecycle::Lifecycle::default();
     lifecycle.config.enabled = true;
     assert!(matches!(
