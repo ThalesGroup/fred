@@ -5924,6 +5924,11 @@ async def _iterate_runtime_event_payloads(
                             extra={"error_ref": error_ref},
                         )
                         payload["support_error_ref"] = error_ref
+                elif (
+                    payload.get("kind") == "final"
+                    and payload.get("finish_reason") == "error"
+                ):
+                    outcome = "failed"
                 elif payload.get("kind") == "awaiting_human" and outcome != "failed":
                     outcome = "awaiting_human"
                 yield payload

@@ -397,9 +397,17 @@ async def test_cancelled_tool_cleanup_finishes_before_propagating(
     assert (await rows(runtime, "runtime_activity"))[0]["outcome"] == "cancelled"
 
 
-@pytest.mark.parametrize("terminal", ["final", "execution_error", "awaiting_human"])
+@pytest.mark.parametrize(
+    ("terminal", "finish_reason", "expected_outcome"),
+    [
+        ("final", None, "succeeded"),
+        ("final", "error", "failed"),
+        ("execution_error", None, "failed"),
+        ("awaiting_human", None, "awaiting_human"),
+    ],
+)
 async def test_runtime_terminal_joins_history_transaction(
-    database, monkeypatch, terminal
+    database, monkeypatch, terminal, finish_reason, expected_outcome
 ):
     from fred_core.history.postgres_history_store import PostgresHistoryStore
     from fred_runtime.app import agent_app
@@ -415,7 +423,12 @@ async def test_runtime_terminal_joins_history_transaction(
     )
 
     async def events(*args, **kwargs):
-        yield {"kind": terminal, "content": "answer", "message": "error"}
+        yield {
+            "kind": terminal,
+            "content": "answer",
+            "message": "error",
+            "finish_reason": finish_reason,
+        }
 
     monkeypatch.setattr(agent_app, "_iterate_runtime_event_payloads_inner", events)
     payloads = [
@@ -428,14 +441,7 @@ async def test_runtime_terminal_joins_history_transaction(
     ]
     activity = request._turn_authority.activity
     assert activity is not None and activity.terminal is not None
-    assert (
-        activity.terminal.outcome
-        == {
-            "final": "succeeded",
-            "execution_error": "failed",
-            "awaiting_human": "awaiting_human",
-        }[terminal]
-    )
+    assert activity.terminal.outcome == expected_outcome
     # The caller's short history transaction is the durable completion boundary.
     assert await rows(runtime, "runtime_activity") == []
     history = PostgresHistoryStore(runtime)
@@ -452,7 +458,17 @@ async def test_runtime_terminal_joins_history_transaction(
         activity=activity,
         base_rank=0,
     )
-    assert len(await rows(runtime, "runtime_activity")) == 1
+    facts = await rows(runtime, "runtime_activity")
+    assert len(facts) == 1
+    assert facts[0]["outcome"] == expected_outcome
+    aggregate = (await rows(runtime, "runtime_activity_daily"))[0]
+    assert [
+        aggregate[key]
+        for key in ("successes", "failures", "cancelled", "awaiting_human")
+    ] == [
+        int(expected_outcome == outcome)
+        for outcome in ("succeeded", "failed", "cancelled", "awaiting_human")
+    ]
     assert len(await history.get(SESSION)) == 2
     # A refused history write must also roll back its corresponding new count.
     next_activity = TurnActivity(activity.binding, str(uuid4()), lease, delegated=False)
@@ -475,8 +491,10 @@ async def test_runtime_terminal_joins_history_transaction(
         base_rank=2,
     )
     assert len(await rows(runtime, "runtime_activity")) == 1
+    assert (await rows(runtime, "runtime_activity_daily"))[0] == aggregate
     assert len(await history.get(SESSION)) == 2
     assert payloads[0]["kind"] == terminal
+    assert payloads[0]["finish_reason"] == finish_reason
 
 
 @pytest.mark.parametrize("lost", [False, True])
