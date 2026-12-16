@@ -1,9 +1,10 @@
 //! Instance state, derived statuses and human actions. Only facts are stored (the
 //! progress of each leaf, checkpoint decisions, links); every status shown is derived.
 //! A leaf (a phase or an activity without activities) is finished, skipped or reopened;
-//! a parent reads its status from its activities. The process guides the work and
-//! shares its progress: checkpoints are the only decisions it records, and the only
-//! thing that waits is the work after a checkpoint, locked until it is decided Go.
+//! a parent reads its status from its activities and its checkpoints. The process
+//! guides the work and shares its progress: checkpoints, between phases or between
+//! activities, are the only decisions it records, and the only thing that waits is the
+//! work after a checkpoint, locked until it is decided Go.
 //! Work is never validated. Who records a checkpoint's decision, and the lock, are the
 //! rules an action can break.
 
@@ -204,6 +205,7 @@ pub struct ProcessView {
     pub phases: Vec<PhaseView>,
     /// Every phase and activity, depth first in process order.
     pub work: Vec<WorkView>,
+    /// Every checkpoint: between phases first, then between activities in process order.
     pub checkpoints: Vec<CheckpointView>,
     pub deliverables: Vec<DeliverableView>,
 }
@@ -228,7 +230,12 @@ pub struct WorkView {
     /// The numbers of the activities beside it it comes after (its `needs`): the
     /// order the work is meant to follow, never a lock.
     pub after: Vec<String>,
-    /// Its required activities done or skipped, and how many it has; 0 and 0 for a leaf.
+    /// Checkpoints it is behind, not decided Go nor Go with conditions, in process
+    /// order: between phases before its phase, and between activities before it or a
+    /// work above it. While any is listed it is locked with all the work below it.
+    pub locked_by: Vec<String>,
+    /// Its required activities done or skipped and its checkpoints decided, and how
+    /// many it has of both; 0 and 0 for a leaf.
     pub required_done: u32,
     pub required_total: u32,
     /// What the person can do on a leaf now: any member who can write can. A parent
@@ -383,13 +390,15 @@ fn linked(state: &ProcessState, key: &str) -> bool {
 
 /// A leaf's status: done and skipped are what a person said; it is otherwise in
 /// progress once started from its card or once one of its deliverables is linked or
-/// filed. A parent's is read from its activities, depth first.
+/// filed. A parent's is read from its activities, depth first, and from its
+/// checkpoints, each owed and done once decided.
 pub fn work_status(state: &ProcessState, work: &Work) -> WorkStatus {
     if !work.is_leaf() {
         return rollup(
             work.activities
                 .iter()
-                .map(|a| (a.required, work_status(state, a))),
+                .map(|a| (a.required, work_status(state, a)))
+                .chain(work.checkpoints.iter().map(|c| (true, decided(state, c)))),
         );
     }
     match state.activities.get(&work.key).map(|a| a.status) {
@@ -402,6 +411,15 @@ pub fn work_status(state: &ProcessState, work: &Work) -> WorkStatus {
             WorkStatus::InProgress
         }
         _ => WorkStatus::Todo,
+    }
+}
+
+/// A checkpoint between activities as its parent counts it: done once decided.
+fn decided(state: &ProcessState, checkpoint: &Checkpoint) -> WorkStatus {
+    if checkpoint_decision(state, &checkpoint.key).is_some() {
+        WorkStatus::Done
+    } else {
+        WorkStatus::Todo
     }
 }
 
@@ -441,12 +459,13 @@ pub fn checkpoint_status(state: &ProcessState, checkpoint: &Checkpoint) -> Check
     }
 }
 
-/// Stopped by a No-Go; done once every phase it owes is done or skipped, one of them
-/// done, and every checkpoint decided; running otherwise.
+/// Stopped by a No-Go, between phases or between activities; done once every phase it
+/// owes is done or skipped (its checkpoints decided), one of them done, and every
+/// checkpoint between phases decided; running otherwise.
 pub fn process_status(def: &ProcessDefinition, state: &ProcessState) -> ProcessStatus {
     if def
-        .checkpoints
-        .iter()
+        .all_checkpoints()
+        .into_iter()
         .any(|c| checkpoint_decision(state, &c.key) == Some(CheckpointDecision::NoGo))
     {
         return ProcessStatus::NoGo;
@@ -491,16 +510,18 @@ fn is_go(state: &ProcessState, checkpoint: &str) -> bool {
     )
 }
 
-/// The checkpoints locking `phase` and every activity in it, at any depth: those it
-/// comes after, directly or through other phases, not decided Go nor Go with
-/// conditions, in process order. Phase `needs` alone never lock anything.
-pub fn locked_by<'d>(tree: &WorkTree<'d>, state: &ProcessState, phase: &Phase) -> Vec<&'d str> {
-    let upstream = tree.upstream(&phase.key);
-    tree.definition()
-        .checkpoints
-        .iter()
-        .filter(|c| upstream.contains(c.key.as_str()) && !is_go(state, &c.key))
-        .map(|c| c.key.as_str())
+/// The checkpoints locking a phase or an activity and all the work below it: those it
+/// is behind (see `WorkTree::behind`), not decided Go nor Go with conditions, in
+/// process order. `needs` alone never lock anything.
+pub fn locked_by<'d>(
+    tree: &WorkTree<'d>,
+    state: &ProcessState,
+    item: &WorkItem<'d>,
+) -> Vec<&'d str> {
+    tree.checkpoints_behind(&item.work.key)
+        .into_iter()
+        .filter(|c| !is_go(state, &c.key))
+        .map(|c| c.checkpoint.key.as_str())
         .collect()
 }
 
@@ -580,16 +601,23 @@ pub fn work_inputs<'a>(
     expected.chain(upstream).collect()
 }
 
-/// A parent's required activities done or skipped, and how many it has.
+/// A parent's required activities done or skipped and its checkpoints decided, and how
+/// many it has of both.
 fn required_counts(state: &ProcessState, work: &Work) -> (u32, u32) {
     let required: Vec<&Activity> = work.activities.iter().filter(|a| a.required).collect();
     let done = required
         .iter()
         .filter(|a| work_status(state, a).is_complete())
-        .count();
+        .count()
+        + work
+            .checkpoints
+            .iter()
+            .filter(|c| checkpoint_decision(state, &c.key).is_some())
+            .count();
+    let total = required.len() + work.checkpoints.len();
     (
         u32::try_from(done).unwrap_or(u32::MAX),
-        u32::try_from(required.len()).unwrap_or(u32::MAX),
+        u32::try_from(total).unwrap_or(u32::MAX),
     )
 }
 
@@ -639,7 +667,14 @@ pub fn derive_view(
     };
     let (mut done, mut total) = (0u32, 0u32);
     let mut phases = Vec::with_capacity(def.phases.len());
-    for phase in &def.phases {
+    let locks = |item: &WorkItem<'_>| -> Vec<String> {
+        locked_by(&tree, state, item)
+            .into_iter()
+            .map(str::to_owned)
+            .collect()
+    };
+    for item in tree.work().iter().filter(|item| item.is_phase()) {
+        let phase = item.phase;
         if work_status(state, phase).is_complete() {
             done += 1;
         }
@@ -648,10 +683,7 @@ pub fn derive_view(
         }
         phases.push(PhaseView {
             key: phase.key.clone(),
-            locked_by: locked_by(&tree, state, phase)
-                .into_iter()
-                .map(str::to_owned)
-                .collect(),
+            locked_by: locks(item),
         });
     }
     let work: Vec<WorkView> = tree
@@ -665,6 +697,7 @@ pub fn derive_view(
                 number: item.number(),
                 status: work_status(state, item.work),
                 after: item.after().into_iter().map(|(number, _)| number).collect(),
+                locked_by: locks(item),
                 required_done,
                 required_total,
                 actions: if leaf {
@@ -694,8 +727,8 @@ pub fn derive_view(
             })
         })
         .map(|p| p.key.clone());
-    let checkpoints = def
-        .checkpoints
+    let checkpoints = tree
+        .checkpoints()
         .iter()
         .map(|checkpoint| {
             let (actions, denied) = offer(&CHECKPOINT_ACTIONS, &checkpoint.key);
@@ -853,7 +886,7 @@ fn check_state(
                     "Its status comes from its activities: act on them, one at a time.",
                 );
             }
-            unlocked(tree, state, item.phase)?;
+            unlocked(tree, state, item)?;
             let current = work_status(state, item.work);
             use WorkStatus as S;
             let ok = match request.action {
@@ -886,7 +919,7 @@ fn check_state(
         A::LinkDeliverable => {
             let key = target(request)?;
             match tree.producer(key) {
-                Some(Producer::Work(item)) => unlocked(tree, state, item.phase),
+                Some(Producer::Work(item)) => unlocked(tree, state, item),
                 Some(Producer::Checkpoint(_)) => Ok(()),
                 None if def.expected.iter().any(|e| e.key == key) => Ok(()),
                 None => refuse(RefusalKind::NotFound, "Unknown deliverable."),
@@ -895,15 +928,38 @@ fn check_state(
     }
 }
 
-/// A conflict naming the checkpoints that lock `phase`, when some do.
-fn unlocked(tree: &WorkTree<'_>, state: &ProcessState, phase: &Phase) -> Result<(), ActionRefusal> {
-    let holding = locked_by(tree, state, phase);
+/// A conflict naming the checkpoints that lock a phase or an activity, when some do.
+fn unlocked<'d>(
+    tree: &WorkTree<'d>,
+    state: &ProcessState,
+    item: &WorkItem<'d>,
+) -> Result<(), ActionRefusal> {
+    let holding = locked_by(tree, state, item);
     if holding.is_empty() {
         return Ok(());
     }
+    // Said of the highest work the first lock holds: its phase for a checkpoint
+    // between phases, the work beside that checkpoint otherwise.
+    let held = tree
+        .checkpoint(holding[0])
+        .and_then(|checkpoint| {
+            let level = checkpoint.parent().map(|parent| parent.key.as_str());
+            std::iter::once(item.work)
+                .chain(item.ancestors.iter().copied().rev())
+                .find(|work| {
+                    tree.item(&work.key)
+                        .is_some_and(|w| w.parent().map(|p| p.key.as_str()) == level)
+                })
+        })
+        .unwrap_or(item.work);
+    let what = if tree.item(&held.key).is_some_and(WorkItem::is_phase) {
+        "Phase"
+    } else {
+        "Activity"
+    };
     conflict(format!(
-        "Phase `{}` is locked until checkpoint `{}` is decided Go or Go with conditions: its work and deliverables stay as they are until then.",
-        phase.key,
+        "{what} `{}` is locked until checkpoint `{}` is decided Go or Go with conditions: its work and deliverables stay as they are until then.",
+        held.key,
         holding.join("`, `")
     ))
 }

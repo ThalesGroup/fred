@@ -93,12 +93,12 @@ pub struct Work {
     /// what. Shown folded in its detail and given in full to an agent working on it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub guidance: Option<String>,
-    /// What it comes after. A phase names phases or checkpoints: they order the flow
-    /// and give it its implicit inputs; a checkpoint it comes after, directly or
-    /// through other phases, locks it until decided Go. An activity names activities
-    /// beside it, under the same parent: they say the order the work is meant to
-    /// follow, and lock nothing. Without `needs`, the activities of a parent run in
-    /// parallel.
+    /// What it comes after. A phase names phases or checkpoints between phases: they
+    /// order the flow and give it its implicit inputs. An activity names activities or
+    /// checkpoints beside it, under the same parent: the activities say the order the
+    /// work is meant to follow, and lock nothing. A checkpoint it comes after, directly
+    /// or through what is beside it, locks it until decided Go, with all the work
+    /// below it. Without `needs`, the activities of a parent run in parallel.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub needs: Vec<String>,
     /// The role key in charge.
@@ -119,6 +119,12 @@ pub struct Work {
     /// under activity 1.2. Two levels at most below a phase.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub activities: Vec<Activity>,
+    /// Decision points between its activities, the same as the checkpoints between
+    /// phases one level down: each needs activities beside it, and the activities
+    /// beside it that come after it wait for its Go. Only a work with activities has
+    /// some.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub checkpoints: Vec<Checkpoint>,
 }
 
 impl Work {
@@ -126,10 +132,12 @@ impl Work {
         self.activities.is_empty()
     }
 
-    /// Its own fields, without its activities: what a change to its card compares.
+    /// Its own fields, without its activities and checkpoints: what a change to its
+    /// card compares.
     pub fn own_fields(&self) -> Work {
         Work {
             activities: Vec::new(),
+            checkpoints: Vec::new(),
             ..self.clone()
         }
     }
@@ -154,15 +162,17 @@ impl std::ops::Deref for Phase {
     }
 }
 
-/// A decision point of its own between phases: a committee decides Go, Go with
-/// conditions or No-Go on the work of the phases it needs, and one person records the
-/// decision on its behalf, whenever the committee meets. The phases after it, directly
-/// or through other phases, stay locked until it is decided Go or Go with conditions; a
-/// No-Go stops the process and keeps them locked. Nothing else waits for it.
+/// A decision point of its own between phases, or between the activities of a phase
+/// or an activity: a committee decides Go, Go with conditions or No-Go on the work it
+/// needs, and one person records the decision on its behalf, whenever the committee
+/// meets. The work after it at its level, directly or through other work there, stays
+/// locked with everything below it until it is decided Go or Go with conditions; a
+/// No-Go stops the process and keeps it locked. Nothing else waits for it.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Checkpoint {
-    /// Unique across the process, like a phase's: both are `needs` targets.
+    /// Unique across the process, like a phase's or an activity's: all are `needs`
+    /// targets.
     pub key: String,
     /// What people call the decision, e.g. "Comité d'engagement".
     pub name: String,
@@ -171,7 +181,8 @@ pub struct Checkpoint {
     /// How the committee prepares and decides, in Markdown: see `Work::guidance`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub guidance: Option<String>,
-    /// Phase keys whose work the committee decides on; at least one.
+    /// The work the committee decides on, at least one: phase keys between phases,
+    /// keys of activities beside it between activities.
     pub needs: Vec<String>,
     /// Role keys of the deciders, one or a list; none means every project member who
     /// can write decides.
@@ -188,7 +199,7 @@ pub struct Checkpoint {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub requires: Vec<String>,
     /// What the decision produces, such as its minutes: filed and linked like an
-    /// activity's deliverables, and inputs of the phases after it.
+    /// activity's deliverables, and inputs of the work after it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub deliverables: Vec<Deliverable>,
 }
@@ -198,23 +209,84 @@ pub struct Checkpoint {
 #[derive(Clone, Debug)]
 pub enum Producer<'a> {
     Work(WorkItem<'a>),
-    Checkpoint(&'a Checkpoint),
+    Checkpoint(CheckpointItem<'a>),
 }
 
 impl<'a> Producer<'a> {
-    /// The phase or checkpoint `needs` orders it by.
+    /// The phase or checkpoint between phases `needs` orders it by: its phase, for a
+    /// checkpoint between activities.
     pub fn step(&self) -> &'a str {
         match self {
             Self::Work(item) => &item.phase.key,
-            Self::Checkpoint(checkpoint) => &checkpoint.key,
+            Self::Checkpoint(checkpoint) => checkpoint.step(),
+        }
+    }
+
+    pub fn key(&self) -> &'a str {
+        match self {
+            Self::Work(item) => &item.work.key,
+            Self::Checkpoint(checkpoint) => &checkpoint.checkpoint.key,
         }
     }
 
     pub fn deliverables(&self) -> &'a [Deliverable] {
         match self {
             Self::Work(item) => &item.work.deliverables,
-            Self::Checkpoint(checkpoint) => &checkpoint.deliverables,
+            Self::Checkpoint(checkpoint) => &checkpoint.checkpoint.deliverables,
         }
+    }
+
+    /// Its key and those of the works above it: it is behind whatever comes after
+    /// one of them.
+    pub fn anchors(&self) -> impl Iterator<Item = &'a str> + '_ {
+        let ancestors = match self {
+            Self::Work(item) => &item.ancestors,
+            Self::Checkpoint(checkpoint) => &checkpoint.ancestors,
+        };
+        std::iter::once(self.key()).chain(ancestors.iter().copied().map(|work| work.key.as_str()))
+    }
+}
+
+/// A checkpoint where the process places it: between phases, or between the
+/// activities of a phase or an activity.
+#[derive(Clone, Debug)]
+pub struct CheckpointItem<'a> {
+    pub checkpoint: &'a Checkpoint,
+    /// The works it stands in, its phase first, the one whose activities it stands
+    /// between last; none between phases.
+    pub ancestors: Vec<&'a Work>,
+    /// Its YAML path, as diagnostics write it: `checkpoints[0]`,
+    /// `phases[0].activities[1].checkpoints[0]`.
+    pub path: String,
+}
+
+impl<'a> CheckpointItem<'a> {
+    /// The work whose activities it stands between; none between phases.
+    pub fn parent(&self) -> Option<&'a Work> {
+        self.ancestors.last().copied()
+    }
+
+    /// Between activities rather than between phases.
+    pub fn is_nested(&self) -> bool {
+        !self.ancestors.is_empty()
+    }
+
+    /// The phase or checkpoint between phases `needs` orders it by: its own key
+    /// between phases, its phase's between activities.
+    pub fn step(&self) -> &'a str {
+        self.ancestors
+            .first()
+            .copied()
+            .map_or(&self.checkpoint.key, |phase| &phase.key)
+    }
+}
+
+/// A placed checkpoint reads as its checkpoint.
+impl std::ops::Deref for CheckpointItem<'_> {
+    type Target = Checkpoint;
+
+    fn deref(&self) -> &Checkpoint {
+        self.checkpoint
     }
 }
 
@@ -365,9 +437,9 @@ pub struct Completion {
 }
 
 impl ProcessDefinition {
-    /// The phases and activities laid out once, with what produces each deliverable
-    /// and what each phase and checkpoint comes after. Build it once per call and
-    /// look things up in it: everything that walks the work reads from it.
+    /// The phases, activities and checkpoints laid out once, with what produces each
+    /// deliverable and what each element comes after. Build it once per call and look
+    /// things up in it: everything that walks the work reads from it.
     pub fn tree(&self) -> WorkTree<'_> {
         WorkTree::new(self)
     }
@@ -376,28 +448,37 @@ impl ProcessDefinition {
         self.phases.iter().find(|phase| phase.key == key)
     }
 
+    /// A checkpoint between phases or between activities, by key.
     pub fn checkpoint(&self, key: &str) -> Option<&Checkpoint> {
-        self.checkpoints
-            .iter()
+        self.all_checkpoints()
+            .into_iter()
             .find(|checkpoint| checkpoint.key == key)
+    }
+
+    /// Every checkpoint: those between phases, then those between activities, in
+    /// process order.
+    pub fn all_checkpoints(&self) -> Vec<&Checkpoint> {
+        fn below<'a>(out: &mut Vec<&'a Checkpoint>, work: &'a Work) {
+            out.extend(&work.checkpoints);
+            for activity in &work.activities {
+                below(out, activity);
+            }
+        }
+        let mut out: Vec<&Checkpoint> = self.checkpoints.iter().collect();
+        for phase in &self.phases {
+            below(&mut out, phase);
+        }
+        out
     }
 
     pub fn role(&self, key: &str) -> Option<&ProcessRole> {
         self.roles.iter().find(|role| role.key == key)
     }
 
-    /// What a phase or checkpoint waits for; nothing for an unknown key.
-    pub fn needs_of(&self, key: &str) -> &[String] {
-        self.phase(key)
-            .map(|phase| phase.needs.as_slice())
-            .or_else(|| self.checkpoint(key).map(|c| c.needs.as_slice()))
-            .unwrap_or_default()
-    }
-
     /// Roles that decide at a checkpoint; their decisions wait while no one holds them.
     pub fn deciding_roles(&self) -> BTreeSet<&str> {
-        self.checkpoints
-            .iter()
+        self.all_checkpoints()
+            .into_iter()
             .flat_map(|checkpoint| checkpoint.by.iter().map(String::as_str))
             .collect()
     }
@@ -422,19 +503,26 @@ impl ProcessDefinition {
 }
 
 /// A process's work laid out once (see [`ProcessDefinition::tree`]): every phase and
-/// activity depth first in YAML order, indexed by key, the producers of deliverables
-/// indexed by deliverable and by the phase or checkpoint they belong to, and the phases
-/// and checkpoints each phase and checkpoint comes after.
+/// activity depth first in YAML order, indexed by key, every checkpoint where it
+/// stands, the producers of deliverables indexed by deliverable and by what they are
+/// part of, and what each element comes after.
 pub struct WorkTree<'a> {
     def: &'a ProcessDefinition,
     items: Vec<WorkItem<'a>>,
     by_key: HashMap<&'a str, usize>,
+    /// Between phases first, then between activities in process order.
+    checkpoints: Vec<CheckpointItem<'a>>,
+    checkpoint_by_key: HashMap<&'a str, usize>,
     /// The leaves in process order, then the checkpoints.
     producers: Vec<Producer<'a>>,
     by_deliverable: HashMap<&'a str, (usize, &'a Deliverable)>,
-    /// Producer positions by the phase or checkpoint `needs` orders them by.
-    by_step: HashMap<&'a str, Vec<usize>>,
+    /// Producer positions under their key and the key of every work above them.
+    by_anchor: HashMap<&'a str, Vec<usize>>,
+    /// What each element comes after through `needs` at its own level, directly or
+    /// not, itself excluded.
     upstream: HashMap<&'a str, BTreeSet<&'a str>>,
+    /// Elements that come after themselves through `needs`.
+    cyclic: BTreeSet<&'a str>,
     none: BTreeSet<&'a str>,
 }
 
@@ -478,57 +566,108 @@ impl<'a> WorkTree<'a> {
         for (index, item) in items.iter().enumerate() {
             by_key.entry(item.work.key.as_str()).or_insert(index);
         }
+        let mut checkpoints: Vec<CheckpointItem<'a>> = def
+            .checkpoints
+            .iter()
+            .enumerate()
+            .map(|(c, checkpoint)| CheckpointItem {
+                checkpoint,
+                ancestors: Vec::new(),
+                path: format!("checkpoints[{c}]"),
+            })
+            .collect();
+        for item in &items {
+            let mut ancestors = item.ancestors.clone();
+            ancestors.push(item.work);
+            for (c, checkpoint) in item.work.checkpoints.iter().enumerate() {
+                checkpoints.push(CheckpointItem {
+                    checkpoint,
+                    ancestors: ancestors.clone(),
+                    path: format!("{}.checkpoints[{c}]", item.path()),
+                });
+            }
+        }
+        let mut checkpoint_by_key = HashMap::with_capacity(checkpoints.len());
+        for (index, checkpoint) in checkpoints.iter().enumerate() {
+            checkpoint_by_key
+                .entry(checkpoint.checkpoint.key.as_str())
+                .or_insert(index);
+        }
         let producers: Vec<Producer<'a>> = items
             .iter()
             .filter(|item| item.work.is_leaf())
             .cloned()
             .map(Producer::Work)
-            .chain(def.checkpoints.iter().map(Producer::Checkpoint))
+            .chain(checkpoints.iter().cloned().map(Producer::Checkpoint))
             .collect();
         let mut by_deliverable = HashMap::new();
-        let mut by_step: HashMap<&str, Vec<usize>> = HashMap::new();
+        let mut by_anchor: HashMap<&str, Vec<usize>> = HashMap::new();
         for (index, producer) in producers.iter().enumerate() {
-            by_step.entry(producer.step()).or_default().push(index);
+            for anchor in producer.anchors() {
+                by_anchor.entry(anchor).or_default().push(index);
+            }
             for deliverable in producer.deliverables() {
                 by_deliverable
                     .entry(deliverable.key.as_str())
                     .or_insert((index, deliverable));
             }
         }
-        let needs: HashMap<&str, &[String]> = def
-            .phases
-            .iter()
-            .map(|p| (p.key.as_str(), p.needs.as_slice()))
-            .chain(
-                def.checkpoints
-                    .iter()
-                    .map(|c| (c.key.as_str(), c.needs.as_slice())),
-            )
-            .collect();
-        let upstream = needs
+        // Each element with its `needs` and its level, the work it stands in (none
+        // between phases): `needs` only reach what is beside, at the same level.
+        let mut elements: HashMap<&str, (Option<&str>, &[String])> = HashMap::new();
+        for item in &items {
+            let level = item.parent().map(|parent| parent.key.as_str());
+            elements
+                .entry(item.work.key.as_str())
+                .or_insert((level, item.work.needs.as_slice()));
+        }
+        for checkpoint in &checkpoints {
+            let level = checkpoint.parent().map(|parent| parent.key.as_str());
+            let checkpoint = checkpoint.checkpoint;
+            elements
+                .entry(checkpoint.key.as_str())
+                .or_insert((level, checkpoint.needs.as_slice()));
+        }
+        let needs_of = |key: &str| {
+            let Some(&(level, needs)) = elements.get(key) else {
+                return Vec::new();
+            };
+            needs
+                .iter()
+                .map(String::as_str)
+                .filter(|need| elements.get(need).is_some_and(|(l, _)| *l == level))
+                .collect::<Vec<&str>>()
+        };
+        let mut cyclic = BTreeSet::new();
+        let upstream = elements
             .keys()
-            .map(|&step| {
+            .map(|&key| {
                 let mut found = BTreeSet::new();
-                let mut frontier = vec![step];
+                let mut frontier = vec![key];
                 while let Some(current) = frontier.pop() {
-                    for need in needs.get(current).copied().unwrap_or_default() {
-                        if found.insert(need.as_str()) {
-                            frontier.push(need.as_str());
+                    for need in needs_of(current) {
+                        if found.insert(need) {
+                            frontier.push(need);
                         }
                     }
                 }
-                found.remove(step);
-                (step, found)
+                if found.remove(key) {
+                    cyclic.insert(key);
+                }
+                (key, found)
             })
             .collect();
         Self {
             def,
             items,
             by_key,
+            checkpoints,
+            checkpoint_by_key,
             producers,
             by_deliverable,
-            by_step,
+            by_anchor,
             upstream,
+            cyclic,
             none: BTreeSet::new(),
         }
     }
@@ -552,6 +691,19 @@ impl<'a> WorkTree<'a> {
     /// A phase or an activity at any depth, by key.
     pub fn item(&self, key: &str) -> Option<&WorkItem<'a>> {
         self.by_key.get(key).map(|&index| &self.items[index])
+    }
+
+    /// Every checkpoint where it stands: between phases first, then between
+    /// activities in process order.
+    pub fn checkpoints(&self) -> &[CheckpointItem<'a>] {
+        &self.checkpoints
+    }
+
+    /// A checkpoint between phases or between activities, by key.
+    pub fn checkpoint(&self, key: &str) -> Option<&CheckpointItem<'a>> {
+        self.checkpoint_by_key
+            .get(key)
+            .map(|&index| &self.checkpoints[index])
     }
 
     /// Every producer of deliverables: the leaves in process order, then the
@@ -592,27 +744,64 @@ impl<'a> WorkTree<'a> {
             .map_or(key, str::trim)
     }
 
-    /// Phases and checkpoints reachable upstream of a phase or checkpoint through
-    /// `needs`, excluding itself; none for an unknown key.
-    pub fn upstream(&self, step: &str) -> &BTreeSet<&'a str> {
-        self.upstream.get(step).unwrap_or(&self.none)
+    /// What an element comes after through `needs` at its own level, directly or not,
+    /// excluding itself: phases and checkpoints between phases for a phase or such a
+    /// checkpoint, activities and checkpoints beside it for an activity or a checkpoint
+    /// between activities. None for an unknown key.
+    pub fn upstream(&self, key: &str) -> &BTreeSet<&'a str> {
+        self.upstream.get(key).unwrap_or(&self.none)
+    }
+
+    /// An element that comes after itself through `needs`.
+    pub fn is_cyclic(&self, key: &str) -> bool {
+        self.cyclic.contains(key)
+    }
+
+    /// Everything an element is behind: what it comes after at its level and what
+    /// every work above it comes after at theirs, directly or not.
+    pub fn behind(&self, key: &str) -> BTreeSet<&'a str> {
+        let ancestors = match (self.item(key), self.checkpoint(key)) {
+            (Some(item), _) => item.ancestors.as_slice(),
+            (None, Some(checkpoint)) => checkpoint.ancestors.as_slice(),
+            (None, None) => &[],
+        };
+        std::iter::once(key)
+            .chain(ancestors.iter().map(|work| work.key.as_str()))
+            .flat_map(|key| self.upstream(key).iter().copied())
+            .collect()
+    }
+
+    /// Whether a producer is part of what `behind` holds: one of them, or inside one.
+    pub fn reaches(&self, producer: &Producer<'a>, behind: &BTreeSet<&str>) -> bool {
+        producer.anchors().any(|anchor| behind.contains(anchor))
+    }
+
+    /// The checkpoints an element is behind (see `behind`), in process order: those
+    /// that lock it while not decided Go.
+    pub fn checkpoints_behind(&self, key: &str) -> Vec<&CheckpointItem<'a>> {
+        let behind = self.behind(key);
+        self.checkpoints
+            .iter()
+            .filter(|checkpoint| behind.contains(checkpoint.key.as_str()))
+            .collect()
     }
 
     /// What produces the deliverables a leaf works from when it declares no `inputs`:
-    /// the other leaves of its phase, whatever their depth, those of every phase it
-    /// comes after through `needs`, directly or not, and the checkpoints on the way, in
-    /// process order. Never the leaf itself: its own deliverables are its output.
+    /// the other leaves of its phase, whatever their depth, everything it is behind
+    /// (the phases its phase comes after with their checkpoints, and at each level the
+    /// work and checkpoints it or a work above it comes after), in process order.
+    /// Never the leaf itself: its own deliverables are its output.
     pub fn upstream_producers(&self, leaf: &WorkItem<'a>) -> impl Iterator<Item = &Producer<'a>> {
-        let phase = leaf.phase.key.as_str();
-        let mut positions: Vec<usize> = std::iter::once(phase)
-            .chain(self.upstream(phase).iter().copied())
-            .flat_map(|step| self.by_step.get(step).into_iter().flatten().copied())
-            .filter(|&index| match &self.producers[index] {
-                Producer::Work(item) => item.work.key != leaf.work.key,
-                Producer::Checkpoint(_) => true,
-            })
+        let indexed = |key: &str| self.by_anchor.get(key).into_iter().flatten().copied();
+        let own_phase = indexed(&leaf.phase.key)
+            .filter(|&index| matches!(self.producers[index], Producer::Work(_)));
+        let behind = self.behind(&leaf.work.key);
+        let mut positions: Vec<usize> = own_phase
+            .chain(behind.iter().flat_map(|key| indexed(key)))
+            .filter(|&index| self.producers[index].key() != leaf.work.key)
             .collect();
         positions.sort_unstable();
+        positions.dedup();
         positions.into_iter().map(|index| &self.producers[index])
     }
 }

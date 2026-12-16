@@ -72,12 +72,19 @@ phases:                            # at least one, 30 at most
         required: false            # optional, default true
       - key: risks
         name: Analyser les risques
-        needs: [analyse_tender]    # optional: activities beside it (same parent) it comes
-                                   # after; a meant order, never a lock
+        needs: [analyse_tender]    # optional: activities or checkpoints beside it (same
+                                   # parent) it comes after; an activity is a meant order,
+                                   # a checkpoint locks it until decided Go
       - key: solution
         name: Solution technique   # an activity may hold activities, one level deeper
-        activities:                # at most: phase 1 > activity 1.2 > activity 1.2.1
+        needs: [bid_kickoff]       # at most: phase 1 > activity 1.2 > activity 1.2.1
+        activities:
           - { key: architecture, name: Architecture, deliverables: [{ key: archi, name: Dossier d'architecture }] }
+    checkpoints:                   # optional, on a phase or activity with activities:
+      - key: bid_kickoff           # decision points between its activities, same fields
+        name: Lancement de l'offre # as the checkpoints between phases below
+        needs: [risks]             # activities beside it, at least one
+        by: bid_manager
   - key: submission                # a phase without activities is worked on itself: it takes
     name: Dépôt                    # the activity fields (agent, inputs, deliverables...)
     needs: [commitment_review]
@@ -112,9 +119,13 @@ member who can write finishes, skips or reopens it, and only a leaf has an agent
 inputs, deliverables and updates. Work with activities reads its status from them and \
 owes at least one required activity; a phase is done once the activities it owes are. \
 `needs` orders the phases and gives a leaf its inputs; a phase never waits for another \
-phase. Without `inputs`, a leaf works from every expected document and every \
+phase. A phase or an activity with activities may declare `checkpoints` between them: \
+the same decision as a checkpoint between phases, one level down. Their `needs` name \
+activities beside them, and an activity beside them that names one in its `needs` stays \
+locked, with its own activities, until it is decided Go; a parent is done once its \
+activities and its checkpoints are. Without `inputs`, a leaf works from every expected document and every \
 deliverable upstream (the other work of its phase at any depth, the phases it comes \
-after, the checkpoints on the way): the deliverables of the first work evolve into the \
+after, the checkpoints on the way, between phases or between activities before it): the deliverables of the first work evolve into the \
 final ones. Leave `inputs` out unless the person wants a leaf to require or narrow its \
 documents; the first activities usually name the documents the project brings. A \
 declared input refers to a deliverable produced upstream, an expected document, or in a \
@@ -124,8 +135,10 @@ on, possibly over several parallel phases at once (one checkpoint needing them a
 The phases after it, directly or through other phases, stay locked with all their work \
 until it is decided Go or Go with conditions; a No-Go stops the process. A checkpoint's \
 own deliverables (its minutes, a decision note) are filed and linked like a leaf's and \
-are inputs of the phases after it. A review inside a phase is no checkpoint: it is an \
-activity named like the meeting, whose deliverable is the minutes. Text values hold no \
+are inputs of the phases after it. A review that only records its minutes is no \
+checkpoint: it is an activity named like the meeting, whose deliverable is the minutes; \
+a committee inside a phase that decides whether the next activities go on is a \
+checkpoint between them. Text values hold no \
 template markers ({{, {%, ${).
 
 Operations (edit_process): a path is a key path from the root. List items are named \

@@ -487,6 +487,199 @@ async fn process_nested_work_is_laid_out_and_read_by_agents() {
     assert!(kept);
 }
 
+/// Phase 1 prepares a bid: a strategy decided at the kick-off (BKO, which files its
+/// minutes), the offer written in two activities, decided at the board review (BBR),
+/// then the filing.
+const BID: &str = "schema: 2
+key: bid
+name: Bid
+roles:
+  - { key: lead, name: Lead }
+  - { key: board, name: Board }
+phases:
+  - key: prepare_bid
+    name: Prepare Bid
+    guidance: Answer what the client asks.
+    owner: lead
+    activities:
+      - key: response_strategy
+        name: Strategy
+        deliverables: [{ key: strategy, name: Strategy }]
+      - key: write_offer
+        name: Offer
+        needs: [bko]
+        activities:
+          - { key: technical, name: Technical, deliverables: [{ key: offer, name: Offer }] }
+          - { key: pricing, name: Pricing }
+      - key: finalize
+        name: Finalize
+        needs: [bbr]
+        deliverables: [{ key: receipt, name: Receipt }]
+    checkpoints:
+      - key: bko
+        name: BKO
+        guidance: Decide whether we bid.
+        by: board
+        needs: [response_strategy]
+        deliverables: [{ key: bko_minutes, name: BKO minutes }]
+      - { key: bbr, name: BBR, by: board, needs: [write_offer], requires: [offer] }
+";
+
+/// A conversation of `owner` in the project, with an agent bound to it.
+async fn conversation(pool: &PgPool, project: Uuid, owner: &str) -> Uuid {
+    let (session, template) = (Uuid::new_v4(), Uuid::new_v4());
+    let agent =
+        crate::reviewed_agent(pool, project, Some(template), "native", owner, json!({})).await;
+    sqlx::query("insert into session_metadata (session_id,user_id,space_id,agent_instance_id,template_id,runtime_id,agent_display_name,agent_configuration_revision) values ($1,$2,$3,$4,$5,'native','Assistant',1)")
+        .bind(session).bind(owner).bind(project).bind(agent).bind(template).execute(pool).await.unwrap();
+    session
+}
+
+/// A project process tool called in a conversation, its structured content returned.
+async fn tool(
+    app: &axum::Router,
+    identity: &IdentityServer,
+    actor: &str,
+    project: Uuid,
+    session: Uuid,
+    name: &str,
+    arguments: Value,
+) -> Value {
+    let transport = [
+        ("host", "control-plane-backend:8222".into()),
+        ("accept", "application/json, text/event-stream".into()),
+        ("mcp-protocol-version", "2025-03-26".into()),
+    ];
+    let response = request_with_headers(
+        app,
+        identity,
+        Some(actor),
+        "POST",
+        &format!("/spaces/{project}/project-process/mcp?session_id={session}"),
+        json!({"jsonrpc":"2.0","id":1,"method":"tools/call",
+            "params":{"name": name,"arguments": arguments}}),
+        &transport,
+    )
+    .await;
+    assert_eq!(response.0, 200, "{response:?}");
+    response.1["result"]["structuredContent"].clone()
+}
+
+/// Checkpoints between activities, end to end: the work after one is locked until its
+/// Go, its decision is recorded by its role like a checkpoint between phases, its
+/// minutes are filed in its own folder, and an agent reads it with what holds it and
+/// reads the decision before the work it unlocked. Disposable database only.
+#[tokio::test]
+#[ignore = "needs disposable Postgres"]
+async fn process_checkpoints_between_activities_lock_and_are_read_by_agents() {
+    let pool = super::environment::database::database().await;
+    let (_, _, project) = spaces(&pool).await;
+    let identity = IdentityServer::start().await;
+    let app = app(&pool, &identity).await;
+    let call = |method: &'static str, path: String, body: Value| {
+        let app = app.clone();
+        let identity = &identity;
+        async move { request(&app, identity, Some("editor"), method, &path, body).await }
+    };
+    let instance = format!("/spaces/{project}/process");
+    let associated = call(
+        "POST",
+        instance.clone(),
+        json!({"source": {"yaml": BID}, "role_assignments": {"board": ["editor"]}}),
+    )
+    .await;
+    assert_eq!(associated.0, 201, "{associated:?}");
+    // Its minutes are filed in its own folder, under the decisions.
+    let minutes_folder = &associated.1["folders"]["checkpoints"]["bko"];
+    assert_eq!(folder(&pool, project, minutes_folder).await.0, "BKO");
+    let act = |action: &'static str, target: &'static str, extra: Value| {
+        let call = &call;
+        let instance = instance.clone();
+        async move {
+            let current = call("GET", instance.clone(), Value::Null).await;
+            let mut body = json!({"request_id": Uuid::new_v4(), "action": action,
+                "target": target, "expected_state_revision": current.1["state_revision"]});
+            body.as_object_mut()
+                .unwrap()
+                .extend(extra.as_object().cloned().unwrap_or_default());
+            call("POST", format!("{instance}/actions"), body).await
+        }
+    };
+    // The offer waits for the kick-off: the work below it is locked.
+    let locked = act("finish_activity", "technical", Value::Null).await;
+    assert_eq!(locked.0, 409, "{locked:?}");
+    assert!(
+        locked
+            .1
+            .to_string()
+            .contains("Activity `write_offer` is locked until checkpoint `bko`"),
+        "{locked:?}"
+    );
+    let decided = act(
+        "decide_go_with_conditions",
+        "bko",
+        json!({"decision": {"decided_on": "2026-12-15", "conditions": "Partner with a local firm."}}),
+    )
+    .await;
+    assert_eq!(decided.0, 200, "{decided:?}");
+    let work: Vec<(String, Value)> = decided.1["view"]["work"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|w| {
+            (
+                w["number"].as_str().unwrap().to_owned(),
+                w["locked_by"].clone(),
+            )
+        })
+        .collect();
+    assert!(work.contains(&("1.2.1".into(), json!([]))), "{work:?}");
+    assert!(work.contains(&("1.3".into(), json!(["bbr"]))), "{work:?}");
+    let finished = act("finish_activity", "technical", Value::Null).await;
+    assert_eq!(finished.0, 200, "{finished:?}");
+
+    let session = conversation(&pool, project, "editor").await;
+    let read = |name: &'static str, arguments: Value| {
+        tool(&app, &identity, "editor", project, session, name, arguments)
+    };
+    // A checkpoint between activities, with what holds it and its decision.
+    let bko = read("read_process_element", json!({"key": "bko"})).await;
+    assert_eq!(bko["kind"], "checkpoint", "{bko}");
+    assert_eq!(bko["inside"], "1", "{bko}");
+    assert_eq!(bko["guidance"], "Decide whether we bid.", "{bko}");
+    assert_eq!(bko["within"][0]["level"], "phase", "{bko}");
+    assert_eq!(bko["within"][0]["number"], "1", "{bko}");
+    assert_eq!(bko["decision"]["outcome"], "go_with_conditions", "{bko}");
+    assert_eq!(
+        bko["decision"]["conditions"], "Partner with a local firm.",
+        "{bko}"
+    );
+    assert_eq!(bko["deciders"][0]["key"], "board", "{bko}");
+    // Work after it reads the decision it comes after, through the work above it.
+    let pricing = read("read_process_element", json!({"key": "1.2.2"})).await;
+    let before: Vec<(&str, &str)> = pricing["checkpoints_before"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| (c["key"].as_str().unwrap(), c["status"].as_str().unwrap()))
+        .collect();
+    assert_eq!(before, [("bko", "go_with_conditions")], "{pricing}");
+    let finalize = read("read_process_element", json!({"key": "finalize"})).await;
+    assert_eq!(finalize["locked_by"], json!(["bbr"]), "{finalize}");
+    assert_eq!(finalize["needs"], json!(["bbr"]), "{finalize}");
+    // The state lists them inside their phase; none stands between phases.
+    let state = read("read_process_state", json!({})).await;
+    let inside: Vec<&str> = state["phases"][0]["checkpoints"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c["key"].as_str().unwrap())
+        .collect();
+    assert_eq!(inside, ["bko", "bbr"], "{state}");
+    assert!(state.get("checkpoints").is_none(), "{state}");
+    assert_eq!(state["roles"][1]["decides"], true, "{state}");
+}
+
 /// Instance maps written before nested work (`phases` and `activities`) merge into
 /// `work` once, a key shared by both stops the migration instead of losing an entry,
 /// and a `context` becomes `guidance` with a new revision for each text it changes,

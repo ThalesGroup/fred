@@ -8889,14 +8889,20 @@ export type WorkView = {
     every available one (see `work_inputs`). None for a parent. */
   inputs: InputView[];
   key: string;
+  /** Checkpoints it is behind, not decided Go nor Go with conditions, in process
+    order: between phases before its phase, and between activities before it or a
+    work above it. While any is listed it is locked with all the work below it. */
+  locked_by: string[];
   /** `1`, `1.2`, `1.2.1`: its place in the process, in YAML order. */
   number: string;
-  /** Its required activities done or skipped, and how many it has; 0 and 0 for a leaf. */
+  /** Its required activities done or skipped and its checkpoints decided, and how
+    many it has of both; 0 and 0 for a leaf. */
   required_done: number;
   required_total: number;
   status: ProcessWorkStatus;
 };
 export type ProcessView = {
+  /** Every checkpoint: between phases first, then between activities in process order. */
   checkpoints: CheckpointView[];
   /** First phase in progress, else the first phase to do that comes after work done. */
   current_phase: string | null;

@@ -1,5 +1,6 @@
 //! Business process formalism (schema 2): a YAML document with roles, phases,
-//! activities nested in them (two levels at most) and checkpoints between phases.
+//! activities nested in them (two levels at most) and checkpoints between phases or
+//! between the activities of a phase or an activity.
 //! The YAML text is the single source; this module reads and validates it, derives
 //! the displayed statuses from stored facts and classifies a project's adjustments.
 //! Pure: no I/O, no authority.
@@ -26,6 +27,8 @@ pub use upgrade::{
     upgrade_review_state, upgrade_reviews,
 };
 
+#[cfg(test)]
+mod checkpoint_tests;
 #[cfg(test)]
 mod edit_tests;
 #[cfg(test)]

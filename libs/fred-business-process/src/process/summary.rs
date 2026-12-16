@@ -100,17 +100,18 @@ fn compare(all: &mut Vec<DraftChange>, before: &ProcessDefinition, after: &Proce
             push(all, "agent_removed", &agent.name, None);
         }
     }
-    for checkpoint in &after.checkpoints {
-        match keyed(&before.checkpoints, |c| &c.key, &checkpoint.key) {
+    let (old_checkpoints, new_checkpoints) = (before.all_checkpoints(), after.all_checkpoints());
+    for &checkpoint in &new_checkpoints {
+        match keyed(&old_checkpoints, |c| &c.key, &checkpoint.key) {
             None => push(all, "checkpoint_added", &checkpoint.name, None),
-            Some((_, old)) if old != checkpoint => {
+            Some((_, &old)) if old != checkpoint => {
                 push(all, "checkpoint_changed", &checkpoint.name, None);
             }
             _ => {}
         }
     }
-    for checkpoint in &before.checkpoints {
-        if keyed(&after.checkpoints, |c| &c.key, &checkpoint.key).is_none() {
+    for &checkpoint in &old_checkpoints {
+        if keyed(&new_checkpoints, |c| &c.key, &checkpoint.key).is_none() {
             push(all, "checkpoint_removed", &checkpoint.name, None);
         }
     }

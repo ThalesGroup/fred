@@ -107,11 +107,19 @@ stops the process.
 - What the committee produces (its minutes, a decision note) is a deliverable of the \
 checkpoint (deliverables), filed and linked like an activity's and worked from by the \
 phases after it.
-- A review held inside a phase is no checkpoint: model it as an activity of that \
-phase named like the meeting (for example \"Revue business et financière\"), whose \
-deliverable is the minutes (compte rendu).
+- When such a committee decides inside a phase, between its activities (a bid \
+kick-off before the writing starts, a board review before the filing), propose a \
+checkpoint between those activities: an entry under the checkpoints of that phase, or \
+of the activity whose activities it stands between, with the same fields; its needs \
+name the activities beside it it decides on, and the activities that follow name it in \
+their needs. Until it is a Go, those activities are locked with everything below them; \
+the phase or activity holding it is done once its activities and its checkpoints are.
+- A review that only shares its minutes is no checkpoint: model it as an activity named \
+like the meeting (for example \"Revue business et financière\"), whose deliverable is \
+the minutes (compte rendu).
 - An activity works by default from every expected document and every deliverable \
-produced upstream (the other work of its phase, the phases it comes after): the first documents evolve into the final deliverables through the \
+produced upstream (the other work of its phase, the phases it comes after, the decided \
+checkpoints before it with their minutes): the first documents evolve into the final deliverables through the \
 process. Write inputs only on the first activities, to name the documents the project \
 brings, or when the person wants an activity to require or to be limited to particular \
 documents.

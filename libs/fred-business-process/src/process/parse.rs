@@ -4,7 +4,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use oneyaml::{Document, Limits, Settings};
+use oneyaml::{Document, Limits, NodeRef, Settings};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
@@ -215,19 +215,24 @@ fn failing_work(document: &Document, path: &str) -> Option<String> {
             None => break,
         }
     }
-    // Its deliverables read through the same buffer: the one at fault is found too.
-    let failing = document
-        .get_path(at.as_str())?
-        .get("deliverables")
-        .and_then(|list| {
-            list.as_sequence()?
-                .iter()
-                .position(|deliverable| deliverable.deserialize::<Deliverable>().is_err())
+    // Its deliverables and checkpoints read through the same buffer: the one at
+    // fault is found too.
+    let node = document.get_path(at.as_str())?;
+    let failing = failing_in::<Deliverable>(node, "deliverables")
+        .map(|index| format!("{at}.deliverables[{index}]"))
+        .or_else(|| {
+            failing_in::<Checkpoint>(node, "checkpoints")
+                .map(|index| format!("{at}.checkpoints[{index}]"))
         });
-    Some(match failing {
-        Some(index) => format!("{at}.deliverables[{index}]"),
-        None => at,
-    })
+    Some(failing.unwrap_or(at))
+}
+
+/// The position of the first item of the list `field` that does not read as a `T`.
+fn failing_in<T: serde::de::DeserializeOwned>(node: NodeRef<'_>, field: &str) -> Option<usize> {
+    node.get(field)?
+        .as_sequence()?
+        .iter()
+        .position(|item| item.deserialize::<T>().is_err())
 }
 
 /// The message without the place serde appends (` at phases[0] (11:5)`): the
@@ -588,8 +593,8 @@ impl Checker<'_> {
         for item in tree.work() {
             self.check_work(item);
         }
-        for (c, checkpoint) in def.checkpoints.iter().enumerate() {
-            let at = format!("checkpoints[{c}]");
+        for checkpoint in tree.checkpoints() {
+            let at = &checkpoint.path;
             self.name(format!("{at}.name"), &checkpoint.name);
             self.description(
                 format!("{at}.description"),
@@ -630,7 +635,24 @@ impl Checker<'_> {
             );
         }
         if work.is_leaf() {
+            if !work.checkpoints.is_empty() {
+                self.error(
+                    format!("{at}.checkpoints"),
+                    "checkpoint_without_activities",
+                    format!(
+                        "`{}` has no activities: a checkpoint stands between activities. Give it activities, or move the checkpoint where the work it decides on is.",
+                        work.key
+                    ),
+                );
+            }
             return;
+        }
+        if work.checkpoints.len() > MAX_CHECKPOINTS {
+            self.error(
+                format!("{at}.checkpoints"),
+                "limit_checkpoints",
+                format!("At most {MAX_CHECKPOINTS} checkpoints in one phase or activity."),
+            );
         }
         if item.ancestors.len() >= MAX_ACTIVITY_DEPTH {
             self.error(
@@ -695,17 +717,16 @@ impl Checker<'_> {
                 .map(|(i, r)| (format!("agents[{i}].key"), r.key.as_str())),
         );
         // Phases, checkpoints and activities at any depth share one namespace: `needs`
-        // cites phases and checkpoints, and anyone designates an element by its key.
+        // cites them, and anyone designates an element by its key.
         let work = tree.work();
         self.keys(
             "phase, checkpoint or activity",
             work.iter()
                 .map(|item| (format!("{}.key", item.path()), item.work.key.as_str()))
                 .chain(
-                    def.checkpoints
+                    tree.checkpoints()
                         .iter()
-                        .enumerate()
-                        .map(|(i, c)| (format!("checkpoints[{i}].key"), c.key.as_str())),
+                        .map(|c| (format!("{}.key", c.path), c.key.as_str())),
                 ),
         );
         // Deliverables and expected documents share one namespace: `requires`
@@ -724,10 +745,10 @@ impl Checker<'_> {
                 ));
             }
         }
-        for (c, checkpoint) in def.checkpoints.iter().enumerate() {
+        for checkpoint in tree.checkpoints() {
             for (d, deliverable) in checkpoint.deliverables.iter().enumerate() {
                 documents.push((
-                    format!("checkpoints[{c}].deliverables[{d}].key"),
+                    format!("{}.deliverables[{d}].key", checkpoint.path),
                     deliverable.key.as_str(),
                 ));
             }
@@ -769,8 +790,18 @@ impl Checker<'_> {
         for item in tree.work() {
             let at = item.path();
             if let Some(parent) = item.parent() {
-                let siblings: Vec<&str> =
-                    parent.activities.iter().map(|a| a.key.as_str()).collect();
+                // An activity is ordered among the activities and checkpoints beside it.
+                let siblings: Vec<&str> = parent
+                    .activities
+                    .iter()
+                    .map(|a| a.key.as_str())
+                    .chain(parent.checkpoints.iter().map(|c| c.key.as_str()))
+                    .collect();
+                let what = if parent.checkpoints.is_empty() {
+                    "activity beside it"
+                } else {
+                    "activity or checkpoint beside it"
+                };
                 for (n, need) in item.work.needs.iter().enumerate() {
                     let path = format!("{at}.needs[{n}]");
                     if *need == item.work.key {
@@ -780,9 +811,8 @@ impl Checker<'_> {
                             format!("Activity `{need}` cannot come after itself."),
                         );
                     } else if !siblings.contains(&need.as_str()) {
-                        // An activity is ordered among the activities beside it only.
                         let valid = siblings.iter().copied().filter(|k| *k != item.work.key);
-                        self.unknown(path, "activity beside it", need, valid);
+                        self.unknown(path, what, need, valid);
                     }
                 }
             }
@@ -838,35 +868,45 @@ impl Checker<'_> {
                 }
             }
         }
-        for (c, checkpoint) in def.checkpoints.iter().enumerate() {
-            let at = format!("checkpoints[{c}]");
-            // A checkpoint decides on work: it needs phases. Two decisions in a row
-            // are one decision, or have work between them.
+        for checkpoint in tree.checkpoints() {
+            let at = &checkpoint.path;
+            // A checkpoint decides on work: it needs phases between phases, activities
+            // beside it between activities. Two decisions in a row are one decision, or
+            // have work between them.
+            let (work, what, beside): (Vec<&str>, &str, &str) = match checkpoint.parent() {
+                None => (phases.clone(), "phases", "phase"),
+                Some(parent) => (
+                    parent.activities.iter().map(|a| a.key.as_str()).collect(),
+                    "activities",
+                    "activity beside it",
+                ),
+            };
             if checkpoint.needs.is_empty() {
                 self.error(
                     format!("{at}.needs"),
                     "checkpoint_without_needs",
                     format!(
-                        "Checkpoint `{}` needs at least one phase: the work it decides on.",
+                        "Checkpoint `{}` needs at least one {beside}: the work it decides on.",
                         checkpoint.key
                     ),
                 );
             }
             for (n, need) in checkpoint.needs.iter().enumerate() {
-                if def.checkpoint(need).is_some() {
+                if tree.checkpoint(need).is_some() {
                     self.error(
                         format!("{at}.needs[{n}]"),
                         "checkpoint_needs_checkpoint",
                         format!(
-                            "A checkpoint needs phases, not checkpoint `{need}`: merge the two decisions, or put the work between them in a phase."
+                            "A checkpoint needs {what}, not checkpoint `{need}`: merge the two decisions, or put the work between them in {}.",
+                            if checkpoint.is_nested() { "an activity" } else { "a phase" }
                         ),
                     );
-                } else if !phases.contains(&need.as_str()) {
+                } else if !work.contains(&need.as_str()) {
                     self.unknown(
                         format!("{at}.needs[{n}]"),
-                        "phase",
+                        beside,
                         need,
-                        phases.iter().copied(),
+                        work.iter().copied(),
                     );
                 }
             }
@@ -925,21 +965,17 @@ impl Checker<'_> {
     }
 
     fn check_cycles(&mut self, tree: &WorkTree<'_>) {
-        let def = tree.definition();
-        let phases = def
-            .phases
+        let phases = tree
+            .work()
             .iter()
-            .enumerate()
-            .map(|(p, phase)| (format!("phases[{p}].needs"), &phase.key, "Phase"));
-        let checkpoints = def.checkpoints.iter().enumerate().map(|(c, checkpoint)| {
-            (
-                format!("checkpoints[{c}].needs"),
-                &checkpoint.key,
-                "Checkpoint",
-            )
-        });
+            .filter(|item| item.is_phase())
+            .map(|item| (format!("{}.needs", item.path()), &item.work.key, "Phase"));
+        let checkpoints = tree
+            .checkpoints()
+            .iter()
+            .map(|c| (format!("{}.needs", c.path), &c.key, "Checkpoint"));
         for (path, key, what) in phases.chain(checkpoints) {
-            if reaches_itself(def, key) {
+            if tree.is_cyclic(key) {
                 self.error(
                     path,
                     "needs_cycle",
@@ -947,28 +983,13 @@ impl Checker<'_> {
                 );
             }
         }
-        // Activities are ordered among the activities beside them.
+        // Activities are ordered among the activities and checkpoints beside them.
         for item in tree.work() {
             let siblings = &item.work.activities;
-            let needs_of = |key: &str| {
-                siblings
-                    .iter()
-                    .find(|a| a.key == key)
-                    .map_or(&[][..], |a| a.needs.as_slice())
-            };
             for (index, activity) in siblings.iter().enumerate() {
                 let at = format!("{}.activities[{index}]", item.path());
                 // Self needs are said with the references.
-                let mut seen = BTreeSet::new();
-                let mut frontier: Vec<&str> = activity.needs.iter().map(String::as_str).collect();
-                while let Some(current) = frontier.pop() {
-                    if seen.insert(current) {
-                        frontier.extend(needs_of(current).iter().map(String::as_str));
-                    }
-                }
-                let cycles =
-                    !activity.needs.contains(&activity.key) && seen.contains(activity.key.as_str());
-                if cycles {
+                if !activity.needs.contains(&activity.key) && tree.is_cyclic(&activity.key) {
                     self.error(
                         format!("{at}.needs"),
                         "needs_cycle",
@@ -995,10 +1016,21 @@ impl Checker<'_> {
     }
 
     fn check_flow(&mut self, tree: &WorkTree<'_>) {
-        let def = tree.definition();
         for item in tree.leaves() {
             let at = item.path();
-            let upstream = tree.upstream(&item.phase.key);
+            let behind = tree.behind(&item.work.key);
+            // The checkpoints between activities it waits for: what they come after
+            // is held back from it.
+            let held: Vec<BTreeSet<&str>> = tree
+                .checkpoints_behind(&item.work.key)
+                .into_iter()
+                .filter(|c| c.is_nested())
+                .map(|c| {
+                    let mut held = tree.behind(&c.key);
+                    held.insert(c.key.as_str());
+                    held
+                })
+                .collect();
             let inputs = item
                 .work
                 .inputs
@@ -1021,15 +1053,18 @@ impl Checker<'_> {
                 };
                 if producer.step() == item.phase.key {
                     // The spec's own example reads a same-phase deliverable: kept as a
-                    // warning, since nothing inside a phase holds work back.
-                    self.warn(
-                        path,
-                        "same_phase_input",
-                        format!(
-                            "`{key}` is produced in the same phase, where nothing holds work back: the activities beside it can say they come after its producer with `needs`, an order to follow; split the phase around a checkpoint to make it wait."
-                        ),
-                    );
-                } else if !upstream.contains(producer.step()) {
+                    // warning, unless a checkpoint between activities holds this work
+                    // back until its producer is behind it.
+                    if !held.iter().any(|held| tree.reaches(producer, held)) {
+                        self.warn(
+                            path,
+                            "same_phase_input",
+                            format!(
+                                "`{key}` is produced in the same phase, where nothing holds this work back: the activities beside it can say they come after its producer with `needs`, an order to follow; put a checkpoint between them, or split the phase around one, to make it wait."
+                            ),
+                        );
+                    }
+                } else if !tree.reaches(producer, &behind) {
                     self.error(
                         path,
                         "not_upstream",
@@ -1042,22 +1077,22 @@ impl Checker<'_> {
                 }
             }
         }
-        for (c, checkpoint) in def.checkpoints.iter().enumerate() {
-            let upstream = tree.upstream(&checkpoint.key);
+        for checkpoint in tree.checkpoints() {
+            let behind = tree.behind(&checkpoint.key);
             for (r, key) in checkpoint.requires.iter().enumerate() {
                 let available = match tree.producer(key) {
                     None => continue,
-                    Some(Producer::Work(item)) => {
-                        upstream.contains(item.phase.key.as_str()) && item.required
+                    Some(producer @ Producer::Work(item)) => {
+                        tree.reaches(producer, &behind) && item.required
                     }
-                    Some(Producer::Checkpoint(earlier)) => upstream.contains(earlier.key.as_str()),
+                    Some(producer) => tree.reaches(producer, &behind),
                 };
                 if !available {
                     self.error(
-                        format!("checkpoints[{c}].requires[{r}]"),
+                        format!("{}.requires[{r}]", checkpoint.path),
                         "requires_unavailable",
                         format!(
-                            "`{key}` must be produced by required work of a phase this checkpoint needs, directly or not, or by an earlier checkpoint."
+                            "`{key}` must be produced by required work this checkpoint needs, directly or not, or by an earlier checkpoint."
                         ),
                     );
                 }
@@ -1069,7 +1104,7 @@ impl Checker<'_> {
         let def = tree.definition();
         let mut used_roles = BTreeSet::new();
         let mut consumed = BTreeSet::new();
-        for checkpoint in &def.checkpoints {
+        for checkpoint in tree.checkpoints() {
             used_roles.extend(checkpoint.by.iter().map(String::as_str));
             consumed.extend(checkpoint.requires.iter().map(String::as_str));
         }
@@ -1079,8 +1114,9 @@ impl Checker<'_> {
             used_roles.extend(item.work.contributors.iter().map(String::as_str));
         }
         // A leaf without declared inputs works from what upstream produces: the other
-        // leaves of its phase and every phase and checkpoint its phase comes after.
-        // Counted per phase, so that each producer is looked at once.
+        // leaves of its phase, every phase and checkpoint its phase comes after, and the
+        // checkpoints between activities it is behind. Counted per phase, so that each
+        // producer is looked at once.
         let mut open_leaves: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
         for item in tree.leaves() {
             consumed.extend(item.work.updates.iter().map(String::as_str));
@@ -1108,7 +1144,14 @@ impl Checker<'_> {
                     Producer::Work(item) => open_leaves
                         .get(item.phase.key.as_str())
                         .is_some_and(|leaves| leaves.iter().any(|k| *k != item.work.key)),
-                    Producer::Checkpoint(_) => false,
+                    Producer::Checkpoint(checkpoint) => {
+                        checkpoint.is_nested()
+                            && open_leaves.get(checkpoint.step()).is_some_and(|leaves| {
+                                leaves
+                                    .iter()
+                                    .any(|leaf| tree.reaches(producer, &tree.behind(leaf)))
+                            })
+                    }
                 };
             if read {
                 consumed.insert(deliverable.key.as_str());
@@ -1151,9 +1194,17 @@ impl Checker<'_> {
             .filter(|item| !item.work.deliverables.is_empty())
             .map(|item| item.phase.key.as_str())
             .collect();
+        // A phase holding checkpoints between its activities is decided on inside.
+        let deciding_phases: BTreeSet<&str> = tree
+            .checkpoints()
+            .iter()
+            .filter(|c| c.is_nested())
+            .map(|c| c.step())
+            .collect();
         for (p, phase) in def.phases.iter().enumerate() {
             let produces = producing_phases.contains(phase.key.as_str());
-            let decided_on = def.checkpoints.iter().any(|c| c.needs.contains(&phase.key));
+            let decided_on = deciding_phases.contains(phase.key.as_str())
+                || def.checkpoints.iter().any(|c| c.needs.contains(&phase.key));
             if !produces && !decided_on {
                 self.warn(
                     format!("phases[{p}]"),
@@ -1209,11 +1260,11 @@ impl Checker<'_> {
                 }
             }
         }
-        for (c, checkpoint) in def.checkpoints.iter().enumerate() {
+        for checkpoint in tree.checkpoints() {
             for (d, deliverable) in checkpoint.deliverables.iter().enumerate() {
                 if !consumed.contains(deliverable.key.as_str()) {
                     self.warn(
-                        format!("checkpoints[{c}].deliverables[{d}]"),
+                        format!("{}.deliverables[{d}]", checkpoint.path),
                         "unused_deliverable",
                         format!(
                             "Deliverable `{}` is never consumed nor required.",
@@ -1227,20 +1278,6 @@ impl Checker<'_> {
             self.warn(path, "optional_input", message);
         }
     }
-}
-
-fn reaches_itself(def: &ProcessDefinition, key: &str) -> bool {
-    let mut seen = BTreeSet::new();
-    let mut frontier: Vec<&str> = def.needs_of(key).iter().map(String::as_str).collect();
-    while let Some(current) = frontier.pop() {
-        if current == key {
-            return true;
-        }
-        if seen.insert(current) {
-            frontier.extend(def.needs_of(current).iter().map(String::as_str));
-        }
-    }
-    false
 }
 
 fn is_uuid(value: &str) -> bool {

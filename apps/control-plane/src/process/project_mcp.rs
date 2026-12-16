@@ -172,13 +172,14 @@ struct WorkState {
     /// For an activity: whether its parent owes it.
     #[serde(skip_serializing_if = "Option::is_none")]
     required: Option<bool>,
-    /// For a phase: the phases or checkpoints it comes after.
+    /// For a phase: the phases or checkpoints it comes after. For an activity: the
+    /// checkpoints beside it it comes after (the activities are in `after`).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     needs: Vec<String>,
-    /// For a phase: checkpoints it comes after, directly or through other phases, not
-    /// decided Go nor Go with conditions. While any is listed the phase and all its
-    /// activities are locked: nobody can start, finish, skip or reopen them nor link
-    /// their deliverables until that decision is taken.
+    /// Checkpoints it is behind, between phases or between activities, not decided Go
+    /// nor Go with conditions. While any is listed it is locked with all the work
+    /// below it: nobody can start, finish, skip or reopen it nor link its deliverables
+    /// until that decision is taken.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     locked_by: Vec<String>,
     /// For an activity: the activities beside it it is meant to come after, e.g.
@@ -190,6 +191,9 @@ struct WorkState {
     /// Its own activities, numbered under its number.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     activities: Vec<WorkState>,
+    /// The checkpoints between its own activities.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    checkpoints: Vec<CheckpointState>,
 }
 
 /// What only a leaf has.
@@ -208,16 +212,21 @@ struct LeafState {
     deliverables_folder: Option<FolderRef>,
 }
 
-/// A decision point between phases, the only decision the process records. Its
-/// committee decides whenever it meets; the phases after it stay locked until it is
-/// decided Go or Go with conditions; a No-Go stops the process and keeps them locked.
+/// A decision point between phases or between the activities of a phase or an
+/// activity, the only decision the process records. Its committee decides whenever it
+/// meets; the work after it stays locked until it is decided Go or Go with conditions;
+/// a No-Go stops the process and keeps it locked.
 #[derive(Serialize)]
 struct CheckpointState {
     key: String,
     name: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     description: Option<String>,
-    /// The phases whose work it decides on.
+    /// For a checkpoint between activities: the number of the phase or activity whose
+    /// activities it stands between.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    inside: Option<String>,
+    /// The work it decides on: phases, or the activities beside it.
     needs: Vec<String>,
     /// pending, go, go_with_conditions or no_go.
     status: CheckpointStatus,
@@ -346,6 +355,11 @@ struct WorkElement {
     /// Its own activities, by number: read one with this tool for its detail.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     children: Vec<WorkRef>,
+    /// The checkpoints it comes after, between phases or between activities, directly
+    /// or through the work above it: their decision with its conditions and their
+    /// deliverables such as minutes, or pending while they lock it.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    checkpoints_before: Vec<CheckpointState>,
 }
 
 #[derive(Serialize)]
@@ -755,15 +769,23 @@ impl Reading {
             deliverables: self.deliverables(&item.work.deliverables),
             deliverables_folder: self.work_folders.get(&item.work.key).cloned(),
         });
-        let activities = if nested {
-            item.work
-                .activities
-                .iter()
-                .filter_map(|child| tree.item(&child.key))
-                .map(|child| self.work_state(tree, child, true))
-                .collect()
+        let (activities, checkpoints) = if nested {
+            (
+                item.work
+                    .activities
+                    .iter()
+                    .filter_map(|child| tree.item(&child.key))
+                    .map(|child| self.work_state(tree, child, true))
+                    .collect(),
+                item.work
+                    .checkpoints
+                    .iter()
+                    .filter_map(|c| tree.checkpoint(&c.key))
+                    .map(|c| self.checkpoint_state(tree, c))
+                    .collect(),
+            )
         } else {
-            Vec::new()
+            (Vec::new(), Vec::new())
         };
         WorkState {
             number: item.number(),
@@ -777,11 +799,18 @@ impl Reading {
                     .find(|a| a.key == item.work.key)
                     .map(|a| a.required)
             }),
-            needs: phase.map(|p| p.needs.clone()).unwrap_or_default(),
-            locked_by: phase
-                .and_then(|p| self.view.phases.iter().find(|v| v.key == p.key))
-                .map(|v| v.locked_by.clone())
-                .unwrap_or_default(),
+            needs: match (phase, item.parent()) {
+                (Some(phase), _) => phase.needs.clone(),
+                (None, Some(parent)) => item
+                    .work
+                    .needs
+                    .iter()
+                    .filter(|need| parent.checkpoints.iter().any(|c| &c.key == *need))
+                    .cloned()
+                    .collect(),
+                (None, None) => Vec::new(),
+            },
+            locked_by: view.map(|v| v.locked_by.clone()).unwrap_or_default(),
             after: item
                 .after()
                 .into_iter()
@@ -789,10 +818,15 @@ impl Reading {
                 .collect(),
             leaf,
             activities,
+            checkpoints,
         }
     }
 
-    fn checkpoint_state(&self, checkpoint: &bp::Checkpoint) -> CheckpointState {
+    fn checkpoint_state(
+        &self,
+        tree: &bp::WorkTree<'_>,
+        checkpoint: &bp::CheckpointItem<'_>,
+    ) -> CheckpointState {
         let def = self.def();
         let process_state = &self.opened.row.state;
         let view = self
@@ -805,6 +839,10 @@ impl Reading {
             key: checkpoint.key.clone(),
             name: name(&checkpoint.name),
             description: checkpoint.description.clone(),
+            inside: checkpoint
+                .parent()
+                .and_then(|parent| tree.item(&parent.key))
+                .map(bp::WorkItem::number),
             needs: checkpoint.needs.clone(),
             status: view.map_or(CheckpointStatus::Pending, |v| v.status),
             by: checkpoint.by.clone(),
@@ -868,25 +906,26 @@ impl Reading {
             .collect()
     }
 
-    fn work_element(&self, tree: &bp::WorkTree<'_>, item: &bp::WorkItem<'_>) -> Element {
-        let def = self.def();
+    /// The process's guidance, then that of each work above an element, its phase
+    /// first.
+    fn within(&self, tree: &bp::WorkTree<'_>, ancestors: &[&bp::Work]) -> Vec<Within> {
         let mut within = self.process_guidance();
-        // Each work above it, its phase first, numbered by the prefix of its position.
-        for (depth, ancestor) in item.ancestors.iter().enumerate() {
+        for (depth, ancestor) in ancestors.iter().enumerate() {
             if let Some(guidance) = &ancestor.guidance {
-                let number = item.position[..=depth]
-                    .iter()
-                    .map(|p| (p + 1).to_string())
-                    .collect::<Vec<_>>()
-                    .join(".");
                 within.push(Within {
                     level: if depth == 0 { "phase" } else { "activity" },
-                    number: Some(number),
+                    number: tree.item(&ancestor.key).map(bp::WorkItem::number),
                     name: name(&ancestor.name),
                     guidance: guidance.clone(),
                 });
             }
         }
+        within
+    }
+
+    fn work_element(&self, tree: &bp::WorkTree<'_>, item: &bp::WorkItem<'_>) -> Element {
+        let def = self.def();
+        let within = self.within(tree, &item.ancestors);
         let children = item
             .work
             .activities
@@ -907,6 +946,11 @@ impl Reading {
                 .map(|role| self.role_brief(role)),
             contributors: self.roles(&item.work.contributors),
             children,
+            checkpoints_before: tree
+                .checkpoints_behind(&item.work.key)
+                .into_iter()
+                .map(|c| self.checkpoint_state(tree, c))
+                .collect(),
         };
         if item.is_phase() {
             Element::Phase(element)
@@ -930,8 +974,8 @@ impl Reading {
             owns: refs(&|w| w.owner.as_deref() == Some(role.key.as_str())),
             contributes_to: refs(&|w| w.contributors.contains(&role.key)),
             decides_at: def
-                .checkpoints
-                .iter()
+                .all_checkpoints()
+                .into_iter()
                 .filter(|c| c.by.contains(&role.key))
                 .map(|c| c.key.clone())
                 .collect(),
@@ -979,10 +1023,11 @@ async fn read_state(state: &AppState, bound: &Conversation) -> AppResult<Process
             .filter(|item| item.is_phase())
             .map(|item| reading.work_state(&tree, item, true))
             .collect(),
-        checkpoints: def
-            .checkpoints
+        checkpoints: tree
+            .checkpoints()
             .iter()
-            .map(|c| reading.checkpoint_state(c))
+            .filter(|c| !c.is_nested())
+            .map(|c| reading.checkpoint_state(&tree, c))
             .collect(),
         expected_documents: def
             .expected
@@ -1018,11 +1063,11 @@ async fn read_element(
             .map(|role| reading.role_element(&tree, role))
             .ok_or_else(|| unknown_element(&tree, role));
     }
-    if let Some(checkpoint) = def.checkpoint(wanted) {
+    if let Some(checkpoint) = tree.checkpoint(wanted) {
         let element = CheckpointElement {
-            state: reading.checkpoint_state(checkpoint),
+            state: reading.checkpoint_state(&tree, checkpoint),
             guidance: checkpoint.guidance.clone(),
-            within: reading.process_guidance(),
+            within: reading.within(&tree, &checkpoint.ancestors),
             deciders: reading.roles(&checkpoint.by),
         };
         return Ok(Element::Checkpoint(element));
@@ -1043,7 +1088,11 @@ fn unknown_element(tree: &bp::WorkTree<'_>, wanted: &str) -> AppError {
         .take(LISTED_WORK)
         .map(|item| format!("{} {}", item.number(), item.work.key))
         .collect();
-    let checkpoints: Vec<&str> = def.checkpoints.iter().map(|c| c.key.as_str()).collect();
+    let checkpoints: Vec<&str> = def
+        .all_checkpoints()
+        .iter()
+        .map(|c| c.key.as_str())
+        .collect();
     let roles: Vec<&str> = def.roles.iter().map(|r| r.key.as_str()).collect();
     AppError::Unprocessable(format!(
         "No element `{}` in this process. Phases and activities: {}. Checkpoints: {}. Roles: {}.",
@@ -1223,7 +1272,7 @@ fn find_checkpoint<'a>(def: &'a ProcessDefinition, key: &str) -> AppResult<&'a b
     let wanted = key.trim();
     def.checkpoint(wanted).ok_or_else(|| {
         let listed: Vec<String> = def
-            .checkpoints
+            .all_checkpoints()
             .iter()
             .map(|c| format!("{} ({})", c.key, truncate(&c.name, 60)))
             .collect();
@@ -1279,11 +1328,11 @@ impl ServerHandler for Server {
             tools: vec![
                 tool::<ReadProcessState>(
                     "read_process_state",
-                    "Read the business process of this conversation's project, in short: phases and their activities, nested up to two levels, with their numbers (activity 1.2 is the second activity of phase 1, activity 1.2.1 the first below it) and statuses; for an activity, the activities beside it it is meant to come after (after, an order to follow, never a lock); the phases locked with all their activities by a checkpoint not decided Go yet (locked_by); the checkpoints between phases (their committee's roles, criteria, presented deliverables still missing, own deliverables such as minutes with their folder, and recorded decision); roles that decide and those the person you act for holds; what that person can do now on each phase or activity without activities and each checkpoint (your_actions); expected deliverables with their linked document or none; for each phase or activity without activities, its inputs (the documents it works from: the ones the process declares, available or not, else every document produced upstream; each with the project document to read by its id), deliverables and deliverables folder; and the files of this conversation. Holds no guidance: read an element with read_process_element for its know-how. Designate phases and activities by number.",
+                    "Read the business process of this conversation's project, in short: phases and their activities, nested up to two levels, with their numbers (activity 1.2 is the second activity of phase 1, activity 1.2.1 the first below it) and statuses; for an activity, the activities beside it it is meant to come after (after, an order to follow, never a lock); the phases and activities locked with all the work below them by a checkpoint not decided Go yet (locked_by); the checkpoints between phases, and inside each phase or activity those between its activities (their committee's roles, criteria, presented deliverables still missing, own deliverables such as minutes with their folder, and recorded decision); roles that decide and those the person you act for holds; what that person can do now on each phase or activity without activities and each checkpoint (your_actions); expected deliverables with their linked document or none; for each phase or activity without activities, its inputs (the documents it works from: the ones the process declares, available or not, else every document produced upstream; each with the project document to read by its id), deliverables and deliverables folder; and the files of this conversation. Holds no guidance: read an element with read_process_element for its know-how. Designate phases and activities by number.",
                 )?,
                 tool::<ReadProcessElement>(
                     "read_process_element",
-                    "Read one element of the process in full: a phase or an activity (by number or key), a checkpoint or a role (by key). Returns its description and guidance (the know-how: expectations, pitfalls, quality criteria, who does what), the guidance of the process and of the phase and activities that hold it, the description and guidance of its owner, contributor or deciding roles, and its number, status, inputs, deliverables, folder and activities. Call it before working on an activity, and whenever the person mentions a phase, activity, checkpoint or role of the process.",
+                    "Read one element of the process in full: a phase or an activity (by number or key), a checkpoint or a role (by key). Returns its description and guidance (the know-how: expectations, pitfalls, quality criteria, who does what), the guidance of the process and of the phase and activities that hold it, the description and guidance of its owner, contributor or deciding roles, and its number, status, inputs, deliverables, folder and activities; for a phase or an activity, the checkpoints it comes after with their decision, conditions and minutes (checkpoints_before); for a checkpoint between activities, the phase or activity it stands in (inside). Call it before working on an activity, and whenever the person mentions a phase, activity, checkpoint or role of the process.",
                 )?,
                 agent_actions::proposing(tool::<ProposeDeliverableLink>(
                     "propose_deliverable_link",

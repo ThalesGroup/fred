@@ -228,7 +228,7 @@ pub fn diff_for_apply(
             format!("{what} `{}` is added.", new.work.name),
         ));
     }
-    for old in &applied.checkpoints {
+    for old in applied.all_checkpoints() {
         let new = draft.checkpoint(&old.key);
         if new.is_some_and(|new| !differs(old, new)) {
             continue;
@@ -270,7 +270,7 @@ pub fn diff_for_apply(
             ));
         }
     }
-    for checkpoint in &draft.checkpoints {
+    for checkpoint in draft.all_checkpoints() {
         if applied.checkpoint(&checkpoint.key).is_none() {
             plan.direct.push(change(
                 "checkpoint_added",

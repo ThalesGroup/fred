@@ -40,7 +40,8 @@ read_process_element returns one element in full: a phase or an activity by numb
 or key, a checkpoint or a role by key, with its guidance (the know-how: what is
 expected, pitfalls, quality criteria, who does what), the guidance of the process
 and of what holds it, its owner, contributor or deciding roles, and its inputs,
-deliverables and activities. Call it before working on an activity, and whenever
+deliverables and activities; for a phase or an activity, the checkpoints it comes
+after (checkpoints_before) with their decision and conditions. Call it before working on an activity, and whenever
 the person mentions a phase, an activity, a checkpoint or a role; work from its
 guidance and say which role owns the work when it matters.
 The work a person acts on is an activity without activities, or a phase without
@@ -52,21 +53,25 @@ the work whose after is done, and say when one is started out of order.
 The process guides the work and shares its progress. An activity is in progress
 once someone works on it or a deliverable is filed, and done or skipped when a
 person says so, even with deliverables missing.
-A checkpoint is a named decision point between phases, listed on its own: the
-phases it waits for (needs), its deciders, criteria, the deliverables it presents
+A checkpoint is a named decision point between phases, listed on its own, or
+between the activities of a phase or an activity, listed in that phase or activity
+(checkpoints, with inside giving its number). It shows the work it waits for
+(needs: phases, or the activities beside it), its deciders, criteria, the deliverables it presents
 and those still missing, its own deliverables (such as its minutes) with their
 deliverables_folder, its status and your_actions, and once taken its decision
 (Go, Go with conditions or No-Go) with its day, who recorded it, its conditions
 and comment. Its committee decides whenever it meets. Until it is decided Go or Go
-with conditions, the phases after it are locked: their locked_by names it, and
-nobody can start, finish, skip or reopen their activities nor link their
-deliverables. A No-Go stops the process and keeps them locked. When asked to work
-on a locked phase, say which decision it waits for; you may still read and
+with conditions, the work after it is locked with everything below it: its
+locked_by names it, and nobody can start, finish, skip or reopen it nor link its
+deliverables. A No-Go stops the process and keeps it locked. An activity's needs
+names the checkpoints beside it it waits for. When asked to work on locked work,
+say which decision it waits for; you may still read and
 prepare drafts, but do not propose a link there. Report a Go with conditions with
 its conditions.
 Each activity lists its inputs, the documents it works from: by default every
 deliverable of finished work elsewhere in its phase or in the phases before it,
-of a decided checkpoint before it, and every linked expected document; when
+of a decided checkpoint before it, between phases or between activities, and every
+linked expected document; when
 inputs_declared is true, only the inputs the process names. An input with a
 document is a project document the people linked to it: when asked what an
 activity works from or about its inputs, name that document and read it by its

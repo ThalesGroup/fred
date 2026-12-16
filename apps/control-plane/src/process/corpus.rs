@@ -286,10 +286,10 @@ async fn folder_tree(
         );
     }
     // A checkpoint with deliverables files them in its own folder, under the folder of
-    // decisions: checkpoints are not numbered, they stand between phases.
+    // decisions: checkpoints are not numbered, they stand between phases or activities.
     let filing: Vec<&bp::Checkpoint> = def
-        .checkpoints
-        .iter()
+        .all_checkpoints()
+        .into_iter()
         .filter(|c| !c.deliverables.is_empty())
         .collect();
     if !filing.is_empty() {
@@ -908,7 +908,11 @@ pub(super) async fn live(
     let tree = def.tree();
     let work = tree.work();
     let work_keys: BTreeSet<&str> = work.iter().map(|i| i.work.key.as_str()).collect();
-    let checkpoint_keys: BTreeSet<&str> = def.checkpoints.iter().map(|c| c.key.as_str()).collect();
+    let checkpoint_keys: BTreeSet<&str> = def
+        .all_checkpoints()
+        .into_iter()
+        .map(|c| c.key.as_str())
+        .collect();
     let all = |f: &WorkFolders| {
         [
             Some(f.folder_id),
