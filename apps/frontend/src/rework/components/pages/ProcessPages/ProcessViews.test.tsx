@@ -1328,7 +1328,7 @@ it("shows an agent awaiting its Engagement review as to validate, with a way to 
   expect(container.querySelector("button")).toBeNull();
 });
 
-it("resizes the panel from its handle's keyboard, within its bounds, the graph keeping room for it", () => {
+it("resizes the panel from its handle's keyboard, within its bounds, over the graph's end", () => {
   localStorage.removeItem("process-detail:width");
   const wide = vi.spyOn(window, "matchMedia").mockImplementation(
     (query: string) =>
@@ -1355,13 +1355,18 @@ it("resizes the panel from its handle's keyboard, within its bounds, the graph k
     );
     const handle = () => container.querySelector<HTMLElement>('[role="separator"]')!;
     const graph = container.querySelector<HTMLElement>('section[aria-label="rework.processes.project.phases"]')!;
+    // The panel stands in its own column, beside the page, over the graph's end.
+    const column = () => panel()!.parentElement!;
+    expect(graph.contains(panel())).toBe(false);
+    expect(column().contains(handle())).toBe(true);
     const max = Math.min(720, Math.floor(window.innerWidth * 0.6));
     expect(handle().getAttribute("aria-orientation")).toBe("vertical");
     expect(handle().getAttribute("aria-label")).toBe("rework.processes.project.resizeDetail");
     expect(handle().getAttribute("aria-valuenow")).toBe("400");
     expect(handle().getAttribute("aria-valuemin")).toBe("320");
     expect(handle().getAttribute("aria-valuemax")).toBe(String(max));
-    expect(panel()!.style.width).toBe("400px");
+    expect(column().style.width).toBe("400px");
+    // The graph runs on under the panel, and can scroll its last cards out from under it.
     expect(graph.style.paddingRight).toContain("400px");
     const press = (key: string) =>
       act(() => {
@@ -1370,7 +1375,7 @@ it("resizes the panel from its handle's keyboard, within its bounds, the graph k
     // The panel stands on the right: the left arrow widens it.
     press("ArrowLeft");
     expect(handle().getAttribute("aria-valuenow")).toBe("416");
-    expect(panel()!.style.width).toBe("416px");
+    expect(column().style.width).toBe("416px");
     expect(graph.style.paddingRight).toContain("416px");
     press("ArrowRight");
     press("ArrowRight");

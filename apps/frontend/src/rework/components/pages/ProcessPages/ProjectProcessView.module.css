@@ -3,10 +3,18 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-/* The process card, then the graph filling what is left of the page. */
+/* The page's content, and beside it the selected item's panel from top to bottom. */
 .view {
   display: flex;
   flex: 1 0 auto;
+  gap: var(--spacing-m);
+  min-width: 0;
+}
+
+/* The process card, then the graph filling what is left of the page. */
+.main {
+  display: flex;
+  flex: 1 1 0;
   flex-direction: column;
   gap: var(--spacing-m);
   min-width: 0;
@@ -137,8 +145,7 @@
   gap: var(--spacing-2xs);
 }
 
-/* The graph and the panel over its right side. The graph never shrinks for the panel:
-   it scrolls the selected card into the part left visible. */
+/* The graph, scrolling the selected card into sight. */
 .stage {
   position: relative;
   flex: 1 0 320px;
@@ -365,16 +372,22 @@
   white-space: nowrap;
 }
 
-/* The selected item's work, over the graph's right side: its header stays, its body
-   scrolls. Its width, and the graph's room for it, come from its resize handle. */
+/* The panel's column: its width comes from the resize handle on its left edge; its
+   height is the page's, whatever the panel holds. It stands over the graph's end. */
+.side {
+  position: relative;
+  flex: none;
+  z-index: 1;
+  max-width: 100%;
+}
+
+/* The selected item's work: its header stays, its body scrolls. */
 .panel {
   display: flex;
   position: absolute;
-  top: 0;
-  right: 0;
-  bottom: 0;
   flex-direction: column;
   box-sizing: border-box;
+  inset: 0;
   box-shadow: var(--shadow-m);
   border: 1px solid var(--outline-muted);
   border-radius: var(--radius-l);
@@ -409,11 +422,13 @@
 /* A narrow screen keeps the graph short and puts the panel under it, its first card in
    sight without scrolling. */
 @media (max-width: 1100px) {
-  .stage {
-    display: flex;
-    flex: none;
+  .view {
     flex-direction: column;
-    gap: var(--spacing-m);
+  }
+
+  .main,
+  .stage {
+    flex: none;
   }
 
   .strip {
@@ -439,9 +454,10 @@
   position: absolute;
   top: 0;
   bottom: 0;
+  left: 0;
   justify-content: center;
   align-items: center;
-  transform: translateX(50%);
+  transform: translateX(-50%);
   z-index: 1;
   cursor: col-resize;
   width: var(--spacing-s);

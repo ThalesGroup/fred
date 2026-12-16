@@ -72,8 +72,8 @@ de leur contenu ; le travail verrouillé est grisé, activités comprises. Une p
 à faire affiche son état en couleur, pour se repérer d'un coup d'œil.
 
 Cliquez une phase, une carte ou un point de décision : son détail s'ouvre dans
-un panneau, à droite du graphe. Le graphe se décale pour que la carte choisie
-reste visible à côté du panneau ; cliquer une autre carte change le détail
+un panneau, à droite de la page, sur toute sa hauteur. Le graphe se décale pour que la carte
+choisie reste visible ; cliquer une autre carte change le détail
 sans fermer le panneau. Faites glisser son bord gauche pour l'élargir ou le
 rétrécir (ou, une fois ce bord sélectionné au clavier, les flèches gauche et
 droite) : sa largeur est retenue. Sur un petit écran, le panneau se place sous
@@ -94,7 +94,7 @@ travail. Une phase ou une activité qui en regroupe d'autres montre son
 avancement ; ses activités se choisissent dans le graphe. Son état vient
 d'elles et elle n'a pas de bouton. Quand le processus ne décrit pas encore une
 phase ou une activité sans activités (ni description, ni agent, ni livrable
-attendu), le panneau le dit et propose **Ajuster processus** ; elle se mène et se termine comme les
+attendu), le panneau le dit ; elle se mène et se termine comme les
 autres. Le détail indique aussi, quand le processus les nomme, le
 **porteur** et les **contributeurs**, et « Après 1.1 » pour une activité qui
 en suit une autre : un ordre conseillé, jamais un verrou. Les **Consignes**,

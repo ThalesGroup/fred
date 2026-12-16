@@ -250,7 +250,8 @@ export function ProjectProcessView({
   const close = () => {
     const card = selected ? graphCard(selected) : undefined;
     setSelected(null);
-    card?.focus({ preventScroll: true, focusVisible: lastInputWasKeyboard() } as FocusOptions);
+    // Without a ring: the card was the selection, a ring around it would read as another one.
+    card?.focus({ preventScroll: true, focusVisible: false } as FocusOptions);
   };
   // Escape closes the panel from the graph or the panel, not from a field being typed in
   // nor from a dialog opened over the page.
@@ -262,6 +263,9 @@ export function ProjectProcessView({
     event.preventDefault();
     close();
   };
+
+  // Wide enough, the panel stands beside the page, over the graph's end.
+  const beside = !!selected && !narrow;
 
   const itemOf = new Map(items.map((item) => [item.work.key, item]));
   const number = (key: string) => itemOf.get(key)?.number;
@@ -753,169 +757,180 @@ export function ProjectProcessView({
     : (selectedCheckpoint?.name ?? t("rework.processes.project.endName"));
 
   return (
-    <div className={styles.view}>
-      <section className={styles.summary} aria-label={t("rework.processes.project.process")}>
-        <div className={styles.summaryMain}>
-          <span className={styles.kicker}>{t("rework.processes.project.process")}</span>
-          <span className={styles.summaryTitle}>
-            <span className={styles.processName}>{definition.name}</span>
-            <StatusBadge
-              label={t(`rework.processes.processStatus.${state.status}`)}
-              tone={PROCESS_TONES[state.status]}
-            />
+    // Escape closes the panel from anywhere on the page but a field or a dialog.
+    <div className={styles.view} onKeyDown={closeOnEscape}>
+      <div className={styles.main}>
+        <section className={styles.summary} aria-label={t("rework.processes.project.process")}>
+          <div className={styles.summaryMain}>
+            <span className={styles.kicker}>{t("rework.processes.project.process")}</span>
+            <span className={styles.summaryTitle}>
+              <span className={styles.processName}>{definition.name}</span>
+              <StatusBadge
+                label={t(`rework.processes.processStatus.${state.status}`)}
+                tone={PROCESS_TONES[state.status]}
+              />
+            </span>
+            {definition.roles.length > 0 && (
+              <div className={styles.roles} role="group" aria-label={t("rework.processes.roles.title")}>
+                {definition.roles.map((role) => (
+                  <ProcessRoleTag
+                    key={role.key}
+                    role={role}
+                    decides={deciding.has(role.key)}
+                    ids={holders(role.key)}
+                    personName={personName}
+                  />
+                ))}
+              </div>
+            )}
+          </div>
+          <span className={styles.summaryActions}>
+            {editing && definition.roles.length > 0 && (
+              <IconButton
+                variant="icon"
+                size="medium"
+                color="on-surface-retreat"
+                icon={{ category: "outlined", type: "group" }}
+                title={t("rework.processes.roles.edit")}
+                aria-label={t("rework.processes.roles.edit")}
+                onClick={() => setEditingRoles(true)}
+              />
+            )}
+            {onShowHistory && (
+              <Button
+                size="small"
+                color="primary"
+                variant="outlined"
+                icon={{ category: "outlined", type: "history" }}
+                onClick={onShowHistory}
+              >
+                {t("rework.processes.journal.title")}
+              </Button>
+            )}
+            {onAdjust && !readOnly && (
+              <Button
+                size="small"
+                color="primary"
+                variant="outlined"
+                icon={{ category: "outlined", type: "edit" }}
+                onClick={onAdjust}
+              >
+                {t("rework.processes.project.adjust")}
+              </Button>
+            )}
           </span>
-          {definition.roles.length > 0 && (
-            <div className={styles.roles} role="group" aria-label={t("rework.processes.roles.title")}>
+        </section>
+
+        <ProcessGuidance text={definition.guidance} />
+
+        {/* A No-Go stops the process: the work after it stays locked until the decision is reopened. */}
+        {state.status === "no_go" && (
+          <ServiceNotice
+            color="error"
+            icon="block"
+            title={t("rework.processes.project.stopped")}
+            description={t("rework.processes.project.stoppedBy", {
+              checkpoint: stoppedBy?.name ?? t("rework.processes.checkpoint.title"),
+            })}
+          />
+        )}
+
+        {editing && (
+          <Dialog
+            open={editingRoles}
+            title={t("rework.processes.roles.edit")}
+            confirmLabel={t("rework.processes.roles.close")}
+            hideConfirm
+            cancelLabel={t("rework.processes.roles.close")}
+            maxWidth={480}
+            onConfirm={() => setEditingRoles(false)}
+            onCancel={() => setEditingRoles(false)}
+          >
+            <div className={styles.roleForm}>
               {definition.roles.map((role) => (
-                <ProcessRoleTag
+                <ProcessRoleLine
                   key={role.key}
                   role={role}
                   decides={deciding.has(role.key)}
                   ids={holders(role.key)}
                   personName={personName}
+                  editing={editing}
                 />
               ))}
             </div>
-          )}
+          </Dialog>
+        )}
+
+        {/* The graph fills the rest of the page and, the panel open, runs on under it to the
+            page's edge; it can scroll its last cards out from under the panel. */}
+        <div
+          ref={stage}
+          className={styles.stage}
+          tabIndex={-1}
+          style={beside ? { marginRight: `calc(-${resize.width}px - var(--spacing-m))` } : undefined}
+        >
+          <section
+            ref={strip}
+            className={styles.strip}
+            aria-label={t("rework.processes.project.phases")}
+            style={
+              beside ? { paddingRight: `calc(${resize.width}px + var(--spacing-m) + var(--spacing-xl))` } : undefined
+            }
+          >
+            <ProcessFlow
+              columns={[
+                ...columns.map((column) =>
+                  column.map((step) =>
+                    step.kind === "phase"
+                      ? { key: step.key, node: renderPhaseCard(step.phase) }
+                      : { key: step.key, node: renderCheckpointNode(step.checkpoint), checkpoint: true },
+                  ),
+                ),
+                [
+                  {
+                    key: END,
+                    // The end is a milestone, not a phase: a circle whose colour carries the
+                    // process status, which the label spells out for assistive tech.
+                    node: (
+                      <button
+                        type="button"
+                        className={`${styles.endNode} ${styles[`end_${state.status}`]} ${selected === END ? styles.selected : ""}`}
+                        data-item={END}
+                        aria-pressed={selected === END}
+                        aria-label={`${t("rework.processes.project.end")} · ${t(`rework.processes.processStatus.${state.status}`)}`}
+                        onClick={() => select(END)}
+                      >
+                        {t("rework.processes.project.end")}
+                      </button>
+                    ),
+                  },
+                ],
+              ]}
+            />
+          </section>
         </div>
-        <span className={styles.summaryActions}>
-          {editing && definition.roles.length > 0 && (
-            <IconButton
-              variant="icon"
-              size="medium"
-              color="on-surface-retreat"
-              icon={{ category: "outlined", type: "group" }}
-              title={t("rework.processes.roles.edit")}
-              aria-label={t("rework.processes.roles.edit")}
-              onClick={() => setEditingRoles(true)}
+      </div>
+      {/* The selected item's work, beside the page from its top to its bottom, or under the
+          graph on a narrow screen. */}
+      {selected && (
+        <div className={styles.side} style={narrow ? undefined : { width: resize.width }}>
+          {!narrow && (
+            <div
+              className={styles.resizeHandle}
+              role="separator"
+              tabIndex={0}
+              aria-orientation="vertical"
+              aria-label={t("rework.processes.project.resizeDetail")}
+              aria-valuenow={resize.width}
+              aria-valuemin={resize.min}
+              aria-valuemax={resize.max}
+              data-dragging={resize.dragging || undefined}
+              {...resize.handleProps}
             />
           )}
-          {onShowHistory && (
-            <Button
-              size="small"
-              color="primary"
-              variant="outlined"
-              icon={{ category: "outlined", type: "history" }}
-              onClick={onShowHistory}
-            >
-              {t("rework.processes.journal.title")}
-            </Button>
-          )}
-          {onAdjust && !readOnly && (
-            <Button
-              size="small"
-              color="primary"
-              variant="outlined"
-              icon={{ category: "outlined", type: "edit" }}
-              onClick={onAdjust}
-            >
-              {t("rework.processes.project.adjust")}
-            </Button>
-          )}
-        </span>
-      </section>
-
-      <ProcessGuidance text={definition.guidance} />
-
-      {/* A No-Go stops the process: the work after it stays locked until the decision is reopened. */}
-      {state.status === "no_go" && (
-        <ServiceNotice
-          color="error"
-          icon="block"
-          title={t("rework.processes.project.stopped")}
-          description={t("rework.processes.project.stoppedBy", {
-            checkpoint: stoppedBy?.name ?? t("rework.processes.checkpoint.title"),
-          })}
-        />
-      )}
-
-      {editing && (
-        <Dialog
-          open={editingRoles}
-          title={t("rework.processes.roles.edit")}
-          confirmLabel={t("rework.processes.roles.close")}
-          hideConfirm
-          cancelLabel={t("rework.processes.roles.close")}
-          maxWidth={480}
-          onConfirm={() => setEditingRoles(false)}
-          onCancel={() => setEditingRoles(false)}
-        >
-          <div className={styles.roleForm}>
-            {definition.roles.map((role) => (
-              <ProcessRoleLine
-                key={role.key}
-                role={role}
-                decides={deciding.has(role.key)}
-                ids={holders(role.key)}
-                personName={personName}
-                editing={editing}
-              />
-            ))}
-          </div>
-        </Dialog>
-      )}
-
-      {/* The graph fills the page; the panel stands over its right side, or under it on a
-          narrow screen. */}
-      <div ref={stage} className={styles.stage} tabIndex={-1} onKeyDown={closeOnEscape}>
-        <section
-          ref={strip}
-          className={styles.strip}
-          aria-label={t("rework.processes.project.phases")}
-          // With the panel open, the graph can scroll its last cards out from under it.
-          style={selected && !narrow ? { paddingRight: `calc(${resize.width}px + var(--spacing-xl))` } : undefined}
-        >
-          <ProcessFlow
-            columns={[
-              ...columns.map((column) =>
-                column.map((step) =>
-                  step.kind === "phase"
-                    ? { key: step.key, node: renderPhaseCard(step.phase) }
-                    : { key: step.key, node: renderCheckpointNode(step.checkpoint), checkpoint: true },
-                ),
-              ),
-              [
-                {
-                  key: END,
-                  // The end is a milestone, not a phase: a circle whose colour carries the
-                  // process status, which the label spells out for assistive tech.
-                  node: (
-                    <button
-                      type="button"
-                      className={`${styles.endNode} ${styles[`end_${state.status}`]} ${selected === END ? styles.selected : ""}`}
-                      data-item={END}
-                      aria-pressed={selected === END}
-                      aria-label={`${t("rework.processes.project.end")} · ${t(`rework.processes.processStatus.${state.status}`)}`}
-                      onClick={() => select(END)}
-                    >
-                      {t("rework.processes.project.end")}
-                    </button>
-                  ),
-                },
-              ],
-            ]}
-          />
-        </section>
-        {selected && !narrow && (
-          <div
-            className={styles.resizeHandle}
-            role="separator"
-            tabIndex={0}
-            aria-orientation="vertical"
-            aria-label={t("rework.processes.project.resizeDetail")}
-            aria-valuenow={resize.width}
-            aria-valuemin={resize.min}
-            aria-valuemax={resize.max}
-            data-dragging={resize.dragging || undefined}
-            style={{ right: resize.width }}
-            {...resize.handleProps}
-          />
-        )}
-        {selected && (
           <section
             ref={panel}
             className={styles.panel}
-            style={narrow ? undefined : { width: resize.width }}
             data-scrolled={bodyScrolled || undefined}
             // Scroll events do not bubble: the body's is caught on its way down.
             onScrollCapture={(event) =>
@@ -927,8 +942,8 @@ export function ProjectProcessView({
           >
             {renderDetail()}
           </section>
-        )}
-      </div>
+        </div>
+      )}
     </div>
   );
 }

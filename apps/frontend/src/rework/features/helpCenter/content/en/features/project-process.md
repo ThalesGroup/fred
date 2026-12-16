@@ -66,8 +66,8 @@ content; locked work is dimmed, its activities included. A phase still to do sho
 in colour, to stand out at a glance.
 
 Click a phase, a card or a decision point: its detail opens in a panel, on the
-right of the graph. The graph moves so the chosen card stays in sight beside
-the panel; clicking another card changes the detail without closing the
+right of the page, over its whole height. The graph moves so the chosen card
+stays in sight; clicking another card changes the detail without closing the
 panel. Drag its left edge to widen or narrow it (or, with that edge selected
 from the keyboard, the left and right arrows): its width is kept. On a small
 screen, the panel sits under the graph. Its header stays at the top while its
@@ -86,7 +86,7 @@ or a phase without activities, shows its work right there. A phase or an activit
 that holds others shows its progress; its activities are chosen in the graph.
 Its state comes from them and it has no button. When the process does not
 describe a phase or an activity without activities yet (no description, agent
-or expected deliverable), the panel says so and offers **Adjust process**; it
+or expected deliverable), the panel says so; it
 is run and finished like the others. When the process names them, the detail
 also shows the **owner** and **contributors**, and "After
 1.1" for an activity that follows another: a suggested order, never a lock.
