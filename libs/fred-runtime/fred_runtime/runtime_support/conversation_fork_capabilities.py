@@ -8,6 +8,7 @@ from typing import Any
 from uuid import UUID
 
 from fred_core.filesystem.structures import BaseFilesystem
+from fred_sdk.contracts.capability import CapabilityIdentity
 from fred_sdk.contracts.capability.fork import (
     FORK_MAX_BYTES,
     FORK_MAX_OBJECTS,
@@ -21,23 +22,56 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from fred_runtime.capabilities.objects import ScopedCapabilityObjects
 from fred_runtime.capabilities.registry import CapabilityRegistry
+from fred_runtime.execution_errors import UserFacingExecutionError
 from fred_runtime.runtime_support.conversation_fork_resources import ForkResourcePlan
 from fred_runtime.runtime_support.session_fence import SessionFence
 
 
 async def capture_capability_fork(
-    registry: CapabilityRegistry, session_id: str, user_id: str, agent_instance_id: str
+    registry: CapabilityRegistry,
+    session_id: str,
+    user_id: str,
+    agent_instance_id: str,
+    prepared: dict[str, CapabilityForkState] | None = None,
 ) -> dict[str, JsonValue]:
     result: dict[str, JsonValue] = {}
     for capability_id in registry.ids():
-        snapshot = await registry.capability(capability_id).capture_fork_state(
-            session_id, user_id, agent_instance_id
-        )
+        snapshot = (prepared or {}).get(capability_id)
+        if snapshot is None:
+            snapshot = await registry.capability(capability_id).capture_fork_state(
+                session_id, user_id, agent_instance_id
+            )
         if snapshot is not None:
             result[capability_id] = snapshot.model_dump(mode="json")
     if len(json.dumps(result).encode()) > FORK_MAX_STATE_BYTES:
         raise ValueError("fork_capability_state_limit")
     return result
+
+
+class TurnPublicationFailed(UserFacingExecutionError):
+    def __init__(self) -> None:
+        super().__init__(
+            {
+                "en": "The response could not be saved. Please try again.",
+                "fr": "La réponse n'a pas pu être enregistrée. Veuillez réessayer.",
+            }
+        )
+
+
+async def prepare_turn_publications(
+    registry: CapabilityRegistry, identity: CapabilityIdentity, exchange_id: str
+) -> dict[str, CapabilityForkState]:
+    prepared: dict[str, CapabilityForkState] = {}
+    try:
+        for capability_id in registry.ids():
+            snapshot = await registry.capability(
+                capability_id
+            ).prepare_turn_publication(identity, exchange_id)
+            if snapshot is not None:
+                prepared[capability_id] = snapshot
+    except Exception as exc:
+        raise TurnPublicationFailed() from exc
+    return prepared
 
 
 @dataclass(frozen=True)

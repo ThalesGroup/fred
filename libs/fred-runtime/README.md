@@ -548,6 +548,13 @@ that checkpoint clears the reference without deleting the transcript. These
 columns prepare runtime continuation for conversation branching. Saved settings
 describe prior choices and grant no authority to a later turn.
 
+Capabilities with staged edits prepare their immutable objects before the history
+transaction. The runtime publishes those edits, the completed checkpoint reference
+and final reply together under the existing active-turn fence. An interrupted or failed turn
+publishes no partial result. Opt-in typed composer targets are retained on the
+exchange opening and restored for continuation, including after a pod restart;
+current admission remains authoritative.
+
 An internal SQL copy primitive preserves the selected checkpoint ancestry and
 transcript prefix atomically, with a private commit receipt for retries after
 source deletion. Its bounded resource plan reads only retained typed references;

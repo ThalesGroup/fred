@@ -396,3 +396,9 @@ Some agents, such as guided workflow agents, come with their capabilities and
 offer no packs. The form lists them under **Included with this agent**: they
 stay on, and you set their options there, for example to bind the agent to
 specific libraries.
+
+## Technical diagrams
+
+Enable Technical diagrams in an agent's Advanced tools when offered by your organization. Organization-required tools remain governed by the administrator. Describe the graph's nodes, connections and layout in chat. The selected diagram is the default target for changes; an explicit diagram reference takes priority.
+
+Open diagrams from Files. Each diagram has one tab with zoom, fit, draw.io and PNG export. A reference in an answer opens its exact historical revision; Latest returns to the current revision. Preview runs locally without external network access. Diagrams remain available when reopening the conversation or its prepared fork, including when the original conversation has been deleted. Importing arbitrary XML and deleting individual diagrams are not supported.

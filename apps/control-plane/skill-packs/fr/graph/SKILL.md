@@ -49,6 +49,36 @@ Préférez une courte liste ou un tableau lorsqu'ils répondent plus clairement.
 La référence Mermaid ne sert qu'au rendu Mermaid. Les autres formats suivent le
 contrat de leur outil ; installer des dépendances sort du cadre de cette procédure.
 
+## Diagrammes draw.io natifs
+
+Lorsque les outils de diagramme technique sont disponibles, utilisez-les pour
+produire des fichiers draw.io éditables. `create_technical_diagram` reçoit un
+graphe structuré avec des identifiants stables, des libellés en texte simple et
+les identifiants des groupes parents. Formes disponibles : service, database,
+queue, external, decision, circle, square et group. Limites : 150 nœuds et
+400 connecteurs. Réservez `new_tab` à un diagramme supplémentaire demandé ;
+modifiez le travail existant avec `edit_technical_diagram`.
+
+Utilisez `inspect_technical_diagram` pour retrouver les identifiants et lire la
+géométrie. Un nom ou une référence claire prime sur l'onglet affiché ; sinon,
+ciblez cet onglet. Demandez lequel si plusieurs correspondent. Préservez les
+identifiants et la géométrie non concernés. `update_nodes`/`update_edges`
+modifient contenu ou style ; `move_node` place un bloc relativement à un autre ;
+`set_node_geometry` fixe des coordonnées relatives au parent ; `arrange_nodes`
+aligne ou organise en ligne/colonne ; `set_spacing` change les écarts. Incluez
+les connecteurs concernés lors du retrait d'un nœud. `rename` change le titre.
+Regroupez les changements liés et reprenez la révision retournée comme base de
+la modification suivante du même tour. Si la base est obsolète, inspectez à
+nouveau. Demandez avant une réorganisation globale ou la reprise d'une ancienne
+révision. Envoyez `undo` seul contre la révision publiée courante pour remonter
+les états précédemment publiés dans le même onglet.
+
+Seule une réponse terminée publie la dernière révision de chaque diagramme
+modifié. Indiquez son bouton **Ouvrir le diagramme** en texte simple, sans inventer
+de lien ni exposer les identifiants techniques. Le volet affiche un aperçu local
+et exporte en `.drawio` ou PNG ; les modifications suivantes se font par chat.
+L'import XML n'est pas disponible.
+
 ## Garder un résultat fidèle et lisible
 
 Les barres partent de zéro, y compris pour des valeurs négatives. Signalez les

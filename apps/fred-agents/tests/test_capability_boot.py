@@ -36,6 +36,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+from fastapi.routing import APIRoute
 from fred_capability_document_access import DocumentAccessCapability
 from fred_capability_mcp import TabularCapability
 from fred_capability_ppt_filler.capability import PptFillerCapability
@@ -138,6 +139,7 @@ _SHIPPED_CAPABILITY_IDS = frozenset(
         "spreadsheet",
         "team_wiki",
         "word_template",
+        "technical_diagram",
         "writable_document",
         "web_research",
     }
@@ -197,3 +199,29 @@ def test_default_mcp_catalog_loads_packaged_instructions(
         )[0].widget
         == "attach_files"
     )
+
+
+def test_technical_diagram_native_registration() -> None:
+    from fred_capability_technical_diagram.capability import TechnicalDiagramCapability
+    from fred_sdk.contracts.capability import chat_part_kind
+
+    registry = CapabilityRegistry()
+    registry.register(TechnicalDiagramCapability())
+    registry.validate({})
+    assert {chat_part_kind(part) for part in registry.chat_parts()} == {
+        "technical_diagram"
+    }
+    [(capability_id, router)] = registry.routers()
+    assert capability_id == "technical_diagram"
+    assert {
+        route.operation_id for route in router.routes if isinstance(route, APIRoute)
+    } == {
+        "listTechnicalDiagrams",
+        "getTechnicalDiagramRevision",
+    }
+    manifest = TechnicalDiagramCapability.manifest
+    assert manifest.supports_default_activation
+    assert not manifest.available_to_subagents
+    assert manifest.config_fields == []
+    assert len(manifest.tables) == 2
+    assert Path(TechnicalDiagramCapability.migrations_location(), "env.py").is_file()

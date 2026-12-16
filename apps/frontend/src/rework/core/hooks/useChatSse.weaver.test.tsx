@@ -10,6 +10,7 @@ const { prepare, onError, onTurnStarted, recordStop } = vi.hoisted(() => ({
   onError: vi.fn(),
   onTurnStarted: vi.fn(),
 }));
+vi.mock("react-redux", () => ({ useDispatch: () => vi.fn() }));
 vi.mock("../../../slices/controlPlane/controlPlaneOpenApi", () => ({
   usePrepareExecutionMutation: () => [prepare],
   useRecordChatStreamStopMutation: () => [recordStop],

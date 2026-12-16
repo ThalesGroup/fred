@@ -592,6 +592,29 @@ SQL state or "last workbook" pointer selects a source. The JSON preview is attac
 to the exact primary content and read through Control Plane, not treated as a PDF
 preview. These are implementation contracts, not evidence of deployed acceptance.
 
+### Technical diagram state
+
+The [technical diagram capability](../../libs/capabilities/fred-capability-technical-diagram/README.md)
+owns conversation-scoped diagram identities and immutable revisions. Its two
+tables retain the positioned graph, exact draw.io export and published head;
+the graph also carries editing information that an exported XML alone cannot
+restore. Conversation ownership cascades from the Control Plane root. Capability
+rows carry no independent access policy; reads use the existing history-access
+authorization and tools use admitted context.
+
+Tools stage revisions through the active turn's existing write fence. Publication
+and the reply history share one short SQL transaction after successful execution;
+a paused turn keeps its drafts without publishing them. Fork preparation uses
+the existing capability objects outside that transaction, then binds the matching
+snapshot to the saved reply. Restoration retains logical diagram/revision IDs in
+the target conversation, including undo history, without source-conversation
+references. These records are editing state, not another document catalogue.
+
+The capability contributes to the existing Files drawer and side panel. Exact
+reply references reopen historical revisions; the protected XML export and the
+offline viewer's PNG export retain their respective server and browser owners.
+Implementation and local checks do not establish deployed journey acceptance.
+
 ## PowerPoint Builder data
 
 Storage behind the [PowerPoint journey](02.3-agent-administration.md#4-generate-a-powerpoint-presentation).

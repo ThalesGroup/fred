@@ -34,11 +34,13 @@ How to use:
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable, Sequence
+from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass, field
 from typing import Any, Generic, TypeVar
 
 from fred_pod.security.structure import KeycloakUser
 from pydantic import BaseModel, ConfigDict
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..runtime import RuntimeServices
 
@@ -128,3 +130,7 @@ class CapabilityContext(Generic[StoredT, TurnOptionsT]):
     services: RuntimeServices
     team_settings: BaseModel = field(default_factory=EmptyModel)
     author: KeycloakUser | None = field(default=None, repr=False)
+    # Stable across HITL segments; supplied by the admitted runtime turn.
+    exchange_id: str | None = None
+    # Short SQL writes fenced by the admitted turn; never wrap external I/O.
+    turn_writing: Callable[[], AbstractAsyncContextManager[AsyncSession]] | None = None

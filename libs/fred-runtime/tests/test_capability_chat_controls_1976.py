@@ -328,3 +328,52 @@ def test_execute_passes_typed_turn_options_to_middleware(monkeypatch, tmp_path) 
         assert SCOPE_TURN_OPTIONS == [{"policy": "strict"}]
     finally:
         client.__exit__(None, None, None)
+
+
+@pytest.mark.parametrize("persist", [False, True])
+@pytest.mark.parametrize("continuing", [False, True])
+def test_resume_preserves_client_options_unless_capability_opts_in(
+    monkeypatch, persist, continuing
+):
+    from types import SimpleNamespace
+
+    from fred_runtime.app import agent_app
+    from fred_runtime.app.agent_app import (
+        _AgentExecuteRequest,
+        _enforce_turn_options,
+        _ResolvedExecutionTarget,
+    )
+    from fred_sdk.contracts.models import AgentTuning
+    from test_agent_app import _EchoAgent
+
+    monkeypatch.setattr(
+        agent_app,
+        "get_runtime_context",
+        lambda: SimpleNamespace(config=SimpleNamespace(mcp_configuration=None)),
+    )
+    registry = _registry_with_scope()
+    monkeypatch.setattr(_ScopeCapability, "persist_turn_options", persist)
+    request = _AgentExecuteRequest(
+        agent_id="test",
+        resume_payload=None if continuing else {},
+        interrupted_action="continue" if continuing else None,
+        turn_options={"scope_probe": {"policy": "hybrid"}},
+    )
+    request._conversation_target_options = {"scope_probe": {"policy": "strict"}}
+    definition = _EchoAgent()
+    target = _ResolvedExecutionTarget(
+        definition=definition,
+        effective_agent_id=definition.agent_id,
+        tuning=AgentTuning(
+            role=definition.role,
+            description=definition.description,
+            selected_capability_ids=["scope_probe"],
+        ),
+    )
+    _enforce_turn_options(request, target, registry)
+    assert request.turn_options == {
+        "scope_probe": {"policy": "strict" if persist else "hybrid"}
+    }
+    assert request._conversation_target_options == (
+        {"scope_probe": {"policy": "strict"}} if persist else {}
+    )

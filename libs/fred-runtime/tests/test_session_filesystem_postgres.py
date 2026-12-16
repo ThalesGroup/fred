@@ -106,7 +106,7 @@ async def test_cancelled_file_writer_blocks_purge_until_actual_completion(databa
         .write_bytes("retained", b"other")
     )
     await service.purge()
-    assert storage.files == {f"conversations/{OTHER}/exports/retained": b"other"}
+    assert storage.files == {f"conversations/{OTHER}/deep/retained": b"other"}
 
 
 async def test_uncertain_remote_result_survives_restart_and_never_expires(database):

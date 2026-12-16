@@ -1,5 +1,5 @@
-CODE_QUALITY_DIRS := libs/fred-pod libs/fred-core libs/fred-knowledge libs/fred-sdk libs/fred-runtime libs/capabilities/fred-capability-agent-delegation libs/capabilities/fred-capability-business-process libs/capabilities/fred-capability-writable-document libs/capabilities/fred-capability-word-template libs/capabilities/fred-capability-ppt-filler libs/capabilities/fred-capability-html-artifact libs/capabilities/fred-capability-spreadsheet libs/capabilities/fred-capability-team-wiki libs/capabilities/fred-capability-memory libs/capabilities/fred-capability-documents libs/capabilities/fred-capability-document-access libs/capabilities/fred-capability-web-research libs/frontend apps/fred-agents apps/control-plane apps/knowledge-flow-backend apps/knowledge-flow-worker apps/frontend
-TEST_DIRS := libs/fred-wiki libs/fred-business-process libs/fred-pod libs/fred-core libs/fred-knowledge libs/fred-sdk libs/fred-runtime libs/capabilities/fred-capability-agent-delegation libs/capabilities/fred-capability-business-process libs/capabilities/fred-capability-writable-document libs/capabilities/fred-capability-word-template libs/capabilities/fred-capability-ppt-filler libs/capabilities/fred-capability-html-artifact libs/capabilities/fred-capability-spreadsheet libs/capabilities/fred-capability-team-wiki libs/capabilities/fred-capability-memory libs/capabilities/fred-capability-documents libs/capabilities/fred-capability-document-access libs/capabilities/fred-capability-web-research libs/frontend apps/fred-agents apps/control-plane apps/knowledge-flow-backend apps/knowledge-flow-worker apps/frontend
+CODE_QUALITY_DIRS := libs/fred-pod libs/fred-core libs/fred-knowledge libs/fred-sdk libs/fred-runtime libs/capabilities/fred-capability-agent-delegation libs/capabilities/fred-capability-business-process libs/capabilities/fred-capability-writable-document libs/capabilities/fred-capability-word-template libs/capabilities/fred-capability-ppt-filler libs/capabilities/fred-capability-html-artifact libs/capabilities/fred-capability-spreadsheet libs/capabilities/fred-capability-technical-diagram libs/capabilities/fred-capability-team-wiki libs/capabilities/fred-capability-memory libs/capabilities/fred-capability-documents libs/capabilities/fred-capability-document-access libs/capabilities/fred-capability-web-research libs/frontend apps/fred-agents apps/control-plane apps/knowledge-flow-backend apps/knowledge-flow-worker apps/frontend
+TEST_DIRS := libs/fred-wiki libs/fred-business-process libs/fred-pod libs/fred-core libs/fred-knowledge libs/fred-sdk libs/fred-runtime libs/capabilities/fred-capability-agent-delegation libs/capabilities/fred-capability-business-process libs/capabilities/fred-capability-writable-document libs/capabilities/fred-capability-word-template libs/capabilities/fred-capability-ppt-filler libs/capabilities/fred-capability-html-artifact libs/capabilities/fred-capability-spreadsheet libs/capabilities/fred-capability-technical-diagram libs/capabilities/fred-capability-team-wiki libs/capabilities/fred-capability-memory libs/capabilities/fred-capability-documents libs/capabilities/fred-capability-document-access libs/capabilities/fred-capability-web-research libs/frontend apps/fred-agents apps/control-plane apps/knowledge-flow-backend apps/knowledge-flow-worker apps/frontend
 DOCKER_BUILD_DIRS := apps/fred-agents apps/knowledge-flow-backend apps/knowledge-flow-worker apps/control-plane apps/frontend
 RUN_DIRS := apps/control-plane apps/fred-agents apps/knowledge-flow-backend apps/knowledge-flow-worker apps/frontend
 ENV_APPS := apps/control-plane apps/fred-agents apps/knowledge-flow-backend apps/knowledge-flow-worker
@@ -255,6 +255,7 @@ PYPI_PACKAGES := \
 	libs/capabilities/fred-capability-memory \
 	libs/capabilities/fred-capability-ppt-filler \
 	libs/capabilities/fred-capability-spreadsheet \
+	libs/capabilities/fred-capability-technical-diagram \
 	libs/capabilities/fred-capability-team-wiki \
 	libs/capabilities/fred-capability-web-research \
 	libs/capabilities/fred-capability-word-template \
@@ -356,10 +357,12 @@ RT_DIR               := libs/fred-runtime
 WD_DIR               := libs/capabilities/fred-capability-writable-document
 WT_DIR               := libs/capabilities/fred-capability-word-template
 PB_DIR               := libs/capabilities/fred-capability-ppt-filler
-RT_UV                := $(RT_DIR)/.venv/bin/uv
-WD_UV                := $(WD_DIR)/.venv/bin/uv
-WT_UV                := $(WT_DIR)/.venv/bin/uv
-PB_UV                := $(PB_DIR)/.venv/bin/uv
+TD_DIR               := libs/capabilities/fred-capability-technical-diagram
+RT_UV                := $(or $(UV),$(RT_DIR)/.venv/bin/uv)
+WD_UV                := $(or $(UV),$(WD_DIR)/.venv/bin/uv)
+WT_UV                := $(or $(UV),$(WT_DIR)/.venv/bin/uv)
+PB_UV                := $(or $(UV),$(PB_DIR)/.venv/bin/uv)
+TD_UV                := $(or $(UV),$(TD_DIR)/.venv/bin/uv)
 
 .PHONY: db-check-combined-heads
 db-check-combined-heads: ## assert each Alembic tree has exactly one head (no branch conflicts)
@@ -367,6 +370,7 @@ db-check-combined-heads: ## assert each Alembic tree has exactly one head (no br
 	$(MAKE) -C $(WD_DIR) db-check-heads
 	$(MAKE) -C $(WT_DIR) db-check-heads
 	$(MAKE) -C $(PB_DIR) db-check-heads
+	$(MAKE) -C $(TD_DIR) db-check-heads
 
 .PHONY: db-check-combined-postgres-up
 db-check-combined-postgres-up: ## start the PostgreSQL container for combined migration checks
@@ -377,23 +381,21 @@ db-check-combined-postgres-down: ## stop and wipe the PostgreSQL container for c
 	docker compose -f $(MIGRATION_COMPOSE) down -v
 
 .PHONY: db-check-combined-sqlite
-db-check-combined-sqlite: ## upgrade every Alembic tree against the same SQLite DB, check for drift, then downgrade
+db-check-combined-sqlite: ## initialize every Alembic tree in one fresh SQLite DB and check for drift
 	@echo "=== Combined SQLite migration check: upgrade ==="
 	@rm -f $(SQLITE_COMBINED_DB)
 	DATABASE_URL="sqlite+aiosqlite:///$(SQLITE_COMBINED_DB)" $(RT_UV) run --directory $(RT_DIR) alembic upgrade head
 	DATABASE_URL="sqlite+aiosqlite:///$(SQLITE_COMBINED_DB)" $(WD_UV) run --directory $(WD_DIR) alembic upgrade head
 	DATABASE_URL="sqlite+aiosqlite:///$(SQLITE_COMBINED_DB)" $(WT_UV) run --directory $(WT_DIR) alembic upgrade head
 	DATABASE_URL="sqlite+aiosqlite:///$(SQLITE_COMBINED_DB)" $(PB_UV) run --directory $(PB_DIR) alembic upgrade head
+	DATABASE_URL="sqlite+aiosqlite:///$(SQLITE_COMBINED_DB)" $(TD_UV) run --directory $(TD_DIR) alembic upgrade head
 	@echo "=== Combined SQLite migration check: drift check ==="
 	DATABASE_URL="sqlite+aiosqlite:///$(SQLITE_COMBINED_DB)" $(RT_UV) run --directory $(RT_DIR) alembic check
 	DATABASE_URL="sqlite+aiosqlite:///$(SQLITE_COMBINED_DB)" $(WD_UV) run --directory $(WD_DIR) alembic check
 	DATABASE_URL="sqlite+aiosqlite:///$(SQLITE_COMBINED_DB)" $(WT_UV) run --directory $(WT_DIR) alembic check
 	DATABASE_URL="sqlite+aiosqlite:///$(SQLITE_COMBINED_DB)" $(PB_UV) run --directory $(PB_DIR) alembic check
-	@echo "=== Combined SQLite migration check: downgrade ==="
-	DATABASE_URL="sqlite+aiosqlite:///$(SQLITE_COMBINED_DB)" $(PB_UV) run --directory $(PB_DIR) alembic downgrade base
-	DATABASE_URL="sqlite+aiosqlite:///$(SQLITE_COMBINED_DB)" $(WT_UV) run --directory $(WT_DIR) alembic downgrade base
-	DATABASE_URL="sqlite+aiosqlite:///$(SQLITE_COMBINED_DB)" $(WD_UV) run --directory $(WD_DIR) alembic downgrade base
-	DATABASE_URL="sqlite+aiosqlite:///$(SQLITE_COMBINED_DB)" $(RT_UV) run --directory $(RT_DIR) alembic downgrade base
+	DATABASE_URL="sqlite+aiosqlite:///$(SQLITE_COMBINED_DB)" $(TD_UV) run --directory $(TD_DIR) alembic check
+	# Weaver validates fresh installations; retained editing inputs forbid downgrade.
 	@rm -f $(SQLITE_COMBINED_DB)
 	@echo "=== Combined SQLite migration check passed ==="
 
@@ -407,11 +409,15 @@ db-check-combined-postgres: db-check-combined-postgres-down db-check-combined-po
 	DATABASE_URL="$(PG_COMBINED_URL)" DATABASE_SCHEMA=runtime $(WD_UV) run --directory $(WD_DIR) alembic upgrade head; \
 	DATABASE_URL="$(PG_COMBINED_URL)" DATABASE_SCHEMA=runtime $(WT_UV) run --directory $(WT_DIR) alembic upgrade head; \
 	DATABASE_URL="$(PG_COMBINED_URL)" DATABASE_SCHEMA=runtime $(PB_UV) run --directory $(PB_DIR) alembic upgrade head; \
+	DATABASE_URL="$(PG_COMBINED_URL)" DATABASE_SCHEMA=runtime $(TD_UV) run --directory $(TD_DIR) alembic upgrade head; \
 	DATABASE_URL="$(PG_COMBINED_URL)" DATABASE_SCHEMA=runtime $(RT_UV) run --directory $(RT_DIR) alembic check; \
 	DATABASE_URL="$(PG_COMBINED_URL)" DATABASE_SCHEMA=runtime $(WD_UV) run --directory $(WD_DIR) alembic check; \
 	DATABASE_URL="$(PG_COMBINED_URL)" DATABASE_SCHEMA=runtime $(WT_UV) run --directory $(WT_DIR) alembic check; \
 	DATABASE_URL="$(PG_COMBINED_URL)" DATABASE_SCHEMA=runtime $(PB_UV) run --directory $(PB_DIR) alembic check; \
-	FRED_TEST_POSTGRES_URL="$(PG_COMBINED_ADMIN)" FRED_TEST_ROLE_PASSWORD=test $(RT_UV) run --directory $(RT_DIR) pytest tests/test_session_ownership.py tests/test_session_filesystem_postgres.py -q
+	DATABASE_URL="$(PG_COMBINED_URL)" DATABASE_SCHEMA=runtime $(TD_UV) run --directory $(TD_DIR) alembic check; \
+	FRED_TEST_POSTGRES_URL="$(PG_COMBINED_ADMIN)" FRED_TEST_ROLE_PASSWORD=test $(RT_UV) run --directory $(RT_DIR) pytest tests/test_session_ownership.py tests/test_session_filesystem_postgres.py -q; \
+	FRED_TEST_POSTGRES_URL="$(PG_COMBINED_ADMIN)" $(TD_UV) run --directory $(TD_DIR) pytest tests/test_persistence.py -q; \
+	FRED_TEST_POSTGRES_URL="$(PG_COMBINED_ADMIN)" FRED_TEST_ROLE_PASSWORD=test $(TD_UV) run --directory $(TD_DIR) pytest ../../fred-runtime/tests/test_diagram_resume.py -m integration_postgres -q
 
 include scripts/makefiles/help.mk
 include scripts/makefiles/chart-schema.mk

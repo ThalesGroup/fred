@@ -1042,6 +1042,31 @@
     "business_process": {
       "name": "Processus métier",
       "description": "Construire votre processus métier à partir de vos documents, le corriger ensemble et l’enregistrer après votre validation."
+    },
+    "technical_diagram": {
+      "name": "Diagrammes techniques",
+      "description": "Créez et retouchez des diagrammes draw.io natifs dans le chat.",
+      "panel": {
+        "technical_diagram": {
+          "title": "Diagrammes",
+          "launcher": "Diagrammes"
+        }
+      },
+      "open": "Ouvrir le diagramme : {{title}}",
+      "tabs": "Diagrammes de cette conversation",
+      "tools": "Commandes du diagramme",
+      "historical": "Ancienne révision",
+      "latest": "Dernière révision",
+      "zoomIn": "Agrandir",
+      "zoomOut": "Réduire",
+      "fit": "Ajuster le diagramme",
+      "download": "Télécharger le diagramme",
+      "formatDrawio": "Draw.io (.drawio)",
+      "formatPng": "Image PNG (.png)",
+      "downloadError": "Impossible de télécharger le diagramme.",
+      "loading": "Chargement du diagramme...",
+      "unavailable": "Cette révision du diagramme est indisponible.",
+      "empty": "Aucun diagramme. Demandez à l'agent de créer un diagramme technique."
     }
   },
   "chatbot": {
@@ -1117,7 +1142,8 @@
       "retry": "Réessayer le message en attente",
       "textOnly": "Seul un message texte simple peut être envoyé pendant ce tour",
       "unavailable": "Impossible d'envoyer ce message. Réessayez.",
-      "waiting": "Votre message précédent démarre son tour. Patientez."
+      "waiting": "Votre message précédent démarre son tour. Patientez.",
+      "waitForDiagram": "Attendez la fin de la réponse avant d'envoyer un message ciblant ce diagramme."
     },
     "newConversation": "Nouvelle conversation",
     "hideNavPanel": "Masquer le panneau de navigation",
@@ -8198,6 +8224,28 @@
         "trace": {
           "title": "La recherche de l'agent",
           "body": "Ce résumé montre comment l'agent a travaillé. Après le parcours, déployez-le pour voir la recherche lancée dans vos documents et les extraits qu'elle a retrouvés."
+        }
+      },
+      "technical-diagram": {
+        "label": "Diagrammes techniques",
+        "summary": "Créer, réviser et exporter des diagrammes draw.io.",
+        "intro": {
+          "title": "Activer les diagrammes techniques",
+          "body": "Sélectionnez Diagrammes techniques dans les outils avancés de l'agent lorsque votre organisation le permet. Les outils imposés suivent les réglages administrateur."
+        },
+        "ask": {
+          "title": "Décrire le graphe",
+          "body": "Précisez les éléments, les connexions et la disposition. Le diagramme sélectionné est la cible par défaut des modifications ; une référence explicite est prioritaire.",
+          "suggest": {
+            "question": {
+              "label": "Exemple",
+              "value": "Crée un diagramme technique montrant un navigateur, une API et une base de données avec des connexions nommées."
+            }
+          }
+        },
+        "files": {
+          "title": "Ouvrir Fichiers",
+          "body": "Ouvrez un diagramme depuis Fichiers. Chaque diagramme a un onglet ; zoomez, ajustez et exportez en draw.io ou PNG. Une référence dans une réponse ouvre cette révision exacte. Revenez à la dernière version pour voir les modifications suivantes."
         }
       }
     },

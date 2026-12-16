@@ -57,6 +57,8 @@ const customIcons = ["customAgent", "customPlatformSkill"] as const;
  * these values; extend the list to adopt a new glyph.
  */
 export const materialIcons = [
+  "schema",
+  "fit_screen",
   "monitoring",
   "add",
   "drag_indicator",

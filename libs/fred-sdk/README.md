@@ -52,6 +52,15 @@ A capability needing the optional web research service declares
 when that service is configured. This flag grants no permission: Control Plane
 owns authorization and selection. MCP capabilities cannot opt in.
 
+Capabilities that stage edits can prepare immutable objects with
+`prepare_turn_publication`, then publish their final references through
+`publish_turn` in the runtime's fenced history transaction. Publication performs
+SQL work only; model calls and object transfers stay outside that transaction.
+`persist_turn_options=True` retains typed composer targets on the exchange opening
+for interrupted-turn continuation. These saved choices grant no authority; each
+request still passes native admission. Both contracts are optional for capabilities
+that do not need them.
+
 ## Agent types
 
 ### Native local chat tools

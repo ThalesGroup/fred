@@ -18,6 +18,7 @@
 // slot (part renderers, form widgets, composer controls, side panels) resolves
 // against this one index.
 
+import { technicalDiagramCapability } from "./technical_diagram/plugin";
 import type { CapabilityUiPlugin } from "./types";
 import { writableDocumentCapability } from "./writable_document/plugin";
 import { pptFillerCapability } from "./ppt_filler/plugin";
@@ -31,6 +32,7 @@ import { memoryCapability } from "./memory/plugin";
 import { agentDelegationCapability } from "./agent_delegation/plugin";
 
 export const capabilityUiPlugins: readonly CapabilityUiPlugin[] = [
+  technicalDiagramCapability,
   writableDocumentCapability,
   pptFillerCapability,
   pptBuilderCapability,

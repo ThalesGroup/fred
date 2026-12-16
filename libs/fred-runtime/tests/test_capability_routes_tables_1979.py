@@ -19,7 +19,7 @@ Covers:
 - a capability's `manifest.router` is auto-mounted under
   `/capabilities/{id}` and callable, and its ingress-relative base URL is
   advertised on the template catalog (`route_base_url`)
-- table hygiene is enforced at pod boot: `cap_<id>_` prefix and no foreign keys
+- table hygiene is enforced at pod boot: `cap_<id>_` prefix and only internal foreign keys
 - the migration runner reports a capability's own Alembic tree, and applies
   the runtime tree — including the revision that drops the retired demo
   capability's tables, both on a database that held them and on one that never
@@ -146,7 +146,7 @@ class _FkBase(DeclarativeBase):
 class _FkRow(_FkBase):
     __tablename__ = "cap_withfk_row"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    # A foreign key of any kind is forbidden on a capability table.
+    # Core references remain outside the capability-owned table set.
     other_id: Mapped[str] = mapped_column(
         String, ForeignKey("session_history.session_id")
     )
@@ -302,3 +302,48 @@ def test_dump_capability_openapi_without_router_raises() -> None:
 
     with pytest.raises(ValueError, match="no router"):
         dump_capability_openapi(_NoRouter())
+
+
+@pytest.mark.parametrize(
+    "target,declared,accepted",
+    [
+        ("cap_owned_parent.id", True, True),
+        ("cap_owned_parent.id", False, False),
+        ("cap_other_parent.id", True, False),
+        ("session_history.session_id", True, False),
+        ("other_schema.cap_owned_parent.id", True, False),
+    ],
+)
+def test_table_hygiene_limits_foreign_keys_to_declared_owned_tables(
+    target, declared, accepted
+):
+    class Base(DeclarativeBase):
+        pass
+
+    class Parent(Base):
+        __tablename__ = "cap_owned_parent"
+        id: Mapped[int] = mapped_column(primary_key=True)
+
+    class Child(Base):
+        __tablename__ = "cap_owned_child"
+        id: Mapped[int] = mapped_column(primary_key=True)
+        parent_id: Mapped[int] = mapped_column(ForeignKey(target))
+
+    class Capability(_FkCapability):
+        manifest = CapabilityManifest(
+            id="owned",
+            version="1.0.0",
+            name="k",
+            description="k",
+            icon="i",
+            tables=[Parent, Child] if declared else [Child],
+            execution_models=("react",),
+        )
+
+    registry = CapabilityRegistry()
+    registry.register(Capability())
+    if accepted:
+        registry.validate({})
+    else:
+        with pytest.raises(CapabilityTableHygieneError, match="foreign key"):
+            registry.validate({})

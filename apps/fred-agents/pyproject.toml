@@ -15,6 +15,7 @@ dependencies = [
   "fred-capability-writable-document>=5.0.0,<6",
   "fred-capability-ppt-filler>=5.0.0,<6",
   "fred-capability-word-template>=5.0.0,<6",
+  "fred-capability-technical-diagram>=5.0.0,<6",
   "fred-capability-html-artifact>=5.0.0,<6",
   "fred-capability-team-wiki>=5.0.0,<6",
   "fred-capability-business-process>=5.0.0,<6",
@@ -62,6 +63,7 @@ fred-core = { path = "../../libs/fred-core", editable = true }
 fred-sdk = { path = "../../libs/fred-sdk", editable = true }
 fred-runtime = { path = "../../libs/fred-runtime", editable = true }
 fred-capability-writable-document = { path = "../../libs/capabilities/fred-capability-writable-document", editable = true }
+fred-capability-technical-diagram = { path = "../../libs/capabilities/fred-capability-technical-diagram", editable = true }
 fred-capability-word-template = { path = "../../libs/capabilities/fred-capability-word-template", editable = true }
 fred-capability-ppt-filler = { path = "../../libs/capabilities/fred-capability-ppt-filler", editable = true }
 fred-capability-html-artifact = { path = "../../libs/capabilities/fred-capability-html-artifact", editable = true }

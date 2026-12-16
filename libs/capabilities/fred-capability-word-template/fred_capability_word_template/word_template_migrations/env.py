@@ -23,15 +23,53 @@ rebased against fred-runtime's tree or another capability's.
 
 from __future__ import annotations
 
+import functools
+
 from alembic import context
 from fred_capability_word_template.preparation import WordTemplatePreparation
 from fred_core.common import load_postgres_config
 from fred_core.sql import make_alembic_env
+from fred_core.sql.alembic_env import _build_url
+from sqlalchemy import Column, Computed, ForeignKey, Index, MetaData, Table, Uuid
+
+# One configuration read per migration run, however often Alembic needs the URL.
+_postgres_config = functools.cache(load_postgres_config)
+
+_metadata = MetaData()
+for table in WordTemplatePreparation.metadata.tables.values():
+    table.to_metadata(_metadata)
+if _build_url(_postgres_config).startswith("postgresql"):
+    Table(
+        "session_metadata",
+        _metadata,
+        Column("session_id", Uuid, primary_key=True),
+        schema="control_plane",
+    )
+    for suffix in ("sessions", "batches", "snapshots", "images", "analyses"):
+        _table = _metadata.tables[f"cap_word_template_{suffix}"]
+        _source = (
+            "split_part(template_key, ':', 1)" if suffix == "analyses" else "session_id"
+        )
+        _table.append_column(
+            Column(
+                "conversation_id",
+                Uuid,
+                Computed(f"{_source}::uuid", persisted=True),
+                ForeignKey(
+                    "control_plane.session_metadata.session_id",
+                    ondelete="CASCADE",
+                    name=f"{_table.name}_conversation_fk",
+                ),
+                nullable=False,
+            )
+        )
+        Index(f"{_table.name}_conversation_idx", _table.c.conversation_id)
 
 run_migrations_offline, run_migrations_online = make_alembic_env(
-    target_metadata=WordTemplatePreparation.metadata,
-    get_postgres_config=load_postgres_config,
+    target_metadata=_metadata,
+    get_postgres_config=_postgres_config,
     version_table="cap_word_template_alembic_version",
+    owned_tables=list(WordTemplatePreparation.metadata.tables),
 )
 
 if context.is_offline_mode():

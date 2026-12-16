@@ -191,6 +191,7 @@ def test_native_default_activation_inventory() -> None:
         "ppt_builder",
         "spreadsheet",
         "team_wiki",
+        "technical_diagram",
         "web_research",
         "writable_document",
     }

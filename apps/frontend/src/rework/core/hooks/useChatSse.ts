@@ -1,4 +1,3 @@
-import { handlePlatformAccessResponse } from "../../../common/platformAccess";
 // Copyright Thales 2026
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
@@ -13,6 +12,15 @@ import { handlePlatformAccessResponse } from "../../../common/platformAccess";
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import { useDispatch } from "react-redux";
+import { technicalDiagramCapabilityApi } from "../../features/capabilities/technical_diagram/api/technicalDiagramCapabilityApi";
+import {
+  DIAGRAM_CAPABILITY,
+  diagramPart,
+  deliverDiagrams,
+} from "../../features/capabilities/technical_diagram/diagramState";
+import { requestSidePanelOpen } from "../../features/capabilities/sidePanelOpenRequestSlice";
+import { handlePlatformAccessResponse } from "../../../common/platformAccess";
 import type { ChatAttachment } from "@rework/types/attachments";
 import { runtimeExecuteStreamPath } from "../utils/runtimeExecutionUrl";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -442,6 +450,7 @@ export function useChatSse(
   // `effectiveChatOptions`. Populated by prepare-execution; the composer
   // resolves each descriptor's `widget` id against the chat-turn-control
   // registry (plugin first, then the capability-agnostic stock kit).
+  const dispatch = useDispatch();
   const [preparationUnavailable, setPreparationUnavailable] = useState(false);
   const [preparationErrorDetail, setPreparationErrorDetail] = useState<string>();
   const preparationGeneration = useRef(0);
@@ -655,6 +664,17 @@ export function useChatSse(
 
         case "final": {
           turn.completed = true;
+          const diagrams = event.ui_parts?.flatMap((part) => {
+            const ref = diagramPart(part);
+            return ref ? [ref] : [];
+          });
+          if (diagrams?.length) {
+            dispatch(deliverDiagrams({ sessionId, refs: diagrams }));
+            dispatch(technicalDiagramCapabilityApi.util.invalidateTags([{ type: "DiagramList", id: sessionId }]));
+            if (turn.host)
+              dispatch(requestSidePanelOpen({ capabilityId: DIAGRAM_CAPABILITY, widget: DIAGRAM_CAPABILITY }));
+          }
+
           // `final` is the only reliable end-of-turn signal on this stream (see
           // agent_app.py's `execute_stream` docstring) — the contract's
           // `turn_persisted` event is defined but never actually emitted, so the
@@ -1427,6 +1447,9 @@ export function useChatSse(
         metadata: {
           extras: {
             optimistic_user: true,
+            ...(turnOptions?.[DIAGRAM_CAPABILITY]
+              ? { conversation_target_options: { [DIAGRAM_CAPABILITY]: turnOptions[DIAGRAM_CAPABILITY] } }
+              : {}),
             attachments: attachments.map((a) => ({
               document_id: a.documentUid ?? null,
               content_id: null,

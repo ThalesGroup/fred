@@ -46,6 +46,32 @@ when repairing a visual. Prefer a short list or table when it answers more clear
 The Mermaid reference is needed only for Mermaid output. Other formats use
 their tool's contract; installing dependencies is outside this procedure.
 
+## Native draw.io diagrams
+
+When the technical diagram tools are available, use them for editable draw.io
+files. `create_technical_diagram` accepts a structured graph with stable node and
+connector IDs, plain-text labels and parent group IDs. Supported shapes are
+service, database, queue, external, decision, circle, square and group. Bounds
+are 150 nodes and 400 connectors. Set `new_tab` only for a requested additional
+diagram; revise existing work with `edit_technical_diagram`.
+
+Use `inspect_technical_diagram` to resolve IDs and read geometry. An explicit
+name or clear reference takes priority over the displayed tab; otherwise use
+that tab. Ask when several diagrams match. Preserve unrelated geometry and IDs.
+Use `update_nodes`/`update_edges` for content or style, `move_node` for relative
+placement, `set_node_geometry` for parent-relative coordinates, `arrange_nodes`
+for alignment or rows/columns, and `set_spacing` for gaps. Include affected
+connectors when removing a node. Use `rename` for the title. Combine related
+changes; use the returned revision as the next edit's base in the same response.
+On a stale base, inspect again. Ask before a global re-layout or restarting an
+old revision. Send `undo` alone against the current published revision to step
+back through earlier published states in the same tab.
+
+Only a completed reply publishes the final revision of each changed diagram.
+Refer to its **Open diagram** button in plain text, without inventing links or
+showing technical IDs. The drawer previews locally and exports `.drawio` or PNG;
+further edits happen through chat. XML import is not available.
+
 ## Keep the result faithful and readable
 
 Bars use a zero baseline, including for negative values. State cropped axes on
