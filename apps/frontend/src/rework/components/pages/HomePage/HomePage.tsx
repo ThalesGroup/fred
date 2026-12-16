@@ -262,10 +262,11 @@ export function ActivityTab({ period, showResponsibleAi = true }: { period: Home
     if (query.isError)
       return query.error && "status" in query.error && query.error.status === 503 ? "unavailable" : "error";
     if (!query.currentData) return query.isFetching || query.isUninitialized ? "loading" : "unavailable";
-    if (!query.currentData.results.current || !query.currentData.results.previous) return "unavailable";
     return undefined;
   };
-  const usageStatus = status(usage);
+  const usageStatus =
+    status(usage) ??
+    (!usage.currentData?.results.current || !usage.currentData.results.previous ? "unavailable" : undefined);
   const usageData = usageStatus ? undefined : usage.currentData?.results;
   const queryStatus = status(activity);
   const results = queryStatus ? undefined : activity.currentData?.results;

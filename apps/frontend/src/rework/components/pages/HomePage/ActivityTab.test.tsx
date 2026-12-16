@@ -255,36 +255,43 @@ it("does not invent a stable comparison when previous counts are absent", async 
   expect(host.textContent).not.toContain("rework.home.activity.deltaUp");
 });
 
-it("keeps conversations and SQL tokens readable when native activity is unavailable", async () => {
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(async (request: Request) => {
-      const body = (await request.json()) as AnalyticsRequest;
-      const data = reply(body, "42");
-      if (!body.queries.some((query) => query.measures.includes("activity.completed_turns"))) {
-        return new Response(JSON.stringify(data));
-      }
-      for (const [name, result] of Object.entries(data.results)) {
-        if (!name.startsWith("conversations_")) {
-          result.rows = [];
-          result.availability = { "activity.completed_turns": "unavailable_source" };
+it.each(["unavailable", "missing"])(
+  "keeps conversations and SQL tokens readable when native activity is %s",
+  async (state) => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (request: Request) => {
+        const body = (await request.json()) as AnalyticsRequest;
+        const data = reply(body, "42");
+        if (!body.queries.some((query) => query.measures.includes("activity.completed_turns"))) {
+          return new Response(JSON.stringify(data));
         }
-      }
-      return new Response(JSON.stringify(data));
-    }),
-  );
-  await act(async () => render());
-  await act(async () => {
-    await vi.waitFor(() => expect(host.textContent).toContain("rework.home.activity.unavailable"));
-  });
-  expect(host.textContent).not.toContain("rework.home.topAgents.empty");
-  expect(host.textContent).not.toContain("rework.home.topTeams.empty");
-  expect(host.textContent).toContain("rework.home.activity.unavailable");
-  for (const key of ["tokens", "conversations"]) {
-    const label = Array.from(host.querySelectorAll("span")).find(
-      (node) => node.textContent === `rework.home.activity.${key}`,
-    )!;
-    expect(label.parentElement!.parentElement!.textContent).toContain("42");
-    expect(label.parentElement!.parentElement!.textContent).not.toContain("rework.home.activity.unavailable");
-  }
-});
+        for (const [name, result] of Object.entries(data.results)) {
+          if (!name.startsWith("conversations_")) {
+            if (state === "missing") {
+              delete data.results[name];
+              continue;
+            }
+            result.rows = [];
+            result.availability = { "activity.completed_turns": "unavailable_source" };
+          }
+        }
+        return new Response(JSON.stringify(data));
+      }),
+    );
+    await act(async () => render());
+    await act(async () => {
+      await vi.waitFor(() => expect(host.textContent).toContain("rework.home.activity.unavailable"));
+    });
+    expect(host.textContent).not.toContain("rework.home.topAgents.empty");
+    expect(host.textContent).not.toContain("rework.home.topTeams.empty");
+    expect(host.textContent).toContain("rework.home.activity.unavailable");
+    for (const key of ["tokens", "conversations"]) {
+      const label = Array.from(host.querySelectorAll("span")).find(
+        (node) => node.textContent === `rework.home.activity.${key}`,
+      )!;
+      expect(label.parentElement!.parentElement!.textContent).toContain("42");
+      expect(label.parentElement!.parentElement!.textContent).not.toContain("rework.home.activity.unavailable");
+    }
+  },
+);
