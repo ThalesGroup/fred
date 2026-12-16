@@ -192,6 +192,7 @@ async def persist_agent_preparations(
         new_assets = staged_by_capability.get(cap_id, [])
         assets: list[tuple[str, str, str]] = []
         previous_sizes: dict[str, int] = {}
+        previous_names: dict[str, str] = {}
         if previous is not None:
             linked = (
                 await session.execute(
@@ -205,6 +206,7 @@ async def persist_agent_preparations(
                 )
             ).all()
             assets = [(asset.id, asset.slot_key, asset.sha256) for _, asset in linked]
+            previous_names = {asset.id: asset.filename for _, asset in linked}
             previous_sizes = {asset.id: asset.size for _, asset in linked}
         previous_assets = list(assets)
         blocked = previous.blocked_asset if previous else None
@@ -249,19 +251,39 @@ async def persist_agent_preparations(
             ]
             for asset in candidates_all:
                 pool.setdefault(asset[2], []).append(asset)
-            # Equal hashes can represent several named originals. When one is
-            # removed, retain the unblocked originals in their existing order.
-            if blocked_id:
-                counts = Counter(hashes)
-                for sha, originals in pool.items():
-                    if len(originals) > counts[sha]:
-                        originals.sort(key=lambda item: item[0] == blocked_id)
+            # Identical bytes can belong to distinct Word library entries.
+            # Use the saved filename to disambiguate originals within a hash.
+            library = (
+                full_config.get("template_library")
+                if cap_id == "word_template"
+                else None
+            )
+            names = {item.id: item.filename for item in new_assets}
+            names.update(previous_names)
+            counts = Counter(hashes)
             selected: list[tuple[str, str, str]] = []
-            for sha in hashes:
+            for index, sha in enumerate(hashes):
                 candidates = pool.get(sha)
                 if not candidates:
                     raise ValueError("Preparation asset hash has no uploaded original")
+                if len(candidates) > 1:
+                    entry = (
+                        library[index]
+                        if isinstance(library, list) and index < len(library)
+                        else None
+                    )
+                    filename = (
+                        entry.get("filename") if isinstance(entry, dict) else None
+                    )
+                    removed = len(candidates) > counts[sha]
+                    candidates.sort(
+                        key=lambda item: (
+                            names[item[0]] != filename,
+                            removed and item[0] == blocked_id,
+                        )
+                    )
                 selected.append(candidates.pop(0))
+                counts[sha] -= 1
             selected_asset_ids = {asset[0] for asset in selected}
             if any(item.id not in selected_asset_ids for item in new_assets):
                 raise ValueError("Uploaded preparation asset is not selected")

@@ -75,17 +75,21 @@ export function WordTemplateLibraryForm({
   const blocked = blockedTemplate(status);
   // Anchor the worker's ordered originals to the saved keys before the user edits the list.
   const [savedEntries] = useState(entries);
-  const blockedKey =
+  const matches = blocked ? savedEntries.filter((entry) => entry.sha256 === blocked.asset.sha256) : [];
+  // Older libraries could retain the other filename after removing a duplicate.
+  const original =
     blocked &&
-    savedEntries.filter((entry) => entry.sha256 === blocked.asset.sha256 && entry.filename === blocked.asset.filename)[
-      blocked.occurrence
-    ]?.template_key;
-  const blockedIndex = blockedKey ? entries.findIndex((entry) => entry.template_key === blockedKey) : -1;
+    (matches.length === 1
+      ? matches[0]
+      : matches.filter((entry) => entry.filename === blocked.asset.filename)[blocked.occurrence]);
+  const blockedIndex = original?.template_key
+    ? entries.findIndex((entry) => entry.template_key === original.template_key)
+    : -1;
   const policyError =
     blocked && blockedIndex >= 0
       ? t("capability.word_template.preparation.removeBlocked", {
           reason: t(`capability.word_template.preparation.blocked.${blocked.message}`, {
-            filename: blocked.asset.filename,
+            filename: original?.filename ?? blocked.asset.filename,
           }),
         })
       : null;

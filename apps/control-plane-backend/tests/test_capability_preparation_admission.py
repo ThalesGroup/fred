@@ -240,7 +240,10 @@ async def test_blocked_library_requires_removal_across_sessions(
     entry = _word_entry()
 
     async def save(
-        owner: str, hashes: list[str] | None, uploads: list[StagedAsset]
+        owner: str,
+        hashes: list[str] | None,
+        uploads: list[StagedAsset],
+        names: tuple[str, ...] = (),
     ) -> None:
         async with sessions() as session:
             async with session.begin():
@@ -252,7 +255,14 @@ async def test_blocked_library_requires_removal_across_sessions(
                     available=[entry],
                     selected_ids=["word_template"],
                     capability_config={
-                        "word_template": {"config": {"preparation_hashes": hashes}}
+                        "word_template": {
+                            "config": {
+                                "preparation_hashes": hashes,
+                                "template_library": [
+                                    {"filename": name} for name in names
+                                ],
+                            }
+                        }
                     },
                     staged=uploads,
                 )
@@ -323,7 +333,10 @@ async def test_blocked_library_requires_removal_across_sessions(
             )
     with pytest.raises(ValueError, match="Remove"):
         await save("agent", [b, a, c], [_word_upload(c)])
-    await save("agent", [a], [])
+    if duplicate:
+        with pytest.raises(ValueError, match="Remove"):
+            await save("agent", [a], [], ("b.docx",))
+    await save("agent", [a], [], ("a.docx",))
     async with sessions() as session, session.begin():
         page = await list_agent_preparations(
             session, agent_instance_id="agent", team_id="t", limit=32, offset=0

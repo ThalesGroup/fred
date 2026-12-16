@@ -90,7 +90,11 @@ afterEach(() => {
 });
 
 describe("WordTemplateLibraryForm", () => {
-  it.each(["a", "b"])("marks the blocked file by asset ID even when the other file has hash %s", (hash) => {
+  it.each([
+    ["a", "B.docx"],
+    ["b", "B.docx"],
+    ["a", "legacy.docx"],
+  ])("marks the blocked entry with sibling hash %s and stored name %s", (hash, storedName) => {
     const good = { ...existing, sha256: hash };
     const bad = { ...existing, label: "Second", template_key: "key-b", filename: "B.docx", sha256: "b" };
     h.preparations.mockReturnValue({
@@ -100,7 +104,7 @@ describe("WordTemplateLibraryForm", () => {
             capability_id: "word_template",
             state: "failed",
             assets: [
-              { asset_id: "id-b", filename: "B.docx", sha256: "b" },
+              { asset_id: "id-b", filename: storedName, sha256: "b" },
               { asset_id: "id-a", filename: good.filename, sha256: hash },
             ],
             blocked_asset: { asset_id: "id-b", reason: "thales_data_protection", notice: { kind: "content_blocked" } },
