@@ -22,7 +22,6 @@ import { IconType } from "@shared/utils/Type.ts";
 import { useTeamCapabilities } from "@hooks/useTeamCapabilities.ts";
 import { useTeamApplications } from "@rework/features/applications/useTeamApplications.ts";
 import { useFrontendProperties } from "../../../../../hooks/useFrontendProperties.ts";
-import { useProjectHasProcess } from "@core/hooks/useProjectHasProcess";
 
 /** A space's content menu, shared by the organization panel and the team/project/personal panel. */
 export function useSpaceContentItems({
@@ -67,15 +66,14 @@ export function useSpaceContentItems({
     },
   );
   const showWiki = !!space && !wikiUnavailable && canReadContent && wikiAvailability?.enabled === true;
-  // A project's overview is its process: no process, no overview.
-  const { hasProcess } = useProjectHasProcess(canReadContent && space?.kind === "project" ? space.id : undefined);
   // Porting entry only: it does not depend on the removed Swift catalog.
   const showKnowledgeBases = canReadContent && (!!space || capabilities.canUseTeamKnowledgeBases);
 
   // Order: (project with a process) overview, projects, agents, processes, documents, wiki, knowledge bases, prompts, skills.
   const items: NavigationMenuItemProps[] = [];
   if (canReadContent) {
-    if (space?.kind === "project" && hasProcess) {
+    // A project's overview is its process: no process, no overview.
+    if (space?.kind === "project" && space.has_process) {
       items.push({
         type: "link",
         label: t("rework.processes.nav.overview"),

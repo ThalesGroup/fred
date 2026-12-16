@@ -9,8 +9,6 @@ const state = vi.hoisted(() => ({
   enabled: true,
   error: false,
   query: vi.fn(),
-  process: { hasProcess: true as boolean | undefined, settled: true },
-  processOf: vi.fn(),
 }));
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 vi.mock("../../../../../slices/controlPlane/controlPlaneApiEnhancements", () => ({
@@ -19,21 +17,23 @@ vi.mock("../../../../../slices/controlPlane/controlPlaneApiEnhancements", () => 
     return { currentData: options.skip ? undefined : { enabled: state.enabled }, isError: state.error };
   },
 }));
-vi.mock("@core/hooks/useProjectHasProcess", () => ({
-  useProjectHasProcess: (projectId: string | undefined) => {
-    state.processOf(projectId);
-    return state.process;
-  },
-}));
 vi.mock("@hooks/useTeamCapabilities.ts", () => ({ useTeamCapabilities: () => ({}) }));
 vi.mock("@rework/features/applications/useTeamApplications.ts", () => ({ useTeamApplications: () => ({}) }));
 vi.mock("../../../../../hooks/useFrontendProperties.ts", () => ({
   useFrontendProperties: () => ({ agentIconName: "smart_toy", agentsNicknamePlural: "Agents" }),
 }));
-function Menu({ kind, canRead = true }: { kind: MySpace["kind"]; canRead?: boolean }) {
+function Menu({
+  kind,
+  canRead = true,
+  hasProcess = true,
+}: {
+  kind: MySpace["kind"];
+  canRead?: boolean;
+  hasProcess?: boolean;
+}) {
   const items = useSpaceContentItems({
     teamId: "selected-space",
-    space: { id: "selected-space", kind } as MySpace,
+    space: { id: "selected-space", kind, has_process: hasProcess } as MySpace,
     canReadContent: canRead,
     isPersonalTeam: kind === "personal",
   });
@@ -49,8 +49,6 @@ beforeEach(() => {
   state.enabled = true;
   state.error = false;
   state.query.mockClear();
-  state.process = { hasProcess: true, settled: true };
-  state.processOf.mockClear();
 });
 it.each(["team", "project", "personal"] as const)("asks for the selected %s's own Wiki availability", (kind) => {
   expect(renderToStaticMarkup(<Menu kind={kind} />)).toContain("rework.sidebar.team.menu.wiki");
@@ -71,14 +69,10 @@ it("does not extend the Wiki journey to organizations", () => {
   expect(state.query).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ skip: true }));
 });
 
-it("offers a project's overview only once it is known to follow a process", () => {
+it("offers a project's overview only when it follows a process", () => {
   expect(renderToStaticMarkup(<Menu kind="project" />)).toContain("rework.processes.nav.overview");
-  expect(state.processOf).toHaveBeenLastCalledWith("selected-space");
-  state.process = { hasProcess: false, settled: true };
-  expect(renderToStaticMarkup(<Menu kind="project" />)).not.toContain("rework.processes.nav.overview");
-  state.process = { hasProcess: undefined, settled: false };
-  expect(renderToStaticMarkup(<Menu kind="project" />)).not.toContain("rework.processes.nav.overview");
-  // Only a project is asked.
-  expect(renderToStaticMarkup(<Menu kind="team" />)).not.toContain("rework.processes.nav.overview");
-  expect(state.processOf).toHaveBeenLastCalledWith(undefined);
+  expect(renderToStaticMarkup(<Menu kind="project" hasProcess={false} />)).not.toContain(
+    "rework.processes.nav.overview",
+  );
+  expect(renderToStaticMarkup(<Menu kind="project" canRead={false} />)).not.toContain("rework.processes.nav.overview");
 });

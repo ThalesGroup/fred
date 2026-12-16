@@ -76,7 +76,6 @@ vi.mock("../../../../../../security/KeycloakService", () => ({
 }));
 vi.mock("../../../../../../slices/controlPlane/controlPlaneApiEnhancements", () => ({
   useGetMyAvatarQuery: () => ({ currentData: undefined }),
-  useProcessGetProjectQuery: () => ({ currentData: undefined, isError: false }),
   useMeQuery: () => ({ data: { user_id: state.user } }),
   useGetTeamAvatarQuery: () => ({ currentData: undefined }),
   useMySpacesQuery: () => {

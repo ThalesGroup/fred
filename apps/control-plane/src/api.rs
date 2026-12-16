@@ -304,6 +304,9 @@ struct MySpace {
     space: Space,
     /// Roles held directly on this space.
     roles: Vec<Role>,
+    /// A project following a business process: its overview shows it and is its
+    /// landing page. Always false for other kinds.
+    has_process: bool,
 }
 
 #[utoipa::path(
@@ -327,6 +330,7 @@ async fn my_spaces(
                 organization_id: m.space.organization,
                 space: m.space,
                 roles: m.roles,
+                has_process: m.has_process,
             })
             .collect(),
     ))

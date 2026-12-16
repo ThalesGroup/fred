@@ -334,7 +334,6 @@ Operations: [`/admin`](#admin-routes) · [`/agent-actions`](#agent-actions-route
 | POST | `/spaces` | `create_space` | Required |
 | PATCH | `/spaces/{id}` | `update_team_parameters` | Required |
 | DELETE | `/spaces/{id}` | `delete_space` | Required |
-| GET | `/spaces/{id}/agent-turns` | `project_agent_turns` | Required |
 | GET | `/spaces/{id}/avatar` | `get_team_avatar` | Required |
 | PUT | `/spaces/{id}/avatar` | `put_team_avatar` | Required |
 | DELETE | `/spaces/{id}/avatar` | `delete_team_avatar` | Required |
@@ -353,7 +352,6 @@ Operations: [`/admin`](#admin-routes) · [`/agent-actions`](#agent-actions-route
 | GET | `/spaces/{id}/members` | `space_members` | Required |
 | DELETE | `/spaces/{id}/members/{user}` | `remove_space_member` | Required |
 | GET | `/spaces/{id}/projects` | `team_projects` | Required |
-| GET | `/spaces/{id}/recent-members` | `recent_space_members` | Required |
 | PUT | `/spaces/{id}/roles/{role}/{user}` | `grant` | Required |
 | DELETE | `/spaces/{id}/roles/{role}/{user}` | `revoke` | Required |
 | GET | `/spaces/{id}/storage` | `summary` | Required |

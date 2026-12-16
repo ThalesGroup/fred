@@ -324,15 +324,17 @@ export const enhancedControlPlaneApi = controlPlaneApi.enhanceEndpoints({
     processAssignRoles: {
       invalidatesTags: (_result, error, { spaceId }) => (error ? [] : [{ type: "ProjectProcess", id: spaceId }]),
     },
-    // A project's process: associating counts in its team's list, and both
-    // associating and applying may create `process/` agents in the project,
-    // and its Resources folders and Wiki pages.
+    // A project's process: associating counts in its team's list and gives the
+    // project its overview (`has_process` in memberships); both associating and
+    // applying may create `process/` agents in the project, and its Resources
+    // folders and Wiki pages.
     processAssociate: {
       invalidatesTags: (_result, error, { spaceId }) =>
         error
           ? []
           : [
               "Processes",
+              "MySpaces",
               { type: "ProjectProcess", id: spaceId },
               { type: "AgentInstances", id: spaceId },
               { type: "Wiki", id: spaceId },
@@ -687,10 +689,6 @@ export const enhancedControlPlaneApi = controlPlaneApi.enhanceEndpoints({
       extraOptions: { retryUnauthorized: false },
     },
     spaceMembers: {
-      keepUnusedDataFor: 0,
-      providesTags: (_result, _error, { id }) => [{ type: "SpaceMembers", id }],
-    },
-    recentSpaceMembers: {
       keepUnusedDataFor: 0,
       providesTags: (_result, _error, { id }) => [{ type: "SpaceMembers", id }],
     },
@@ -1355,7 +1353,6 @@ export const {
   useRemovePowerpointTemplateMutation,
   useResolvePowerpointTemplateQuery,
   useSpaceMembersQuery,
-  useRecentSpaceMembersQuery,
   useSpaceMemberCandidatesQuery,
   useGrantMutation,
   useRevokeMutation,

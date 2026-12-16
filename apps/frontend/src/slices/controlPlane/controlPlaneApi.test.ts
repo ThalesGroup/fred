@@ -281,6 +281,7 @@ describe("generated control-plane client", () => {
         personal_owner: null,
         path: ["org-id"],
         roles: ["owner", "analyst"],
+        has_process: false,
       },
     ];
     fetch.mockImplementationOnce(

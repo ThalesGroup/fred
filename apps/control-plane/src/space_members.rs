@@ -28,23 +28,6 @@ struct Page {
     search: Option<String>,
 }
 
-#[derive(Deserialize, utoipa::IntoParams)]
-#[serde(deny_unknown_fields)]
-#[into_params(parameter_in = Query)]
-struct RecentQuery {
-    /// How many members, 1 to 20; 5 by default.
-    limit: Option<i64>,
-}
-
-/// Which members a roster read selects.
-#[derive(Clone, Copy)]
-enum Selection<'a> {
-    /// In subject order, after the cursor.
-    After(Option<&'a str>),
-    /// The latest to join, most recent first.
-    Recent(i64),
-}
-
 #[derive(Serialize, utoipa::ToSchema)]
 pub struct SpaceMember {
     pub user: UserSummary,
@@ -70,7 +53,6 @@ pub fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .routes(routes!(space_members))
         .routes(routes!(space_member_candidates))
-        .routes(routes!(recent_space_members))
         .routes(routes!(remove_space_member))
 }
 
@@ -212,43 +194,6 @@ pub async fn list(
     after: Option<&str>,
     candidates: bool,
 ) -> AppResult<SpaceMembers> {
-    roster(
-        pool,
-        directory,
-        caller,
-        id,
-        Selection::After(after),
-        candidates,
-    )
-    .await
-}
-
-/// The `limit` latest members to join the space, most recent first.
-pub async fn recent(
-    pool: &PgPool,
-    directory: &Directory<'_>,
-    caller: &str,
-    id: Uuid,
-    limit: i64,
-) -> AppResult<SpaceMembers> {
-    if !(1..=20).contains(&limit) {
-        return Err(AppError::Unprocessable("limit must be 1 to 20".into()));
-    }
-    roster(pool, directory, caller, id, Selection::Recent(limit), false).await
-}
-
-async fn roster(
-    pool: &PgPool,
-    directory: &Directory<'_>,
-    caller: &str,
-    id: Uuid,
-    selection: Selection<'_>,
-    candidates: bool,
-) -> AppResult<SpaceMembers> {
-    let after = match selection {
-        Selection::After(after) => after,
-        Selection::Recent(_) => None,
-    };
     if after.is_some_and(|value| !crate::domain::valid_subject(value)) {
         return Err(AppError::Unprocessable("invalid membership cursor".into()));
     }
@@ -263,11 +208,7 @@ async fn roster(
     ) {
         return Err(AppError::Unprocessable("team or project required".into()));
     }
-    let mut subjects: Vec<String> = if let Selection::Recent(limit) = selection {
-        // Every role implies `member`: its grant time is when the person joined.
-        sqlx::query_scalar("select subject from space_role_grant where space_id=$1 and role=$2 order by granted_at desc, subject limit $3")
-            .bind(id).bind(Role::Member.as_str()).bind(limit).fetch_all(&mut *tx).await?
-    } else if candidates {
+    let mut subjects: Vec<String> = if candidates {
         sqlx::query_scalar("select distinct subject from space_role_grant where space_id=$1 and role=any($2) and ($3::text is null or subject>$3) order by subject limit 51")
             .bind(space.parent_id)
             .bind(authorization::roles_granting(SpacePermission::Read))
@@ -276,7 +217,7 @@ async fn roster(
         sqlx::query_scalar("select distinct subject from space_role_grant where space_id=$1 and ($2::text is null or subject>$2) order by subject limit 51")
             .bind(id).bind(after).fetch_all(&mut *tx).await?
     };
-    let more = matches!(selection, Selection::After(_)) && subjects.len() > 50;
+    let more = subjects.len() > 50;
     subjects.truncate(50);
     let next_cursor = more.then(|| subjects.last().cloned()).flatten();
     let rows: Vec<(String, String, DateTime<Utc>)> = sqlx::query_as(
@@ -304,7 +245,7 @@ async fn roster(
     .await
     .map_err(|_| AppError::Unavailable("identity directory timeout".into()))??;
     authorize_roster(&mut *pool.acquire().await?, caller, id, candidates).await?;
-    let mut items: Vec<SpaceMember> = users
+    let items: Vec<SpaceMember> = users
         .into_iter()
         .map(|user| SpaceMember {
             roles: roles_of(&user.id),
@@ -316,13 +257,6 @@ async fn roster(
             user,
         })
         .collect();
-    if let Selection::Recent(_) = selection {
-        items.sort_by(|a, b| {
-            b.joined_at
-                .cmp(&a.joined_at)
-                .then(a.user.id.cmp(&b.user.id))
-        });
-    }
     Ok(SpaceMembers { items, next_cursor })
 }
 
@@ -347,33 +281,6 @@ async fn space_members(
             id,
             &page,
             false,
-        )
-        .await?,
-    ))
-}
-
-/// The latest members to join the space, most recent first, for every reader
-/// of its roster; the full roster stays paged by name.
-#[utoipa::path(
-    get, path = "/spaces/{id}/recent-members",
-    params(("id" = Uuid, Path), RecentQuery),
-    responses((status = 200, body = SpaceMembers), (status = 401, body = ErrorBody),
-        (status = 403, body = ErrorBody), (status = 404, body = ErrorBody),
-        (status = 409, body = ErrorBody), (status = 422, body = ErrorBody), (status = 503, body = ErrorBody))
-)]
-async fn recent_space_members(
-    State(s): State<AppState>,
-    AdmittedUser(user): AdmittedUser,
-    ApiPath(id): ApiPath<Uuid>,
-    ApiQuery(query): ApiQuery<RecentQuery>,
-) -> AppResult<Json<SpaceMembers>> {
-    Ok(Json(
-        recent(
-            &s.pool,
-            &organization_directory(&s)?,
-            &user.uid,
-            id,
-            query.limit.unwrap_or(5),
         )
         .await?,
     ))

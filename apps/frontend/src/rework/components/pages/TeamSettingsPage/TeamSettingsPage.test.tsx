@@ -13,7 +13,7 @@ const h = vi.hoisted(() => ({
   manage: true,
   read: false,
   settled: true,
-  process: { hasProcess: true as boolean | undefined, settled: true },
+  hasProcess: true,
   section: "members",
   grant: vi.fn(),
   revoke: vi.fn(),
@@ -35,12 +35,11 @@ vi.mock("@core/hooks/useSpaceAccess", () => ({
     settled: h.settled,
   }),
 }));
-vi.mock("@core/hooks/useProjectHasProcess", () => ({ useProjectHasProcess: () => h.process }));
 vi.mock("../../../../slices/controlPlane/controlPlaneApiEnhancements", () => ({
   useMySpacesQuery: () => ({
     currentData: h.spacesLoading
       ? undefined
-      : [{ id: "pilote", name: "Pilote", kind: h.kind, roles: ["member", "owner"] }],
+      : [{ id: "pilote", name: "Pilote", kind: h.kind, roles: ["member", "owner"], has_process: h.hasProcess }],
     isError: h.spacesError,
   }),
   useSpaceMembersQuery: (...args: unknown[]) => {
@@ -79,7 +78,7 @@ beforeEach(() => {
   h.manage = true;
   h.read = true;
   h.settled = true;
-  h.process = { hasProcess: true, settled: true };
+  h.hasProcess = true;
   h.section = "members";
   h.blocked = {};
   vi.clearAllMocks();
@@ -181,14 +180,11 @@ it.each([
   expect(h.grant).not.toHaveBeenCalled();
 });
 
-it("lands a reader of a project without a process on its agents, once that is known", async () => {
+it("lands a reader of a project without a process on its agents", async () => {
   h.kind = "project";
   h.read = true;
   h.manage = false;
-  h.process = { hasProcess: undefined, settled: false };
-  await render(true);
-  expect(container.textContent).toBe("common.loading");
-  h.process = { hasProcess: false, settled: true };
+  h.hasProcess = false;
   await render(true);
   expect(container.textContent).toBe("navigate:/team/pilote/agents");
 });

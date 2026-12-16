@@ -1229,15 +1229,6 @@ const injectedRtkApi = api.injectEndpoints({
         body: queryArg.teamParameters,
       }),
     }),
-    projectAgentTurns: build.query<ProjectAgentTurnsApiResponse, ProjectAgentTurnsApiArg>({
-      query: (queryArg) => ({
-        url: `/control-plane/v1/spaces/${queryArg.id}/agent-turns`,
-        params: {
-          since: queryArg.since,
-          until: queryArg.until,
-        },
-      }),
-    }),
     getTeamAvatar: build.query<GetTeamAvatarApiResponse, GetTeamAvatarApiArg>({
       query: (queryArg) => ({ url: `/control-plane/v1/spaces/${queryArg.id}/avatar` }),
     }),
@@ -1341,14 +1332,6 @@ const injectedRtkApi = api.injectEndpoints({
     }),
     teamProjects: build.query<TeamProjectsApiResponse, TeamProjectsApiArg>({
       query: (queryArg) => ({ url: `/control-plane/v1/spaces/${queryArg.id}/projects` }),
-    }),
-    recentSpaceMembers: build.query<RecentSpaceMembersApiResponse, RecentSpaceMembersApiArg>({
-      query: (queryArg) => ({
-        url: `/control-plane/v1/spaces/${queryArg.id}/recent-members`,
-        params: {
-          limit: queryArg.limit,
-        },
-      }),
     }),
     grant: build.mutation<GrantApiResponse, GrantApiArg>({
       query: (queryArg) => ({
@@ -3615,14 +3598,6 @@ export type UpdateTeamParametersApiArg = {
   id: string;
   teamParameters: TeamParameters;
 };
-export type ProjectAgentTurnsApiResponse = /** status 200 undefined */ AgentTurns[];
-export type ProjectAgentTurnsApiArg = {
-  id: string;
-  /** Inclusive start, rounded down to its UTC day; at most 366 days before `until`. */
-  since: string;
-  /** Exclusive end, rounded up to the next UTC midnight. */
-  until: string;
-};
 export type GetTeamAvatarApiResponse = /** status 200 undefined */ string;
 export type GetTeamAvatarApiArg = {
   id: string;
@@ -3720,12 +3695,6 @@ export type RemoveSpaceMemberApiArg = {
 export type TeamProjectsApiResponse = /** status 200 undefined */ ProjectCard[];
 export type TeamProjectsApiArg = {
   id: string;
-};
-export type RecentSpaceMembersApiResponse = /** status 200 undefined */ SpaceMembers;
-export type RecentSpaceMembersApiArg = {
-  id: string;
-  /** How many members, 1 to 20; 5 by default. */
-  limit?: number;
 };
 export type GrantApiResponse = unknown;
 export type GrantApiArg = {
@@ -6395,6 +6364,9 @@ export type CreatePersonalSpace = {
 };
 export type Role = "member" | "editor" | "owner" | "analyst" | "organization_admin" | "organization_observer";
 export type MySpace = Space & {
+  /** A project following a business process: its overview shows it and is its
+    landing page. Always false for other kinds. */
+  has_process: boolean;
   organization_id: string;
   /** Roles held directly on this space. */
   roles: Role[];
@@ -7335,13 +7307,6 @@ export type TeamParameters = {
   joining_mode?: TeamJoiningMode | null;
   name?: string | null;
   visibility?: TeamVisibility | null;
-};
-export type AgentTurns = {
-  agent_instance_id: string;
-  /** Current agent name, absent once the agent is deleted. */
-  display_name: string | null;
-  /** Turns that called a model in the period, delegated turns included. */
-  turns: number;
 };
 export type ConversationRetention = {
   /** NULL inherits; zero is immediate purge eligibility. */
@@ -9928,8 +9893,6 @@ export const {
   useCreateSpaceMutation,
   useDeleteSpaceMutation,
   useUpdateTeamParametersMutation,
-  useProjectAgentTurnsQuery,
-  useLazyProjectAgentTurnsQuery,
   useGetTeamAvatarQuery,
   useLazyGetTeamAvatarQuery,
   usePutTeamAvatarMutation,
@@ -9959,8 +9922,6 @@ export const {
   useRemoveSpaceMemberMutation,
   useTeamProjectsQuery,
   useLazyTeamProjectsQuery,
-  useRecentSpaceMembersQuery,
-  useLazyRecentSpaceMembersQuery,
   useGrantMutation,
   useRevokeMutation,
   useSummaryQuery,

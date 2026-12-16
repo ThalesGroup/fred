@@ -5696,32 +5696,47 @@ mod marketplace;
 #[path = "support/prompts.rs"]
 mod prompts;
 
-// Beyond the first alphabetical roster page, the latest to join still come first.
+// A project's listing says whether it follows a process, so the navigation knows its
+// landing page without reading the process.
 #[tokio::test]
 #[ignore = "needs Postgres: make test-integration"]
-async fn recent_members_start_with_the_latest_past_one_roster_page() {
+async fn memberships_tell_which_projects_follow_a_process() {
     let e = env().await;
-    let (org, team) = org_and_team(&e).await;
-    for index in 0..55 {
-        let user = format!("m{index:02}");
-        grant(&e, org.id, Role::Member, &user).await;
-        grant(&e, team.id, Role::Member, &user).await;
-    }
-    // The last to join is also the last by name.
-    grant(&e, org.id, Role::Member, "zzlatest").await;
-    grant(&e, team.id, Role::Member, "zzlatest").await;
-    let directory = control_plane::users::Directory::Local(&e.pool);
-    let page =
-        control_plane::space_members::list(&e.pool, &directory, "alice", team.id, None, false)
+    let (_, team) = org_and_team(&e).await;
+    let mut projects = Vec::new();
+    for name in ["With", "Without"] {
+        projects.push(
+            spaces::create_space(
+                &e.pool,
+                "alice",
+                SpaceKind::Project,
+                team.id,
+                name.into(),
+                "alice",
+            )
             .await
-            .unwrap();
-    assert_eq!(page.items.len(), 50);
-    assert!(page.items.iter().all(|m| m.user.id != "zzlatest"));
-    let latest = control_plane::space_members::recent(&e.pool, &directory, "m00", team.id, 3)
+            .unwrap(),
+        );
+    }
+    sqlx::query(
+        "insert into process_instance(space_id, applied_yaml, draft_yaml, status, created_by, language)
+         values ($1, 'x', 'x', 'running', 'alice', 'en')",
+    )
+        .bind(projects[0].id)
+        .execute(&e.pool)
         .await
         .unwrap();
-    let ids: Vec<&str> = latest.items.iter().map(|m| m.user.id.as_str()).collect();
-    assert_eq!(ids, ["zzlatest", "m54", "m53"]);
+    let listed = spaces::memberships(&e.pool, "alice").await.unwrap();
+    let has_process = |id| {
+        listed
+            .iter()
+            .find(|m| m.space.id == id)
+            .unwrap()
+            .has_process
+    };
+    assert!(has_process(projects[0].id));
+    assert!(!has_process(projects[1].id));
+    assert!(!has_process(team.id));
 }
 
 // The Nova path: an owner is a member of their team and governs its roster.
@@ -5754,18 +5769,6 @@ async fn owner_team_membership_governance() {
         [Role::Member, Role::Owner]
     );
     assert!(reads(&e, "alice", team.id).await);
-    // The latest to join come first, whatever their name, for any roster reader.
-    let latest = control_plane::space_members::recent(&e.pool, &directory, "bob", team.id, 1)
-        .await
-        .unwrap();
-    assert_eq!(latest.items.len(), 1);
-    assert_eq!(latest.items[0].user.id, "bob");
-    assert!(latest.next_cursor.is_none());
-    assert!(
-        control_plane::space_members::recent(&e.pool, &directory, "bob", team.id, 0)
-            .await
-            .is_err()
-    );
     // The organization's roster belongs to its owners and admins, not to every member.
     for (caller, allowed) in [
         ("governor", true),

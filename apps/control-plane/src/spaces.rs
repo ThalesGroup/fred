@@ -17,7 +17,7 @@
 //! commit, ordering content with revocation without serializing independent writers.
 //! Governance also protects cross-row placement and direct-role invariants.
 
-use std::time::Duration;
+use std::{collections::HashSet, time::Duration};
 
 use sqlx::{PgConnection, PgPool, Postgres, Transaction};
 use uuid::Uuid;
@@ -109,14 +109,25 @@ pub struct Membership {
     pub space: Space,
     /// Roles held directly on this space.
     pub roles: Vec<Role>,
+    /// A project following a business process: its overview shows it and is its landing page.
+    pub has_process: bool,
 }
 
 /// Display active spaces with direct roles; access checks remain separate.
 pub async fn memberships(pool: &PgPool, user: &str) -> AppResult<Vec<Membership>> {
-    let mut out: Vec<Membership> = authorization::memberships(pool, user)
-        .await?
+    let listed = authorization::memberships(pool, user).await?;
+    let ids: Vec<Uuid> = listed.iter().map(|(row, _)| row.id).collect();
+    let with_process: HashSet<Uuid> =
+        sqlx::query_scalar("select space_id from process_instance where space_id = any($1)")
+            .bind(&ids)
+            .fetch_all(pool)
+            .await?
+            .into_iter()
+            .collect();
+    let mut out: Vec<Membership> = listed
         .into_iter()
         .map(|(row, roles)| Membership {
+            has_process: with_process.contains(&row.id),
             space: row.into(),
             roles,
         })
