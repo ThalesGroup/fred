@@ -293,9 +293,11 @@ export function useManagedChat({
   });
   const [resumingAgentQuestionSessionId, setResumingAgentQuestionSessionId] = useState<string | null>(null);
   const hitlResumeOwnerRef = useRef<RuntimeAwaitingHumanEvent | null>(null);
-  const hitlResumePreparingRef = useRef<RuntimeAwaitingHumanEvent | null>(null);
   const waitResponseRef = useRef(false);
-  const submittedBatchKeysRef = useRef<Set<string>>(new Set());
+  // Keys of the prompts answered in this visit. An answer stays here until the
+  // loaded history records it, or until its resume fails without reaching the
+  // backend, so no older snapshot or replayed event can bring its card back.
+  const answeredHitlKeysRef = useRef<Set<string>>(new Set());
   const autoApprovalAttemptedRef = useRef(new Set<string>());
   const [hitlFreeText, setHitlFreeText] = useState("");
   // Identifies the HITL prompt that owns `hitlFreeText`. A resume can settle
@@ -649,7 +651,7 @@ export function useManagedChat({
   // ConversationThread's React.memo (#2221).
   const handleAwaitingHuman = useCallback(
     (event: RuntimeAwaitingHumanEvent) => {
-      if (submittedBatchKeysRef.current.has(hitlKey(event))) return;
+      if (answeredHitlKeysRef.current.has(hitlKey(event))) return;
       const current = pendingHitlsRef.current;
       const sameGroup = event.payload.stage === "agent_question" && lastHitlExchangeRef.current === event.exchange_id;
       if (sameGroup && current.some((candidate) => hitlKey(candidate) === hitlKey(event))) return;
@@ -658,7 +660,6 @@ export function useManagedChat({
           ? [...current, event]
           : [event];
       if (!sameGroup) {
-        submittedBatchKeysRef.current = new Set();
         hitlDraftsRef.current.clear();
         replaceStagedHitlAnswers(new Map());
       }
@@ -777,7 +778,10 @@ export function useManagedChat({
   // Live-turn indicator handed to useSessionHistory — its async closures need
   // the CURRENT streaming state at response-arrival time, not the render-time
   // value a plain boolean capture would freeze.
-  const isTurnActive = useCallback(() => waitResponseRef.current, []);
+  // A HITL resume counts from the answer on: `waitResponse` only turns true
+  // after its preflight and preparation, and a snapshot read meanwhile predates
+  // the answer.
+  const isTurnActive = useCallback(() => waitResponseRef.current || hitlResumeOwnerRef.current !== null, []);
   const getCurrentMessages = useCallback(() => latestMessagesRef.current, []);
 
   const handleModelChoiceDropped = useCallback(
@@ -810,10 +814,9 @@ export function useManagedChat({
     waitResponseRef.current = false;
     replacePendingHitls([]);
     hitlResumeOwnerRef.current = null;
-    hitlResumePreparingRef.current = null;
     setResumingAgentQuestionSessionId(null);
     lastHitlExchangeRef.current = null;
-    submittedBatchKeysRef.current = new Set();
+    answeredHitlKeysRef.current.clear();
     hitlDraftsRef.current.clear();
     replaceStagedHitlAnswers(new Map());
     setSelectedHitlKey(null);
@@ -882,12 +885,15 @@ export function useManagedChat({
     (msgs: ChatMessage[]) => {
       replaceAllMessages(msgs);
       hitlDraftOwnerRef.current += 1;
-      submittedBatchKeysRef.current = new Set();
       hitlDraftsRef.current.clear();
       replaceStagedHitlAnswers(new Map());
       setHitlFreeText("");
       setSelectedHitlKey(null);
-      const pending = reconstructPendingHitls(msgs);
+      const answered = answeredHitlKeysRef.current;
+      const stillOpen = reconstructPendingHitls(msgs);
+      const stillOpenKeys = new Set(stillOpen.map(hitlKey));
+      for (const key of answered) if (!stillOpenKeys.has(key)) answered.delete(key);
+      const pending = stillOpen.filter((event) => !answered.has(hitlKey(event)));
       const sid = msgs[0]?.session_id;
       if (sid && activeSessionIdRef.current === sid) setSessionAwaitingInput(sid, pending.length > 0);
       lastHitlExchangeRef.current = pending[0]?.exchange_id ?? null;
@@ -1343,7 +1349,6 @@ export function useManagedChat({
         // wipe text the user still needs to retry with; see useChatSse.ts.
         replacePendingHitls([]);
         lastHitlExchangeRef.current = null;
-        submittedBatchKeysRef.current = new Set();
         hitlDraftsRef.current.clear();
         replaceStagedHitlAnswers(new Map());
         setSelectedHitlKey(null);
@@ -1646,7 +1651,7 @@ export function useManagedChat({
 
   const handleHitlAnswer = useCallback(
     (answer: string | boolean | undefined, freeText?: string, skipped = false, rememberApproval = false) => {
-      if (executionDisabledRef.current || !pendingHitl || hitlResumeOwnerRef.current === pendingHitl) return;
+      if (executionDisabledRef.current || !pendingHitl || answeredHitlKeysRef.current.has(hitlKey(pendingHitl))) return;
       if (pendingHitl.payload.stage === "execution_interrupted") {
         // Not a HITL resume: the answer is a new turn that continues or restarts.
         const prompt = pendingHitl;
@@ -1680,8 +1685,8 @@ export function useManagedChat({
         return;
       }
       const prompt = pendingHitl;
+      answeredHitlKeysRef.current.add(hitlKey(prompt));
       hitlResumeOwnerRef.current = prompt;
-      hitlResumePreparingRef.current = prompt;
       if (prompt.payload.stage === "agent_question") setResumingAgentQuestionSessionId(prompt.session_id);
       const draftOwner = hitlDraftOwnerRef.current;
       const promptsBeforeResume = pendingHitlsRef.current;
@@ -1715,6 +1720,7 @@ export function useManagedChat({
       // sends, a bail that skipped the rollback, one rollback slot with several
       // owners). Nothing here accumulates, so there is nothing to unwind.
       const restoreIfStillWanted = () => {
+        answeredHitlKeysRef.current.delete(hitlKey(prompt));
         if (activeSessionIdRef.current !== prompt.session_id) return;
         const thread = latestMessagesRef.current;
         const last = thread.length > 0 ? thread[thread.length - 1] : undefined;
@@ -1733,7 +1739,6 @@ export function useManagedChat({
       const rememberTools =
         rememberApproval && prompt.payload.stage === "tool_approval" && answer === "proceed" && toolNames.length > 0;
       const onAccepted = () => {
-        if (hitlResumePreparingRef.current === prompt) hitlResumePreparingRef.current = null;
         if (rememberTools) {
           const saved = rememberToolApprovalGrants(
             { userId: KeyCloakService.GetUserId(), agentInstanceId, sessionId: prompt.session_id },
@@ -1769,7 +1774,6 @@ export function useManagedChat({
         .finally(() => {
           if (hitlResumeOwnerRef.current !== prompt) return;
           hitlResumeOwnerRef.current = null;
-          if (hitlResumePreparingRef.current === prompt) hitlResumePreparingRef.current = null;
           if (prompt.payload.stage === "agent_question") setResumingAgentQuestionSessionId(null);
         });
     },
@@ -1813,13 +1817,14 @@ export function useManagedChat({
       }
       const owner = prompts[0];
       hitlResumeOwnerRef.current = owner;
-      hitlResumePreparingRef.current = owner;
       setResumingAgentQuestionSessionId(owner.session_id);
       const submittedKeys = new Set(prompts.map(hitlKey));
-      submittedBatchKeysRef.current = submittedKeys;
+      for (const key of submittedKeys) answeredHitlKeysRef.current.add(key);
+      const withdrawAnswers = () => {
+        for (const key of submittedKeys) answeredHitlKeysRef.current.delete(key);
+      };
       let cleared = false;
       const clearAcceptedBatch = () => {
-        if (hitlResumePreparingRef.current === owner) hitlResumePreparingRef.current = null;
         if (cleared) return;
         cleared = true;
         if (activeSessionIdRef.current !== owner.session_id) return;
@@ -1840,19 +1845,18 @@ export function useManagedChat({
       void sendHitlResume(owner, undefined, undefined, runtimeContext, turnOptions, false, clearAcceptedBatch, answers)
         .then((accepted) => {
           if (!accepted) {
-            if (submittedBatchKeysRef.current === submittedKeys) submittedBatchKeysRef.current = new Set();
+            withdrawAnswers();
             return;
           }
           clearAcceptedBatch();
         })
         .catch((error) => {
           console.error("[useManagedChat] HITL batch resume failed", error);
-          if (submittedBatchKeysRef.current === submittedKeys) submittedBatchKeysRef.current = new Set();
+          withdrawAnswers();
         })
         .finally(() => {
           if (hitlResumeOwnerRef.current !== owner) return;
           hitlResumeOwnerRef.current = null;
-          if (hitlResumePreparingRef.current === owner) hitlResumePreparingRef.current = null;
           setResumingAgentQuestionSessionId(null);
         });
     },
@@ -1901,7 +1905,7 @@ export function useManagedChat({
     if (!sessionId) void prepareChatControls(null).catch(() => {});
     replacePendingHitls([]);
     lastHitlExchangeRef.current = null;
-    submittedBatchKeysRef.current = new Set();
+    answeredHitlKeysRef.current.clear();
     hitlDraftsRef.current.clear();
     replaceStagedHitlAnswers(new Map());
     setSelectedHitlKey(null);

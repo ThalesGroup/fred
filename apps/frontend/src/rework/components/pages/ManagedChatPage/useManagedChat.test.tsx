@@ -219,6 +219,8 @@ let historyToLoad: { sessionId: string; messages: ChatMessage[] } | undefined;
 // Select before mounting: race cases exercise the actual authenticated fetch;
 // other composer tests keep their controlled history fixture.
 let useRealSessionHistory = false;
+type SessionHistoryArgs = Parameters<typeof import("./useSessionHistory").useSessionHistory>[0];
+let capturedHistoryArgs: SessionHistoryArgs | undefined;
 vi.mock("./useSessionHistory", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./useSessionHistory")>();
   function useMockSessionHistory({ sessionId, onLoaded }: Parameters<typeof actual.useSessionHistory>[0]) {
@@ -229,6 +231,7 @@ vi.mock("./useSessionHistory", async (importOriginal) => {
   }
   return {
     useSessionHistory: (args: Parameters<typeof actual.useSessionHistory>[0]) => {
+      capturedHistoryArgs = args;
       const useHistory = useRealSessionHistory ? actual.useSessionHistory : useMockSessionHistory;
       return useHistory(args);
     },
@@ -969,6 +972,7 @@ describe("useManagedChat — session write reliability", () => {
     capturedIsTurnCurrent = undefined;
     capturedOnError = undefined;
     capturedOnAwaitingHuman = undefined;
+    capturedHistoryArgs = undefined;
   });
 
   afterEach(async () => {
@@ -3399,6 +3403,93 @@ describe("useManagedChat — session write reliability", () => {
     );
     expect(latest.pendingHitl).toEqual(awaitingHumanEvent);
     expect(latest.hitlFreeText).toBe("  complete answer 🙂  ");
+  });
+
+  describe("an answered prompt and an older history snapshot", () => {
+    const hitlRequest = {
+      session_id: "session-1",
+      exchange_id: "exch-1",
+      rank: 1,
+      timestamp: "2026-12-17T10:00:00Z",
+      role: "assistant",
+      channel: "hitl_request",
+      parts: [
+        {
+          type: "hitl_request",
+          question: "Extract requirements?",
+          stage: "tool_approval",
+          choices: [
+            { id: "proceed", label: "Accept" },
+            { id: "cancel", label: "Refuse" },
+          ],
+          interrupt_id: "interrupt-a",
+          occurrence_id: "call-1",
+          resume_status: "pending",
+        },
+      ],
+    } as unknown as ChatMessage;
+    const hitlResponse = {
+      ...hitlRequest,
+      rank: 2,
+      role: "user",
+      channel: "hitl_response",
+      parts: [{ type: "hitl_response", choice_id: "cancel", occurrence_id: "call-1" }],
+    } as unknown as ChatMessage;
+    // What a focus refetch returns when it was read before the answer landed.
+    const beforeAnswer = [hitlRequest];
+    const loadSnapshot = (messages: ChatMessage[]) => {
+      act(() => capturedHistoryArgs?.onLoaded(messages));
+      rerender();
+    };
+
+    it("does not bring the card back while the resume prepares, nor send the answer twice", async () => {
+      let resolveResume: (reached: boolean) => void = () => {};
+      sendHitlResumeMock.mockImplementationOnce(() => new Promise<boolean>((resolve) => (resolveResume = resolve)));
+      mount();
+      bindSession("session-1");
+      loadSnapshot(beforeAnswer);
+      expect(latest.pendingHitl?.payload.occurrence_id).toBe("call-1");
+
+      // Two clicks from the same render: the second must not abort the first resume.
+      const answer = latest.handleHitlAnswer;
+      act(() => {
+        answer("cancel");
+        answer("cancel");
+      });
+      rerender();
+      expect(latest.pendingHitl).toBeNull();
+      // `waitResponse` is still false here: the preflight and preparation have not finished.
+      expect(capturedHistoryArgs?.isTurnActive()).toBe(true);
+
+      loadSnapshot(beforeAnswer);
+      expect(latest.pendingHitl).toBeNull();
+      act(() => latest.handleHitlAnswer("cancel"));
+      expect(sendHitlResumeMock).toHaveBeenCalledOnce();
+
+      await act(async () => {
+        resolveResume(true);
+        await Promise.resolve();
+      });
+      rerender();
+      expect(capturedHistoryArgs?.isTurnActive()).toBe(false);
+      // A snapshot read before the answer can still land after the stream ends.
+      loadSnapshot(beforeAnswer);
+      expect(latest.pendingHitl).toBeNull();
+      loadSnapshot([hitlRequest, hitlResponse]);
+      expect(latest.pendingHitl).toBeNull();
+      expect(sendHitlResumeMock).toHaveBeenCalledOnce();
+    });
+
+    it("offers the card again when the resume never reached the backend", async () => {
+      sendHitlResumeMock.mockResolvedValueOnce(false);
+      mount();
+      bindSession("session-1");
+      loadSnapshot(beforeAnswer);
+
+      await act(async () => latest.handleHitlAnswer("cancel"));
+      loadSnapshot(beforeAnswer);
+      expect(latest.pendingHitl?.payload.occurrence_id).toBe("call-1");
+    });
   });
 
   it("does not resurrect the prompt over a new turn started in the same session", async () => {
