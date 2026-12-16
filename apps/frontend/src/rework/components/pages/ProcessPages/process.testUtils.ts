@@ -147,16 +147,17 @@ export const DEMO_AGENTS: Record<string, ResolvedProcessAgent> = {
 };
 
 type WorkState = ProcessViewState["work"][string];
-const leaf = (status: WorkState["status"]): WorkState => ({
+const leaf = (status: WorkState["status"], lockedBy: string[] = []): WorkState => ({
   status,
   after: [],
+  locked_by: lockedBy,
   done: 0,
   total: 0,
   actions: [],
   inputs: [],
 });
-const parent = (status: WorkState["status"], done: number, total: number): WorkState => ({
-  ...leaf(status),
+const parent = (status: WorkState["status"], done: number, total: number, lockedBy: string[] = []): WorkState => ({
+  ...leaf(status, lockedBy),
   done,
   total,
 });
@@ -202,17 +203,17 @@ export const DEMO_VIEW_STATE: ProcessViewState = {
     },
     chiffrage: { ...parent("done", 1, 1) },
     bpu: { ...leaf("done"), actions: ["reopen_activity"] },
-    depot: { ...parent("todo", 0, 3) },
+    depot: { ...parent("todo", 0, 3, ["revue_offre"]) },
     verifier_ccap: {
-      ...leaf("todo"),
+      ...leaf("todo", ["revue_offre"]),
       inputs: [{ reference: "expected:dce", available: false, document_id: null }],
     },
     relire: {
-      ...leaf("todo"),
+      ...leaf("todo", ["revue_offre"]),
       inputs: [{ reference: "deliverable:note_juridique", available: false, document_id: null }],
     },
     deposer: {
-      ...leaf("todo"),
+      ...leaf("todo", ["revue_offre"]),
       inputs: [
         { reference: "deliverable:memoire", available: false, document_id: null },
         { reference: "deliverable:offre_financiere", available: true, document_id: "doc-2" },
@@ -259,4 +260,34 @@ checkpoints:
   - { key: go, name: Go, needs: [qualify], by: lead }
   - { key: bko, name: Bid kick-off, needs: [baseline], by: lead }
   - { key: bbr, name: Bid review, needs: [define], by: lead }
+`;
+
+// Checkpoints between activities: two in the phase, one inside an activity whose own
+// activities run in parallel before it.
+export const NESTED_CHECKPOINTS_EXAMPLE_YAML = `schema: 2
+key: bid
+name: Bid
+roles:
+  - { key: board, name: Board }
+phases:
+  - key: prepare_bid
+    name: Prepare Bid
+    activities:
+      - { key: response_strategy, name: Stratégie de réponse }
+      - key: write_offer
+        name: Rédaction de l'offre
+        needs: [bko]
+        activities:
+          - { key: technical, name: Offre technique }
+          - { key: pricing, name: Offre financière }
+          - { key: review, name: Relecture croisée, needs: [qa] }
+        checkpoints:
+          - { key: qa, name: QA, needs: [technical, pricing] }
+      - key: finalize
+        name: Finaliser et déposer
+        needs: [bbr]
+        deliverables: [{ key: offer, name: Offre déposée }]
+    checkpoints:
+      - { key: bko, name: BKO — Bid Kick-Off, by: [board], needs: [response_strategy] }
+      - { key: bbr, name: BBR — Bid Board Review, needs: [write_offer], deliverables: [{ key: bbr_minutes, name: BBR minutes }] }
 `;

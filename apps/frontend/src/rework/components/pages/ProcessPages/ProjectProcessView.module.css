@@ -147,11 +147,12 @@
   font: var(--font-title-medium);
 }
 
-/* Left to right; scrolls horizontally when the process is wider than the page. */
+/* Left to right, with room around the graph; scrolls horizontally when the process
+   is wider than the page. */
 .strip {
   display: flex;
   align-items: center;
-  padding-bottom: var(--spacing-xs);
+  padding: var(--spacing-2xl) var(--spacing-xl);
   overflow-x: auto;
   /* Hidden until the pointer is over the strip or it holds the focus. */
   scrollbar-color: transparent transparent;
@@ -163,86 +164,23 @@
   scrollbar-color: var(--outline-variant) transparent;
 }
 
-.column {
-  display: flex;
-  flex: none;
-  flex-direction: column;
-  gap: var(--spacing-xs);
-}
-
-.connector {
-  flex: none;
-  background-color: var(--outline-variant);
-  width: var(--spacing-l);
-  height: 1px;
-}
-
-/* The links on either side of a checkpoint diamond are half as long. */
-.connectorShort {
-  width: var(--spacing-s);
-}
-
-/* A phase card followed by its checkpoint, on one line of its column. */
-.slot {
-  display: flex;
-  align-items: center;
-}
-
-/* Stretches a parallel phase's link to the column's right edge. */
-.fill {
-  flex: 1;
-}
-
-/* Parallel steps: a bar on each side of the column joins their links, from the first
-   step's middle to the last one's, so they fan out from the previous step and
-   converge on the next. Each slot draws its share, across the column's gap too. */
-.parallel {
-  position: relative;
-}
-
-.parallel::before,
-.parallel::after {
-  position: absolute;
-  top: calc(var(--spacing-xs) / -2);
-  bottom: calc(var(--spacing-xs) / -2);
-  background-color: var(--outline-variant);
-  width: 1px;
-  content: "";
-}
-
-.parallel::before {
-  left: 0;
-}
-
-.parallel::after {
-  right: 0;
-}
-
-.parallel:first-child::before,
-.parallel:first-child::after {
-  top: 50%;
-}
-
-.parallel:last-child::before,
-.parallel:last-child::after {
-  bottom: 50%;
-}
-
-/* A checkpoint: one card holding its diamond and its short name. The empty first row
-   matches the name's row, so the diamond stays on the line of the links. */
+/* A checkpoint, between phases or between activities: one card holding its diamond
+   and its short name. The empty first row matches the name's row, so the diamond stays
+   on the line of the links. */
 .checkpointNode {
   display: grid;
   grid-template-rows: 1fr auto 1fr;
   flex: none;
   justify-items: center;
-  gap: var(--spacing-3xs);
+  gap: var(--spacing-2xs);
   cursor: pointer;
   border: none;
   border-radius: var(--radius-s);
   background: none;
   padding: var(--spacing-3xs) 0;
+  min-width: var(--spacing-3xl);
   max-width: 120px;
-  color: var(--on-surface-retreat);
+  color: var(--on-surface);
 }
 
 .checkpointNode:hover {
@@ -269,6 +207,21 @@
   content: "";
 }
 
+/* The selected checkpoint: a ring around its diamond, a little away from it. */
+.checkpointNode.selected {
+  box-shadow: none;
+}
+
+.checkpointNode.selected .checkpointMark > * {
+  outline: 2px solid var(--primary);
+  outline-offset: var(--spacing-2xs);
+}
+
+/* The ring stands clear of the links. */
+.checkpointNode.selected .checkpointMark {
+  gap: var(--spacing-xs);
+}
+
 .checkpointName {
   grid-row: 3;
   align-self: start;
@@ -276,55 +229,40 @@
   padding-inline: var(--spacing-2xs);
   max-width: 100%;
   overflow: hidden;
-  font: var(--font-label-small);
+  font: var(--font-label-medium);
   text-align: center;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-/* A locked phase: a small lock where its status would be. */
-.lock {
-  display: flex;
-  color: var(--on-surface-retreat);
-}
-
-/* A phase card, without a fill: its head selects the phase, its activities' small
-   cards follow. It widens for activities side by side, never narrower than a card
-   without any. */
+/* A phase card, without a fill, as wide as its content: its head selects the phase,
+   its own flow of activities follows. */
 .phaseCard {
   display: flex;
   position: relative;
+  flex: none;
   flex-direction: column;
-  gap: var(--spacing-xs);
+  gap: var(--spacing-s);
   box-sizing: border-box;
   border: 1px solid var(--outline-muted);
   border-radius: var(--radius-m);
   isolation: isolate;
-  padding: var(--spacing-xs) var(--spacing-s);
-  width: max-content;
-  min-width: 200px;
-  max-width: 320px;
+  padding: var(--spacing-s) var(--spacing-m);
   color: var(--on-surface);
 }
 
 .phaseMain {
   display: flex;
   flex-direction: column;
-  gap: var(--spacing-xs);
+  gap: var(--spacing-s);
   cursor: pointer;
-  /* A long phase name is cut, never widening the card. */
-  contain: inline-size;
   border: none;
   background: none;
   padding: 0;
-  min-width: 0;
   color: inherit;
   text-align: left;
 }
 
-/* The phase button's hit area, state layer and focus ring span the whole card, its
-   padding included. Its activities' cards sit above it: hovering one lights that
-   card only, the one a click would select. */
 .phaseMain::before {
   position: absolute;
   z-index: -1;
@@ -396,13 +334,18 @@
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: var(--spacing-xs);
+  gap: var(--spacing-s);
+}
+
+.cardKicker {
+  color: var(--on-surface-retreat);
+  font: var(--font-label-medium-emphasized);
+  text-transform: uppercase;
+  white-space: nowrap;
 }
 
 .cardName {
-  overflow: hidden;
-  font: var(--font-label-large);
-  text-overflow: ellipsis;
+  font: var(--font-title-medium);
   white-space: nowrap;
 }
 

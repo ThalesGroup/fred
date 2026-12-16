@@ -43,16 +43,18 @@ export interface ProcessDeliverable {
   description?: string;
 }
 
-/** A decision point of its own between phases: a committee decides Go, Go with
- *  conditions or No-Go, usually once its phases are done but at any time. The phases
- *  after it stay locked until a Go. */
+/** A decision point of its own, between phases or, inside a phase or an activity,
+ *  between its activities: a committee decides Go, Go with conditions or No-Go,
+ *  usually once the work it decides on is done but at any time. The work after it
+ *  stays locked until a Go. */
 export interface ProcessCheckpoint {
   key: string;
   name: string;
   description?: string;
   /** Markdown: how the committee prepares and decides. */
   guidance?: string;
-  /** The phases whose work it decides on. */
+  /** The work it decides on: phases for a checkpoint between phases, else the
+   *  activities beside it. */
   needs: string[];
   /** Decider roles; empty means any writer of the project. One role or a list in the YAML. */
   by: string[];
@@ -74,8 +76,9 @@ export interface ProcessWork {
   description?: string;
   /** Markdown: the full know-how an agent and a person read before working. */
   guidance?: string;
-  /** A phase: the phases and checkpoints before it. An activity: the activities beside
-   *  it that come first, an order to follow, never a lock. */
+  /** A phase: the phases and checkpoints before it. An activity: the activities and
+   *  checkpoints beside it that come first; an activity is an order to follow, a
+   *  checkpoint locks it until a Go. */
   needs: string[];
   /** Role key accountable for the work. */
   owner?: string;
@@ -90,6 +93,8 @@ export interface ProcessWork {
   updates: string[];
   /** Two levels at most under a phase. */
   activities: ProcessActivity[];
+  /** Checkpoints between its activities; none without activities. */
+  checkpoints: ProcessCheckpoint[];
 }
 
 export interface ProcessActivity extends ProcessWork {
@@ -172,6 +177,7 @@ function toWork(item: Record<string, unknown>, key: string, name: string): Proce
     deliverables: toDeliverables(item.deliverables),
     updates: asTexts(item.updates),
     activities: asList(item.activities).map(toActivity),
+    checkpoints: asList(item.checkpoints).map(toCheckpoint),
   };
 }
 
@@ -263,10 +269,15 @@ export type ProcessStep =
   | { kind: "phase"; key: string; phase: ProcessPhase }
   | { kind: "checkpoint"; key: string; checkpoint: ProcessCheckpoint };
 
+/** A step of a phase's or an activity's own flow: an activity, or a checkpoint between activities. */
+export type ProcessActivityStep =
+  | { kind: "activity"; key: string; activity: ProcessActivity }
+  | { kind: "checkpoint"; key: string; checkpoint: ProcessCheckpoint };
+
 /**
  * Items in layers: each one layer after the furthest item it needs among them. Unknown
- * needs and cycles are ignored (the server reports them). Columns of the flow, rows of
- * a phase's activities.
+ * needs and cycles are ignored (the server reports them). The columns of a flow, at
+ * every level: the process's phases, a phase's or an activity's activities.
  */
 export function layered<T extends { key: string }>(items: T[], needsOf: (item: T) => string[]): T[][] {
   const byKey = new Map(items.map((item) => [item.key, item]));
@@ -303,6 +314,15 @@ export function flowColumns(definition: ProcessDefinition): ProcessStep[][] {
   return layered(steps, (step) => (step.kind === "phase" ? step.phase.needs : step.checkpoint.needs));
 }
 
+/** A phase's or an activity's activities and checkpoints in columns, as `flowColumns` lays the phases. */
+export function activityColumns(work: ProcessWork): ProcessActivityStep[][] {
+  const steps: ProcessActivityStep[] = [
+    ...work.activities.map((activity) => ({ kind: "activity" as const, key: activity.key, activity })),
+    ...work.checkpoints.map((checkpoint) => ({ kind: "checkpoint" as const, key: checkpoint.key, checkpoint })),
+  ];
+  return layered(steps, (step) => (step.kind === "activity" ? step.activity.needs : step.checkpoint.needs));
+}
+
 /** A phase or an activity in its place in the process. */
 export interface ProcessWorkItem {
   work: ProcessWork;
@@ -337,6 +357,26 @@ export function workItems(definition: ProcessDefinition): ProcessWorkItem[] {
   definition.phases.forEach((phase, index) => visit(phase, `${index + 1}`, phase, [], true));
   return items;
 }
+
+/** A checkpoint and the work holding it, the phase first; empty between phases. */
+export interface ProcessCheckpointItem {
+  checkpoint: ProcessCheckpoint;
+  path: ProcessWork[];
+}
+
+/** Every checkpoint: between phases first, then inside the work in process order, as the server lists them. */
+export function checkpointItems(definition: ProcessDefinition): ProcessCheckpointItem[] {
+  return [
+    ...definition.checkpoints.map((checkpoint) => ({ checkpoint, path: [] })),
+    ...workItems(definition).flatMap(({ work, ancestors }) =>
+      work.checkpoints.map((checkpoint) => ({ checkpoint, path: [...ancestors, work] })),
+    ),
+  ];
+}
+
+/** Every checkpoint, whatever its level, in the order of `checkpointItems`. */
+export const allCheckpoints = (definition: ProcessDefinition): ProcessCheckpoint[] =>
+  checkpointItems(definition).map((item) => item.checkpoint);
 
 /** Resolves an activity's agent ref: from the given directory, else a `process/` entry of the YAML. */
 export function resolveAgent(

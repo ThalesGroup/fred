@@ -136,7 +136,11 @@ export interface ProcessViewState {
       status: ProcessWorkStatus;
       /** The numbers of the activities beside it it comes after: an order, never a lock. */
       after: string[];
-      /** Required activities done or skipped, over required activities; 0 and 0 for a leaf. */
+      /** Checkpoints not decided Go it is behind, between phases or between activities:
+       *  while any is listed it is locked with all the work below it. */
+      locked_by: string[];
+      /** Required activities done or skipped and checkpoints decided, over both; 0 and 0
+       *  for a leaf. */
       done: number;
       total: number;
       /** What any writer can do on a leaf now; `start_activity` is sent by opening its

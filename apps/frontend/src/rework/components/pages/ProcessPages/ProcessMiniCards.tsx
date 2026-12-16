@@ -1,16 +1,21 @@
 // Copyright Thales 2026
 // SPDX-License-Identifier: Apache-2.0
 
-// The activities of a phase card in the flow, as small cards: number, name and status,
-// nothing more. Activities that come after others (`needs`) stand below them, joined by
-// a short link; those of one row run in parallel. An activity holding activities shows
-// them inside its own card, drawn by this same component. A card selects its activity;
-// a long name is cut short on the card, and the button's name reads it in full with
-// the number and status.
+// What a phase card holds on the band, drawn as the band draws the phases: its
+// activities as cards, left to right in their order, parallel ones stacked, and the
+// checkpoints between them as diamonds on the links. An activity card reads its number
+// above its name, its status at the end; an activity holding activities shows its
+// status on its number's line, then its own activities drawn by this same component.
+// A card selects its activity; the button's name reads its number, name and status.
 
+import type { ReactNode } from "react";
+import { useTranslation } from "react-i18next";
 import Icon from "@shared/atoms/Icon/Icon";
+import StatusBadge, { type StatusBadgeTone } from "@shared/atoms/StatusBadge/StatusBadge";
+import { Tooltip } from "@shared/atoms/Tooltip/Tooltip";
 import type { IconType } from "@shared/utils/Type";
-import { layered, type ProcessActivity } from "./processYaml";
+import { ProcessFlow } from "./ProcessFlow";
+import { activityColumns, isLeaf, type ProcessActivity, type ProcessCheckpoint, type ProcessWork } from "./processYaml";
 import type { ProcessWorkStatus } from "./processTypes";
 import styles from "./ProcessMiniCards.module.css";
 
@@ -20,53 +25,106 @@ const STATUS_ICONS: Record<ProcessWorkStatus, IconType> = {
   done: "check_circle",
   skipped: "do_not_disturb_on",
 };
+/** On the band, work still to do stands out. */
+const BAND_TONES: Record<ProcessWorkStatus, StatusBadgeTone> = {
+  todo: "primary",
+  in_progress: "info",
+  done: "success",
+  skipped: "neutral",
+};
+
+/** A small lock where a status would be; the decision it waits for in its name and tooltip. */
+export function ProcessLock({ label }: { label: string }) {
+  return (
+    <Tooltip text={label} asChild>
+      <span className={styles.lock} role="img" aria-label={label}>
+        <Icon category="outlined" type="lock" />
+      </span>
+    </Tooltip>
+  );
+}
+
+/** The status of a card holding work, on its head line: a lock while locked. */
+export function ProcessWorkBadge({ status, label, lock }: { status: ProcessWorkStatus; label: string; lock?: string }) {
+  return lock ? <ProcessLock label={lock} /> : <StatusBadge label={label} tone={BAND_TONES[status]} />;
+}
 
 export interface ProcessMiniCardsProps {
-  activities: ProcessActivity[];
+  /** The phase or activity whose activities and checkpoints are drawn. */
+  work: ProcessWork;
   numberOf: (key: string) => string | undefined;
   statusOf: (key: string) => ProcessWorkStatus;
-  statusLabel: (status: ProcessWorkStatus) => string;
+  /** What a card says when a checkpoint locks it, and not already the card around it. */
+  lockOf: (key: string) => string | undefined;
   selected: string;
   onSelect: (key: string) => void;
+  /** A checkpoint's diamond, drawn as between phases. */
+  renderCheckpoint: (checkpoint: ProcessCheckpoint) => ReactNode;
 }
 
 export function ProcessMiniCards(props: ProcessMiniCardsProps) {
-  const { activities, numberOf, statusOf, statusLabel, selected, onSelect } = props;
+  const { work, numberOf, statusOf, lockOf, selected, onSelect, renderCheckpoint } = props;
+  const { t } = useTranslation();
+
+  const renderCard = (activity: ProcessActivity) => {
+    const status = statusOf(activity.key);
+    const statusLabel = t(`rework.processes.activityStatus.${status}`);
+    const number = numberOf(activity.key) ?? "";
+    const lock = lockOf(activity.key);
+    const label = t("rework.processes.editor.activityNumber", { number });
+    const parent = !isLeaf(activity);
+    return (
+      <div
+        className={[styles.card, parent && styles.parent, selected === activity.key && styles.selected]
+          .filter(Boolean)
+          .join(" ")}
+        data-status={status}
+      >
+        <button
+          type="button"
+          className={styles.head}
+          aria-pressed={selected === activity.key}
+          aria-label={`${number} ${activity.name}, ${lock ?? statusLabel}`}
+          onClick={() => onSelect(activity.key)}
+        >
+          {parent ? (
+            <>
+              <span className={styles.labelLine}>
+                <span className={styles.label}>{label}</span>
+                <ProcessWorkBadge status={status} label={statusLabel} lock={lock} />
+              </span>
+              <span className={styles.title}>{activity.name}</span>
+            </>
+          ) : (
+            <>
+              <span className={styles.label}>{label}</span>
+              <span className={styles.titleLine}>
+                <span className={styles.title}>{activity.name}</span>
+                {lock ? (
+                  <ProcessLock label={lock} />
+                ) : (
+                  <span className={styles.icon} aria-hidden="true">
+                    <Icon category="outlined" type={STATUS_ICONS[status]} />
+                  </span>
+                )}
+              </span>
+            </>
+          )}
+        </button>
+        {parent && <ProcessMiniCards {...props} work={activity} />}
+      </div>
+    );
+  };
+
   return (
-    <div className={styles.flow}>
-      {layered(activities, (activity) => activity.needs).map((row, index) => (
-        <div key={row[0].key} className={styles.step}>
-          {index > 0 && <span className={styles.link} aria-hidden="true" />}
-          <div className={styles.row}>
-            {row.map((activity) => {
-              const status = statusOf(activity.key);
-              const number = numberOf(activity.key) ?? "";
-              return (
-                <div
-                  key={activity.key}
-                  className={`${styles.card} ${selected === activity.key ? styles.selected : ""}`}
-                  data-status={status}
-                >
-                  <button
-                    type="button"
-                    className={styles.head}
-                    aria-pressed={selected === activity.key}
-                    aria-label={`${number} ${activity.name}, ${statusLabel(status)}`}
-                    onClick={() => onSelect(activity.key)}
-                  >
-                    <span className={styles.number}>{number}</span>
-                    <span className={styles.name}>{activity.name}</span>
-                    <span className={styles.icon} aria-hidden="true">
-                      <Icon category="outlined" type={STATUS_ICONS[status]} />
-                    </span>
-                  </button>
-                  {activity.activities.length > 0 && <ProcessMiniCards {...props} activities={activity.activities} />}
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      ))}
-    </div>
+    <ProcessFlow
+      columns={activityColumns(work).map((column) =>
+        column.map((step) =>
+          step.kind === "activity"
+            ? { key: step.key, node: renderCard(step.activity) }
+            : { key: step.key, node: renderCheckpoint(step.checkpoint), checkpoint: true },
+        ),
+      )}
+    />
   );
 }

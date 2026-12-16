@@ -1,0 +1,78 @@
+/*
+ * Copyright Thales 2026
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/* Left to right, at every level. The lines and the space between the items let the
+   pointer through to the card holding the flow: hovering or clicking there is hovering
+   or clicking that card. */
+.flow {
+  display: flex;
+  flex: none;
+  align-items: center;
+  pointer-events: none;
+}
+
+.column {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: var(--spacing-xs);
+}
+
+.slot {
+  display: flex;
+  position: relative;
+  align-items: center;
+}
+
+.slot > :not(.stub) {
+  pointer-events: auto;
+}
+
+.link {
+  flex: none;
+  background-color: var(--outline-variant);
+  width: var(--spacing-m);
+  height: 1px;
+}
+
+/* Beside a column of diamonds: their card carries the link on up to the diamond. */
+.short {
+  width: var(--spacing-s);
+}
+
+/* A parallel item's own link, stretched to its column's bar. */
+.stub {
+  flex: 1 0 var(--spacing-s);
+}
+
+/* The bars joining parallel items, from the first item's middle to the last one's.
+   Each slot draws its share, across the column's gap too. */
+.joinStart::before,
+.joinEnd::after {
+  position: absolute;
+  top: calc(var(--spacing-xs) / -2);
+  bottom: calc(var(--spacing-xs) / -2);
+  background-color: var(--outline-variant);
+  width: 1px;
+  content: "";
+}
+
+.joinStart::before {
+  left: 0;
+}
+
+.joinEnd::after {
+  right: 0;
+}
+
+.slot:first-child::before,
+.slot:first-child::after {
+  top: 50%;
+}
+
+.slot:last-child::before,
+.slot:last-child::after {
+  bottom: 50%;
+}

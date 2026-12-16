@@ -2,9 +2,11 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from "vitest";
-import { NESTED_EXAMPLE_YAML, SPEC_EXAMPLE_YAML } from "./process.testUtils";
+import { NESTED_CHECKPOINTS_EXAMPLE_YAML, NESTED_EXAMPLE_YAML, SPEC_EXAMPLE_YAML } from "./process.testUtils";
 import {
+  activityColumns,
   applyProcessEdit,
+  checkpointItems,
   flowColumns,
   parseProcessYaml,
   addCheckpoint,
@@ -101,6 +103,43 @@ describe("flowColumns", () => {
   it("puts a checkpoint where its phases converge, and parallel steps in one column", () => {
     const columns = flowColumns(definitionOf(SPEC_EXAMPLE_YAML)).map((column) => column.map((item) => item.key));
     expect(columns).toEqual([["qualification"], ["go_no_go"], ["memoire", "chiffrage"], ["revue_offre"], ["depot"]]);
+  });
+});
+
+describe("checkpoints between activities", () => {
+  it("reads them on a phase and an activity, and lists them all with the work holding them", () => {
+    const definition = definitionOf(NESTED_CHECKPOINTS_EXAMPLE_YAML);
+    const [phase] = definition.phases;
+    expect(definition.checkpoints).toEqual([]);
+    expect(phase.checkpoints.map((item) => item.key)).toEqual(["bko", "bbr"]);
+    expect(phase.checkpoints[0]).toMatchObject({ by: ["board"], needs: ["response_strategy"] });
+    expect(phase.checkpoints[1].deliverables.map((item) => item.key)).toEqual(["bbr_minutes"]);
+    expect(phase.activities[1].checkpoints.map((item) => item.key)).toEqual(["qa"]);
+    // An activity may come after a checkpoint beside it.
+    expect(phase.activities[2].needs).toEqual(["bbr"]);
+    expect(phase.activities[0].checkpoints).toEqual([]);
+    // Between phases first, then in process order, each with its path, the phase first.
+    expect(checkpointItems(definition).map((item) => [item.checkpoint.key, item.path.map((work) => work.key)])).toEqual(
+      [
+        ["bko", ["prepare_bid"]],
+        ["bbr", ["prepare_bid"]],
+        ["qa", ["prepare_bid", "write_offer"]],
+      ],
+    );
+    expect(checkpointItems(definitionOf(SPEC_EXAMPLE_YAML)).map((item) => item.path)).toEqual([[], []]);
+  });
+
+  it("lays a work's activities and checkpoints in columns, as the phases", () => {
+    const [phase] = definitionOf(NESTED_CHECKPOINTS_EXAMPLE_YAML).phases;
+    const keys = (columns: { key: string }[][]) => columns.map((column) => column.map((item) => item.key));
+    expect(keys(activityColumns(phase))).toEqual([
+      ["response_strategy"],
+      ["bko"],
+      ["write_offer"],
+      ["bbr"],
+      ["finalize"],
+    ]);
+    expect(keys(activityColumns(phase.activities[1]))).toEqual([["technical", "pricing"], ["qa"], ["review"]]);
   });
 });
 

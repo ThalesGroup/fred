@@ -3,32 +3,35 @@
 
 // The project's process (F2): a band of phase cards, left to right with
 // parallel phases stacked, checkpoint diamonds standing where the phases they
-// decide on converge, ending on a "Fin" card. A phase
-// card shows its activities as small cards, each selecting its activity. Under the
-// band, the selected phase's or activity's detail with its path: its activities' cards
-// (a parent activity holds its own), or, without activities, its own work; else the
-// selected checkpoint's detail and decision. The process guides
-// and shares progress; only a checkpoint not decided Go locks the phases after it.
+// decide on converge, ending on a "Fin" card. A phase card draws its own activities
+// and checkpoints the same way inside it, and so does an activity holding activities:
+// a graph in the graph, each card and diamond selecting its item. Under the band, the
+// selected phase's or activity's detail with its path: its activities' cards (a parent
+// activity holds its own), or, without activities, its own work; else the selected
+// checkpoint's detail and decision, with its path when it stands inside the work. The
+// process guides and shares progress; only a checkpoint not decided Go locks the work
+// after it.
 // Statuses and possible actions come from the server's derived view; this component
 // only draws them and emits the action a person clicks.
 
 import { Fragment, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import Button from "@shared/atoms/Button/Button";
-import Icon, { type IconProps } from "@shared/atoms/Icon/Icon";
+import type { IconProps } from "@shared/atoms/Icon/Icon";
 import IconButton from "@shared/atoms/IconButton/IconButton";
 import StatusBadge, { type StatusBadgeTone } from "@shared/atoms/StatusBadge/StatusBadge";
-import { Tooltip } from "@shared/atoms/Tooltip/Tooltip";
 import { Dialog } from "@shared/molecules/Dialog/Dialog";
 import { Breadcrumb } from "@shared/molecules/Breadcrumb/Breadcrumb";
 import { lastInputWasKeyboard } from "@shared/utils/useFocusHandoff";
 import ServiceNotice from "@shared/molecules/ServiceNotice/ServiceNotice";
 import { CheckpointDetail, CheckpointDiamond, checkpointState } from "./CheckpointDetail";
 import { ProcessAgentCard, ProcessGuidance, ProcessItem, ProcessItemGroup } from "./ProcessItem";
-import { ProcessMiniCards } from "./ProcessMiniCards";
+import { ProcessFlow } from "./ProcessFlow";
+import { ProcessMiniCards, ProcessWorkBadge } from "./ProcessMiniCards";
 import { ProcessRoleLine, ProcessRoleTag, UnassignedRoleNotice, type ProcessRoleEditing } from "./ProcessRoleAssign";
 import { decidingRoles } from "./processApi";
 import {
+  checkpointItems,
   flowColumns,
   isLeaf,
   resolveAgent,
@@ -36,7 +39,6 @@ import {
   type ProcessCheckpoint,
   type ProcessDefinition,
   type ProcessPhase,
-  type ProcessStep,
   type ProcessWork,
   type ProcessWorkItem,
 } from "./processYaml";
@@ -100,6 +102,7 @@ const PROCESS_TONES: Record<ProcessStatus, StatusBadgeTone> = {
 const NO_WORK_VIEW: ProcessViewState["work"][string] = {
   status: "todo",
   after: [],
+  locked_by: [],
   done: 0,
   total: 0,
   actions: [],
@@ -145,7 +148,8 @@ export function ProjectProcessView({
     const container = strip.current;
     const current = container?.querySelector<HTMLElement>("[data-current='true']");
     if (!container || !current) return;
-    container.scrollLeft = current.offsetLeft - (container.clientWidth - current.offsetWidth) / 2;
+    const left = current.getBoundingClientRect().left - container.getBoundingClientRect().left;
+    container.scrollLeft += left - (container.clientWidth - current.offsetWidth) / 2;
   }, []);
   useEffect(() => {
     if (!focusDetail) return;
@@ -186,8 +190,11 @@ export function ProjectProcessView({
     key && holders(key).length === 0 ? (
       <UnassignedRoleNotice role={{ key, name: roleName(key) ?? key }} editing={editing} />
     ) : null;
+  // Every checkpoint, between phases or inside the work, with the work holding it.
+  const placedCheckpoints = checkpointItems(definition);
+  const allCheckpoints = placedCheckpoints.map((item) => item.checkpoint);
   const deliverables = new Map(
-    [...items.map((item) => item.work), ...definition.checkpoints]
+    [...items.map((item) => item.work), ...allCheckpoints]
       .flatMap((producer) => producer.deliverables)
       .map((item) => [item.key, item]),
   );
@@ -206,12 +213,21 @@ export function ProjectProcessView({
     if (onDone) onAction(action, onDone);
     else onAction(action);
   };
-  const phaseName = (key?: string | null) => definition.phases.find((phase) => phase.key === key)?.name ?? key;
-  const checkpointName = (key: string) =>
-    definition.checkpoints.find((checkpoint) => checkpoint.key === key)?.name ?? key;
-  // The checkpoints not decided Go that keep a phase locked, with all its work; none
-  // for a workable phase.
-  const lockedBy = (phase: ProcessPhase) => state.phases[phase.key]?.locked_by ?? [];
+  const workName = (key: string) => itemOf.get(key)?.work.name ?? key;
+  const checkpointName = (key: string) => allCheckpoints.find((checkpoint) => checkpoint.key === key)?.name ?? key;
+  // The checkpoints not decided Go that keep a phase or an activity locked, with all
+  // the work below it; none for workable work.
+  const lockedBy = (key: string) => state.phases[key]?.locked_by ?? workView(key).locked_by;
+  const lockedText = (keys: string[]) =>
+    t("rework.processes.project.locked", { names: keys.map(checkpointName).join(", ") });
+  // On the band, a card shows the locks that start at it: the card holding it shows the others.
+  const ownLock = (key: string) => {
+    const ancestors = itemOf.get(key)?.ancestors ?? [];
+    const holder = ancestors[ancestors.length - 1];
+    const inherited = holder ? lockedBy(holder.key) : [];
+    const own = lockedBy(key).filter((checkpoint) => !inherited.includes(checkpoint));
+    return own.length > 0 ? lockedText(own) : undefined;
+  };
   // Why the server says this person cannot take a checkpoint action now.
   const denialText = (denial: ActionDenial) =>
     t(`rework.processes.project.${denial.reason === "decider_required" ? "deciderOnly" : "decidedBy"}`, {
@@ -224,13 +240,14 @@ export function ProjectProcessView({
     </Button>
   );
 
-  // A phase card: its head selects the phase; its activities' small cards below
-  // select one of them. A phase without activities shows none.
+  // A phase card: its head selects the phase; its activities and checkpoints below,
+  // drawn as the band draws the phases, select theirs. A phase without activities
+  // shows none.
   const renderPhaseCard = (phase: ProcessPhase) => {
     const view = workView(phase.key);
     const status = view.status;
-    const locks = lockedBy(phase);
-    const locked = t("rework.processes.project.locked", { names: locks.map(checkpointName).join(", ") });
+    const locks = lockedBy(phase.key);
+    const locked = lockedText(locks);
     return (
       <div
         key={phase.key}
@@ -251,32 +268,26 @@ export function ProjectProcessView({
           onClick={() => select(phase.key)}
         >
           <span className={styles.cardHead}>
-            <span className={styles.kicker}>{t("rework.processes.editor.phase", { number: number(phase.key) })}</span>
-            {locks.length > 0 ? (
-              // A locked phase: a small lock, the decision it waits for in the tooltip.
-              <Tooltip text={locked} asChild>
-                <span className={styles.lock} role="img" aria-label={locked}>
-                  <Icon category="outlined" type="lock" />
-                </span>
-              </Tooltip>
-            ) : (
-              // Work to do stands out on the band.
-              <StatusBadge
-                label={t(`rework.processes.phaseStatus.${status}`)}
-                tone={status === "todo" ? "primary" : WORK_TONES[status]}
-              />
-            )}
+            <span className={styles.cardKicker}>
+              {t("rework.processes.editor.phase", { number: number(phase.key) })}
+            </span>
+            <ProcessWorkBadge
+              status={status}
+              label={t(`rework.processes.phaseStatus.${status}`)}
+              lock={locks.length > 0 ? locked : undefined}
+            />
           </span>
           <span className={styles.cardName}>{phase.name}</span>
         </button>
         {!isLeaf(phase) && (
           <ProcessMiniCards
-            activities={phase.activities}
+            work={phase}
             numberOf={number}
             statusOf={(key) => workView(key).status}
-            statusLabel={(value) => t(`rework.processes.activityStatus.${value}`)}
+            lockOf={ownLock}
             selected={selected}
             onSelect={select}
+            renderCheckpoint={renderCheckpointNode}
           />
         )}
       </div>
@@ -325,9 +336,10 @@ export function ProjectProcessView({
   };
 
   // What a person works on in a leaf: its inputs, agents and deliverables, then its
-  // buttons. A leaf of a locked phase can be read, never worked on: no buttons, no
-  // agent, no link.
-  const renderLeafBody = (work: ProcessWork, locked: boolean) => {
+  // buttons. A leaf behind a checkpoint not decided Go can be read, never worked on:
+  // no buttons, no agent, no link.
+  const renderLeafBody = (work: ProcessWork) => {
+    const locked = lockedBy(work.key).length > 0;
     const view = workView(work.key);
     const buttons = readOnly ? [] : ACTIVITY_BUTTONS.filter(({ action }) => view.actions.includes(action));
     const resolved = work.agent.map((ref) => resolveAgent(ref, agents, definition.agents));
@@ -444,7 +456,7 @@ export function ProjectProcessView({
 
   // An activity's card. A parent holds its activities' cards, in the process's
   // order; its status comes from them, so it has no buttons of its own.
-  const renderActivity = (item: ProcessWorkItem, locked: boolean, nested = false) => {
+  const renderActivity = (item: ProcessWorkItem, nested = false) => {
     const work = item.work;
     const view = workView(work.key);
     return (
@@ -468,12 +480,12 @@ export function ProjectProcessView({
         </div>
         <ProcessGuidance text={work.guidance} />
         {isLeaf(work) ? (
-          renderLeafBody(work, locked)
+          renderLeafBody(work)
         ) : (
           <div className={styles.children}>
             {work.activities.map((child) => {
               const childItem = itemOf.get(child.key);
-              return childItem ? renderActivity(childItem, locked, true) : null;
+              return childItem ? renderActivity(childItem, true) : null;
             })}
           </div>
         )}
@@ -509,43 +521,15 @@ export function ProjectProcessView({
     );
   };
 
-  // A step in its column. Steps stacked in parallel each get their own link to the
-  // column's edges, where a bar joins them: their links converge on the next step and
-  // fan out from the previous one.
-  const renderStep = (step: ProcessStep, column: ProcessStep[]) => {
-    const stub = column.length > 1 && (
-      <span className={`${styles.connector} ${styles.connectorShort} ${styles.fill}`} aria-hidden="true" />
-    );
-    return (
-      <span key={step.key} className={`${styles.slot} ${column.length > 1 ? styles.parallel : ""}`}>
-        {stub}
-        {step.kind === "phase" ? renderPhaseCard(step.phase) : renderCheckpointNode(step.checkpoint)}
-        {stub}
-      </span>
-    );
-  };
-  // The links on either side of a column of diamonds are short.
-  const diamonds = (column?: ProcessStep[]) => !!column?.length && column.every((step) => step.kind === "checkpoint");
-  const connector = (before?: ProcessStep[], after?: ProcessStep[]) => (
-    <span
-      className={
-        diamonds(before) || diamonds(after) ? `${styles.connector} ${styles.connectorShort}` : styles.connector
-      }
-      aria-hidden="true"
-    />
-  );
-
-  // Under a phase's title, the checkpoints that decide on it; one to take stands out
-  // once the phase is done. Each opens its checkpoint's detail.
-  // The selected phase or activity, locked with its phase.
+  // The selected phase or activity, else the selected checkpoint with the work holding it.
   const selectedWork = itemOf.get(selected);
   const selectedIsPhase = !!selectedWork && selectedWork.ancestors.length === 0;
-  const selectedLocked = !!selectedWork && lockedBy(selectedWork.phase).length > 0;
-  const selectedCheckpoint = definition.checkpoints.find((checkpoint) => checkpoint.key === selected);
+  const selectedCheckpointItem = placedCheckpoints.find((item) => item.checkpoint.key === selected);
+  const selectedCheckpoint = selectedCheckpointItem?.checkpoint;
   const finals = definition.completion?.deliverables.length
     ? definition.completion.deliverables
     : [...deliverables.keys()];
-  const stoppedBy = definition.checkpoints.find((checkpoint) => state.checkpoints[checkpoint.key]?.status === "no_go");
+  const stoppedBy = allCheckpoints.find((checkpoint) => state.checkpoints[checkpoint.key]?.status === "no_go");
   // A deciding role without a member: its checkpoints wait for one.
   const unassignedDeciders = (checkpoints: ProcessCheckpoint[]) =>
     [...new Set(checkpoints.flatMap((checkpoint) => checkpoint.by))].map((role) => (
@@ -650,26 +634,35 @@ export function ProjectProcessView({
           <span className={styles.meta}>{t("rework.processes.project.phasesHint")}</span>
         </span>
         <div ref={strip} className={styles.strip}>
-          {columns.map((column, index) => (
-            <Fragment key={column[0].key}>
-              {index > 0 && connector(columns[index - 1], column)}
-              <div className={styles.column}>{column.map((step) => renderStep(step, column))}</div>
-            </Fragment>
-          ))}
-          {connector(columns[columns.length - 1])}
-          <div className={styles.column}>
-            {/* The end is a milestone, not a phase: a circle whose colour carries the
-                process status, which the label spells out for assistive tech. */}
-            <button
-              type="button"
-              className={`${styles.endNode} ${styles[`end_${state.status}`]} ${selected === END ? styles.selected : ""}`}
-              aria-pressed={selected === END}
-              aria-label={`${t("rework.processes.project.end")} · ${t(`rework.processes.processStatus.${state.status}`)}`}
-              onClick={() => select(END)}
-            >
-              {t("rework.processes.project.end")}
-            </button>
-          </div>
+          <ProcessFlow
+            columns={[
+              ...columns.map((column) =>
+                column.map((step) =>
+                  step.kind === "phase"
+                    ? { key: step.key, node: renderPhaseCard(step.phase) }
+                    : { key: step.key, node: renderCheckpointNode(step.checkpoint), checkpoint: true },
+                ),
+              ),
+              [
+                {
+                  key: END,
+                  // The end is a milestone, not a phase: a circle whose colour carries the
+                  // process status, which the label spells out for assistive tech.
+                  node: (
+                    <button
+                      type="button"
+                      className={`${styles.endNode} ${styles[`end_${state.status}`]} ${selected === END ? styles.selected : ""}`}
+                      aria-pressed={selected === END}
+                      aria-label={`${t("rework.processes.project.end")} · ${t(`rework.processes.processStatus.${state.status}`)}`}
+                      onClick={() => select(END)}
+                    >
+                      {t("rework.processes.project.end")}
+                    </button>
+                  ),
+                },
+              ],
+            ]}
+          />
         </div>
       </section>
 
@@ -714,14 +707,13 @@ export function ProjectProcessView({
                 <span className={styles.description}>{selectedWork.work.description}</span>
               )}
               {renderWorkMeta(selectedWork.work)}
-              {/* A checkpoint still to decide after this phase waits for its deciders. */}
-              {selectedIsPhase &&
-                unassignedDeciders(
-                  definition.checkpoints.filter(
-                    (checkpoint) =>
-                      checkpoint.needs.includes(selectedWork.work.key) && !state.checkpoints[checkpoint.key]?.record,
-                  ),
-                )}
+              {/* A checkpoint still to decide after this work waits for its deciders. */}
+              {unassignedDeciders(
+                allCheckpoints.filter(
+                  (checkpoint) =>
+                    checkpoint.needs.includes(selectedWork.work.key) && !state.checkpoints[checkpoint.key]?.record,
+                ),
+              )}
             </div>
           </div>
           {/* An activity shows its own guidance only: the path leads to its phase's.
@@ -741,26 +733,40 @@ export function ProjectProcessView({
                   tone={WORK_TONES[workView(selectedWork.work.key).status]}
                 />
               </span>
-              {renderLeafBody(selectedWork.work, selectedLocked)}
+              {renderLeafBody(selectedWork.work)}
             </div>
           ) : (
             <div className={styles.activities}>
               {/* The process's own order: a status change never moves a card. */}
               {selectedWork.work.activities.map((activity) => {
                 const item = itemOf.get(activity.key);
-                return item ? renderActivity(item, selectedLocked) : null;
+                return item ? renderActivity(item) : null;
               })}
             </div>
           )}
         </section>
-      ) : selectedCheckpoint ? (
+      ) : selectedCheckpointItem && selectedCheckpoint ? (
         <section className={styles.detail} aria-label={selectedCheckpoint.name}>
+          {/* Inside the work, the path leads to the phase and the activities holding it. */}
+          {selectedCheckpointItem.path.length > 0 && (
+            <Breadcrumb
+              compact
+              label={t("rework.processes.project.path")}
+              segments={[
+                ...selectedCheckpointItem.path.map((work) => ({
+                  label: `${number(work.key)} ${work.name}`,
+                  onClick: () => openFromPath(work.key),
+                })),
+                { label: selectedCheckpoint.name },
+              ]}
+            />
+          )}
           <CheckpointDetail
             // A new decision or a reopening starts the form afresh.
             key={`${selectedCheckpoint.key}:${state.checkpoints[selectedCheckpoint.key]?.status ?? "upcoming"}`}
             checkpoint={selectedCheckpoint}
             state={state}
-            phaseName={(key) => phaseName(key) ?? key}
+            workName={workName}
             roleName={(key) => roleName(key) ?? key}
             deliverableName={(key) => deliverables.get(key)?.name ?? key}
             holders={holders}

@@ -20,7 +20,7 @@ import type {
   ResolvedAgent,
   SpaceMember,
 } from "../../../../slices/controlPlane/controlPlaneOpenApi";
-import { workItems, type ProcessDefinition } from "./processYaml";
+import { allCheckpoints, workItems, type ProcessDefinition } from "./processYaml";
 import type {
   AvailableProcess,
   ProcessActivityAction,
@@ -133,6 +133,7 @@ export function toViewState(
         {
           status: item.status,
           after: item.after ?? [],
+          locked_by: item.locked_by,
           done: item.required_done,
           total: item.required_total,
           actions: only(ACTIVITY_ACTIONS, item.actions),
@@ -166,7 +167,7 @@ export function deliverableFolderId(
     item.deliverables.some((deliverable) => deliverable.key === deliverableKey);
   const leaf = workItems(definition).find((item) => produces(item.work));
   if (leaf) return folders?.work?.[leaf.work.key]?.deliverables_folder_id ?? undefined;
-  const checkpoint = definition.checkpoints.find(produces);
+  const checkpoint = allCheckpoints(definition).find(produces);
   return checkpoint ? folders?.checkpoints?.[checkpoint.key] : undefined;
 }
 
@@ -179,7 +180,7 @@ export function processLabels(...definitions: (ProcessDefinition | undefined)[])
     for (const role of definition.roles) labels.set(role.key, role.name);
     for (const agent of definition.agents) labels.set(agent.key, agent.name);
     for (const document of definition.expected) labels.set(document.key, document.name);
-    for (const checkpoint of definition.checkpoints) {
+    for (const checkpoint of allCheckpoints(definition)) {
       labels.set(checkpoint.key, checkpoint.name);
       for (const deliverable of checkpoint.deliverables) labels.set(deliverable.key, deliverable.name);
     }
@@ -254,7 +255,7 @@ export const toRoleHolders = (members: SpaceMember[]): ProcessMember[] =>
 
 /** Roles that decide at a checkpoint (mirror of the server). */
 export function decidingRoles(definition: ProcessDefinition): Set<string> {
-  return new Set(definition.checkpoints.flatMap((checkpoint) => checkpoint.by));
+  return new Set(allCheckpoints(definition).flatMap((checkpoint) => checkpoint.by));
 }
 
 /** The roles of a definition for the role picker. */
@@ -315,7 +316,7 @@ export function diffProcesses(before: ProcessDefinition | undefined, after: Proc
   compare(before.agents, after.agents, "agent_specified", "agent_removed", (old, updated) => {
     if (!same(old, updated)) push("agent_spec_changed", updated.name);
   });
-  compare(before.checkpoints, after.checkpoints, "checkpoint_added", "checkpoint_removed", (old, updated) => {
+  compare(allCheckpoints(before), allCheckpoints(after), "checkpoint_added", "checkpoint_removed", (old, updated) => {
     if (!same(old, updated)) push("checkpoint_changed", updated.name);
   });
   const work = (definition: ProcessDefinition) =>

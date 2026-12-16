@@ -62,6 +62,7 @@ it("maps the server view: actions, locks, missing deliverables and inputs", () =
         number: "1",
         status: "in_progress",
         after: [],
+        locked_by: ["c0"],
         required_done: 1,
         required_total: 2,
         actions: [],
@@ -72,6 +73,7 @@ it("maps the server view: actions, locks, missing deliverables and inputs", () =
         number: "1.1",
         status: "done",
         after: [],
+        locked_by: [],
         required_done: 0,
         required_total: 0,
         actions: ["reopen_activity", "decide_go"],
@@ -82,6 +84,7 @@ it("maps the server view: actions, locks, missing deliverables and inputs", () =
         number: "1.2",
         status: "todo",
         after: ["1.1"],
+        locked_by: ["c1"],
         required_done: 0,
         required_total: 0,
         actions: ["skip_activity"],
@@ -113,6 +116,7 @@ it("maps the server view: actions, locks, missing deliverables and inputs", () =
   expect(state.work.a1).toEqual({
     status: "done",
     after: [],
+    locked_by: [],
     done: 0,
     total: 0,
     actions: ["reopen_activity"],
@@ -120,6 +124,8 @@ it("maps the server view: actions, locks, missing deliverables and inputs", () =
     inputs: [{ reference: "expected:brief", available: true, document_id: "doc-b" }],
   });
   expect(state.work.a2.after).toEqual(["1.1"]);
+  // A checkpoint between activities locks the work after it.
+  expect(state.work.a2.locked_by).toEqual(["c1"]);
   expect(state.deliverables.d).toEqual({ document_id: null, document_name: null });
 });
 

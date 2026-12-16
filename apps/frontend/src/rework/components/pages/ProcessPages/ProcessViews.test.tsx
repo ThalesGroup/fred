@@ -21,6 +21,7 @@ import {
   ACTIVITY_CARDS_EXAMPLE_YAML,
   DEMO_AGENTS,
   DEMO_VIEW_STATE,
+  NESTED_CHECKPOINTS_EXAMPLE_YAML,
   NESTED_EXAMPLE_YAML,
   SPEC_EXAMPLE_YAML,
 } from "./process.testUtils";
@@ -567,7 +568,7 @@ it("draws one diamond where parallel phases converge, each phase linked to it", 
   const memoire = [...container.querySelectorAll<HTMLButtonElement>("button[aria-pressed]")].find((button) =>
     button.textContent?.includes("Mémoire technique"),
   )!;
-  const column = memoire.closest("span")!.parentElement!;
+  const column = memoire.closest("[class*='slot']")!.parentElement!;
   // Both parallel phases stand in one column, each in a slot with its own links.
   expect(column.children).toHaveLength(2);
   expect(column.textContent).toContain("Chiffrage");
@@ -625,6 +626,7 @@ const nested = parseProcessYaml(NESTED_EXAMPLE_YAML).definition!;
 const work = (status: ProcessViewState["work"][string]["status"], more = {}) => ({
   status,
   after: [],
+  locked_by: [],
   done: 0,
   total: 0,
   actions: [],
@@ -789,15 +791,18 @@ it("shows each phase's activities as small cards that open them", () => {
       />,
     ),
   );
-  // Activities in sequence stand in rows, those in parallel side by side; a parent
-  // holds its own small cards; a phase without activities shows none.
+  // Activities in sequence go left to right, those in parallel stack in one column; a
+  // parent holds its own small cards; a phase without activities shows none.
   const mini = (label: string) => container.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
   const decide = mini("1.2 Decide, rework.processes.activityStatus.done")!;
   const read = mini("1.1 Read the tender, rework.processes.activityStatus.done")!;
   const brief = mini("1.3 Brief, rework.processes.activityStatus.skipped")!;
-  const rowOf = (button: HTMLElement) => button.parentElement!.parentElement!;
-  expect(rowOf(read)).toBe(rowOf(brief));
-  expect(rowOf(decide)).not.toBe(rowOf(read));
+  const columnOf = (button: HTMLElement) => button.closest("[class*='slot']")!.parentElement!;
+  expect(columnOf(read)).toBe(columnOf(brief));
+  expect(columnOf(decide)).not.toBe(columnOf(read));
+  expect(columnOf(read).nextElementSibling?.nextElementSibling).toBe(columnOf(decide));
+  // Each card reads its number on its own line, above its name.
+  expect(decide.firstElementChild?.textContent).toBe("rework.processes.editor.activityNumber:1.2");
   const solution = mini("2.1 Solution, rework.processes.activityStatus.in_progress")!;
   const costing = mini("2.1.2 Costing, rework.processes.activityStatus.todo")!;
   expect(solution.parentElement!.contains(costing)).toBe(true);
@@ -869,4 +874,110 @@ it("makes a phase still to do stand out on the band", () => {
   expect(badgeOf("Define")).toContain("tonePrimary");
   expect(badgeOf("Baseline")).toContain("toneInfo");
   expect(badgeOf("Qualify")).toContain("toneSuccess");
+});
+
+const bid = parseProcessYaml(NESTED_CHECKPOINTS_EXAMPLE_YAML).definition!;
+const BID_STATE: ProcessViewState = {
+  status: "running",
+  current_phase: "prepare_bid",
+  phases: { prepare_bid: { locked_by: [] } },
+  checkpoints: {
+    bko: {
+      status: "go",
+      actions: [],
+      missing: [],
+      record: { recorded_by: "u1", decided_on: "2026-12-14", conditions: null, comment: null },
+    },
+    qa: { status: "pending", actions: ["decide_go"], missing: [] },
+    bbr: { status: "pending", actions: ["decide_go"], missing: [] },
+  },
+  work: {
+    prepare_bid: work("in_progress", { done: 2, total: 6 }),
+    response_strategy: work("done"),
+    write_offer: work("in_progress", { done: 0, total: 4 }),
+    technical: work("in_progress"),
+    pricing: work("todo"),
+    review: work("todo", { locked_by: ["qa"] }),
+    finalize: work("todo", { locked_by: ["bbr"] }),
+  },
+  deliverables: {},
+};
+
+it("draws checkpoints between activities as diamonds that open their decision, with their path", () => {
+  const onAction = vi.fn();
+  act(() =>
+    root.render(
+      <ProjectProcessView definition={bid} state={BID_STATE} agents={{}} roleAssignments={{}} onAction={onAction} />,
+    ),
+  );
+  const diamond = (label: string) => container.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!;
+  const qa = diamond("QA · rework.processes.checkpoint.state.upcoming");
+  // Inside the activity's card, between its parallel activities and the one after.
+  const writing = container.querySelector<HTMLButtonElement>(
+    'button[aria-label="1.2 Rédaction de l\'offre, rework.processes.activityStatus.in_progress"]',
+  )!;
+  expect(writing.parentElement!.contains(qa)).toBe(true);
+  act(() => qa.click());
+  expect(qa.getAttribute("aria-pressed")).toBe("true");
+  const detail = container.querySelector<HTMLElement>('section[aria-label="QA"]')!;
+  expect(detail.textContent).toContain("rework.processes.checkpoint.after:Offre technique");
+  // Its path: the phase and the activity holding it, each opening its own detail.
+  const path = detail.querySelector("nav")!;
+  expect([...path.querySelectorAll("li")].map((item) => item.firstElementChild?.textContent)).toEqual([
+    "1 Prepare Bid",
+    "1.2 Rédaction de l'offre",
+    "QA",
+  ]);
+  // Decided by its key, whatever its level.
+  const record = [...detail.querySelectorAll<HTMLButtonElement>("button")].find(
+    (button) => button.textContent === "rework.processes.checkpoint.record",
+  )!;
+  act(() => record.click());
+  expect(onAction).toHaveBeenCalledWith(
+    expect.objectContaining({ action: "decide_go", target: "qa" }),
+    expect.any(Function),
+  );
+  act(() =>
+    [...path.querySelectorAll("button")].find((button) => button.textContent === "1.2 Rédaction de l'offre")!.click(),
+  );
+  expect(container.querySelector('section[aria-label="Rédaction de l\'offre"]')).not.toBeNull();
+  // A checkpoint between the phase's activities: the path holds the phase only.
+  act(() => diamond("BKO — Bid Kick-Off · rework.processes.checkpoint.state.go").click());
+  const bko = container.querySelector<HTMLElement>('section[aria-label="BKO — Bid Kick-Off"]')!;
+  expect([...bko.querySelectorAll("nav li")].map((item) => item.firstElementChild?.textContent)).toEqual([
+    "1 Prepare Bid",
+    "BKO — Bid Kick-Off",
+  ]);
+});
+
+it("locks an activity behind a checkpoint between activities, with its lock on its card", () => {
+  act(() =>
+    root.render(
+      <ProjectProcessView
+        definition={bid}
+        state={BID_STATE}
+        agents={{}}
+        roleAssignments={{}}
+        onAction={vi.fn()}
+        onLinkDeliverable={vi.fn()}
+      />,
+    ),
+  );
+  const finalize = container.querySelector<HTMLButtonElement>('button[aria-label^="1.3 Finaliser et déposer, "]')!;
+  expect(finalize.getAttribute("aria-label")).toBe(
+    "1.3 Finaliser et déposer, rework.processes.project.locked:BBR — Bid Board Review",
+  );
+  expect(finalize.querySelector('[role="img"]')?.getAttribute("aria-label")).toBe(
+    "rework.processes.project.locked:BBR — Bid Board Review",
+  );
+  // The phase holding it is not locked: it keeps its status.
+  const phase = [...container.querySelectorAll<HTMLButtonElement>("button[aria-pressed]")].find((button) =>
+    button.textContent?.includes("Prepare Bid"),
+  )!;
+  expect(phase.querySelector('[role="img"]')).toBeNull();
+  // Opened, a locked activity is read, never worked on: no link.
+  act(() => finalize.click());
+  const detail = container.querySelector<HTMLElement>('section[aria-label="Finaliser et déposer"]')!;
+  expect(detail.textContent).toContain("Offre déposée");
+  expect(detail.textContent).not.toContain("rework.processes.project.linkDocument");
 });

@@ -2,12 +2,12 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // A checkpoint, selected from its diamond on the band and shown in place of a phase's
-// detail: what it decides on (its phases, deciders, criteria, the documents presented
-// to it), what it produces (its deliverables, such as its minutes), then either the
-// decision form or the recorded decision, which its deciders can reopen. One person
-// records the committee's decision; there is no vote per member. A checkpoint is
-// decidable at any time: documents not linked yet are shown, never in the way. Until
-// it is a Go, the phases after it are locked.
+// detail: what it decides on (its phases or activities, deciders, criteria, the
+// documents presented to it), what it produces (its deliverables, such as its
+// minutes), then either the decision form or the recorded decision, which its deciders
+// can reopen. One person records the committee's decision; there is no vote per member.
+// A checkpoint is decidable at any time: documents not linked yet are shown, never in
+// the way. Until it is a Go, the work after it is locked.
 
 import { useEffect, useRef, useState, type ReactNode, type Ref } from "react";
 import { useTranslation } from "react-i18next";
@@ -64,7 +64,8 @@ const today = () => {
 export interface CheckpointDetailProps {
   checkpoint: ProcessCheckpoint;
   state: ProcessViewState;
-  phaseName: (key: string) => string;
+  /** The name of a phase or an activity it decides on. */
+  workName: (key: string) => string;
   roleName: (key: string) => string;
   deliverableName: (key: string) => string;
   holders: (roleKey: string) => string[];
@@ -89,7 +90,7 @@ export interface CheckpointDetailProps {
 export function CheckpointDetail({
   checkpoint,
   state,
-  phaseName,
+  workName,
   roleName,
   deliverableName,
   holders,
@@ -222,7 +223,7 @@ export function CheckpointDetail({
           <span className={styles.kicker}>
             {t("rework.processes.checkpoint.title")} ·{" "}
             {t("rework.processes.checkpoint.after", {
-              phases: checkpoint.needs.map(phaseName).join(` ${t("rework.processes.and")} `),
+              phases: checkpoint.needs.map(workName).join(` ${t("rework.processes.and")} `),
             })}
           </span>
           <span className={styles.titleLine}>
