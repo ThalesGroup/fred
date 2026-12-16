@@ -250,6 +250,48 @@ def test_an_image_pattern_is_not_chosen_for_a_plan_without_images():
     assert "picture area would stay empty" in problem.problem
 
 
+def test_image_continuations_fill_variants_of_different_sizes():
+    def pattern(count: int, zones: List[Zone]) -> Pattern:
+        base = _bullets(f"slide:{count}", f"{count} pictures", source="slide")
+        return base.model_copy(
+            update={
+                "kind": "image_text",
+                "zones": zones
+                + [
+                    Zone(
+                        key=f"pic:{n}",
+                        role="image",
+                        box=Box(x=n * 200, y=200, w=180, h=250),
+                    )
+                    for n in range(count)
+                ],
+            }
+        )
+
+    inventory = _inventory(
+        pattern(1, [_title_zone()]),
+        pattern(3, [_title_zone()]),
+        pattern(4, []),
+    )
+    images = [f"pic-{n}" for n in range(5)]
+    reversed_images = images[::-1]
+    plan = _plan(
+        SlidePlan(title="Pictograms (1/2)", kind="image_text", images=images),
+        SlidePlan(title="Pictograms (2/2)", kind="image_text", images=reversed_images),
+    )
+    assignment = assign(inventory, plan)
+    assert not assignment.problems
+    deck, _patterns, _numbers = assignment.deck(plan)
+    assert [(s.image, s.images) for s in deck.slides] == [
+        (None, images[:3]),
+        (images[3], []),
+        (images[4], []),
+        (None, reversed_images[:3]),
+        (reversed_images[3], []),
+        (reversed_images[4], []),
+    ]
+
+
 def test_a_pattern_that_would_truncate_is_not_a_candidate():
     plain = _bullets("layout:1", "Plain")
     narrow = _bullets("slide:98", "Narrow", source="slide")

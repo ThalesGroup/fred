@@ -605,6 +605,41 @@ function presentationDetail(
   return undefined;
 }
 
+// The image tools answer a JSON list of {name, description?}; a search can put a
+// note line for the model before it, or answer only with a no-match note.
+function presentationImages(content: string): ResultDetails | undefined {
+  const start = content.startsWith("[") ? 0 : content.indexOf("\n[") + 1;
+  if (start === 0 && !content.startsWith("[")) {
+    return content.startsWith("No image matches '")
+      ? { result: [{ label: "image_count", value: 0 }], summary: "noImageMatch" }
+      : undefined;
+  }
+  let images: unknown;
+  try {
+    images = JSON.parse(content.slice(start));
+  } catch {
+    return undefined;
+  }
+  if (!Array.isArray(images) || !images.every((image) => typeof get(image, "name") === "string")) return undefined;
+  const described = images.some((image) => typeof get(image, "description") === "string");
+  return {
+    result: [{ label: "image_count", value: images.length }],
+    notice: start > 0 ? "partialImageMatch" : undefined,
+    table: images.length
+      ? {
+          columns: described ? ["name", "description"] : ["name"],
+          rows: images.slice(0, TABLE_PREVIEW_ROWS).map((image) => {
+            const name = previewText(String(get(image, "name")), 120);
+            const description = get(image, "description");
+            return described ? [name, typeof description === "string" ? previewText(description, 200) : ""] : [name];
+          }),
+          rowCount: images.length,
+          columnCount: described ? 2 : 1,
+        }
+      : undefined,
+  };
+}
+
 function dedicatedResult(
   name: string,
   result: ChatMessage,
@@ -625,6 +660,9 @@ function dedicatedResult(
       return postgresRows(value);
     case "postgres_list_tables":
       return postgresCatalog(content);
+    case "search_presentation_images":
+    case "list_presentation_images":
+      return presentationImages(content);
     case "build_presentation":
     case "fill_ppt_template":
       return presentationDetail(name, result, content, messages);

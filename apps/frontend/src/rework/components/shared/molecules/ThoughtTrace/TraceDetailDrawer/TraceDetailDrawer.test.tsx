@@ -907,3 +907,37 @@ describe("TraceDetailDrawer SQL result limits", () => {
     }
   });
 });
+
+describe("TraceDetailDrawer presentation images", () => {
+  const render = (content: string) =>
+    renderToStaticMarkup(
+      <TraceDetailDrawer
+        entry={webEntry("search_presentation_images", { query: "voiture" }, content)}
+        onClose={() => undefined}
+      />,
+    );
+
+  it("shows how many images matched, with their name and description", () => {
+    const html = render(
+      JSON.stringify([
+        { id: "img_1", name: "transport/voiture", description: "A red car" },
+        { id: "img_2", name: "transport/camion" },
+      ]),
+    );
+    expect(html).toContain("image_count");
+    expect(html).toMatch(/>2</);
+    expect(html).toContain("transport/voiture");
+    expect(html).toContain("A red car");
+    expect(html).not.toContain("img_1");
+    expect(html).not.toContain("noResultDetails");
+  });
+
+  it("says when nothing or only part of the search matched", () => {
+    expect(render("No image matches 'voiture'. Try other words.")).toContain("messages.noImageMatch");
+    const partial = render(
+      `No image matches 'rouge': these only match the other words.\n[{"id": "img_1", "name": "voiture"}]`,
+    );
+    expect(partial).toContain("messages.partialImageMatch");
+    expect(partial).toContain("voiture");
+  });
+});

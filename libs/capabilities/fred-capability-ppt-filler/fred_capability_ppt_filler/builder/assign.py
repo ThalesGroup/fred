@@ -61,6 +61,7 @@ from fred_capability_ppt_filler.builder.plan import (
     quoted_chars,
     shown_charts,
     slide_charts,
+    slide_images,
     takeaway_aside,
     zone_summary,
 )
@@ -151,6 +152,7 @@ CLOSE_KINDS: Dict[str, Tuple[SlideKind, ...]] = {
 _MAX_KIND_OPTIONS = 3
 # Slides one list may take: longer, it is a document the model must restructure.
 _MAX_PARTS = 2
+_MAX_IMAGE_PARTS = 6
 # A continuation on another template slide than its first part's.
 _SPLIT_SWITCH = _KIND_STEP
 
@@ -231,19 +233,24 @@ class Assignment:
     repeated: Dict[int, bool] = field(default_factory=dict)
 
     def deck(
-        self, plan: DeckPlan
+        self, plan: DeckPlan, *, for_proposal: bool = False
     ) -> Tuple[DeckPlan, List[Optional[Pattern]], List[int]]:
-        """The deck as delivered, a split slide as its parts and no entry that
-        is not a slide, with each slide's number in ``plan`` (shared by parts)."""
+        """Expand continuations. A proposal keeps lists and their original numbering
+        so the user can still edit them as a whole."""
         slides: List[SlidePlan] = []
         patterns: List[Optional[Pattern]] = []
         numbers: List[int] = []
         for number, (slide, pattern) in enumerate(
             zip(plan.slides, self.patterns), start=1
         ):
-            if slide.invalid_entry is not None:
+            if slide.invalid_entry is not None and not for_proposal:
                 continue
-            for part, chosen in self.parts.get(number, [(slide, pattern)]):
+            parts = (
+                self.parts.get(number)
+                if not for_proposal or not _entries(slide)
+                else None
+            )
+            for part, chosen in parts or [(slide, pattern)]:
                 slides.append(part)
                 patterns.append(chosen)
                 numbers.append(number)
@@ -521,6 +528,14 @@ def _contact_design(pattern: Pattern) -> bool:
     return any(z.role in CONTACT_ROLES for z in pattern.zones)
 
 
+def _image_overflow(count: int, slots: int) -> Misfit:
+    return Misfit(
+        f"images: {count} given, max {slots}",
+        f"keep at most {slots} image(s) on this slide; place the other images "
+        "on separate slides with image slots",
+    )
+
+
 def _weigh(
     pattern: Pattern, slide: SlidePlan, size: Tuple[int, int]
 ) -> Tuple[List[Misfit], float, int]:
@@ -543,15 +558,10 @@ def _weigh(
     reasons: List[Misfit] = []
     lost: List[str] = []
     text = _assign_text(pattern, slide, lost, size)
-    images = list(dict.fromkeys(([slide.image] if slide.image else []) + slide.images))
+    images = slide_images(slide)
     image_zones = sum(1 for z in pattern.zones if z.role == "image")
     if len(images) > image_zones:
-        reasons.append(
-            Misfit(
-                f"images: {len(images)} given, max {image_zones}",
-                f"keep at most {image_zones} image(s)",
-            )
-        )
+        reasons.append(_image_overflow(len(images), image_zones))
     capacity = max((g.count for g in pattern.groups), default=0)
     if slide.items and not capacity:
         lost.append("items")
@@ -666,7 +676,7 @@ def _weigh(
             Misfit(
                 "images: this design shows a picture the slide does not have, so its "
                 "picture area would stay empty",
-                f"give a picture from list_presentation_images for each{_OR_OTHER_KIND}",
+                f"give a picture from search_presentation_images or list_presentation_images for each{_OR_OTHER_KIND}",
             )
         )
     if reasons:
@@ -1023,9 +1033,9 @@ def _check(slide: _Slide, pool: List[Pattern], size: Tuple[int, int]) -> None:
 @dataclass
 class _Split:
     kind: SlideKind
-    what: str  # "items" or "rows"
+    what: str  # "items", "rows" or "images"
     entries: int
-    most: int  # the kind's largest slide, in items; 0 for a table
+    most: int  # capacity per slide; 0 for a table
     slides: List[_Slide]
 
 
@@ -1053,17 +1063,25 @@ def _sizes(entries: int, count: int) -> List[int]:
     return [base + (1 if k < extra else 0) for k in range(count)]
 
 
-def _parts(slide: _Slide, count: int) -> List[_Slide]:
+def _parts(
+    slide: _Slide, sizes: Sequence[int], images: Sequence[str] = ()
+) -> List[_Slide]:
     plan, table = slide.plan, _table(slide.plan)
     rows = table.rows if table is not None else []
     found: List[_Slide] = []
     start = 0
-    for k, size in enumerate(_sizes(_entries(plan), count), start=1):
+    count = len(sizes)
+    for k, size in enumerate(sizes, start=1):
         update: Dict[str, Any] = {
-            "title": f"{plan.title} ({k}/{count})" if plan.title else plan.title,
+            "title": f"{plan.title} ({k}/{count})"
+            if plan.title and not images
+            else plan.title,
             "notes": plan.notes if k == 1 else None,
         }
-        if plan.items:
+        if images:
+            update["image"] = images[start] if size == 1 else None
+            update["images"] = list(images[start : start + size]) if size > 1 else []
+        elif plan.items:
             update["items"] = plan.items[start : start + size]
         elif table is not None:
             update["table"] = PlanTable(
@@ -1088,23 +1106,78 @@ def _parts(slide: _Slide, count: int) -> List[_Slide]:
     return found
 
 
+def _image_sequence(slide: _Slide) -> List[str]:
+    """Only split standalone pictures, since captions can belong to specific images."""
+    plan = slide.plan
+    if (
+        slide.candidates
+        or plan.kind not in (None, "image_text")
+        or plan.repeat_layout
+        or not (plan.image or plan.images)
+        or plan.number
+        or (plan.takeaway_shown and plan.takeaway)
+    ):
+        return []
+    if has_content(
+        plan.model_copy(update={"title": None, "image": None, "images": []})
+    ):
+        return []
+    return slide_images(plan)
+
+
+def _image_part_sizes(slide: _Slide, entries: int) -> Tuple[int, ...]:
+    """Use the fewest compatible layouts while filling every picture slot."""
+    capacities: set[int] = set()
+    for pattern, reasons, _ in slide.checked:
+        if pattern.kind != "image_text" or not pattern.fillable:
+            continue
+        slots = sum(z.role == "image" for z in pattern.zones)
+        if 0 < slots < entries and reasons == [_image_overflow(entries, slots)]:
+            capacities.add(slots)
+    if not capacities or entries > max(capacities) * _MAX_IMAGE_PARTS:
+        return ()
+
+    # Equal-sized batches may leave empty frames when variants have different capacities.
+    widths = sorted(capacities, reverse=True)
+    best: Dict[int, Tuple[int, ...]] = {0: ()}
+    for total in range(1, entries + 1):
+        for width in widths:
+            remaining = best.get(total - width)
+            if remaining is None or len(remaining) == _MAX_IMAGE_PARTS:
+                continue
+            previous = best.get(total)
+            if previous is None or len(remaining) + 1 < len(previous):
+                best[total] = (width, *remaining)
+    return best.get(entries, ())
+
+
 def _split(
     slide: _Slide, pool: List[Pattern], size: Tuple[int, int]
 ) -> Optional[_Split]:
-    """The slide's list over at most ``_MAX_PARTS`` slides of its own kind (the
-    requested one, or the first inferred one that holds it), when its entry
-    count alone keeps it off that kind; None otherwise. Bullets never split."""
-    plan, entries = slide.plan, _entries(slide.plan)
+    """Continue a list or a sequence of pictures when its count exceeds one slide."""
+    plan = slide.plan
+    images = _image_sequence(slide)
+    entries = len(images) or _entries(plan)
     if entries < 2:
         return None
     for kind in slide.tiers[0]:
         mine = [p for p in pool if p.kind == kind]
-        most = max((g.count for p in mine for g in p.groups), default=0)
-        if plan.items:
-            if not most or entries <= most:
+        most = 0
+        if images:
+            if kind != "image_text":
                 continue
-            count = math.ceil(entries / most)
+            what = "images"
+            sizes = _image_part_sizes(slide, entries)
+            if not sizes:
+                continue
+        elif plan.items:
+            what = "items"
+            most = max((g.count for p in mine for g in p.groups), default=0)
+            if not most or not most < entries <= most * _MAX_PARTS:
+                continue
+            sizes = _sizes(entries, math.ceil(entries / most))
         else:
+            what = "rows"
             tables = [
                 r
                 for p, r, _ in slide.checked
@@ -1112,10 +1185,8 @@ def _split(
             ]
             if not tables or not all(_too_tall(r) for r in tables):
                 continue
-            count = _MAX_PARTS
-        if count > _MAX_PARTS:
-            continue
-        parts = _parts(slide, count)
+            sizes = _sizes(entries, _MAX_PARTS)
+        parts = _parts(slide, sizes, images)
         for part in parts:
             part.tiers = [[kind]]
             _check(part, mine, size)
@@ -1128,22 +1199,27 @@ def _split(
                 ],
             )
         if all(part.candidates for part in parts):
-            what = "items" if plan.items else "rows"
-            return _Split(kind, what, entries, most if plan.items else 0, parts)
+            return _Split(kind, what, entries, most, parts)
     return None
 
 
 def _split_note(split: _Split, at: Dict[int, int]) -> str:
     first = split.slides[0]
-    sizes = " + ".join(str(_entries(s.plan)) for s in split.slides)
+    sizes = " + ".join(
+        str(len(slide_images(s.plan)) if split.what == "images" else _entries(s.plan))
+        for s in split.slides
+    )
     more = "a second" if len(split.slides) == 2 else f"{len(split.slides) - 1} more"
     marked = (
         ", titles marked " + " and ".join(f"({s.part}/{s.parts})" for s in split.slides)
-        if first.plan.title
+        if first.plan.title and split.what != "images"
         else ""
     )
     header = ", header repeated" if split.what == "rows" else ""
-    if split.most:
+    if split.what == "images":
+        why = "no compatible layout holds all the pictures together"
+        remedy = "choose fewer pictures"
+    elif split.most:
         why = f"the largest '{split.kind}' slide holds {split.most}"
         remedy = f"send at most {split.most} {split.what}"
     else:
@@ -1865,16 +1941,27 @@ def _repeated_note(number: int) -> str:
 _PART_TITLE = re.compile(r"^(.*) \((\d+)/(\d+)\)$")
 
 
+def _list_part(slide: SlidePlan) -> Optional[re.Match[str]]:
+    # Picture continuations carry the original title, including any numbering.
+    if (
+        slide.kind in (None, "image_text")
+        and (slide.image or slide.images)
+        and not _entries(slide)
+    ):
+        return None
+    return _PART_TITLE.match(slide.title or "")
+
+
 def renumber_parts(plan: DeckPlan) -> DeckPlan:
     """The "(k/n)" of a list split by an earlier build, recounted on the deck as
     it now stands: a part left alone (moved, removed, a slide put between) drops it."""
     slides = list(plan.slides)
     runs: List[List[int]] = []
     for i, slide in enumerate(slides):
-        found = _PART_TITLE.match(slide.title or "") if slide.built_on else None
+        found = _list_part(slide) if slide.built_on else None
         if found is None or int(found[3]) > _MAX_PARTS:
             continue
-        before = _PART_TITLE.match(slides[i - 1].title or "") if i else None
+        before = _list_part(slides[i - 1]) if i else None
         if runs and runs[-1][-1] == i - 1 and before and before[1] == found[1]:
             runs[-1].append(i)
         else:
@@ -1892,8 +1979,8 @@ def _rejoin(slides: List[_Slide]) -> None:
     """Parts of a list split by an earlier build, now slides of their own in the
     stored deck: one list again for variety, and never split a second time."""
     for before, slide in zip(slides, slides[1:]):
-        a = _PART_TITLE.match(before.plan.title or "")
-        b = _PART_TITLE.match(slide.plan.title or "")
+        a = _list_part(before.plan)
+        b = _list_part(slide.plan)
         if a and b and (a[1], a[3]) == (b[1], b[3]) and int(b[2]) == int(a[2]) + 1:
             before.part, before.parts = int(a[2]), int(a[3])
             slide.part, slide.parts = int(b[2]), int(b[3])

@@ -124,6 +124,15 @@ qui n'en ont pas à eux (le template intégré tant que rien n'est changé) :
   téléversé, vous corrigez de la même façon les slides du template intégré.
 - **Réinitialisation au template intégré** — supprime le template et toutes les
   corrections, celles du template intégré comprises, après confirmation.
+- **Déposer un ZIP d'images** — pictos et images (JPEG, PNG, SVG, WebP, GIF ;
+  64 Mio au plus) que les agents sans template propre peuvent placer dans leurs
+  présentations. Chaque image est décrite automatiquement : les agents la
+  trouvent par ce qu'elle montre, pas seulement par son nom de fichier. Les
+  fichiers invalides sont ignorés et listés ; la bibliothèque précédente reste
+  utilisée tant que la nouvelle n'est pas prête, et la retirer demande une
+  confirmation. Un agent qui a son propre ZIP utilise ses images à la place.
+  Le remplacement a son propre état et son rapport. Choisissez **Retirer le ZIP
+  de remplacement** pour conserver la bibliothèque active.
 
 Un changement atteint tous les agents en moins d'une minute.
 
