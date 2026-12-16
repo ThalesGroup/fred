@@ -470,13 +470,22 @@
   overflow-y: auto;
 }
 
+/* The wiki page and close buttons, pinned to the panel's top right corner. */
+.panelActions {
+  display: flex;
+  position: absolute;
+  top: var(--spacing-xs);
+  right: var(--spacing-xs);
+  align-items: center;
+}
+
 /* The header, its body scrolled under it, gets a divider. */
-.panel > :first-child {
+.panelActions + * {
   border-bottom: 1px solid transparent;
   padding: 0 var(--spacing-m) var(--spacing-s);
 }
 
-.panel[data-scrolled] > :first-child {
+.panel[data-scrolled] > .panelActions + * {
   border-bottom-color: var(--outline-variant);
 }
 
@@ -574,12 +583,6 @@
   gap: var(--spacing-s);
 }
 
-.detailActions {
-  display: flex;
-  flex: none;
-  align-items: center;
-}
-
 .phaseNumber {
   display: flex;
   flex: none;
@@ -615,6 +618,8 @@
   flex-wrap: wrap;
   align-items: center;
   gap: var(--spacing-2xs) var(--spacing-xs);
+  /* Clear of the panel's corner buttons, which sit over this line only. */
+  margin-right: calc(var(--spacing-3xl) + var(--spacing-xs));
   min-width: 0;
 }
 

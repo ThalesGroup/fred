@@ -77,6 +77,8 @@
   flex-wrap: wrap;
   align-items: center;
   gap: var(--spacing-xs);
+  /* Clear of the panel's corner buttons, which sit over this line only. */
+  margin-right: calc(var(--spacing-3xl) + var(--spacing-xs));
 }
 
 .name {

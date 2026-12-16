@@ -74,8 +74,6 @@ export interface CheckpointDetailProps {
   notices?: ReactNode;
   /** While the work holding it is locked: the decision it opens after, in place of who decides. */
   locked?: ReactNode;
-  /** At the end of the header's line, such as the button closing the panel holding it. */
-  headAction?: ReactNode;
   /** The class of what follows the header, such as a panel's scrolling body. */
   bodyClassName?: string;
   readOnly: boolean;
@@ -101,7 +99,6 @@ export function CheckpointDetail({
   whyNot,
   notices,
   locked,
-  headAction,
   bodyClassName,
   readOnly,
   busy,
@@ -237,7 +234,6 @@ export function CheckpointDetail({
           {checkpoint.description && <ProcessDescription text={checkpoint.description} />}
           {notices}
         </div>
-        {headAction}
       </div>
       <div className={bodyClassName}>
         <ProcessGuidance text={checkpoint.guidance} />

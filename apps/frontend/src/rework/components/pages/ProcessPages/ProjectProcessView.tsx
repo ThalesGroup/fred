@@ -455,7 +455,7 @@ export function ProjectProcessView({
     return (
       <IconButton
         variant="icon"
-        size="medium"
+        size="small"
         color="on-surface-retreat"
         icon={{ category: "outlined", type: open ? "article" : "add" }}
         title={label}
@@ -633,7 +633,7 @@ export function ProjectProcessView({
   const closeButton = (
     <IconButton
       variant="icon"
-      size="medium"
+      size="small"
       color="on-surface-retreat"
       icon={{ category: "outlined", type: "close" }}
       title={t("rework.processes.project.closeDetail")}
@@ -681,10 +681,6 @@ export function ProjectProcessView({
               {work.name}
             </h2>
           </div>
-          <span className={styles.detailActions}>
-            {renderWikiAction(work)}
-            {closeButton}
-          </span>
         </div>
         <div className={styles.panelBody}>
           {work.description && <ProcessDescription text={work.description} />}
@@ -733,7 +729,6 @@ export function ProjectProcessView({
           notices={
             state.checkpoints[selectedCheckpoint.key]?.record ? undefined : unassignedDeciders([selectedCheckpoint])
           }
-          headAction={closeButton}
           bodyClassName={styles.panelBody}
           readOnly={readOnly}
           busy={busy}
@@ -760,7 +755,6 @@ export function ProjectProcessView({
               {t("rework.processes.project.endName")}
             </h2>
           </div>
-          {closeButton}
         </div>
         <div className={styles.panelBody}>
           <ProcessItemGroup label={t("rework.processes.project.finalDeliverables")}>
@@ -986,6 +980,12 @@ export function ProjectProcessView({
             onFocus={() => (panelFocused.current = true)}
             onBlur={() => (panelFocused.current = false)}
           >
+            {/* Pinned to the panel's corner, over the header: the title keeps the width.
+                First, so the keyboard meets them before the detail. */}
+            <span className={styles.panelActions}>
+              {selectedWork && renderWikiAction(selectedWork.work)}
+              {closeButton}
+            </span>
             {renderDetail()}
           </section>
         </div>
