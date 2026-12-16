@@ -160,7 +160,7 @@
   justify-content: space-between;
   align-items: center;
   gap: var(--spacing-xs);
-  border-top: 1px solid var(--outline-variant);
+  border-top: 1px solid var(--outline-muted);
   padding: var(--spacing-s) var(--spacing-m);
 }
 
