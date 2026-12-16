@@ -1465,10 +1465,10 @@
       "inputAria": "New conversation name"
     },
     "startConversationHint": "Send a message to start the conversation.",
-    "startConversationVariantAnalyze": "What's on the agenda today, {{username}}?",
-    "startConversationVariantDraft": "What's on your mind today?",
-    "startConversationVariantExplore": "What are we tackling today?",
-    "startConversationVariantSearch": "What should we dive into today, {{username}}?",
+    "startConversationVariantAnalyze": "Anything you'd like to finish{{address}}?",
+    "startConversationVariantDraft": "What would you like to do?",
+    "startConversationVariantExplore": "Where would you like to start?",
+    "startConversationVariantSearch": "Have a priority in mind{{address}}?",
     "stopRecording": "Stop recording",
     "stopResponse": "Stop response",
     "transcribingAudio": "Transcribing audio",
@@ -1573,6 +1573,23 @@
     "starterPrompts": {
       "ariaLabel": "Starter prompts",
       "label": "Starter prompt"
+    },
+    "welcome": {
+      "question": "{{prompt}} {{moment}}{{address}}?",
+      "address": ", {{username}}",
+      "prompts": {
+        "start": "What can we make progress on",
+        "explore": "What should we work on",
+        "prepare": "An idea you'd like to put into action"
+      },
+      "moments": {
+        "weekday": "this {{date, datetime(weekday: long)}}",
+        "morning": "this morning",
+        "lunch": "at lunchtime",
+        "afternoon": "this afternoon",
+        "evening": "this evening",
+        "night": "tonight"
+      }
     }
   },
   "mermaid": {
@@ -4465,8 +4482,8 @@
       },
       "pageTitle": "Home",
       "pageSubtitle": "Select a space in the left panel to get started.",
-      "greeting": "Hello, what are we doing today?",
-      "greetingNamed": "Hello {{name}}, what are we doing today?",
+      "greeting": "{{salutation}}!",
+      "greetingNamed": "{{salutation}}, {{name}}!",
       "subtitle": "Access any agent, team or prompt from here.",
       "tabs": {
         "aria": "Home sections",
@@ -4498,11 +4515,16 @@
           "title": "Clean up inactive conversations",
           "subtitle": "These conversations have had no activity for more than 5 days. Everything is selected — untick whatever you want to keep.",
           "empty": "No inactive conversation to clean up."
-        }
+        },
+        "untitled": "Untitled conversation",
+        "inactiveCount": "{{count}} inactive conversations on this page",
+        "nextPage": "Next page",
+        "firstPage": "First page",
+        "cleanupResult": "{{deleted}} deleted, {{failed}} failed."
       },
       "topPrompts": {
         "title": "Marketplace · Top 8 most-used prompts",
-        "uses": "uses",
+        "uses": "{{count}} uses",
         "weekDelta": "▲ {{count}} · 7d",
         "empty": "No prompt has been published to the marketplace yet.",
         "periodDelta": "▲ {{count}} · {{days}}d"
@@ -4521,7 +4543,8 @@
           "agents": "Agents",
           "teams": "Teams",
           "prompts": "Prompts"
-        }
+        },
+        "placeholderSmall": "Search..."
       },
       "recentAgents": {
         "title": "Recently used agents",
@@ -4565,9 +4588,13 @@
         "deletedAgent": "Deleted or unnamed agent",
         "unavailableSpace": "Unavailable space",
         "truncated": "Showing the first 5 entries. Counters include all recorded data.",
-        "observed": "Conversations created in the period and still retained. Messages and rankings: observed executions, including errors and resumes, excluding titles. History may be incomplete; older events without an identifiable organization are excluded, including from comparisons."
+        "observed": "Conversations created in the period and still retained. Messages and rankings: observed executions, including errors and resumes, excluding titles. History may be incomplete; older events without an identifiable organization are excluded, including from comparisons.",
+        "tokens": "Tokens",
+        "tokensDefinition": "Recorded tokens for your turns during the period."
       },
       "advanced": {
+        "welcome": "Welcome to {{siteDisplayName}}",
+        "welcomeNamed": "{{name}}, welcome to {{siteDisplayName}}",
         "featuredTitle": "Featured",
         "pause": "Pause the rotation",
         "play": "Resume the rotation",
@@ -4580,10 +4607,20 @@
         "chatWith": "Chat with {{name}}",
         "highlightsTitle": "What it does for you",
         "allAgents": "All agents",
-        "askTitle": "A question? Ask the agent: {{name}}",
-        "askPlaceholder": "Ask {{name}} anything…",
+        "askTitle": "Get started with {{name}}",
+        "askPlaceholder": "Ask your question...",
         "askLabel": "Your question to {{name}}",
         "askHint": "Your question opens a new conversation with {{name}}, who answers it right away."
+      },
+      "salutations": {
+        "weekday": "Happy {{date, datetime(weekday: long)}}",
+        "morning": "Good morning",
+        "afternoon": "Good afternoon",
+        "evening": "Good evening",
+        "welcome": "Welcome",
+        "weekStart": "Welcome to a new week",
+        "weekEnd": "The weekend is almost here",
+        "weekend": "Welcome to the weekend"
       }
     },
     "mainNav": {
@@ -6083,7 +6120,9 @@
         "loadFailed": "Could not load the home page settings. Reload the page.",
         "subtitle": "Choose this organization’s home page and featured agents. Existing agent access rights remain unchanged.",
         "unavailableHint": "Unavailable: agent disabled, withdrawn, being prepared or no longer accessible.",
-        "unsaved": "Unsaved changes"
+        "unsaved": "Unsaved changes",
+        "showTrends": "Show trends",
+        "showResponsibleAi": "Show responsible AI"
       },
       "tutorial": {
         "title": "Offer the platform guide automatically",

@@ -24,6 +24,7 @@ import {
   useWithdrawMarketplaceEntryMutation,
   useMarketplaceProposalSpacesQuery,
   useInstallMarketplaceEntryMutation,
+  useUseMarketplacePromptMutation,
   useMarketplaceInstallationQuery,
   useListPromptCategoriesQuery,
 } from "../../../../slices/controlPlane/controlPlaneApiEnhancements";
@@ -104,6 +105,7 @@ function ReviewContext({ marketplaceSpaceId, entryId, proposalId, onClose }: Det
     entryId ?? "",
   ]);
   const [install] = useInstallMarketplaceEntryMutation();
+  const [recordPromptUse] = useUseMarketplacePromptMutation();
   const receipt = useMarketplaceInstallationQuery(
     sessionQueryArgs({
       spaceId: attempt.result?.space_id ?? "",
@@ -218,7 +220,26 @@ function ReviewContext({ marketplaceSpaceId, entryId, proposalId, onClose }: Det
               </span>
             </div>
             {proposal && <span className={styles.line}>{t("rework.localMarketplace.proposalSnapshot")}</span>}
-            <MarketplacePackageView value={detail.package} canDownload={!query.isFetching} />
+            <MarketplacePackageView
+              value={detail.package}
+              canDownload={!query.isFetching}
+              onPromptCopied={
+                !proposalId && entryId
+                  ? () => {
+                      // This callback keeps the copied snapshot, even during a refresh.
+                      // Control Plane validates that publication and its current audience.
+                      if (!active()) return;
+                      void recordPromptUse({
+                        marketplaceSpaceId,
+                        entryId,
+                        marketplacePromptUseRequest: { proposal_id: detail.proposal_id },
+                      })
+                        .unwrap()
+                        .catch(() => {});
+                    }
+                  : undefined
+              }
+            />
             {proposal && (
               <>
                 {proposal.decided_at && (

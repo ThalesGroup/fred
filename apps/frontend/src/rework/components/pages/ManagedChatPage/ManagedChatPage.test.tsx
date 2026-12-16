@@ -1903,8 +1903,8 @@ describe("ManagedChatPage personal prompt insertion", () => {
       ...baseChatValue([]),
       input: "Draft",
       handleSend: vi.fn(),
-      setInput: vi.fn((change: (value: string) => string) => {
-        chatValue.input = change(chatValue.input as string);
+      insertPrompt: vi.fn((_id: string, text: string) => {
+        chatValue.input = `${chatValue.input}\n\n${text}`;
       }),
     };
     container = document.createElement("div");
@@ -1959,7 +1959,7 @@ describe("ManagedChatPage personal prompt insertion", () => {
     expect(abortPrompt).toHaveBeenCalledOnce();
     await act(async () => finish({ text: "Old instructions" }));
     expect(chatValue.input).toBe("New conversation draft");
-    expect(chatValue.setInput).not.toHaveBeenCalled();
+    expect(chatValue.insertPrompt).not.toHaveBeenCalled();
     expect(showError).not.toHaveBeenCalled();
   });
 });

@@ -79,6 +79,7 @@ import { useConversationJump } from "../../../core/hooks/useConversationJump";
 import { useOutlineScrollSpy } from "../../../core/hooks/useOutlineScrollSpy";
 import { ChatNavPanelToggle } from "./ChatNavPanelToggle";
 import { hitlHoldsComposer } from "./hitlHoldsComposer";
+import { ManagedChatWelcome } from "./ManagedChatWelcome";
 import { useManagedChat } from "./useManagedChat";
 import { useDeleteConversation } from "@core/hooks/useDeleteConversation";
 import { useComposerCommands } from "./useComposerCommands";
@@ -101,7 +102,6 @@ import type { MySpace, PromptSummary, SpaceContextSection } from "../../../../sl
 import { resolveAgentSpace } from "../TeamAgentsPage/weaverAgents";
 import ServiceNotice from "@shared/molecules/ServiceNotice/ServiceNotice";
 import { usePreviewSkillQuery } from "../../../../slices/controlPlane/controlPlaneOpenApi";
-import type { ManagedAgentInstanceSummary } from "../../../../slices/controlPlane/controlPlaneOpenApi";
 import { useToast } from "@shared/molecules/Toast/ToastProvider";
 import Chip from "@shared/atoms/Chip/Chip";
 import Icon from "@shared/atoms/Icon/Icon";
@@ -114,66 +114,6 @@ import styles from "./ManagedChatPage.module.scss";
 import { StarterPromptTiles } from "./StarterPromptTiles/StarterPromptTiles";
 import { MemoryPanel } from "../../../features/capabilities/memory/MemoryPanel";
 import { CAPABILITY_ID as MEMORY_CAPABILITY_ID } from "../../../features/capabilities/memory/types";
-
-const WELCOME_VARIANT_KEYS = [
-  "chatbot.startConversationVariantAnalyze",
-  "chatbot.startConversationVariantDraft",
-  "chatbot.startConversationVariantExplore",
-  "chatbot.startConversationVariantSearch",
-] as const;
-
-function pickWelcomeVariant(previous: number | null): number {
-  const next = Math.floor(Math.random() * WELCOME_VARIANT_KEYS.length);
-  if (previous == null || WELCOME_VARIANT_KEYS.length < 2 || next !== previous) {
-    return next;
-  }
-  return (next + 1) % WELCOME_VARIANT_KEYS.length;
-}
-
-// The header's agent name is easy to miss, so the empty chat restates which
-// agent the conversation will be with.
-function ManagedChatWelcome({ agent }: { agent?: ManagedAgentInstanceSummary }) {
-  const { t } = useTranslation();
-  const { agentIconName } = useFrontendProperties();
-  const firstName = KeyCloakService.GetUserGivenName();
-  const [variantIndex] = useState(() => pickWelcomeVariant(null));
-  const welcomeName = firstName ?? t("chatbot.welcomeFallback");
-
-  return (
-    <div className={styles.welcomeBlock}>
-      {agent && (
-        <div className={styles.welcomeAgent} data-chat-welcome-agent>
-          <span className={styles.welcomeAgentIcon} data-chat-agent-icon>
-            <Icon category="outlined" type={resolveAgentIcon(agent, agentIconName)} />
-          </span>
-          <span className={styles.welcomeAgentIdentity}>
-            <Tooltip content={agent.display_name} asChild>
-              <span tabIndex={0} className={styles.welcomeAgentName}>
-                {agent.display_name}
-              </span>
-            </Tooltip>
-            <Tooltip content={agent.role} asChild>
-              <span tabIndex={0} className={styles.welcomeAgentRole}>
-                {agent.role}
-              </span>
-            </Tooltip>
-          </span>
-          {agent.description && (
-            <span
-              className={styles.welcomeAgentDescription}
-              data-chat-welcome-agent-description
-              tabIndex={0}
-              title={agent.description}
-            >
-              {agent.description}
-            </span>
-          )}
-        </div>
-      )}
-      <p className={styles.welcomeTitle}>{t(WELCOME_VARIANT_KEYS[variantIndex], { username: welcomeName })}</p>
-    </div>
-  );
-}
 
 const NO_CONTEXTS: SpaceContextSection[] = [];
 
@@ -717,7 +657,7 @@ function ManagedChatContent({
       // Functional update: `chat.input` read before the await is stale by the
       // time it resolves, so typing (or sending) during the fetch would be
       // clobbered or resurrected.
-      chat.setInput((current) => (current.trim().length > 0 ? `${current}\n\n${text}` : text));
+      chat.insertPrompt(prompt.prompt_id, text);
       setFocusEndRequestId((n) => n + 1);
       return true;
     } catch {
@@ -732,6 +672,7 @@ function ManagedChatContent({
 
   // A starter prompt replaces the draft and is never sent.
   const insertStarterPrompt = (text: string) => {
+    chat.setInput("");
     chat.setInput(text);
     setFocusEndRequestId((n) => n + 1);
   };
@@ -989,6 +930,7 @@ function ManagedChatContent({
         agentId: agent.id,
       }));
       dismissCommandQuery(line, message, mentioned);
+      setChatInput("");
       setChatInput(line);
       setFocusEndRequestId((n) => n + 1);
     },
@@ -1058,7 +1000,13 @@ function ManagedChatContent({
         accessibleDescription={t(chat.isReadOnly ? "chatbot.deletedAgentTooltip" : "chatbot.composerPlaceholder", {
           agentsNicknameSingular,
         })}
-        commandTrigger={mentions.trigger}
+        commandTrigger={{
+          ...mentions.trigger,
+          onDraftEdit: (edits) => {
+            mentions.trigger.onDraftEdit?.(edits);
+            chat.onDraftEdit(edits);
+          },
+        }}
         onRecallKeyDown={recallKeyDown}
         aboveFieldSlot={
           chat.executionDisabled ? undefined : mentions.menu ? (

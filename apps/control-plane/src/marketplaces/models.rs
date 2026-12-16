@@ -187,6 +187,8 @@ pub struct ProposalPage {
 
 #[derive(Serialize, ToSchema, sqlx::FromRow)]
 pub struct MarketplaceEntrySummary {
+    /// Total source-prompt uses, including public copies. Zero for other kinds.
+    pub usage_count: i64,
     pub entry_id: Uuid,
     pub marketplace_space_id: Uuid,
     #[sqlx(try_from = "String")]
@@ -210,6 +212,9 @@ pub struct MarketplaceEntryDetail {
 
 #[derive(Serialize, ToSchema)]
 pub struct MarketplaceEntryPage {
+    /// Present with next_cursor only when ordered by usage.
+    #[schema(required = true)]
+    pub next_usage_count: Option<i64>,
     #[schema(max_items = 100)]
     pub items: Vec<MarketplaceEntrySummary>,
     #[schema(required = true)]

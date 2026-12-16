@@ -3582,3 +3582,217 @@ async fn required_tools_follow_policy_without_rewriting_manual_configuration() {
         422
     );
 }
+
+#[tokio::test]
+#[ignore = "needs disposable Postgres: make test-integration"]
+async fn organization_home_visibility_and_bounded_private_cleanup() {
+    let e = env().await;
+    let (org, team) = org_and_team(&e).await;
+    grant(&e, team.id, Role::Editor, "alice").await;
+    let identity = support::IdentityServer::start().await;
+    let catalog = Catalog::start().await;
+    let app = app(&e, &identity, &catalog).await;
+    let template = enable(&e, org.id, "custom", true).await;
+    let instance = create(&app, &identity, team.id, creation(template, "Cleanup")).await;
+    let settings = format!("/spaces/{}/home-settings", org.id);
+    let home = format!("/spaces/{}/home", org.id);
+    let (_, default) = request(&app, &identity, Some("alice"), "GET", &home, Value::Null).await;
+    assert_eq!(default["show_trends"], true);
+    assert_eq!(default["show_responsible_ai"], true);
+    let body =
+        json!({"layout":"classic","featured":[],"show_trends":false,"show_responsible_ai":false});
+    assert_eq!(
+        request(&app, &identity, Some("alice"), "PUT", &settings, body)
+            .await
+            .0,
+        204
+    );
+    assert_eq!(
+        request(
+            &app,
+            &identity,
+            Some("alice"),
+            "PUT",
+            &settings,
+            json!({"layout":"advanced","featured":[]})
+        )
+        .await
+        .0,
+        204
+    );
+    let (_, saved) = request(&app, &identity, Some("alice"), "GET", &home, Value::Null).await;
+    assert_eq!(saved["show_trends"], false);
+    assert_eq!(saved["show_responsible_ai"], false);
+    let mut own = Vec::new();
+    for (actor, days) in [("alice", 7), ("alice", 8), ("bob", 9), ("alice", 1)] {
+        let session = Uuid::new_v4();
+        if actor == "alice" && days > 5 {
+            own.push(session.to_string());
+        }
+        sqlx::query("insert into session_metadata(session_id,user_id,space_id,agent_instance_id,template_id,runtime_id,agent_display_name,agent_configuration_revision,updated_at) select $1,$2,$3,agent_instance_id,template_id,source_runtime_id,display_name,1,now()-make_interval(days=>$5) from agent_instance where agent_instance_id=$4")
+            .bind(session).bind(actor).bind(team.id).bind(Uuid::parse_str(instance["agent_instance_id"].as_str().unwrap()).unwrap()).bind(days).execute(&e.pool).await.unwrap();
+    }
+    let (status, prompt) = request(
+        &app,
+        &identity,
+        Some("alice"),
+        "POST",
+        &format!("/spaces/{}/prompts", team.id),
+        json!({"logical_name":"cleanup_prompt","display_name":"Prompt","text":"Instructions"}),
+    )
+    .await;
+    assert_eq!(status, 201, "{prompt}");
+    let occurrence =
+        json!({"prompt_uses":[{"prompt_id":prompt["prompt_id"],"occurrence_id":Uuid::new_v4()}]});
+    let report = format!("/spaces/{}/sessions/{}/prompt-uses", team.id, own[0]);
+    for _ in 0..2 {
+        assert_eq!(
+            request(
+                &app,
+                &identity,
+                Some("alice"),
+                "POST",
+                &report,
+                occurrence.clone()
+            )
+            .await
+            .0,
+            204
+        );
+    }
+    assert_eq!(
+        request(
+            &app,
+            &identity,
+            Some("bob"),
+            "POST",
+            &report,
+            occurrence.clone()
+        )
+        .await
+        .0,
+        403
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("select usage_count from prompt_usage where prompt_id=$1")
+            .bind(Uuid::parse_str(prompt["prompt_id"].as_str().unwrap()).unwrap())
+            .fetch_one(&e.pool)
+            .await
+            .unwrap(),
+        1
+    );
+    let inactive = format!("/spaces/{}/inactive-sessions", org.id);
+    let (status, page) = request(
+        &app,
+        &identity,
+        Some("alice"),
+        "GET",
+        &format!("{inactive}?limit=1"),
+        Value::Null,
+    )
+    .await;
+    assert_eq!(status, 200, "{page}");
+    assert_eq!(page["items"].as_array().unwrap().len(), 1);
+    assert_eq!(page["items"][0]["session_id"], own[0]);
+    let cursor = &page["next_cursor"];
+    let next = format!(
+        "{inactive}?limit=1&before_updated_at={}&before_session_id={}",
+        cursor["updated_at"].as_str().unwrap().replace('+', "%2B"),
+        cursor["session_id"].as_str().unwrap()
+    );
+    let (status, page) = request(&app, &identity, Some("alice"), "GET", &next, Value::Null).await;
+    assert_eq!(status, 200, "{page}");
+    assert_eq!(page["items"][0]["session_id"], own[1]);
+    assert!(page["next_cursor"].is_null());
+    assert_eq!(
+        request(
+            &app,
+            &identity,
+            Some("alice"),
+            "GET",
+            &format!("{inactive}?before_session_id={}", own[0]),
+            Value::Null
+        )
+        .await
+        .0,
+        422
+    );
+    sqlx::query("delete from space_role_grant where subject='alice' and space_id=$1")
+        .bind(team.id)
+        .execute(&e.pool)
+        .await
+        .unwrap();
+    let (_, page) = request(
+        &app,
+        &identity,
+        Some("alice"),
+        "GET",
+        &inactive,
+        Value::Null,
+    )
+    .await;
+    assert_eq!(page["items"], json!([]));
+
+    let (personal, _) = spaces::create_personal_space(&e.pool, "alice", org.id)
+        .await
+        .unwrap();
+    let personal_instance =
+        create(&app, &identity, personal.id, creation(template, "Personal")).await;
+    let session = Uuid::new_v4();
+    sqlx::query("insert into session_metadata(session_id,user_id,space_id,agent_instance_id,template_id,runtime_id,agent_display_name,agent_configuration_revision,title,updated_at) select $1,'alice',$2,agent_instance_id,template_id,source_runtime_id,display_name,1,'Private title',now()-interval '7 days' from agent_instance where agent_instance_id=$3")
+        .bind(session).bind(personal.id).bind(Uuid::parse_str(personal_instance["agent_instance_id"].as_str().unwrap()).unwrap()).execute(&e.pool).await.unwrap();
+    // Admission elsewhere must not preserve access to this organization's personal content.
+    let other = support::member_organization(&e.pool, "Other", "alice")
+        .await
+        .unwrap();
+    let (status, page) = request(
+        &app,
+        &identity,
+        Some("alice"),
+        "GET",
+        &format!("/spaces/{}/inactive-sessions", other.id),
+        Value::Null,
+    )
+    .await;
+    assert_eq!(status, 200, "{page}");
+    assert_eq!(page["items"], json!([]));
+    let (status, page) = request(
+        &app,
+        &identity,
+        Some("alice"),
+        "GET",
+        &inactive,
+        Value::Null,
+    )
+    .await;
+    assert_eq!(status, 200, "{page}");
+    assert_eq!(page["items"].as_array().unwrap().len(), 1);
+    assert_eq!(page["items"][0]["session_id"], session.to_string());
+    sqlx::query("delete from space_role_grant where subject='alice' and space_id=$1")
+        .bind(org.id)
+        .execute(&e.pool)
+        .await
+        .unwrap();
+    for (method, path) in [
+        ("GET", format!("/spaces/{}/sessions", personal.id)),
+        (
+            "DELETE",
+            format!("/spaces/{}/sessions/{session}", personal.id),
+        ),
+    ] {
+        let response = request(&app, &identity, Some("alice"), method, &path, Value::Null).await;
+        assert_eq!(response.0, 403, "{response:?}");
+    }
+    let (status, page) = request(
+        &app,
+        &identity,
+        Some("alice"),
+        "GET",
+        &inactive,
+        Value::Null,
+    )
+    .await;
+    assert_eq!(status, 200, "{page}");
+    assert_eq!(page["items"], json!([]));
+    assert!(page["next_cursor"].is_null());
+}

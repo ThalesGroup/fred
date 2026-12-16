@@ -21,16 +21,27 @@ import styles from "./ActivityKpis.module.scss";
 
 interface ActivityKpisProps {
   period: HomePeriod;
+  usage?: AnalyticsResponse["results"];
+  usageStatus?: string;
   sessions?: AnalyticsResponse["results"];
   turns?: AnalyticsResponse["results"];
   sessionStatus?: string;
   turnStatus?: string;
 }
 
-export default function ActivityKpis({ period, sessions, turns, sessionStatus, turnStatus }: ActivityKpisProps) {
+export default function ActivityKpis({
+  period,
+  sessions,
+  turns,
+  sessionStatus,
+  turnStatus,
+  usage,
+  usageStatus,
+}: ActivityKpisProps) {
   const { t, i18n } = useTranslation();
   const signed = (value: bigint) => `${value > 0n ? "+" : ""}${value.toLocaleString(i18n.language)}`;
   const kpis = [
+    { key: "tokens", measure: "usage.total_tokens", data: usage, status: usageStatus },
     { key: "conversations", measure: "activity.retained_conversations", data: sessions, status: sessionStatus },
     { key: "messages", measure: "activity.completed_turns", data: turns, status: turnStatus },
     { key: "agents", measure: "activity.agents_used", data: turns, status: turnStatus },

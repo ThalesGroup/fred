@@ -16,6 +16,8 @@ import type {
 } from "../../../../slices/controlPlane/controlPlaneOpenApi";
 
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key, i18n: { language: "en" } }) }));
+const clipboard = vi.hoisted(() => vi.fn());
+vi.mock("@rework/utils/clipboardUtils", () => ({ writeRichClipboard: clipboard }));
 const workingOrganization = vi.hoisted(() => ({ id: "catalogue" }));
 const identity = vi.hoisted(() => ({ current: "viewer-session" as string | null }));
 vi.mock("@shared/molecules/Toast/ToastProvider", () => ({
@@ -73,6 +75,7 @@ const NativeRequest = globalThis.Request;
 const catalogue = "catalogue";
 const base = `/control-plane/v1/spaces/${catalogue}/marketplace`;
 const snapshot: MarketplaceEntryDetail = {
+  usage_count: 0,
   entry_id: "entry-1",
   proposal_id: "proposal-1",
   marketplace_space_id: catalogue,
@@ -133,6 +136,7 @@ const makeStore = () =>
 const page = (items: unknown[]) => json({ items, next_cursor: null });
 
 beforeEach(() => {
+  clipboard.mockReset();
   sessionStorage.clear();
   workingOrganization.id = catalogue;
   identity.current = "viewer-session";
@@ -1256,7 +1260,7 @@ it.each(["focus", "explicit", "periodic"])(
 );
 
 it("revalidates the detail opened from Home after withdrawal", async () => {
-  await mount(<MarketplaceTopPrompts period={7} />);
+  await mount(<MarketplaceTopPrompts />);
   await vi.waitFor(async () => {
     await act(async () => {});
     expect(host.querySelector('[role="button"]')).not.toBeNull();
@@ -1839,4 +1843,119 @@ it("refreshes an empty discovery page after a resource becomes discoverable", as
   });
   await readyCard();
   expect(host.textContent).toContain("New discovery");
+});
+
+it.each([false, true])("counts only a successful copy of the displayed publication (%s)", async (succeeded) => {
+  clipboard.mockResolvedValue(succeeded);
+  override = async (request) =>
+    new URL(request.url).pathname.endsWith("/use") ? new Response(null, { status: 204 }) : undefined;
+  await mount(<MarketplaceDetailDialog marketplaceSpaceId={catalogue} entryId="entry-1" onClose={() => {}} />);
+  await vi.waitFor(() =>
+    expect(document.querySelector('button[aria-label="rework.teams.prompts.view.copyAria"]')).not.toBeNull(),
+  );
+  await act(async () =>
+    document.querySelector<HTMLButtonElement>('button[aria-label="rework.teams.prompts.view.copyAria"]')!.click(),
+  );
+  expect(clipboard).toHaveBeenCalledWith("", "FROZEN TEXT");
+  if (succeeded) {
+    await vi.waitFor(() => expect(writes("/use")).toHaveLength(1));
+    expect(new URL(writes("/use")[0].url).pathname).toBe(`${base}/entries/entry-1/use`);
+    expect(await writes("/use")[0].json()).toEqual({ proposal_id: "proposal-1" });
+  } else expect(writes("/use")).toHaveLength(0);
+  expect(writes("/installations")).toHaveLength(0);
+});
+
+it("does not count a proposal preview copy as a public catalogue use", async () => {
+  clipboard.mockResolvedValue(true);
+  await mount(<MarketplaceDetailDialog marketplaceSpaceId={catalogue} proposalId="proposal-1" onClose={() => {}} />);
+  await vi.waitFor(() =>
+    expect(document.querySelector('button[aria-label="rework.teams.prompts.view.copyAria"]')).not.toBeNull(),
+  );
+  await act(async () =>
+    document.querySelector<HTMLButtonElement>('button[aria-label="rework.teams.prompts.view.copyAria"]')!.click(),
+  );
+  expect(clipboard).toHaveBeenCalledWith("", "FROZEN TEXT");
+  expect(writes("/use")).toHaveLength(0);
+});
+
+it("counts a second successful copy while the first copy refreshes the unchanged publication", async () => {
+  clipboard.mockResolvedValue(true);
+  const refresh = deferredResponse();
+  let reads = 0;
+  override = async (request) => {
+    const path = new URL(request.url).pathname;
+    if (path.endsWith("/use")) return new Response(null, { status: 204 });
+    if (path === `${base}/entries/entry-1` && ++reads > 1) return refresh.promise;
+  };
+  await mount(<MarketplaceDetailDialog marketplaceSpaceId={catalogue} entryId="entry-1" onClose={() => {}} />);
+  const copy = () =>
+    document.querySelector<HTMLButtonElement>('button[aria-label="rework.teams.prompts.view.copyAria"]');
+  await vi.waitFor(() => expect(copy()).not.toBeNull());
+  await act(async () => copy()!.click());
+  await vi.waitFor(() => expect(reads).toBe(2));
+  expect(copy()!.disabled).toBe(false);
+  await act(async () => copy()!.click());
+  await vi.waitFor(() => expect(writes("/use")).toHaveLength(2));
+  for (const request of writes("/use")) expect(await request.json()).toEqual({ proposal_id: "proposal-1" });
+  expect(clipboard).toHaveBeenNthCalledWith(2, "", "FROZEN TEXT");
+  await act(async () => refresh.resolve(json(snapshot)));
+});
+
+it("attributes a delayed clipboard success to its copied snapshot, not its replacement", async () => {
+  let finish!: (ok: boolean) => void;
+  clipboard.mockImplementationOnce(
+    () =>
+      new Promise<boolean>((resolve) => {
+        finish = resolve;
+      }),
+  );
+  const replacement: MarketplaceEntryDetail = {
+    ...snapshot,
+    proposal_id: "proposal-2",
+    publication_version: 5,
+    package: { kind: "prompt", content: { display_name: "New", logical_name: "new", tags: [], text: "NEW SNAPSHOT" } },
+  };
+  let replaced = false;
+  override = async (request) => {
+    const path = new URL(request.url).pathname;
+    if (path.endsWith("/use")) return new Response(null, { status: 204 });
+    if (path === `${base}/entries/entry-1`) return json(replaced ? replacement : snapshot);
+  };
+  await mount(<MarketplaceDetailDialog marketplaceSpaceId={catalogue} entryId="entry-1" onClose={() => {}} />);
+  const copy = () =>
+    document.querySelector<HTMLButtonElement>('button[aria-label="rework.teams.prompts.view.copyAria"]');
+  await vi.waitFor(() => expect(copy()).not.toBeNull());
+  await act(async () => copy()!.click());
+  replaced = true;
+  await act(async () => store.dispatch(api.util.invalidateTags([{ type: "MarketplaceContent", id: catalogue }])));
+  await vi.waitFor(() => expect(document.body.textContent).toContain("NEW SNAPSHOT"));
+  await act(async () => finish(true));
+  await vi.waitFor(() => expect(writes("/use")).toHaveLength(1));
+  expect(await writes("/use")[0].json()).toEqual({ proposal_id: "proposal-1" });
+  clipboard.mockResolvedValue(true);
+  await act(async () => copy()!.click());
+  await vi.waitFor(() => expect(writes("/use")).toHaveLength(2));
+  expect(await writes("/use")[1].json()).toEqual({ proposal_id: "proposal-2" });
+  expect(clipboard).toHaveBeenNthCalledWith(1, "", "FROZEN TEXT");
+  expect(clipboard).toHaveBeenNthCalledWith(2, "", "NEW SNAPSHOT");
+});
+
+it("does not report a delayed clipboard success under another identity", async () => {
+  let finish!: (ok: boolean) => void;
+  clipboard.mockImplementationOnce(
+    () =>
+      new Promise<boolean>((resolve) => {
+        finish = resolve;
+      }),
+  );
+  await mount(<MarketplaceDetailDialog marketplaceSpaceId={catalogue} entryId="entry-1" onClose={() => {}} />);
+  await vi.waitFor(() =>
+    expect(document.querySelector('button[aria-label="rework.teams.prompts.view.copyAria"]')).not.toBeNull(),
+  );
+  await act(async () =>
+    document.querySelector<HTMLButtonElement>('button[aria-label="rework.teams.prompts.view.copyAria"]')!.click(),
+  );
+  identity.current = "another-session";
+  await act(async () => finish(true));
+  expect(writes("/use")).toHaveLength(0);
 });

@@ -12,6 +12,10 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import { editBetween } from "./useComposerCommands";
+import type { DraftEdit } from "@shared/molecules/RichInputField/RichInputField";
+import type { RuntimeExecuteRequest } from "../../../../slices/runtime/runtimeOpenApi";
+
 import { requestSidePanelOpen } from "../../../features/capabilities/sidePanelOpenRequestSlice";
 import {
   DIAGRAM_CAPABILITY,
@@ -156,7 +160,77 @@ export function useManagedChat({ teamId, agentInstanceId, spaceId = "" }: UseMan
     },
     [dispatch],
   );
-  const [input, setInput] = useState("");
+  // Attribution belongs to this editable draft, then to submittedDraftRef for retry.
+  const [draft, setDraft] = useState<{
+    text: string;
+    prompts: (NonNullable<RuntimeExecuteRequest["prompt_uses"]>[number] & { from: number; to: number })[];
+  }>({ text: "", prompts: [] });
+  const input = draft.text;
+  const draftPromptUses = useMemo(
+    () => [
+      ...new Map(
+        draft.prompts.map(({ prompt_id, occurrence_id }) => [prompt_id, { prompt_id, occurrence_id }]),
+      ).values(),
+    ],
+    [draft.prompts],
+  );
+  const draftEditsRef = useRef<readonly DraftEdit[] | null>(null);
+  const onDraftEdit = useCallback((edits: readonly DraftEdit[]) => {
+    draftEditsRef.current = edits;
+  }, []);
+  const setInput = useCallback((value: string | ((current: string) => string)) => {
+    const edits = draftEditsRef.current;
+    draftEditsRef.current = null;
+    setDraft((current) => {
+      const text = typeof value === "function" ? value(current.text) : value;
+      // Edits move existing insertion ranges; they never reconstruct identities.
+      if (!text.trim()) return { text, prompts: [] };
+      const changes = edits ?? editBetween(current.text, text);
+      const prompts = current.prompts.flatMap((prompt) => {
+        let { from, to } = prompt;
+        for (const edit of [...changes].reverse()) {
+          if (edit.from <= from && edit.to >= to) return [];
+          const delta = edit.insert - (edit.to - edit.from);
+          if (edit.to <= from) {
+            from += delta;
+            to += delta;
+          } else if (edit.from < to) {
+            from = Math.min(from, edit.from);
+            to = edit.to >= to ? edit.from + edit.insert : to + delta;
+          }
+        }
+        return from < to ? [{ ...prompt, from, to }] : [];
+      });
+      return { text, prompts };
+    });
+  }, []);
+  const insertPrompt = useCallback(
+    (promptId: string, text: string) => {
+      if (!isScopeCurrent() || executionDisabledRef.current) return;
+      const occurrenceId = uuidv4();
+      setDraft((current) => {
+        const prefix = current.text.trim() ? `${current.text}\n\n` : "";
+        const existing = current.prompts.find((prompt) => prompt.prompt_id === promptId);
+        return {
+          text: prefix + text,
+          prompts: [
+            ...current.prompts,
+            {
+              prompt_id: promptId,
+              occurrence_id: existing?.occurrence_id ?? occurrenceId,
+              from: prefix.length,
+              to: prefix.length + text.length,
+            },
+          ],
+        };
+      });
+    },
+    [isScopeCurrent],
+  );
+  useEffect(() => {
+    setDraft({ text: "", prompts: [] });
+    submittedDraftRef.current = null;
+  }, [actor, spaceId, agentInstanceId]);
   const pendingStartRef = useRef<string | null>(null);
   const executionDisabledRef = useRef(false);
   const locallyCreatedSessionIdRef = useRef<string | null>(null);
@@ -168,7 +242,8 @@ export function useManagedChat({ teamId, agentInstanceId, spaceId = "" }: UseMan
   const submittedDraftRef = useRef<{
     diagramTarget?: DiagramRef;
     sessionId: string;
-    draft: string;
+    draft: typeof draft;
+    promptUses?: RuntimeExecuteRequest["prompt_uses"];
     pendingMessageId?: string;
     text: string;
     command?: TurnCommand;
@@ -600,7 +675,7 @@ export function useManagedChat({ teamId, agentInstanceId, spaceId = "" }: UseMan
     if (activeSessionIdRef.current !== rejectedSessionId) return;
     const submitted = submittedDraftRef.current;
     if (activeSessionIdRef.current !== rejectedSessionId || submitted?.sessionId !== rejectedSessionId) return;
-    if (!submitted.pendingMessageId) setInput(submitted.draft);
+    if (!submitted.pendingMessageId) setDraft(submitted.draft);
   }, []);
   const isTurnCurrent = useCallback(
     (turnSessionId: string) => {
@@ -728,6 +803,7 @@ export function useManagedChat({ teamId, agentInstanceId, spaceId = "" }: UseMan
     hitlDraftOwnerRef.current += 1;
     setHitlFreeText("");
     setInput("");
+    submittedDraftRef.current = null;
     pendingStartRef.current = null;
     setRenamedTitle(null);
     // A genuine entry into a (new or different) session — normal
@@ -1125,8 +1201,17 @@ export function useManagedChat({ teamId, agentInstanceId, spaceId = "" }: UseMan
       /** The agents picked in the composer's `@` menu. */
       mentions?: Mention[],
       restartedExchangeId?: string,
+      retriedPromptUses?: RuntimeExecuteRequest["prompt_uses"],
     ): Promise<boolean> => {
       const resumingPending = Boolean(pendingMessageId);
+      const promptUses =
+        turnCommand || skills?.length || pendingMessageId || interrupted?.action === "continue"
+          ? undefined
+          : (retriedPromptUses ?? draftPromptUses);
+      if (promptUses && promptUses.length > 20) {
+        showWarn({ summary: t("chatbot.commandMenu.runErrorTooMany", { limit: 20 }) });
+        return false;
+      }
       console.debug(
         `[useManagedChat] sendTurn() — inputChars=${inputCharacterCount} waitResponse=${waitResponse} sessionId=${sessionId ?? "null"}`,
       );
@@ -1255,7 +1340,8 @@ export function useManagedChat({ teamId, agentInstanceId, spaceId = "" }: UseMan
         submittedDraftRef.current = {
           diagramTarget: submittedDiagramTarget,
           sessionId: sid,
-          draft: input,
+          draft: retriedPromptUses ? (submittedDraftRef.current?.draft ?? draft) : draft,
+          promptUses,
           pendingMessageId,
           text,
           command: turnCommand,
@@ -1275,6 +1361,7 @@ export function useManagedChat({ teamId, agentInstanceId, spaceId = "" }: UseMan
           interrupted,
           pendingMessageId,
           attachments.attachments.filter((a) => a.status === "ready" && a.documentUid),
+          promptUses,
         );
       } catch (error) {
         if (isScopeCurrent() && !attempt.cancelled && activeSessionIdRef.current === attempt.sessionId)
@@ -1288,6 +1375,8 @@ export function useManagedChat({ teamId, agentInstanceId, spaceId = "" }: UseMan
       attachments.hasUploadingAttachments,
       attachments.attachments,
       input,
+      draft,
+      draftPromptUses,
       inputCharacterCount,
       inputTooLong,
       modelPreparationError,
@@ -1342,9 +1431,9 @@ export function useManagedChat({ teamId, agentInstanceId, spaceId = "" }: UseMan
         if (!sid) return;
         const messageId = uuidv4();
         setInput("");
-        const result = await steerActiveTurn(sid, messageId, text);
-        if (result === "rejected" && activeSessionIdRef.current === sid) {
-          setInput((current) => current || text);
+        const result = await steerActiveTurn(sid, messageId, text, draftPromptUses);
+        if (result === "rejected" && isScopeCurrent() && activeSessionIdRef.current === sid) {
+          setDraft((current) => (current.text ? current : draft));
           showWarn({ summary: t("chatbot.steering.unavailable") });
         }
         return;
@@ -1355,6 +1444,9 @@ export function useManagedChat({ teamId, agentInstanceId, spaceId = "" }: UseMan
     [
       sendTurn,
       input,
+      draft,
+      draftPromptUses,
+      isScopeCurrent,
       waitResponse,
       waitingForContentExplanation,
       sessionId,
@@ -1498,6 +1590,7 @@ export function useManagedChat({ teamId, agentInstanceId, spaceId = "" }: UseMan
       undefined,
       submitted?.mentions,
       submitted ? undefined : exchangeId,
+      submitted?.promptUses,
     );
   };
   const restartLastTurnRef = useRef(restartLastTurn);
@@ -1779,6 +1872,7 @@ export function useManagedChat({ teamId, agentInstanceId, spaceId = "" }: UseMan
     composer.reset(null, []);
     reset();
     setInput("");
+    submittedDraftRef.current = null;
     pendingStartRef.current = null;
     skipResetOnSessionBindRef.current = false;
     if (!sessionId) void prepareChatControls(null).catch(() => {});
@@ -1916,6 +2010,8 @@ export function useManagedChat({ teamId, agentInstanceId, spaceId = "" }: UseMan
     supportsHitl: preparation?.supports_hitl === true,
     input,
     setInput: setComposerInput,
+    insertPrompt,
+    onDraftEdit,
     inputCharacterCount,
     inputTooLong,
     maxChatInputChars,

@@ -161,6 +161,14 @@ async fn execute_stream(
                     "Local inference provisioning is unavailable or inconsistent.",
                 )
             })?;
+        crate::prompts::usage::record_admitted_insertions(
+            &state.pool,
+            &binding.subject_id,
+            conversation_space,
+            session_id,
+            &request.prompt_uses,
+        )
+        .await;
         let pool = state.pool.clone();
         let provenance = crate::sessions::UsageProvenance {
             session_id,

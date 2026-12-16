@@ -21,9 +21,18 @@ use crate::{
     roles::SpacePermission,
 };
 
+#[derive(Deserialize, ToSchema, PartialEq)]
+#[serde(rename_all = "snake_case")]
+enum CatalogueSort {
+    Usage,
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct CatalogueQuery {
+    sort: Option<CatalogueSort>,
+    limit: Option<usize>,
+    after_usage_count: Option<i64>,
     after: Option<Uuid>,
     kind: Option<MarketplaceKind>,
 }
@@ -54,11 +63,16 @@ pub struct ProposalSpacePage {
     pub next_cursor: Option<Uuid>,
 }
 
+#[derive(utoipa::OpenApi)]
+#[openapi(components(schemas(CatalogueSort)))]
+struct CatalogueApi;
+
 pub(super) fn routes() -> utoipa_axum::router::OpenApiRouter<AppState> {
-    utoipa_axum::router::OpenApiRouter::new()
+    utoipa_axum::router::OpenApiRouter::with_openapi(<CatalogueApi as utoipa::OpenApi>::openapi())
         .routes(utoipa_axum::routes!(marketplace_proposal_spaces))
         .routes(utoipa_axum::routes!(marketplace_entries))
         .routes(utoipa_axum::routes!(marketplace_entry))
+        .routes(utoipa_axum::routes!(use_marketplace_prompt))
         .routes(utoipa_axum::routes!(
             marketplace_proposals,
             submit_marketplace_proposal
@@ -106,7 +120,9 @@ async fn marketplace_proposal_spaces(
 }
 
 #[utoipa::path(get,path="/spaces/{marketplace_space_id}/marketplace/entries",params(
-    ("marketplace_space_id"=Uuid,Path),("after"=Option<Uuid>,Query),("kind"=Option<MarketplaceKind>,Query)),responses(
+    ("marketplace_space_id"=Uuid,Path),("after"=Option<Uuid>,Query),("kind"=Option<MarketplaceKind>,Query),
+    ("sort"=Option<CatalogueSort>,Query),("limit"=Option<usize>,Query,minimum=1,maximum=100),
+    ("after_usage_count"=Option<i64>,Query)),responses(
     (status=200,body=MarketplaceEntryPage),(status=401,body=crate::error::ErrorBody),(status=403,body=crate::error::ErrorBody),
     (status=404,body=crate::error::ErrorBody),(status=422,body=crate::error::ErrorBody),(status=500,body=crate::error::ErrorBody)))]
 async fn marketplace_entries(
@@ -115,18 +131,40 @@ async fn marketplace_entries(
     ApiPath(catalogue): ApiPath<Uuid>,
     ApiQuery(query): ApiQuery<CatalogueQuery>,
 ) -> AppResult<Json<MarketplaceEntryPage>> {
+    let limit = query.limit.unwrap_or(PAGE_SIZE);
+    let by_usage = query.sort == Some(CatalogueSort::Usage);
+    if !(1..=PAGE_SIZE).contains(&limit)
+        || (by_usage && query.after.is_some() != query.after_usage_count.is_some())
+        || (!by_usage && query.after_usage_count.is_some())
+        || query.after_usage_count.is_some_and(|count| count < 0)
+    {
+        return Err(AppError::Unprocessable(
+            "Invalid catalogue limit or usage cursor.".into(),
+        ));
+    }
     let mut tx = super::read_snapshot(&s.pool, &user.uid, catalogue).await?;
     let editor = store::can_write(&mut tx, &user.uid, Some(catalogue)).await?;
     let mut items: Vec<MarketplaceEntrySummary> = sqlx::query_as("select e.entry_id,e.marketplace_space_id,e.kind,p.proposal_id,
-        e.publication_version,e.published_at,p.display_name,p.description,p.origin_name,p.package_hash,$4 as can_withdraw
+        e.publication_version,e.published_at,p.display_name,p.description,p.origin_name,p.package_hash,$4 as can_withdraw,
+        coalesce(u.usage_count,0) as usage_count
         from marketplace_entry e join marketplace_proposal p on p.proposal_id=e.published_proposal_id
-        where e.marketplace_space_id=$1 and e.entry_id>$2 and ($3::text is null or e.kind=$3) order by e.entry_id limit 101")
-        .bind(catalogue).bind(query.after.unwrap_or(Uuid::nil())).bind(query.kind.map(MarketplaceKind::as_str))
-        .bind(editor).fetch_all(&mut *tx).await?;
-    let next_cursor = (items.len() > PAGE_SIZE).then(|| items[PAGE_SIZE - 1].entry_id);
-    items.truncate(PAGE_SIZE);
+        left join prompt_usage u on u.prompt_id=p.source_prompt_id
+        where e.marketplace_space_id=$1 and ($3::text is null or e.kind=$3)
+        and ($2::uuid is null or (not $5 and e.entry_id>$2) or ($5 and
+            (coalesce(u.usage_count,0)<$6 or (coalesce(u.usage_count,0)=$6 and e.entry_id>$2))))
+        order by case when $5 then coalesce(u.usage_count,0) end desc,e.entry_id limit $7")
+        .bind(catalogue).bind(query.after).bind(query.kind.map(MarketplaceKind::as_str))
+        .bind(editor).bind(by_usage).bind(query.after_usage_count).bind((limit+1) as i64)
+        .fetch_all(&mut *tx).await?;
+    let next_cursor = (items.len() > limit).then(|| items[limit - 1].entry_id);
+    let next_usage_count = (by_usage && items.len() > limit).then(|| items[limit - 1].usage_count);
+    items.truncate(limit);
     tx.commit().await?;
-    Ok(Json(MarketplaceEntryPage { items, next_cursor }))
+    Ok(Json(MarketplaceEntryPage {
+        items,
+        next_cursor,
+        next_usage_count,
+    }))
 }
 
 #[utoipa::path(get,path="/spaces/{marketplace_space_id}/marketplace/entries/{entry_id}",params(
@@ -141,7 +179,8 @@ async fn marketplace_entry(
     let mut tx = super::read_snapshot(&s.pool, &user.uid, catalogue).await?;
     let editor = store::can_write(&mut tx, &user.uid, Some(catalogue)).await?;
     let entry: MarketplaceEntrySummary=sqlx::query_as("select e.entry_id,e.marketplace_space_id,e.kind,p.proposal_id,
-        e.publication_version,e.published_at,p.display_name,p.description,p.origin_name,p.package_hash,$3 as can_withdraw
+        e.publication_version,e.published_at,p.display_name,p.description,p.origin_name,p.package_hash,$3 as can_withdraw,
+        coalesce((select usage_count from prompt_usage where prompt_id=p.source_prompt_id),0) as usage_count
         from marketplace_entry e join marketplace_proposal p on p.proposal_id=e.published_proposal_id
         where e.marketplace_space_id=$1 and e.entry_id=$2")
         .bind(catalogue).bind(id).bind(editor).fetch_optional(&mut *tx).await?.ok_or(AppError::NotFound)?;
@@ -319,4 +358,35 @@ async fn marketplace_installation(
     let receipt = store::receipt(&mut tx, &user.uid, space, id).await?;
     tx.commit().await?;
     Ok(Json(receipt))
+}
+
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct MarketplacePromptUseRequest {
+    pub proposal_id: Uuid,
+}
+
+/// Count a successful clipboard copy declared by the catalogue UI. This metric is
+/// not evidence of external execution; ordinary repeated copies count separately.
+#[utoipa::path(post,path="/spaces/{marketplace_space_id}/marketplace/entries/{entry_id}/use",params(
+    ("marketplace_space_id"=Uuid,Path),("entry_id"=Uuid,Path)),request_body=MarketplacePromptUseRequest,
+    responses((status=204),(status=401,body=crate::error::ErrorBody),(status=404,body=crate::error::ErrorBody)))]
+async fn use_marketplace_prompt(
+    State(s): State<AppState>,
+    AdmittedUser(user): AdmittedUser,
+    ApiPath((catalogue, entry)): ApiPath<(Uuid, Uuid)>,
+    ApiJson(body): ApiJson<MarketplacePromptUseRequest>,
+) -> AppResult<StatusCode> {
+    let mut tx = crate::spaces::storage_transaction(&s.pool, catalogue, true).await?;
+    super::require_audience(&mut tx, &user.uid, catalogue).await?;
+    let prompt: Uuid = sqlx::query_scalar("select p.source_prompt_id from marketplace_entry e
+        join marketplace_proposal p on p.proposal_id=e.published_proposal_id
+        where e.marketplace_space_id=$1 and e.entry_id=$2 and e.kind='prompt' and p.proposal_id=$3 for share of e")
+        .bind(catalogue).bind(entry).bind(body.proposal_id).fetch_optional(&mut *tx).await?.ok_or(AppError::NotFound)?;
+    sqlx::query("update prompt_usage set usage_count=usage_count+1 where prompt_id=$1")
+        .bind(prompt)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
 }

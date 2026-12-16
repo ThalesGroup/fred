@@ -1021,6 +1021,10 @@ export type ConversationTurn = {
   agent_response: string;
   user_message: string;
 };
+export type PromptUse = {
+  occurrence_id: string;
+  prompt_id: string;
+};
 export type TurnCommandPrompt = {
   command: string;
   draft_offset: number;
@@ -1138,6 +1142,8 @@ export type RuntimeExecuteRequest =
       occurrence_id?: string | null;
       /** Identity of a previously submitted in-thread message starting its ordinary turn. */
       pending_message_id?: string | null;
+      /** Prompt insertion occurrences submitted with this ordinary turn; stable across retries. */
+      prompt_uses?: PromptUse[];
       /** HITL resume data returned by the user after an AwaitingHumanRuntimeEvent. When set, input is ignored and the graph resumes from its checkpointed state. */
       resume_payload?: any | null;
       /** Per-request selections and requested canonical space_id, required for managed execution. The runtime binds identity from validated credentials and resolves placement and authority from the Control Plane; browser fields do not establish identity or permission. */
@@ -1184,6 +1190,8 @@ export type RuntimeExecuteRequest =
       occurrence_id?: string | null;
       /** Identity of a previously submitted in-thread message starting its ordinary turn. */
       pending_message_id?: string | null;
+      /** Prompt insertion occurrences submitted with this ordinary turn; stable across retries. */
+      prompt_uses?: PromptUse[];
       /** HITL resume data returned by the user after an AwaitingHumanRuntimeEvent. When set, input is ignored and the graph resumes from its checkpointed state. */
       resume_payload?: any | null;
       /** Per-request selections and requested canonical space_id, required for managed execution. The runtime binds identity from validated credentials and resolves placement and authority from the Control Plane; browser fields do not establish identity or permission. */

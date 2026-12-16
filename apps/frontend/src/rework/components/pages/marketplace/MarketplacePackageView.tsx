@@ -19,15 +19,17 @@ import styles from "./Marketplace.module.css";
 export default function MarketplacePackageView({
   value,
   canDownload = true,
+  onPromptCopied,
 }: {
   value: MarketplacePackage;
   canDownload?: boolean;
+  onPromptCopied?: () => void;
 }) {
   const { t, i18n } = useTranslation();
   const { showError } = useToast();
   const active = useMarketplaceSession();
   const [downloading, setDownloading] = useState<string>();
-  if (value.kind === "prompt") return <PromptContent detail={value.content} />;
+  if (value.kind === "prompt") return <PromptContent detail={value.content} onCopied={onPromptCopied} />;
   if (value.kind === "skill") return <SkillFileView files={value.content.files} />;
   const { capabilities, role, usage_statement, tuning_field_values } = value.content;
   const instructions: unknown = tuning_field_values["prompts.system"];

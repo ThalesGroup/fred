@@ -130,11 +130,13 @@ application path writes it yet.
 | 1. Immutability | `kb_service` | `kb_service_identity` / `protect_kb_service` | BEFORE UPDATE / ROW | dedicated collector identity and organization |
 | 1. Immutability | `marketplace_entry` | `marketplace_entry_identity` / `protect_marketplace_entry` | BEFORE INSERT OR UPDATE / ROW | marketplace identity and successive publication versions |
 | 1. Immutability | `marketplace_installation` | `marketplace_installation_immutable` / `protect_marketplace_installation` | BEFORE INSERT OR UPDATE / ROW | installation receipt and snapshot provenance |
+| 1. Immutability | `marketplace_proposal` | `marketplace_prompt_source` / `protect_marketplace_prompt_source` | BEFORE INSERT OR UPDATE / ROW | verified prompt source survives independent publication lifecycle |
 | 1. Immutability | `marketplace_proposal` | `marketplace_proposal_immutable` / `protect_marketplace_proposal` | BEFORE INSERT OR UPDATE / ROW | submitted package, attribution and final decision |
 | 1. Immutability | `mcp_connection` | `mcp_owner` / `protect_mcp_owner` | BEFORE UPDATE / ROW | MCP connection owner |
 | 1. Immutability | `powerpoint_file` | `powerpoint_file_identity` / `protect_powerpoint_file` | BEFORE INSERT OR UPDATE / ROW | PowerPoint identity and terminal retirement; live upload owner |
 | 1. Immutability | `powerpoint_file` | `template_scope` / `protect_template_scope` | BEFORE UPDATE / ROW | a template receipt keeps its capability and bounded library slot |
 | 1. Immutability | `prompt` | `prompt_definition` / `protect_prompt_definition` | BEFORE INSERT OR UPDATE / ROW | prompt identity and creation provenance |
+| 1. Immutability | `prompt_usage` | `prompt_usage_identity` / `protect_prompt_usage_identity` | BEFORE UPDATE / ROW | source prompt identity and organization of its total |
 | 1. Immutability | `session_fork_file` | `session_fork_file_coherence` / `protect_session_fork_file` | BEFORE INSERT OR UPDATE / ROW | exact copy receipts belong only to their pending target conversation |
 | 1. Immutability | `session_metadata` | `session_fork_lifecycle` / `protect_session_fork` | BEFORE UPDATE / ROW | fork provenance and completed preparation survive independently of delivery |
 | 1. Immutability | `session_metadata` | `session_identity_not_reused` / `forbid_session_recreation` | BEFORE INSERT / ROW | retired conversation identifiers cannot be reused |
@@ -177,6 +179,8 @@ application path writes it yet.
 | 2. Cross-row consistency | `organization_powerpoint_settings` | `powerpoint_settings_organization` / `require_organization_space` | BEFORE INSERT OR UPDATE / ROW | PowerPoint settings belong to an organization |
 | 2. Cross-row consistency | `organization_prompt_settings` | `organization_prompt_settings_organization` / `require_organization_space` | BEFORE INSERT OR UPDATE / ROW | execution prompt settings belong to an organization |
 | 2. Cross-row consistency | `prompt` | `prompt_discovery` / `protect_resource_discovery` | BEFORE INSERT OR UPDATE / ROW | personal resource metadata stays private |
+| 2. Cross-row consistency | `prompt_usage` | `prompt_usage_organization` / `require_organization_space` | BEFORE INSERT OR UPDATE / ROW | prompt totals belong to an organization |
+| 2. Cross-row consistency | `prompt_use_receipt` | `prompt_use_receipt_scope` / `protect_prompt_use_receipt` | BEFORE INSERT OR UPDATE / ROW | immutable insertion receipt in the conversation organization |
 | 2. Cross-row consistency | `session_metadata` | `session_association` / `protect_session_association` | BEFORE INSERT OR UPDATE / ROW | same-organization conversation association and immutable ownership |
 | 2. Cross-row consistency | `skill` | `skill_discovery` / `protect_resource_discovery` | BEFORE INSERT OR UPDATE / ROW | personal resource metadata stays private |
 | 2. Cross-row consistency | `space` | `space_hierarchy` / `require_space_hierarchy` | AFTER INSERT / ROW | organization root and project team parent |
@@ -236,7 +240,7 @@ write authorization, departure and deletion to existing common mechanisms.
 | --- | --- |
 | [`spaces.rs::authorized_mutation`](../../apps/control-plane/src/spaces.rs#L941) | Acquire the bounded shared content guard, then decide against current facts. |
 | [`spaces.rs::revoke`](../../apps/control-plane/src/spaces.rs#L835) | Revoke access without deleting space-owned resources or their publications. A personal space is managed from its organization: its owner's roles can be removed there, never added, so an organization can always let a member go. |
-| [`prompts.rs::delete`](../../apps/control-plane/src/prompts.rs#L256) | Delete the definition and its favorites. Catalogue snapshots are independent. The HTTP caller checks Write permission in the space mutation transaction. |
+| [`prompts.rs::delete`](../../apps/control-plane/src/prompts.rs#L257) | Delete the definition and its favorites. Catalogue snapshots are independent. The HTTP caller checks Write permission in the space mutation transaction. |
 <!-- end generated -->
 
 | Evidence | What it checks |

@@ -34,6 +34,7 @@ export interface CleanupGroup {
 
 interface CleanupDialogProps {
   open: boolean;
+  busy?: boolean;
   title: string;
   subtitle: string;
   groups: CleanupGroup[];
@@ -48,6 +49,7 @@ interface CleanupDialogProps {
  * the home page's inactive-conversations and unused-files cleanup. */
 export default function CleanupDialog({
   open,
+  busy = false,
   title,
   subtitle,
   groups,
@@ -105,10 +107,10 @@ export default function CleanupDialog({
       maxWidth={600}
       confirmLabel={confirmLabel}
       confirmColor="error"
-      confirmDisabled={count === 0}
+      confirmDisabled={count === 0 || busy}
       cancelLabel={t("rework.home.responsible.cleanupTool.cancel")}
       onConfirm={() => onConfirm([...selected])}
-      onCancel={onClose}
+      onCancel={() => !busy && onClose()}
     >
       <div className={styles.container}>
         {total === 0 ? (
@@ -145,6 +147,7 @@ export default function CleanupDialog({
                         onKeyDown={(e) => e.stopPropagation()}
                       >
                         <Checkbox
+                          disabled={busy}
                           checked={allChecked}
                           indeterminate={!allChecked && someChecked}
                           onChange={() => setGroup(group, !allChecked)}
@@ -160,7 +163,11 @@ export default function CleanupDialog({
                       <div className={styles.itemsInner}>
                         {group.items.map((item) => (
                           <label key={item.id} className={styles.row}>
-                            <Checkbox checked={selected.has(item.id)} onChange={() => toggle(item.id)} />
+                            <Checkbox
+                              disabled={busy}
+                              checked={selected.has(item.id)}
+                              onChange={() => toggle(item.id)}
+                            />
                             <span className={styles.rowText}>
                               <span className={styles.rowTitle}>{item.title}</span>
                               {item.meta && <span className={styles.rowMeta}>{item.meta}</span>}

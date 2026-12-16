@@ -168,6 +168,7 @@ from fred_sdk.contracts.context import (
 from fred_sdk.contracts.eval import EvalInference, EvalStep, EvalTrace
 from fred_sdk.contracts.execution import (
     ExecutionGrantAction,
+    PromptUse,
     RuntimeExecuteRequest,
     check_session_id,
 )
@@ -1419,6 +1420,7 @@ class _AgentExecuteRequest(BaseModel):
     agent_instance_id: str | None = Field(default=None, min_length=1)
     message: str = Field(default="")
     attachment_ids: list[str] = Field(default_factory=list)
+    prompt_uses: list[PromptUse] = Field(default_factory=list, max_length=20)
     context: dict[str, Any] | None = None
     pending_message_id: str | None = None
     interrupt_id: str | None = Field(default=None, min_length=1)
@@ -1508,6 +1510,7 @@ def _to_internal_request(r: RuntimeExecuteRequest) -> "_AgentExecuteRequest":
         agent_instance_id=r.agent_instance_id,
         message=r.input,
         attachment_ids=r.attachment_ids,
+        prompt_uses=r.prompt_uses,
         context=r.to_legacy_context() or None,
         pending_message_id=r.pending_message_id,
         interrupt_id=r.interrupt_id,
@@ -1882,6 +1885,11 @@ async def _resolve_agent_instance(
                 f"{control_plane_url.rstrip('/')}/spaces/{space_id}/agent-instances/{instance_id}/runtime",
                 headers={**headers, **trace_headers()},
                 params=params,
+                json={
+                    "prompt_uses": [
+                        use.model_dump(mode="json") for use in request.prompt_uses
+                    ]
+                },
                 auth=httpx.Auth(),  # Disable inherited auth and transparent resolver retries.
                 follow_redirects=False,
             )
@@ -8314,7 +8322,7 @@ def _build_agent_router(
         ):
             raise HTTPException(status_code=409, detail="session_agent_mismatch")
         try:
-            return await history.submit_steered_message(
+            message = await history.submit_steered_message(
                 session_id=session_id,
                 user_id=user_id,
                 space_id=str(request.runtime_context.space_id),
@@ -8324,6 +8332,40 @@ def _build_agent_router(
             )
         except ValueError as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+        if request.prompt_uses:
+            # Accepted updates must survive a cosmetic metric failure. This does
+            # not refresh the active turn's authority or create another run.
+            try:
+                async with asyncio.timeout(2.0):
+                    config = get_runtime_context().config
+                    client = config.control_plane_http_client
+                    authorization = http_request.headers.get("Authorization")
+                    if client and config.control_plane_url and authorization:
+                        result = await client.post(
+                            f"{config.control_plane_url.rstrip('/')}/spaces/{UUID(str(request.runtime_context.space_id))}"
+                            f"/sessions/{UUID(session_id)}/prompt-uses",
+                            json={
+                                "prompt_uses": [
+                                    use.model_dump(mode="json")
+                                    for use in request.prompt_uses
+                                ]
+                            },
+                            headers={"Authorization": authorization},
+                            auth=httpx.Auth(),
+                            follow_redirects=False,
+                        )
+                        if result.status_code != 204:
+                            logger.warning(
+                                "event=prompt_use outcome=skipped status=%s",
+                                result.status_code,
+                            )
+            except Exception as exc:
+                # CancelledError is a BaseException and remains cancellation.
+                logger.warning(
+                    "event=prompt_use outcome=skipped error_type=%s", type(exc).__name__
+                )
+        return message
 
     @router.post(
         "/execute/stream",

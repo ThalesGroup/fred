@@ -44,6 +44,8 @@ vi.mock("./ResponsibleAiSection/ResponsibleAiSection.tsx", () => ({ default: () 
 vi.mock("./RecentAgents/RecentAgents.tsx", () => ({ default: () => null }));
 vi.mock("./HomeSearch/HomeSearch.tsx", () => ({ default: () => null }));
 vi.mock("./MarketplaceTopPrompts/MarketplaceTopPrompts.tsx", () => ({ default: () => null }));
+vi.mock("@shared/molecules/TimeSeriesLineChart/TimeSeriesLineChart", () => ({ default: () => null }));
+vi.mock("@shared/molecules/BarChart/BarChart", () => ({ default: () => null }));
 import { controlPlaneApi as api } from "../../../../slices/controlPlane/controlPlaneOpenApi";
 import { ActivityTab } from "./HomePage";
 
@@ -129,7 +131,7 @@ it.each([7, 30, 90] as const)(
     await act(async () => {
       await vi.waitFor(() => expect(host.textContent).toContain("9,007,199,254,740,993"));
     });
-    expect(requests).toHaveLength(2);
+    expect(requests).toHaveLength(3);
     for (const request of requests) {
       const current = request.queries.find((q) => q.name === "current")!;
       const previous = request.queries.find((q) => q.name === "previous")!;
@@ -164,7 +166,7 @@ it("never replaces Globex with late Acme results and isolates a changed identity
   });
   vi.stubGlobal("fetch", fetch);
   await act(async () => render());
-  await vi.waitFor(() => expect(releases).toHaveLength(2));
+  await vi.waitFor(() => expect(releases).toHaveLength(3));
   expect(host.textContent).toContain("rework.home.activity.loading");
   h.organizationId = "Globex";
   await act(async () => render());
@@ -186,7 +188,7 @@ it("never replaces Globex with late Acme results and isolates a changed identity
   await act(async () => render());
   expect(host.textContent).not.toContain("33,333");
   expect(host.textContent).toContain("rework.home.activity.error");
-  expect(fetch).toHaveBeenCalledTimes(6);
+  expect(fetch).toHaveBeenCalledTimes(9);
 });
 
 it.each([403, 503])("does not turn an analytics %s into stable, zero or no memberships", async (status) => {
@@ -247,4 +249,26 @@ it("does not invent a stable comparison when previous counts are absent", async 
   });
   expect(host.textContent).not.toContain("rework.home.activity.deltaFlat");
   expect(host.textContent).not.toContain("rework.home.activity.deltaUp");
+});
+
+it("keeps SQL tokens visible when historical activity is unavailable", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (request: Request) => {
+      const body = (await request.json()) as AnalyticsRequest;
+      if (body.queries.some((query) => query.measures.includes("activity.completed_turns"))) {
+        return new Response(JSON.stringify({ error: "historical_unavailable" }), { status: 503 });
+      }
+      return new Response(JSON.stringify(reply(body, "42")));
+    }),
+  );
+  await act(async () => render());
+  await act(async () => {
+    await vi.waitFor(() => expect(host.textContent).toContain("rework.home.activity.unavailable"));
+  });
+  const label = Array.from(host.querySelectorAll("span")).find(
+    (node) => node.textContent === "rework.home.activity.tokens",
+  )!;
+  expect(label.parentElement!.parentElement!.textContent).toContain("42");
+  expect(label.parentElement!.parentElement!.textContent).not.toContain("rework.home.activity.unavailable");
 });

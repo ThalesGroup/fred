@@ -334,6 +334,7 @@ Operations: [`/admin`](#admin-routes) · [`/agents`](#agents-routes) · [`/analy
 | GET | `/spaces/{marketplace_space_id}/marketplace/entries` | `marketplace_entries` | Required |
 | GET | `/spaces/{marketplace_space_id}/marketplace/entries/{entry_id}` | `marketplace_entry` | Required |
 | POST | `/spaces/{marketplace_space_id}/marketplace/entries/{entry_id}/installations` | `install_marketplace_entry` | Required |
+| POST | `/spaces/{marketplace_space_id}/marketplace/entries/{entry_id}/use` | `use_marketplace_prompt` | Required |
 | PUT | `/spaces/{marketplace_space_id}/marketplace/entries/{entry_id}/withdrawal` | `withdraw_marketplace_entry` | Required |
 | GET | `/spaces/{marketplace_space_id}/marketplace/proposals` | `marketplace_proposals` | Required |
 | POST | `/spaces/{marketplace_space_id}/marketplace/proposals` | `submit_marketplace_proposal` | Required |
@@ -344,6 +345,7 @@ Operations: [`/admin`](#admin-routes) · [`/agents`](#agents-routes) · [`/analy
 | GET | `/spaces/{organization_id}/home-candidates` | `organization_home_candidates` | Required |
 | GET | `/spaces/{organization_id}/home-settings` | `organization_home_settings` | Required |
 | PUT | `/spaces/{organization_id}/home-settings` | `set_organization_home` | Required |
+| GET | `/spaces/{organization_id}/inactive-sessions` | `inactive_sessions` | Required |
 | GET | `/spaces/{organization_id}/prompt-settings/common` | `get_common_prompt_settings` | Required |
 | PUT | `/spaces/{organization_id}/prompt-settings/common` | `put_common_prompt_settings` | Required |
 | GET | `/spaces/{organization_id}/prompt-settings/creation-assistant` | `get_creation_assistant_settings` | Required |
@@ -433,6 +435,7 @@ Operations: [`/admin`](#admin-routes) · [`/agents`](#agents-routes) · [`/analy
 | GET | `/spaces/{space_id}/sessions/{session_id}/files/{document_id}/preview` | `preview_conversation_file` | Required |
 | POST | `/spaces/{space_id}/sessions/{session_id}/forks` | `create_session_fork` | Required |
 | POST | `/spaces/{space_id}/sessions/{session_id}/generated-title` | `record_title` | Required |
+| POST | `/spaces/{space_id}/sessions/{session_id}/prompt-uses` | `record_session_prompt_uses` | Required |
 | GET | `/spaces/{space_id}/sessions/{session_id}/trace-consent` | `get_trace_consent` | Required |
 | PUT | `/spaces/{space_id}/sessions/{session_id}/trace-consent` | `set_trace_consent` | Required |
 | DELETE | `/spaces/{space_id}/sessions/{session_id}/trace-consent` | `revoke_trace_consent` | Required |

@@ -8,6 +8,7 @@
 mod attachments;
 mod children;
 pub(crate) mod fork;
+mod inactive;
 mod search;
 pub(crate) mod title;
 pub(crate) mod usage;
@@ -262,6 +263,7 @@ pub fn routes() -> utoipa_axum::router::OpenApiRouter<AppState> {
     utoipa_axum::router::OpenApiRouter::new()
         .routes(utoipa_axum::routes!(create_session))
         .routes(utoipa_axum::routes!(list_sessions))
+        .routes(utoipa_axum::routes!(inactive::inactive_sessions))
         .routes(utoipa_axum::routes!(search::search_sessions))
         .routes(utoipa_axum::routes!(get_session))
         .routes(utoipa_axum::routes!(update_session))
@@ -271,6 +273,7 @@ pub fn routes() -> utoipa_axum::router::OpenApiRouter<AppState> {
         .merge(fork::routes())
         .merge(title::routes())
         .merge(usage::routes())
+        .merge(crate::prompts::usage::routes())
 }
 
 #[utoipa::path(post, path = "/spaces/{space_id}/sessions",

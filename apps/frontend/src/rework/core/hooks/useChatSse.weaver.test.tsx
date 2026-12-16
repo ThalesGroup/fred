@@ -107,6 +107,42 @@ describe("Weaver execution context and HTTP diagnostics", () => {
     vi.unstubAllGlobals();
   });
 
+  it.each(["/runtime/agents/execute/stream", "/control-plane/v1/agents/execute/stream"])(
+    "sends explicit prompt occurrences through native admission at %s, excluding continuations and commands",
+    async (url) => {
+      prepare.mockImplementation(() => ({ unwrap: async () => ({ ...preparation, execute_stream_url: url }) }));
+      const fetchMock = vi.fn(
+        async (_url: RequestInfo | URL, _init?: RequestInit) =>
+          new Response('data: {"kind":"final","content":"Done","finish_reason":"stop","sequence":1}\n\n', {
+            headers: { "content-type": "text/event-stream" },
+          }),
+      );
+      vi.stubGlobal("fetch", fetchMock);
+      const uses = [{ prompt_id: "prompt-a", occurrence_id: "occurrence-a" }];
+      await act(async () => {
+        await latest.send("Question", "saved-session", undefined, undefined, undefined, undefined, [], uses);
+      });
+      expect(JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body)).prompt_uses).toEqual(uses);
+      await act(async () => {
+        await latest.send("", "saved-session", undefined, undefined, { action: "continue" }, undefined, [], uses);
+      });
+      expect(JSON.parse(String(fetchMock.mock.calls[1]?.[1]?.body)).prompt_uses).toBeUndefined();
+      await act(async () => {
+        await latest.send(
+          "Question",
+          "saved-session",
+          { command: { command: "sample" } },
+          undefined,
+          undefined,
+          undefined,
+          [],
+          uses,
+        );
+      });
+      expect(JSON.parse(String(fetchMock.mock.calls[2]?.[1]?.body)).prompt_uses).toBeUndefined();
+    },
+  );
+
   it.each([false, true])(
     "renders Ralph's SSE response and shared traces=%s without a history route",
     async (traces) => {
@@ -387,6 +423,66 @@ describe("Weaver execution context and HTTP diagnostics", () => {
     expect(displayed).not.toContain("private-token");
     expect(JSON.stringify(vi.mocked(console.error).mock.calls)).not.toContain("private-input");
   });
+  it("transmits a new insertion after Stop as restart, and retains it on explicit Restart", async () => {
+    const oldUses = [{ prompt_id: "prompt-a", occurrence_id: "first-occurrence" }];
+    const newUses = [{ prompt_id: "prompt-a", occurrence_id: "new-occurrence" }];
+    const fetchMock = vi.fn((_url: unknown, init?: RequestInit) =>
+      Promise.resolve(
+        new Response(
+          new ReadableStream({
+            start(controller) {
+              init?.signal?.addEventListener(
+                "abort",
+                () => controller.error(new DOMException("Stopped", "AbortError")),
+                { once: true },
+              );
+            },
+          }),
+          { headers: { "content-type": "text/event-stream" } },
+        ),
+      ),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    let sending!: ReturnType<typeof latest.send>;
+    await act(async () => {
+      sending = latest.send("First", "saved-session", undefined, undefined, undefined, undefined, [], oldUses);
+      await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
+    });
+    await act(async () => {
+      latest.abort();
+      await sending;
+    });
+    fetchMock.mockImplementation(
+      async () =>
+        new Response('data: {"kind":"final","content":"Done","finish_reason":"stop","sequence":1}\n\n', {
+          headers: { "content-type": "text/event-stream" },
+        }),
+    );
+    await act(async () => {
+      await latest.send("New instructions", "saved-session", undefined, undefined, undefined, undefined, [], newUses);
+    });
+    expect(JSON.parse(String(fetchMock.mock.calls[1][1]?.body))).toMatchObject({
+      interrupted_action: "restart",
+      prompt_uses: newUses,
+    });
+    await act(async () => {
+      await latest.send(
+        "New instructions",
+        "saved-session",
+        undefined,
+        undefined,
+        { action: "restart" },
+        undefined,
+        [],
+        newUses,
+      );
+    });
+    expect(JSON.parse(String(fetchMock.mock.calls[2][1]?.body))).toMatchObject({
+      interrupted_action: "restart",
+      prompt_uses: newUses,
+    });
+  });
+
   it.each(["pending", "stream", "terminal", "disconnected"])(
     "annotates only an explicit Stop on an active %s segment",
     async (phase) => {

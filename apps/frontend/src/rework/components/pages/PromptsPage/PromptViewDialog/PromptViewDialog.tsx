@@ -99,10 +99,12 @@ export default function PromptViewDialog({
 /** One prompt reader for authorized source content and published snapshots. */
 export function PromptContent({
   detail,
+  onCopied,
   chipLabel,
   inheritedFrom,
 }: {
   detail: PromptPackage;
+  onCopied?: () => void;
   chipLabel?: string | null;
   inheritedFrom?: string;
 }) {
@@ -113,6 +115,7 @@ export function PromptContent({
   const handleCopy = () => {
     void writeRichClipboard("", detail.text).then((ok) => {
       if (ok) {
+        onCopied?.();
         setCopied(true);
         showSuccess({ summary: t("rework.teams.prompts.view.copiedToast"), duration: 2000 });
       }

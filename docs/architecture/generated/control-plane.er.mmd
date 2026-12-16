@@ -120,6 +120,7 @@ erDiagram
 "control_plane.marketplace_proposal" }o--o| "control_plane.space" : "proposing_space_id"
 "control_plane.marketplace_proposal" }o--o| "control_plane.document" : "document_id"
 "control_plane.marketplace_proposal" }o--|| "control_plane.marketplace_entry" : "entry_id, marketplace_space_id, kind"
+"control_plane.marketplace_proposal" }o--|| "control_plane.prompt_usage" : "marketplace_space_id, source_prompt_id"
 "control_plane.marketplace_proposal_original" |o--|| "control_plane.document" : "document_id"
 "control_plane.marketplace_proposal_original" }o--|| "control_plane.marketplace_proposal" : "proposal_id"
 "control_plane.marketplace_installation" }o--o| "control_plane.space" : "live_space_id"
@@ -159,6 +160,9 @@ erDiagram
 "control_plane.business_process_workspace_decision" }o--|| "control_plane.business_process_workspace" : "space_id"
 "control_plane.session_fork_delivery" |o--|| "control_plane.session_metadata" : "session_id"
 "control_plane.session_fork_file" }o--|| "control_plane.session_metadata" : "target_session_id"
+"control_plane.prompt_usage" }o--|| "control_plane.space" : "organization_id"
+"control_plane.prompt_use_receipt" }o--|| "control_plane.session_metadata" : "session_id"
+"control_plane.prompt_use_receipt" }o--|| "control_plane.prompt_usage" : "prompt_id"
 
 "control_plane.deletion" {
   uuid id
@@ -899,6 +903,8 @@ erDiagram
   text layout
   text updated_by
   timestamp_with_time_zone updated_at
+  boolean show_trends
+  boolean show_responsible_ai
 }
 "control_plane.organization_home_agent" {
   uuid organization_id FK
@@ -999,6 +1005,7 @@ erDiagram
   timestamp_with_time_zone decided_at
   text decision_reason
   uuid document_id FK
+  uuid source_prompt_id FK
 }
 "control_plane.marketplace_proposal_original" {
   uuid proposal_id FK
@@ -1271,4 +1278,14 @@ erDiagram
   uuid source_primary_content_id
   uuid target_primary_content_id
   text unavailable_code
+}
+"control_plane.prompt_usage" {
+  uuid prompt_id
+  uuid organization_id FK
+  bigint usage_count
+}
+"control_plane.prompt_use_receipt" {
+  uuid session_id FK
+  uuid occurrence_id
+  uuid prompt_id FK
 }

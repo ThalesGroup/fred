@@ -19,6 +19,7 @@ import Icon from "@shared/atoms/Icon/Icon.tsx";
 import IconButton from "@shared/atoms/IconButton/IconButton.tsx";
 import TextArea from "@shared/atoms/TextArea/TextArea.tsx";
 import TextInput from "@shared/atoms/TextInput/TextInput.tsx";
+import Switch from "@shared/atoms/Switch/Switch";
 import Select from "@shared/molecules/Select/Select.tsx";
 import SelectableCard from "@shared/molecules/SelectableCard/SelectableCard.tsx";
 import { useToast } from "@shared/molecules/Toast/ToastProvider";
@@ -75,9 +76,17 @@ function highlightLines(text: string): string[] {
     .filter(Boolean);
 }
 
-function toRequest(layout: HomeLayout, drafts: DraftAgent[], askAgent: string): SetOrganizationHomeRequest {
+function toRequest(
+  layout: HomeLayout,
+  drafts: DraftAgent[],
+  askAgent: string,
+  showTrends = true,
+  showResponsibleAi = true,
+): SetOrganizationHomeRequest {
   return {
     layout,
+    show_trends: showTrends,
+    show_responsible_ai: showResponsibleAi,
     ask_agent_instance_id: askAgent || null,
     featured: drafts.map((draft) => ({
       agent_instance_id: draft.agent_instance_id,
@@ -132,6 +141,8 @@ export function HomeSettingsEditor({ organizationId }: { organizationId: string 
   }, []);
   const [save, { isLoading: isSaving }] = useSetOrganizationHomeMutation();
 
+  const [showTrends, setShowTrends] = useState(true);
+  const [showResponsibleAi, setShowResponsibleAi] = useState(true);
   const [layout, setLayoutState] = useState<HomeLayout>("classic");
   const [drafts, setDraftsState] = useState<DraftAgent[]>([]);
   // Agent id of the question field; "" means none, which hides the field.
@@ -155,6 +166,8 @@ export function HomeSettingsEditor({ organizationId }: { organizationId: string 
 
   const reset = (settings: OrganizationHomeSettings) => {
     editing.current = false;
+    setShowTrends(settings.show_trends ?? true);
+    setShowResponsibleAi(settings.show_responsible_ai ?? true);
     setLayoutState(settings.layout ?? "classic");
     setDraftsState(toDrafts(settings));
     setAskAgentState(settings.ask_agent?.agent_instance_id ?? "");
@@ -177,12 +190,20 @@ export function HomeSettingsEditor({ organizationId }: { organizationId: string 
     );
   }, [data, candidateItems]);
 
-  const request = toRequest(layout, drafts, askAgent);
+  const request = toRequest(layout, drafts, askAgent, showTrends, showResponsibleAi);
   const dirty = useMemo(
     () =>
       !data ||
       JSON.stringify(request) !==
-        JSON.stringify(toRequest(data.layout ?? "classic", toDrafts(data), data.ask_agent?.agent_instance_id ?? "")),
+        JSON.stringify(
+          toRequest(
+            data.layout ?? "classic",
+            toDrafts(data),
+            data.ask_agent?.agent_instance_id ?? "",
+            data.show_trends ?? true,
+            data.show_responsible_ai ?? true,
+          ),
+        ),
     [data, request],
   );
   // The saved agent stays listed when it is no longer a candidate, flagged as hidden.
@@ -277,6 +298,32 @@ export function HomeSettingsEditor({ organizationId }: { organizationId: string 
         </div>
       </div>
 
+      <div className={styles.field}>
+        <div>
+          <Switch
+            aria-label={t("rework.uiSettings.home.showTrends")}
+            checked={showTrends}
+            disabled={locked}
+            onChange={(event) => {
+              editing.current = true;
+              setShowTrends(event.target.checked);
+            }}
+          />{" "}
+          {t("rework.uiSettings.home.showTrends")}
+        </div>
+        <div>
+          <Switch
+            aria-label={t("rework.uiSettings.home.showResponsibleAi")}
+            checked={showResponsibleAi}
+            disabled={locked}
+            onChange={(event) => {
+              editing.current = true;
+              setShowResponsibleAi(event.target.checked);
+            }}
+          />{" "}
+          {t("rework.uiSettings.home.showResponsibleAi")}
+        </div>
+      </div>
       <div className={styles.field}>
         <span className={styles.label}>{t("rework.uiSettings.home.askLabel")}</span>
         <p className={styles.hint}>{t("rework.uiSettings.home.askHint")}</p>

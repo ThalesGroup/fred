@@ -906,9 +906,10 @@ describe("useChatSse — send() ordering barrier and prepare-execution failure h
       sendPromise = latest.send("original", "session-1");
       await vi.waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(1));
     });
+    const uses = [{ prompt_id: "prompt-a", occurrence_id: "occurrence-a" }];
     let outcome = "rejected";
     await act(async () => {
-      outcome = await latest.steerActiveTurn("session-1", "message-1", "new direction");
+      outcome = await latest.steerActiveTurn("session-1", "message-1", "new direction", uses);
     });
     expect(outcome).toBe("uncertain");
     expect(
@@ -928,6 +929,8 @@ describe("useChatSse — send() ordering barrier and prepare-execution failure h
       outcome = await latest.steerActiveTurn("session-1", "message-1", "new direction");
     });
     expect(outcome).toBe("accepted");
+    expect(JSON.parse(String(fetchSpy.mock.calls[1][1]?.body)).prompt_uses).toEqual(uses);
+    expect(JSON.parse(String(fetchSpy.mock.calls[2][1]?.body)).prompt_uses).toEqual(uses);
     expect(
       latest.messages.filter((message) => message.metadata?.extras?.steered_message_id === "message-1"),
     ).toHaveLength(1);

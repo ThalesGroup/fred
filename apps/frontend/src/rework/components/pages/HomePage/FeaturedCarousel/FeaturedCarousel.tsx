@@ -99,21 +99,21 @@ export default function FeaturedCarousel({ featured, teamName }: FeaturedCarouse
               {position + 1} / {count}
             </span>
             <IconButton
-              variant="outlined"
+              variant="icon"
               size="small"
               icon={{ category: "outlined", type: playing ? "pause" : "play_arrow" }}
               onClick={() => setPlaying((value) => !value)}
               aria-label={t(playing ? "rework.home.advanced.pause" : "rework.home.advanced.play")}
             />
             <IconButton
-              variant="outlined"
+              variant="icon"
               size="small"
               icon={{ category: "outlined", type: "chevron_left" }}
               onClick={() => goTo(settle(trackPos) - 1)}
               aria-label={t("rework.home.advanced.previous")}
             />
             <IconButton
-              variant="outlined"
+              variant="icon"
               size="small"
               icon={{ category: "outlined", type: "chevron_right" }}
               onClick={() => goTo(settle(trackPos) + 1)}

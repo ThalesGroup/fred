@@ -66,6 +66,7 @@ export interface PromptHit {
   spaceId: string;
   /** Owning space name, used by the dialog chip and result sublabel. */
   spaceName: string;
+  marketplaceSpaceId?: string;
 }
 export type SearchHit = AgentHit | TeamHit | PromptHit;
 

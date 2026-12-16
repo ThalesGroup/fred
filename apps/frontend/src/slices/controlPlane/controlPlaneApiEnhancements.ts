@@ -8,6 +8,7 @@ import {
   type HomeAgent,
   type OrganizationHomeCandidatesApiArg,
   type MarketplaceEntrySummary,
+  type MarketplaceEntryPage,
   type MarketplaceEntriesApiArg,
   type ProposalSummary,
   type MarketplaceProposalsApiArg,
@@ -50,7 +51,11 @@ type CatalogDefinition = typeof controlPlaneApi.endpoints.listPrompts.Types.Quer
 type CatalogPage<Item> = { items: Item[]; next_cursor: string | null };
 
 // One bounded traversal for space resource catalogs. No partial success.
-function catalogQuery<Item, Args extends { after?: string } = ListPromptsApiArg>(
+function catalogQuery<
+  Item,
+  Args extends { after?: string; sort?: string } = ListPromptsApiArg,
+  Page extends CatalogPage<Item> = CatalogPage<Item>,
+>(
   query: (args: Args) => ReturnType<NonNullable<CatalogDefinition["query"]>>,
   key: (item: Item) => string,
 ): (
@@ -58,7 +63,7 @@ function catalogQuery<Item, Args extends { after?: string } = ListPromptsApiArg>
   api: Parameters<NonNullable<CatalogDefinition["queryFn"]>>[1],
   extra: Parameters<NonNullable<CatalogDefinition["queryFn"]>>[2],
   baseQuery: Parameters<NonNullable<CatalogDefinition["queryFn"]>>[3],
-) => Promise<QueryReturnValue<CatalogPage<Item>, FetchBaseQueryError>> {
+) => Promise<QueryReturnValue<Page, FetchBaseQueryError>> {
   return async (args, api, _extra, baseQuery) => {
     const items = new Map<string, Item>();
     let after = args.after;
@@ -92,9 +97,11 @@ function catalogQuery<Item, Args extends { after?: string } = ListPromptsApiArg>
         ]);
         if (Date.now() >= deadline) return { error: { status: "TIMEOUT_ERROR", error: "resource_catalog_timeout" } };
         if (result.error) return { error: result.error };
-        const data = result.data as CatalogPage<Item>;
+        const data = result.data as Page;
+        // Ranking is applied by the owner before limit; Home requests one ranked page.
+        if (args.sort === "usage") return { data };
         for (const prompt of data.items) items.set(key(prompt), prompt);
-        if (data.next_cursor === null) return { data: { items: [...items.values()], next_cursor: null } };
+        if (data.next_cursor === null) return { data: { ...data, items: [...items.values()], next_cursor: null } };
         if (after !== undefined && data.next_cursor <= after) break;
         after = data.next_cursor;
       } finally {
@@ -246,6 +253,7 @@ export const enhancedControlPlaneApi = controlPlaneApi.enhanceEndpoints({
     "PromptCategories",
     "AgentTemplates",
     "Sessions",
+    "InactiveSessions",
     "Attachments",
     "Wiki",
     "AgentMemory",
@@ -637,7 +645,7 @@ export const enhancedControlPlaneApi = controlPlaneApi.enhanceEndpoints({
     marketplaceEntries(endpoint) {
       endpoint.keepUnusedDataFor = 0;
       endpoint.providesTags = marketplaceTags;
-      endpoint.queryFn = catalogQuery<MarketplaceEntrySummary, MarketplaceEntriesApiArg>(
+      endpoint.queryFn = catalogQuery<MarketplaceEntrySummary, MarketplaceEntriesApiArg, MarketplaceEntryPage>(
         endpoint.query!,
         (entry) => entry.entry_id,
       );
@@ -654,6 +662,10 @@ export const enhancedControlPlaneApi = controlPlaneApi.enhanceEndpoints({
     },
     marketplaceEntry: { keepUnusedDataFor: 0, providesTags: marketplaceTags },
     marketplaceProposal: { keepUnusedDataFor: 0, providesTags: marketplaceTags },
+    useMarketplacePrompt: {
+      extraOptions: { retryUnauthorized: false },
+      invalidatesTags: marketplaceTags,
+    },
     submitMarketplaceProposal: {
       extraOptions: { retryUnauthorized: false },
       invalidatesTags: marketplaceTags,
@@ -832,6 +844,10 @@ export const enhancedControlPlaneApi = controlPlaneApi.enhanceEndpoints({
       invalidatesTags: (_result, error, { spaceId, sessionId }) =>
         error ? [] : [{ type: "Attachments", id: `${spaceId}:${sessionId}` }],
     },
+    inactiveSessions: {
+      providesTags: ["InactiveSessions"],
+      keepUnusedDataFor: 0,
+    },
     listSessions: {
       keepUnusedDataFor: 0,
       providesTags: (_result, _error, { spaceId }) => [{ type: "Sessions", id: spaceId }],
@@ -868,6 +884,7 @@ export const enhancedControlPlaneApi = controlPlaneApi.enhanceEndpoints({
           ? []
           : [
               { type: "Sessions", id: spaceId },
+              "InactiveSessions",
               { type: "Wiki", id: spaceId },
               { type: "ConversationTraceConsent", id: sessionId },
               "ConversationTraceCatalog",
@@ -1197,6 +1214,7 @@ export const {
   useMarketplaceEntryQuery,
   useMarketplaceProposalsQuery,
   useMarketplaceProposalQuery,
+  useUseMarketplacePromptMutation,
   useSubmitMarketplaceProposalMutation,
   useDecideMarketplaceProposalMutation,
   useCancelMarketplaceProposalMutation,
@@ -1230,6 +1248,7 @@ export const {
   useSpaceApplicationsQuery,
   useCreateApplicationMutation,
   useUpdateApplicationMutation,
+  useInactiveSessionsQuery,
   useLazyListSessionsQuery,
   useLazyListAgentInstancesQuery,
   useListSessionsQuery,
