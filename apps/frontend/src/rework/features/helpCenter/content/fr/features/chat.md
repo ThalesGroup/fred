@@ -50,6 +50,17 @@ l'équipe.
 Joindre un fichier suppose que l'agent dispose du pack **Pièces jointes** ;
 sinon le trombone n'apparaît pas.
 
+Les images apparaissent au-dessus du message : sélectionnez la vignette ou la
+pile pour les ouvrir toutes. Les flèches et les touches Gauche/Droite permettent
+de naviguer ; Échap ferme la galerie. Le volet Fichiers ouvre l'image au-dessus
+de sa description extraite. Le nom reste dans la conversation après suppression ;
+un aperçu indisponible ne signifie pas que le fichier est supprimé.
+
+Avec un modèle capable de vision, les nouvelles images jointes peuvent être
+examinées visuellement. Jusqu'à cinq images sont sélectionnées pour un tour ;
+les anciens fichiers restent accessibles par sélection explicite ou inspection
+par l'agent. Ce n'est pas une limite au nombre de fichiers téléversés.
+
 ## Choisir les sources de la réponse
 
 **Documents uniquement** demande à l'agent de répondre à partir des documents,

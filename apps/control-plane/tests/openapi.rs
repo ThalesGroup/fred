@@ -77,6 +77,16 @@ fn attachment_readiness_is_required_and_independent_of_processing() {
     );
     assert_eq!(attachment["properties"]["ready"]["type"], "boolean");
     assert!(attachment["properties"].get("processing").is_some());
+    assert!(
+        attachment["required"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("preview_path"))
+    );
+    assert_eq!(
+        attachment["properties"]["preview_path"]["type"],
+        json!(["string", "null"])
+    );
 }
 
 #[test]

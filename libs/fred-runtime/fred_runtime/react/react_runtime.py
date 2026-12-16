@@ -1003,6 +1003,9 @@ class _TransportBackedReActExecutor(Executor[ReActInput, ReActOutput]):
                             call_id=message.tool_call_id,
                             content=tool_result_content,
                             tool_name=message.name,
+                            image_reference=artifact.image_reference
+                            if artifact
+                            else None,
                             failure=failure,
                             sources=sources,
                             ui_parts=ui_parts,

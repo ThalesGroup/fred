@@ -284,3 +284,118 @@ def test_remote_tool_http_and_malformed_data_have_no_raw_fallback():
         "kind": "assistant_delta",
         "text": "<redacted>",
     }
+
+
+def test_inline_pixel_mask_covers_serializer_shapes_and_every_chunk_boundary():
+    from fred_runtime.app.conversation_trace_masking import ImagePayloadMask
+
+    secret = (
+        "cGl4ZWxzL3NlbnNpdGl2ZQ=="  # pragma: allowlist secret - synthetic image payload
+    )
+    images = [
+        {
+            "type": "image_url",
+            "image_url": {"url": f"data:image/png;base64,{secret}", "detail": "auto"},
+        },
+        {"type": "input_image", "image_url": f"data:image/jpeg;base64,{secret}"},
+        {
+            "type": "image",
+            "source": {"type": "base64", "media_type": "image/png", "data": secret},
+        },
+        {"inlineData": {"data": secret, "mimeType": "image/png"}},
+        {"inline_data": {"data": secret, "mime_type": "image/png"}},
+    ]
+    for image in images:
+        request = {
+            "messages": [
+                {
+                    "role": "user",
+                    "content": [
+                        {"type": "text", "text": "Describe image [document-id]"},
+                        image,
+                    ],
+                }
+            ]
+        }
+        for document in (request, {"error": {"message": json.dumps(request)}}):
+            wire = json.dumps(document).encode()
+            for boundary in range(len(wire) + 1):
+                mask = ImagePayloadMask()
+                masked = mask.feed(wire[:boundary]) + mask.feed(wire[boundary:])
+                assert mask.redacted and len(mask.tail) <= 512
+                assert len(masked) == len(wire) and secret.encode() not in masked
+                assert b"document-id" in masked and b"Describe image" in masked
+                assert json.loads(masked)
+            mask = ImagePayloadMask()
+            masked = b"".join(mask.feed(wire[i : i + 1]) for i in range(len(wire)))
+            assert secret.encode() not in masked and json.loads(masked)
+
+
+def test_inline_pixel_mask_preserves_nonimage_json_and_bounds_truncated_input():
+    from fred_runtime.app.conversation_trace_masking import ImagePayloadMask
+
+    ordinary = b'{"text":"read image [ref]","data":"application value","source":{"url":"https://example.test/image.png"}}'
+    mask = ImagePayloadMask()
+    assert mask.feed(ordinary) == ordinary and not mask.redacted
+    prefix = b'{"type":"image_url","image_url":"data:image/png;base64,'
+    assert mask.feed(prefix) == prefix
+    for _ in range(100):
+        assert mask.feed(b"X" * 1024) == b"*" * 1024
+        assert len(mask.tail) <= 512
+    assert mask.redacted  # Cancellation never flushes unmasked pixel tails.
+
+
+def test_pixel_slashes_are_masked_without_breaking_json_escapes():
+    from fred_runtime.app.conversation_trace_masking import ImagePayloadMask
+
+    for payload in (b"////", b"\\/\\/\\/\\/"):
+        wire = b'{"image_url":"data:image/png;base64,' + payload + b'"}'
+        for boundary in range(len(wire) + 1):
+            mask = ImagePayloadMask()
+            masked = mask.feed(wire[:boundary]) + mask.feed(wire[boundary:])
+            assert len(masked) == len(wire)
+            assert "/" not in json.loads(masked)["image_url"].split(",")[1]
+
+
+def test_stream_pixel_state_is_bounded_for_untrusted_choice_indices():
+    from fred_runtime.app.conversation_trace_masking import ImagePayloadMask
+
+    mask = ImagePayloadMask()
+    for index in range(500):
+        wire = (
+            json.dumps(
+                {"choices": [{"index": index, "delta": {"content": "value"}}]}
+            ).encode()
+            + b"\n\n"
+        )
+        masked = mask.feed(wire, stream="provider")
+        assert len(masked) == len(wire) and json.loads(masked)
+    assert len(mask.text_states) == 33 and mask.redacted
+
+
+def test_mistral_thinking_interleaving_does_not_reset_pixel_text():
+    from fred_runtime.app.conversation_trace_masking import ImagePayloadMask
+
+    mask = ImagePayloadMask()
+    blocks = [
+        {"type": "text", "text": "data:image/"},
+        {
+            "type": "thinking",
+            "thinking": [{"type": "text", "text": "Useful separate reasoning"}],
+        },
+        {"type": "text", "text": "png;base64,cGl4ZWxzLXNlbnNpdGl2ZQ=="},
+        {"type": "text", "text": " Answer retained."},
+    ]
+    result = b""
+    for block in blocks:
+        wire = (
+            b"data: "
+            + json.dumps(
+                {"choices": [{"index": 0, "delta": {"content": [block]}}]}
+            ).encode()
+            + b"\n\n"
+        )
+        for offset in range(0, len(wire), 3):
+            result += mask.feed(wire[offset : offset + 3], stream="provider")
+    assert b"cGl4ZWxzLXNlbnNpdGl2ZQ==" not in result
+    assert b"Useful separate reasoning" in result and b"Answer retained." in result

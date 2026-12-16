@@ -187,6 +187,7 @@ async def test_attachment_only_search_respects_all_source_ceilings(
     with RunScope.open() as scope:
         scope.turn_authority = authority
         authority.start(scope)
+        authority.select_attachments([str(UUID(int=401))])
         authority.bind_documents(
             adapter._binding.runtime_context,
             DocumentScope(),

@@ -52,8 +52,40 @@ export function userMessageTimes(messages: ChatMessage[]): string {
     .join("\n");
 }
 
-// The backend links no document to a turn. A ready file goes on the first user
-// message at or after its creation: the comparison that takes it out of the composer.
+/** Validate persisted references; their names survive removal and fork-copy failures. */
+export function messageAttachments(message: ChatMessage): SessionAttachment[] | undefined {
+  const extras = message.metadata?.extras;
+  if (!extras || !("attachments" in extras)) return undefined;
+  const refs: unknown = extras.attachments;
+  if (!Array.isArray(refs)) return [];
+  return refs.flatMap((ref: unknown, index) => {
+    if (
+      !ref ||
+      typeof ref !== "object" ||
+      !("name" in ref) ||
+      typeof ref.name !== "string" ||
+      !("mime" in ref) ||
+      typeof ref.mime !== "string"
+    )
+      return [];
+    const documentUid = "document_id" in ref && typeof ref.document_id === "string" ? ref.document_id : undefined;
+    return [
+      {
+        attachmentId: documentUid ?? `unavailable:${message.rank}:${index}`,
+        sessionId: message.session_id,
+        documentUid,
+        contentId: "content_id" in ref && typeof ref.content_id === "string" ? ref.content_id : null,
+        name: ref.name,
+        mime: ref.mime,
+        summaryMd: "",
+        status: "ready" as const,
+        ...(!documentUid ? { availability: "unavailable" as const } : {}),
+      },
+    ];
+  });
+}
+
+// Old messages retain names only: a date match cannot establish an image reference.
 export function attachmentsByMessageTime(
   userTimes: string,
   attachments: SessionAttachment[],
@@ -64,7 +96,11 @@ export function attachmentsByMessageTime(
     if (attachment.status !== "ready") continue;
     const created = Date.parse(attachment.createdAt ?? "");
     const time = times.find((candidate) => Date.parse(candidate) >= created);
-    if (time) placed.set(time, [...(placed.get(time) ?? []), attachment]);
+    if (time)
+      placed.set(time, [
+        ...(placed.get(time) ?? []),
+        { attachmentId: attachment.attachmentId, name: attachment.name, summaryMd: "", status: "ready" },
+      ]);
   }
   return placed;
 }
@@ -308,6 +344,9 @@ export function toThreadMessages(
   messages: ChatMessage[],
   isStreaming: boolean,
   attachmentsByTime?: ReadonlyMap<string, SessionAttachment[]>,
+  attachmentInventory?: readonly SessionAttachment[],
+  inventoryVerified = false,
+  deletedAttachmentIds?: ReadonlySet<string>,
 ): ThreadMessage[] {
   const pending = messages
     .filter((message) => message.metadata?.extras?.steering_state === "pending")
@@ -415,7 +454,22 @@ export function toThreadMessages(
           const load = skillLoadOf(message);
           return load?.origin === "user" && !load.child && load.builtin ? [load.skill_id] : [];
         }),
-        attachments: attachmentsByTime?.get(userMsg.timestamp),
+        attachments:
+          messageAttachments(userMsg)?.map((reference) => {
+            const current = attachmentInventory?.find((item) => item.documentUid === reference.documentUid);
+            return {
+              ...current,
+              ...reference,
+              previewPath: current?.previewPath,
+              availability: !reference.documentUid
+                ? "unavailable"
+                : current
+                  ? undefined
+                  : inventoryVerified || deletedAttachmentIds?.has(reference.documentUid)
+                    ? "deleted"
+                    : "unavailable",
+            };
+          }) ?? attachmentsByTime?.get(userMsg.timestamp),
       });
     }
 

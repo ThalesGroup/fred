@@ -1,6 +1,7 @@
 // Copyright Thales 2026
 // SPDX-License-Identifier: Apache-2.0
 import { useEffect, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { useAuthToken } from "../../../../../security/AuthContext";
 import { KeyCloakService } from "../../../../../security/KeycloakService";
 import { handlePlatformAccessResponse } from "../../../../../common/platformAccess";
@@ -22,13 +23,30 @@ export function managerImagePath(source?: string): string | null {
 }
 
 /** Only visible, manifest-backed images are loaded; leaving the viewport releases their bytes. */
-export function ManagerPreviewImage({ documentUid, src, alt }: { documentUid: string; src?: string; alt?: string }) {
+export function ManagerPreviewImage({
+  documentUid,
+  sessionId,
+  src,
+  alt,
+  generation,
+  className,
+}: {
+  documentUid: string;
+  sessionId?: string;
+  src?: string;
+  alt?: string;
+  generation?: string | null;
+  className?: string;
+}) {
+  const { t } = useTranslation();
   const token = useAuthToken();
   const ref = useRef<HTMLSpanElement>(null);
   const [visible, setVisible] = useState(false);
   const [loaded, setLoaded] = useState<{ key: string; url: string }>();
+  const [failed, setFailed] = useState<string>();
   const path = managerImagePath(src);
-  const key = `${documentUid}/${path}/${token}`;
+  const actor = managerActor();
+  const key = JSON.stringify([actor, sessionId, documentUid, generation, path, token]);
   useEffect(() => {
     const observer = new IntersectionObserver(([entry]) => setVisible(entry.isIntersecting), { rootMargin: "200px" });
     if (ref.current) observer.observe(ref.current);
@@ -38,12 +56,12 @@ export function ManagerPreviewImage({ documentUid, src, alt }: { documentUid: st
     if (!visible || !path || !token) return;
     const controller = new AbortController();
     let url: string | undefined;
-    const actor = managerActor();
+    setFailed(undefined);
     const load = async () => {
-      await KeyCloakService.ensureFreshToken(30);
+      if (!(await KeyCloakService.ensureFreshToken(30))) throw new Error("Authentication unavailable");
       if (actor !== managerActor() || controller.signal.aborted) return;
       const response = await fetch(
-        `/control-plane/v1/documents/${encodeURIComponent(documentUid)}/preview?artifact=${encodeURIComponent(path)}`,
+        `/control-plane/v1/documents/${encodeURIComponent(documentUid)}/preview?artifact=${encodeURIComponent(path)}${sessionId ? `&session_id=${encodeURIComponent(sessionId)}` : ""}`,
         {
           headers: { Authorization: `Bearer ${KeyCloakService.GetToken() ?? ""}` },
           signal: AbortSignal.any([controller.signal, AbortSignal.timeout(30_000)]),
@@ -60,27 +78,32 @@ export function ManagerPreviewImage({ documentUid, src, alt }: { documentUid: st
         !/^image\/(png|jpeg|webp|gif)$/.test(response.headers.get("content-type") ?? "")
       ) {
         await response.body?.cancel();
-        return;
+        throw new Error("Preview unavailable");
       }
       const blob = await response.blob();
-      if (blob.size !== size || controller.signal.aborted || actor !== managerActor()) return;
+      if (controller.signal.aborted || actor !== managerActor()) return;
+      if (blob.size !== size) throw new Error("Incomplete preview");
       url = URL.createObjectURL(blob);
       setLoaded({ key, url });
     };
-    void load().catch(() => {});
+    void load().catch(() => {
+      if (!controller.signal.aborted && actor === managerActor()) setFailed(key);
+    });
     return () => {
       controller.abort();
       if (url) URL.revokeObjectURL(url);
       setLoaded(undefined);
     };
-  }, [visible, path, documentUid, token, key]);
+  }, [visible, path, documentUid, sessionId, token, key, actor]);
   return (
-    <span ref={ref} className={styles.previewImage}>
-      {visible && loaded?.key === key ? (
-        <img src={loaded.url} alt={alt ?? ""} />
+    <span ref={ref} className={[styles.previewImage, className].filter(Boolean).join(" ")}>
+      {visible && loaded?.key === key && failed !== key ? (
+        <img src={loaded.url} alt={alt ?? ""} onError={() => setFailed(key)} />
       ) : (
         <span role="img" aria-label={alt}>
-          {alt}
+          {visible && (!path || !token || failed === key)
+            ? t("chatbot.sessionAttachments.imageUnavailable")
+            : t("chatbot.sessionAttachments.loading")}
         </span>
       )}
     </span>

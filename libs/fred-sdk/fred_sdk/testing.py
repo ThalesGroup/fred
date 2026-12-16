@@ -102,6 +102,7 @@ class FakeGraphNodeContext:
         self.model = model
         self.agent_calls: list[dict[str, Any]] = []
         self.structured_model_calls = 0
+        self.structured_model_requests: list[dict[str, Any]] = []
         self.tool_calls: list[dict[str, Any]] = []
 
     def emit_status(self, *args: Any, **kwargs: Any) -> None:
@@ -161,6 +162,9 @@ class FakeGraphNodeContext:
         self,
         output_model: type,
         messages: Any,
+        *,
+        image_document_uids: tuple[str, ...] = (),
+        include_turn_images: bool = False,
     ) -> Any:
         if not self._structured_results:
             raise AssertionError(
@@ -168,4 +172,12 @@ class FakeGraphNodeContext:
                 "(more) structured_results were configured."
             )
         self.structured_model_calls += 1
+        self.structured_model_requests.append(
+            {
+                "output_model": output_model,
+                "messages": messages,
+                "image_document_uids": image_document_uids,
+                "include_turn_images": include_turn_images,
+            }
+        )
         return self._structured_results.pop(0)

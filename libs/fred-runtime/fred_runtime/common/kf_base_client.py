@@ -388,5 +388,9 @@ class KfBaseClient:
                     request=r.request,
                     response=r,
                 )
-            r.raise_for_status()
+            try:
+                r.raise_for_status()
+            except httpx.HTTPStatusError:
+                await r.aclose()
+                raise
             return r

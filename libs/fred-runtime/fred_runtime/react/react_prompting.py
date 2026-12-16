@@ -335,7 +335,7 @@ def build_attachment_context_suffix(
         "answer and do not claim completeness. Reading covers only the converted "
         "text that was stored, not necessarily every detail of the original. "
         "Images: if an image's pixels are included, it is "
-        "only in the message it was attached to; otherwise answer about an "
+        "available for this turn. Use read_image to inspect an authorized historical image. Otherwise answer about an "
         "image only from its stored description, obtained through the document reading tools, and say in your answer that it comes "
         "from the description. A description is never exhaustive: say an "
         "element is absent only when the description explicitly says it is "

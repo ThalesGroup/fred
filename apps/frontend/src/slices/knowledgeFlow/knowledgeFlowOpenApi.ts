@@ -70,6 +70,19 @@ const injectedRtkApi = api.injectEndpoints({
         },
       }),
     }),
+    getDocumentImage: build.query<GetDocumentImageApiResponse, GetDocumentImageApiArg>({
+      query: (queryArg) => ({
+        url: `/knowledge-flow/v2/documents/${queryArg.documentUid}/image`,
+        headers: {
+          "x-fred-document-context": queryArg["x-fred-document-context"],
+        },
+        params: {
+          person: queryArg.person,
+          run: queryArg.run,
+          agent: queryArg.agent,
+        },
+      }),
+    }),
     summarizeDocument: build.mutation<SummarizeDocumentApiResponse, SummarizeDocumentApiArg>({
       query: (queryArg) => ({
         url: `/knowledge-flow/v2/documents/${queryArg.documentUid}/summarize`,
@@ -221,6 +234,18 @@ export type GetDocumentChunksApiArg = {
 };
 export type GetDocumentMarkdownApiResponse = /** status 200 Successful Response */ MarkdownResponse;
 export type GetDocumentMarkdownApiArg = {
+  documentUid: string;
+  /** Existing delegation grant identifier. Supply person, run and agent together for an admitted call. Optional only at the authentication dependency boundary; missing or invalid grants cannot authorize these operations. */
+  person?: string | null;
+  /** Existing delegation grant identifier. Supply person, run and agent together for an admitted call. Optional only at the authentication dependency boundary; missing or invalid grants cannot authorize these operations. */
+  run?: string | null;
+  /** Existing delegation grant identifier. Supply person, run and agent together for an admitted call. Optional only at the authentication dependency boundary; missing or invalid grants cannot authorize these operations. */
+  agent?: string | null;
+  /** One JSON object encoded directly as the header value (no base64 or URL encoding). Required after delegated authentication: absent -> 403; invalid -> 400. An explicit document_scope with no selections adds no filter to authorized published documents; one empty selection admits no corpus documents. Attachments require conversation_id and an explicit nonempty attachment_ids list; neither alone grants access. SQL verifies conversation owner, exact space, live state and each published retrievable document. Body and query cannot supply this context. No Fred-specific byte cap; server/proxy limits can reject the request before these handlers. */
+  "x-fred-document-context": any;
+};
+export type GetDocumentImageApiResponse = /** status 200 Successful Response */ Blob;
+export type GetDocumentImageApiArg = {
   documentUid: string;
   /** Existing delegation grant identifier. Supply person, run and agent together for an admitted call. Optional only at the authentication dependency boundary; missing or invalid grants cannot authorize these operations. */
   person?: string | null;
@@ -568,6 +593,8 @@ export const {
   useLazyGetDocumentChunksQuery,
   useGetDocumentMarkdownQuery,
   useLazyGetDocumentMarkdownQuery,
+  useGetDocumentImageQuery,
+  useLazyGetDocumentImageQuery,
   useSummarizeDocumentMutation,
   useExtractDocumentMutation,
   useListTabularDocumentsQuery,

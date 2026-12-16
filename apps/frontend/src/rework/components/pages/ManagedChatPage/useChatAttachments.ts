@@ -45,6 +45,7 @@ interface UseChatAttachmentsParams {
   sessionId: string | null;
   /** Epoch ms of the latest turn: ready documents created up to then were already sent. */
   sentBefore?: number;
+  sentDocumentIds?: ReadonlySet<string>;
   capabilityIds?: readonly string[];
 }
 export function useChatAttachments({
@@ -53,6 +54,7 @@ export function useChatAttachments({
   enabled = true,
   canUpload = true,
   sentBefore = 0,
+  sentDocumentIds,
   capabilityIds = NO_CAPABILITIES,
 }: UseChatAttachmentsParams) {
   const dispatch = useDispatch<ManagerDispatch>();
@@ -229,7 +231,10 @@ export function useChatAttachments({
   const isPending = (document: Attachment) => {
     const status = attachmentStatus(document);
     if (status === "error") return !scope.dismissed.has(document.document_id);
-    return status === "ingesting" || Date.parse(document.created_at) > sentBefore;
+    return (
+      status === "ingesting" ||
+      (!sentDocumentIds?.has(document.document_id) && Date.parse(document.created_at) > sentBefore)
+    );
   };
   // The composer's view: only what the next turn still has to deal with.
   const attachments: ChatAttachment[] = [
@@ -269,6 +274,7 @@ export function useChatAttachments({
         name: d.name,
         mime: d.mime,
         sizeBytes: d.size,
+        previewPath: d.preview_path,
         documentUid: d.document_id,
         summaryMd: "",
         createdAt: d.created_at,
@@ -364,6 +370,8 @@ export function useChatAttachments({
     persistedAttachments,
     isHydratingAttachments: isFetching,
     listError,
+    inventoryVerified: !isFetching && !queryError && listedDocuments !== undefined,
+    deletedAttachmentIds: acceptedDeletions.scope === scope ? acceptedDeletions.ids : undefined,
     refreshAttachments: refetch,
     hasUploadingAttachments:
       enabled &&

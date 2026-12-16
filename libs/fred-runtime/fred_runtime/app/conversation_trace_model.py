@@ -33,6 +33,7 @@ from langchain_core.outputs.chat_generation import merge_chat_generation_chunks
 from pydantic import BaseModel
 
 from fred_runtime.app.conversation_trace_blocks import TraceBlockRange
+from fred_runtime.app.conversation_trace_masking import ImagePayloadMask
 from fred_runtime.runtime_support.trace_payloads import serialize_tools
 
 if TYPE_CHECKING:
@@ -259,9 +260,12 @@ def stage_snapshot(
                     refs[key] = identities
         if refs:
             projection.append(refs)
-    return TraceModelSnapshot(
-        messages=projection, partial=snapshot.partial
-    ), snapshot.model_dump_json().encode()
+    mask = ImagePayloadMask()
+    data = mask.feed(snapshot.model_dump_json().encode())
+    if mask.redacted:
+        snapshot.partial = True
+        data = ImagePayloadMask().feed(snapshot.model_dump_json().encode())
+    return TraceModelSnapshot(messages=projection, partial=snapshot.partial), data
 
 
 def _chunk_cost(value: object, remaining: int, depth: int = 0) -> int:

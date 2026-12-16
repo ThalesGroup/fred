@@ -1110,6 +1110,8 @@ export type RuntimeExecuteRequest =
       agent_id?: string | null;
       /** Managed agent instance ID (preferred). The pod resolves its authorized binding in runtime_context.space_id from the Control Plane. */
       agent_instance_id: string | null;
+      /** Ready conversation document IDs submitted with this turn; empty means no new files. */
+      attachment_ids?: string[];
       /** Optional tuning value overrides for direct template execution (agent_id mode). Ignored when agent_instance_id is set. Intended for CLI and dev tooling — not for production frontend calls. */
       inline_tuning?: {
         [key: string]:
@@ -1154,6 +1156,8 @@ export type RuntimeExecuteRequest =
       agent_id: string | null;
       /** Managed agent instance ID (preferred). The pod resolves its authorized binding in runtime_context.space_id from the Control Plane. */
       agent_instance_id?: string | null;
+      /** Ready conversation document IDs submitted with this turn; empty means no new files. */
+      attachment_ids?: string[];
       /** Optional tuning value overrides for direct template execution (agent_id mode). Ignored when agent_instance_id is set. Intended for CLI and dev tooling — not for production frontend calls. */
       inline_tuning?: {
         [key: string]:
@@ -1461,6 +1465,12 @@ export type SessionTitleRuntimeEvent = {
   sequence?: number;
   session_id: string;
 };
+export type ImageReference = {
+  content_id: string | null;
+  document_id: string | null;
+  mime: string;
+  name: string;
+};
 export type SkillLoadAttribution = {
   agent_id: string;
   builtin?: boolean;
@@ -1477,6 +1487,7 @@ export type SkillLoadAttribution = {
   space_name: string;
 };
 export type StatusRuntimeEvent = {
+  attachment_refs?: ImageReference[] | null;
   detail?: string | null;
   kind?: "status";
   rank?: number | null;
@@ -1553,6 +1564,7 @@ export type ToolResultRuntimeEvent = {
   call_id: string;
   content?: string;
   failure?: ToolFailure | null;
+  image_reference?: ImageReference | null;
   kind?: "tool_result";
   latency_ms?: number | null;
   rank?: number | null;

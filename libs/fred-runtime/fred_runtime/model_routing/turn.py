@@ -15,6 +15,7 @@ from fred_sdk.contracts.weaver import (
     InferenceAdmission,
     InferenceSelection,
     ModelOfferKey,
+    RuntimeAttachment,
     WeaverRuntimeBinding,
 )
 
@@ -30,6 +31,8 @@ from fred_runtime.runtime_support.run_scope import RunScope
 
 if TYPE_CHECKING:
     from langchain_core.language_models.chat_models import BaseChatModel
+
+    from fred_runtime.common.vision import TurnImages
 
 
 class InferenceAuthority:
@@ -81,6 +84,21 @@ class TurnAuthority(InferenceAuthority):
         self.model_usage: dict[ModelOfferKey, ChatTokenUsage] = {}
         self.choice = choice
         self._documents: DocumentAccessContext | None = None
+        self.attachments: tuple[RuntimeAttachment, ...] = ()
+        self.historical_attachment_ids: set[str] = set()
+        self.images: TurnImages | None = None
+
+    def select_attachments(self, identifiers: list[str]) -> None:
+        ready = {str(item.document_id): item for item in self.binding.attachments}
+        if any(identifier not in ready for identifier in identifiers):
+            raise ValueError("An attachment is unavailable in this conversation")
+        self.attachments = tuple(ready[key] for key in dict.fromkeys(identifiers))
+
+    def close(self) -> None:
+        if self.images is not None:
+            self.images.release()
+        self.images = None
+        super().close()
 
     def record_usage(
         self, usage: dict[str, int] | None, *, offer: ModelOfferKey | None = None
@@ -105,8 +123,17 @@ class TurnAuthority(InferenceAuthority):
         if self._documents is None:
             base = self.document_context(context, scope)
             session, _ = get_vector_search_scopes(context)
+            selected = (
+                self.historical_attachment_ids
+                | {str(file.document_id) for file in self.attachments}
+                | set(context.selected_document_uids or ())
+            )
             attachments = (
-                tuple(item.document_id for item in self.binding.attachments)
+                tuple(
+                    item.document_id
+                    for item in self.binding.attachments
+                    if str(item.document_id) in selected
+                )
                 if attachments_enabled
                 and session
                 and get_rag_knowledge_scope(context) != "general_only"

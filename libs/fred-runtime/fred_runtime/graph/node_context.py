@@ -86,6 +86,8 @@ from fred_runtime.app.conversation_trace import (
 )
 from fred_runtime.common.context_aware_tool import ContextAwareTool
 from fred_runtime.common.mcp_utils import MCP_TOOL_DISPLAY_NAME_METADATA_KEY
+from fred_runtime.common.vision import rejects_images
+from fred_runtime.react.middleware.vision import _Emission, turn_images
 from fred_runtime.react.react_prompting import compose_system_prompt
 from fred_runtime.runtime_support.content_policy import (
     check_model_message,
@@ -390,11 +392,27 @@ class NodeContext:
     async def invoke_model(
         self,
         messages: list[BaseMessage],
+        *,
+        image_document_uids: tuple[str, ...] = (),
+        include_turn_images: bool = False,
     ) -> BaseMessage:
         """Call the bound model, streaming each token to the UI as it arrives."""
         messages = self._model_messages(messages)
         model = self._require_model()
         effective_messages = _with_turn_context(messages, self.binding.runtime_context)
+        images = turn_images()
+        identifiers = tuple(
+            dict.fromkeys(
+                (
+                    *(images.automatic if images and include_turn_images else ()),
+                    *image_document_uids,
+                )
+            )
+        )
+        if images is not None:
+            effective_messages = await images.messages(
+                effective_messages, model, identifiers
+            )
         model_name = _resolve_model_name(model)
         call_id = uuid4().hex if is_trace_capture_active() else ""
         with (
@@ -414,8 +432,20 @@ class NodeContext:
             ),
         ):
             accumulated: BaseMessage | None = None
-            async for chunk in model.astream(
+            async for chunk in _stream_images(
+                model,
                 effective_messages,
+                fallback=lambda: (
+                    images.messages(
+                        _with_turn_context(messages, self.binding.runtime_context),
+                        model,
+                        identifiers,
+                        pixels=False,
+                    )
+                    if images
+                    else None
+                ),
+                has_images=bool(images and identifiers and images.supports(model)),
                 config={"callbacks": [snapshot]} if snapshot is not None else None,
             ):
                 check_model_message(
@@ -451,11 +481,27 @@ class NodeContext:
         self,
         output_model: type[BaseModel],
         messages: list[BaseMessage],
+        *,
+        image_document_uids: tuple[str, ...] = (),
+        include_turn_images: bool = False,
     ) -> BaseModel:
         """Call the bound model for validated routing or extraction output."""
         messages = self._model_messages(messages)
         model = self._require_model()
         effective_messages = _with_turn_context(messages, self.binding.runtime_context)
+        images = turn_images()
+        identifiers = tuple(
+            dict.fromkeys(
+                (
+                    *(images.automatic if images and include_turn_images else ()),
+                    *image_document_uids,
+                )
+            )
+        )
+        if images is not None:
+            effective_messages = await images.messages(
+                effective_messages, model, identifiers
+            )
         model_name = _resolve_model_name(model)
         # include_raw: the parsed object alone carries no usage metadata, and
         # the call's tokens must still reach the turn total and the span.
@@ -482,13 +528,38 @@ class NodeContext:
                 conversation_messages=False,
             ),
         ):
-            response = cast(
-                dict[str, Any],
-                await structured_model.ainvoke(
-                    effective_messages,
-                    config={"callbacks": [snapshot]} if snapshot is not None else None,
-                ),
-            )
+            emission = _Emission()
+            callbacks = [emission, *([snapshot] if snapshot is not None else [])]
+            try:
+                response = cast(
+                    dict[str, Any],
+                    await structured_model.ainvoke(
+                        effective_messages,
+                        config={"callbacks": callbacks},
+                    ),
+                )
+            except Exception as exc:
+                if (
+                    emission.emitted
+                    or not images
+                    or not identifiers
+                    or not images.supports(model)
+                    or not rejects_images(exc)
+                ):
+                    raise
+                effective_messages = await images.messages(
+                    _with_turn_context(messages, self.binding.runtime_context),
+                    model,
+                    identifiers,
+                    pixels=False,
+                )
+                response = cast(
+                    dict[str, Any],
+                    await structured_model.ainvoke(
+                        effective_messages,
+                        config={"callbacks": callbacks},
+                    ),
+                )
             raw = response["raw"]
             if isinstance(raw, BaseMessage):
                 check_model_message(
@@ -697,6 +768,7 @@ class NodeContext:
                 tool_name=tool_ref,
                 content=_render_tool_result(result),
                 failure=result.failure,
+                image_reference=result.image_reference,
                 sources=result.sources,
                 ui_parts=result.ui_parts,
                 latency_ms=obs.elapsed_ms,
@@ -801,6 +873,9 @@ class NodeContext:
                         tool_name=tool_name,
                         content=_stringify_content(normalized),
                         failure=failure,
+                        image_reference=typed_result.image_reference
+                        if typed_result
+                        else None,
                         sources=typed_result.sources if typed_result else (),
                         ui_parts=typed_result.ui_parts if typed_result else (),
                         latency_ms=obs.elapsed_ms,
@@ -1167,3 +1242,16 @@ async def _checkpointed_tool_invocation(
 ) -> tuple[str, dict[str, object], str]:
     """Persist the exact invocation before approval, including across node replay."""
     return name, arguments, _tool_call_id()
+
+
+async def _stream_images(model, messages, *, fallback, has_images, config):
+    emitted = False
+    try:
+        async for chunk in model.astream(messages, config=config):
+            emitted = True
+            yield chunk
+    except Exception as exc:
+        if emitted or not has_images or not rejects_images(exc):
+            raise
+        async for chunk in model.astream(await fallback(), config=config):
+            yield chunk

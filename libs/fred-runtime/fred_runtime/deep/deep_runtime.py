@@ -36,6 +36,7 @@ from deepagents.backends import CompositeBackend
 from deepagents.backends.protocol import BackendProtocol
 from deepagents.middleware.filesystem import FilesystemMiddleware, FilesystemPermission
 from deepagents.middleware.skills import SkillsMiddleware
+from deepagents.middleware.unsupported_content import UnsupportedContentMiddleware
 from fred_core.kpi import BaseKPIWriter
 from fred_sdk.contracts.context import BoundRuntimeContext
 from fred_sdk.contracts.models import ReActAgentDefinition, ToolApprovalPolicy
@@ -50,6 +51,7 @@ from fred_sdk.contracts.skills import SkillsPort
 from langchain.agents.middleware import AgentMiddleware, TodoListMiddleware
 from langchain.agents.middleware.tool_call_limit import ToolCallLimitMiddleware
 from langchain_core.language_models.chat_models import BaseChatModel
+from langchain_core.messages import ContentBlock
 from langchain_core.tools import BaseTool
 from langgraph.types import Checkpointer
 
@@ -77,6 +79,7 @@ from fred_runtime.react.middleware.tool_observability import (
 )
 from fred_runtime.react.middleware.tracing_kpi import TracingKpiMiddleware
 from fred_runtime.react.middleware.user_identity import UserIdentityMiddleware
+from fred_runtime.react.middleware.vision import VisionMiddleware, turn_images
 from fred_runtime.react.react_model_adapter import extract_model_name_from_object
 from fred_runtime.react.react_prompting import (
     compose_system_prompt as _compose_system_prompt,
@@ -384,6 +387,23 @@ class DeepAgentRuntime(ReActRuntime):
         )
 
 
+class _AdmittedContentMiddleware(UnsupportedContentMiddleware):
+    @property
+    def name(self) -> str:
+        # Deep's supported named replacement keeps its final-input filter slot.
+        return "UnsupportedContentMiddleware"
+
+    def _is_supported(
+        self, block: ContentBlock, *, model: BaseChatModel, in_tool_message: bool
+    ) -> bool:
+        images = turn_images()
+        if images is not None and block["type"] == "image" and not in_tool_message:
+            return images.supports(model)
+        return super()._is_supported(
+            block, model=model, in_tool_message=in_tool_message
+        )
+
+
 def _create_compiled_deep_agent(
     *,
     model: BaseChatModel,
@@ -427,8 +447,9 @@ def _create_compiled_deep_agent(
     )
     if child_policy is not None:
         child_permissions = skills_permissions(child_permissions, child_policy.skills)
-    parent_middleware = list(middleware)
-    child_middleware = list(subagent_middleware)
+    # Local model-name profiles cannot override the admitted offer's vision facts.
+    parent_middleware = [*middleware, _AdmittedContentMiddleware()]
+    child_middleware = [*subagent_middleware, _AdmittedContentMiddleware()]
     if skills is not None:
         # DeepAgents replaces its native skills slot by name, preserving hooks
         # and ordering on both the parent and our explicit child graph.
@@ -700,6 +721,16 @@ def _build_deepagent_runtime_middleware(
         ),
         RateLimitRetryMiddleware(kpi=kpi, binding=binding),
         ToolCallTextRecoveryMiddleware(kpi=kpi),
+        *(
+            (
+                VisionMiddleware(
+                    automatic=not child,
+                    register_tool="read_image" not in available_tool_names,
+                ),
+            )
+            if (images := turn_images()) is not None and images.references
+            else ()
+        ),
         CurrentDateMiddleware(),
         UserIdentityMiddleware(binding),
         TracingKpiMiddleware(

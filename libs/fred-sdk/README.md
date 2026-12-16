@@ -150,6 +150,13 @@ The `*_step` functions are helpers you call **inside** a node, with its
 | `choice_step`           | Pauses for a human choice and returns the chosen id (HITL)          |
 | `finalize_step`         | Builds the node result that ends the graph with its final text      |
 
+`context.invoke_model` and `context.invoke_structured_model` accept
+`image_document_uids=(...)` for explicit image selection, or
+`include_turn_images=True` to include images submitted with the current turn.
+Both default to no images. The managed runtime checks the admitted document
+scope and model's vision support, reads bounded published previews, and keeps
+pixels out of graph state. Pass document identities, never image bytes or URLs.
+
 ---
 
 ### Team agent
@@ -310,8 +317,14 @@ class SearchAgent(ReActAgent):
 | Constant                                 | What it does                                  |
 | ---------------------------------------- | --------------------------------------------- |
 | `TOOL_REF_KNOWLEDGE_SEARCH`              | Semantic/hybrid search over indexed documents |
+| `TOOL_REF_READ_IMAGE`                    | Read an admitted conversation image           |
 | `TOOL_REF_GEO_RENDER_POINTS`             | Render geographic points on a map             |
 | `TOOL_REF_TRACES_SUMMARIZE_CONVERSATION` | Summarize conversation traces                 |
+
+`read_image(document_uid=...)` selects an available image within the turn's
+document scope. Its result carries an `image_reference` with document/content
+identities, name and MIME type; pixels are transient model input, not tool output.
+The managed runtime provides the reader and enforces the five-image bound.
 
 `geo_render_points` is available to ReAct, Deep, and Graph agents without a
 declaration or tool invoker. Call it with a non-empty `points` list containing

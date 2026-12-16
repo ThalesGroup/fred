@@ -12,7 +12,12 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { Fragment } from "react";
+import { Fragment, useEffect, useState } from "react";
+import Button from "@shared/atoms/Button/Button";
+import IconButton from "@shared/atoms/IconButton/IconButton";
+import { Dialog } from "@shared/molecules/Dialog/Dialog";
+import { ManagerPreviewImage } from "@shared/organisms/DocumentViewer/ManagerPreviewImage";
+import { managerActor } from "@rework/features/imports/managerImportRun";
 import { useTranslation } from "react-i18next";
 import Chip from "@shared/atoms/Chip/Chip";
 import Icon from "@shared/atoms/Icon/Icon";
@@ -73,6 +78,8 @@ export function UserMessage({
   attachments,
 }: UserMessageProps) {
   const { t } = useTranslation();
+  const images = attachments?.filter((a) => a.mime?.startsWith("image/")) ?? [];
+  const files = attachments?.filter((a) => !a.mime?.startsWith("image/")) ?? [];
   const names = skillNames ?? (skillName ? [skillName] : []);
   const displayedText = skillInvocationsText(text, names, command);
   const skillTokens = findSkillInvocations(displayedText, names).map((token) => ({
@@ -113,13 +120,18 @@ export function UserMessage({
   ].sort((a, b) => a.from - b.from);
   return (
     <MessageBubble role="user" searchMatch={searchMatch}>
-      {attachments && attachments.length > 0 && (
+      {images.length > 0 && <AttachmentGallery images={images} />}
+      {files.length > 0 && (
         <ul className={styles.attachments} aria-label={t("chatbot.attachmentChip.ariaLabel")}>
-          {attachments.map((attachment) => (
+          {files.map((attachment) => (
             <li key={attachment.attachmentId}>
               <Chip
                 appearance="tonal"
-                label={attachment.name}
+                label={
+                  attachment.availability
+                    ? `${attachment.name} - ${t(`chatbot.sessionAttachments.${attachment.availability}`)}`
+                    : attachment.name
+                }
                 leading={<Icon category="outlined" type={fileIconSpec(attachment.name, attachment.mime).type} />}
               />
             </li>
@@ -171,5 +183,129 @@ export function UserMessage({
         <p className={styles.text}>{displayedText}</p>
       )}
     </MessageBubble>
+  );
+}
+
+/** At most three thumbnails and one selected full image; the shared dialog owns focus and Escape. */
+function AttachmentGallery({ images }: { images: SessionAttachment[] }) {
+  const { t } = useTranslation();
+  const scope = JSON.stringify([managerActor(), images[0]?.sessionId, images.map((image) => image.attachmentId)]);
+  const [selection, setSelection] = useState<{ scope: string; index: number }>();
+  const open = selection?.scope === scope;
+  const index = open ? selection.index : 0;
+  const selected = images[index];
+  useEffect(() => {
+    if (!open) return;
+    const navigate = (event: KeyboardEvent) => {
+      if (
+        event.altKey ||
+        event.ctrlKey ||
+        event.metaKey ||
+        !["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)
+      )
+        return;
+      event.preventDefault();
+      setSelection((current) => ({
+        scope,
+        index:
+          event.key === "Home"
+            ? 0
+            : event.key === "End"
+              ? images.length - 1
+              : ((current?.index ?? 0) + (event.key === "ArrowLeft" ? -1 : 1) + images.length) % images.length,
+      }));
+    };
+    window.addEventListener("keydown", navigate);
+    return () => window.removeEventListener("keydown", navigate);
+  }, [open, scope, images.length]);
+  const preview = (image: SessionAttachment) =>
+    image.documentUid && !image.availability ? (
+      <ManagerPreviewImage
+        documentUid={image.documentUid}
+        sessionId={image.sessionId}
+        generation={image.contentId}
+        src={image.previewPath ?? undefined}
+        alt={image.name}
+      />
+    ) : (
+      <span>{t(`chatbot.sessionAttachments.${image.availability ?? "unavailable"}`)}</span>
+    );
+  return (
+    <>
+      <Button
+        color="on-surface"
+        variant="text"
+        size="medium"
+        className={styles.galleryButton}
+        aria-label={t("chatbot.sessionAttachments.openImages", { count: images.length })}
+        onClick={() => setSelection({ scope, index: 0 })}
+      >
+        <span className={styles.imageFan} data-count={Math.min(images.length, 3)}>
+          {images.slice(0, 3).map((image) => (
+            <span className={styles.thumbnail} key={image.attachmentId}>
+              {open ? null : preview(image)}
+            </span>
+          ))}
+        </span>
+        <span>{t("chatbot.sessionAttachments.imageCount", { count: images.length })}</span>
+      </Button>
+      <Dialog
+        open={open}
+        title={selected?.name ?? ""}
+        confirmLabel=""
+        hideConfirm
+        cancelLabel={t("common.close")}
+        onConfirm={() => {}}
+        onCancel={() => setSelection(undefined)}
+        maxWidth={960}
+        actionsAddon={
+          <span aria-live="polite">
+            {index + 1} / {images.length}
+          </span>
+        }
+      >
+        {open && selected && (
+          <div className={styles.gallery}>
+            <div className={styles.imageNavigation}>
+              <IconButton
+                variant="icon"
+                color="on-surface"
+                size="medium"
+                icon={{ category: "outlined", type: "chevron_left" }}
+                aria-label={t("chatbot.sessionAttachments.previousImage")}
+                disabled={images.length < 2}
+                onClick={() => setSelection({ scope, index: (index + images.length - 1) % images.length })}
+              />
+              <div className={styles.fullImage}>{preview(selected)}</div>
+              <IconButton
+                variant="icon"
+                color="on-surface"
+                size="medium"
+                icon={{ category: "outlined", type: "chevron_right" }}
+                aria-label={t("chatbot.sessionAttachments.nextImage")}
+                disabled={images.length < 2}
+                onClick={() => setSelection({ scope, index: (index + 1) % images.length })}
+              />
+            </div>
+            <ul className={styles.imageList} aria-label={t("chatbot.attachmentChip.ariaLabel")}>
+              {images.map((image, imageIndex) => (
+                <li key={image.attachmentId}>
+                  <Button
+                    color="on-surface"
+                    variant={index === imageIndex ? "tonal" : "text"}
+                    size="small"
+                    aria-current={index === imageIndex ? "true" : undefined}
+                    title={image.name}
+                    onClick={() => setSelection({ scope, index: imageIndex })}
+                  >
+                    {image.name}
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+      </Dialog>
+    </>
   );
 }

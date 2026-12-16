@@ -44,6 +44,7 @@ from .tool_call_recovery import ToolCallTextRecoveryMiddleware
 from .tool_observability import ToolObservabilityMiddleware
 from .tracing_kpi import TracingKpiMiddleware
 from .user_identity import UserIdentityMiddleware
+from .vision import VisionMiddleware, turn_images
 
 
 def build_react_platform_middleware_frame(
@@ -114,6 +115,16 @@ def build_react_platform_middleware_frame(
         # limit/HITL hooks through LangChain's normal model path.
         ToolCallTextRecoveryMiddleware(
             enabled=tool_call_text_recovery_enabled, kpi=kpi
+        ),
+        *(
+            (
+                VisionMiddleware(
+                    max_chars=max_history_chars or 200_000,
+                    register_tool="read_image" not in available_tool_names,
+                ),
+            )
+            if (images := turn_images()) is not None and images.references
+            else ()
         ),
         CurrentDateMiddleware(),
         UserIdentityMiddleware(binding),

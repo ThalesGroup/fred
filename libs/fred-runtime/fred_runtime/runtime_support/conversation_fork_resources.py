@@ -363,33 +363,56 @@ class ForkResources:
             result.append(_replace(value, **updates) if updates else value)
         return tuple(result) if isinstance(values, tuple) else result
 
+    def image_reference(self, value):
+        document, content = _get(value, "document_id"), _get(value, "content_id")
+        if document is None or content is None:
+            # Unavailable references remain labels, including on repeated forks.
+            return _replace(value, document_id=None, content_id=None)
+        ref = ForkFileReference(document, content)
+        self.plan.files.add(ref)
+        if self.mappings is None:
+            return value
+        mapping = self.mappings.get(ref)
+        if mapping is None:
+            raise ValueError("fork_resource_mapping_missing")
+        return _replace(
+            value,
+            document_id=mapping.target_document_id,
+            content_id=mapping.target_content_id,
+        )
+
     def attachments(self, values):
         if values is None:
             self.plan.attachments_complete = False
             return None
         result = []
         for value in values:
-            ref = ForkFileReference(value["document_id"], value["content_id"])
-            self.plan.files.add(ref)
-            if self.mappings is None:
-                result.append(value)
-                continue
-            mapping = self.mappings.get(ref)
-            if mapping is None:
-                raise ValueError("fork_resource_mapping_missing")
-            if mapping.status == "copied":
-                result.append(
-                    {
-                        "document_id": mapping.target_document_id,
-                        "content_id": mapping.target_content_id,
-                    }
-                )
+            mapped = self.image_reference(value)
+            if _get(mapped, "document_id") is not None:
+                result.append(mapped)
         return result
 
     def metadata(self, value):
         if not value:
             return value
         updates = {}
+        extras = _get(value, "extras")
+        if extras:
+            extra_updates = {}
+            if _get(extras, "attachments"):
+                extra_updates["attachments"] = [
+                    self.image_reference(item) for item in _get(extras, "attachments")
+                ]
+            if _get(extras, "image_reference") is not None:
+                extra_updates["image_reference"] = self.image_reference(
+                    _get(extras, "image_reference")
+                )
+            if extra_updates:
+                updates["extras"] = _replace(extras, **extra_updates)
+        if _get(value, "image_reference") is not None:
+            updates["image_reference"] = self.image_reference(
+                _get(value, "image_reference")
+            )
         if _get(value, "ui_parts"):
             parts = _get(value, "ui_parts")
             mapped = [self.part(part) for part in parts]

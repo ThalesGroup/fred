@@ -13,6 +13,7 @@ import { handlePlatformAccessResponse } from "../../../common/platformAccess";
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import type { ChatAttachment } from "@rework/types/attachments";
 import { runtimeExecuteStreamPath } from "../utils/runtimeExecutionUrl";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -629,7 +630,9 @@ export function useChatSse(
             role: "user",
             channel: "final",
             parts: [{ type: "text", text: event.content }],
-            metadata: { extras: { steered_message_id: event.message_id, steering_state: "delivered" } },
+            metadata: {
+              extras: { attachments: [], steered_message_id: event.message_id, steering_state: "delivered" },
+            },
           });
           break;
         }
@@ -740,6 +743,7 @@ export function useChatSse(
             role: "tool",
             channel: "tool_result",
             parts: toolResultParts,
+            ...(event.image_reference ? { metadata: { extras: { image_reference: event.image_reference } } } : {}),
           });
           break;
         }
@@ -1017,6 +1021,22 @@ export function useChatSse(
         }
 
         case "status":
+          if (event.attachment_refs != null) {
+            writeTurnMessages(
+              turn,
+              readTurnMessages(turn).map((message) =>
+                message.exchange_id === exchangeId && message.role === "user" && message.channel === "final"
+                  ? {
+                      ...message,
+                      metadata: {
+                        ...message.metadata,
+                        extras: { ...message.metadata?.extras, attachments: event.attachment_refs },
+                      },
+                    }
+                  : message,
+              ),
+            );
+          }
           if (event.skill_load) {
             const alreadyLoaded = readTurnMessages(turn).some(
               (message) =>
@@ -1170,6 +1190,7 @@ export function useChatSse(
       turnOptions?: RuntimeExecuteRequest["turn_options"],
       interrupted?: InterruptedRunChoice,
       pendingMessageId?: string,
+      attachments: readonly ChatAttachment[] = [],
     ): Promise<boolean> => {
       const sendId = Math.random().toString(36).slice(2, 8);
       const stopped = stoppedSessionsRef.current.has(sessionId ?? "draft");
@@ -1406,6 +1427,12 @@ export function useChatSse(
         metadata: {
           extras: {
             optimistic_user: true,
+            attachments: attachments.map((a) => ({
+              document_id: a.documentUid ?? null,
+              content_id: null,
+              name: a.name,
+              mime: a.mime,
+            })),
             ...(runtimeContext?.skills
               ? { skill_invocations: runtimeContext.skills }
               : runtimeContext?.skill
@@ -1438,6 +1465,8 @@ export function useChatSse(
             session_id: sessionId,
             ...(pendingMessageId ? { pending_message_id: pendingMessageId } : {}),
             runtime_context: effectiveContext,
+            attachment_ids:
+              continuing || pendingMessageId ? [] : attachments.flatMap((a) => (a.documentUid ? [a.documentUid] : [])),
             ...(turnOptions ? { turn_options: turnOptions } : {}),
             ...(choice ? { interrupted_action: choice.action, interruption_id: choice.interruptionId ?? null } : {}),
           },
@@ -1959,7 +1988,12 @@ export function useChatSse(
         channel: "final",
         parts: [{ type: "text", text: input }],
         metadata: {
-          extras: { steered_message_id: messageId, steering_state: "pending", steering_submission: "submitting" },
+          extras: {
+            attachments: [],
+            steered_message_id: messageId,
+            steering_state: "pending",
+            steering_submission: "submitting",
+          },
         },
       };
       if (!current) write(upsertOne(read(), optimistic));
@@ -1991,6 +2025,7 @@ export function useChatSse(
           session_id: sessionId,
           input,
           runtime_context: { space_id: spaceId },
+          attachment_ids: [],
         };
         const response = await fetch(`${path}?message_id=${encodeURIComponent(messageId)}`, {
           method: "POST",

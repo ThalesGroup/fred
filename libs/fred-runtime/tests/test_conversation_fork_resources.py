@@ -11,7 +11,12 @@ from fred_runtime.runtime_support.conversation_fork_resources import (
     ForkFileReference,
     ForkResources,
 )
-from fred_sdk.contracts.context import LinkPart, PublishedArtifact, ToolInvocationResult
+from fred_sdk.contracts.context import (
+    ImageReference,
+    LinkPart,
+    PublishedArtifact,
+    ToolInvocationResult,
+)
 from langchain_core.messages import AIMessage, ToolMessage
 from sqlalchemy import delete, select, text, update
 from test_conversation_fork import (  # noqa: F401
@@ -67,10 +72,18 @@ async def _typed_resources(sqlite, control=None):
     link = LinkPart(
         href=url(SESSION, document), document_uid=document, content_id=version
     )
+    image = ImageReference(
+        document_id=attachment,
+        content_id=attached_version,
+        name="photo.png",
+        mime="image/png",
+    )
     tool = ToolMessage(
         content=literal,
         tool_call_id="call",
-        artifact=ToolInvocationResult(tool_ref="test", ui_parts=(link,)),
+        artifact=ToolInvocationResult(
+            tool_ref="test", ui_parts=(link,), image_reference=image
+        ),
     )
     ai = AIMessage(
         content=literal,
@@ -121,6 +134,10 @@ async def _typed_resources(sqlite, control=None):
             .values(
                 parts_json=[{"type": "text", "text": literal}],
                 metadata_json={
+                    "extras": {
+                        "attachments": [image.model_dump(mode="json")],
+                        "image_reference": image.model_dump(mode="json"),
+                    },
                     "ui_parts": [
                         link.model_dump(mode="json"),
                         card,
@@ -204,6 +221,14 @@ async def _typed_resources(sqlite, control=None):
         )
         assert row.metadata_json["sources"][0]["uid"] == target_doc
         assert row.metadata_json["sources"][0]["content"] == literal
+        expected_image = {
+            "document_id": attached_target,
+            "content_id": attached_target_version,
+            "name": "photo.png",
+            "mime": "image/png",
+        }
+        assert row.metadata_json["extras"]["attachments"] == [expected_image]
+        assert row.metadata_json["extras"]["image_reference"] == expected_image
         assert row.fork_files_json == [
             {"document_id": attached_target, "content_id": attached_target_version}
         ]
@@ -212,6 +237,7 @@ async def _typed_resources(sqlite, control=None):
     copied_ai, copied_tool = checkpoint.checkpoint["channel_values"]["messages"]
     assert copied_ai == ai and copied_tool.content == literal
     assert copied_tool.artifact["ui_parts"][0]["document_uid"] == target_doc
+    assert copied_tool.artifact["image_reference"] == expected_image
     async with sqlite.begin() as conn:
         await conn.execute(
             delete(SessionHistoryRow).where(SessionHistoryRow.session_id == SESSION)
@@ -476,3 +502,137 @@ async def test_missing_legacy_preview_keeps_exact_parent_download():
     assert result["type"] == "link" and result["title"] == "Original title"
     assert result["href"] == url(OTHER, copied_doc)
     assert result["content_id"] == copied_primary
+
+
+async def test_image_metadata_and_tool_artifacts_share_copy_plan_and_nulls():
+    import json
+
+    doc, content, new_doc, new_content = [str(uuid4()) for _ in range(4)]
+    reference = ImageReference(
+        document_id=doc, content_id=content, name="photo.png", mime="image/png"
+    )
+    unavailable = reference.model_copy(update={"document_id": None, "content_id": None})
+    metadata = {
+        "extras": {
+            "attachments": [reference.model_dump(), unavailable.model_dump()],
+            "image_reference": reference.model_dump(),
+        }
+    }
+    tool = ToolMessage(
+        content="Image selected",
+        tool_call_id="read",
+        artifact=ToolInvocationResult(tool_ref="read_image", image_reference=reference),
+    )
+    planner = ForkResources(SESSION, OTHER, ASSOCIATION["space_id"])
+    assert planner.metadata(metadata) == metadata
+    planner.channel("messages", [tool])
+    ref = ForkFileReference(doc, content)
+    assert planner.plan.files == {ref}
+    for mapping in (
+        ForkFileMapping(ref, "copied", new_doc, new_content),
+        ForkFileMapping(ref, "unavailable"),
+    ):
+        resources = ForkResources(SESSION, OTHER, ASSOCIATION["space_id"], (mapping,))
+        mapped = resources.metadata(metadata)
+        copied_messages = resources.channel("messages", [tool])
+        assert isinstance(copied_messages, list)
+        copied_tool = copied_messages[0]
+        assert isinstance(copied_tool, ToolMessage)
+        assert isinstance(mapped, dict)
+        expected = {
+            **reference.model_dump(),
+            "document_id": mapping.target_document_id,
+            "content_id": mapping.target_content_id,
+        }
+        assert mapped["extras"]["attachments"] == [expected, unavailable.model_dump()]
+        assert mapped["extras"]["image_reference"] == expected
+        assert copied_tool.artifact.image_reference.model_dump() == expected
+        assert copied_tool.content == tool.content
+        assert doc not in json.dumps(mapped) and content not in json.dumps(mapped)
+        assert reference.document_id == doc  # Retained source stays immutable.
+        repeat = ForkResources(OTHER, str(uuid4()), ASSOCIATION["space_id"])
+        repeat.metadata(mapped)
+        repeat.channel("messages", [copied_tool])
+        assert repeat.plan.files == (
+            {ForkFileReference(new_doc, new_content)}
+            if mapping.status == "copied"
+            else set()
+        )
+    with pytest.raises(ValueError, match="mapping_missing"):
+        ForkResources(SESSION, OTHER, ASSOCIATION["space_id"], ()).metadata(metadata)
+
+
+async def test_missing_image_fork_remains_unavailable_after_source_erasure(sqlite):
+    from fred_runtime.runtime_support.active_turn import ActiveTurnStore
+
+    cp, history, lease, _, _ = await seed(sqlite)
+    doc, content = str(uuid4()), str(uuid4())
+    metadata = {
+        "extras": {
+            "attachments": [
+                {
+                    "document_id": doc,
+                    "content_id": content,
+                    "name": "missing.png",
+                    "mime": "image/png",
+                }
+            ]
+        }
+    }
+    async with sqlite.begin() as conn:
+        await conn.execute(
+            update(SessionHistoryRow)
+            .where(
+                SessionHistoryRow.session_id == SESSION,
+                SessionHistoryRow.rank < 2,
+            )
+            .values(metadata_json=metadata, fork_files_json=[])
+        )
+    plan = await plan_runtime_fork(cp, history, **arguments(lease))
+    ref = ForkFileReference(doc, content)
+    assert plan.files == {ref} and plan.attachments_complete
+    await copy(
+        cp,
+        history,
+        lease,
+        resource_plan=plan,
+        file_mappings=(ForkFileMapping(ref, "unavailable"),),
+    )
+    async with sqlite.begin() as conn:
+        await conn.execute(
+            delete(SessionHistoryRow).where(SessionHistoryRow.session_id == SESSION)
+        )
+        row = (
+            await conn.execute(
+                select(SessionHistoryRow.__table__).where(
+                    SessionHistoryRow.session_id == OTHER,
+                    SessionHistoryRow.rank == 0,
+                )
+            )
+        ).one()
+        assert row.metadata_json["extras"]["attachments"] == [
+            {
+                "document_id": None,
+                "content_id": None,
+                "name": "missing.png",
+                "mime": "image/png",
+            }
+        ]
+        assert row.fork_files_json == []
+    await lease.release()
+    third = str(uuid4())
+    next_lease = await ActiveTurnStore(sqlite).take(third)
+    assert next_lease is not None
+    try:
+        repeated = await plan_runtime_fork(
+            cp,
+            history,
+            source=OTHER,
+            target=third,
+            exchange_id="exchange-1",
+            association=ASSOCIATION,
+            active_turn=next_lease,
+        )
+        assert repeated.files == set() and repeated.attachments_complete
+    finally:
+        await next_lease.release()

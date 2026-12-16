@@ -1547,3 +1547,320 @@ def test_relay_contract_bounds_whole_segment_and_rejects_outgoing_samples():
         )
     with pytest.raises(ValueError, match="provider lane"):
         TraceSseSegment(observed_through_rank=None, outgoing=lane, provider=[])
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("sse", [False, True])
+@pytest.mark.parametrize("provider", ["openai", "anthropic", "google"])
+@pytest.mark.parametrize("cancelled", [False, True])
+async def test_pixels_never_reach_persisted_http_or_sse_blocks(
+    trace_storage, tmp_path: Path, sse: bool, cancelled: bool, provider: str
+) -> None:
+    import json
+
+    from fred_runtime.app.conversation_trace_blocks import decode_trace_block
+
+    store, writer = trace_storage
+    buffer = HttpTurnBuffer(block_writer=writer)
+    secret = (
+        "cGl4ZWxzLXNlbnNpdGl2ZQ=="  # pragma: allowlist secret - synthetic image payload
+    )
+    image = {
+        "openai": {
+            "type": "image_url",
+            "image_url": {"url": f"data:image/png;base64,{secret}"},
+        },
+        "anthropic": {
+            "type": "image",
+            "source": {"type": "base64", "media_type": "image/png", "data": secret},
+        },
+        "google": {"inlineData": {"data": secret, "mimeType": "image/png"}},
+    }[provider]
+    body = json.dumps(
+        {
+            "messages": [
+                {
+                    "role": "user",
+                    "content": [
+                        {"type": "text", "text": "Describe document-id"},
+                        image,
+                    ],
+                }
+            ]
+        }
+    ).encode()
+    request = httpx.Request("POST", "https://example.test/chat", content=body)
+    attempt = buffer.begin_http(request, call_id="vision", number=1)
+    assert attempt is not None
+    assert request.content == body  # Only diagnostic copies are masked.
+    attempt.headers(
+        httpx.Response(
+            200 if sse else 400,
+            headers={
+                "content-type": "text/event-stream" if sse else "application/json"
+            },
+        )
+    )
+    echo = json.dumps({"error": {"message": body.decode()}}).encode()
+    response = b"data: " + echo + b"\n\n" if sse else echo
+    if cancelled:
+        response = response[: response.index(secret.encode()) + 8]
+    for offset in range(0, len(response), 3):
+        chunk = response[offset : offset + 3]
+        attempt.chunk(chunk)
+        if sse:
+            attempt.sse_chunk(chunk)
+    if sse:
+        attempt.finish_sse(
+            httpx.RemoteProtocolError("truncated") if cancelled else None
+        )
+    attempt.finish(body_complete=not cancelled, failed=cancelled)
+    buffer.start_stream(monotonic(), 0)
+    buffer.emit(
+        b'data: {"kind":"execution_error","message":'
+        + json.dumps(body.decode()).encode()
+        + b"}\n\n",
+        "execution_error",
+    )
+    buffer.close()
+    await writer.finish()
+    await store.write("session", attempt)
+    evidence = await store.read("session", attempt.ref)
+    assert evidence.request_body is not None and not evidence.request_body.complete
+    assert evidence.response_body is not None and not evidence.response_body.complete
+    request_copy = b64decode(evidence.request_body.data)
+    response_copy = b64decode(evidence.response_body.data)
+    assert len(request_copy) == len(body) and len(response_copy) == len(response)
+    assert b"Describe document-id" in request_copy
+    assert json.loads(request_copy)["messages"][0]["role"] == "user"
+    assert (
+        attempt.summary(None, stored=True).completeness == TraceHttpCompleteness.PARTIAL
+    )
+    assert attempt.request_body.observed == len(body)
+    assert attempt.response_body.observed == len(response)
+    for path in tmp_path.rglob("*"):
+        if path.is_file():
+            stored = path.read_bytes()
+            if path.suffix == ".zst":
+                stored = decode_trace_block(stored)
+            assert secret.encode() not in stored and secret[:8].encode() not in stored
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "headers",
+    [
+        {"content-type": "image/png"},
+        {"content-type": "application/json", "content-encoding": "gzip"},
+    ],
+)
+async def test_binary_or_encoded_pixel_response_retains_counts_without_bytes(
+    trace_storage, headers
+) -> None:
+    store, writer = trace_storage
+    buffer = HttpTurnBuffer(block_writer=writer)
+    attempt = buffer.begin_http(
+        httpx.Request(
+            "POST",
+            "https://example.test/chat",
+            content=b'{"image_url":"data:image/png;base64,cGl4ZWxz"}',
+        ),
+        call_id="vision",
+        number=1,
+    )
+    assert attempt is not None
+    attempt.headers(httpx.Response(400, headers=headers))
+    attempt.chunk(b"pixel bytes")
+    attempt.finish(body_complete=True)
+    buffer.close()
+    await writer.finish()
+    await store.write("session", attempt)
+    assert attempt.response_body.observed == attempt.response_body.logical_size == 11
+    assert attempt.response_body.size == 0 and not attempt.response_complete
+
+
+@pytest.mark.asyncio
+async def test_model_input_snapshot_never_persists_injected_pixels(
+    trace_storage, tmp_path
+):
+    from fred_runtime.app.conversation_trace_blocks import decode_trace_block
+
+    store, writer = trace_storage
+    buffer = HttpTurnBuffer(block_writer=writer)
+    observer = ModelHttpCapture(buffer, "vision-input", "model")
+    assert observer.record_model_call()
+    callback = ModelSnapshotCallback(observer)
+    await callback.on_chat_model_start(
+        {},
+        [
+            [
+                HumanMessage(
+                    content=[
+                        {"type": "text", "text": "Describe image [document-id]"},
+                        {
+                            "type": "image_url",
+                            "image_url": {"url": "data:image/png;base64,cGl4ZWxz////"},
+                        },
+                    ]
+                )
+            ]
+        ],
+        run_id=uuid4(),
+    )
+    buffer.close()
+    await writer.finish()
+    assert observer.snapshot is not None
+    await store.publish(
+        "session",
+        observer.snapshot.ref,
+        store.model_files(observer.snapshot, observer.snapshot.evidence([])),
+    )
+    for path in tmp_path.rglob("*.zst"):
+        stored = decode_trace_block(path.read_bytes())
+        assert b"cGl4ZWxz" not in stored and b"////" not in stored
+    assert observer.snapshot.input is not None and observer.snapshot.input.partial
+    saved = await store.read_model("session", observer.snapshot.ref)
+    assert saved.input is not None and saved.input.partial
+    assert "Describe image" in str(saved.input.messages)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "fragments",
+    [
+        ["data:image/png;base64,cGl4", "ZWxzLXNlbnNpdGl2ZQ==", " Answer retained."],
+        ["data:image/", "png;base64,cGl4ZWxzLXNlbnNpdGl2ZQ==", " Answer retained."],
+        [
+            "data:im",
+            "age/png;ba",
+            "se64,cGl4",
+            "////",
+            "ZWxzLXNlbnNpdGl2ZQ==",
+            " Answer retained.",
+        ],
+    ],
+)
+async def test_sse_text_fragments_never_persist_pixel_echo(
+    trace_storage, tmp_path, fragments
+):
+    import json
+
+    from fred_runtime.app.conversation_trace_blocks import decode_trace_block
+
+    store, writer = trace_storage
+    buffer = HttpTurnBuffer(block_writer=writer)
+    attempt = buffer.begin_http(
+        httpx.Request("POST", "https://example.test/chat", content=b"{}"),
+        call_id="vision",
+        number=1,
+    )
+    assert attempt is not None
+    attempt.headers(httpx.Response(200, headers={"content-type": "text/event-stream"}))
+    buffer.start_stream(monotonic(), 0)
+    response_size = 0
+    for fragment in fragments:
+        events = [
+            {
+                "choices": [
+                    {
+                        "index": 0,
+                        "delta": {"tool_calls": [{"index": 9}], "content": fragment},
+                    }
+                ]
+            },
+            {
+                "choices": [
+                    {
+                        "index": 0,
+                        "delta": {"reasoning_content": "Separate reasoning remains"},
+                    }
+                ]
+            },
+            {"choices": [{"index": 1, "delta": {"content": "Other choice remains"}}]},
+        ]
+        for event in events:
+            wire = b"data: " + json.dumps(event).encode() + b"\n\n"
+            response_size += len(wire)
+            for offset in range(0, len(wire), 3):
+                chunk = wire[offset : offset + 3]
+                attempt.chunk(chunk)
+                attempt.sse_chunk(chunk)
+        for kind, delta in (
+            ("assistant_delta", fragment),
+            ("status", "Status retained"),
+            ("thought_delta", "Thought retained"),
+        ):
+            buffer.emit(
+                b"data: "
+                + json.dumps({"kind": kind, "delta": delta}).encode()
+                + b"\n\n",
+                kind,
+            )
+    attempt.finish_sse()
+    attempt.finish(body_complete=True)
+    buffer.close()
+    await writer.finish()
+    await store.write("session", attempt)
+    evidence = await store.read("session", attempt.ref)
+    assert evidence.response_body is not None
+    persisted = b64decode(evidence.response_body.data)
+    assert len(persisted) == response_size and b"Answer retained." in persisted
+    assert (
+        b"Separate reasoning remains" in persisted
+        and b"Other choice remains" in persisted
+    )
+    for path in tmp_path.rglob("*.zst"):
+        stored = decode_trace_block(path.read_bytes())
+        assert b"cGl4" not in stored and b"ZWxzLXNlbnNpdGl2ZQ==" not in stored
+
+
+@pytest.mark.asyncio
+async def test_image_echo_newline_preserves_json_and_following_text(trace_storage):
+    import json
+
+    store, writer = trace_storage
+    buffer = HttpTurnBuffer(block_writer=writer)
+    observer = ModelHttpCapture(buffer, "image-echo", "model")
+    assert observer.record_model_call()
+    content = "data:image/png;base64,cGl4ZWxz\nAnswer retained."
+    await observer.output_snapshot(
+        [AIMessage(content=content)], partial=False, had_chunks=False, partial_chunks=()
+    )
+    attempt = buffer.begin_http(
+        httpx.Request("POST", "https://example.test/chat", content=b"{}"),
+        call_id="image-echo",
+        number=1,
+    )
+    assert attempt is not None
+    attempt.headers(httpx.Response(200, headers={"content-type": "text/event-stream"}))
+    frame = (
+        b"data: "
+        + json.dumps(
+            {"choices": [{"index": 0, "delta": {"content": content}}]}
+        ).encode()
+        + b"\n\n"
+    )
+    for value in frame:
+        chunk = bytes([value])
+        attempt.chunk(chunk)
+        attempt.sse_chunk(chunk)
+    attempt.finish_sse()
+    attempt.finish(body_complete=True)
+    buffer.close()
+    await writer.finish()
+    await store.write("session", attempt)
+    evidence = await store.read("session", attempt.ref)
+    assert evidence.response_body is not None
+    persisted = b64decode(evidence.response_body.data)
+    assert len(persisted) == len(frame) and b"cGl4ZWxz" not in persisted
+    value = json.loads(persisted.removeprefix(b"data: "))
+    assert value["choices"][0]["delta"]["content"].endswith("\nAnswer retained.")
+    assert observer.snapshot is not None
+    call = observer.snapshot
+    await store.publish("session", call.ref, store.model_files(call, call.evidence([])))
+    snapshot = await store.read_model("session", call.ref)
+    assert snapshot.output is not None and snapshot.output.partial
+    assert (
+        snapshot.output.messages[0]["content"]
+        == "data:image/png;base64,********\nAnswer retained."
+    )

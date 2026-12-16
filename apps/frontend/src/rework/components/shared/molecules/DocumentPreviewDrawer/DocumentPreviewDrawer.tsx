@@ -18,6 +18,7 @@ import { useTranslation } from "react-i18next";
 export interface DocumentPreviewTarget {
   documentUid: string;
   sessionId?: string;
+  previewPath?: string | null;
   fileName?: string;
   /** Authenticated source for a conversation-created file (PDF by default). */
   sourceUrl?: string;
@@ -55,7 +56,7 @@ export default function DocumentPreviewDrawer({ target, onClose, onError, onLoad
   useEffect(() => {
     setView("file");
     setFailed(false);
-  }, [target?.documentUid]);
+  }, [target?.documentUid, target?.sessionId]);
 
   return (
     <InlineDrawer
@@ -92,6 +93,7 @@ export default function DocumentPreviewDrawer({ target, onClose, onError, onLoad
           }}
           documentUid={target.documentUid}
           sessionId={target.sessionId}
+          previewPath={target.previewPath}
           fileName={target.fileName}
           view={view}
         />

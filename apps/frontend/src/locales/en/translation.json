@@ -1378,6 +1378,15 @@
     "approveForConversation": "Approve for this conversation",
     "sendMessage": "Send message",
     "sessionAttachments": {
+      "imageUnavailable": "Image preview unavailable. Close and reopen to retry.",
+      "deleted": "Deleted file",
+      "unavailable": "File unavailable",
+      "openImages_one": "Open image",
+      "openImages_other": "Open {{count}} images",
+      "imageCount_one": "1 image",
+      "imageCount_other": "{{count}} images",
+      "previousImage": "Previous image",
+      "nextImage": "Next image",
       "deleteTitle": "Delete file?",
       "deleteMessage": "Delete “{{name}}” from this conversation? Copies already published to the Wiki are kept.",
       "empty": "No files in this conversation.",
@@ -3947,6 +3956,7 @@
     "cancel": "Cancel",
     "chatTrace": {
       "readDocument": {
+        "imageLabel": "Inspecting image {{name}}",
         "folderAction": "Reading a folder",
         "start": "start of document",
         "passage": "a passage",
@@ -4129,6 +4139,7 @@
             "list_document_tree": "Reading the document tree"
           },
           "documents": {
+            "read_image": "Inspecting an image",
             "read_document": "Reading a document",
             "summarize_document": "Summarizing a document",
             "extract_from_document": "Extracting information from a document",

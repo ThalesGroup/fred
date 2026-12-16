@@ -26,11 +26,16 @@ admitted document context; this client owns only the HTTP wire format.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import re
 from dataclasses import dataclass
 from typing import Any, Dict, Optional
 
+from fred_core.documents.image_preview import (
+    IMAGE_PREVIEW_MAX_BYTES,
+    IMAGE_PREVIEW_TYPES,
+)
 from fred_core.documents.transport import DOCUMENT_CONTEXT_HEADER, DocumentAccessContext
 from fred_core.documents.tree import DocumentTreeResult
 from pydantic import BaseModel
@@ -112,6 +117,59 @@ class KfDocumentClient(KfBaseClient):
         self._summarize_read_timeout = float(
             get_runtime_context().config.timeouts.summarize_read
         )
+
+    async def fetch_image_preview(
+        self,
+        *,
+        document_uid: str,
+        document_context: DocumentAccessContext,
+    ) -> RawContentBlob:
+        """Stream the governed generated raster with bounded bytes and lifetime."""
+        async with asyncio.timeout(30):
+            response = await self._request_with_token_refresh(
+                method="GET",
+                path=f"/documents/{document_uid}/image",
+                phase_name="kf_image_preview_fetch",
+                headers={DOCUMENT_CONTEXT_HEADER: document_context.model_dump_json()},
+                read_timeout=10,
+                stream=True,
+            )
+            try:
+                mime = response.headers.get("Content-Type", "").split(";", 1)[0].strip()
+                filename = next(
+                    (
+                        name
+                        for name, value in IMAGE_PREVIEW_TYPES.items()
+                        if value == mime
+                    ),
+                    None,
+                )
+                if filename is None:
+                    raise ValueError("Invalid image preview content type")
+                declared = response.headers.get("Content-Length")
+                size = int(declared) if declared is not None else None
+                if size is not None and not 0 < size <= IMAGE_PREVIEW_MAX_BYTES:
+                    raise ValueError("Invalid image preview size")
+                content = bytearray()
+                async for chunk in response.aiter_bytes(chunk_size=64 * 1024):
+                    if len(content) + len(chunk) > IMAGE_PREVIEW_MAX_BYTES:
+                        raise ValueError("Image preview exceeds size limit")
+                    content.extend(chunk)
+                signature = (
+                    b"\x89PNG\r\n\x1a\n" if mime == "image/png" else b"\xff\xd8\xff"
+                )
+                if not content.startswith(signature) or (
+                    size is not None and len(content) != size
+                ):
+                    raise ValueError("Invalid image preview content")
+                return RawContentBlob(
+                    bytes=bytes(content),
+                    content_type=mime,
+                    filename=filename,
+                    size=len(content),
+                )
+            finally:
+                await response.aclose()
 
     async def fetch_raw_content(
         self,

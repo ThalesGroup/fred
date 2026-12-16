@@ -8031,6 +8031,8 @@ export type Attachment = {
   mime: string;
   /** NFC-normalized filename, unique within the conversation. */
   name: string;
+  /** Fixed generated image artifact present in the published generation, if any. */
+  preview_path: string | null;
   processing: Summary | null;
   /** Documentary eligibility at read time, independent of capability enablement or a running turn. */
   ready: boolean;

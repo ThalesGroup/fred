@@ -45,6 +45,7 @@ import { useChatAttachments } from "./useChatAttachments";
 import { modelChoiceKey, offersReasoning, parseModelChoice } from "../../../features/capabilities/modelChoice";
 import {
   attachmentsByMessageTime,
+  messageAttachments,
   reconstructPendingHitls,
   toThreadMessages,
   userMessageTimes,
@@ -836,13 +837,27 @@ export function useManagedChat({ teamId, agentInstanceId, spaceId = "" }: UseMan
   const mayShowMessages =
     sameSession && !sessionUnavailable && (!fork || fork.state === "ready") && (!historyUnavailable || waitResponse);
   executionDisabledRef.current = executionDisabled || restoringFork;
-  // The backend links no document to a turn, so timestamps tell sent files from pending ones.
+  // Canonical references identify submitted files; only older history needs timestamps.
   const sentBefore = useMemo(
     () =>
       isHistorySettled
-        ? Math.max(0, ...messages.filter((m) => m.role === "user").map((m) => Date.parse(m.timestamp)))
+        ? Math.max(
+            0,
+            ...messages
+              .filter((m) => m.role === "user" && messageAttachments(m) === undefined)
+              .map((m) => Date.parse(m.timestamp)),
+          )
         : Infinity,
     [isHistorySettled, messages],
+  );
+  const sentDocumentIds = useMemo(
+    () =>
+      new Set(
+        messages.flatMap(
+          (message) => messageAttachments(message)?.flatMap((a) => (a.documentUid ? [a.documentUid] : [])) ?? [],
+        ),
+      ),
+    [messages],
   );
   const attachments = useChatAttachments({
     capabilityIds,
@@ -851,17 +866,34 @@ export function useManagedChat({ teamId, agentInstanceId, spaceId = "" }: UseMan
     enabled: !executionDisabled,
     canUpload: chatControls.some((control) => control.widget === "attach_files"),
     sentBefore,
+    sentDocumentIds,
   });
-  // Keyed on the timestamps, not on `messages`: a streamed frame keeps these arrays
-  // and therefore UserTurn's memo (#2221).
-  const userTimes = userMessageTimes(messages);
+  // Preserve the legacy temporal projection across streamed frames (#2221).
+  // Canonical references also receive current preview availability below.
+  const userTimes = userMessageTimes(messages.filter((message) => messageAttachments(message) === undefined));
   const attachmentsByTime = useMemo(
     () => attachmentsByMessageTime(userTimes, attachments.persistedAttachments),
     [userTimes, attachments.persistedAttachments],
   );
   const threadMessages = useMemo(
-    () => toThreadMessages(mayShowMessages ? messages : [], waitResponse, attachmentsByTime),
-    [mayShowMessages, messages, waitResponse, attachmentsByTime],
+    () =>
+      toThreadMessages(
+        mayShowMessages ? messages : [],
+        waitResponse,
+        attachmentsByTime,
+        attachments.persistedAttachments,
+        attachments.inventoryVerified,
+        attachments.deletedAttachmentIds,
+      ),
+    [
+      mayShowMessages,
+      messages,
+      waitResponse,
+      attachmentsByTime,
+      attachments.persistedAttachments,
+      attachments.inventoryVerified,
+      attachments.deletedAttachmentIds,
+    ],
   );
   reloadHitlHistoryRef.current = retryHitlAvailability;
 
@@ -1175,6 +1207,7 @@ export function useManagedChat({ teamId, agentInstanceId, spaceId = "" }: UseMan
           undefined,
           interrupted,
           pendingMessageId,
+          attachments.attachments.filter((a) => a.status === "ready" && a.documentUid),
         );
       } catch (error) {
         if (isScopeCurrent() && !attempt.cancelled && activeSessionIdRef.current === attempt.sessionId)
@@ -1186,6 +1219,7 @@ export function useManagedChat({ teamId, agentInstanceId, spaceId = "" }: UseMan
     },
     [
       attachments.hasUploadingAttachments,
+      attachments.attachments,
       input,
       inputCharacterCount,
       inputTooLong,

@@ -166,3 +166,80 @@ def test_shared_processor_resolves_each_documents_admitted_vision(tmp_path: Path
     assert len(builds) == 4
     assert len(sent) == 4
     assert all("A green logo." in content for content in markdown)
+
+
+def test_preview_without_model_uses_the_generation_manifest(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from uuid import uuid4
+
+    from knowledge_flow_worker.features.manager_processing.artifacts import Artifacts
+    from knowledge_flow_worker.features.manager_processing.contracts import Predecessor
+
+    monkeypatch.setattr(f"{_IMAGE_MODULE}.build_image_describer", lambda _: None)
+    _convert(tmp_path, "photo.png")
+    directory = tmp_path / "out" / "photo.png"
+    preview = directory / "image-preview.png"
+    assert preview.exists()
+    descriptor = SimpleNamespace(generation=uuid4(), output_prefix="first/", max_artifacts=10, max_output_bytes=1_000_000)
+    artifacts = Artifacts.__new__(Artifacts)
+    objects = {}
+    artifacts.put = lambda d, path, item: objects.__setitem__(d.output_prefix + item.path, path.read_bytes())
+    manifest = artifacts.publish(descriptor, directory)
+    assert {item.path for item in manifest.artifacts} == {"output.md", "image-preview.png"}
+    descriptor.predecessor = Predecessor(prefix="first/", manifest=manifest)
+    artifacts.read = lambda prefix, item, destination: destination.write_bytes(objects[prefix + item.path])
+    restored = tmp_path / "restored"
+    restored.mkdir()
+    artifacts.restore(descriptor, restored)
+    descriptor.generation, descriptor.output_prefix = uuid4(), "second/"
+    republished = artifacts.publish(descriptor, restored)
+    assert republished.artifacts == manifest.artifacts
+    assert objects["second/image-preview.png"] == preview.read_bytes()
+
+
+@pytest.mark.parametrize("transparent,svg", [(False, False), (True, False), (False, True)])
+def test_preview_optimizes_only_opaque_raster(tmp_path, monkeypatch, transparent, svg):
+    monkeypatch.setattr(f"{_IMAGE_MODULE}.build_image_describer", lambda _: None)
+    image = Image.effect_noise((800, 600), 80).convert("RGBA" if transparent else "RGB")
+    if transparent:
+        image.putalpha(127)
+    buffer = io.BytesIO()
+    image.save(buffer, format="PNG")
+    if svg:
+        monkeypatch.setattr(f"{_IMAGE_MODULE}.svg_png_data_url", lambda _: "data:image/png;base64," + base64.b64encode(buffer.getvalue()).decode())
+    name = "source.svg" if svg else "source.png"
+    _convert(tmp_path, name, buffer.getvalue() if not svg else b'<svg xmlns="http://www.w3.org/2000/svg"/>')
+    previews = list((tmp_path / "out" / name).glob("image-preview.*"))
+    assert len(previews) == 1
+    assert previews[0].suffix == (".png" if transparent or svg else ".jpg")
+
+
+def test_preparation_checks_original_pixels_before_jpeg_draft(tmp_path, monkeypatch):
+    from knowledge_flow_worker.core.processors.input.common.image_description_service import ImageDescriptionService
+
+    source = tmp_path / "large.jpg"
+    Image.new("RGB", (200, 200)).save(source)
+    monkeypatch.setattr(f"{_IMAGE_MODULE}.VISION_MAX_PIXELS", 30_000)
+    monkeypatch.setattr(f"{_IMAGE_MODULE}.VISION_MAX_EDGE_PX", 20)
+    assert ImageDescriptionService._prepare_image(source) is None
+
+
+def test_preview_exif_orientation_and_long_edge(tmp_path, monkeypatch):
+    monkeypatch.setattr(f"{_IMAGE_MODULE}.build_image_describer", lambda _: None)
+    image = Image.new("RGB", (2000, 1000), "blue")
+    exif = Image.Exif()
+    exif[274] = 6
+    buffer = io.BytesIO()
+    image.save(buffer, format="JPEG", exif=exif)
+    _convert(tmp_path, "rotated.jpg", buffer.getvalue())
+    preview = next((tmp_path / "out" / "rotated.jpg").glob("image-preview.*"))
+    with Image.open(preview) as prepared:
+        assert prepared.size == (784, 1568)
+        assert not prepared.getexif().get(274)
+
+
+def test_oversize_preview_keeps_the_description(tmp_path, monkeypatch):
+    _use_vision(monkeypatch, "Retained description")
+    monkeypatch.setattr(f"{_IMAGE_MODULE}.IMAGE_PREVIEW_MAX_BYTES", 10)
+    assert "Retained description" in _convert(tmp_path)
+    assert not list((tmp_path / "out" / "Nvidia_logo.png").glob("image-preview.*"))

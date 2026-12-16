@@ -177,7 +177,13 @@ const TOOL_LABEL_GROUPS: Record<string, readonly string[]> = {
     "prometheus_targets",
   ],
   "capabilities.documentAccess": ["list_document_tree"],
-  "capabilities.documents": ["read_document", "summarize_document", "extract_from_document", "find_similar_passages"],
+  "capabilities.documents": [
+    "read_image",
+    "read_document",
+    "summarize_document",
+    "extract_from_document",
+    "find_similar_passages",
+  ],
   "capabilities.writableDocument": ["open_writable_document", "write_document"],
   "capabilities.memory": ["memory_remember", "memory_edit", "memory_forget"],
   "capabilities.teamWiki": [
@@ -597,14 +603,19 @@ export function resolveTraceDocument(
         (message.exchange_id !== before.call.exchange_id || message.rank < before.call.rank),
     )
     .flatMap((message) => message.metadata?.extras?.attachments ?? [])
-    .find((item) => item && typeof item === "object" && "attachment_id" in item && item.attachment_id === id);
+    .find(
+      (item) =>
+        item &&
+        typeof item === "object" &&
+        ("document_id" in item ? item.document_id === id : "attachment_id" in item && item.attachment_id === id),
+    );
   return attachment && typeof attachment === "object" && "name" in attachment && typeof attachment.name === "string"
     ? { kind: "document", name: attachment.name, folder: null }
     : null;
 }
 
 export function isReadDocumentTool(name: string): boolean {
-  return name === "read_document";
+  return name === "read_document" || name === "read_image";
 }
 
 /** The document or folder a read_document call targeted, when the conversation named it. */
@@ -614,6 +625,18 @@ export function readDocumentTarget(
   messages: ChatMessage[] = [],
 ): TraceDocumentRef | null {
   if (!toolInputsVisible(entry)) return null;
+  const extras = entry.result?.metadata?.extras;
+  if (toolName(entry.call) === "read_image" && extras && "image_reference" in extras) {
+    const reference: unknown = extras.image_reference;
+    return entry.result &&
+      toolResultOk(entry.result) &&
+      reference &&
+      typeof reference === "object" &&
+      "name" in reference &&
+      typeof reference.name === "string"
+      ? { kind: "document", name: reference.name, folder: null }
+      : null;
+  }
   const uid = toolArgs(entry.call).document_uid;
   return isReadDocumentTool(toolName(entry.call)) && typeof uid === "string"
     ? resolveTraceDocument(entries, uid, toolCallId(entry.call), messages)
@@ -818,7 +841,10 @@ export function entryLabel(entry: TraceEntry, translate?: TraceTranslate, entrie
       const canShowInputs = toolInputsVisible(entry);
       const target = canShowInputs && translate && entries ? readDocumentTarget(entry, entries) : null;
       if (target && translate) {
-        return translate(`rework.chatTrace.readDocument.${target.kind}Label`, { name: target.name });
+        return translate(
+          `rework.chatTrace.readDocument.${toolName(entry.call) === "read_image" ? "image" : target.kind}Label`,
+          { name: target.name },
+        );
       }
       const file = canShowInputs && translate ? conversationFileSubject(entry, translate) : null;
       if (file && translate) {

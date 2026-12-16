@@ -3299,6 +3299,7 @@ async def test_build_runtime_services_uses_persisted_document_source_settings(
             ],
         ) as authority,
     ):
+        authority.select_attachments([str(UUID(int=401))])
         services = agent_app_module._build_runtime_services(
             definition,
             binding,
@@ -7060,3 +7061,147 @@ def test_managed_sse_records_relay_pairs_without_changing_client_events(
     relay = attempt.sse.summary(stored=True).relay
     assert relay is not None
     assert relay.pair_count == sum(relay.counts_ms.values()) == 2
+
+
+@pytest.mark.parametrize("submitted", [False, True])
+def test_submitted_attachment_metadata_matches_live_and_reloaded_history(
+    monkeypatch, tmp_path, submitted
+):
+    from uuid import UUID
+
+    model = ToolFriendlyFakeChatModel(responses=[AIMessage(content="Done.")])
+    monkeypatch.setattr(
+        agent_app_module,
+        "_build_chat_model_factory",
+        lambda config: StaticChatModelFactory(model),
+    )
+    definition = _EchoAgent()
+    document_id = str(UUID(int=901))
+    attachment = dict(
+        document_id=document_id,
+        content_id=str(UUID(int=902)),
+        name="Server name.png",
+        mime="image/png",
+    )
+    session_id = str(UUID(int=903))
+    app = create_managed_app(
+        monkeypatch,
+        registry={definition.agent_id: definition},
+        config=_build_test_config(tmp_path),
+        binding_transform=lambda data: data.update(attachments=[attachment]),
+    )
+    with TestClient(app) as client:
+        response = client.post(
+            "/pod/v1/agents/execute/stream",
+            json=managed_payload(
+                {
+                    "agent_id": definition.agent_id,
+                    "input": "hello",
+                    "session_id": session_id,
+                    "attachment_ids": [document_id, document_id] if submitted else [],
+                    "runtime_context": {"user_id": "alice"},
+                }
+            ),
+        )
+        assert response.status_code == 200, response.text
+        events = [
+            json.loads(line.removeprefix("data: "))
+            for line in response.text.splitlines()
+            if line.startswith("data: ")
+        ]
+        expected = [attachment] if submitted else []
+        metadata_event = next(
+            event for event in events if event.get("status") == "attachments_bound"
+        )
+        assert metadata_event["attachment_refs"] == expected
+        history = get_runtime_context().config.history_store
+        assert history is not None
+        rows = asyncio.run(history.get(session_id, "alice"))
+        opening = next(row for row in rows if row.role == "user")
+        assert (opening.metadata.model_extra or {})["extras"]["attachments"] == expected
+        assert "base64" not in opening.model_dump_json()
+        refused = client.post(
+            "/pod/v1/agents/execute",
+            json=managed_payload(
+                {
+                    "agent_id": definition.agent_id,
+                    "input": "foreign",
+                    "session_id": session_id,
+                    "attachment_ids": [str(UUID(int=999))],
+                    "runtime_context": {"user_id": "alice"},
+                }
+            ),
+        )
+        assert refused.status_code == 422
+
+
+def test_hitl_resume_retains_opening_attachment_selection_and_excludes_new_drafts(
+    monkeypatch, tmp_path
+):
+    from uuid import UUID
+
+    from fred_core.history.history_schema import make_user_text
+
+    seen = []
+
+    async def execute(definition, request, **kwargs):
+        seen.extend(
+            str(item.document_id) for item in request._turn_authority.attachments
+        )
+        yield {"kind": "final", "sequence": 0, "content": "resumed"}
+
+    monkeypatch.setattr(agent_app_module, "_iterate_runtime_event_payloads", execute)
+    definition = _EchoAgent()
+    session = str(UUID(int=904))
+    files = [
+        dict(
+            document_id=str(UUID(int=910 + i)),
+            content_id=str(UUID(int=920 + i)),
+            name=f"file-{i}.png",
+            mime="image/png",
+        )
+        for i in range(2)
+    ]
+    app = create_managed_app(
+        monkeypatch,
+        registry={definition.agent_id: definition},
+        config=_build_test_config(tmp_path),
+        binding_transform=lambda data: data.update(attachments=files),
+    )
+    with TestClient(app) as client:
+        runtime = get_runtime_context().config
+        assert runtime.checkpointer is not None and runtime.history_store is not None
+        message = make_user_text(session, "initial", 0, "inspect")
+        message.metadata = message.metadata.model_copy(
+            update={"extras": {"attachments": [files[0]]}}
+        )
+        asyncio.run(
+            runtime.history_store.save(
+                session,
+                [message],
+                "alice",
+                space_id=SPACE_ID,
+                agent_instance_id=INSTANCE_ID,
+            )
+        )
+        asyncio.run(
+            _write_react_v2_interrupt(
+                runtime.checkpointer, thread_id=session, interrupt_id="pause"
+            )
+        )
+        response = client.post(
+            "/pod/v1/agents/execute",
+            json=managed_payload(
+                {
+                    "agent_id": definition.agent_id,
+                    "input": "",
+                    "session_id": session,
+                    "interrupt_id": "pause",
+                    "resume_payload": {"choice_id": "proceed"},
+                    "attachment_ids": [files[1]["document_id"]],
+                    "runtime_context": {"user_id": "alice"},
+                }
+            ),
+        )
+        assert response.status_code == 200, response.text
+    assert seen == [files[0]["document_id"]]
