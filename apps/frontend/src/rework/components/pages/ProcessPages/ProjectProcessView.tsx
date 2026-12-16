@@ -668,22 +668,9 @@ export function ProjectProcessView({
             navigate, read the whole chain. */}
           <ProcessGuidance text={work.guidance} />
           {leaf && sparse && (
-            <>
-              <span className={styles.description}>
-                {t(isPhase ? "rework.processes.project.sparsePhase" : "rework.processes.project.sparseActivity")}
-              </span>
-              {onAdjust && !readOnly && (
-                <Button
-                  size="small"
-                  color="primary"
-                  variant="text"
-                  icon={{ category: "outlined", type: "edit" }}
-                  onClick={onAdjust}
-                >
-                  {t("rework.processes.project.adjust")}
-                </Button>
-              )}
-            </>
+            <span className={styles.description}>
+              {t(isPhase ? "rework.processes.project.sparsePhase" : "rework.processes.project.sparseActivity")}
+            </span>
           )}
           {leaf && renderLeafBody(work)}
         </div>

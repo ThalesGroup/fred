@@ -1009,33 +1009,27 @@ it("shows each phase's activities as small cards that open them", () => {
   expect(panel()!.getAttribute("aria-label")).toBe("Baseline");
 });
 
-it("tells that the process does not describe a phase yet, and offers to adjust it", () => {
-  const onAdjust = vi.fn();
-  const render = (readOnly: boolean) =>
-    act(() =>
-      root.render(
-        inRouter(
-          <ProjectProcessView
-            definition={withCards}
-            state={CARDS_STATE}
-            agents={{}}
-            roleAssignments={{}}
-            readOnly={readOnly}
-            onAction={vi.fn()}
-            onAdjust={onAdjust}
-          />,
-          "submit",
-        ),
+it("tells that the process does not describe a phase yet, without a way to adjust it from the panel", () => {
+  act(() =>
+    root.render(
+      inRouter(
+        <ProjectProcessView
+          definition={withCards}
+          state={CARDS_STATE}
+          agents={{}}
+          roleAssignments={{}}
+          readOnly={false}
+          onAction={vi.fn()}
+          onAdjust={vi.fn()}
+        />,
+        "submit",
       ),
-    );
-  render(false);
+    ),
+  );
   const work = () => panel()!;
   expect(work().textContent).toContain("rework.processes.project.sparsePhase");
-  const adjust = [...work().querySelectorAll("button")].find((button) =>
-    button.textContent?.endsWith("rework.processes.project.adjust"),
-  )!;
-  act(() => adjust.click());
-  expect(onAdjust).toHaveBeenCalledOnce();
+  // Adjusting is a process-wide action: it lives on the process card only.
+  expect(work().textContent).not.toContain("rework.processes.project.adjust");
   // A phase the process describes says nothing of the kind.
   act(() =>
     [...container.querySelectorAll<HTMLButtonElement>("button[aria-pressed]")]
@@ -1044,15 +1038,6 @@ it("tells that the process does not describe a phase yet, and offers to adjust i
   );
   expect(work().textContent).toContain("Offer");
   expect(work().textContent).not.toContain("rework.processes.project.sparsePhase");
-  // A reader reads it, without the way to adjust.
-  render(true);
-  act(() =>
-    [...container.querySelectorAll<HTMLButtonElement>("button[aria-pressed]")]
-      .find((button) => button.textContent?.includes("Submit"))!
-      .click(),
-  );
-  expect(work().textContent).toContain("rework.processes.project.sparsePhase");
-  expect(panel()!.textContent).not.toContain("rework.processes.project.adjust");
 });
 
 it("reopens on where the work stands when the item in the address is gone, focus kept in the page", () => {
