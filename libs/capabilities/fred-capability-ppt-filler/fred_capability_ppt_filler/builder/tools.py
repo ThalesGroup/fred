@@ -790,6 +790,29 @@ _NOT_AN_IMAGE = (
 )
 
 
+def _unknown_images(prefetched: Mapping[str, object]) -> set[str]:
+    """Values found neither in the library nor as a document: words written in
+    place of an id, not a picture that failed to load."""
+    return {
+        value
+        for value, raw in prefetched.items()
+        if isinstance(raw, Exception) and not isinstance(raw, ImageBudgetError)
+    }
+
+
+def _search_first(unknown: set[str]) -> str:
+    names = ", ".join(f"'{value}'" for value in sorted(unknown))
+    verb = "is not an image id" if len(unknown) == 1 else "are not image ids"
+    return (
+        f"No deck was built: {names} {verb}. For each, call "
+        "search_presentation_images with a few English words, then call "
+        "build_presentation again with an id it returned (only `changes` for these "
+        "slides, or the whole deck in `slides`). If no result fits, send the slide "
+        "without that image and tell the user the image library has none. Make it a "
+        "real tool call, never a final answer."
+    )
+
+
 def _assign_loadable(
     inventory: TemplateInventory,
     plan: DeckPlan,
@@ -1869,6 +1892,8 @@ def build_builder_tools(
     # Calls refused this turn, keyed with the plan they applied to: the same
     # call on the same base is refused again without a new evaluation.
     refused_calls: Dict[str, str] = {}
+    # Image values sent back once for a search: a second time they are left out.
+    searched: set[str] = set()
     # The deck delivered this turn and its file name: a `slides` resend of it is
     # answered without a rebuild (same turn only, so the template is the same).
     turn_delivered: List[Tuple[DeckPlan, str]] = []
@@ -2028,6 +2053,13 @@ def build_builder_tools(
                 "The previous deck's pictures could not be read. The deck is unchanged. "
                 "Ask the user whether to try again or build a new deck with the current library."
             )
+        unknown = (
+            _unknown_images(prefetched) - searched if library is not None else set()
+        )
+        if unknown:
+            searched.update(unknown)
+            refused(plan)
+            return _answer(_search_first(unknown))
         # The user validated the plan: its slides stay as they agreed.
         answered = validate_plan and plan_approved(history())
         proposing = (

@@ -17,6 +17,7 @@ vision, searched by ``search_presentation_images`` and placed by its id."""
 
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import io
 import json
@@ -431,6 +432,41 @@ async def test_build_places_a_library_image_by_its_id(monkeypatch):
         if isinstance(shape, Picture)
     ]
     assert pictures
+
+
+@pytest.mark.asyncio
+async def test_words_in_place_of_an_image_id_ask_for_a_search_once(monkeypatch):
+    async def _no_pdf(_bytes: bytes, *, suffix: str, **_options):
+        return None
+
+    monkeypatch.setattr(tools_mod, "convert_office_bytes_to_pdf", _no_pdf)
+    template = build_showcase_template()
+    inventory = analyze_template(template).inventory
+    assert inventory is not None
+    workspace = FakeWorkspace()
+    ctx = _ctx(_Bound(), workspace=workspace)
+    documents = SimpleNamespace(fetch_raw=AsyncMock(side_effect=LookupError("none")))
+    ctx = dataclasses.replace(
+        ctx,
+        services=dataclasses.replace(ctx.services, document_content=documents),
+    )
+
+    async def load() -> bytes:
+        return template
+
+    tools = {t.name: cast(Any, t) for t in build_builder_tools(ctx, load, inventory)}
+    slides = [
+        {"title": "Kick-off", "subtitle": "Team"},
+        {"title": "Safety first", "image": "lock icon"},
+    ]
+    text, _ = await tools[BUILD_TOOL_NAME].coroutine(slides=slides)
+    assert text.startswith("No deck was built: 'lock icon' is not an image id.")
+    assert "search_presentation_images" in text and not workspace.writes
+
+    text, result = await tools[BUILD_TOOL_NAME].coroutine(slides=slides)
+    assert not result.is_error, text
+    assert "image 'lock icon' is not a usable image and was left out" in text
+    assert workspace.writes
 
 
 @pytest.mark.asyncio
