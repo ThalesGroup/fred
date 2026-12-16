@@ -45,10 +45,12 @@ from dataclasses import dataclass
 from typing import Any, cast
 
 import pytest
+from fred_core.history.history_schema import TraceFailureCategory
 from fred_core.kpi.base_kpi_store import BaseKPIStore
 from fred_core.kpi.kpi_reader_structures import KPIQuery, KPIQueryResult
 from fred_core.kpi.kpi_writer import KPIWriter
 from fred_core.kpi.kpi_writer_structures import KPIEvent
+from fred_runtime.app.execution_diagnostics import classify_terminal_failure
 from fred_runtime.react.react_stream_adapter import extract_interrupt_request
 from fred_runtime.react.react_tool_loop import (
     _V2_MAX_HISTORY_CHARS,
@@ -908,6 +910,10 @@ async def test_oversized_trailing_tool_result_fails_cleanly_not_silently_empty()
         await _drive(agent, {"messages": history}, "t-tool-result-too-big")
 
     assert exc_info.value.actual_chars > _V2_MAX_HISTORY_CHARS
+    assert (
+        classify_terminal_failure(exc_info.value, "execution")
+        == TraceFailureCategory.CONTEXT_LIMIT
+    )
     assert model.calls == []
 
 
