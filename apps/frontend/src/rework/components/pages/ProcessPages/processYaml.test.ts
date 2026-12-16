@@ -129,6 +129,34 @@ describe("checkpoints between activities", () => {
     expect(checkpointItems(definitionOf(SPEC_EXAMPLE_YAML)).map((item) => item.path)).toEqual([[], []]);
   });
 
+  it("edits them as the checkpoints between phases: names, keys, deliverables and what they require", () => {
+    const nestedCheckpoint = (text: string, key: string) =>
+      definitionOf(text).phases[0].activities[1].checkpoints.find((item) => item.key === key);
+    // Removing a deliverable leaves no `requires` naming it, at any level.
+    const requiring = NESTED_CHECKPOINTS_EXAMPLE_YAML.replace(
+      "{ key: technical, name: Offre technique }",
+      "{ key: technical, name: Offre technique, deliverables: [{ key: tech_doc, name: Mémoire technique }] }",
+    ).replace("needs: [technical, pricing] }", "needs: [technical, pricing], requires: [tech_doc] }");
+    expect(nestedCheckpoint(requiring, "qa")?.requires).toEqual(["tech_doc"]);
+    const removed = removeDeliverable(requiring, "technical", "tech_doc");
+    expect(removed).not.toContain("tech_doc");
+    expect(nestedCheckpoint(removed, "qa")?.requires).toEqual([]);
+    // A checkpoint between activities produces deliverables, removed like any other.
+    const [phase] = definitionOf(removeDeliverable(NESTED_CHECKPOINTS_EXAMPLE_YAML, "bbr", "bbr_minutes")).phases;
+    expect(phase.checkpoints[1].deliverables).toEqual([]);
+    // Its name is edited in place.
+    const renamed = setName(NESTED_CHECKPOINTS_EXAMPLE_YAML, { kind: "checkpoint", key: "qa" }, "Contrôle qualité");
+    expect(nestedCheckpoint(renamed, "qa")?.name).toBe("Contrôle qualité");
+    // A new checkpoint never takes the key of one between activities.
+    const taken = NESTED_CHECKPOINTS_EXAMPLE_YAML.replace("key: qa,", "key: prepare_bid_review,").replace(
+      "needs: [qa]",
+      "needs: [prepare_bid_review]",
+    );
+    expect(definitionOf(addCheckpoint(taken, "prepare_bid", "Revue")).checkpoints.map((item) => item.key)).toEqual([
+      "prepare_bid_review_2",
+    ]);
+  });
+
   it("lays a work's activities and checkpoints in columns, as the phases", () => {
     const [phase] = definitionOf(NESTED_CHECKPOINTS_EXAMPLE_YAML).phases;
     const keys = (columns: { key: string }[][]) => columns.map((column) => column.map((item) => item.key));

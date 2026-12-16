@@ -21,6 +21,14 @@
   font: var(--font-body-small);
 }
 
+.lockNotice {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacing-2xs);
+  color: var(--on-surface-retreat);
+  font: var(--font-body-small);
+}
+
 .description {
   color: var(--on-surface-retreat);
   font: var(--font-body-medium);
@@ -205,6 +213,12 @@
   background-color: var(--outline-variant);
   height: 1px;
   content: "";
+}
+
+/* A diamond opening or closing its flow has nothing to link on that side. */
+[data-flow-start] > .checkpointNode > .checkpointMark::before,
+[data-flow-end] > .checkpointNode > .checkpointMark::after {
+  background-color: transparent;
 }
 
 /* The selected checkpoint: a ring around its diamond, a little away from it. */

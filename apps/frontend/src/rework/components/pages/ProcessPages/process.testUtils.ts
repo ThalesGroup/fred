@@ -165,12 +165,6 @@ const parent = (status: WorkState["status"], done: number, total: number, locked
 export const DEMO_VIEW_STATE: ProcessViewState = {
   status: "running",
   current_phase: "memoire",
-  phases: {
-    qualification: { locked_by: [] },
-    memoire: { locked_by: [] },
-    chiffrage: { locked_by: [] },
-    depot: { locked_by: ["revue_offre"] },
-  },
   checkpoints: {
     go_no_go: {
       status: "go",

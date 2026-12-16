@@ -74,6 +74,8 @@ export interface CheckpointDetailProps {
   whyNot: (action: ProcessCheckpointAction) => string | undefined;
   /** Under the title: what a deciding role without a member waits for. */
   notices?: ReactNode;
+  /** While the work holding it is locked: the decision it opens after, in place of who decides. */
+  locked?: ReactNode;
   readOnly: boolean;
   busy: boolean;
   /** The title, focused when the detail opens from the keyboard. */
@@ -97,6 +99,7 @@ export function CheckpointDetail({
   personName,
   whyNot,
   notices,
+  locked,
   readOnly,
   busy,
   titleRef,
@@ -302,11 +305,13 @@ export function CheckpointDetail({
             </>
           )}
 
-          {!record && !deciding && (
-            <span className={styles.text}>
-              {whyNot("decide_go") ?? t("rework.processes.project.decidedBy", { role: deciders })}
-            </span>
-          )}
+          {!record &&
+            !deciding &&
+            (locked ?? (
+              <span className={styles.text}>
+                {whyNot("decide_go") ?? t("rework.processes.project.decidedBy", { role: deciders })}
+              </span>
+            ))}
 
           {reopening && (
             <>

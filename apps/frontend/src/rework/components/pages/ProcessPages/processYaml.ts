@@ -457,9 +457,14 @@ function work(document: Document): YAMLMap[] {
   return [...phases(document), ...activities(document)];
 }
 
+/** Every checkpoint: between phases, then between the activities of each phase or activity. */
+function checkpoints(document: Document): YAMLMap[] {
+  return [...mapsOf(document.get("checkpoints")), ...work(document).flatMap((map) => mapsOf(map.get("checkpoints")))];
+}
+
 /** What produces deliverables: the phases and activities, then the checkpoints. */
 function producers(document: Document): YAMLMap[] {
-  return [...work(document), ...mapsOf(document.get("checkpoints"))];
+  return [...work(document), ...checkpoints(document)];
 }
 
 function findNode(document: Document, target: ProcessNodeRef): YAMLMap | undefined {
@@ -471,7 +476,7 @@ function findNode(document: Document, target: ProcessNodeRef): YAMLMap | undefin
     case "phase":
       return findByKey(document.get("phases"), target.key);
     case "checkpoint":
-      return findByKey(document.get("checkpoints"), target.key);
+      return checkpoints(document).find((map) => keyOf(map) === target.key);
     case "activity":
       return activities(document).find((map) => keyOf(map) === target.key);
     case "deliverable":
@@ -551,7 +556,9 @@ export function addCheckpoint(text: string, afterPhase: string, name: string): s
     if (!checkpointName || !findByKey(document.get("phases"), afterPhase)) return false;
     // Keys are unique across phases, activities and checkpoints.
     const taken = new Set(
-      [...work(document), ...mapsOf(document.get("checkpoints"))].map(keyOf).filter((key) => key !== undefined),
+      producers(document)
+        .map(keyOf)
+        .filter((key) => key !== undefined),
     );
     let key = `${afterPhase}_review`;
     for (let n = 2; taken.has(key); n += 1) key = `${afterPhase}_review_${n}`;
@@ -649,7 +656,7 @@ function pruneDeliverable(document: Document, deliverableKey: string) {
     pruneList(other, "inputs", `deliverable:${deliverableKey}`);
     pruneList(other, "updates", deliverableKey);
   }
-  for (const checkpoint of mapsOf(document.get("checkpoints"))) pruneList(checkpoint, "requires", deliverableKey);
+  for (const checkpoint of checkpoints(document)) pruneList(checkpoint, "requires", deliverableKey);
   const completion = document.get("completion");
   if (isMap(completion)) pruneList(completion, "deliverables", deliverableKey);
 }

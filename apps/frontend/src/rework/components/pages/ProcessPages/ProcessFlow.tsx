@@ -6,8 +6,10 @@
 // joined by a link; the items of one column run in parallel, stacked, each with its own
 // link to a bar on either side of the column that joins them, so they fan out from the
 // column before and converge on the one after. A column that opens or closes the flow
-// has nothing to join on that side: no bar, no link. The links beside a column of
-// checkpoint diamonds are short, as the diamond's own card carries them on.
+// has nothing to join on that side: no bar, no link; its slots say so
+// (`data-flow-start`, `data-flow-end`), so a diamond there draws no line on that side
+// either. The links beside a column of checkpoint diamonds are short, as the diamond's
+// own card carries them on.
 
 import { Fragment, type ReactNode } from "react";
 import styles from "./ProcessFlow.module.css";
@@ -41,7 +43,12 @@ export function ProcessFlow({ columns }: { columns: ProcessFlowItem[][] }) {
             )}
             <div className={styles.column}>
               {column.map((item) => (
-                <div key={item.key} className={slot}>
+                <div
+                  key={item.key}
+                  className={slot}
+                  data-flow-start={index === 0 || undefined}
+                  data-flow-end={index === columns.length - 1 || undefined}
+                >
                   {joinStart && stub}
                   {item.node}
                   {joinEnd && stub}

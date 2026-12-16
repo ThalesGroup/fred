@@ -43,7 +43,6 @@ const projectProcess = () => ({
     current_phase: null,
     phases_done: 0,
     phases_total: 0,
-    phases: [],
     work: [],
     deliverables: [],
     checkpoints: [],
@@ -254,6 +253,7 @@ it("starts an activity still to do when its agent opens, silently, and never one
     number,
     status,
     after: [],
+    locked_by: [],
     required_done: 0,
     required_total: 0,
     actions,
@@ -263,10 +263,6 @@ it("starts an activity still to do when its agent opens, silently, and never one
     ...process,
     view: {
       ...process.view,
-      phases: [
-        { key: "memoire", locked_by: [] },
-        { key: "chiffrage", locked_by: [] },
-      ],
       work: [
         work("memoire", "1", "todo", []),
         work("rediger", "1.1", "todo", ["finish_activity", "skip_activity"]),

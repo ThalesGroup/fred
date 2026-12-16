@@ -17,7 +17,7 @@
 import { Fragment, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import Button from "@shared/atoms/Button/Button";
-import type { IconProps } from "@shared/atoms/Icon/Icon";
+import Icon, { type IconProps } from "@shared/atoms/Icon/Icon";
 import IconButton from "@shared/atoms/IconButton/IconButton";
 import StatusBadge, { type StatusBadgeTone } from "@shared/atoms/StatusBadge/StatusBadge";
 import { Dialog } from "@shared/molecules/Dialog/Dialog";
@@ -217,15 +217,18 @@ export function ProjectProcessView({
   const checkpointName = (key: string) => allCheckpoints.find((checkpoint) => checkpoint.key === key)?.name ?? key;
   // The checkpoints not decided Go that keep a phase or an activity locked, with all
   // the work below it; none for workable work.
-  const lockedBy = (key: string) => state.phases[key]?.locked_by ?? workView(key).locked_by;
+  const lockedBy = (key: string) => workView(key).locked_by;
   const lockedText = (keys: string[]) =>
     t("rework.processes.project.locked", { names: keys.map(checkpointName).join(", ") });
-  // On the band, a card shows the locks that start at it: the card holding it shows the others.
-  const ownLock = (key: string) => {
+  // A card shows the locks that start at it: the card holding it shows the others.
+  const ownLocks = (key: string) => {
     const ancestors = itemOf.get(key)?.ancestors ?? [];
     const holder = ancestors[ancestors.length - 1];
     const inherited = holder ? lockedBy(holder.key) : [];
-    const own = lockedBy(key).filter((checkpoint) => !inherited.includes(checkpoint));
+    return lockedBy(key).filter((checkpoint) => !inherited.includes(checkpoint));
+  };
+  const ownLock = (key: string) => {
+    const own = ownLocks(key);
     return own.length > 0 ? lockedText(own) : undefined;
   };
   // Why the server says this person cannot take a checkpoint action now.
@@ -258,7 +261,8 @@ export function ProjectProcessView({
           type="button"
           className={styles.phaseMain}
           aria-pressed={selected === phase.key}
-          // Its activities' cards show the progress; the button says it in words.
+          // Its cards show the progress; the button says it in words, in steps: its
+          // activities and its checkpoints.
           aria-label={[
             t("rework.processes.editor.phase", { number: number(phase.key) }),
             phase.name,
@@ -294,9 +298,18 @@ export function ProjectProcessView({
     );
   };
 
-  // Who carries a piece of work, lightly, and the work beside it that comes first.
-  // Nothing shows when the YAML names neither.
-  const renderWorkMeta = (work: ProcessWork) => {
+  // The decisions locked work opens after; nothing for workable work.
+  const renderLockNotice = (locks: string[]) =>
+    locks.length > 0 ? (
+      <span className={styles.lockNotice}>
+        <Icon category="outlined" type="lock" />
+        {t("rework.processes.project.opensAfter", { names: locks.map(checkpointName).join(", ") })}
+      </span>
+    ) : undefined;
+
+  // Who carries a piece of work, lightly, the work beside it that comes first, and the
+  // decisions it opens after while locked. Nothing shows when there is none.
+  const renderWorkMeta = (work: ProcessWork, locks: string[]) => {
     const view = workView(work.key);
     const people = [
       work.owner && t("rework.processes.project.owner", { role: roleName(work.owner) }),
@@ -309,6 +322,7 @@ export function ProjectProcessView({
         {view.after.length > 0 && (
           <span className={styles.meta}>{t("rework.processes.project.after", { numbers: view.after.join(", ") })}</span>
         )}
+        {renderLockNotice(locks)}
       </>
     );
   };
@@ -475,7 +489,7 @@ export function ProjectProcessView({
           </span>
           <span className={styles.activityName}>{work.name}</span>
           {work.description && <span className={styles.description}>{work.description}</span>}
-          {renderWorkMeta(work)}
+          {renderWorkMeta(work, ownLocks(work.key))}
           {renderWikiAction(work)}
         </div>
         <ProcessGuidance text={work.guidance} />
@@ -526,6 +540,8 @@ export function ProjectProcessView({
   const selectedIsPhase = !!selectedWork && selectedWork.ancestors.length === 0;
   const selectedCheckpointItem = placedCheckpoints.find((item) => item.checkpoint.key === selected);
   const selectedCheckpoint = selectedCheckpointItem?.checkpoint;
+  // The phase or activity holding it, for a checkpoint between activities.
+  const selectedCheckpointHolder = selectedCheckpointItem?.path[selectedCheckpointItem.path.length - 1];
   const finals = definition.completion?.deliverables.length
     ? definition.completion.deliverables
     : [...deliverables.keys()];
@@ -590,7 +606,7 @@ export function ProjectProcessView({
 
       <ProcessGuidance text={definition.guidance} />
 
-      {/* A No-Go stops the process: the phases after it stay locked until the decision is reopened. */}
+      {/* A No-Go stops the process: the work after it stays locked until the decision is reopened. */}
       {state.status === "no_go" && (
         <ServiceNotice
           color="error"
@@ -706,7 +722,7 @@ export function ProjectProcessView({
               {selectedWork.work.description && (
                 <span className={styles.description}>{selectedWork.work.description}</span>
               )}
-              {renderWorkMeta(selectedWork.work)}
+              {renderWorkMeta(selectedWork.work, lockedBy(selectedWork.work.key))}
               {/* A checkpoint still to decide after this work waits for its deciders. */}
               {unassignedDeciders(
                 allCheckpoints.filter(
@@ -765,6 +781,8 @@ export function ProjectProcessView({
             // A new decision or a reopening starts the form afresh.
             key={`${selectedCheckpoint.key}:${state.checkpoints[selectedCheckpoint.key]?.status ?? "upcoming"}`}
             checkpoint={selectedCheckpoint}
+            // Between activities, it waits while the work holding it is locked.
+            locked={selectedCheckpointHolder && renderLockNotice(lockedBy(selectedCheckpointHolder.key))}
             state={state}
             workName={workName}
             roleName={(key) => roleName(key) ?? key}

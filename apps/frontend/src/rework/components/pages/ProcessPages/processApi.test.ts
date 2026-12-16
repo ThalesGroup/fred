@@ -55,7 +55,6 @@ it("maps the server view: actions, locks, missing deliverables and inputs", () =
         denied: [{ action: "decide_go", denial: { reason: "decider_required", roles: ["lead"] } }],
       },
     ],
-    phases: [{ key: "p1", locked_by: ["c0"] }],
     work: [
       {
         key: "p1",
@@ -97,9 +96,10 @@ it("maps the server view: actions, locks, missing deliverables and inputs", () =
     root_page_id: "root",
     work: { p1: "page-p1" },
   });
-  expect(state.phases.p1).toEqual({ locked_by: ["c0"] });
+  // A phase's lock comes with its work view, as an activity's.
   expect(state.work.p1).toMatchObject({
     status: "in_progress",
+    locked_by: ["c0"],
     done: 1,
     total: 2,
     wiki_page_id: "page-p1",

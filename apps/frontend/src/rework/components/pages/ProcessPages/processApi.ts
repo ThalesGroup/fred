@@ -114,7 +114,6 @@ export function toViewState(
   return {
     status: view.status,
     current_phase: view.current_phase,
-    phases: Object.fromEntries(view.phases.map((phase) => [phase.key, { locked_by: phase.locked_by ?? [] }])),
     checkpoints: Object.fromEntries(
       (view.checkpoints ?? []).map((checkpoint) => [
         checkpoint.key,

@@ -636,7 +636,6 @@ const work = (status: ProcessViewState["work"][string]["status"], more = {}) => 
 const NESTED_STATE: ProcessViewState = {
   status: "running",
   current_phase: "qualify",
-  phases: { qualify: { locked_by: [] }, submit: { locked_by: [] } },
   checkpoints: {},
   work: {
     qualify: work("in_progress", { done: 0, total: 1 }),
@@ -757,12 +756,6 @@ const withCards = parseProcessYaml(ACTIVITY_CARDS_EXAMPLE_YAML).definition!;
 const CARDS_STATE: ProcessViewState = {
   status: "running",
   current_phase: "baseline",
-  phases: {
-    qualify: { locked_by: [] },
-    baseline: { locked_by: [] },
-    define: { locked_by: ["bko"] },
-    submit: { locked_by: ["bko", "bbr"] },
-  },
   checkpoints: {},
   work: {
     qualify: work("done", { done: 2, total: 3 }),
@@ -773,8 +766,8 @@ const CARDS_STATE: ProcessViewState = {
     solution: work("in_progress", { done: 1, total: 2 }),
     architecture: work("done", { actions: ["reopen_activity"] }),
     costing: work("todo", { after: ["2.1.1"], actions: ["skip_activity", "finish_activity"] }),
-    define: work("todo"),
-    submit: work("todo"),
+    define: work("todo", { locked_by: ["bko"] }),
+    submit: work("todo", { locked_by: ["bko", "bbr"] }),
   },
   deliverables: {},
 };
@@ -860,7 +853,10 @@ it("shows each phase's activities as small cards that open them", () => {
 });
 
 it("makes a phase still to do stand out on the band", () => {
-  const state: ProcessViewState = { ...CARDS_STATE, phases: { ...CARDS_STATE.phases, define: { locked_by: [] } } };
+  const state: ProcessViewState = {
+    ...CARDS_STATE,
+    work: { ...CARDS_STATE.work, define: { ...CARDS_STATE.work.define, locked_by: [] } },
+  };
   act(() =>
     root.render(
       <ProjectProcessView definition={withCards} state={state} agents={{}} roleAssignments={{}} onAction={vi.fn()} />,
@@ -880,7 +876,6 @@ const bid = parseProcessYaml(NESTED_CHECKPOINTS_EXAMPLE_YAML).definition!;
 const BID_STATE: ProcessViewState = {
   status: "running",
   current_phase: "prepare_bid",
-  phases: { prepare_bid: { locked_by: [] } },
   checkpoints: {
     bko: {
       status: "go",
@@ -979,5 +974,28 @@ it("locks an activity behind a checkpoint between activities, with its lock on i
   act(() => finalize.click());
   const detail = container.querySelector<HTMLElement>('section[aria-label="Finaliser et déposer"]')!;
   expect(detail.textContent).toContain("Offre déposée");
+  // It says which decision it opens after.
+  expect(detail.textContent).toContain("rework.processes.project.opensAfter:BBR — Bid Board Review");
   expect(detail.textContent).not.toContain("rework.processes.project.linkDocument");
+});
+
+it("tells why a checkpoint between activities waits while the work holding it is locked", () => {
+  const state: ProcessViewState = {
+    ...BID_STATE,
+    checkpoints: { ...BID_STATE.checkpoints, qa: { status: "pending", actions: [], missing: [] } },
+    work: { ...BID_STATE.work, write_offer: { ...BID_STATE.work.write_offer, locked_by: ["bko"] } },
+  };
+  act(() =>
+    root.render(
+      <ProjectProcessView definition={bid} state={state} agents={{}} roleAssignments={{}} onAction={vi.fn()} />,
+    ),
+  );
+  act(() =>
+    container
+      .querySelector<HTMLButtonElement>('button[aria-label="QA · rework.processes.checkpoint.state.upcoming"]')!
+      .click(),
+  );
+  const decision = container.querySelector<HTMLElement>('section[aria-label="rework.processes.checkpoint.decision"]')!;
+  expect(decision.textContent).toContain("rework.processes.project.opensAfter:BKO — Bid Kick-Off");
+  expect(decision.textContent).not.toContain("rework.processes.project.decidedBy");
 });

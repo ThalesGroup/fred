@@ -107,14 +107,6 @@ export interface ProcessDeniedAction<T extends ActionKind = ActionKind> {
 export interface ProcessViewState {
   status: ProcessStatus;
   current_phase: string | null;
-  phases: Record<
-    string,
-    {
-      /** Checkpoints before it, directly or not, not decided Go: while any is listed the
-       *  phase is locked and none of its work is interactive. */
-      locked_by: string[];
-    }
-  >;
   checkpoints: Record<
     string,
     {
