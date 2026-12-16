@@ -26,7 +26,7 @@ conversation: check-go ## Ask the questions in Weaver: SPACE=<uuid> AGENT=<uuid>
 	@test -n "$(SPACE)" -a -n "$(AGENT)" -a -n "$(DIR)" || { echo 'SPACE, AGENT and DIR are required'; exit 1; }
 	@test -n "$$AGENTIC_TOKEN" || { echo 'Export AGENTIC_TOKEN with your current Fred user token'; exit 1; }
 	@umask 077; mkdir -p "$(DIR)"
-	GOTOOLCHAIN=$${GOTOOLCHAIN:-go1.24.0} $(GO) run $(PACKAGE) \
+	GOTOOLCHAIN=$${GOTOOLCHAIN:-go1.25.0} $(GO) run $(PACKAGE) \
 		-scenario=conversation -target=weaver -protocol=sse \
 		-fred-origin="$(ORIGIN)" -space-id="$(SPACE)" -agent-instance-id="$(AGENT)" \
 		-questions-file="$(QUESTIONS)" -trace-turns -delete-session=false \
@@ -47,7 +47,7 @@ tidy: check-go ## Sync go.mod/go.sum
 .PHONY: report
 report: check-go ## Generate an offline HTML report: make report DIR=results [OUTPUT=report.html]
 	@test -n "$(DIR)" || { echo 'DIR is required'; exit 1; }
-	GOTOOLCHAIN=$${GOTOOLCHAIN:-go1.24.0} $(GO) run $(PACKAGE) report -input "$(DIR)" $(if $(OUTPUT),-output "$(OUTPUT)",) $(if $(TRACES),-traces "$(TRACES)",)
+	GOTOOLCHAIN=$${GOTOOLCHAIN:-go1.25.0} $(GO) run $(PACKAGE) report -input "$(DIR)" $(if $(OUTPUT),-output "$(OUTPUT)",) $(if $(TRACES),-traces "$(TRACES)",)
 
 ##@ Local traces (Docker, Linux)
 
