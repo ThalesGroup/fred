@@ -432,8 +432,12 @@ impl Row {
     }
 }
 
-/// Failures of work under way, or of a transfer cut short, that a later attempt may
-/// overcome.
+/// Failures a later attempt may overcome: work under way on a document (`busy`), a
+/// concurrent change, a corpus reindex, or a transfer cut short, lapsed or still running,
+/// since each attempt uploads under its own key. Any other code is final, as the same
+/// request fails the same way: rights, a source or destination gone, a name, content or
+/// extension changed since the proposal, a full space (`quota_exceeded`) or a folder not
+/// empty (`folder_not_empty`) wait for the person, who asks the agent again.
 fn transient(code: &str) -> bool {
     busy(code).is_some()
         || matches!(
@@ -441,6 +445,7 @@ fn transient(code: &str) -> bool {
             "conflict"
                 | "corpus_reindex_running"
                 | "interrupted"
+                | "upload_expired"
                 | "upload_in_progress"
                 | "upload_interrupted"
                 | "upload_pending"
@@ -932,5 +937,26 @@ mod tests {
         let to_top = json!({"kind": "folder.move", "folder_id": Uuid::nil(), "parent_id": null});
         let back: ActionRequest = serde_json::from_value(to_top.clone()).unwrap();
         assert_eq!(serde_json::to_value(&back).unwrap(), to_top);
+    }
+
+    #[test]
+    fn only_a_failure_a_new_attempt_may_overcome_is_transient() {
+        for code in [
+            "processing_active",
+            "upload_expired",
+            "upload_timeout",
+            "interrupted",
+        ] {
+            assert!(transient(code), "{code}");
+        }
+        for code in [
+            "forbidden",
+            "not_found",
+            "draft_not_found",
+            "quota_exceeded",
+            "folder_not_empty",
+        ] {
+            assert!(!transient(code), "{code}");
+        }
     }
 }
