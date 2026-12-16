@@ -313,7 +313,7 @@ class PlatformPostgresCapability(
         id="platform_postgres",
         supports_default_activation=True,
         default_activation_services=("platform_sql",),
-        version="0.1.0",
+        version="0.1.1",
         name="capability.platform_postgres.name",
         description="capability.platform_postgres.description",
         icon="database",

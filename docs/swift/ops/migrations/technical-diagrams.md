@@ -1,6 +1,7 @@
 ---
 schema: 1
 title: "Enable technical diagrams in chat"
+after: [chat-office-erasure]
 impact: minor
 configuration: none
 configuration_reason: "The capability uses the existing Runtime PostgreSQL pool and serves its viewer with the frontend."
@@ -20,11 +21,7 @@ Use the existing Runtime database configuration and capability administration.
 
 ## Upgrade
 
-Run the Runtime migration job. The capability applies revision `7f657fd0cd6b`
-under `cap_technical_diagram_alembic_version`. Roll out all Runtime replicas
-and the frontend before granting the capability to teams. This ensures every
-replica that can erase a conversation also knows how to erase its diagram
-rows.
+In the [rollout procedure](chat-office-erasure.md), verify the Runtime migration job applied revision `7f657fd0cd6b` under `cap_technical_diagram_alembic_version`. Grant the capability only after all Runtime replicas and frontends have been upgraded. Every replica that handles conversation erasure must be able to erase the diagram rows.
 
 ## Validation
 

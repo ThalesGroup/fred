@@ -1,6 +1,7 @@
 ---
 schema: 1
 title: "Advanced home V3 layout with admin switches for trends and responsible AI"
+after: [chat-office-erasure]
 impact: minor
 configuration: none
 configuration_reason: "Both switches live in the control-plane database and are edited in Administration > Interface; no chart or application setting changes."
@@ -18,7 +19,7 @@ Themes that customized the advanced home heading through `rework.home.greeting`
 must override `rework.home.advanced.welcome` and `welcomeNamed` instead.
 
 ## Upgrade
-Use the normal deployment procedure and control-plane Alembic upgrade.
+Verify the Control Plane upgrade from the [rollout procedure](chat-office-erasure.md).
 Revision `f5e04a172b32` adds `platform_ui_settings.home_show_trends` and
 `platform_ui_settings.home_show_responsible_ai` (boolean, not null, default
 true). Existing deployments keep both home sections visible until an admin
