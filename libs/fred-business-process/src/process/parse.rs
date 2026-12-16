@@ -1228,9 +1228,8 @@ impl Checker<'_> {
                 );
             }
         }
-        // A checkpoint holds back the work after it: work beside it that still comes
-        // after what it decides on directly, while nothing comes after it, goes on
-        // whatever the decision.
+        // A checkpoint holds back the work after it: while nothing comes after it, the
+        // work beside it it does not decide on goes on whatever the decision.
         for checkpoint in tree.checkpoints() {
             let beside: Vec<&Work> = match checkpoint.parent() {
                 None => def.phases.iter().map(|phase| &phase.work).collect(),
@@ -1247,17 +1246,29 @@ impl Checker<'_> {
                 .filter(|work| work.needs.iter().any(|n| checkpoint.needs.contains(n)))
                 .map(|work| format!("`{}`", work.key))
                 .collect();
-            if !bypassing.is_empty() {
-                self.warn(
-                    checkpoint.path.clone(),
-                    "checkpoint_locks_nothing",
-                    format!(
-                        "Nothing comes after checkpoint `{key}`, and {} still come after the work it decides on: its decision holds nothing back. If they wait for it, have them need `{key}` instead.",
-                        bypassing.join(", "),
-                        key = checkpoint.key,
-                    ),
-                );
-            }
+            // Work beside it that is not what it decides on, directly or not, and that
+            // nothing makes wait: placed between two parallel activities, for one.
+            let upstream = tree.upstream(&checkpoint.key);
+            let parallel: Vec<String> = beside
+                .iter()
+                .filter(|work| !upstream.contains(work.key.as_str()))
+                .map(|work| format!("`{}`", work.key))
+                .collect();
+            let key = &checkpoint.key;
+            let message = if !bypassing.is_empty() {
+                format!(
+                    "Nothing comes after checkpoint `{key}`, and {} still come after the work it decides on: its decision holds nothing back. If they wait for it, have them need `{key}` instead.",
+                    bypassing.join(", "),
+                )
+            } else if !parallel.is_empty() {
+                format!(
+                    "Nothing comes after checkpoint `{key}`: {} do not wait for its decision. Have the work that waits for it need `{key}`.",
+                    parallel.join(", "),
+                )
+            } else {
+                continue;
+            };
+            self.warn(checkpoint.path.clone(), "checkpoint_locks_nothing", message);
         }
         let mut optional_inputs = BTreeMap::new();
         for item in tree.leaves() {

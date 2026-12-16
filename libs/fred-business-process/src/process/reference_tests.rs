@@ -629,3 +629,42 @@ fn a_checkpoint_comes_after_work_only() {
     .unwrap_err();
     assert!(refused.message.contains("gate"), "{}", refused.message);
 }
+
+#[test]
+fn a_checkpoint_between_parallel_activities_is_said_to_hold_nothing_back() {
+    let (out, _) = edited(json!([{
+        "op": "add_checkpoint", "after": "phases.qualification.activities.analyse",
+        "value": {"name": "Revue"}
+    }]));
+    assert!(
+        out.report
+            .diagnostics
+            .iter()
+            .all(|d| d.rule != "checkpoint_locks_nothing")
+    );
+    let yaml = DRAFT.replace(
+        "        deliverables: [{ key: synthese, name: Synthèse }]\n",
+        "        deliverables: [{ key: synthese, name: Synthèse }]\n      - { key: brief, name: Brief }\n",
+    );
+    let out = apply_operations(
+        &yaml,
+        ProcessScope::Team,
+        &serde_json::from_value::<Vec<ProcessOperation>>(json!([{
+            "op": "add_checkpoint", "after": "phases.qualification.activities.analyse",
+            "value": {"name": "Revue"}
+        }]))
+        .unwrap(),
+    )
+    .unwrap();
+    let warning = out
+        .report
+        .diagnostics
+        .iter()
+        .find(|d| d.rule == "checkpoint_locks_nothing")
+        .unwrap();
+    assert!(
+        warning.message.contains("`brief` do not wait"),
+        "{}",
+        warning.message
+    );
+}
