@@ -126,3 +126,11 @@ def test_knowledge_base_import_stays_lean() -> None:
     assert result.returncode == 0, f"probe interpreter failed:\n{result.stderr}"
     loaded = [m for m in result.stdout.strip().split(",") if m]
     assert not loaded, f"import fred_sdk.knowledge_base pulled in: {loaded}"
+
+
+def test_read_image_is_exported_from_public_facade() -> None:
+    from fred_sdk import TOOL_REF_READ_IMAGE
+    from fred_sdk.support.builtins import get_builtin_tool_spec
+
+    assert TOOL_REF_READ_IMAGE == "read_image"
+    assert get_builtin_tool_spec(TOOL_REF_READ_IMAGE) is not None

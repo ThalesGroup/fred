@@ -318,6 +318,11 @@ vectors in separate stores. Native Word/ODT/PowerPoint previews use the existing
 Office-to-PDF converter in the supervised extraction process. CSV/Excel use the
 existing tabular processors with attempt-local
 [`LocalTabularArtifacts`](../../apps/knowledge-flow-worker/knowledge_flow_worker/features/manager_processing/persistence.py).
+The configured image processor publishes one normalized PNG or JPEG alongside its
+text, reusing the same generation manifest and cleanup. The
+[`published_image` reader](../../apps/knowledge-flow-backend/knowledge_flow_backend/features/content/published_image.py)
+checks the admitted document scope and artifact integrity before returning at most
+4 MiB. Control Plane exposes the published preview path to the authenticated UI.
 Vector projections use OpenSearch or pgvector.
 
 Preparation, extraction and indexing claim monotonically fenced generations.

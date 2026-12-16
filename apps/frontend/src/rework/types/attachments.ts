@@ -37,6 +37,10 @@ export interface SessionAttachment {
   name: string;
   mime?: string;
   sizeBytes?: number;
+  contentId?: string | null;
+  previewPath?: string | null;
+  /** A missing catalogue entry is deletion only after a successful authoritative list. */
+  availability?: "deleted" | "unavailable";
   summaryMd: string;
   status: ChatAttachmentStatus;
   error?: string;

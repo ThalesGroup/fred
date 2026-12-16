@@ -1,6 +1,6 @@
 # Knowledge Flow API
 
-Knowledge Flow API serves authorized search, published Markdown, tabular REST/MCP queries, summaries and exhaustive LLM extraction from published text. Control Plane owns access decisions and publication; indexes remain projections.
+Knowledge Flow API serves authorized search, published Markdown and image previews, tabular REST/MCP queries, summaries and exhaustive LLM extraction from published text. Control Plane owns access decisions and publication; indexes remain projections.
 
 Ingestion runs in the separate [Knowledge Flow worker](../knowledge-flow-worker/README.md). Both applications use [fred-knowledge](../../libs/fred-knowledge/README.md) for artifact integrity, tabular contracts, index adapters and text primitives. Neither application depends on the other.
 
@@ -40,6 +40,12 @@ Search citations carry the current filename, readable `folder_path` and
 published chunks. Folder names are resolved in ancestor order within the same
 space; an incomplete path is omitted. Index metadata cannot override these facts.
 Saved conversation citations remain snapshots and are not rewritten by a search.
+
+`GET /knowledge-flow/v2/documents/{document_uid}/image` reads a generated PNG or
+JPEG from the published artifact manifest under the admitted document context.
+The verified response is bounded to 4 MiB and marked `no-store`; missing previews
+return 404, while authentication and dependency failures remain errors. The
+worker's image preparation and the existing publication lifecycle own the bytes.
 
 ## Configuration
 

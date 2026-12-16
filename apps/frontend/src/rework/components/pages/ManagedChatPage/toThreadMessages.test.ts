@@ -1094,3 +1094,62 @@ it("retains exact native ranks across multiple Ralph replies, steering and free-
   expect(rows[3].text).toBe("Friday");
   expect(rows[4].text).toContain("~~~python\nprint('done')\n~~~");
 });
+
+describe("canonical message attachments", () => {
+  const reference = { document_id: "copied", content_id: "content", name: "original-name.png", mime: "image/png" };
+  const user = (attachments: unknown) => msg({ role: "user", metadata: { extras: { attachments } } });
+  const current: SessionAttachment = {
+    attachmentId: "copied",
+    documentUid: "copied",
+    name: "renamed.png",
+    mime: "image/png",
+    status: "ready",
+    summaryMd: "",
+    previewPath: "image-preview.png",
+  };
+  it("uses remapped persisted references, keeps original names and resolves current preview paths", () => {
+    const result = toThreadMessages([user([reference])], false, undefined, [current], true)[0];
+    expect(result.attachments).toEqual([
+      expect.objectContaining({
+        documentUid: "copied",
+        name: "original-name.png",
+        contentId: "content",
+        previewPath: "image-preview.png",
+        availability: undefined,
+      }),
+    ]);
+  });
+  it("distinguishes confirmed deletion from refresh, auth and network failures", () => {
+    expect(toThreadMessages([user([reference])], false, undefined, [], true)[0].attachments?.[0]).toMatchObject({
+      name: "original-name.png",
+      availability: "deleted",
+    });
+    expect(
+      toThreadMessages([user([reference])], false, undefined, [], false, new Set(["copied"]))[0].attachments?.[0]
+        .availability,
+    ).toBe("deleted");
+    for (const inventory of [undefined, []]) {
+      expect(
+        toThreadMessages([user([reference])], false, undefined, inventory, false)[0].attachments?.[0],
+      ).toMatchObject({ name: "original-name.png", availability: "unavailable" });
+    }
+  });
+  it("does not reinterpret an unavailable fork reference or explicit empty list as temporal attachments", () => {
+    const fallback = attachmentsByMessageTime("2026-07-10T00:00:00Z", [
+      { ...current, createdAt: "2026-07-09T00:00:00Z" },
+    ]);
+    expect(toThreadMessages([user([])], false, fallback)[0].attachments).toEqual([]);
+    expect(toThreadMessages([msg({ role: "user" })], false, fallback)[0].attachments).toEqual([
+      { attachmentId: "copied", name: "renamed.png", summaryMd: "", status: "ready" },
+    ]);
+    const result = toThreadMessages(
+      [user([{ ...reference, document_id: null, content_id: null }])],
+      false,
+      fallback,
+      [],
+      true,
+    )[0].attachments![0];
+    expect(result).toMatchObject({ name: "original-name.png", availability: "unavailable" });
+    expect(result.documentUid).toBeUndefined();
+  });
+});

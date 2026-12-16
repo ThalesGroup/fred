@@ -461,15 +461,9 @@ class TracingKpiMiddleware(AgentMiddleware):
         # Never log message/question content here: lengths and counts only.
         messages = list(request.messages)
         sys_text = request.system_prompt or ""
-        tail = ", ".join(
-            f"{type(m).__name__[0]}:{len(str(m.content))}c" for m in messages[-6:]
-        )
+        tail = ", ".join(f"{type(m).__name__[0]}:{len(m.text)}c" for m in messages[-6:])
         last_human_len = next(
-            (
-                len(m.content) if isinstance(m.content, str) else len(str(m.content))
-                for m in reversed(messages)
-                if isinstance(m, HumanMessage)
-            ),
+            (len(m.text) for m in reversed(messages) if isinstance(m, HumanMessage)),
             None,
         )
         logger.info(

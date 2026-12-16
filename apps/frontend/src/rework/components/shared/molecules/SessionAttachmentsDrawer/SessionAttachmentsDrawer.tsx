@@ -314,7 +314,12 @@ export function SessionAttachmentsDrawer({
           : null,
         preview:
           attachment.documentUid && attachment.status === "ready"
-            ? { documentUid: attachment.documentUid, sessionId: attachment.sessionId, fileName: attachment.name }
+            ? {
+                documentUid: attachment.documentUid,
+                sessionId: attachment.sessionId ?? sessionId,
+                fileName: attachment.name,
+                previewPath: attachment.previewPath,
+              }
             : null,
       })),
     },

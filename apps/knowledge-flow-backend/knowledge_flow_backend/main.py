@@ -41,6 +41,7 @@ from knowledge_flow_backend.common.config_loader import load_configuration
 from knowledge_flow_backend.common.platform_failure_handler import register_platform_failure_handler
 from knowledge_flow_backend.common.structures import Configuration
 from knowledge_flow_backend.core.monitoring.monitoring_controller import MonitoringController
+from knowledge_flow_backend.features.content.published_image import ImageController
 from knowledge_flow_backend.features.content.published_markdown import MarkdownController
 from knowledge_flow_backend.features.document_scope import declare_document_context_openapi
 from knowledge_flow_backend.features.document_tree.controller import DocumentTreeController
@@ -136,6 +137,7 @@ def create_app() -> FastAPI:
     DocumentTreeController(router)
     VectorSearchController(router)
     MarkdownController(router)
+    ImageController(router)
     SummarizeController(router)
     ExtractController(router)
     TabularController(router)

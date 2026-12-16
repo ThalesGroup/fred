@@ -829,8 +829,18 @@ class ToolContentBlock(FrozenModel):
 UiPart = Annotated[LinkPart | GeoPart, Field(discriminator="type")]
 
 
+class ImageReference(FrozenModel):
+    """Durable image identity; missing fork copies retain only their label."""
+
+    document_id: str | None
+    content_id: str | None
+    name: str
+    mime: str
+
+
 class ToolInvocationResult(FrozenModel):
     tool_ref: str = Field(..., min_length=1)
+    image_reference: ImageReference | None = None
     blocks: tuple[ToolContentBlock, ...] = ()
     sources: tuple[VectorSearchHit, ...] = ()
     ui_parts: tuple[UiPart, ...] = ()

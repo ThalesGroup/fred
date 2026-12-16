@@ -1830,6 +1830,42 @@ describe("read_document names its target from earlier authorized results", () =>
     expect(entryLabel(folder[1], translate, folder)).toBe("Reading the folder public-tender");
   });
 
+  it("names read_image through canonical message references and reuses the document detail projection", () => {
+    const call = toolCallMsg("read", "read_image", { document_uid: DOC });
+    const entries = groupTraceEntries([call, toolResultMsg("read", "Inspected")]);
+    const reference = { document_id: DOC, content_id: "content", name: "diagram.png", mime: "image/png" };
+    const user = msg({
+      session_id: call.session_id,
+      exchange_id: call.exchange_id,
+      timestamp: call.timestamp,
+      rank: call.rank - 1,
+      role: "user",
+      metadata: { extras: { attachments: [reference] } },
+    });
+    expect(entries[0].kind === "combo" && readDocumentTarget(entries[0], entries, [user])).toMatchObject({
+      name: "diagram.png",
+    });
+    expect(entryLabel(entries[0], translate)).toBe("Inspecting an image");
+    user.metadata!.extras!.attachments = [{ ...reference, document_id: null }];
+    expect(resolveTraceDocument(entries, DOC, "read", [user])).toBeNull();
+  });
+
+  it("keeps an unavailable fork image name and never falls back to the source arguments", () => {
+    const result = toolResultMsg("read", "Inspected");
+    result.metadata = {
+      extras: { image_reference: { document_id: null, content_id: null, name: "retained.png", mime: "image/png" } },
+    };
+    const entries = groupTraceEntries([...listing, toolCallMsg("read", "read_image", { document_uid: DOC }), result]);
+    const entry = entries[1];
+    expect(entry.kind === "combo" && readDocumentTarget(entry, entries)).toEqual({
+      kind: "document",
+      name: "retained.png",
+      folder: null,
+    });
+    result.metadata.extras!.image_reference = null;
+    expect(entry.kind === "combo" && readDocumentTarget(entry, entries)).toBeNull();
+  });
+
   it("keeps the generic label when the id was never listed", () => {
     const entries = reading("unknown-uid");
     expect(entries[1].kind === "combo" && readDocumentTarget(entries[1], entries)).toBeNull();

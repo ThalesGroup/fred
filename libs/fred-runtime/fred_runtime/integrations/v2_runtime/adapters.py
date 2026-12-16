@@ -132,6 +132,7 @@ from fred_sdk.contracts.runtime import (
 from fred_sdk.contracts.services import FredService
 from fred_sdk.support.builtins import (
     TOOL_REF_KNOWLEDGE_SEARCH,
+    TOOL_REF_READ_IMAGE,
     TOOL_REF_SIMILARITY_SEARCH,
     TOOL_REF_TRACES_SUMMARIZE_CONVERSATION,
     BuiltinToolBackend,
@@ -1044,10 +1045,19 @@ class FredKnowledgeSearchToolInvoker(ToolInvokerPort):
             credentials=self._credentials,
         )
         self._builtins: dict[str, ToolHandler] = {
+            TOOL_REF_READ_IMAGE: self._invoke_read_image,
             TOOL_REF_KNOWLEDGE_SEARCH: self._invoke_knowledge_search,
             TOOL_REF_SIMILARITY_SEARCH: self._invoke_similarity_search,
             TOOL_REF_TRACES_SUMMARIZE_CONVERSATION: self._invoke_traces_summarize_conversation,
         }
+
+    async def _invoke_read_image(
+        self, request: ToolInvocationRequest
+    ) -> ToolInvocationResult:
+        images = current_turn().images
+        if images is None:
+            raise AuthorityLostError()
+        return await images.read(str(request.payload["document_uid"]))
 
     def has_exact_handler(self, tool_ref: str) -> bool:
         return False
@@ -1712,6 +1722,7 @@ class DocumentContentAdapter(DocumentContentPort):
         settings: AgentSettingsLike,
         credentials: OutboundCredentialProvider | None = None,
     ) -> None:
+        self._binding = binding
         self._credentials = credentials
         self._client = KfDocumentClient(
             agent=_VectorSearchAgentShim(
@@ -1719,6 +1730,14 @@ class DocumentContentAdapter(DocumentContentPort):
                 settings=settings,
                 credentials=self._credentials,
             )
+        )
+
+    async def fetch_image_preview(self, document_uid: str):
+        return await self._client.fetch_image_preview(
+            document_uid=document_uid,
+            document_context=current_turn().document_context(
+                self._binding.runtime_context
+            ),
         )
 
     async def fetch_raw(self, document_uid: str) -> DocumentRawContent:

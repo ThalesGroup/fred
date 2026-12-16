@@ -157,6 +157,7 @@ from fred_sdk.contracts.context import (
     AgentInvocationResult,
     BoundRuntimeContext,
     ConversationTurn,
+    ImageReference,
     Mention,
     PortableContext,
     PortableEnvironment,
@@ -204,6 +205,7 @@ from fred_sdk.contracts.runtime import (
     RuntimeServices,
     RuntimeStopReason,
     SessionTitleRuntimeEvent,
+    StatusRuntimeEvent,
     SteeredUserMessageRuntimeEvent,
     ToolResultRuntimeEvent,
     parse_human_input_answer,
@@ -1142,6 +1144,17 @@ def _build_runtime_services(
                 )
             ),
         )
+    document_content = DocumentContentAdapter(
+        binding=binding, settings=settings, credentials=credential_provider
+    )
+    if run is not None and run.turn_authority is not None:
+        from fred_runtime.common.vision import TurnImages
+
+        current_turn().images = TurnImages(
+            current_turn(),
+            binding.runtime_context,
+            document_content.fetch_image_preview,
+        )
     base_tool_invoker = FredKnowledgeSearchToolInvoker(
         binding=binding,
         settings=settings,
@@ -1274,9 +1287,7 @@ def _build_runtime_services(
         agent_assets=AgentConfigAssetsAdapter(
             binding=binding, settings=settings, credentials=credential_provider
         ),
-        document_content=DocumentContentAdapter(
-            binding=binding, settings=settings, credentials=credential_provider
-        ),
+        document_content=document_content,
         document_folders=DocumentFolderAdapter(
             binding=binding, settings=settings, credentials=credential_provider
         ),
@@ -1399,6 +1410,7 @@ class _AgentExecuteRequest(BaseModel):
     agent_id: str | None = Field(default=None, min_length=1)
     agent_instance_id: str | None = Field(default=None, min_length=1)
     message: str = Field(default="")
+    attachment_ids: list[str] = Field(default_factory=list)
     context: dict[str, Any] | None = None
     pending_message_id: str | None = None
     interrupt_id: str | None = Field(default=None, min_length=1)
@@ -1487,6 +1499,7 @@ def _to_internal_request(r: RuntimeExecuteRequest) -> "_AgentExecuteRequest":
         agent_id=r.agent_id,
         agent_instance_id=r.agent_instance_id,
         message=r.input,
+        attachment_ids=r.attachment_ids,
         context=r.to_legacy_context() or None,
         pending_message_id=r.pending_message_id,
         interrupt_id=r.interrupt_id,
@@ -2003,6 +2016,57 @@ async def _resolve_agent_instance(
         platform_prompt = runtime.default_platform_prompt or ""
     resolution = resolution.model_copy(update={"platform_prompt": platform_prompt})
     request._turn_authority = TurnAuthority(resolution, choice)
+    submitted = request.attachment_ids
+    if conversation and runtime.history_store is not None:
+        previous = await runtime.history_store.get(conversation, resolution.subject_id)
+        for message in previous:
+            if message.role != "user":
+                continue
+            extras = (message.metadata.model_extra or {}).get("extras", {})
+            refs = extras.get("attachments", []) if isinstance(extras, dict) else []
+            request._turn_authority.historical_attachment_ids.update(
+                ref["document_id"]
+                for ref in refs
+                if isinstance(ref, dict) and isinstance(ref.get("document_id"), str)
+            )
+        if request.resume_payload is not None:
+            # Resume the opening selection, not files uploaded during the pause.
+            latest = next(
+                (
+                    message
+                    for message in reversed(previous)
+                    if message.role == "user"
+                    and message.channel == "final"
+                    and not message.exchange_id.startswith("pending:")
+                ),
+                None,
+            )
+            opening = next(
+                (
+                    message
+                    for message in previous
+                    if latest is not None
+                    and message.exchange_id == latest.exchange_id
+                    and message.role == "user"
+                    and message.channel == "final"
+                ),
+                None,
+            )
+            extras = (
+                (opening.metadata.model_extra or {}).get("extras", {})
+                if opening
+                else {}
+            )
+            ready = {str(item.document_id) for item in resolution.attachments}
+            submitted = [
+                ref["document_id"]
+                for ref in extras.get("attachments", [])
+                if isinstance(ref, dict) and ref.get("document_id") in ready
+            ]
+    try:
+        request._turn_authority.select_attachments(submitted)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
     request.context = {
         **ctx,
         "space_id": space_id,
@@ -3314,6 +3378,34 @@ async def _initial_history_ranker(
     )
 
 
+def _attachment_metadata(request: _AgentExecuteRequest) -> list[dict[str, Any]]:
+    return (
+        [item.model_dump(mode="json") for item in request._turn_authority.attachments]
+        if request._turn_authority
+        else []
+    )
+
+
+def _user_opening(request: _AgentExecuteRequest, session_id: str, exchange_id: str):
+    from fred_core.history.history_schema import make_user_text
+
+    ctx = request.context or {}
+    message = make_user_text(
+        session_id,
+        exchange_id,
+        0,
+        request.message,
+        command=_turn_command(ctx),
+        mentions=_turn_mentions(ctx),
+    )
+    extras: dict[str, Any] = {"attachments": _attachment_metadata(request)}
+    for key, source in (("skill_invocation", "skill"), ("skill_invocations", "skills")):
+        if ctx.get(source) is not None:
+            extras[key] = ctx[source]
+    message.metadata = message.metadata.model_copy(update={"extras": extras})
+    return message
+
+
 async def _claim_initial_opening(
     history_store: HistoryStorePort | None,
     request: _AgentExecuteRequest,
@@ -3332,15 +3424,13 @@ async def _claim_initial_opening(
         or request.pending_message_id is not None
     ):
         return False
-    from fred_core.history.history_schema import make_user_text
-
     try:
         return await history_store.claim_initial_user_message(
             session_id=session_id,
             user_id=user_id,
             space_id=space_id,
             agent_instance_id=request.agent_instance_id,
-            message=make_user_text(session_id, exchange_id, 0, request.message),
+            message=_user_opening(request, session_id, exchange_id),
         )
     except ValueError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
@@ -3475,8 +3565,24 @@ class _TurnEventExpander:
             else None
         )
         self._opening_content = request.message or ""
+        self._attachments = (
+            _attachment_metadata(request)
+            if request.resume_payload is None and not in_nested_run()
+            else None
+        )
 
     def expand(self, payload: dict[str, Any]) -> list[dict[str, Any]]:
+        if self._attachments is not None:
+            attachments, self._attachments = self._attachments, None
+            return [
+                StatusRuntimeEvent(
+                    status="attachments_bound",
+                    attachment_refs=tuple(
+                        ImageReference.model_validate(item) for item in attachments
+                    ),
+                ).model_dump(mode="json"),
+                *self.expand(payload),
+            ]
         if self._graph_pending_id and payload.get("kind") in {
             "final",
             "awaiting_human",
@@ -3499,6 +3605,7 @@ async def _write_turn_history(
     session_id: str,
     user_id: str,
     request_message: str | None,
+    attachments: list[dict[str, Any]] | None = None,
     turn_command: CommandDescriptor | None = None,
     mentions: list[Mention] | None = None,
     skill_invocation: SkillInvocation | dict[str, Any] | None = None,
@@ -3651,7 +3758,7 @@ async def _write_turn_history(
                 command=turn_command,
                 mentions=mentions,
             )
-            extras: dict[str, Any] = {}
+            extras: dict[str, Any] = {"attachments": attachments or []}
             if skill_invocations:
                 extras["skill_invocations"] = [
                     SkillInvocation.model_validate(item).model_dump(
@@ -3794,6 +3901,11 @@ async def _write_turn_history(
                     latency_ms=payload.get("latency_ms"),
                 )
             )
+
+            if payload.get("image_reference") is not None:
+                messages[-1].metadata = messages[-1].metadata.model_copy(
+                    update={"extras": {"image_reference": payload["image_reference"]}}
+                )
 
         elif kind == "thought_start":
             # `tool_use` blocks are synthetic bookkeeping the runtime opens around
@@ -4735,6 +4847,7 @@ async def _stream(
                             session_id=session_id,
                             user_id=user_id,
                             request_message=request.message,
+                            attachments=_attachment_metadata(request),
                             turn_command=_turn_command(ctx),
                             mentions=_turn_mentions(ctx),
                             skill_invocation=ctx.get("skill"),
@@ -7778,6 +7891,7 @@ def _build_agent_router(
                             session_id=session_id,
                             user_id=user_id_str,
                             request_message=request.input,
+                            attachments=_attachment_metadata(internal_req),
                             turn_command=_turn_command(internal_req.context or {}),
                             mentions=_turn_mentions(internal_req.context or {}),
                             skill_invocation=(internal_req.context or {}).get("skill"),
@@ -7970,6 +8084,7 @@ def _build_agent_router(
                             session_id=session_id,
                             user_id=user_id_str,
                             request_message=request.input,
+                            attachments=_attachment_metadata(internal_req),
                             turn_command=_turn_command(internal_req.context or {}),
                             mentions=_turn_mentions(internal_req.context or {}),
                             skill_invocation=(internal_req.context or {}).get("skill"),

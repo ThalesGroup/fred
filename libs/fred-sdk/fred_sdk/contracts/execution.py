@@ -259,6 +259,11 @@ class RuntimeExecuteRequest(BaseModel):
         description="Direct template agent_id. For internal/dev use only.",
     )
 
+    attachment_ids: list[str] = Field(
+        default_factory=list,
+        description="Ready conversation document IDs submitted with this turn; empty means no new files.",
+    )
+
     # Turn input
     input: str = Field(
         default="",

@@ -100,7 +100,7 @@ class ImageProcessor(BaseMarkdownProcessor):
 """
         if file_path.suffix.lower() == ".svg":
             markdown_content += f"\n## SVG markup facts (exact)\n\n{svg_facts(file_path)}\n"
-        description = self._image_description.describe(file_path)
+        description = self._image_description.describe(file_path, output_dir=output_dir)
         if description:
             markdown_content += f"\n{DESCRIPTION_LIMITS}\n\n## Vision summary\n\n{description}\n"
         else:

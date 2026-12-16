@@ -183,3 +183,26 @@ def test_invoke_tool_unconfigured_fails_loudly() -> None:
 
     with pytest.raises(AssertionError):
         asyncio.run(cast(GraphNodeContext, context).invoke_tool("knowledge_search", {}))
+
+
+def test_structured_model_fake_records_image_selection() -> None:
+    context = FakeGraphNodeContext(structured_results=[{"route": "vision"}])
+    messages = ["inspect the selected image"]
+    result = asyncio.run(
+        context.invoke_structured_model(
+            _Decision,
+            messages,
+            image_document_uids=("image-1",),
+            include_turn_images=True,
+        )
+    )
+    assert result == {"route": "vision"}
+    assert context.structured_model_calls == 1
+    assert context.structured_model_requests == [
+        {
+            "output_model": _Decision,
+            "messages": messages,
+            "image_document_uids": ("image-1",),
+            "include_turn_images": True,
+        }
+    ]

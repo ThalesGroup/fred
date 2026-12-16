@@ -529,6 +529,184 @@ async fn reader_attachment_is_processed_and_published_in_its_conversation() {
 
 #[tokio::test]
 #[ignore = "needs Postgres and S3: make test-integration"]
+async fn published_image_preview_is_private_and_generation_scoped() {
+    let (d, p) = Box::pin(setup_with_lifecycle(deletion())).await;
+    let space = d.folder.space_id;
+    let session = conversation(&d, "reader", space).await;
+    let other = conversation(&d, "reader", space).await;
+    let (code, receipt) = attach(&d, "reader", space, session, "photo.png", b"original").await;
+    assert_eq!(code, 201, "{receipt}");
+    let operation = receipt["processing"]["id"]
+        .as_str()
+        .unwrap()
+        .parse()
+        .unwrap();
+    let work = store::row(&d.e.pool, operation)
+        .await
+        .unwrap()
+        .work(p.installation);
+    let preview = b"\x89PNG\r\n\x1a\npreview";
+    let path = format!(
+        "/documents/{}/preview?artifact=image-preview.png&session_id={session}",
+        work.document_id
+    );
+    for stage in [Stage::Preparation, Stage::Extraction, Stage::Indexing] {
+        let (_, before) = d
+            .json("reader", "GET", &attachments(space, session), Value::Null)
+            .await;
+        assert!(before[0]["preview_path"].is_null());
+        assert_eq!(status(&d, "reader", "GET", &path).await, 404);
+        let descriptor = p
+            .claim(claim(&work, stage, Uuid::new_v4(), 1))
+            .await
+            .unwrap();
+        match stage {
+            Stage::Preparation => {
+                commit(&p, &descriptor, &[("policy.json", b"{}")], 0).await;
+            }
+            Stage::Extraction => {
+                commit(
+                    &p,
+                    &descriptor,
+                    &[("output.md", b"photo"), ("image-preview.png", preview)],
+                    0,
+                )
+                .await;
+            }
+            Stage::Indexing => {
+                p.plan_vectors(control_plane::processing::cleanup::VectorPlan {
+                    work: work.clone(),
+                    generation: descriptor.generation,
+                    count: 1,
+                })
+                .await
+                .unwrap();
+                commit(
+                    &p,
+                    &descriptor,
+                    &[
+                        ("output.md", b"photo"),
+                        ("metadata.json", b"{}"),
+                        ("chunks.jsonl", b"{}\n"),
+                        ("image-preview.png", preview),
+                    ],
+                    1,
+                )
+                .await;
+            }
+            _ => unreachable!(),
+        }
+    }
+    let (_, listed) = d
+        .json("reader", "GET", &attachments(space, session), Value::Null)
+        .await;
+    assert_eq!(listed[0]["preview_path"], "image-preview.png");
+    assert_eq!(listed[0]["ready"], true);
+    assert_eq!(listed[0]["processing"]["status"], "succeeded");
+    let response = d
+        .request("reader", "GET", &path, Body::empty(), "", None)
+        .await;
+    assert_eq!(response.status(), 200);
+    assert_eq!(response.headers()["content-type"], "image/png");
+    assert_eq!(
+        to_bytes(response.into_body(), 1024).await.unwrap().as_ref(),
+        preview
+    );
+    assert_eq!(status(&d, "writer", "GET", &path).await, 404);
+    assert_eq!(
+        status(
+            &d,
+            "reader",
+            "GET",
+            &path.replace(&session.to_string(), &other.to_string())
+        )
+        .await,
+        404
+    );
+    assert_eq!(
+        status(
+            &d,
+            "reader",
+            "GET",
+            &format!(
+                "/documents/{}/preview?artifact=image-preview.png",
+                work.document_id
+            )
+        )
+        .await,
+        404
+    );
+    // Deletion withdraws the existing preview and list entry immediately.
+    let removed = format!("{}/{}", attachments(space, session), work.document_id);
+    let (code, receipt) = d.json("reader", "DELETE", &removed, Value::Null).await;
+    assert_eq!(code, 202);
+    let deletion_id = receipt["id"].as_str().unwrap().parse().unwrap();
+    assert_eq!(status(&d, "reader", "GET", &path).await, 404);
+    let (_, listed) = d
+        .json("reader", "GET", &attachments(space, session), Value::Null)
+        .await;
+    assert_eq!(listed, json!([]));
+    expire_generations(&d.e.pool, operation).await;
+    let candidate = p
+        .cleanup_candidates()
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|candidate| candidate.work.document_id == work.document_id)
+        .unwrap();
+    assert!(candidate.purge_document);
+    let objects = p
+        .derived
+        .list(&candidate.output_prefix, None, 1000)
+        .await
+        .unwrap();
+    assert!(
+        objects
+            .objects
+            .iter()
+            .any(|(key, _, _)| key.ends_with("/image-preview.png"))
+    );
+    for (key, _, _) in objects.objects {
+        p.derived.delete(&key).await.unwrap();
+    }
+    p.cleaned(control_plane::processing::cleanup::Cleaned {
+        corpus_generation: None,
+        rebuilding_corpus_generation: None,
+        work: candidate.work,
+        generation: candidate.generation,
+        cursor: 0,
+        next_cursor: 0,
+        objects_empty: true,
+        purge_document: true,
+    })
+    .await
+    .unwrap();
+    control_plane::lifecycle::cleanup::batch(
+        &d.e.pool,
+        deletion_id,
+        &Default::default(),
+        Some(&d.storage),
+    )
+    .await
+    .unwrap();
+    assert!(
+        p.derived
+            .list(&candidate.output_prefix, None, 1000)
+            .await
+            .unwrap()
+            .objects
+            .is_empty()
+    );
+    let remaining: i64 = sqlx::query_scalar("select count(*) from document where id=$1")
+        .bind(work.document_id)
+        .fetch_one(&d.e.pool)
+        .await
+        .unwrap();
+    assert_eq!(remaining, 0);
+}
+
+#[tokio::test]
+#[ignore = "needs Postgres and S3: make test-integration"]
 async fn deleted_conversation_refuses_attachment_claim() {
     let (d, p) = Box::pin(setup_with_lifecycle(deletion())).await;
     let space = d.folder.space_id;

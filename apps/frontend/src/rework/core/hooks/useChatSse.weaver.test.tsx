@@ -218,6 +218,50 @@ describe("Weaver execution context and HTTP diagnostics", () => {
     expect(onError).not.toHaveBeenCalled();
   });
 
+  it("sends only this message's file IDs and keeps names in the optimistic projection", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        async () => new Response('data: {"kind":"done"}\n\n', { headers: { "Content-Type": "text/event-stream" } }),
+      ),
+    );
+    await act(async () => {
+      await latest.send("Look", "saved-session", { command: { command: "inspect" } }, undefined, undefined, undefined, [
+        { id: "local", documentUid: "new-image", name: "picture.png", mime: "image/png", size: 3, status: "ready" },
+      ]);
+    });
+    const body = JSON.parse(String(vi.mocked(globalThis.fetch).mock.calls[0][1]?.body));
+    expect(body.attachment_ids).toEqual(["new-image"]);
+    expect(body).not.toHaveProperty("attachments");
+    expect(latest.messages.find((message) => message.role === "user")?.metadata).toMatchObject({
+      command: { command: "inspect" },
+      extras: { attachments: [{ document_id: "new-image", content_id: null, name: "picture.png", mime: "image/png" }] },
+    });
+  });
+
+  it("replaces optimistic image references with canonical ones during streaming without erasing metadata", async () => {
+    const refs = [
+      { document_id: "new-image", content_id: "canonical-content", name: "canonical.png", mime: "image/png" },
+    ];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        async () =>
+          new Response(
+            `data: ${JSON.stringify({ kind: "status", status: "attachments_bound", attachment_refs: refs })}\n\ndata: {"kind":"done"}\n\n`,
+            { headers: { "Content-Type": "text/event-stream" } },
+          ),
+      ),
+    );
+    await act(async () => {
+      await latest.send("Look", "saved-session", { command: { command: "inspect" } });
+    });
+    expect(latest.messages.find((message) => message.role === "user")?.metadata).toMatchObject({
+      command: { command: "inspect" },
+      extras: { attachments: refs },
+    });
+  });
+
   it.each(["first", "reopened", "hitl"])("sends canonical space without team on %s turn", async (turn) => {
     const fetchMock = vi.fn(async () => new Response(JSON.stringify({ detail: "Refused" }), { status: 403 }));
     vi.stubGlobal("fetch", fetchMock);
@@ -229,6 +273,7 @@ describe("Weaver execution context and HTTP diagnostics", () => {
     const body = JSON.parse(String(vi.mocked(globalThis.fetch).mock.calls[0][1]?.body));
     expect(body.runtime_context).toMatchObject({ space_id: spaceId, language: "fr" });
     expect(body.runtime_context.team_id).toBeUndefined();
+    if (turn !== "hitl") expect(body.attachment_ids).toEqual([]);
     if (turn !== "first") expect(body.session_id).toBe("saved-session");
     if (turn === "hitl") {
       expect(body.interrupt_id).toBe("interrupt-1");

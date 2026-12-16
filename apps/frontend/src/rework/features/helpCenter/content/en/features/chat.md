@@ -47,6 +47,16 @@ lasting, shared document, use the team's
 Attaching a file assumes the agent has the **Attachments** pack; without it the
 paperclip does not appear.
 
+Images appear above your message: select the thumbnail or stack to open all of
+them. Use the arrow buttons or Left/Right keys to navigate, and Escape to close.
+The Files panel opens the image above its extracted description. Filenames stay
+in the conversation when a file is removed; an unavailable preview does not
+mean the file was deleted.
+
+With a vision-capable model, newly submitted images can be inspected visually.
+Up to five images are selected for a turn; older files remain available for
+explicit selection or inspection by the agent. This is not an upload limit.
+
 ## Choosing the answer sources
 
 **Documents only** asks the agent to answer from documents, without filling gaps

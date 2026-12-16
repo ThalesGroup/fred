@@ -330,6 +330,17 @@ describe("conversation files drawer", () => {
       "notes.md",
     );
   });
+  it("passes the published raster artifact to the existing file viewer for an image", async () => {
+    renderDrawer({
+      attachments: [{ ...attachment, name: "drawing.svg", mime: "image/svg+xml", previewPath: "image-preview.png" }],
+    });
+    await click(previewButton()!);
+    expect(viewer.props?.target).toMatchObject({
+      documentUid: "att-1",
+      sessionId: "session",
+      previewPath: "image-preview.png",
+    });
+  });
   it("confirms before deleting a deliverable and clears its selection", async () => {
     const remove = vi.fn().mockResolvedValue(undefined);
     renderDrawer({ attachments: [], files: [file], onDeleteFile: remove });

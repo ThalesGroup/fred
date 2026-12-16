@@ -205,6 +205,7 @@ async def test_attachment_access_is_independent_of_corpus_selection(
     _patch_client, operation, enabled
 ):
     context = _binding(selected_document_uids=[])
+    _patch_client.select_attachments([str(UUID(int=401))])
     _patch_client.bind_documents(
         context.runtime_context, DocumentScope(), attachments_enabled=enabled
     )

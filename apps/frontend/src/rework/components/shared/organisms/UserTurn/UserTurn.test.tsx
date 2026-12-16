@@ -44,6 +44,21 @@ vi.mock("react-i18next", () => ({
   }),
 }));
 
+// Image transport is covered by ManagerPreviewImage; this suite checks its place in the turn.
+vi.mock("@shared/organisms/DocumentViewer/ManagerPreviewImage", () => ({
+  ManagerPreviewImage: ({
+    documentUid,
+    sessionId,
+    src,
+    alt,
+  }: {
+    documentUid: string;
+    sessionId?: string;
+    src?: string;
+    alt?: string;
+  }) => <img data-document={documentUid} data-session={sessionId} data-artifact={src} alt={alt} />,
+}));
+
 const writeText = vi.fn<(text: string) => Promise<void>>();
 
 let container: HTMLDivElement;
@@ -579,36 +594,78 @@ describe("UserTurn copy affordance (#2359)", () => {
 });
 
 describe("UserTurn attachments", () => {
-  it("shows the turn's files as read-only chips in the bubble, above the message text", () => {
+  it("shows read-only file chips and the image gallery in the bubble above the message text", async () => {
     render(
       <UserTurn
         text="Summarise these"
         attachments={[
           { attachmentId: "a-1", name: "brief.pdf", mime: "application/pdf", summaryMd: "", status: "ready" },
-          { attachmentId: "a-2", name: "photo.png", mime: "image/png", summaryMd: "", status: "ready" },
+          {
+            attachmentId: "a-2",
+            documentUid: "a-2",
+            contentId: "image-content",
+            sessionId: "conversation",
+            name: "photo.png",
+            mime: "image/png",
+            previewPath: "image-preview.png",
+            summaryMd: "",
+            status: "ready",
+          },
         ]}
       />,
     );
     const list = container.querySelector("ul[aria-label='chatbot.attachmentChip.ariaLabel']")!;
     const items = Array.from(list.querySelectorAll("li"));
-    expect(items.map((item) => readTooltip(item.querySelector("[aria-describedby]")))).toEqual([
-      "brief.pdf",
-      "photo.png",
-    ]);
+    expect(items.map((item) => readTooltip(item.querySelector("[aria-describedby]")))).toEqual(["brief.pdf"]);
     expect(items.map((item) => item.querySelector(".material-symbols-outlined")?.textContent)).toEqual([
       "picture_as_pdf",
-      "image",
     ]);
+    const gallery = container.querySelector<HTMLButtonElement>(
+      'button[aria-label="chatbot.sessionAttachments.openImages"]',
+    )!;
+    const image = gallery.querySelector("img")!;
+    expect(image.alt).toBe("photo.png");
+    expect(image.dataset).toMatchObject({ document: "a-2", session: "conversation", artifact: "image-preview.png" });
     expect(list.querySelector("button")).toBeNull();
     const text = Array.from(container.querySelectorAll("p, [data-skill-message]")).find((node) =>
       node.textContent?.includes("Summarise these"),
     )!;
     expect(list.compareDocumentPosition(text) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    // Inside the bubble, beside its text, with the chip variant made for it.
+    expect(gallery.compareDocumentPosition(text) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // Both stay inside the bubble; only the image opens an inspection dialog.
     expect(list.parentElement!.contains(text)).toBe(true);
+    expect(list.parentElement!.contains(gallery)).toBe(true);
     expect(
       Array.from(list.querySelectorAll("[data-appearance]")).map((chip) => chip.getAttribute("data-appearance")),
-    ).toEqual(["tonal", "tonal"]);
+    ).toEqual(["tonal"]);
+    await click(gallery);
+    const dialog = document.querySelector('[role="dialog"]')!;
+    expect(document.getElementById(dialog.getAttribute("aria-labelledby")!)?.textContent).toBe("photo.png");
+    await click(
+      Array.from(dialog.querySelectorAll<HTMLButtonElement>("button")).find(
+        (button) => button.textContent === "common.close",
+      )!,
+    );
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+  });
+
+  it("keeps legacy attachment labels as read-only chips without inferring an image preview", () => {
+    render(
+      <UserTurn
+        text="Earlier message"
+        attachments={[
+          { attachmentId: "a-1", name: "brief.pdf", summaryMd: "", status: "ready" },
+          { attachmentId: "a-2", name: "photo.png", summaryMd: "", status: "ready" },
+        ]}
+      />,
+    );
+    const list = container.querySelector("ul[aria-label='chatbot.attachmentChip.ariaLabel']")!;
+    expect(
+      Array.from(list.querySelectorAll("li")).map((item) => readTooltip(item.querySelector("[aria-describedby]"))),
+    ).toEqual(["brief.pdf", "photo.png"]);
+    expect(list.querySelector("button")).toBeNull();
+    expect(container.querySelector("img")).toBeNull();
+    expect(container.querySelector('button[aria-label="chatbot.sessionAttachments.openImages"]')).toBeNull();
   });
 
   it("renders no chip row when the turn carries no attachments", () => {

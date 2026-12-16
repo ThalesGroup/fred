@@ -356,7 +356,10 @@ async def test_report_failure_does_not_fail_turn(
     reporting.reply = failing
     events = [event async for event in stream_run(monkeypatch)]
     await asyncio.wait_for(asyncio.gather(*reporting.tasks), timeout=0.5)
-    assert len(events) == 1 and '"kind": "final"' in events[0]
+    payloads = [json.loads(event.removeprefix("data: ")) for event in events]
+    assert [payload["kind"] for payload in payloads] == ["status", "final"]
+    assert payloads[0]["status"] == "attachments_bound"
+    assert payloads[0]["attachment_refs"] == []
     assert "outcome=lost" in caplog.text
 
 
@@ -370,7 +373,10 @@ async def test_all_endings_report_only_known_usage(
 ):
     stream = stream_run(monkeypatch, kind=kind, consumed=consumed)
     if kind == "cancelled":
-        await anext(stream)
+        opening = json.loads((await anext(stream)).removeprefix("data: "))
+        assert opening["status"] == "attachments_bound"
+        event = json.loads((await anext(stream)).removeprefix("data: "))
+        assert event["kind"] == "cancelled"
         await stream.aclose()
     else:
         _ = [event async for event in stream]
@@ -381,10 +387,13 @@ async def test_all_endings_report_only_known_usage(
 @pytest.mark.asyncio
 async def test_task_cancellation_still_spawns_report(reporting, monkeypatch):
     stream = stream_run(monkeypatch, kind="cancelled")
-    await anext(stream)
+    opening = json.loads((await anext(stream)).removeprefix("data: "))
+    assert opening["status"] == "attachments_bound"
+    event = json.loads((await anext(stream)).removeprefix("data: "))
+    assert event["kind"] == "cancelled"
     pending = asyncio.create_task(anext(stream))
     await asyncio.sleep(0)
-    pending.cancel()
+    assert pending.cancel()
     with pytest.raises(asyncio.CancelledError):
         await pending
     await asyncio.gather(*reporting.tasks)

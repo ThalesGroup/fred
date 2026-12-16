@@ -69,6 +69,7 @@ from .context import (
     AgentInvocationResult,
     BoundRuntimeContext,
     ConversationTurn,
+    ImageReference,
     JsonScalar,
     LinkPart,
     PublishedArtifact,
@@ -258,6 +259,7 @@ class StatusRuntimeEvent(RuntimeEventBase):
     status: str = Field(..., min_length=1)
     detail: str | None = None
     skill_load: SkillLoadAttribution | None = None
+    attachment_refs: tuple[ImageReference, ...] | None = None
 
 
 class SteeredUserMessageRuntimeEvent(RuntimeEventBase):
@@ -310,6 +312,7 @@ class ToolResultRuntimeEvent(RuntimeEventBase):
     kind: Literal[RuntimeEventKind.TOOL_RESULT] = RuntimeEventKind.TOOL_RESULT
     call_id: str = Field(..., min_length=1)
     content: str = Field(default="")
+    image_reference: ImageReference | None = None
     tool_name: str | None = None
     failure: ToolFailure | None = None
     sources: tuple[VectorSearchHit, ...] = ()

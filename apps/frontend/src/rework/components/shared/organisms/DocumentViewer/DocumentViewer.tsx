@@ -35,6 +35,7 @@ export type ViewMode = "file" | "raw" | "metadata";
 interface DocumentViewerProps {
   documentUid: string;
   sessionId?: string;
+  previewPath?: string | null;
   sourceUrl?: string;
   sourceFormat?: "text";
   onError?: (error: unknown) => void;
@@ -70,6 +71,7 @@ interface DocumentViewerProps {
 export function DocumentViewer({
   documentUid,
   sessionId,
+  previewPath,
   fileName,
   onMarkdownLoaded,
   view,
@@ -83,15 +85,20 @@ export function DocumentViewer({
   }
   if (!sourceUrl && !hasNativePreview(fileName)) {
     return (
-      <MarkdownDocumentBody
-        documentUid={documentUid}
-        sessionId={sessionId}
-        onError={onError}
-        onReady={onLoaded}
-        onLoaded={onMarkdownLoaded}
-        fullWidth={isTabularFile(fileName)}
-        artifact={isEmailFile(fileName) && view === "metadata" ? "metadata" : "raw"}
-      />
+      <>
+        {previewPath && (
+          <ManagerPreviewImage documentUid={documentUid} sessionId={sessionId} src={previewPath} alt={fileName ?? ""} />
+        )}
+        <MarkdownDocumentBody
+          documentUid={documentUid}
+          sessionId={sessionId}
+          onError={onError}
+          onReady={onLoaded}
+          onLoaded={onMarkdownLoaded}
+          fullWidth={isTabularFile(fileName)}
+          artifact={isEmailFile(fileName) && view === "metadata" ? "metadata" : "raw"}
+        />
+      </>
     );
   }
 
@@ -239,9 +246,9 @@ function MarkdownDocumentBody({
   const imageRenderer = useMemo(
     () =>
       function Image(props: { src?: string; alt?: string }) {
-        return <ManagerPreviewImage {...props} documentUid={documentUid} />;
+        return <ManagerPreviewImage {...props} documentUid={documentUid} sessionId={sessionId} />;
       },
-    [documentUid],
+    [documentUid, sessionId],
   );
 
   useEffect(() => {

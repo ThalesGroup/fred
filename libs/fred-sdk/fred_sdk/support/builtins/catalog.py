@@ -78,13 +78,14 @@ from fred_sdk.contracts.builtin_tool_refs import (
     TOOL_REF_KNOWLEDGE_SEARCH as TOOL_REF_KNOWLEDGE_SEARCH,
 )
 from fred_sdk.contracts.builtin_tool_refs import (
+    TOOL_REF_READ_IMAGE,
+    canonical_builtin_tool_ref,
+)
+from fred_sdk.contracts.builtin_tool_refs import (
     TOOL_REF_SIMILARITY_SEARCH as TOOL_REF_SIMILARITY_SEARCH,
 )
 from fred_sdk.contracts.builtin_tool_refs import (
     TOOL_REF_TRACES_SUMMARIZE_CONVERSATION as TOOL_REF_TRACES_SUMMARIZE_CONVERSATION,
-)
-from fred_sdk.contracts.builtin_tool_refs import (
-    canonical_builtin_tool_ref,
 )
 from fred_sdk.contracts.context import (
     GeoPart,
@@ -313,7 +314,17 @@ def _render_geo_points(payload: dict[str, object]) -> ToolInvocationResult:
     return render_geo_points(payload)
 
 
+class ReadImageToolArgs(BaseModel):
+    document_uid: str = Field(..., min_length=1)
+
+
 _BUILTIN_TOOL_SPECS: dict[str, BuiltinToolSpec] = {
+    TOOL_REF_READ_IMAGE: BuiltinToolSpec(
+        tool_ref=TOOL_REF_READ_IMAGE,
+        args_schema=ReadImageToolArgs,
+        backend=BuiltinToolBackend.TOOL_INVOKER,
+        default_description="Read an authorized conversation image by document_uid. Pixels remain ephemeral to this turn.",
+    ),
     TOOL_REF_KNOWLEDGE_SEARCH: BuiltinToolSpec(
         tool_ref=TOOL_REF_KNOWLEDGE_SEARCH,
         args_schema=KnowledgeSearchToolArgs,

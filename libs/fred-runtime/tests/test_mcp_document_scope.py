@@ -140,7 +140,10 @@ async def test_ordinary_mcp_client_never_forwards_a_document_context():
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("enabled", [False, True])
-async def test_http_and_mcp_share_fixed_attachment_ceiling(monkeypatch, enabled):
+@pytest.mark.parametrize("selected", [False, True])
+async def test_http_and_mcp_share_fixed_attachment_ceiling(
+    monkeypatch, enabled, selected
+):
     import httpx
     from fred_runtime.common.kf_document_client import KfDocumentClient
     from fred_runtime.common.kf_vectorsearch_client import VectorSearchClient
@@ -156,6 +159,7 @@ async def test_http_and_mcp_share_fixed_attachment_ceiling(monkeypatch, enabled)
     bound.runtime_context.session_id = session
     facts = turn_binding("agent-1", session=session, attachments=[attachment])
     authority = TurnAuthority(facts, None)
+    authority.select_attachments([attachment["document_id"]] if selected else [])
     with RunScope.open() as run:
         run.turn_authority = authority
         authority.start(run)
@@ -165,7 +169,9 @@ async def test_http_and_mcp_share_fixed_attachment_ceiling(monkeypatch, enabled)
         shim = _McpRuntimeAgentShim(binding=bound, settings=_Settings())
         expected = authority.document_context(bound.runtime_context)
         assert expected.document_scope.is_empty
-        assert expected.attachment_ids == ((UUID(int=401),) if enabled else ())
+        assert expected.attachment_ids == (
+            (UUID(int=401),) if enabled and selected else ()
+        )
         assert (
             DocumentAccessContext.model_validate_json(shim.document_context())
             == expected
@@ -240,7 +246,7 @@ async def test_http_and_mcp_share_fixed_attachment_ceiling(monkeypatch, enabled)
                 "https://kf.invalid/mcp", headers={DOCUMENT_CONTEXT_HEADER: "injected"}
             )
         assert contexts == [expected, expected]
-        # A rebind/descendant cannot undo the parent's disabled source choice.
+        # A rebind/descendant cannot widen the parent's attachment ceiling.
         descendant = bound.runtime_context.model_copy(
             update={"selected_document_uids": None, "include_session_scope": True}
         )
@@ -249,7 +255,7 @@ async def test_http_and_mcp_share_fixed_attachment_ceiling(monkeypatch, enabled)
 
 
 @pytest.mark.asyncio
-async def test_newly_ready_files_wait_for_the_next_turn():
+async def test_newly_ready_files_wait_for_selection_in_the_next_turn():
     session = str(UUID(int=301))
     first = dict(
         content_id="00000000-0000-0000-0000-000000000901",
@@ -258,7 +264,7 @@ async def test_newly_ready_files_wait_for_the_next_turn():
         mime="application/pdf",
     )
     later = dict(
-        content_id="00000000-0000-0000-0000-000000000901",
+        content_id="00000000-0000-0000-0000-000000000902",
         document_id=str(UUID(int=402)),
         name="later.xlsx",
         mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
@@ -270,8 +276,13 @@ async def test_newly_ready_files_wait_for_the_next_turn():
     )
     from fred_sdk.contracts.weaver import WeaverRuntimeBinding
 
-    for expected_ids in [(UUID(int=401),), (UUID(int=401), UUID(int=402))]:
+    for expected_ids in [
+        (UUID(int=401),),
+        (UUID(int=401),),
+        (UUID(int=401), UUID(int=402)),
+    ]:
         authority = TurnAuthority(WeaverRuntimeBinding.model_validate(data), None)
+        authority.select_attachments([str(identifier) for identifier in expected_ids])
         with RunScope.open() as run:
             run.turn_authority = authority
             authority.start(run)
@@ -315,6 +326,7 @@ async def test_similarity_sends_narrowed_corpus_context_without_bound_attachment
     authority = TurnAuthority(
         turn_binding("agent-1", session=session, attachments=[attachment]), None
     )
+    authority.select_attachments([attachment["document_id"]])
     seen = []
 
     async def request(self, **kwargs):

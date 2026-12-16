@@ -8,6 +8,12 @@ Production: `make docker-build`; optional PDF implementation: `docker build -f a
 
 Roles `common`, `extraction-fast`, `extraction-medium`, `extraction-rich`, workflow/activity names, queues and processing profiles are unchanged. Drain active ingestion before changing processor configuration. Schema and deployment validation remain to be performed by the developer.
 
+The configured image processor prepares one bounded raster for both description
+and preview. It writes `image-preview.png` or `image-preview.jpg` into the existing
+generation manifest, including when no descriptive model is available. Preview
+publication, verification and cleanup use the normal artifact lifecycle; no
+separate image store or upload path is required.
+
 ## Imported email facts
 
 The existing `.eml`/`.msg` converter writes the main message's subject, sender and

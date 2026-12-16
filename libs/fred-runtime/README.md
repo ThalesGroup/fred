@@ -157,6 +157,24 @@ workload restart, while already-admitted clients retain their context.
 
 ---
 
+### Admitted image attachments
+
+Execution requests identify newly submitted files with `attachment_ids`; Control
+Plane's ready-file inventory also contains unsent drafts and is not a selection.
+The runtime resolves names, MIME types and exact content identities from the
+admitted binding and records them in user-message `metadata.extras.attachments`.
+An explicit empty list means no files; HITL resume preserves the opening message's
+references. These records grant no authority to later reads or turns.
+
+ReAct and Deep's main agent may use up to five submitted or explicitly selected
+images throughout the current turn. Older images require `read_image`; Deep
+children read on demand, while Graph model calls opt in explicitly. The existing
+document context and admitted model offer govern access and vision support.
+Published previews are loaded within a five-second initial budget and held only
+for the turn. Missing previews or unsupported vision retain descriptive fallback;
+authentication and cancellation failures propagate. Injection does not mutate
+history or checkpoints, and diagnostic captures omit pixel payloads before storage.
+
 ### Admitted space skills
 
 Control Plane owns packages and resolves their space access at admission. Agent

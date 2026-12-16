@@ -493,6 +493,7 @@ def _attached_turn(
     with RunScope.open() as scope:
         scope.turn_authority = authority
         authority.start(scope)
+        authority.select_attachments([item["document_id"] for item in files])
         authority.bind_documents(
             bound.runtime_context, DocumentScope(), attachments_enabled=enabled
         )

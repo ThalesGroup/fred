@@ -228,7 +228,14 @@ vi.mock("./useSessionHistory", async (importOriginal) => {
   };
 });
 
-const readyAttachment = { id: "a-1", name: "brief.pdf", mime: "application/pdf", status: "ready", size: 1 };
+const readyAttachment = {
+  documentUid: "a-1",
+  id: "a-1",
+  name: "brief.pdf",
+  mime: "application/pdf",
+  status: "ready",
+  size: 1,
+};
 const chatAttachmentsValue = {
   attachments: [] as unknown[],
   persistedAttachments: [] as unknown[],
@@ -593,6 +600,7 @@ describe("useManagedChat — session write reliability", () => {
       undefined,
       undefined,
       "steer",
+      [],
     );
     expect(createForkMock).not.toHaveBeenCalled();
     chatSseWaitResponse = true;
@@ -1470,7 +1478,9 @@ describe("useManagedChat — session write reliability", () => {
       mount();
       bindSession("session-1");
       const [firstUser] = latest.threadMessages;
-      expect(firstUser.attachments).toEqual(persisted);
+      expect(firstUser.attachments).toEqual([
+        { attachmentId: "a-1", name: "brief.pdf", summaryMd: "", status: "ready" },
+      ]);
 
       chatSseMessages = frame("Hello");
       rerender();
@@ -1497,7 +1507,7 @@ describe("useManagedChat — session write reliability", () => {
     }
   });
 
-  it("sends no attachments field: the Control Plane owns the conversation's list", async () => {
+  it("passes only the ready composer files to send, leaving the full inventory server-owned", async () => {
     chatAttachmentsValue.attachments = [readyAttachment];
     try {
       mount();
@@ -1509,6 +1519,7 @@ describe("useManagedChat — session write reliability", () => {
       });
 
       expect("attachments" in (sendMock.mock.calls[0][2] as Record<string, unknown>)).toBe(false);
+      expect(sendMock.mock.calls[0][6]).toEqual([readyAttachment]);
     } finally {
       chatAttachmentsValue.attachments = [];
     }
@@ -2131,7 +2142,15 @@ describe("useManagedChat — session write reliability", () => {
     mount();
     bindSession("session-1");
     await act(async () => rerender());
-    expect(sendMock).toHaveBeenCalledWith("continue here", "session-1", expect.anything(), undefined, undefined, "m1");
+    expect(sendMock).toHaveBeenCalledWith(
+      "continue here",
+      "session-1",
+      expect.anything(),
+      undefined,
+      undefined,
+      "m1",
+      [],
+    );
     expect(sendMock).toHaveBeenCalledTimes(1);
     act(() => latest.setInput("unsent draft"));
     await act(async () => latest.retryPendingMessage("m1"));

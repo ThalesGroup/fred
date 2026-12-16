@@ -72,3 +72,10 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+
+.previewImage img {
+  display: block;
+  max-width: 100%;
+  max-height: 65vh;
+  object-fit: contain;
+}

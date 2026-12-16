@@ -79,6 +79,7 @@ from fred_runtime.app.conversation_trace_blocks import (
     decode_trace_block,
     encode_trace_block,
 )
+from fred_runtime.app.conversation_trace_masking import ImagePayloadMask
 from fred_runtime.app.conversation_trace_model import (
     RecordedModelCall,
     SnapshotWork,
@@ -340,7 +341,10 @@ class RecordedHttpAttempt:
     status: int | None = None
     request_body: _Body = field(default_factory=_Body)
     response_body: _Body = field(default_factory=_Body)
+    response_mask: ImagePayloadMask = field(default_factory=ImagePayloadMask)
+    omit_response_pixels: bool = False
     request_complete: bool = False
+    request_redacted: bool = False
     response_complete: bool = False
     failed: bool = False
     draining_discarded_body: bool = False
@@ -387,6 +391,12 @@ class RecordedHttpAttempt:
             response.headers.get("content-type", "").split(";", 1)[0].strip().lower()
             == "text/event-stream"
         )
+        content_type = response.headers.get("content-type", "").lower()
+        self.omit_response_pixels = content_type.startswith("image/") or (
+            not is_sse
+            and self.request_redacted
+            and response.headers.get("content-encoding", "identity") != "identity"
+        )
         if not is_sse:
             self.normalization_status = TraceNormalizationStatus.SKIPPED
         if self.sse is not None:
@@ -398,10 +408,15 @@ class RecordedHttpAttempt:
         with self.buffer.lock:
             if not self.buffer.closed or self.draining_discarded_body:
                 self.response_body.count_transport(data)
-                if not self.streams_sse and not self.response_body.append(
-                    data, self.buffer.block_writer
-                ):
-                    self.buffer.incomplete = True
+                if not self.streams_sse:
+                    if self.omit_response_pixels:
+                        self.response_body.logical_size += len(data)
+                        self.buffer.incomplete = True
+                    elif not self.response_body.append(
+                        self.response_mask.feed(data), self.buffer.block_writer
+                    ):
+                        self.buffer.incomplete = True
+                    self.buffer.incomplete |= self.response_mask.redacted
 
     def finish(
         self,
@@ -412,7 +427,11 @@ class RecordedHttpAttempt:
     ) -> None:
         if self.ended is None:
             self.ended = monotonic()
-            self.response_complete = body_complete
+            self.response_complete = (
+                body_complete
+                and not self.response_mask.redacted
+                and not self.omit_response_pixels
+            )
             self.failed = failed
             if self.sse is not None and not self.streams_sse:
                 if self.status is None:
@@ -431,6 +450,10 @@ class RecordedHttpAttempt:
             if not self.buffer.closed and self.sse.end_ms is None:
                 writer = self.buffer.block_writer
                 if data:
+                    data = self.response_mask.feed(data, stream="provider")
+                    if self.response_mask.redacted:
+                        self.response_complete = False
+                    self.buffer.incomplete |= self.response_mask.redacted
                     if self.response_body.append(data, writer):
                         self.buffer.take_rejected_tail(self.ref)
                     else:
@@ -579,6 +602,7 @@ class HttpTurnBuffer:
     incomplete: bool = False
     sse: SseClock = field(default_factory=SseClock)
     outgoing: RecordedSseLane | None = None
+    outgoing_mask: ImagePayloadMask = field(default_factory=ImagePayloadMask)
     model_calls: list[RecordedModelCall] = field(default_factory=list)
     normalization_remaining: int = _NORMALIZATION_REWRITES_PER_SEGMENT
     tool_calls: list[RecordedToolCall] = field(default_factory=list)
@@ -717,9 +741,14 @@ class HttpTurnBuffer:
             except (httpx.RequestNotRead, httpx2.RequestNotRead):
                 return attempt
             attempt.request_body.count_transport(data)
-            attempt.request_complete = True
-            if not attempt.request_body.append(data, self.block_writer):
-                self.incomplete = True
+            mask = ImagePayloadMask()
+            for offset in range(0, len(data), TRACE_HTTP_CHUNK_BYTES):
+                chunk = mask.feed(data[offset : offset + TRACE_HTTP_CHUNK_BYTES])
+                if not attempt.request_body.append(chunk, self.block_writer):
+                    self.incomplete = True
+            attempt.request_redacted = mask.redacted
+            attempt.request_complete = not mask.redacted
+            self.incomplete |= mask.redacted
             return attempt
 
     def start_execution(self, started: float, offset_ms: int) -> None:
@@ -746,6 +775,11 @@ class HttpTurnBuffer:
         with self.lock:
             if self.outgoing is None or self.closed:
                 return
+            data = self.outgoing_mask.feed(
+                data,
+                stream=kind if kind in {"assistant_delta", "thought_delta"} else None,
+            )
+            self.incomplete |= self.outgoing_mask.redacted
             self.outgoing.emitted(data, kind, now)
             if origin is None:
                 return

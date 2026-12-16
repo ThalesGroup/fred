@@ -19,7 +19,7 @@
 // newer document's content (and its derived-title callback) via a stale
 // `.then()`. Fixed by tracking a `cancelled` flag in the effect's cleanup.
 
-import { act, type ReactNode } from "react";
+import { act, type ReactNode, type ComponentType } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { MetadataPreview } from "../../../../../slices/controlPlane/controlPlaneOpenApi";
@@ -34,7 +34,24 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 // race and heavy to render. Stub it down to the one thing this test asserts on:
 // the raw text it was handed.
 vi.mock("@shared/molecules/MarkdownRenderer/MarkdownRenderer", () => ({
-  MarkdownRenderer: ({ text }: { text: string }) => <p data-testid="content">{text}</p>,
+  MarkdownRenderer: ({
+    text,
+    imageRenderer: Image,
+  }: {
+    text: string;
+    imageRenderer?: ComponentType<{ src: string }>;
+  }) => (
+    <>
+      <p data-testid="content">{text}</p>
+      {text === "embedded-image" && Image && <Image src="embedded.png" />}
+    </>
+  ),
+}));
+
+vi.mock("./ManagerPreviewImage", () => ({
+  ManagerPreviewImage: ({ documentUid, sessionId, src }: { documentUid: string; sessionId?: string; src?: string }) => (
+    <img data-document={documentUid} data-session={sessionId} data-artifact={src} alt="preview" />
+  ),
 }));
 
 // Deferred promises so each documentUid's fetch can be resolved independently,
@@ -314,4 +331,30 @@ describe("DocumentViewer - structured email facts", () => {
     });
     expect(container.textContent).toContain("rework.resources.preview.email.unavailable");
   });
+});
+
+it("places the published image before its description and passes the session to embedded Markdown images", async () => {
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+  await act(async () =>
+    root.render(
+      <DocumentViewer
+        documentUid="image"
+        sessionId="private-session"
+        fileName="photo.svg"
+        previewPath="image-preview.png"
+      />,
+    ),
+  );
+  await act(async () => pending.get("image")!.resolve("embedded-image"));
+  const images = container.querySelectorAll("img");
+  expect(images).toHaveLength(2);
+  expect(images[0].getAttribute("data-artifact")).toBe("image-preview.png");
+  expect(images[1].getAttribute("data-artifact")).toBe("embedded.png");
+  for (const image of images) expect(image.getAttribute("data-session")).toBe("private-session");
+  expect(
+    images[0].compareDocumentPosition(container.querySelector('[data-testid="content"]')!) &
+      Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
 });

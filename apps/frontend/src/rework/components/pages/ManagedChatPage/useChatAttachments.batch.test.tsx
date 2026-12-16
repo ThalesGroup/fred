@@ -41,6 +41,7 @@ const file = () => new File(["bytes"], "table.csv", { type: "text/csv" });
 function document(ready = false, status: "running" | "succeeded" | "failed" = "running"): Attachment {
   return {
     document_id: "doc",
+    preview_path: null,
     name: "table.csv",
     mime: "text/csv",
     size: 5,
@@ -81,14 +82,18 @@ function Host({
   enabled,
   canUpload,
   sentBefore,
+  sentDocumentIds,
 }: {
   onRender: (value: Hook) => void;
   sessionId: string;
   enabled: boolean;
   canUpload: boolean;
   sentBefore: number;
+  sentDocumentIds?: ReadonlySet<string>;
 }) {
-  onRender(useChatAttachments({ spaceId: "personal-space", sessionId, enabled, canUpload, sentBefore }));
+  onRender(
+    useChatAttachments({ spaceId: "personal-space", sessionId, enabled, canUpload, sentBefore, sentDocumentIds }),
+  );
   return null;
 }
 function makeStore() {
@@ -102,13 +107,20 @@ describe("conversation attachment transport and server state", () => {
   let latest: Hook;
   let documents: Attachment[];
   let fetcher: ReturnType<typeof vi.fn<(request: Request) => Promise<Response>>>;
-  const render = async (sessionId = "conversation", enabled = true, canUpload = true, sentBefore = 0) => {
+  const render = async (
+    sessionId = "conversation",
+    enabled = true,
+    canUpload = true,
+    sentBefore = 0,
+    sentDocumentIds?: ReadonlySet<string>,
+  ) => {
     await act(async () => {
       root.render(
         <Provider store={store}>
           <Host
             canUpload={canUpload}
             sentBefore={sentBefore}
+            sentDocumentIds={sentDocumentIds}
             sessionId={sessionId}
             enabled={enabled}
             onRender={(h) => {
@@ -277,6 +289,18 @@ describe("conversation attachment transport and server state", () => {
     expect(latest.attachments).toEqual([]);
     expect(latest.attachments.some((a) => a.status === "ready")).toBe(false);
     expect(latest.persistedAttachments).toHaveLength(1);
+  });
+  it("keeps an older unsent ready draft while removing only canonical submitted IDs", async () => {
+    documents = [
+      document(true, "succeeded"),
+      { ...document(true, "succeeded"), document_id: "draft", name: "draft.png", preview_path: "image-preview.png" },
+    ];
+    await render("conversation", true, true, 0, new Set(["doc"]));
+    await refresh();
+    expect(latest.attachments.map((file) => file.id)).toEqual(["draft"]);
+    expect(latest.persistedAttachments).toHaveLength(2);
+    expect(latest.persistedAttachments[1].previewPath).toBe("image-preview.png");
+    expect(latest.inventoryVerified).toBe(true);
   });
   it("keeps the persisted list's identity across renders with unchanged documents", async () => {
     documents = [document(true, "succeeded")];

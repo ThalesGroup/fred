@@ -50,6 +50,9 @@ pub struct Attachment {
     pub created_at: DateTime<Utc>,
     /// Documentary eligibility at read time, independent of capability enablement or a running turn.
     pub ready: bool,
+    /// Fixed generated image artifact present in the published generation, if any.
+    #[schema(required = true)]
+    pub preview_path: Option<String>,
     /// Latest processing attempt.
     #[sqlx(skip)]
     #[schema(required = true)]
@@ -130,7 +133,10 @@ async fn list_attachments(
     super::require_owner(&s.pool, &user.uid, space_id, session_id).await?;
     let mut attachments: Vec<Attachment> = sqlx::query_as(
         "select d.id as document_id, d.name, d.mime, d.size, d.created_at,
-         (g.id is not null and d.retrievable and not d.retrievable_pending) as ready
+         (g.id is not null and d.retrievable and not d.retrievable_pending) as ready,
+         (select a.path from artifact a where a.generation_id = g.id
+          and a.path in ('image-preview.png', 'image-preview.jpg')
+          order by a.path desc limit 1) as preview_path
          from document_current d left join generation g on g.id = d.published_generation
          where d.session_id = $1 and d.space_id = $2 and d.purpose = 'source' and d.deletion_id is null
          order by d.created_at, d.id",

@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 from dataclasses import dataclass, field
 from enum import Enum
 
@@ -17,6 +18,165 @@ _REDACTED = "<redacted>"
 _MAX_NODES = 8_192
 _MAX_ANNOTATIONS = 512
 type JsonPath = tuple[str | int, ...]
+
+
+# Wire serializers emit OpenAI/Mistral data URLs, Anthropic media_type/data
+# and Gemini inlineData (whose data precedes mimeType). Also cover JSON quoted
+# inside provider errors. Only the bounded prefix is retained across chunks.
+_IMAGE_PREFIX = re.compile(
+    rb"data:image/[a-zA-Z0-9.+-]{1,64};base64,"
+    rb'|\\?"media_type\\?"\s*:\s*\\?"image/[a-zA-Z0-9.+-]{1,64}\\?"\s*,\s*\\?"data\\?"\s*:\s*\\?"'
+    rb'|\\?"inline_?[dD]ata\\?"\s*:\s*\{[^{}]{0,256}?\\?"data\\?"\s*:\s*\\?"'
+)
+_PIXEL_CHARACTERS = bytes.maketrans(
+    b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/=",  # pragma: allowlist secret - public base64 alphabet
+    b"*" * 65,
+)
+
+
+_TEXT_FIELD = re.compile(
+    rb'"(content|text|delta|thinking|reasoning|reasoning_content)"\s*:\s*"'
+)
+_MISTRAL_THINKING_TEXT = re.compile(rb'"thinking"\s*:\s*\[\s*\{[^{}]*\Z')
+_STREAM_INDEX = re.compile(rb'"index"\s*:\s*([0-9]{1,6})')
+_URI_PREFIX = re.compile(rb"data:image\\?/[a-zA-Z0-9.+-]{1,64};base64,")
+_PIXEL_END = re.compile(rb"[^A-Za-z0-9+/=\\]|\\(?!/|$)")
+
+
+def _mask_pixels(wire: bytes, start: int, end: int) -> bytes:
+    masked = bytearray(wire[start:end].translate(_PIXEL_CHARACTERS))
+    # \/ becomes \\: two bytes, valid JSON, no surviving base64 slash.
+    for match in re.compile(rb"\\/").finditer(wire, max(0, start - 1), end):
+        before = match.start()
+        while before > 0 and wire[before - 1] == 92:
+            before -= 1
+        if match.end() > start and (match.start() - before) % 2 == 0:
+            masked[match.end() - start - 1] = 92
+    return bytes(masked)
+
+
+@dataclass
+class _TextPixels:
+    tail: bytes = b""
+    pixels: bool = False
+    redacted: bool = False
+
+    def feed(self, data: bytes) -> bytes:
+        wire = self.tail + data
+        start = len(self.tail)
+        result = bytearray(data)
+        offset = (
+            max(0, start - 1) if self.pixels and self.tail.endswith(b"\\") else start
+        )
+        if not self.pixels:
+            offset = 0
+        while offset < len(wire):
+            if not self.pixels:
+                match = _URI_PREFIX.search(wire, offset)
+                if match is None:
+                    break
+                offset = match.end()
+                self.pixels = True
+            end = _PIXEL_END.search(wire, offset)
+            stop = end.start() if end else len(wire)
+            begin = max(start, offset)
+            if stop > begin:
+                result[begin - start : stop - start] = _mask_pixels(wire, begin, stop)
+                self.redacted = True
+            self.pixels = end is None
+            offset = stop + 1
+        self.tail = wire[-96:]
+        return bytes(result)
+
+
+@dataclass
+class ImagePayloadMask:
+    """Mask inline pixels before storage, retaining JSON syntax and byte offsets."""
+
+    tail: bytes = b""
+    in_pixels: bool = False
+    redacted: bool = False
+    text_states: dict[tuple[str, bytes, int], _TextPixels] = field(default_factory=dict)
+    active_text: tuple[str, bytes, int] | None = None
+
+    def _stream_text(
+        self, wire: bytes, start: int, result: bytearray, stream: str
+    ) -> None:
+        offset = start if self.active_text is not None else 0
+        while offset < len(wire):
+            if self.active_text is None:
+                match = _TEXT_FIELD.search(wire, offset)
+                if match is None:
+                    break
+                offset = match.end()
+                # Current serializers place choice/block index before its delta.
+                frame = wire[wire.rfind(b"\n", 0, match.start()) + 1 : match.start()]
+                name = match[1]
+                # Mistral's thinking array contains its own typed text block.
+                if name == b"text" and _MISTRAL_THINKING_TEXT.search(frame):
+                    name = b"thinking"
+                delta = frame.rfind(b'"delta"')
+                if delta >= 0:
+                    frame = frame[:delta]
+                indices = list(_STREAM_INDEX.finditer(frame))
+                index = min(int(indices[-1][1]), 32) if indices else 0
+                self.active_text = (stream, name, index)
+            end = wire.find(b'"', offset)
+            while end >= 0:
+                before = end
+                while before > 0 and wire[before - 1] == 92:
+                    before -= 1
+                if (end - before) % 2 == 0:
+                    break
+                end = wire.find(b'"', end + 1)
+            stop = end if end >= 0 else len(wire)
+            begin = max(start, offset)
+            if stop > begin:
+                state = self.text_states.setdefault(self.active_text, _TextPixels())
+                if self.active_text[2] == 32:
+                    # Bound state even for an abnormal number of model choices.
+                    result[begin:stop] = _mask_pixels(wire, begin, stop)
+                    self.redacted = True
+                else:
+                    result[begin:stop] = state.feed(wire[begin:stop])
+                    self.redacted |= state.redacted
+            if end < 0:
+                break
+            self.active_text = None
+            offset = end + 1
+
+    def feed(self, data: bytes, *, stream: str | None = None) -> bytes:
+        prefix_size = len(self.tail)
+        wire = self.tail + data
+        result = bytearray(wire)
+        if stream is not None:
+            # Keep each text field/choice separate from reasoning and status.
+            self._stream_text(wire, prefix_size, result, stream)
+        offset = (
+            max(0, prefix_size - 1)
+            if self.in_pixels and self.tail.endswith(b"\\")
+            else prefix_size
+        )
+        if not self.in_pixels:
+            offset = 0
+        while offset < len(wire):
+            if not self.in_pixels:
+                match = _IMAGE_PREFIX.search(wire, offset)
+                if match is None:
+                    break
+                offset = match.end()
+                self.in_pixels = True
+            end = _PIXEL_END.search(wire, offset)
+            stop = end.start() if end else len(wire)
+            start = max(prefix_size, offset)
+            if stop > start:
+                result[start:stop] = _mask_pixels(wire, start, stop)
+                self.redacted = True
+            self.in_pixels = end is None
+            offset = stop + 1
+        masked = bytes(result)
+        self.tail = wire[-512:]
+        return masked[prefix_size:]
 
 
 class Leaf(Enum):
