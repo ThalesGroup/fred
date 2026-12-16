@@ -44,6 +44,11 @@ async def test_workflow_imports_under_temporal_sandbox() -> None:
     )
 
 
+@pytest.fixture(autouse=True)
+def current_workflow(monkeypatch):
+    monkeypatch.setattr(workflow, "patched", lambda _: True)
+
+
 @pytest.mark.asyncio
 async def test_parallel_workflow_runs_one_activity_per_asset(
     monkeypatch: pytest.MonkeyPatch,
@@ -138,6 +143,7 @@ async def test_parallel_workflow_retries_only_failed_asset(
 async def test_parallel_cleanup_waits_for_sibling_cancellation(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    monkeypatch.setattr(workflow, "patched", lambda _: False)
     sibling_started = asyncio.Event()
     sibling_stopped = asyncio.Event()
     cleaned = False
@@ -592,13 +598,17 @@ async def test_temporal_policy_failure_is_terminal_and_identifies_asset(monkeypa
     blocked = BlockedAsset(
         asset_id=uuid4(), notice=ContentNotice(kind="output_filtered")
     )
+    second = BlockedAsset(asset_id=uuid4(), notice=ContentNotice(kind="prompt_blocked"))
     calls = []
     failures = []
 
     async def prepare(job, attempt, index, token):
         calls.append(index)
         if index == 1:
+            await asyncio.sleep(0)
             raise AssetPolicyBlocked(blocked)
+        if index == 4:
+            raise AssetPolicyBlocked(second)
         return "ok"
 
     async def fail(job, attempt, token, detail):
@@ -616,7 +626,7 @@ async def test_temporal_policy_failure_is_terminal_and_identifies_asset(monkeypa
 
     async def execute(name, *, args, **options):
         if name == "plan_capability_preparation":
-            return True, 2, 3
+            return True, 5, 3
         if name == "begin_parallel_preparation":
             return True
         if name == "prepare_capability_asset":
@@ -633,5 +643,5 @@ async def test_temporal_policy_failure_is_terminal_and_identifies_asset(monkeypa
 
     monkeypatch.setattr(workflow, "execute_activity", execute)
     await CapabilityPreparationWorkflow().run("prep", "token")
-    assert calls == [0, 1]
-    assert failures == [blocked]
+    assert calls == list(range(5))
+    assert failures == [[blocked, second]]

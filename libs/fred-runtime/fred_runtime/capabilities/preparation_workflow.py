@@ -49,8 +49,10 @@ class CapabilityPreparationWorkflow:
         )
         if not ready:
             return
+        # Histories predating this patch cancelled siblings on the first failure.
+        collect_all = workflow.patched("collect-all-template-blocks")
+        results = []
         try:
-            references = []
             for offset in range(0, asset_count, 4):
                 tasks = [
                     asyncio.ensure_future(
@@ -66,21 +68,36 @@ class CapabilityPreparationWorkflow:
                     for index in range(offset, min(offset + 4, asset_count))
                 ]
                 try:
-                    references.extend(await asyncio.gather(*tasks))
+                    results.extend(
+                        await asyncio.gather(*tasks, return_exceptions=collect_all)
+                    )
                 except Exception:
                     for task in tasks:
                         task.cancel()
                     await asyncio.gather(*tasks, return_exceptions=True)
                     raise
         except Exception as exc:
-            cause = exc.__cause__
-            failure_args = [preparation_id, attempt, worker_token]
-            if (
-                isinstance(cause, ApplicationError)
-                and cause.type == "content_policy_blocked"
-                and cause.details
-            ):
-                failure_args.append(cause.details[0])
+            results.append(exc)
+
+        failures = [result for result in results if isinstance(result, BaseException)]
+        if failures:
+            blocked = []
+            for failure in failures:
+                cause = failure.__cause__
+                if (
+                    isinstance(cause, ApplicationError)
+                    and cause.type == "content_policy_blocked"
+                    and cause.details
+                    and isinstance(cause.details[0], str)
+                ):
+                    blocked.append(cause.details[0])
+            failure_args: list[str | int | list[str]] = [
+                preparation_id,
+                attempt,
+                worker_token,
+            ]
+            if blocked:
+                failure_args.append(blocked[0] if len(blocked) == 1 else blocked)
             await workflow.execute_activity(
                 "cleanup_parallel_preparation",
                 args=[preparation_id, attempt],
@@ -94,7 +111,7 @@ class CapabilityPreparationWorkflow:
         else:
             await workflow.execute_activity(
                 "complete_parallel_preparation",
-                args=[preparation_id, attempt, references, worker_token],
+                args=[preparation_id, attempt, results, worker_token],
                 start_to_close_timeout=timedelta(minutes=2),
                 retry_policy=RetryPolicy(maximum_attempts=3),
             )

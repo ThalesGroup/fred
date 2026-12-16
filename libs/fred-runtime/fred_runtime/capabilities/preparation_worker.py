@@ -129,13 +129,17 @@ class CapabilityPreparationActivities:
         preparation_id: str,
         attempt: int,
         worker_token: str,
-        blocked: str | None = None,
+        blocked: str | list[str] | None = None,
     ) -> None:
+        # Single-file histories carry the decision directly.
+        decisions = [blocked] if isinstance(blocked, str) else blocked
         await self._service.fail_parallel_preparation(
             preparation_id,
             attempt,
             worker_token,
-            BlockedAsset.model_validate_json(blocked) if blocked else None,
+            [BlockedAsset.model_validate_json(item) for item in decisions]
+            if decisions
+            else None,
         )
 
     @activity.defn(name="prepare_capability")

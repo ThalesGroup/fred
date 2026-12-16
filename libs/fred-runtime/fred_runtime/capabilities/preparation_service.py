@@ -12,7 +12,7 @@ from uuid import UUID
 
 import httpx
 from fred_core.filesystem.structures import BaseFilesystem
-from fred_core.model.policy_decision import BlockedAsset
+from fred_core.model.policy_decision import BlockedAsset, blocked_asset_detail
 from fred_sdk.contracts.capability.preparation import (
     PreparationAsset,
     PreparationContext,
@@ -245,7 +245,7 @@ class PreparationService:
             )
             return result.reference
         except TextPolicyBlocked as exc:
-            # Both executors clean the entire failed attempt after sibling cancellation.
+            # Both executors clean the entire failed attempt once sibling analyses finish.
             raise AssetPolicyBlocked(
                 BlockedAsset(
                     asset_id=asset.asset_id,
@@ -315,7 +315,7 @@ class PreparationService:
         preparation_id: str,
         attempt: int,
         worker_token: str,
-        blocked: BlockedAsset | None = None,
+        blocked: list[BlockedAsset] | None = None,
     ) -> httpx.Response | None:
         """Return the publication receipt, or None for a stale attempt."""
         work = await self.get_work(preparation_id, worker_token)
@@ -327,8 +327,10 @@ class PreparationService:
                 "input_revision": work.input_revision,
                 "attempt": attempt,
                 "state": "failed",
-                "error_code": blocked.notice.code if blocked else "preparation_failed",
-                "error_detail": blocked.model_dump_json() if blocked else None,
+                "error_code": blocked[0].notice.code
+                if blocked
+                else "preparation_failed",
+                "error_detail": blocked_asset_detail(blocked) if blocked else None,
             },
             headers={"X-Preparation-Token": worker_token},
         )

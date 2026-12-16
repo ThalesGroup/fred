@@ -14,7 +14,6 @@ from uuid import UUID
 import httpx
 from fastapi import APIRouter, FastAPI, Header, HTTPException, Request, Response
 from fred_core.conversation_trace import is_local_trace_request
-from fred_core.model.diagnostics import exception_chain
 from fred_core.scheduler import SchedulerBackend, resolve_scheduler_backend
 from fred_core.security.fork_workload import loopback_service
 
@@ -54,38 +53,37 @@ async def run_in_process(
         ):
             return False
 
-        # The input contract bounds the number of assets. Wait for sibling
-        # cancellation before cleanup and preserve input order on success.
-        try:
-            async with asyncio.TaskGroup() as group:
-                tasks = [
-                    group.create_task(
-                        service.prepare_capability_asset(
-                            preparation_id, attempt, index, worker_token
-                        )
-                    )
-                    for index in range(len(work.assets))
-                ]
-            await service.complete_parallel_preparation(
-                preparation_id, attempt, [task.result() for task in tasks], worker_token
-            )
-        except Exception as exc:
-            chain, _ = exception_chain(exc)
-            blocked = next(
-                (
-                    error.blocked
-                    for error in chain
-                    if isinstance(error, AssetPolicyBlocked)
-                ),
-                None,
-            )
-            # Publication may have committed even if the response was lost.
-            # Only an accepted failure proves the files are safe to remove.
-            failure = await service.fail_parallel_preparation(
-                preparation_id, attempt, worker_token, blocked
-            )
-            if failure is not None and failure.json()["accepted"] is True:
-                await service.cleanup_parallel_preparation(preparation_id, attempt)
+        # Wait for the whole bounded library and preserve input order.
+        results = await asyncio.gather(
+            *(
+                service.prepare_capability_asset(
+                    preparation_id, attempt, index, worker_token
+                )
+                for index in range(len(work.assets))
+            ),
+            return_exceptions=True,
+        )
+        references = [result for result in results if isinstance(result, str)]
+        blocked = [
+            result.blocked
+            for result in results
+            if isinstance(result, AssetPolicyBlocked)
+        ]
+        if len(references) == len(results):
+            try:
+                await service.complete_parallel_preparation(
+                    preparation_id, attempt, references, worker_token
+                )
+                return True
+            except Exception:
+                logger.warning("Preparation combination failed", exc_info=True)
+        # Publication may have committed even if the response was lost.
+        # Only an accepted failure proves the files are safe to remove.
+        failure = await service.fail_parallel_preparation(
+            preparation_id, attempt, worker_token, blocked or None
+        )
+        if failure is not None and failure.json()["accepted"] is True:
+            await service.cleanup_parallel_preparation(preparation_id, attempt)
     return True
 
 

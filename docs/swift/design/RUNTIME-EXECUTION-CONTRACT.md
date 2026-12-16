@@ -717,8 +717,12 @@ rows retain their original category until they have a trusted policy marker.
 messages for managed chat and Knowledge Flow text completion. The runtime
 adds chat context for ReAct, native Deep and Graph. Knowledge Flow returns
 HTTP 422 with a structured `ModelPolicyDecision` in `detail` for confirmed
-decisions. Workers stop automatic retries for that asset and carry its ID
-to failure publication in both local and Temporal execution. Recognized refusals require a provider-owned structured marker.
+decisions. Workers stop automatic retries for each blocked asset. Local and
+Temporal preparation wait for every template and report all confirmed blocks
+in upload order, even when a sibling exhausts its transient retries. Temporal
+runs at most four analyses per batch and replays older histories with their
+original cancellation behavior. Failed libraries publish no partial result.
+Recognized refusals require a provider-owned structured marker.
 Generic HTTP failures, token limits, and annotation-only filter results follow
 their existing paths. A blocked turn has no assistant-final history row.
 The browser removes provisional assistant output on receipt. Provider-side

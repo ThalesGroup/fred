@@ -133,6 +133,8 @@ async def test_memory_library_preserves_order_and_cleans_only_failed_attempts(
             path = context.artifacts.prefix + asset.sha256
             await context.artifacts.write(path, data)
             second_ready.set()
+            if failure == "policy":
+                await context.text.complete("role", data.decode())
             return PreparationResult(reference=path)
 
         async def combine_preparations(self, context, results):
@@ -183,11 +185,13 @@ async def test_memory_library_preserves_order_and_cleans_only_failed_attempts(
     assert len(published) == 1
     assert rejected_failure == (failure == "ack")
     if failure == "policy":
-        assert model_calls == ["first"]
+        assert sorted(model_calls) == ["first", "second"]
         assert published[0]["error_code"] == "content_policy_blocked"
         detail = json.loads(published[0]["error_detail"])
-        assert detail["asset_id"] == str(work.assets[0].asset_id)
-        assert detail["reason"] == "thales_data_protection"
+        assert [item["asset_id"] for item in detail] == [
+            str(a.asset_id) for a in work.assets
+        ]
+        assert all(item["reason"] == "thales_data_protection" for item in detail)
     if failure in ("asset", "combine", "policy"):
         assert published[0]["state"] == "failed"
         assert not folder.exists()
