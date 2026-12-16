@@ -41,7 +41,8 @@ How to use:
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
+from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass
 from typing import Any
 
@@ -63,6 +64,7 @@ from fred_sdk.contracts.runtime import RuntimeServices
 from langchain.agents.middleware import AgentMiddleware
 from langchain_core.tools import BaseTool
 from pydantic import BaseModel, ValidationError
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from fred_runtime.runtime_support.tool_approval import CapabilityHitlBinding
 
@@ -282,6 +284,8 @@ def build_capability_contexts(
     identity: CapabilityIdentity,
     services: RuntimeServices,
     author: KeycloakUser | None = None,
+    exchange_id: str | None = None,
+    turn_writing: Callable[[], AbstractAsyncContextManager[AsyncSession]] | None = None,
     turn_options: Mapping[str, Mapping[str, Any]] | None = None,
     team_settings: Mapping[str, Mapping[str, Any]] | None = None,
 ) -> dict[str, CapabilityContext[Any, Any]]:
@@ -320,6 +324,8 @@ def build_capability_contexts(
             identity=identity,
             services=services,
             author=author,
+            exchange_id=exchange_id,
+            turn_writing=turn_writing,
             config=config,
             turn_options=options.get(cap_id),
             team_settings=settings.get(cap_id),
@@ -333,6 +339,8 @@ def build_capability_context(
     identity: CapabilityIdentity,
     services: RuntimeServices,
     author: KeycloakUser | None = None,
+    exchange_id: str | None = None,
+    turn_writing: Callable[[], AbstractAsyncContextManager[AsyncSession]] | None = None,
     config: BaseModel | Mapping[str, Any] | None = None,
     turn_options: BaseModel | Mapping[str, Any] | None = None,
     team_settings: BaseModel | Mapping[str, Any] | None = None,
@@ -354,6 +362,8 @@ def build_capability_context(
         team_settings=_validated_slice(capability.TeamSettingsModel, team_settings),
         services=services,
         author=author,
+        exchange_id=exchange_id,
+        turn_writing=turn_writing,
     )
 
 

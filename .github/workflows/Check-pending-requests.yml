@@ -189,6 +189,8 @@ jobs:
               - 'libs/capabilities/fred-capability-html-artifact/**'
             spreadsheet:
               - 'libs/capabilities/fred-capability-spreadsheet/**'
+            technical-diagram:
+              - 'libs/capabilities/fred-capability-technical-diagram/**'
             documents:
               - 'libs/capabilities/fred-capability-documents/**'
             document-access:
@@ -258,11 +260,13 @@ jobs:
             {"name": "fred-runtime", "directory": "libs/fred-runtime", "needs-pandoc": false, "integration-target": "",
              "triggers": ["fred-runtime", "fred-sdk", "fred-core", "fred-pod"]},
             {"name": "fred-agents", "directory": "apps/fred-agents", "needs-pandoc": false, "integration-target": "",
-             "triggers": ["fred-agents", "html-artifact", "spreadsheet", "documents", "document-access", "ppt-filler", "memory", "team-wiki", "word-template", "writable-document", "fred-runtime", "fred-sdk", "fred-core", "fred-pod"]},
+             "triggers": ["fred-agents", "html-artifact", "spreadsheet", "technical-diagram", "documents", "document-access", "ppt-filler", "memory", "team-wiki", "word-template", "writable-document", "fred-runtime", "fred-sdk", "fred-core", "fred-pod"]},
             {"name": "fred-capability-html-artifact", "directory": "libs/capabilities/fred-capability-html-artifact", "needs-pandoc": false, "integration-target": "",
              "triggers": ["html-artifact", "fred-runtime", "fred-sdk", "fred-core", "fred-pod"]},
             {"name": "fred-capability-spreadsheet", "directory": "libs/capabilities/fred-capability-spreadsheet", "needs-pandoc": false, "integration-target": "",
              "triggers": ["spreadsheet", "fred-runtime", "fred-sdk", "fred-core", "fred-pod"]},
+            {"name": "fred-capability-technical-diagram", "directory": "libs/capabilities/fred-capability-technical-diagram", "needs-pandoc": false, "integration-target": "",
+             "triggers": ["technical-diagram", "fred-runtime", "fred-sdk", "fred-core", "fred-pod"]},
             {"name": "fred-capability-documents", "directory": "libs/capabilities/fred-capability-documents", "needs-pandoc": false, "integration-target": "",
              "triggers": ["documents", "fred-runtime", "fred-sdk", "fred-core", "fred-pod"]},
             {"name": "fred-capability-document-access", "directory": "libs/capabilities/fred-capability-document-access", "needs-pandoc": false, "integration-target": "",
@@ -385,6 +389,13 @@ jobs:
         env:
           UV: uv
           PROTOC: /usr/bin/protoc
+
+      - name: Verify native diagram runtime integration
+        if: matrix.name == 'fred-agents'
+        working-directory: apps/fred-agents
+        run: |
+          uv run --no-sync python -c "import fred_capability_technical_diagram"
+          uv run --no-sync pytest ../../libs/fred-runtime/tests/test_diagram_resume.py -m 'not integration' --disable-socket --allow-unix-socket
 
       - name: Verify API dependency boundary
         if: matrix.name == 'knowledge-flow-backend'

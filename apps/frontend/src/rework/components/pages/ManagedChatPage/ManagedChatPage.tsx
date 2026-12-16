@@ -1,5 +1,3 @@
-import { documentReadTraceSteps } from "@rework/utils/toolDetailProjection";
-import Button from "@shared/atoms/Button/Button";
 // Copyright Thales 2026
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
@@ -14,6 +12,13 @@ import Button from "@shared/atoms/Button/Button";
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import {
+  DIAGRAM_CAPABILITY,
+  DiagramHistoryUrlContext,
+  diagramPart,
+} from "../../../features/capabilities/technical_diagram/diagramState";
+import { documentReadTraceSteps } from "@rework/utils/toolDetailProjection";
+import Button from "@shared/atoms/Button/Button";
 import {
   type DocumentLibrarySelection,
   DOCUMENT_SELECTION_SUPPORTED,
@@ -272,6 +277,11 @@ function ManagedChatContent({
   const isAdmin =
     space.kind === "personal" || space.roles.some((role) => role === "owner" || role === "organization_admin");
   const chat = useManagedChat({ teamId, spaceId: space.id, agentInstanceId });
+  const panelCapabilityIds =
+    !chat.capabilityIds.includes(DIAGRAM_CAPABILITY) &&
+    chat.threadMessages.some((message) => message.uiParts?.some(diagramPart))
+      ? [...chat.capabilityIds, DIAGRAM_CAPABILITY]
+      : chat.capabilityIds;
   // The panel shows the levels that have a context; the chain also names empty ones.
   const contextQuery = useGetSpaceContextChainQuery({ spaceId: space.id }, { refetchOnMountOrArgChange: true });
   const contextChain = contextQuery.currentData ?? NO_CONTEXTS;
@@ -1237,385 +1247,387 @@ function ManagedChatContent({
     );
 
   return (
-    <TraceDrawerProvider value={traceDrawerApi}>
-      <div
-        className={styles.page}
-        data-shell-inset="none"
-        data-shell-card="none"
-        onDragEnter={handleDragOver}
-        onDragOver={handleDragOver}
-        onDragLeave={(event) => {
-          if (!allowChatAttachments) return;
-          if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
-          setDragActive(false);
-        }}
-        onDrop={handleDrop}
-      >
-        <input
-          ref={fileInputRef}
-          type="file"
-          multiple
-          hidden
-          onChange={(event) => {
-            handleFilesSelected(event.currentTarget.files);
-            event.currentTarget.value = "";
+    <DiagramHistoryUrlContext.Provider value={chat.diagramHistoryUrl}>
+      <TraceDrawerProvider value={traceDrawerApi}>
+        <div
+          className={styles.page}
+          data-shell-inset="none"
+          data-shell-card="none"
+          onDragEnter={handleDragOver}
+          onDragOver={handleDragOver}
+          onDragLeave={(event) => {
+            if (!allowChatAttachments) return;
+            if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
+            setDragActive(false);
           }}
-        />
-        {/* Chat body — a row of [ chat card ][ viewer card ]. */}
-        <div className={styles.pageBody}>
-          <div className={styles.leftStack} ref={chatColumnRef}>
-            {/* Conversation header, inside the chat card. On a new conversation it only
+          onDrop={handleDrop}
+        >
+          <input
+            ref={fileInputRef}
+            type="file"
+            multiple
+            hidden
+            onChange={(event) => {
+              handleFilesSelected(event.currentTarget.files);
+              event.currentTarget.value = "";
+            }}
+          />
+          {/* Chat body — a row of [ chat card ][ viewer card ]. */}
+          <div className={styles.pageBody}>
+            <div className={styles.leftStack} ref={chatColumnRef}>
+              {/* Conversation header, inside the chat card. On a new conversation it only
                 holds the panel toggle: the welcome block names the agent. */}
-            <div className={styles.topBar}>
-              <div className={styles.topBarInner}>
-                <ChatNavPanelToggle />
-                {!(isInitialState && chat.sessionId == null) && (
-                  <>
-                    <div className={styles.topBarTitle}>
-                      {chat.isReadOnly ? (
-                        <Tooltip
-                          text={`${chat.agentDisplayName} - ${t("chatbot.deletedAgentTooltip", { agentsNicknameSingular })}`}
-                        >
-                          <span
-                            className={`${styles.topBarAgentName} ${styles.deletedAgent}`}
-                            data-agent-deleted="true"
-                            tabIndex={0}
-                            aria-label={`${chat.agentDisplayName} - ${t("chatbot.deletedAgentTooltip", { agentsNicknameSingular })}`}
+              <div className={styles.topBar}>
+                <div className={styles.topBarInner}>
+                  <ChatNavPanelToggle />
+                  {!(isInitialState && chat.sessionId == null) && (
+                    <>
+                      <div className={styles.topBarTitle}>
+                        {chat.isReadOnly ? (
+                          <Tooltip
+                            text={`${chat.agentDisplayName} - ${t("chatbot.deletedAgentTooltip", { agentsNicknameSingular })}`}
                           >
-                            <Chip size="large" leading={agentChipIcon} label={chat.agentDisplayName} title="" />
-                            <span className={styles.deletedAgentSuffix}>{t("chatbot.deletedAgentSuffix")}</span>
+                            <span
+                              className={`${styles.topBarAgentName} ${styles.deletedAgent}`}
+                              data-agent-deleted="true"
+                              tabIndex={0}
+                              aria-label={`${chat.agentDisplayName} - ${t("chatbot.deletedAgentTooltip", { agentsNicknameSingular })}`}
+                            >
+                              <Chip size="large" leading={agentChipIcon} label={chat.agentDisplayName} title="" />
+                              <span className={styles.deletedAgentSuffix}>{t("chatbot.deletedAgentSuffix")}</span>
+                            </span>
+                          </Tooltip>
+                        ) : (
+                          <div className={styles.topBarAgentName}>
+                            <Chip size="large" leading={agentChipIcon} label={chat.agentDisplayName} />
+                          </div>
+                        )}
+                        {chat.sessionId && chat.sessionTitle != null && (
+                          <SessionTitleEditor
+                            key={chat.sessionId}
+                            title={chat.sessionTitle}
+                            onCommit={chat.commitTitle}
+                          />
+                        )}
+                      </div>
+                      <div className={styles.topBarRight}>
+                        {conversationTokens.total_tokens > 0 && (
+                          <span className={styles.conversationTokens}>
+                            {t("chatbot.conversationTokenUsage.total", { count: conversationTokens.total_tokens })}
                           </span>
-                        </Tooltip>
-                      ) : (
-                        <div className={styles.topBarAgentName}>
-                          <Chip size="large" leading={agentChipIcon} label={chat.agentDisplayName} />
+                        )}
+                        {chat.sessionId && (!chat.executionDisabled || chat.agentConfigurationChanged) && (
+                          <Tooltip text={t("chatbot.newConversation")}>
+                            <IconButton
+                              variant="icon"
+                              size="medium"
+                              color="on-surface-retreat"
+                              icon={{ category: "outlined", type: "add_comment" }}
+                              aria-label={t("chatbot.newConversation")}
+                              onClick={chat.startNewConversation}
+                              data-tour={TOUR_ANCHORS.chatNewConversation}
+                            />
+                          </Tooltip>
+                        )}
+                      </div>
+                    </>
+                  )}
+                </div>
+              </div>
+              {/* Conversation column — holds only the main column now. */}
+              <div className={styles.contentRow}>
+                <div className={styles.mainColumn} data-chat-main>
+                  {allowChatAttachments && dragActive && (
+                    <div className={styles.dropOverlay} aria-hidden>
+                      <div className={styles.dropOverlayContent}>
+                        <span className={styles.dropOverlayPlus}>+</span>
+                        <span className={styles.dropOverlayLabel}>{t("chatbot.dropFilesHere")}</span>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Positioning context for the outline rail, scoped to the
+                    conversation alone — anchoring it on mainColumn would centre
+                    the rail across the composer too. */}
+                  <div
+                    className={styles.conversationStage}
+                    data-tour-chat-stage
+                    data-tour-chat-busy={chat.waitResponse || chat.pendingHitl != null ? "" : undefined}
+                  >
+                    <div
+                      className={`${styles.chatArea} ${isInitialState ? styles.chatAreaInitial : ""}`}
+                      ref={scrollContainerRef}
+                      tabIndex={-1}
+                      role="region"
+                      aria-label={t("chatbot.conversationAriaLabel")}
+                    >
+                      {isInitialState ? (
+                        <div className={styles.initialStage}>
+                          <ManagedChatWelcome agent={chat.agentInstance} />
+                          {conversationNotice}
+                          <div className={styles.initialComposer} data-tour={selectedPromptAnchor}>
+                            {composerArea}
+                            <div className={styles.aiDisclaimer}>{t("chatbot.aiDisclaimer")}</div>
+                            <StarterPromptTiles
+                              prompts={chat.agentInstance?.starter_prompts}
+                              onPick={insertStarterPrompt}
+                              disabled={chat.executionDisabled}
+                            />
+                          </div>
                         </div>
-                      )}
-                      {chat.sessionId && chat.sessionTitle != null && (
-                        <SessionTitleEditor
-                          key={chat.sessionId}
-                          title={chat.sessionTitle}
-                          onCommit={chat.commitTitle}
+                      ) : (
+                        <ConversationThread
+                          traceConsentSpaceId={!chat.isReadOnly && !chat.sessionUnavailable ? space.id : undefined}
+                          readOnly={chat.executionDisabled || !chat.supportsHitl}
+                          onRetryHitlAvailability={chat.retryHitlAvailability}
+                          onRetryPendingMessage={chat.retryPendingMessage}
+                          messages={chat.threadMessages}
+                          searchMatch={searchMatch}
+                          onFork={chat.canFork ? chat.forkConversation : undefined}
+                          forkBusy={chat.forkBusy}
+                          sessionAttachments={chat.persistedAttachments}
+                          pendingHitl={chat.pendingHitl}
+                          pendingHitlTabs={chat.pendingHitlTabs}
+                          onSelectHitlTab={chat.selectHitlTab}
+                          hitlBusy={chat.resumingAgentQuestionSessionId === chat.sessionId}
+                          stagedHitlAnswer={chat.stagedHitlAnswer}
+                          canSendAllHitl={chat.canSendAllHitl}
+                          hitlTabStates={chat.hitlTabStates}
+                          onStageHitlAnswer={chat.stageHitlAnswer}
+                          onSendAllHitl={chat.handleSendAllHitl}
+                          onSkipAllHitl={chat.handleSkipAllHitl}
+                          isLoading={conversationUnresolved}
+                          emptyState={chat.fork && chat.fork.state !== "ready" ? false : undefined}
+                          isStreaming={chat.waitResponse}
+                          scrollContainerRef={scrollContainerRef}
+                          onHitlAnswer={chat.handleHitlAnswer}
+                          maxChatInputChars={chat.maxChatInputChars}
+                          hitlFreeText={chat.hitlFreeText}
+                          onHitlFreeTextChange={chat.setHitlFreeText}
+                          onOpenCommandPrompt={openCommandPrompt}
+                          onOpenSkill={openSkill}
+                          skillSummaries={commands.skillSummaries}
+                          mentionableAgents={chat.callableAgents}
                         />
                       )}
                     </div>
-                    <div className={styles.topBarRight}>
-                      {conversationTokens.total_tokens > 0 && (
-                        <span className={styles.conversationTokens}>
-                          {t("chatbot.conversationTokenUsage.total", { count: conversationTokens.total_tokens })}
-                        </span>
-                      )}
-                      {chat.sessionId && (!chat.executionDisabled || chat.agentConfigurationChanged) && (
-                        <Tooltip text={t("chatbot.newConversation")}>
-                          <IconButton
-                            variant="icon"
-                            size="medium"
-                            color="on-surface-retreat"
-                            icon={{ category: "outlined", type: "add_comment" }}
-                            aria-label={t("chatbot.newConversation")}
-                            onClick={chat.startNewConversation}
-                            data-tour={TOUR_ANCHORS.chatNewConversation}
-                          />
-                        </Tooltip>
-                      )}
-                    </div>
-                  </>
-                )}
-              </div>
-            </div>
-            {/* Conversation column — holds only the main column now. */}
-            <div className={styles.contentRow}>
-              <div className={styles.mainColumn} data-chat-main>
-                {allowChatAttachments && dragActive && (
-                  <div className={styles.dropOverlay} aria-hidden>
-                    <div className={styles.dropOverlayContent}>
-                      <span className={styles.dropOverlayPlus}>+</span>
-                      <span className={styles.dropOverlayLabel}>{t("chatbot.dropFilesHere")}</span>
-                    </div>
-                  </div>
-                )}
-
-                {/* Positioning context for the outline rail, scoped to the
-                    conversation alone — anchoring it on mainColumn would centre
-                    the rail across the composer too. */}
-                <div
-                  className={styles.conversationStage}
-                  data-tour-chat-stage
-                  data-tour-chat-busy={chat.waitResponse || chat.pendingHitl != null ? "" : undefined}
-                >
-                  <div
-                    className={`${styles.chatArea} ${isInitialState ? styles.chatAreaInitial : ""}`}
-                    ref={scrollContainerRef}
-                    tabIndex={-1}
-                    role="region"
-                    aria-label={t("chatbot.conversationAriaLabel")}
-                  >
-                    {isInitialState ? (
-                      <div className={styles.initialStage}>
-                        <ManagedChatWelcome agent={chat.agentInstance} />
-                        {conversationNotice}
-                        <div className={styles.initialComposer} data-tour={selectedPromptAnchor}>
-                          {composerArea}
-                          <div className={styles.aiDisclaimer}>{t("chatbot.aiDisclaimer")}</div>
-                          <StarterPromptTiles
-                            prompts={chat.agentInstance?.starter_prompts}
-                            onPick={insertStarterPrompt}
-                            disabled={chat.executionDisabled}
-                          />
-                        </div>
-                      </div>
-                    ) : (
-                      <ConversationThread
-                        traceConsentSpaceId={!chat.isReadOnly && !chat.sessionUnavailable ? space.id : undefined}
-                        readOnly={chat.executionDisabled || !chat.supportsHitl}
-                        onRetryHitlAvailability={chat.retryHitlAvailability}
-                        onRetryPendingMessage={chat.retryPendingMessage}
-                        messages={chat.threadMessages}
-                        searchMatch={searchMatch}
-                        onFork={chat.canFork ? chat.forkConversation : undefined}
-                        forkBusy={chat.forkBusy}
-                        sessionAttachments={chat.persistedAttachments}
-                        pendingHitl={chat.pendingHitl}
-                        pendingHitlTabs={chat.pendingHitlTabs}
-                        onSelectHitlTab={chat.selectHitlTab}
-                        hitlBusy={chat.resumingAgentQuestionSessionId === chat.sessionId}
-                        stagedHitlAnswer={chat.stagedHitlAnswer}
-                        canSendAllHitl={chat.canSendAllHitl}
-                        hitlTabStates={chat.hitlTabStates}
-                        onStageHitlAnswer={chat.stageHitlAnswer}
-                        onSendAllHitl={chat.handleSendAllHitl}
-                        onSkipAllHitl={chat.handleSkipAllHitl}
-                        isLoading={conversationUnresolved}
-                        emptyState={chat.fork && chat.fork.state !== "ready" ? false : undefined}
-                        isStreaming={chat.waitResponse}
-                        scrollContainerRef={scrollContainerRef}
-                        onHitlAnswer={chat.handleHitlAnswer}
-                        maxChatInputChars={chat.maxChatInputChars}
-                        hitlFreeText={chat.hitlFreeText}
-                        onHitlFreeTextChange={chat.setHitlFreeText}
-                        onOpenCommandPrompt={openCommandPrompt}
-                        onOpenSkill={openSkill}
-                        skillSummaries={commands.skillSummaries}
-                        mentionableAgents={chat.callableAgents}
+                    {!isInitialState && (
+                      <ConversationOutlineRail
+                        turnIds={outlineTurnIds}
+                        activeId={activeTurnId}
+                        frozen={outlineFrozen}
+                        onJump={jumpToTurn}
+                        getPreview={outlinePreview}
                       />
                     )}
                   </div>
+
+                  <span className={styles.todoStatusAnnouncement} role="status" aria-live="polite" aria-atomic="true">
+                    {todoAnnouncement}
+                  </span>
+
+                  {todoPanelSessionId && todoSnapshot && hasRemainingTodos && (
+                    <div className={styles.todoPanelSlot}>
+                      <AgentTodoPanel sessionId={todoPanelSessionId} todos={presentedTodos} />
+                    </div>
+                  )}
+
                   {!isInitialState && (
-                    <ConversationOutlineRail
-                      turnIds={outlineTurnIds}
-                      activeId={activeTurnId}
-                      frozen={outlineFrozen}
-                      onJump={jumpToTurn}
-                      getPreview={outlinePreview}
-                    />
+                    <div className={styles.inputOverlay} data-tour={selectedPromptAnchor}>
+                      {conversationNotice}
+                      {composerArea}
+                      <div className={styles.aiDisclaimer}>{t("chatbot.aiDisclaimer")}</div>
+                    </div>
                   )}
                 </div>
-
-                <span className={styles.todoStatusAnnouncement} role="status" aria-live="polite" aria-atomic="true">
-                  {todoAnnouncement}
-                </span>
-
-                {todoPanelSessionId && todoSnapshot && hasRemainingTodos && (
-                  <div className={styles.todoPanelSlot}>
-                    <AgentTodoPanel sessionId={todoPanelSessionId} todos={presentedTodos} />
-                  </div>
-                )}
-
-                {!isInitialState && (
-                  <div className={styles.inputOverlay} data-tour={selectedPromptAnchor}>
-                    {conversationNotice}
-                    {composerArea}
-                    <div className={styles.aiDisclaimer}>{t("chatbot.aiDisclaimer")}</div>
-                  </div>
-                )}
               </div>
             </div>
-          </div>
 
-          {/* Capability side-panel slot — sibling of the left stack: its push
+            {/* Capability side-panel slot — sibling of the left stack: its push
             drawer reflows the chat card, header included. */}
-          <CapabilitySidePanelHost
-            capabilityIds={chat.capabilityIds}
-            activeKey={activeCapabilityKey}
-            onActiveKeyChange={handleCapabilityPanelChange}
-          />
-
-          <SkillDetailPanel
-            open={!!previewSkillId || activePushDrawer?.kind === "skill-file"}
-            file={activePushDrawer?.kind === "skill-file" ? previewFile : undefined}
-            skillId={previewSkillId ?? ""}
-            onClose={() =>
-              setActivePushDrawer((drawer) =>
-                drawer?.kind === "skill" || drawer?.kind === "skill-file" ? null : drawer,
-              )
-            }
-            detail={skillPreview.currentData}
-            loading={skillPreview.isFetching}
-            error={!!skillPreview.error}
-            onRetry={() => void skillPreview.refetch()}
-          />
-
-          <CommandPromptPanel
-            open={activePushDrawer?.kind === "command-prompt" || promptPreviewDrawer !== null}
-            onClose={() =>
-              setActivePushDrawer((v) => (v?.kind === "command-prompt" || v?.kind === "prompt-preview" ? null : v))
-            }
-            text={
-              activePushDrawer?.kind === "command-prompt"
-                ? activePushDrawer.text
-                : (promptPreview.currentData?.text ?? "")
-            }
-            command={
-              activePushDrawer?.kind === "command-prompt"
-                ? activePushDrawer.command
-                : (promptPreviewDrawer?.command ?? null)
-            }
-            promptName={
-              activePushDrawer?.kind === "command-prompt"
-                ? activePushDrawer.promptName
-                : (promptPreviewDrawer?.promptName ?? null)
-            }
-            status={promptPreviewStatus}
-          />
-
-          <BusinessContextPanel
-            open={activePushDrawer?.kind === "business-context"}
-            onClose={() => setActivePushDrawer((v) => (v?.kind === "business-context" ? null : v))}
-            sections={businessContexts}
-          />
-          {chat.capabilityIds.includes(MEMORY_CAPABILITY_ID) && (
-            <MemoryPanel
-              key={chat.sessionId}
-              draftAgentSpaceId={!chat.sessionId ? chat.agentInstance?.space_id : undefined}
-              open={activePushDrawer?.kind === "memory"}
-              onClose={() => setActivePushDrawer((v) => (v?.kind === "memory" ? null : v))}
+            <CapabilitySidePanelHost
+              capabilityIds={panelCapabilityIds}
+              activeKey={activeCapabilityKey}
+              onActiveKeyChange={handleCapabilityPanelChange}
             />
-          )}
 
-          <FullReasoningPanel
-            open={activePushDrawer?.kind === "full-reasoning"}
-            onClose={() => setActivePushDrawer((v) => (v?.kind === "full-reasoning" ? null : v))}
-            messages={chat.messages}
-          />
-
-          {/* Mounted from the first delegated conversation opened in this chat. */}
-          {lastDelegation.current && (
-            <DelegatedConversationPanel
-              open={activePushDrawer?.kind === "delegation"}
-              onClose={() => setActivePushDrawer((v) => (v?.kind === "delegation" ? null : v))}
-              spaceId={space.id}
-              childSessionId={lastDelegation.current.childSessionId}
-              agentName={lastDelegation.current.agentName}
-              callerName={chat.agentDisplayName}
-            />
-          )}
-
-          {(isAdmin || (!chat.isReadOnly && !chat.sessionUnavailable)) && (
-            <DebugRawDrawer
-              open={activePushDrawer?.kind === "debug"}
-              onClose={() => setActivePushDrawer((v) => (v?.kind === "debug" ? null : v))}
-              messages={chat.messages}
-              showRaw={isAdmin}
-              sharing={
-                !chat.isReadOnly && !chat.sessionUnavailable && chat.sessionId ? (
-                  <TraceConsentControls
-                    key={`${space.id}:${chat.sessionId}`}
-                    spaceId={space.id}
-                    sessionId={chat.sessionId}
-                    turnPending={chat.waitResponse}
-                  />
-                ) : undefined
+            <SkillDetailPanel
+              open={!!previewSkillId || activePushDrawer?.kind === "skill-file"}
+              file={activePushDrawer?.kind === "skill-file" ? previewFile : undefined}
+              skillId={previewSkillId ?? ""}
+              onClose={() =>
+                setActivePushDrawer((drawer) =>
+                  drawer?.kind === "skill" || drawer?.kind === "skill-file" ? null : drawer,
+                )
               }
+              detail={skillPreview.currentData}
+              loading={skillPreview.isFetching}
+              error={!!skillPreview.error}
+              onRetry={() => void skillPreview.refetch()}
             />
-          )}
 
-          <PromptSelectionChatPanel
-            open={!chat.executionDisabled && activePushDrawer?.kind === "prompt-library"}
-            onClose={() => setActivePushDrawer((v) => (v?.kind === "prompt-library" ? null : v))}
-            teamId={teamId}
-            personalTeamId={personalSpaceId}
-            isPersonalChat={isPersonalTeam}
-            onInsert={insertContextPrompt}
-          />
+            <CommandPromptPanel
+              open={activePushDrawer?.kind === "command-prompt" || promptPreviewDrawer !== null}
+              onClose={() =>
+                setActivePushDrawer((v) => (v?.kind === "command-prompt" || v?.kind === "prompt-preview" ? null : v))
+              }
+              text={
+                activePushDrawer?.kind === "command-prompt"
+                  ? activePushDrawer.text
+                  : (promptPreview.currentData?.text ?? "")
+              }
+              command={
+                activePushDrawer?.kind === "command-prompt"
+                  ? activePushDrawer.command
+                  : (promptPreviewDrawer?.command ?? null)
+              }
+              promptName={
+                activePushDrawer?.kind === "command-prompt"
+                  ? activePushDrawer.promptName
+                  : (promptPreviewDrawer?.promptName ?? null)
+              }
+              status={promptPreviewStatus}
+            />
 
-          <SessionAttachmentsDrawer
-            key={`${space.id}:${chat.sessionId}`}
-            open={attachmentsDrawerOpen}
-            onClose={() => setActivePushDrawer((v) => (v?.kind === "attachments" ? null : v))}
-            readOnly={chat.executionDisabled}
-            capabilityIds={chat.capabilityIds}
-            attachments={chat.persistedAttachments}
-            files={conversationFiles.files}
-            workspaceFiles={conversationFiles.workspaceFiles}
-            workspaceFilesUrl={chat.workspaceFilesUrl}
-            workspaceError={conversationFiles.workspaceError}
-            workspaceLoading={conversationFiles.workspaceLoading}
-            spaceId={space.id}
-            spaceName={space.name}
-            wikiUrl={`/team/${teamId}/wiki`}
-            onFileCount={receiveFileCount}
-            sessionId={chat.sessionId ?? ""}
-            filesError={conversationFiles.error}
-            attachmentsError={chat.attachmentListError}
-            onRetryFiles={() => void refreshFiles()}
-            onRetryAttachments={() => void chat.refreshAttachments()}
-            filesLoading={conversationFiles.isFetching}
-            isLoading={chat.isHydratingAttachments}
-            onDelete={chat.deletePersistedAttachment}
-            onDeleteFile={conversationFiles.removeFile}
-            onDeleteWorkspaceFile={conversationFiles.removeWorkspaceFile}
-          />
+            <BusinessContextPanel
+              open={activePushDrawer?.kind === "business-context"}
+              onClose={() => setActivePushDrawer((v) => (v?.kind === "business-context" ? null : v))}
+              sections={businessContexts}
+            />
+            {chat.capabilityIds.includes(MEMORY_CAPABILITY_ID) && (
+              <MemoryPanel
+                key={chat.sessionId}
+                draftAgentSpaceId={!chat.sessionId ? chat.agentInstance?.space_id : undefined}
+                open={activePushDrawer?.kind === "memory"}
+                onClose={() => setActivePushDrawer((v) => (v?.kind === "memory" ? null : v))}
+              />
+            )}
 
-          {/* Document-scope side panel (#2259) — opened from the tune menu's
+            <FullReasoningPanel
+              open={activePushDrawer?.kind === "full-reasoning"}
+              onClose={() => setActivePushDrawer((v) => (v?.kind === "full-reasoning" ? null : v))}
+              messages={chat.messages}
+            />
+
+            {/* Mounted from the first delegated conversation opened in this chat. */}
+            {lastDelegation.current && (
+              <DelegatedConversationPanel
+                open={activePushDrawer?.kind === "delegation"}
+                onClose={() => setActivePushDrawer((v) => (v?.kind === "delegation" ? null : v))}
+                spaceId={space.id}
+                childSessionId={lastDelegation.current.childSessionId}
+                agentName={lastDelegation.current.agentName}
+                callerName={chat.agentDisplayName}
+              />
+            )}
+
+            {(isAdmin || (!chat.isReadOnly && !chat.sessionUnavailable)) && (
+              <DebugRawDrawer
+                open={activePushDrawer?.kind === "debug"}
+                onClose={() => setActivePushDrawer((v) => (v?.kind === "debug" ? null : v))}
+                messages={chat.messages}
+                showRaw={isAdmin}
+                sharing={
+                  !chat.isReadOnly && !chat.sessionUnavailable && chat.sessionId ? (
+                    <TraceConsentControls
+                      key={`${space.id}:${chat.sessionId}`}
+                      spaceId={space.id}
+                      sessionId={chat.sessionId}
+                      turnPending={chat.waitResponse}
+                    />
+                  ) : undefined
+                }
+              />
+            )}
+
+            <PromptSelectionChatPanel
+              open={!chat.executionDisabled && activePushDrawer?.kind === "prompt-library"}
+              onClose={() => setActivePushDrawer((v) => (v?.kind === "prompt-library" ? null : v))}
+              teamId={teamId}
+              personalTeamId={personalSpaceId}
+              isPersonalChat={isPersonalTeam}
+              onInsert={insertContextPrompt}
+            />
+
+            <SessionAttachmentsDrawer
+              key={`${space.id}:${chat.sessionId}`}
+              open={attachmentsDrawerOpen}
+              onClose={() => setActivePushDrawer((v) => (v?.kind === "attachments" ? null : v))}
+              readOnly={chat.executionDisabled}
+              capabilityIds={panelCapabilityIds}
+              attachments={chat.persistedAttachments}
+              files={conversationFiles.files}
+              workspaceFiles={conversationFiles.workspaceFiles}
+              workspaceFilesUrl={chat.workspaceFilesUrl}
+              workspaceError={conversationFiles.workspaceError}
+              workspaceLoading={conversationFiles.workspaceLoading}
+              spaceId={space.id}
+              spaceName={space.name}
+              wikiUrl={`/team/${teamId}/wiki`}
+              onFileCount={receiveFileCount}
+              sessionId={chat.sessionId ?? ""}
+              filesError={conversationFiles.error}
+              attachmentsError={chat.attachmentListError}
+              onRetryFiles={() => void refreshFiles()}
+              onRetryAttachments={() => void chat.refreshAttachments()}
+              filesLoading={conversationFiles.isFetching}
+              isLoading={chat.isHydratingAttachments}
+              onDelete={chat.deletePersistedAttachment}
+              onDeleteFile={conversationFiles.removeFile}
+              onDeleteWorkspaceFile={conversationFiles.removeWorkspaceFile}
+            />
+
+            {/* Document-scope side panel (#2259) — opened from the tune menu's
             document_scope row, sharing the single push-drawer slot above so it
             never stacks with the attachments / capability panels. Only mounted
             when the agent exposes the control. */}
-          {!chat.executionDisabled && DOCUMENT_SELECTION_SUPPORTED && documentScopeParams && (
-            <DocumentScopePanel
-              open={activePushDrawer?.kind === "document-scope"}
-              onClose={() => setActivePushDrawer((v) => (v?.kind === "document-scope" ? null : v))}
-              spaceId={space.id}
-              agentSpaceId={chat.agentInstance?.space_id ?? space.id}
-              agentSpaceName={contextChain.find((level) => level.space_id === chat.agentInstance?.space_id)?.name}
-              showLibraries={documentScopeParams.libraries === true}
-              showDocuments={documentScopeParams.documents === true}
-              boundLibraryIds={documentScopeBoundLibraryIds}
-              configuredSelection={configuredSelection}
-              selection={chat.documentSelection}
-              onSelectionChange={chat.setDocumentSelection}
-              canReset={hasPonctualDocumentScope}
-              onReset={() => chat.setDocumentSelection(null)}
-            />
-          )}
-        </div>
-        {/* /pageBody */}
+            {!chat.executionDisabled && DOCUMENT_SELECTION_SUPPORTED && documentScopeParams && (
+              <DocumentScopePanel
+                open={activePushDrawer?.kind === "document-scope"}
+                onClose={() => setActivePushDrawer((v) => (v?.kind === "document-scope" ? null : v))}
+                spaceId={space.id}
+                agentSpaceId={chat.agentInstance?.space_id ?? space.id}
+                agentSpaceName={contextChain.find((level) => level.space_id === chat.agentInstance?.space_id)?.name}
+                showLibraries={documentScopeParams.libraries === true}
+                showDocuments={documentScopeParams.documents === true}
+                boundLibraryIds={documentScopeBoundLibraryIds}
+                configuredSelection={configuredSelection}
+                selection={chat.documentSelection}
+                onSelectionChange={chat.setDocumentSelection}
+                canReset={hasPonctualDocumentScope}
+                onReset={() => chat.setDocumentSelection(null)}
+              />
+            )}
+          </div>
+          {/* /pageBody */}
 
-        {/* Launcher rail — page-root sibling of the body, outside the cards, at
+          {/* Launcher rail — page-root sibling of the body, outside the cards, at
             the far right. */}
-        <ChatLauncherRail
-          capabilityIds={chat.capabilityIds}
-          activeKey={activeCapabilityKey}
-          onActiveKeyChange={handleCapabilityPanelChange}
-          launchers={railLaunchers}
-          footerLaunchers={footerLaunchers}
-        />
+          <ChatLauncherRail
+            capabilityIds={panelCapabilityIds}
+            activeKey={activeCapabilityKey}
+            onActiveKeyChange={handleCapabilityPanelChange}
+            launchers={railLaunchers}
+            footerLaunchers={footerLaunchers}
+          />
 
-        <TraceDetailDrawer
-          entry={selectedTraceEntry}
-          messages={chat.messages}
-          entries={traceEntries}
-          onClose={() => setSelectedTraceKey(null)}
-        />
-        <UploadWarningAckDialog
-          open={!chat.executionDisabled && pendingAttachments !== null}
-          onConfirm={() => {
-            acknowledge();
-            if (pendingAttachments) chat.handleAddAttachments(pendingAttachments.files, pendingAttachments.source);
-            setPendingAttachments(null);
-          }}
-          onCancel={() => setPendingAttachments(null)}
-        />
-      </div>
-    </TraceDrawerProvider>
+          <TraceDetailDrawer
+            entry={selectedTraceEntry}
+            messages={chat.messages}
+            entries={traceEntries}
+            onClose={() => setSelectedTraceKey(null)}
+          />
+          <UploadWarningAckDialog
+            open={!chat.executionDisabled && pendingAttachments !== null}
+            onConfirm={() => {
+              acknowledge();
+              if (pendingAttachments) chat.handleAddAttachments(pendingAttachments.files, pendingAttachments.source);
+              setPendingAttachments(null);
+            }}
+            onCancel={() => setPendingAttachments(null)}
+          />
+        </div>
+      </TraceDrawerProvider>
+    </DiagramHistoryUrlContext.Provider>
   );
 }

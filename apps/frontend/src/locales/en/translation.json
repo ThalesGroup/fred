@@ -1042,6 +1042,31 @@
     "business_process": {
       "name": "Business process",
       "description": "Build your business process from your documents, refine it together and save it after your confirmation."
+    },
+    "technical_diagram": {
+      "name": "Technical diagrams",
+      "description": "Create and revise native draw.io diagrams in chat.",
+      "panel": {
+        "technical_diagram": {
+          "title": "Diagrams",
+          "launcher": "Diagrams"
+        }
+      },
+      "open": "Open diagram: {{title}}",
+      "tabs": "Diagrams in this conversation",
+      "tools": "Diagram controls",
+      "historical": "Earlier revision",
+      "latest": "Latest revision",
+      "zoomIn": "Zoom in",
+      "zoomOut": "Zoom out",
+      "fit": "Fit diagram",
+      "download": "Download diagram",
+      "formatDrawio": "Draw.io (.drawio)",
+      "formatPng": "PNG image (.png)",
+      "downloadError": "The diagram could not be downloaded.",
+      "loading": "Loading diagram...",
+      "unavailable": "This diagram revision is unavailable.",
+      "empty": "No diagram yet. Ask the agent to create a technical diagram."
     }
   },
   "chatbot": {
@@ -1117,7 +1142,8 @@
       "retry": "Retry pending message",
       "textOnly": "Only plain text can be sent during an active turn",
       "unavailable": "Could not send this message. Please try again.",
-      "waiting": "Your previous message is starting its turn. Please wait."
+      "waiting": "Your previous message is starting its turn. Please wait.",
+      "waitForDiagram": "Wait for the current reply to finish before sending a message targeting this diagram."
     },
     "newConversation": "New conversation",
     "hideNavPanel": "Hide navigation panel",
@@ -8198,6 +8224,28 @@
         "trace": {
           "title": "The agent's search",
           "body": "This summary shows how the agent worked. After the tour, expand it to see the search it ran in your documents and the excerpts it found."
+        }
+      },
+      "technical-diagram": {
+        "label": "Technical diagrams",
+        "summary": "Create, revise and export draw.io diagrams.",
+        "intro": {
+          "title": "Enable technical diagrams",
+          "body": "Select Technical diagrams in the agent's Advanced tools when your organization allows it. Required tools follow your administrator's settings."
+        },
+        "ask": {
+          "title": "Describe the graph",
+          "body": "Specify the nodes, connections and layout. The selected diagram is the default target for changes; an explicit reference takes priority.",
+          "suggest": {
+            "question": {
+              "label": "Example",
+              "value": "Create a technical diagram showing a browser, API and database, with labeled connections."
+            }
+          }
+        },
+        "files": {
+          "title": "Open Files",
+          "body": "Open a diagram from Files. Each diagram has a tab; zoom, fit and export as draw.io or PNG. A reference in an answer opens that exact revision. Return to Latest to see subsequent changes."
         }
       }
     },

@@ -12,9 +12,19 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import { requestSidePanelOpen } from "../../../features/capabilities/sidePanelOpenRequestSlice";
+import {
+  DIAGRAM_CAPABILITY,
+  selectDiagramSession,
+  selectDiagram,
+  diagramPart,
+  rememberedDiagram,
+  rememberDiagram,
+  type DiagramRef,
+} from "../../../features/capabilities/technical_diagram/diagramState";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useDispatch } from "react-redux";
+import { useDispatch, useSelector } from "react-redux";
 import { useFrontendProperties } from "../../../../hooks/useFrontendProperties";
 import { normalizeApiError } from "@core/errors/normalizeApiError";
 import { enhancedControlPlaneApi } from "../../../../slices/controlPlane/controlPlaneApiEnhancements";
@@ -156,6 +166,7 @@ export function useManagedChat({ teamId, agentInstanceId, spaceId = "" }: UseMan
   const failedContextWriteIdsRef = useRef<Set<string>>(new Set());
   // `text`/`command`/`mentions` are what went on the wire, so a Restart re-sends the same turn.
   const submittedDraftRef = useRef<{
+    diagramTarget?: DiagramRef;
     sessionId: string;
     draft: string;
     pendingMessageId?: string;
@@ -284,6 +295,19 @@ export function useManagedChat({ teamId, agentInstanceId, spaceId = "" }: UseMan
   // Capabilities active in this session — drives the capability side-panel slot
   // (#1979, RFC §9 item 3). The host resolves each id against the plugin index.
   const capabilityIds = agentInstance?.selected_capability_ids ?? [];
+  const diagramSelection = useSelector(
+    (state: Parameters<typeof selectDiagramSession>[0]) => selectDiagramSession(state, sessionId ?? "")?.selection,
+  );
+  const diagramTarget = capabilityIds.includes(DIAGRAM_CAPABILITY) ? diagramSelection?.ref : undefined;
+  useEffect(() => {
+    if (!sessionId) return;
+    if (diagramSelection) rememberDiagram(sessionId, diagramSelection);
+    else {
+      const saved = rememberedDiagram(sessionId);
+      if (saved) dispatch(selectDiagram({ sessionId, ...saved }));
+    }
+  }, [sessionId, diagramSelection, dispatch]);
+
   // The agents this one may ask (#3799), which the user can mention with `@`:
   // of this space and, in a project, of its team.
   const delegates = agentInstance?.selected_capability_ids?.includes("agent_delegation") ?? false;
@@ -895,6 +919,20 @@ export function useManagedChat({ teamId, agentInstanceId, spaceId = "" }: UseMan
       attachments.deletedAttachmentIds,
     ],
   );
+  useEffect(() => {
+    if (!sessionId || !isHistorySettled || !isHistoryAuthorized || diagramSelection || rememberedDiagram(sessionId))
+      return;
+    const inherited = threadMessages
+      .flatMap((message) => message.uiParts)
+      .map(diagramPart)
+      .reverse()
+      .find((ref) => !!ref);
+    if (inherited) {
+      dispatch(selectDiagram({ sessionId, ref: inherited }));
+      if (fork?.state === "ready")
+        dispatch(requestSidePanelOpen({ capabilityId: DIAGRAM_CAPABILITY, widget: DIAGRAM_CAPABILITY }));
+    }
+  }, [sessionId, isHistorySettled, isHistoryAuthorized, diagramSelection, threadMessages, dispatch, fork?.state]);
   reloadHitlHistoryRef.current = retryHitlAvailability;
 
   const notifySessionSaveFailed = useCallback(
@@ -1013,30 +1051,51 @@ export function useManagedChat({ teamId, agentInstanceId, spaceId = "" }: UseMan
   );
 
   const buildTurnContext = useCallback(
-    (_resumedExchangeId?: string) => ({
-      runtimeContext: {
-        ...(chatControls.some((control) => control.widget === "ask_user_toggle") ? { ask_user: composer.askUser } : {}),
-        ...(composer.chatProfileId ? { model_choice: parseModelChoice(composer.chatProfileId) } : {}),
-        ...(offersReasoning(chatControls, preparation?.models, composer.chatProfileId)
-          ? { reasoning: composer.reasoning }
-          : {}),
-        ...(chatControls.some((control) => control.widget === "search_policy")
-          ? { search_policy: composer.searchPolicy }
-          : {}),
-        ...(chatControls.some((control) => control.widget === "rag_scope")
-          ? { search_rag_scope: composer.ragScope }
-          : {}),
-        // One conversation scope for every document consumer, including tabular alone.
-        ...(DOCUMENT_SELECTION_SUPPORTED &&
-        (composer.documentSelection !== null || chatControls.some((control) => control.widget === "document_scope"))
-          ? {
-              selected_document_libraries_ids: composer.documentSelection?.folderIds ?? null,
-              selected_document_uids: composer.documentSelection?.documentIds ?? null,
-            }
-          : {}),
-      },
-    }),
+    (resumedExchangeId?: string, selection: DiagramRef | null | undefined = diagramTarget) => {
+      const saved = resumedExchangeId
+        ? messages.find((message) => message.role === "user" && message.exchange_id === resumedExchangeId)?.metadata
+            ?.extras?.conversation_target_options
+        : undefined;
+      const target = resumedExchangeId
+        ? diagramPart({
+            type: DIAGRAM_CAPABILITY,
+            title: "",
+            ...(saved && typeof saved === "object" ? (saved as Record<string, object>)[DIAGRAM_CAPABILITY] : {}),
+          })
+        : selection;
+      return {
+        diagramTarget: target ?? undefined,
+        turnOptions: target
+          ? { [DIAGRAM_CAPABILITY]: { diagram_id: target.diagram_id, revision_id: target.revision_id } }
+          : undefined,
+        runtimeContext: {
+          ...(chatControls.some((control) => control.widget === "ask_user_toggle")
+            ? { ask_user: composer.askUser }
+            : {}),
+          ...(composer.chatProfileId ? { model_choice: parseModelChoice(composer.chatProfileId) } : {}),
+          ...(offersReasoning(chatControls, preparation?.models, composer.chatProfileId)
+            ? { reasoning: composer.reasoning }
+            : {}),
+          ...(chatControls.some((control) => control.widget === "search_policy")
+            ? { search_policy: composer.searchPolicy }
+            : {}),
+          ...(chatControls.some((control) => control.widget === "rag_scope")
+            ? { search_rag_scope: composer.ragScope }
+            : {}),
+          // One conversation scope for every document consumer, including tabular alone.
+          ...(DOCUMENT_SELECTION_SUPPORTED &&
+          (composer.documentSelection !== null || chatControls.some((control) => control.widget === "document_scope"))
+            ? {
+                selected_document_libraries_ids: composer.documentSelection?.folderIds ?? null,
+                selected_document_uids: composer.documentSelection?.documentIds ?? null,
+              }
+            : {}),
+        },
+      };
+    },
     [
+      diagramTarget,
+      messages,
       composer.chatProfileId,
       composer.askUser,
       composer.reasoning,
@@ -1065,6 +1124,7 @@ export function useManagedChat({ teamId, agentInstanceId, spaceId = "" }: UseMan
       pendingMessageId?: string,
       /** The agents picked in the composer's `@` menu. */
       mentions?: Mention[],
+      restartedExchangeId?: string,
     ): Promise<boolean> => {
       const resumingPending = Boolean(pendingMessageId);
       console.debug(
@@ -1181,12 +1241,19 @@ export function useManagedChat({ teamId, agentInstanceId, spaceId = "" }: UseMan
         replaceStagedHitlAnswers(new Map());
         setSelectedHitlKey(null);
         console.debug(`[useManagedChat] sendTurn() — calling send() with sid=${sid}`);
-        const { runtimeContext } = buildTurnContext();
+        const selectedDiagram =
+          interrupted?.action === "restart" ? submittedDraftRef.current?.diagramTarget : diagramTarget;
+        const {
+          runtimeContext,
+          turnOptions,
+          diagramTarget: submittedDiagramTarget,
+        } = buildTurnContext(restartedExchangeId, selectedDiagram ?? null);
         touchSessionActivity(sid);
         // `send()` receives the trimmed wire value, but a backend rejection must
         // restore the complete editable draft, including surrounding whitespace —
         // for a command, the command line the user actually typed.
         submittedDraftRef.current = {
+          diagramTarget: submittedDiagramTarget,
           sessionId: sid,
           draft: input,
           pendingMessageId,
@@ -1204,7 +1271,7 @@ export function useManagedChat({ teamId, agentInstanceId, spaceId = "" }: UseMan
             ...(mentions?.length ? { mentions } : {}),
             ...(skills?.length ? { skills } : {}),
           },
-          undefined,
+          turnOptions,
           interrupted,
           pendingMessageId,
           attachments.attachments.filter((a) => a.status === "ready" && a.documentUid),
@@ -1231,6 +1298,7 @@ export function useManagedChat({ teamId, agentInstanceId, spaceId = "" }: UseMan
       replaceStagedHitlAnswers,
       sessionId,
       buildTurnContext,
+      diagramTarget,
       composer.bindSession,
       bindSessionId,
       createSessionRow,
@@ -1257,6 +1325,10 @@ export function useManagedChat({ teamId, agentInstanceId, spaceId = "" }: UseMan
       const text = input.trim();
       if (!text || inputTooLong) return;
       if (waitResponse) {
+        if (diagramTarget) {
+          showWarn({ summary: t("chatbot.steering.waitForDiagram") });
+          return;
+        }
         // Mentions, like commands and skills, cannot join a running turn.
         if (
           mentions?.length ||
@@ -1287,6 +1359,7 @@ export function useManagedChat({ teamId, agentInstanceId, spaceId = "" }: UseMan
       waitingForContentExplanation,
       sessionId,
       steerActiveTurn,
+      diagramTarget,
       attachments.hasUploadingAttachments,
       inputTooLong,
       showWarn,
@@ -1415,7 +1488,7 @@ export function useManagedChat({ teamId, agentInstanceId, spaceId = "" }: UseMan
   ]);
   // Read at answer time, like buildTurnContextRef, so the card's handler keeps
   // its identity across keystrokes.
-  const restartLastTurn = () => {
+  const restartLastTurn = (exchangeId: string) => {
     const submitted = submittedDraftRef.current;
     return sendTurn(
       submitted?.text ?? input.trim(),
@@ -1424,6 +1497,7 @@ export function useManagedChat({ teamId, agentInstanceId, spaceId = "" }: UseMan
       submitted?.skills,
       undefined,
       submitted?.mentions,
+      submitted ? undefined : exchangeId,
     );
   };
   const restartLastTurnRef = useRef(restartLastTurn);
@@ -1473,12 +1547,12 @@ export function useManagedChat({ teamId, agentInstanceId, spaceId = "" }: UseMan
           }
         };
         if (answer === "continue" && typeof interruptionId === "string" && interruptionId) {
-          const { runtimeContext } = buildTurnContextRef.current();
-          void send("", prompt.session_id, runtimeContext, undefined, { action: "continue", interruptionId }).then(
+          const { runtimeContext, turnOptions } = buildTurnContextRef.current(prompt.exchange_id);
+          void send("", prompt.session_id, runtimeContext, turnOptions, { action: "continue", interruptionId }).then(
             restoreIfNotSent,
           );
         } else {
-          void restartLastTurnRef.current().then(restoreIfNotSent);
+          void restartLastTurnRef.current(prompt.exchange_id).then(restoreIfNotSent);
         }
         return;
       }
@@ -1538,7 +1612,7 @@ export function useManagedChat({ teamId, agentInstanceId, spaceId = "" }: UseMan
           setHitlFreeText(hitlDraftsRef.current.get(hitlKey(prompt)) ?? "");
         }
       };
-      const { runtimeContext } = buildTurnContextRef.current(prompt.exchange_id);
+      const { runtimeContext, turnOptions } = buildTurnContextRef.current(prompt.exchange_id);
       const toolNames = (prompt.payload.pending_calls ?? []).map((call) => call.tool_name);
       const rememberTools =
         rememberApproval && prompt.payload.stage === "tool_approval" && answer === "proceed" && toolNames.length > 0;
@@ -1558,7 +1632,7 @@ export function useManagedChat({ teamId, agentInstanceId, spaceId = "" }: UseMan
         }
       };
       const selectedAnswer = answerWithOtherPriority(prompt, answer, freeText);
-      const resume = sendHitlResume(prompt, selectedAnswer, freeText, runtimeContext, undefined, skipped, onAccepted);
+      const resume = sendHitlResume(prompt, selectedAnswer, freeText, runtimeContext, turnOptions, skipped, onAccepted);
       void resume
         .then((reached) => {
           if (reached) {
@@ -1646,8 +1720,8 @@ export function useManagedChat({ teamId, agentInstanceId, spaceId = "" }: UseMan
         setSelectedHitlKey(remaining.length ? hitlKey(remaining[0]) : null);
         setHitlFreeText(remaining.length ? (hitlDraftsRef.current.get(hitlKey(remaining[0])) ?? "") : "");
       };
-      const { runtimeContext } = buildTurnContextRef.current(owner.exchange_id);
-      void sendHitlResume(owner, undefined, undefined, runtimeContext, undefined, false, clearAcceptedBatch, answers)
+      const { runtimeContext, turnOptions } = buildTurnContextRef.current(owner.exchange_id);
+      void sendHitlResume(owner, undefined, undefined, runtimeContext, turnOptions, false, clearAcceptedBatch, answers)
         .then((accepted) => {
           if (!accepted) {
             if (submittedBatchKeysRef.current === submittedKeys) submittedBatchKeysRef.current = new Set();
@@ -1790,6 +1864,10 @@ export function useManagedChat({ teamId, agentInstanceId, spaceId = "" }: UseMan
   return {
     sessionId,
     // The embedded Rust agent has no Python runtime workspace.
+    diagramHistoryUrl:
+      sameSession && isHistoryAuthorized && !sessionUnavailable && (!fork || fork.state === "ready")
+        ? sessionData?.messages_url
+        : null,
     workspaceFilesUrl:
       (!fork || fork.state === "ready") && sessionData?.runtime_id !== "control-plane"
         ? sessionData?.messages_url?.replace(/\/messages$/, "/workspace/files")

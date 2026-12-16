@@ -326,3 +326,10 @@ update-monitor-api: check-node node_modules ## Regenerate the monitor API client
 	$(MAKE) -C ../monitor generate-openapi
 	npx --no-install @rtk-query/codegen-openapi src/slices/monitor/monitorOpenApiConfig.json
 	npx --no-install prettier --write src/slices/monitor/monitorOpenApi.ts
+
+.PHONY: update-technical-diagram-capability-api
+update-technical-diagram-capability-api: check-node node_modules ## Regenerate the technical diagram capability client
+	cd ../fred-agents && $(MAKE) --no-print-directory dev >/dev/null && \
+		.venv/bin/python -m fred_runtime dump-openapi technical_diagram \
+		> ../frontend/src/rework/features/capabilities/technical_diagram/api/openapi.json
+	npx --no-install @rtk-query/codegen-openapi src/rework/features/capabilities/technical_diagram/api/technicalDiagramCapabilityOpenApiConfig.json

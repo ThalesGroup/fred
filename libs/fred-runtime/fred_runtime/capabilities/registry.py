@@ -333,14 +333,20 @@ class CapabilityRegistry:
         rather than colliding another package's schema at runtime:
         - every table name is prefixed `cap_<id>_` (namespace isolation across
           independently-versioned pip packages)
-        - no foreign keys on the ORM model: core-table ids are carried as plain
-          columns (RFC §7.1). A PostgreSQL migration may bind a `session_id`
-          column to the conversation root; other references stay forbidden
+        - ORM foreign keys target only tables declared by this same capability.
+          Core-table ids remain plain columns; a PostgreSQL migration may bind
+          conversation ownership to the Control Plane root.
         """
 
         for cap_id in self.ids():
             prefix = f"cap_{cap_id}_"
-            for model in self._capabilities[cap_id].manifest.tables:
+            models = self._capabilities[cap_id].manifest.tables
+            owned_tables = {
+                table.fullname
+                for model in models
+                if (table := getattr(model, "__table__", None)) is not None
+            }
+            for model in models:
                 table = getattr(model, "__table__", None)
                 if table is None:
                     raise CapabilityTableHygieneError(
@@ -354,14 +360,17 @@ class CapabilityRegistry:
                         f"prefixed '{prefix}' (RFC §7.1). Capability tables must "
                         "share a per-capability prefix to stay collision-free."
                     )
-                if table.foreign_keys:
-                    fks = ", ".join(
-                        sorted(str(fk.target_fullname) for fk in table.foreign_keys)
-                    )
+                external_keys = [
+                    fk
+                    for fk in table.foreign_keys
+                    if fk.target_fullname.rsplit(".", 1)[0] not in owned_tables
+                ]
+                if external_keys:
+                    fks = ", ".join(sorted(fk.target_fullname for fk in external_keys))
                     raise CapabilityTableHygieneError(
                         f"Capability '{cap_id}' table '{name}' declares foreign "
                         f"key(s) to {fks} (RFC §7.1). Capability tables must not "
-                        "use foreign keys; reference core ids as plain columns."
+                        "reference tables outside their declared owned set."
                     )
 
     # -- lookup ---------------------------------------------------------------

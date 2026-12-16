@@ -3920,7 +3920,8 @@ def test_resume_builds_react_input_without_raising(monkeypatch, tmp_path) -> Non
 
 
 @pytest.mark.asyncio
-async def test_resolve_exchange_id_reuses_previous_on_resume() -> None:
+@pytest.mark.parametrize("continuing", [False, True])
+async def test_resolve_exchange_id_reuses_previous_on_resume(continuing) -> None:
     """
     A HITL resume must reuse the interrupted turn's exchange_id, not mint a
     fresh one — otherwise the pre-pause tool_call and the post-resume
@@ -3936,7 +3937,8 @@ async def test_resolve_exchange_id_reuses_previous_on_resume() -> None:
             return "exchange-42"
 
     resolved = await agent_app_module._resolve_exchange_id(
-        resume_payload={"choice_id": "proceed"},
+        resume_payload=None if continuing else {"choice_id": "proceed"},
+        continuing=continuing,
         session_id="s1",
         history_store=cast(HistoryStorePort, _FakeHistory()),
     )

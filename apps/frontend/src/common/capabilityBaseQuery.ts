@@ -26,18 +26,27 @@ import { handlePlatformAccessDenial } from "./platformAccess";
 import { KeyCloakService } from "../security/KeycloakService";
 import { selectCapabilityBaseUrl, type CapabilityRoutingState } from "./capabilityRoutingSlice";
 
+export type CapabilityFetchArgs = FetchArgs & { capabilityBaseUrl?: string };
+
 export const createCapabilityBaseQuery = (
   capabilityId: string,
-): BaseQueryFn<string | FetchArgs, unknown, FetchBaseQueryError> => {
-  const normalizeArgs = (args: string | FetchArgs): FetchArgs =>
+): BaseQueryFn<string | CapabilityFetchArgs, unknown, FetchBaseQueryError> => {
+  const normalizeArgs = (args: string | CapabilityFetchArgs): CapabilityFetchArgs =>
     typeof args === "string" ? { url: args, cache: "no-store" } : { ...args, cache: "no-store" };
 
   return async (args, api, extraOptions) => {
     const params = typeof args === "string" ? undefined : args.params;
     const routeKey =
       params?.runtime_id && params?.space_id ? `${params.space_id}/${params.runtime_id}/${capabilityId}` : capabilityId;
-    const baseUrl = selectCapabilityBaseUrl(api.getState() as { capabilityRouting: CapabilityRoutingState }, routeKey);
-    if (!baseUrl) {
+    const { capabilityBaseUrl, ...requestArgs } = normalizeArgs(args);
+    const baseUrl =
+      capabilityBaseUrl ??
+      selectCapabilityBaseUrl(api.getState() as { capabilityRouting: CapabilityRoutingState }, routeKey);
+    if (
+      !baseUrl ||
+      (capabilityBaseUrl !== undefined &&
+        (!baseUrl.startsWith("/") || baseUrl.startsWith("//") || /[\\?#]/.test(baseUrl)))
+    ) {
       return {
         error: {
           status: "CUSTOM_ERROR",
@@ -54,7 +63,6 @@ export const createCapabilityBaseQuery = (
       },
     });
 
-    const requestArgs = normalizeArgs(args);
     await KeyCloakService.ensureFreshToken(30);
     let result = await raw(requestArgs, api, extraOptions);
     if (result.error && result.error.status === 401) {

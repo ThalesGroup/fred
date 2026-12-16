@@ -123,6 +123,8 @@ class AgentCapability(ABC, Generic[ConfigT, StoredT, TurnOptionsT]):
     StoredConfigModel: ClassVar[type[BaseModel]]
     TurnOptionsModel: ClassVar[type[BaseModel]] = EmptyModel
     TeamSettingsModel: ClassVar[type[BaseModel]] = EmptyModel
+    # Opt-in: preserve typed composer targets across HITL segments and reloads.
+    persist_turn_options: ClassVar[bool] = False
 
     def __init_subclass__(cls, **kwargs: Any) -> None:
         super().__init_subclass__(**kwargs)
@@ -173,6 +175,32 @@ class AgentCapability(ABC, Generic[ConfigT, StoredT, TurnOptionsT]):
     ) -> CapabilityForkState | None:
         """Capture coherent private state, then persist its objects outside SQL."""
         return None
+
+    async def prepare_turn_publication(
+        self, identity: CapabilityIdentity, exchange_id: str
+    ) -> CapabilityForkState | None:
+        """Prepare successful-turn writes and their exact fork snapshot outside SQL.
+
+        Tools stage drafts without public UI parts. None means no pending writes;
+        immutable objects are prepared here, never in the publication transaction.
+        """
+        return None
+
+    async def publish_turn(
+        self,
+        session: AsyncSession,
+        identity: CapabilityIdentity,
+        exchange_id: str,
+        prepared: CapabilityForkState,
+        parts: list[dict[str, Any]],
+    ) -> list[dict[str, Any]]:
+        """Validate/publish prepared drafts in the history transaction, SQL only.
+
+        Validate optimistic heads and the exact prepared snapshot; fail closed on
+        a stale candidate. Preserve other capabilities' parts and append final
+        references. A repeated exchange must be harmless.
+        """
+        raise NotImplementedError("This capability has no staged turn publication")
 
     async def restore_fork_state(
         self,

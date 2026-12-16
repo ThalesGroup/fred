@@ -708,7 +708,20 @@ const INITIAL_DISCOVER_TOURS: readonly TourDefinition[] = [
 ];
 
 /** Add subsequent tours here so existing accounts get a one-time Discover offer. */
-export const NEW_DISCOVER_TOURS: readonly TourDefinition[] = [CONVERSATION_TRACES_TOUR];
+const TECHNICAL_DIAGRAM_TOUR: TourDefinition = {
+  id: "technical-diagram",
+  version: 1,
+  group: "discover",
+  icon: "schema",
+  requiresFeature: "technical_diagram",
+  page: TOUR_ANCHORS.chatComposer,
+  steps: [
+    { key: "intro", helpPage: "features/capabilities" },
+    { key: "ask", anchor: TOUR_ANCHORS.chatComposer, side: "top", suggestions: ["question"] },
+    { key: "files", anchor: TOUR_ANCHORS.chatPanels, side: "left" },
+  ],
+};
+export const NEW_DISCOVER_TOURS: readonly TourDefinition[] = [CONVERSATION_TRACES_TOUR, TECHNICAL_DIAGRAM_TOUR];
 
 export const DISCOVER_TOURS: readonly TourDefinition[] = [...INITIAL_DISCOVER_TOURS, ...NEW_DISCOVER_TOURS];
 

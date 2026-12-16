@@ -436,3 +436,9 @@ Certains agents, comme les agents à parcours guidé, viennent avec leurs
 capacités et ne proposent pas de packs. Le formulaire les liste sous **Inclus
 avec cet agent** : elles restent actives, et vous y réglez leurs options, par
 exemple pour lier l'agent à des bibliothèques précises.
+
+## Diagrammes techniques
+
+Activez Diagrammes techniques dans les outils avancés de l'agent lorsque votre organisation le propose. Les outils imposés restent régis par l'administrateur. Décrivez les éléments, les connexions et la disposition du graphe dans le chat. Le diagramme sélectionné est la cible par défaut des modifications ; une référence explicite est prioritaire.
+
+Ouvrez les diagrammes depuis Fichiers. Chaque diagramme dispose d'un onglet avec zoom, ajustement et export draw.io ou PNG. Une référence dans une réponse ouvre sa révision historique exacte ; Dernière version revient à la version courante. L'aperçu fonctionne localement sans accès réseau externe. Les diagrammes restent accessibles après réouverture de la conversation ou de sa branche préparée, même si la conversation d'origine a été supprimée. L'import XML arbitraire et la suppression individuelle des diagrammes ne sont pas proposés.

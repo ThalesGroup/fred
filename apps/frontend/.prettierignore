@@ -26,3 +26,6 @@ src/slices/evaluation/openapi.json
 # sibling fred-rags repo, so its OpenAPI spec is copied into a local snapshot
 # here for codegen — see src/slices/rags/README.md.
 src/slices/rags/openapi.json
+
+# Pinned upstream draw.io viewer.
+public/technical-diagram/vendor/

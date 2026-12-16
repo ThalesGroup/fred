@@ -2691,6 +2691,42 @@ describe("useChatSse — send() ordering barrier and prepare-execution failure h
 
     // A new conversation stays "locally creating" until its first turn is
     // stored; a failed first turn is stored too, or the page never re-prepares.
+    it("publishes diagrams and invalidates their list only on the successful final frame", async () => {
+      mount();
+      const { stream, fetchSpy, sendPromise } = await startStreaming("session-1");
+      const ref = {
+        type: "technical_diagram",
+        diagram_id: "11111111-1111-4111-8111-111111111111",
+        revision_id: "a".repeat(64),
+        title: "Graph",
+      };
+      dispatchMock.mockClear();
+      await act(async () => {
+        stream.push({ kind: "tool_result", tool_name: "create_technical_diagram", ui_parts: [ref] });
+      });
+      expect(dispatchMock.mock.calls.some(([action]) => action.type === "technicalDiagram/deliverDiagrams")).toBe(
+        false,
+      );
+      await act(async () => {
+        stream.push({ kind: "final", content: "Created", ui_parts: [ref] });
+        stream.close();
+        await sendPromise;
+      });
+      expect(dispatchMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: "technicalDiagram/deliverDiagrams",
+          payload: {
+            sessionId: "session-1",
+            refs: [{ diagram_id: ref.diagram_id, revision_id: ref.revision_id, title: ref.title }],
+          },
+        }),
+      );
+      expect(dispatchMock).toHaveBeenCalledWith(
+        expect.objectContaining({ type: "technicalDiagramCapabilityApi/invalidateTags" }),
+      );
+      fetchSpy.mockRestore();
+    });
+
     it.each(["final", "execution_error"])("reports the turn as stored when it ends (%s)", async (outcome) => {
       mount();
       const { stream, fetchSpy, sendPromise } = await startStreaming("session-1");

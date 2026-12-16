@@ -1521,6 +1521,7 @@ class PostgresHistoryStore(BaseHistoryStore):
         rank: int,
         exchange_id: str,
         expected_content: str | None = None,
+        conversation_target_options: dict[str, dict[str, Any]] | None = None,
         require_pending: bool = False,
         session: AsyncSession | None = None,
     ) -> ChatMessage | None:
@@ -1554,6 +1555,8 @@ class PostgresHistoryStore(BaseHistoryStore):
             metadata = dict(row.metadata_json or {})
             extras = dict(metadata.get("extras") or {})
             extras["steering_state"] = "delivered"
+            if conversation_target_options is not None:
+                extras["conversation_target_options"] = conversation_target_options
             metadata["extras"] = extras
             await session.execute(
                 update(SessionHistoryRow)

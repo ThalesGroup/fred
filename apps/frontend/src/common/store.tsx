@@ -12,6 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import technicalDiagramReducer from "../rework/features/capabilities/technical_diagram/diagramState";
+import { technicalDiagramCapabilityApi } from "../rework/features/capabilities/technical_diagram/api/technicalDiagramCapabilityApi";
 import { platformAccessDenied } from "./platformAccess";
 import { combineReducers, configureStore, createReducer, isFulfilled, isPending, isRejected } from "@reduxjs/toolkit";
 import { legacyControlPlaneApi } from "../slices/legacyControlPlane/legacyControlPlaneApi.ts";
@@ -72,6 +74,8 @@ const combinedReducer = combineReducers({
   [pptBuilderCapabilityApi.reducerPath]: pptBuilderCapabilityApi.reducer,
   [webResearchCapabilityApi.reducerPath]: webResearchCapabilityApi.reducer,
   pptPreview: pptPreviewReducer,
+  technicalDiagram: technicalDiagramReducer,
+  [technicalDiagramCapabilityApi.reducerPath]: technicalDiagramCapabilityApi.reducer,
   htmlArtifact: htmlArtifactReducer,
   spreadsheetPreview: spreadsheetPreviewReducer,
   capabilitySidePanelOpenRequest: sidePanelOpenRequestSlice.reducer,
@@ -89,6 +93,7 @@ export const store = configureStore({
       monitorApi.middleware,
       runtimeApi.middleware,
       writableDocumentCapabilityApi.middleware,
+      technicalDiagramCapabilityApi.middleware,
       pptFillerCapabilityApi.middleware,
       wordTemplateCapabilityApi.middleware,
       pptBuilderCapabilityApi.middleware,

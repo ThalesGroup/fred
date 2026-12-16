@@ -332,6 +332,10 @@ from fred_runtime.runtime_support.checkpoints import (
 from fred_runtime.runtime_support.content_policy import (
     content_policy_error_from_exception,
 )
+from fred_runtime.runtime_support.conversation_fork_capabilities import (
+    TurnPublicationFailed,
+    prepare_turn_publications,
+)
 from fred_runtime.runtime_support.hitl_batch import (
     BatchedHumanAnswer,
     parse_batched_human_answers,
@@ -1406,6 +1410,9 @@ class _AgentExecuteRequest(BaseModel):
     """
 
     _verified_user: KeycloakUser | None = PrivateAttr(default=None)
+    _conversation_target_options: dict[str, dict[str, Any]] = PrivateAttr(
+        default_factory=dict
+    )
 
     agent_id: str | None = Field(default=None, min_length=1)
     agent_instance_id: str | None = Field(default=None, min_length=1)
@@ -2029,8 +2036,11 @@ async def _resolve_agent_instance(
                 for ref in refs
                 if isinstance(ref, dict) and isinstance(ref.get("document_id"), str)
             )
-        if request.resume_payload is not None:
-            # Resume the opening selection, not files uploaded during the pause.
+        if (
+            request.resume_payload is not None
+            or request.interrupted_action == "continue"
+        ):
+            # Both continuations retain the opening capability targets.
             latest = next(
                 (
                     message
@@ -2057,12 +2067,17 @@ async def _resolve_agent_instance(
                 if opening
                 else {}
             )
-            ready = {str(item.document_id) for item in resolution.attachments}
-            submitted = [
-                ref["document_id"]
-                for ref in extras.get("attachments", [])
-                if isinstance(ref, dict) and ref.get("document_id") in ready
-            ]
+            request._conversation_target_options = (
+                extras.get("conversation_target_options") or {}
+            )
+            if request.resume_payload is not None:
+                # Preserve the existing HITL attachment selection contract.
+                ready = {str(item.document_id) for item in resolution.attachments}
+                submitted = [
+                    ref["document_id"]
+                    for ref in extras.get("attachments", [])
+                    if isinstance(ref, dict) and ref.get("document_id") in ready
+                ]
     try:
         request._turn_authority.select_attachments(submitted)
     except ValueError as exc:
@@ -3399,6 +3414,8 @@ def _user_opening(request: _AgentExecuteRequest, session_id: str, exchange_id: s
         mentions=_turn_mentions(ctx),
     )
     extras: dict[str, Any] = {"attachments": _attachment_metadata(request)}
+    if request._conversation_target_options:
+        extras["conversation_target_options"] = request._conversation_target_options
     for key, source in (("skill_invocation", "skill"), ("skill_invocations", "skills")):
         if ctx.get(source) is not None:
             extras[key] = ctx[source]
@@ -3496,6 +3513,7 @@ async def _rank_runtime_event(
     user_id: str,
     exchange_id: str,
     language: str | None = None,
+    conversation_target_options: dict[str, dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     if ranker is None:
         return payload
@@ -3524,6 +3542,10 @@ async def _rank_runtime_event(
                         rank=positions.require_row(),
                         exchange_id=exchange_id,
                         expected_content=payload["content"],
+                        conversation_target_options=conversation_target_options
+                        if conversation_target_options
+                        and payload["message_id"] == ranker.pending_message_id
+                        else None,
                         session=sql,
                     )
                 )
@@ -3606,6 +3628,7 @@ async def _write_turn_history(
     user_id: str,
     request_message: str | None,
     attachments: list[dict[str, Any]] | None = None,
+    conversation_target_options: dict[str, dict[str, Any]] | None = None,
     turn_command: CommandDescriptor | None = None,
     mentions: list[Mention] | None = None,
     skill_invocation: SkillInvocation | dict[str, Any] | None = None,
@@ -3627,6 +3650,7 @@ async def _write_turn_history(
     fork_anchor: HistoryForkAnchor | None = None,
     supports_conversation_fork: bool = False,
     capability_registry: CapabilityRegistry | None = None,
+    turn_completed: bool = False,
 ) -> int | None:
     """
     Persist one agent turn to the history store.
@@ -3687,10 +3711,27 @@ async def _write_turn_history(
                 session_id, user_id, exchange_id or ""
             )
         return
+    exchange_id = exchange_id or str(uuid4())
+    publication_identity = CapabilityIdentity(
+        session_id=session_id,
+        user_id=user_id,
+        agent_instance_id=agent_instance_id,
+        space_id=space_id,
+    )
+    publications = (
+        await prepare_turn_publications(
+            capability_registry, publication_identity, exchange_id
+        )
+        if turn_completed and capability_registry is not None
+        else {}
+    )
+
     if base_rank is None:
         try:
             base_rank = await history_store.next_rank(session_id)
-        except Exception:
+        except Exception as exc:
+            if publications:
+                raise TurnPublicationFailed() from exc
             if delegation_enabled():
                 logger.error(
                     "event=turn_history outcome=failed reason=rank_query_failed"
@@ -3702,7 +3743,6 @@ async def _write_turn_history(
                 )
             return
 
-    exchange_id = exchange_id or str(uuid4())
     messages: list[ChatMessage] = []
     delivered_rank: int | None = None
     rank = base_rank
@@ -3759,6 +3799,8 @@ async def _write_turn_history(
                 mentions=mentions,
             )
             extras: dict[str, Any] = {"attachments": attachments or []}
+            if conversation_target_options:
+                extras["conversation_target_options"] = conversation_target_options
             if skill_invocations:
                 extras["skill_invocations"] = [
                     SkillInvocation.model_validate(item).model_dump(
@@ -4141,6 +4183,7 @@ async def _write_turn_history(
         or final_ui_parts
         or final_token_usage is not None
         or final_context_tokens is not None
+        or publications
     ):
         messages.append(
             make_assistant_final(
@@ -4175,7 +4218,11 @@ async def _write_turn_history(
             if active_turn is not None:
                 active_turn.check()
             snapshots = await capture_capability_fork(
-                capability_registry, session_id, user_id, agent_instance_id
+                capability_registry,
+                session_id,
+                user_id,
+                agent_instance_id,
+                publications,
             )
             fork_anchor = replace(fork_anchor, capabilities=snapshots)
         except Exception as exc:
@@ -4215,6 +4262,8 @@ async def _write_turn_history(
                 )
 
     try:
+        if publications and (active_turn is None or fork_anchor is None):
+            raise TurnPublicationFailed()
         if active_turn is not None:
             if not isinstance(history_store, PostgresHistoryStore):
                 raise RuntimeError("Active turns require transactional history")
@@ -4225,6 +4274,20 @@ async def _write_turn_history(
                         checkpointer, FredSqlCheckpointer
                     ) or not await checkpointer.lock_reply_checkpoint(fork_anchor, sql):
                         fork_anchor = None
+                if publications:
+                    if fork_anchor is None or capability_registry is None:
+                        raise TurnPublicationFailed()
+                    for capability_id, prepared in publications.items():
+                        final_ui_parts = await capability_registry.capability(
+                            capability_id
+                        ).publish_turn(
+                            sql,
+                            publication_identity,
+                            exchange_id,
+                            prepared,
+                            final_ui_parts,
+                        )
+                    messages[-1].metadata.ui_parts = final_ui_parts
                 await history_store.save(
                     session_id=session_id,
                     messages=messages,
@@ -4245,7 +4308,10 @@ async def _write_turn_history(
     except ActiveTurnLost:
         logger.error("event=turn_history outcome=refused reason=active_turn_lost")
         raise
-    except Exception:
+    except Exception as exc:
+        if publications:
+            logger.error("event=turn_publication outcome=failed reason=write_failed")
+            raise TurnPublicationFailed() from exc
         if delegation_enabled():
             logger.error("event=turn_history outcome=failed reason=write_failed")
         else:
@@ -4261,6 +4327,11 @@ async def _write_turn_history(
         ):
             return terminal_rank
         return None
+    if publications:
+        for payload in reversed(payloads):
+            if payload.get("kind") == "final":
+                payload["ui_parts"] = final_ui_parts
+                break
     if (
         supports_conversation_fork
         and active_turn is not None
@@ -4598,6 +4669,7 @@ async def _take_active_turn(
 async def _resolve_exchange_id(
     *,
     resume_payload: Any | None,
+    continuing: bool = False,
     session_id: str | None,
     history_store: HistoryStorePort | None,
 ) -> str:
@@ -4605,7 +4677,7 @@ async def _resolve_exchange_id(
     Resolve the exchange_id for one turn.
 
     Why this exists:
-    - a HITL resume is a continuation of the interrupted turn's exchange, not
+    - HITL and Graph continuations reuse the interrupted turn's exchange, not
       a new one, but it arrives as a brand new HTTP request with no memory of
       the exchange_id the paused turn used — minting a fresh one here (the
       previous behavior) put the pre-pause tool_call and the post-resume
@@ -4620,7 +4692,11 @@ async def _resolve_exchange_id(
       replaces
     """
 
-    if resume_payload is not None and session_id and history_store is not None:
+    if (
+        (resume_payload is not None or continuing)
+        and session_id
+        and history_store is not None
+    ):
         previous = await history_store.latest_exchange_id(session_id)
         if previous:
             return previous
@@ -4733,6 +4809,7 @@ async def _stream(
         user_id: str = ctx.get("user_id") or "unknown"
         exchange_id = exchange_id or await _resolve_exchange_id(
             resume_payload=request.resume_payload,
+            continuing=request.interrupted_action == "continue",
             session_id=session_id,
             history_store=get_runtime_context().config.history_store,
         )
@@ -4809,6 +4886,7 @@ async def _stream(
                         user_id=user_id,
                         exchange_id=exchange_id,
                         language=ctx.get("language"),
+                        conversation_target_options=request._conversation_target_options,
                     )
                     if include_content_context and include_content_explanation:
                         guidance = content_policy_guidance(
@@ -4848,6 +4926,7 @@ async def _stream(
                             user_id=user_id,
                             request_message=request.message,
                             attachments=_attachment_metadata(request),
+                            conversation_target_options=request._conversation_target_options,
                             turn_command=_turn_command(ctx),
                             mentions=_turn_mentions(ctx),
                             skill_invocation=ctx.get("skill"),
@@ -4868,12 +4947,17 @@ async def _stream(
                             active_turn=request._active_turn,
                             observe_saved_rank=capture is not None,
                             supports_conversation_fork=supports_conversation_fork,
+                            turn_completed=bool(
+                                request._checkpoint_write
+                                and request._checkpoint_write.completed
+                            ),
                             fork_anchor=request._checkpoint_write.fork_anchor()
                             if request._checkpoint_write is not None
                             else None,
                         )
                     )
-                except ActiveTurnLost as exc:
+                except (ActiveTurnLost, TurnPublicationFailed) as exc:
+                    collected[:] = [p for p in collected if p.get("kind") != "final"]
                     terminal = RuntimeErrorEvent(
                         message=exc.user_message(ctx.get("language"))
                     ).model_dump(mode="json")
@@ -5203,7 +5287,7 @@ def _instance_bound_library_ids(
 
 
 def _enforce_turn_options(
-    request: RuntimeExecuteRequest,
+    request: _AgentExecuteRequest,
     target: _ResolvedExecutionTarget,
     capability_registry: CapabilityRegistry | None,
 ) -> None:
@@ -5216,26 +5300,40 @@ def _enforce_turn_options(
     event. A capability's middleware later receives only its own typed slice.
     """
 
-    if not request.turn_options:
-        return
     if capability_registry is None:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-            detail=(
-                "turn_options were supplied but this pod has no capability "
-                "registry to validate them against."
-            ),
-        )
+        if request.turn_options:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail="turn_options require an installed capability registry.",
+            )
+        return
     effective = _effective_capability_ids(
         target.tuning, target.definition, capability_registry
     )
+    retained = {
+        cap_id: capability_registry.capability(cap_id)
+        for cap_id in effective
+        if cap_id in capability_registry
+        and capability_registry.capability(cap_id).persist_turn_options
+    }
+    options = dict(request.turn_options)
+    if request.resume_payload is not None or request.interrupted_action == "continue":
+        for cap_id in retained:
+            options[cap_id] = request._conversation_target_options.get(cap_id, {})
     try:
         validate_turn_options(
             capability_registry,
             selected_capability_ids=effective,
-            turn_options=request.turn_options,
+            turn_options=options,
         )
-    except TurnOptionsInvalidError as exc:
+        request._conversation_target_options = {
+            cap_id: capability.TurnOptionsModel.model_validate(
+                options.get(cap_id, {})
+            ).model_dump(mode="json")
+            for cap_id, capability in retained.items()
+        }
+        request.turn_options = {**options, **request._conversation_target_options}
+    except (TurnOptionsInvalidError, ValidationError) as exc:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail=str(exc),
@@ -5283,6 +5381,8 @@ def _build_capability_block(
     space_id: str | None,
     team_id: str | None,
     agent_instance_id: str | None,
+    exchange_id: str | None = None,
+    active_turn: ActiveTurn | None = None,
     turn_options: Mapping[str, Mapping[str, Any]] | None = None,
     team_settings: Mapping[str, Mapping[str, Any]] | None = None,
 ) -> CapabilityAgentBlock | None:
@@ -5379,6 +5479,8 @@ def _build_capability_block(
         ),
         services=services,
         author=verified_user,
+        exchange_id=exchange_id,
+        turn_writing=active_turn.writing if active_turn is not None else None,
         turn_options=turn_options,
         team_settings=team_settings,
     )
@@ -6069,6 +6171,8 @@ async def _iterate_runtime_event_payloads_inner(
             space_id=ctx.get("space_id"),
             team_id=resolved_team_id,
             agent_instance_id=request.agent_instance_id,
+            exchange_id=exchange_id,
+            active_turn=request._active_turn,
             turn_options=getattr(request, "turn_options", None) or None,
             team_settings=team_settings,
         )
@@ -7783,11 +7887,12 @@ def _build_agent_router(
                 await _take_active_turn(internal_req, target.definition, container)
                 exchange_id = await _resolve_exchange_id(
                     resume_payload=request.resume_payload,
+                    continuing=request.interrupted_action == "continue",
                     session_id=request.effective_session_id(),
                     history_store=get_runtime_context().config.history_store,
                 )
                 _enforce_turn_options(
-                    request, target, _capability_registry_of(http_request)
+                    internal_req, target, _capability_registry_of(http_request)
                 )
                 await _require_pending_opening_message(
                     internal_req,
@@ -7870,6 +7975,7 @@ def _build_agent_router(
                                 user_id=user_id_str,
                                 exchange_id=exchange_id,
                                 language=(internal_req.context or {}).get("language"),
+                                conversation_target_options=internal_req._conversation_target_options,
                             )
                         )
                         if capture is not None:
@@ -7892,6 +7998,7 @@ def _build_agent_router(
                             user_id=user_id_str,
                             request_message=request.input,
                             attachments=_attachment_metadata(internal_req),
+                            conversation_target_options=internal_req._conversation_target_options,
                             turn_command=_turn_command(internal_req.context or {}),
                             mentions=_turn_mentions(internal_req.context or {}),
                             skill_invocation=(internal_req.context or {}).get("skill"),
@@ -7914,11 +8021,16 @@ def _build_agent_router(
                             active_turn=internal_req._active_turn,
                             supports_conversation_fork=fork_supported(),
                             observe_saved_rank=capture is not None,
+                            turn_completed=bool(
+                                internal_req._checkpoint_write
+                                and internal_req._checkpoint_write.completed
+                            ),
                             fork_anchor=internal_req._checkpoint_write.fork_anchor()
                             if internal_req._checkpoint_write is not None
                             else None,
                         )
-                    except ActiveTurnLost as exc:
+                    except (ActiveTurnLost, TurnPublicationFailed) as exc:
+                        payloads[:] = [p for p in payloads if p.get("kind") != "final"]
                         payloads.append(
                             RuntimeErrorEvent(
                                 message=exc.user_message(
@@ -8000,11 +8112,12 @@ def _build_agent_router(
                 await _take_active_turn(internal_req, target.definition, container)
                 exchange_id = await _resolve_exchange_id(
                     resume_payload=request.resume_payload,
+                    continuing=request.interrupted_action == "continue",
                     session_id=request.effective_session_id(),
                     history_store=get_runtime_context().config.history_store,
                 )
                 _enforce_turn_options(
-                    request, target, _capability_registry_of(http_request)
+                    internal_req, target, _capability_registry_of(http_request)
                 )
                 await _require_pending_opening_message(
                     internal_req,
@@ -8066,6 +8179,7 @@ def _build_agent_router(
                                 user_id=user_id_str,
                                 exchange_id=exchange_id,
                                 language=(internal_req.context or {}).get("language"),
+                                conversation_target_options=internal_req._conversation_target_options,
                             )
                         )
                 eval_session_id = session_id or str(uuid4())
@@ -8085,6 +8199,7 @@ def _build_agent_router(
                             user_id=user_id_str,
                             request_message=request.input,
                             attachments=_attachment_metadata(internal_req),
+                            conversation_target_options=internal_req._conversation_target_options,
                             turn_command=_turn_command(internal_req.context or {}),
                             mentions=_turn_mentions(internal_req.context or {}),
                             skill_invocation=(internal_req.context or {}).get("skill"),
@@ -8106,11 +8221,16 @@ def _build_agent_router(
                             prewritten_initial=prewritten_initial,
                             active_turn=internal_req._active_turn,
                             supports_conversation_fork=fork_supported(),
+                            turn_completed=bool(
+                                internal_req._checkpoint_write
+                                and internal_req._checkpoint_write.completed
+                            ),
                             fork_anchor=internal_req._checkpoint_write.fork_anchor()
                             if internal_req._checkpoint_write is not None
                             else None,
                         )
-                    except ActiveTurnLost as exc:
+                    except (ActiveTurnLost, TurnPublicationFailed) as exc:
+                        payloads[:] = [p for p in payloads if p.get("kind") != "final"]
                         payloads.append(
                             RuntimeErrorEvent(
                                 message=exc.user_message(
@@ -8277,7 +8397,7 @@ def _build_agent_router(
         try:
             await _take_active_turn(internal_req, target.definition, container)
             _enforce_turn_options(
-                request, target, _capability_registry_of(http_request)
+                internal_req, target, _capability_registry_of(http_request)
             )
             await _require_pending_opening_message(
                 internal_req,
@@ -8288,6 +8408,7 @@ def _build_agent_router(
             # the turn then logs and writes to history.
             exchange_id = await _resolve_exchange_id(
                 resume_payload=internal_req.resume_payload,
+                continuing=internal_req.interrupted_action == "continue",
                 session_id=request.effective_session_id(),
                 history_store=get_runtime_context().config.history_store,
             )

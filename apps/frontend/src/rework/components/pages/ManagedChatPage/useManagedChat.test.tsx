@@ -31,9 +31,16 @@ declare global {
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
 const dispatchMock = vi.fn();
+const diagramState = vi.hoisted(() => ({
+  technicalDiagram: {} as Record<
+    string,
+    { selection: { ref: { diagram_id: string; revision_id: string; title: string }; historical: boolean } }
+  >,
+}));
 vi.mock("react-redux", async (importOriginal) => ({
   ...(await importOriginal<typeof import("react-redux")>()),
   useDispatch: () => dispatchMock,
+  useSelector: (selector: (state: object) => unknown) => selector(diagramState),
 }));
 let sessionActor = "alice-session";
 vi.mock("../../../../security/KeycloakService", () => ({
@@ -871,6 +878,7 @@ describe("useManagedChat — session write reliability", () => {
   });
 
   beforeEach(() => {
+    diagramState.technicalDiagram = {};
     locationKey = "test-location";
     sessionActor = "alice-session";
     chatScope = { teamId: "team-1", agentInstanceId: "agent-1", spaceId: "space-1" };
@@ -956,6 +964,33 @@ describe("useManagedChat — session write reliability", () => {
     });
     container.remove();
     vi.unstubAllGlobals();
+  });
+
+  it("sends the selected exact diagram only when the agent has the capability, preserving document scope", async () => {
+    const ref = { diagram_id: "11111111-1111-4111-8111-111111111111", revision_id: "a".repeat(64), title: "Graph" };
+    agentInstanceItems = [{ agent_instance_id: "agent-1", selected_capability_ids: ["technical_diagram"] }];
+    mount();
+    act(() => capturedSetSearchParams?.(new URLSearchParams("session=session-1")));
+    diagramState.technicalDiagram["diagram:session-1"] = { selection: { ref, historical: true } };
+    rerender();
+    act(() => latest.setInput("revise this graph"));
+    await act(async () => {
+      await latest.handleSend();
+    });
+    expect(sendMock.mock.calls[sendMock.mock.calls.length - 1]?.[3]).toEqual({
+      technical_diagram: { diagram_id: ref.diagram_id, revision_id: ref.revision_id },
+    });
+    expect(JSON.parse(localStorage.getItem("fred-diagram-selection")!)["diagram:session-1"].revision_id).toBe(
+      ref.revision_id,
+    );
+    agentInstanceItems = [{ agent_instance_id: "agent-1", selected_capability_ids: [] }];
+    rerender();
+    act(() => latest.setInput("ordinary text"));
+    await act(async () => {
+      await latest.handleSend();
+    });
+    expect(sendMock.mock.calls[sendMock.mock.calls.length - 1]?.[3]).toBeUndefined();
+    agentInstanceItems = undefined;
   });
 
   it("reloads canonical metadata for a background title without patching the active session", async () => {
@@ -2384,6 +2419,65 @@ describe("useManagedChat — session write reliability", () => {
     expect(restart[2]).toMatchObject({ command, mentions: [{ kind: "agent", id: "legal" }] });
     expect(restart[4]).toEqual({ action: "restart" });
   });
+
+  it.each([true, false])(
+    "restores the original diagram target after reload before Restart (target=%s)",
+    async (hasTarget) => {
+      const original = { diagram_id: "11111111-1111-4111-8111-111111111111", revision_id: "a".repeat(64) };
+      const selected = {
+        diagram_id: "22222222-2222-4222-8222-222222222222",
+        revision_id: "b".repeat(64),
+        title: "Other graph",
+      };
+      chatSseMessages = [
+        {
+          session_id: "session-1",
+          exchange_id: "exchange-1",
+          role: "user",
+          channel: "final",
+          parts: [{ type: "text", text: "original request" }],
+          timestamp: "2026-01-01",
+          metadata: {
+            extras: {
+              conversation_target_options: {
+                technical_diagram: hasTarget ? original : { diagram_id: null, revision_id: null },
+              },
+            },
+          },
+        },
+      ];
+      agentInstanceItems = [{ agent_instance_id: "agent-1", selected_capability_ids: ["technical_diagram"] }];
+      try {
+        // A fresh mount has no submittedDraftRef. Keep the existing nonempty-draft
+        // restart path: this regression concerns its persisted target only.
+        mount();
+        bindSession("session-1");
+        diagramState.technicalDiagram["diagram:session-1"] = { selection: { ref: selected, historical: true } };
+        rerender();
+        act(() => latest.setInput("original request"));
+        act(() => capturedOnAwaitingHuman?.(interruptedEvent));
+        sendMock.mockResolvedValueOnce(false);
+        await act(async () => {
+          latest.handleHitlAnswer("restart");
+          await Promise.resolve();
+        });
+        expect(sendMock).toHaveBeenCalledTimes(1);
+        expect(sendMock.mock.calls[0][0]).toBe("original request");
+        expect(sendMock.mock.calls[0][3]).toEqual(hasTarget ? { technical_diagram: original } : undefined);
+        expect(sendMock.mock.calls[0][4]).toEqual({ action: "restart" });
+        expect(latest.pendingHitl).toEqual(interruptedEvent);
+        // A refused admission must retain the recovered target for the next retry.
+        await act(async () => {
+          latest.handleHitlAnswer("restart");
+          await Promise.resolve();
+        });
+        expect(sendMock).toHaveBeenCalledTimes(2);
+        expect(sendMock.mock.calls[1][3]).toEqual(hasTarget ? { technical_diagram: original } : undefined);
+      } finally {
+        agentInstanceItems = undefined;
+      }
+    },
+  );
 
   it("restarts an interrupted run while an update waits for the next turn", async () => {
     mount();
