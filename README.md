@@ -499,7 +499,8 @@ If an upgrade fails, startup stops.
 - **All Services [env prod]** runs the APIs with `make rrun-prod`. The
   migrations and workers also use `config/configuration_prod.yaml`, the local
   production-like profile that expects PostgreSQL and Temporal. The task
-  still reads credentials from the backend `config/.env` files.
+  still reads credentials from the backend `config/.env` files. Backend
+  application logs use JSON so Grafana can filter their fields.
 
 Before starting services individually, run `make db-upgrade` at the root
 with the intended profile. Keep the same `CONFIG_FILE` export in each
