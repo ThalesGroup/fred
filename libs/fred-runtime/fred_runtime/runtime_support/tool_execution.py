@@ -290,8 +290,10 @@ class ToolExecution:
         call_id: str | None = None,
         arguments: object = None,
     ) -> _Result:
+        from fred_runtime.runtime_support.activity import Outcome, record_tool_activity
+
         started = time.perf_counter()
-        outcome = "failed"
+        outcome: Outcome = "failed"
         failure: ToolFailure | None = None
         with operation_log_scope(tool_name=tool_name):
             try:
@@ -346,6 +348,12 @@ class ToolExecution:
                         "Tool invocation completed",
                         extra={"outcome": outcome, "duration_ms": duration_ms},
                     )
+                await record_tool_activity(
+                    tool_name=tool_name,
+                    capability_id=capability_id,
+                    call_id=call_id,
+                    outcome=outcome,
+                )
 
     async def _run(
         self,

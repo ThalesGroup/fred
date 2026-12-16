@@ -70,6 +70,8 @@ GRANT USAGE ON SCHEMA cp_read TO fred_kf_reader, fred_runtime_reader, fred_monit
 -- Cross-schema FKs bind runtime payloads to the CP conversation root.
 -- Table REFERENCES is granted by the CP baseline migration; no SELECT/DML is granted.
 GRANT USAGE ON SCHEMA control_plane TO fred_runtime;
+-- Runtime migrations grant SELECT only on their typed analytics views.
+GRANT USAGE ON SCHEMA runtime TO fred_cp;
 CREATE EXTENSION IF NOT EXISTS vector WITH SCHEMA knowledge;
 DO $bootstrap$
 BEGIN

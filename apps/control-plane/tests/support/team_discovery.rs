@@ -49,7 +49,6 @@ async fn unchanged_agent_discovery_setting_keeps_the_explicit_failed_preparation
         .bind(failed).bind(file).bind(team.id).bind(agent).execute(&e.pool).await.unwrap();
     let identity = support::IdentityServer::start().await;
     let app = routes(AppState {
-        history: None,
         agent_catalog: Default::default(),
         pool: e.pool.clone(),
         auth: std::sync::Arc::new(identity.auth().await),
@@ -542,7 +541,6 @@ async fn discovery_scopes_metadata_and_avatars_without_content_rights() {
     }
     let identity = support::IdentityServer::start().await;
     let app = routes(AppState {
-        history: None,
         agent_catalog: Default::default(),
         pool: e.pool.clone(),
         auth: std::sync::Arc::new(identity.auth().await),
@@ -1114,7 +1112,6 @@ async fn project_parameters_and_enrollment_follow_the_parent_team_audience() {
 
     let identity = support::IdentityServer::start().await;
     let app = routes(AppState {
-        history: None,
         agent_catalog: Default::default(),
         pool: e.pool.clone(),
         auth: std::sync::Arc::new(identity.auth().await),
@@ -1161,7 +1158,6 @@ async fn team_owner_creates_a_configured_project_with_its_initial_members() {
     grant(&e, team.id, Role::Editor, "carol").await;
     let identity = support::IdentityServer::start().await;
     let app = routes(AppState {
-        history: None,
         agent_catalog: Default::default(),
         pool: e.pool.clone(),
         auth: std::sync::Arc::new(identity.auth().await),

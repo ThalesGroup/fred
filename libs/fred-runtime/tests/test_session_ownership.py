@@ -111,6 +111,13 @@ async def database(monkeypatch):
             )
             await conn.execute(text("CREATE SCHEMA runtime AUTHORIZATION fred_runtime"))
         async with cp.begin() as conn:
+            await conn.execute(text("CREATE TABLE space(id uuid PRIMARY KEY)"))
+            await conn.execute(
+                text(
+                    "INSERT INTO space VALUES ('00000000-0000-0000-0000-000000000001')"
+                )
+            )
+            await conn.execute(text("GRANT REFERENCES(id) ON space TO fred_runtime"))
             await conn.execute(
                 text("CREATE TABLE session_metadata(session_id uuid PRIMARY KEY)")
             )

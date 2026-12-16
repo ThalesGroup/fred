@@ -49,7 +49,6 @@ async fn organization_prompt_settings_permissions_isolation_and_atomic_writes() 
         pool: pool.clone(),
         auth: Arc::new(identity.auth().await),
         agent_catalog: Default::default(),
-        history: None,
         directory: None,
         content: None,
         processing: None,

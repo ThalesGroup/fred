@@ -95,6 +95,7 @@ export function collectiveHistoryQueries(
       group_by: ["skill"],
       limit: 100,
     },
+    { name: "skills_total", scope, time, measures: ["skills.user_loads", "skills.agent_loads", "skills.total_loads"] },
     ...periodQueries(range, id, calendar, "statistics", usageStatistics),
   ];
 }
@@ -171,5 +172,22 @@ export function collectiveToolQueries(
   calendar: AnalyticsCalendar = {},
 ): AnalyticsQuery[] {
   const queries = periodQueries(range, id, calendar, "tools", toolMeasures);
-  return [...queries, { ...queries[0], name: "tool_ranking", group_by: ["tool"], limit: 100 }];
+  return [
+    ...queries,
+    { ...queries[0], name: "tool_ranking", group_by: ["tool"], limit: 100 },
+    {
+      ...queries[0],
+      name: "capability_ranking",
+      measures: [
+        "tools.attempts",
+        "tools.successes",
+        "tools.failures",
+        "tools.cancelled",
+        "tools.agents_used",
+        "tools.active_users",
+      ],
+      group_by: ["capability"],
+      limit: 100,
+    },
+  ];
 }

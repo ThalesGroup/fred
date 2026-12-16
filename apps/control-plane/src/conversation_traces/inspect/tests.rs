@@ -114,7 +114,6 @@ async fn fixture_for_owner(owner: &str) -> Fixture {
     let mut state = AppState {
         pool: pool.clone(),
         auth: Arc::new(crate::auth::Authenticator::start(security).await.unwrap()),
-        history: None,
         agent_catalog: Default::default(),
         onboarding: Default::default(),
         lifecycle: Default::default(),

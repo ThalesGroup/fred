@@ -33,6 +33,7 @@ if TYPE_CHECKING:
     from langchain_core.language_models.chat_models import BaseChatModel
 
     from fred_runtime.common.vision import TurnImages
+    from fred_runtime.runtime_support.activity import TurnActivity
 
 
 class InferenceAuthority:
@@ -81,6 +82,7 @@ class TurnAuthority(InferenceAuthority):
         )
         self.binding = binding
         self.usage_report_id = str(uuid4())
+        self.activity: TurnActivity | None = None
         self.model_usage: dict[ModelOfferKey, ChatTokenUsage] = {}
         self.choice = choice
         self._documents: DocumentAccessContext | None = None

@@ -63,7 +63,6 @@ impl Fixture {
             .await
             .unwrap();
         let app = routes(AppState {
-            history: None,
             pool: e.pool.clone(),
             auth: std::sync::Arc::new(auth),
             onboarding: Default::default(),

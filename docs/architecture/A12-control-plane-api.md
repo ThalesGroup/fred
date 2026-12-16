@@ -505,7 +505,7 @@ Operations: [`/admin`](#admin-routes) · [`/agents`](#agents-routes) · [`/analy
 
 `POST /analytics/query` replaces the two consumption GET routes. The
 [component README](../../apps/control-plane/README.md#consumption-analytics) retains
-request/response examples and history configuration.
+request/response examples and native activity retention semantics.
 [analytics/mod.rs](../../apps/control-plane/src/analytics/mod.rs) validates the batch,
 reuses the existing authorization decisions and executes compatible reads once
 inside a read-only repeatable-read transaction. The journal aggregation stays in
@@ -552,7 +552,7 @@ hour through 48 hours, day through 92 days, week thereafter. Weeks start Monday.
 The first bucket may start before `since`, but facts remain clipped to the period.
 Empty time buckets contain zero. Groups with no facts are absent. The bounded
 `time.calendar` options and other unreceived team measure extensions are specified
-in the [component contract](../../apps/control-plane/README.md#additional-team-measures-implementation-acceptance-pending);
+in the [component contract](../../apps/control-plane/README.md#team-and-personal-activity-implementation-reception-pending);
 they use the same UTC convention and never change current stock into past stock.
 
 Exact consumption measures are a distinct selection of `usage.input_tokens`,
@@ -602,8 +602,8 @@ Each measure declares `calculation:exact` or `estimated`; the batch summary is
 The usage screen uses the generated RTK query client (POST remains the HTTP method).
 One SQL batch contains the five consumption results below, for one explicit period
 and either `scope:{kind:"self",organization_id:"<active UUID>"}` or
-`scope:{kind:"space",id:"<team/project UUID>"}`. Personal skills use a separate
-history batch, only in personal space:
+`scope:{kind:"space",id:"<team/project UUID>"}`. Personal skills share this SQL
+batch, only in personal space:
 
 | Batch | Result name | Measures | Grouping |
 | --- | --- | --- | --- |
@@ -612,9 +612,9 @@ history batch, only in personal space:
 | SQL | `agents` | `usage.total_tokens` | agent, limit 100 |
 | SQL | `models` | `usage.total_tokens` | model, limit 100 |
 | SQL | `impact` | `usage.cost_eur`, `usage.co2e_grams`, `usage.energy_kwh` | total |
-| History | `skills` | `skills.user_loads`, `skills.agent_loads`, `skills.total_loads` | skill, limit 100 |
+| SQL | `skills` | `skills.user_loads`, `skills.agent_loads`, `skills.total_loads` | skill, limit 100 |
 
-SQL returns `results.total/series/agents/models/impact`; history returns `results.skills`.
+SQL returns `results.total/series/agents/models/impact/skills/skills_total`.
 A row's `values` contains exact integer strings. Estimated decimals are instead in
 `estimates`, for example `"usage.cost_eur":{"value":null,"coverage":"unavailable","fallback":true}`.
 `coverage` is `complete`, `partial` or `unavailable`; `value:null` is not zero.
@@ -632,36 +632,26 @@ copied from Swift's display convention, not a market quote. Currently all cost
 coefficients are unpopulated, so nonempty usage has no cost estimate. No pricing or
 measurement claims follow from these estimates.
 
-Historical loads use `analytics/history.rs::Reader`, implemented by the OpenSearch
-adapter. The port accepts a trusted subject, server-resolved organization space IDs, validated period and ranking limit;
-its `skill_loads` and `completed_turns` operations fix the supported observations.
-The planner shares compatible scope/period/reader calls across named results.
-No engine type or DSL crosses into the service. Only self reads are supported;
-collective history is forbidden and mixed SQL/history batches fail before execution.
-Organization authorization and placement are resolved in a short SQL snapshot, released
-before HTTP. No HTTP history call runs under a SQL transaction and no common
-cross-source snapshot is claimed. A consumption-journal failure can leave skills
-available; a failure of SQL authorization itself must deny historical reads. The UI preserves the available batch when the other fails, uses session-bound
-RTK arguments including the organization and `currentData`, and explicitly refreshes fixed periods.
-Home requests one total named `usage` with tokens, CO2e and energy through the
-same generated query client and shared working organization.
+Native activity uses [history.rs](../../apps/control-plane/src/analytics/history.rs)
+and its bounded [SQL aggregation](../../apps/control-plane/src/analytics/history.sql)
+in the same authorized snapshot. Runtime supplies SELECT-only views over
+conversation-owned activity and anonymous collective daily counts. Full UTC days
+survive conversation/child-space purge; organization purge removes the daily data.
+Partial days and hourly series remain exact when their facts survive. Missing
+contributions produce `availability:unavailable_after_purge`, not rounded windows
+or zero. Explicit tool/skill recording failure produces
+`availability:unavailable_incomplete_activity`; collection completeness remains
+unknown because crashes before any terminal commit cannot be detected this way.
+External pods without native recording are not covered. Absent runtime views return
+`availability:unavailable_source` without invalidating CP-owned results in the batch.
 
-The adapter filters `dims.user_id`, mandatory `dims.space_id` terms from that organization,
-`metric.name`, `dims.skill_origin` and
-`@timestamp` in `[since,until)`. Counts are successful-load events, not `metric.value`
-or actor type. Like Swift, the grouping key is **skill name**, merging equal names
-across spaces and revisions within the working organization; skill ownership does
-not restrict self events. Placement follows the execution space. The Python KPI
-mapping now indexes the already-emitted `dims.space_id`; no second emitter was added.
-Old indexes missing this mapping are refused. Adding a mapping
-does not backfill old unindexed events; no shared-index repair is performed.
-
-A single composite aggregation gathers up to 10,001 names across all shards,
-then sorts exact counts by total descending/name ascending and returns the requested
-top-N with truncation. More than 10,000 names is an explicit budget error, not an
-approximate ranking. Response bytes are bounded at 8 MiB internally and 2 MiB publicly.
-Mapping incompatibility, absent index, partial shards, timeout and missing source
-are unavailable errors, never empty success. Collection completeness remains unknown.
+Personal measures and collective identity/depth/frequency measures declare
+`availability:retained_conversations`. They exclude pending conversation/space
+deletion. Distincts and medians are aggregated in SQL without returning identities.
+Collective dimensions reveal only agents/skills sourced in the authorized perimeter
+or built-in skills. Private/out-of-scope contributions remain in anonymous totals.
+Successful skill loads support a total and a bounded named ranking; tools support
+all four outcomes and capability rankings excluding human approval waits.
 
 ### Frontend consumption wiring and verification boundary
 
@@ -686,7 +676,7 @@ and window-focus handling; this screen adds no polling.
 
 The collective subscription is independent of Swift bootstrap and uses one
 `useQueryAnalyticsQuery` batch for total, time, agents, models and impact. It is
-separate from the self batch and personal skills. `sessionQueryArgs` binds the RTK
+separate from the self batch, which also includes personal skills. `sessionQueryArgs` binds the RTK
 cache to identity; the scope and explicit period form the rest of the key.
 `currentData`, current membership gating and error/fetching states prevent previous
 results being presented after a context change or revocation. Explicit refresh
@@ -700,7 +690,7 @@ is recomputed from total tokens.
 
 The collective team page uses the common POST for consumption and observations;
 it no longer uses the legacy resource-count hooks. The
-[component contract](../../apps/control-plane/README.md#additional-team-measures-implementation-acceptance-pending)
+[component contract](../../apps/control-plane/README.md#team-and-personal-activity-implementation-reception-pending)
 records the unreceived inventory, frequency, calendar and tool-attempt extensions,
 including absent publication data and retention limits. Personal and administration
 surfaces retain their own existing scope. This source wiring is not an assertion
@@ -709,8 +699,8 @@ of browser or deployment reception.
 The [usage integration fixtures](../../apps/control-plane/tests/support/usage.rs)
 cover isolation, collective rights, purge, HITL, numeric precision, refusal limits,
 source failures and concurrent snapshots. Planner tests cover compatible read reuse.
-[History adapter tests](../../apps/control-plane/tests/analytics_history.rs) cover
-HTTP and three-shard aggregation. The
+Native activity regressions in the same SQL test module cover retained facts,
+anonymous totals, private dimensions and purge boundaries. The
 [collective UI tests](../../apps/frontend/src/rework/components/pages/TeamUsagePage/collectiveUsage.test.tsx)
 exercise the actual generated client, working-organization provider and RTK cache
 against a simulated HTTP boundary, including role, scope, revocation, late-response
@@ -721,10 +711,10 @@ This consumption wiring is implemented; its new tests, code quality and browser
 reception are to be executed by Dimi, not attested by source presence.
 
 The home activity wiring also uses this service: the
-[personal activity contract](../../apps/control-plane/README.md#personal-activity-implementation-reception-pending)
+[personal activity contract](../../apps/control-plane/README.md#team-and-personal-activity-implementation-reception-pending)
 defines retained SQL creations separately from observed completed turns and exact
 distinct agents. `HomePage::ActivityTab` shares generated-client requests for counters
-and rankings; the historical port exposes a bounded `completed_turns` operation.
+and rankings; the native SQL reader aggregates terminal executions.
 Current memberships are applied server-side before space ranking limits. This source
-wiring excludes old events without canonical execution placement and does not establish
+wiring uses native execution placement and does not establish
 browser or deployment reception; the existing consumption/impact wiring is preserved.

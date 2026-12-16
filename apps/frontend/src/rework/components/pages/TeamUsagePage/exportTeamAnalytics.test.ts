@@ -23,6 +23,7 @@ it("preserves exact values, scope and period without formulas", async () => {
             timezone: "UTC",
             calendar: { exclude_weekends: true, exclude_holidays: true },
             truncated: true,
+            availability: { "activity.completed_turns": "retained_conversations" },
             measures: [{ id: "activity.completed_turns", unit: "turn", calculation: "exact", value_type: "integer" }],
             rows: [
               {
@@ -44,6 +45,7 @@ it("preserves exact values, scope and period without formulas", async () => {
   const zip = await JSZip.loadAsync(await blob.arrayBuffer());
   const xml = await zip.file("xl/worksheets/sheet1.xml")!.async("string");
   expect(xml).toContain("9007199254740993");
+  expect(xml).toContain("retained_conversations");
   expect(xml).toContain("team-a");
   expect(xml).toContain("2026-01-03T00:00:00Z");
   expect(xml).toContain("&amp; &lt;x&gt;");
@@ -85,4 +87,27 @@ it("exports the enabled-agent stock only for the current inventory", async () =>
   expect(
     rows.some((row) => row.includes("previous_inventory") && row.includes("inventory.retained_agents_created")),
   ).toBe(true);
+});
+
+it("exports unavailable native observations explicitly without inventing a zero", async () => {
+  const dataset: AnalyticsResponse = {
+    calculation: "exact",
+    collection_completeness: "unknown",
+    results: {
+      skills: {
+        since: "2026-01-01T11:00:00Z",
+        until: "2026-01-02T00:00:00Z",
+        timezone: "UTC",
+        truncated: false,
+        rows: [],
+        measures: [{ id: "skills.total_loads", unit: "load", calculation: "exact", value_type: "integer" }],
+        availability: { "skills.total_loads": "unavailable_after_purge" },
+      },
+    },
+  };
+  const blob = await teamAnalyticsWorkbook("team-a", [dataset], ((key: string) => key) as TFunction);
+  const zip = await JSZip.loadAsync(await blob.arrayBuffer());
+  const xml = await zip.file("xl/worksheets/sheet1.xml")!.async("string");
+  expect(xml).toContain("unavailable_after_purge");
+  expect(xml).toContain('r="M2" t="inlineStr"><is><t xml:space="preserve"></t>');
 });

@@ -48,7 +48,6 @@ use crate::{
 
 #[derive(Clone)]
 pub struct AppState {
-    pub history: Option<Arc<dyn crate::analytics::history::Reader>>,
     pub agent_catalog: crate::agents::PlatformConfig,
     pub auth: Arc<Authenticator>,
     pub pool: PgPool,

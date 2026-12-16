@@ -1929,6 +1929,8 @@ applications:
           bucket: app-content-documents
           access_key_env_var: FRED_CONTENT_ACCESS_KEY
           secret_key_env_var: FRED_CONTENT_SECRET_KEY
+        # Native analytics uses this database and the runtime analytics views.
+        # Remove storage.history overrides; no OpenSearch analytics connection remains.
         postgres:
           host: postgres
           port: 5432

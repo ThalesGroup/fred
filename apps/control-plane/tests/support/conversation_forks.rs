@@ -90,7 +90,6 @@ impl Fixture {
         lifecycle.config.enabled = true;
         let state = AppState {
             pool: e.pool.clone(),
-            history: None,
             auth: Arc::new(identity.auth().await),
             directory: None,
             onboarding: Default::default(),

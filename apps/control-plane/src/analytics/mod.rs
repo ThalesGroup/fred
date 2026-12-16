@@ -7,7 +7,6 @@ pub(crate) mod factors;
 pub mod history;
 pub(crate) mod inventory;
 pub(crate) mod models;
-pub mod opensearch;
 pub(crate) mod statistics;
 
 use std::collections::{BTreeMap, HashSet};
@@ -48,7 +47,7 @@ pub fn routes() -> utoipa_axum::router::OpenApiRouter<AppState> {
         .layer(DefaultBodyLimit::max(64 * 1024))
 }
 
-/// Named results from one source per batch. SQL uses one snapshot; history is independent.
+/// Named analytics results share one authorized SQL snapshot.
 /// Self requires person authentication and current work access to the explicit organization;
 /// collective reads also require admission, current consent and direct ReadUsage.
 /// No individual collective dimensions, arbitrary filters or non-UTC buckets.
@@ -140,22 +139,6 @@ fn plan(request: &AnalyticsRequest) -> AppResult<Vec<ReadPlan>> {
     if !(1..=8).contains(&request.queries.len()) {
         return Err(invalid("Expected 1..8 named queries"));
     }
-    let historical = request
-        .queries
-        .iter()
-        .flat_map(|q| &q.measures)
-        .any(|m| m.historical());
-    if historical
-        && request
-            .queries
-            .iter()
-            .flat_map(|q| &q.measures)
-            .any(|m| !m.historical())
-    {
-        return Err(invalid(
-            "SQL and historical measures require separate batches",
-        ));
-    }
     let mut names = HashSet::new();
     let mut rows = 0;
     for q in &request.queries {
@@ -205,8 +188,10 @@ fn plan(request: &AnalyticsRequest) -> AppResult<Vec<ReadPlan>> {
         }
         if q.measures[0].reader() != ReaderKind::Consumption {
             match q.measures[0].reader() {
-                ReaderKind::Skills if grouping != Some(&AnalyticsGrouping::Skill) => {
-                    return Err(invalid("Historical loads require skill grouping"));
+                ReaderKind::Skills
+                    if !matches!(grouping, None | Some(AnalyticsGrouping::Skill)) =>
+                {
+                    return Err(invalid("Skill loads support total or skill grouping"));
                 }
                 ReaderKind::Turns
                     if !matches!(
@@ -232,8 +217,27 @@ fn plan(request: &AnalyticsRequest) -> AppResult<Vec<ReadPlan>> {
                         "Distinct identities and outcome counters require a total",
                     ));
                 }
-                ReaderKind::Tools if !matches!(grouping, None | Some(AnalyticsGrouping::Tool)) => {
-                    return Err(invalid("Tools support total or tool grouping"));
+                ReaderKind::Tools
+                    if !matches!(
+                        grouping,
+                        None | Some(AnalyticsGrouping::Tool | AnalyticsGrouping::Capability)
+                    ) =>
+                {
+                    return Err(invalid("Tools support total, tool or capability grouping"));
+                }
+                ReaderKind::Tools
+                    if grouping == Some(&AnalyticsGrouping::Tool)
+                        && q.measures.iter().any(|m| {
+                            matches!(
+                                m,
+                                ConsumptionMeasure::ToolAgentsUsed
+                                    | ConsumptionMeasure::ToolActiveUsers
+                            )
+                        }) =>
+                {
+                    return Err(invalid(
+                        "Tool identity counts support total or capability grouping",
+                    ));
                 }
                 ReaderKind::Inventory | ReaderKind::Conversations if grouping.is_some() => {
                     return Err(invalid("Catalogue measures require a total"));
@@ -242,9 +246,14 @@ fn plan(request: &AnalyticsRequest) -> AppResult<Vec<ReadPlan>> {
             }
         } else if matches!(
             grouping,
-            Some(AnalyticsGrouping::Skill | AnalyticsGrouping::Space | AnalyticsGrouping::Tool)
+            Some(
+                AnalyticsGrouping::Skill
+                    | AnalyticsGrouping::Space
+                    | AnalyticsGrouping::Tool
+                    | AnalyticsGrouping::Capability
+            )
         ) {
-            return Err(invalid("This grouping requires historical measures"));
+            return Err(invalid("This grouping requires native activity measures"));
         }
         if matches!(q.scope, AnalyticsScope::Space { .. })
             && grouping == Some(&AnalyticsGrouping::Space)
@@ -262,6 +271,7 @@ fn plan(request: &AnalyticsRequest) -> AppResult<Vec<ReadPlan>> {
                     | AnalyticsGrouping::Skill
                     | AnalyticsGrouping::Space
                     | AnalyticsGrouping::Tool
+                    | AnalyticsGrouping::Capability
             )
         );
         if q.limit.is_some() && !ranked || !(1..=100).contains(&q.limit.unwrap_or(100)) {
@@ -392,9 +402,6 @@ async fn execute(
             .await?;
         }
     }
-    if request.queries[0].measures[0].historical() {
-        return history::execute(&state.pool, state.history.as_deref(), user, request, plans).await;
-    }
     let estimation = factors::parameters(&state.agent_catalog.model_footprints)?;
     let mut tx = state.pool.begin().await?;
     sqlx::query("set transaction isolation level repeatable read, read only")
@@ -414,6 +421,19 @@ async fn execute(
     let mut results = BTreeMap::new();
     for (p, scope) in plans.iter().zip(&scopes) {
         let q = &request.queries[p.query];
+        if matches!(
+            q.measures[0].reader(),
+            ReaderKind::Turns | ReaderKind::Skills | ReaderKind::Tools
+        ) {
+            for &i in &p.consumers {
+                let q = &request.queries[i];
+                results.insert(
+                    q.name.clone(),
+                    history::read(&mut tx, scope, user, q).await?,
+                );
+            }
+            continue;
+        }
         if matches!(
             q.measures[0].reader(),
             ReaderKind::Conversations | ReaderKind::Inventory
@@ -446,6 +466,7 @@ async fn execute(
                             estimates: BTreeMap::new(),
                         }],
                         truncated: false,
+                        availability: BTreeMap::new(),
                     },
                 );
             }
@@ -522,6 +543,7 @@ fn result(
                     | AnalyticsGrouping::Skill
                     | AnalyticsGrouping::Space
                     | AnalyticsGrouping::Tool
+                    | AnalyticsGrouping::Capability
             )
         ) && rows.len() == q.limit.unwrap_or(100)
         {
@@ -569,6 +591,7 @@ fn result(
         measures: q.measures.iter().map(|&id| id.metadata()).collect(),
         rows,
         truncated,
+        availability: BTreeMap::new(),
     })
 }
 
@@ -652,6 +675,26 @@ mod tests {
             id: uuid::Uuid::new_v4(),
         };
         assert_eq!(plan(&request).unwrap().len(), 3);
+    }
+
+    #[test]
+    fn tool_identity_counts_require_total_or_capability() {
+        for measure in ["tools.agents_used", "tools.active_users"] {
+            for grouping in [vec![], vec!["capability"], vec!["tool"]] {
+                let mut q = query("identities", grouping.clone());
+                q["measures"] = json!(["tools.attempts", measure]);
+                let request = serde_json::from_value(json!({"queries":[q]})).unwrap();
+                assert_eq!(
+                    plan(&request).is_ok(),
+                    grouping != ["tool"],
+                    "{measure}/{grouping:?}"
+                );
+            }
+        }
+        let mut q = query("outcomes", vec!["tool"]);
+        q["measures"] = json!(["tools.attempts", "tools.failures"]);
+        let request = serde_json::from_value(json!({"queries":[q]})).unwrap();
+        assert!(plan(&request).is_ok());
     }
 
     #[test]

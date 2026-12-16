@@ -422,6 +422,7 @@ class SpaceContextSection(ResolverFact):
 
 class RuntimeAgent(ResolverFact):
     instance_id: UUID
+    display_name: str
     runtime_id: str
     template_id: UUID
     template_key: str

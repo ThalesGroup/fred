@@ -33,7 +33,6 @@ pub(in crate::conversation_traces) async fn fixture_for_owner(
     let state = AppState {
         pool,
         auth: Arc::new(crate::auth::Authenticator::start(security).await.unwrap()),
-        history: None,
         agent_catalog: Default::default(),
         onboarding: Default::default(),
         lifecycle: Default::default(),

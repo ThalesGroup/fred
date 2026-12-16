@@ -315,6 +315,7 @@ from fred_runtime.runtime_support.active_turn import (
     ActiveTurnLost,
     ActiveTurnStore,
 )
+from fred_runtime.runtime_support.activity import TurnActivity
 from fred_runtime.runtime_support.authority import (
     AuthorityLostError,
     DelegationUnavailableError,
@@ -2104,6 +2105,7 @@ async def _resolve_agent_instance(
     return _ResolvedExecutionTarget(
         definition=_apply_runtime_tuning(definition, tuning),
         effective_agent_id=instance_id,
+        agent_instance_name=resolution.agent.display_name,
         team_id=str(resolution.space.team_id) if resolution.space.team_id else None,
         tuning=tuning,
         platform_prompt=platform_prompt,
@@ -3655,6 +3657,7 @@ async def _write_turn_history(
     pending_message_id: str | None = None,
     prewritten_initial: bool = False,
     active_turn: ActiveTurn | None = None,
+    activity: TurnActivity | None = None,
     observe_saved_rank: bool = False,
     fork_anchor: HistoryForkAnchor | None = None,
     supports_conversation_fork: bool = False,
@@ -4306,6 +4309,8 @@ async def _write_turn_history(
                     session=sql,
                     fork_anchor=fork_anchor,
                 )
+                if activity is not None and activity.terminal is not None:
+                    await activity.record(activity.terminal, session=sql)
         else:
             await history_store.save(
                 session_id=session_id,
@@ -4954,6 +4959,9 @@ async def _stream(
                             pending_message_id=request.pending_message_id,
                             prewritten_initial=prewritten_initial,
                             active_turn=request._active_turn,
+                            activity=request._turn_authority.activity
+                            if request._turn_authority is not None
+                            else None,
                             observe_saved_rank=capture is not None,
                             supports_conversation_fork=supports_conversation_fork,
                             turn_completed=bool(
@@ -5783,6 +5791,8 @@ async def _iterate_runtime_event_payloads(
     )
     started = time.perf_counter()
     outcome = "succeeded"
+    exhausted = False
+    observed_terminal = False
     with (
         operation_log_scope(
             completion=owns_run_record,
@@ -5834,6 +5844,16 @@ async def _iterate_runtime_event_payloads(
 
                 scope.set_owner_authority_end(end_turn_authority)
                 scope.active_turn = request._active_turn
+                if (
+                    request._active_turn is not None
+                    and request._active_turn.store.engine.dialect.name == "postgresql"
+                ):
+                    authority.activity = TurnActivity(
+                        authority.binding,
+                        authority.usage_report_id,
+                        request._active_turn,
+                        delegated=in_nested_run(),
+                    )
                 if request._active_turn is not None:
                     request._active_turn.on_lost = scope.close
             if request._active_turn is not None:
@@ -5847,6 +5867,16 @@ async def _iterate_runtime_event_payloads(
                     )
                 except StopAsyncIteration:
                     break
+                if (
+                    authority.activity is not None
+                    and payload.get("kind") == "status"
+                    and isinstance(payload.get("skill_load"), dict)
+                ):
+                    from fred_sdk.contracts.skills import SkillLoadAttribution
+
+                    await authority.activity.skill(
+                        SkillLoadAttribution.model_validate(payload["skill_load"])
+                    )
                 title_task = request._title_task
                 if title_task is not None and (
                     title_task.done() or payload.get("kind") == "final"
@@ -5863,8 +5893,18 @@ async def _iterate_runtime_event_payloads(
                         asyncio.gather(title_task, return_exceptions=True)
                     )
                     request._title_task = None
+                if payload.get("kind") in {
+                    "final",
+                    "execution_error",
+                    "awaiting_human",
+                }:
+                    observed_terminal = True
                 if payload.get("kind") == "execution_error":
-                    outcome = "failed"
+                    outcome = (
+                        "cancelled"
+                        if payload.get("reason") == RuntimeStopReason.CANCELLED
+                        else "failed"
+                    )
                     if (
                         owns_run_record
                         and payload.get("trace_failure_category") is None
@@ -5884,9 +5924,15 @@ async def _iterate_runtime_event_payloads(
                             extra={"error_ref": error_ref},
                         )
                         payload["support_error_ref"] = error_ref
+                elif (
+                    payload.get("kind") == "final"
+                    and payload.get("finish_reason") == "error"
+                ):
+                    outcome = "failed"
                 elif payload.get("kind") == "awaiting_human" and outcome != "failed":
                     outcome = "awaiting_human"
                 yield payload
+            exhausted = True
             if request._active_turn is not None:
                 request._active_turn.check()
         except ActiveTurnLost as exc:
@@ -5914,6 +5960,7 @@ async def _iterate_runtime_event_payloads(
             raise
         finally:
             try:
+                activity = authority.activity if authority is not None else None
                 if owns_run_record:
                     if authority is not None:
                         authority.close()
@@ -5925,7 +5972,37 @@ async def _iterate_runtime_event_payloads(
                 finally:
                     if owns_run_record:
                         try:
-                            await complete_cleanup(scope.cancel_and_wait())
+                            try:
+                                await complete_cleanup(scope.cancel_and_wait())
+                            finally:
+                                if (
+                                    owns_run_record
+                                    and activity is not None
+                                    and not activity.lease.lost
+                                    and (
+                                        observed_terminal
+                                        or outcome
+                                        in {"failed", "cancelled", "disconnected"}
+                                    )
+                                ):
+                                    activity.finish(
+                                        "cancelled"
+                                        if outcome in {"cancelled", "disconnected"}
+                                        else "awaiting_human"
+                                        if outcome == "awaiting_human"
+                                        else "failed"
+                                        if outcome == "failed"
+                                        else "succeeded"
+                                    )
+                                # Interrupted calls have no normal history write.
+                                # Children finish first; the lease is still held.
+                                if (
+                                    not exhausted
+                                    and activity is not None
+                                    and activity.terminal is not None
+                                    and not activity.lease.lost
+                                ):
+                                    await activity.record(activity.terminal)
                         finally:
                             _discard_run_record(credential_provider)
             finally:
@@ -8028,6 +8105,9 @@ def _build_agent_router(
                             pending_message_id=request.pending_message_id,
                             prewritten_initial=prewritten_initial,
                             active_turn=internal_req._active_turn,
+                            activity=internal_req._turn_authority.activity
+                            if internal_req._turn_authority is not None
+                            else None,
                             supports_conversation_fork=fork_supported(),
                             observe_saved_rank=capture is not None,
                             turn_completed=bool(
@@ -8229,6 +8309,9 @@ def _build_agent_router(
                             pending_message_id=request.pending_message_id,
                             prewritten_initial=prewritten_initial,
                             active_turn=internal_req._active_turn,
+                            activity=internal_req._turn_authority.activity
+                            if internal_req._turn_authority is not None
+                            else None,
                             supports_conversation_fork=fork_supported(),
                             turn_completed=bool(
                                 internal_req._checkpoint_write

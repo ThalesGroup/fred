@@ -47,11 +47,11 @@ const response: AnalyticsResponse = {
 };
 const ready = { isError: false, isLoading: false, isFetching: false, currentData: response };
 const failed = { ...ready, currentData: undefined, isError: true };
-it("builds two separate self batches and controls chart integer conversion", () => {
+it("combines native skills and consumption in one self snapshot and controls chart integer conversion", () => {
   const sql = personalQueries(range, "Acme", false),
     history = personalQueries(range, "Acme", true);
   expect(sql).toHaveLength(5);
-  expect(history).toHaveLength(1);
+  expect(history).toHaveLength(7);
   for (const q of [...sql, ...history]) expect(q.scope).toEqual({ kind: "self", organization_id: "Acme" });
   expect(sql[4].measures).toEqual(["usage.cost_eur", "usage.co2e_grams", "usage.energy_kwh"]);
   expect(chartInteger("9007199254740991")).toBe(Number.MAX_SAFE_INTEGER);
@@ -229,3 +229,25 @@ it("distinguishes zero, absent, fetching and failed collective totals, hiding ca
     expect(html).toContain("isError" in state ? "common.loadingError" : "common.loading");
   }
 });
+
+it.each(["unavailable_source", "unavailable_after_purge", "unavailable_incomplete_activity"] as const)(
+  "does not label unavailable personal skills as unused: %s",
+  (availability) => {
+    const skills: AnalyticsResponse = {
+      ...response,
+      results: {
+        skills: {
+          ...response.results.total,
+          rows: [],
+          availability: { "skills.total_loads": availability },
+        },
+      },
+    };
+    const html = renderToStaticMarkup(
+      <PersonalUsage organizationId="Acme" usage={ready} skills={{ ...ready, currentData: skills }} withSkills />,
+    );
+    expect(html).toContain(`rework.teamAnalytics.availability.${availability}`);
+    expect(html).not.toContain("rework.analytics.skillUsage.empty");
+    expect(html).toContain("value&quot;:123");
+  },
+);

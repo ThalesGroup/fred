@@ -66,7 +66,9 @@ export default function TeamUsagePage() {
     () =>
       ({
         usage: organizationId
-          ? sessionQueryArgs({ analyticsRequest: { queries: personalQueries(timeRange, organizationId, false) } })
+          ? sessionQueryArgs({
+              analyticsRequest: { queries: personalQueries(timeRange, organizationId, isPersonalTeam) },
+            })
           : skipToken,
         collective: collectiveSpaceId
           ? sessionQueryArgs({
@@ -88,14 +90,10 @@ export default function TeamUsagePage() {
               analyticsRequest: { queries: collectiveToolQueries(timeRange, collectiveSpaceId, calendar) },
             })
           : skipToken,
-        skills: organizationId
-          ? sessionQueryArgs({ analyticsRequest: { queries: personalQueries(timeRange, organizationId, true) } })
-          : skipToken,
       }) as const,
-    [timeRange, identity, organizationId, collectiveSpaceId, calendar],
+    [timeRange, identity, organizationId, collectiveSpaceId, calendar, isPersonalTeam],
   );
   const usage = useQueryAnalyticsQuery(args.usage, { refetchOnMountOrArgChange: 300 });
-  const personalSkills = useQueryAnalyticsQuery(args.skills, { skip: !isPersonalTeam, refetchOnMountOrArgChange: 300 });
   const collectiveUsage = useQueryAnalyticsQuery(args.collective, { refetchOnMountOrArgChange: true });
   const history = useQueryAnalyticsQuery(args.history, { skip: tab === 0, refetchOnMountOrArgChange: true });
   const inventory = useQueryAnalyticsQuery(args.inventory, { skip: tab === 0, refetchOnMountOrArgChange: true });
@@ -154,11 +152,13 @@ export default function TeamUsagePage() {
                 "previous_turns",
                 "turn_agents",
                 "skills",
+                "skills_total",
                 "inventory",
                 "previous_inventory",
                 "tools",
                 "previous_tools",
                 "tool_ranking",
+                "capability_ranking",
               ];
       const selected = datasets.map((data) => ({
         ...data,
@@ -188,7 +188,6 @@ export default function TeamUsagePage() {
       }
       if (tab === 2) void tools.refetch();
     }
-    if (isPersonalTeam) void personalSkills.refetch();
   };
   const tabs = ["consumption", "usage", "agents"];
   return (
@@ -236,7 +235,7 @@ export default function TeamUsagePage() {
                 !organizationId ||
                 usage.isFetching ||
                 (canReadConsumption && (collectiveUsage.isFetching || (tab !== 0 && history.isFetching))) ||
-                (isPersonalTeam && personalSkills.isFetching)
+                (isPersonalTeam && usage.isFetching)
               }
               title={t("common.refresh")}
               aria-label={t("common.refresh")}
@@ -307,12 +306,7 @@ export default function TeamUsagePage() {
           </p>
         )
       )}
-      <PersonalUsage
-        organizationId={organizationId}
-        usage={usage}
-        skills={personalSkills}
-        withSkills={isPersonalTeam}
-      />
+      <PersonalUsage organizationId={organizationId} usage={usage} skills={usage} withSkills={isPersonalTeam} />
     </div>
   );
 }

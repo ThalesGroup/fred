@@ -307,7 +307,6 @@ impl Documents {
         lifecycle.config.enabled = true;
         let app = api::router(
             api::AppState {
-                history: None,
                 agent_catalog: platform,
                 pool: e.pool.clone(),
                 auth: Arc::new(identity.auth().await),
@@ -572,7 +571,6 @@ async fn document_publication_rechecks_token_and_terms_without_locking_remote_io
             .unwrap();
             app = api::router(
                 api::AppState {
-                    history: None,
                     agent_catalog: Default::default(),
                     pool: d.e.pool.clone(),
                     auth: Arc::new(d.identity.auth().await),
@@ -1402,7 +1400,6 @@ async fn downloads_resolve_one_content_snapshot_after_authorization() {
     assert_eq!(status, 201, "{receipt}");
     let document: Uuid = serde_json::from_value(receipt["document_id"].clone()).unwrap();
     let state = api::AppState {
-        history: None,
         agent_catalog: Default::default(),
         pool: d.e.pool.clone(),
         auth: Arc::new(d.identity.auth().await),

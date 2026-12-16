@@ -8,7 +8,7 @@ import DataTable from "@shared/molecules/DataTable/LocalizedDataTable";
 import TimeSeriesLineChart from "@shared/molecules/TimeSeriesLineChart/TimeSeriesLineChart";
 import SkillUsageTable from "@shared/molecules/SkillUsageTable/SkillUsageTable";
 import type { ConsumptionQuery } from "./ConsumptionUsage";
-import { chartInteger, dimension } from "./personalUsage";
+import { chartInteger, dimension, unavailableReason } from "./personalUsage";
 import { analyticsErrorKey } from "./teamAnalytics";
 import styles from "./TeamUsagePage.module.css";
 
@@ -37,9 +37,22 @@ export default function TeamAnalytics({
     value: chartInteger(row.values["activity.completed_turns"]),
   }));
   const skills = results?.skills;
+  const skillUnavailable = unavailableReason(skills);
   return (
     <>
       <p>{t("rework.teamAnalytics.observed")}</p>
+      {Object.values(results ?? {}).some((result) =>
+        Object.values(result.availability ?? {}).includes("retained_conversations"),
+      ) && <p>{t("rework.teamAnalytics.retainedScope")}</p>}
+      {Object.values(results ?? {}).some((result) =>
+        Object.values(result.availability ?? {}).includes("unavailable_after_purge"),
+      ) && <p role="status">{t("rework.teamAnalytics.availability.unavailable_after_purge")}</p>}
+      {Object.values(results ?? {}).some((result) =>
+        Object.values(result.availability ?? {}).includes("unavailable_incomplete_activity"),
+      ) && <p role="status">{t("rework.teamAnalytics.availability.unavailable_incomplete_activity")}</p>}
+      {Object.values(results ?? {}).some((result) =>
+        Object.values(result.availability ?? {}).includes("unavailable_source"),
+      ) && <p role="status">{t("rework.teamAnalytics.availability.unavailable_source")}</p>}
       <div className={styles.kpiRow}>
         {(agents
           ? (["agents_used"] as const)
@@ -57,7 +70,14 @@ export default function TeamAnalytics({
             <KpiStatCard
               key={key}
               label={t(`rework.teamAnalytics.${key}`)}
-              hint={t(`rework.teamAnalytics.${key}Hint`)}
+              hint={[
+                t(`rework.teamAnalytics.${key}Hint`),
+                results?.turns?.availability?.[`activity.${key}`]
+                  ? t(`rework.teamAnalytics.availability.${results.turns.availability[`activity.${key}`]}`)
+                  : "",
+              ]
+                .filter(Boolean)
+                .join(" ")}
               value={value === undefined ? undefined : BigInt(value)}
               unavailable={value === undefined}
               noDataLabel={t("rework.teamAnalytics.unavailableValue")}
@@ -98,7 +118,10 @@ export default function TeamAnalytics({
                 { label: t("rework.personalAnalytics.dimension"), cellRenderer: (row) => row.label },
                 {
                   label: t("rework.teamAnalytics.completed_turns"),
-                  cellRenderer: (row) => BigInt(row.exact).toLocaleString(i18n.language),
+                  cellRenderer: (row) =>
+                    row.exact === undefined
+                      ? t("rework.teamAnalytics.unavailableValue")
+                      : BigInt(row.exact).toLocaleString(i18n.language),
                 },
               ]}
             />
@@ -117,12 +140,14 @@ export default function TeamAnalytics({
       {!agents && <MetricTable query={history} name="statistics" />}
       {agents && <MetricTable query={tools} name="tools" />}
       {agents && <MetricTable query={tools} name="tool_ranking" />}
+      {agents && <MetricTable query={tools} name="capability_ranking" />}
+      {agents && <MetricTable query={history} name="skills_total" />}
       {agents && (
         <>
           <h2>{t("rework.teamAnalytics.agentRanking")}</h2>
           {loading ? (
             <p role="status">{t("common.loading")}</p>
-          ) : !results?.turn_agents ? (
+          ) : !results?.turn_agents || unavailableReason(results.turn_agents) ? (
             <p role="status">{t("rework.teamAnalytics.unavailable")}</p>
           ) : !results.turn_agents.rows.length ? (
             <p role="status">{t("common.noData")}</p>
@@ -142,36 +167,43 @@ export default function TeamAnalytics({
                 },
                 {
                   label: t("rework.teamAnalytics.completed_turns"),
-                  cellRenderer: (row) => BigInt(row.values["activity.completed_turns"]).toLocaleString(i18n.language),
+                  cellRenderer: (row) =>
+                    row.values["activity.completed_turns"] === undefined
+                      ? t("rework.teamAnalytics.unavailableValue")
+                      : BigInt(row.values["activity.completed_turns"]).toLocaleString(i18n.language),
                 },
               ]}
             />
           )}
           {results?.turn_agents?.truncated && <p role="status">{t("rework.personalAnalytics.truncated")}</p>}
-          <SkillUsageTable
-            agentLabel={t("rework.personalAnalytics.agent")}
-            data={
-              skills
-                ? {
-                    truncated: skills.truncated,
-                    rows: skills.rows.flatMap((row) =>
-                      row.dimensions.kind === "skill"
-                        ? [
-                            {
-                              skill_name: row.dimensions.name,
-                              user_count: BigInt(row.values["skills.user_loads"]),
-                              model_count: BigInt(row.values["skills.agent_loads"]),
-                              total: BigInt(row.values["skills.total_loads"]),
-                            },
-                          ]
-                        : [],
-                    ),
-                  }
-                : undefined
-            }
-            isLoading={loading}
-            isError={false}
-          />
+          {skillUnavailable ? (
+            <p role="status">{t(`rework.teamAnalytics.availability.${skillUnavailable}`)}</p>
+          ) : (
+            <SkillUsageTable
+              agentLabel={t("rework.personalAnalytics.agent")}
+              data={
+                skills
+                  ? {
+                      truncated: skills.truncated,
+                      rows: skills.rows.flatMap((row) =>
+                        row.dimensions.kind === "skill"
+                          ? [
+                              {
+                                skill_name: row.dimensions.name,
+                                user_count: BigInt(row.values["skills.user_loads"]),
+                                model_count: BigInt(row.values["skills.agent_loads"]),
+                                total: BigInt(row.values["skills.total_loads"]),
+                              },
+                            ]
+                          : [],
+                      ),
+                    }
+                  : undefined
+              }
+              isLoading={loading}
+              isError={false}
+            />
+          )}
           <p>{t("rework.teamAnalytics.skillsHint")}</p>
         </>
       )}
@@ -186,6 +218,15 @@ function MetricTable({ query, name }: { query: ConsumptionQuery; name: string })
   if (query.isFetching || query.isLoading) return <p role="status">{t("common.loading")}</p>;
   const result = query.currentData?.results[name];
   const previous = query.currentData?.results[`previous_${name}`];
+  const unavailable = unavailableReason(result);
+  if (unavailable && !result?.rows.length)
+    return (
+      <>
+        <h2>{t(`rework.teamAnalytics.${name}Title`)}</h2>
+        <p role="status">{t(`rework.teamAnalytics.availability.${unavailable}`)}</p>
+      </>
+    );
+
   const rows =
     result?.rows.flatMap((row) =>
       result.measures.map((measure) => ({
@@ -193,8 +234,18 @@ function MetricTable({ query, name }: { query: ConsumptionQuery; name: string })
         stock: measure.id === "inventory.enabled_agents",
         notCollected: measure.id === "inventory.agents_published",
         label: t(`rework.teamAnalytics.metrics.${measure.id}`),
-        hint: t(`rework.teamAnalytics.metricHints.${measure.id}`),
-        tool: row.dimensions.kind === "tool" ? row.dimensions.name : undefined,
+        hint: [
+          t(`rework.teamAnalytics.metricHints.${measure.id}`),
+          result.availability?.[measure.id]
+            ? t(`rework.teamAnalytics.availability.${result.availability[measure.id]}`)
+            : "",
+        ]
+          .filter(Boolean)
+          .join(" "),
+        tool:
+          ["tool", "capability"].includes(row.dimensions.kind) && "name" in row.dimensions
+            ? row.dimensions.name
+            : undefined,
         value: row.values[measure.id],
         previous: measure.id === "inventory.enabled_agents" ? undefined : previous?.rows[0]?.values[measure.id],
       })),
